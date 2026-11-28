@@ -8,7 +8,7 @@ the rules for writing docs and the package's commands are in `apps/web/CLAUDE.md
 
 - **Astro 7**, static output to `dist/` (no adapter). Marketing pages are `.astro` files in `src/pages/`; `@/*`
   resolves to `src/*`.
-- **Starlight 0.42** serves the docs. The `docs` collection (`src/content.config.ts`: `docsLoader()`,
+- **Starlight 0.43** serves the docs. The `docs` collection (`src/content.config.ts`: `docsLoader()`,
   `docsSchema()`) reads `src/content/docs/`, and every page sits one directory further down, in
   `src/content/docs/docs/`, so its route starts `/docs/`. Starlight brings the docs' search (Pagefind, built into
   `dist/pagefind/`) and contents panel.
@@ -258,7 +258,7 @@ Each script's options are in its header; the package itself is `packages.md`'s *
 
 - `bun run typecheck` runs `astro sync` (writes the gitignored `.astro/types.d.ts`), then `scripts/typecheck.ts`:
   `tsc --noEmit --runExternalCode` with the TypeScript pinned in `apps/web/package.json`
-  (`7.1.0-dev.20261010.1`).
+  (`7.1.0-dev.20261128.1`).
 - `tsconfig.json` registers `@astrojs/ts-content-mapper` for `.astro` under `contentMappers`, which is what lets
   tsc read `.astro` files; `--runExternalCode` lets it run the mapper.
 - The mapper hands tsc every `.astro` file in the program, Astro's and Starlight's own under `node_modules`

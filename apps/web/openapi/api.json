@@ -11104,27 +11104,23 @@
                     "links": {
                       "anyOf": [
                         {
-                          "anyOf": [
-                            {
-                              "type": [
-                                "string",
-                                "number",
-                                "boolean",
-                                "null"
-                              ]
-                            },
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {}
-                            },
-                            {
-                              "type": "array",
-                              "items": {}
-                            }
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
                           ]
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "array",
+                          "items": {}
                         },
                         {
                           "type": "null"
@@ -11358,27 +11354,23 @@
                     "links": {
                       "anyOf": [
                         {
-                          "anyOf": [
-                            {
-                              "type": [
-                                "string",
-                                "number",
-                                "boolean",
-                                "null"
-                              ]
-                            },
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {}
-                            },
-                            {
-                              "type": "array",
-                              "items": {}
-                            }
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
                           ]
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "array",
+                          "items": {}
                         },
                         {
                           "type": "null"
@@ -11744,27 +11736,23 @@
                     "links": {
                       "anyOf": [
                         {
-                          "anyOf": [
-                            {
-                              "type": [
-                                "string",
-                                "number",
-                                "boolean",
-                                "null"
-                              ]
-                            },
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {}
-                            },
-                            {
-                              "type": "array",
-                              "items": {}
-                            }
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
                           ]
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "array",
+                          "items": {}
                         },
                         {
                           "type": "null"
@@ -38827,27 +38815,23 @@
                       "links": {
                         "anyOf": [
                           {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "string",
-                                  "number",
-                                  "boolean",
-                                  "null"
-                                ]
-                              },
-                              {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {}
-                              },
-                              {
-                                "type": "array",
-                                "items": {}
-                              }
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
                             ]
+                          },
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          {
+                            "type": "array",
+                            "items": {}
                           },
                           {
                             "type": "null"
@@ -98505,16 +98489,12 @@
                   "appearance.accentFallback": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "const": ""
-                          },
-                          {
-                            "type": "string",
-                            "pattern": "^#[0-9a-f]{6}$"
-                          }
-                        ]
+                        "type": "string",
+                        "const": ""
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^#[0-9a-f]{6}$"
                       },
                       {
                         "type": "null"
@@ -98840,16 +98820,12 @@
                   "instance-branding.logoImageId": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
@@ -98859,16 +98835,12 @@
                   "instance-branding.iconImageId": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
@@ -98930,15 +98902,11 @@
                   "instance-limits.projectCapGb": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "number",
-                            "minimum": 0
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
@@ -98948,15 +98916,11 @@
                   "instance-limits.userCapGb": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "number",
-                            "minimum": 0
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
@@ -99326,16 +99290,12 @@
                   "instance-jobs.activityRetentionDays": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 36500
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 36500
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
@@ -99373,35 +99333,31 @@
                   "lab.speedRange": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "object",
-                            "properties": {
-                              "rack": {
-                                "type": "boolean",
-                                "const": true
-                              }
-                            },
-                            "required": [
-                              "rack"
-                            ],
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "min": {
-                                "type": "number"
-                              },
-                              "max": {
-                                "type": "number"
-                              }
-                            },
-                            "required": [
-                              "min",
-                              "max"
-                            ]
+                        "type": "object",
+                        "properties": {
+                          "rack": {
+                            "type": "boolean",
+                            "const": true
                           }
+                        },
+                        "required": [
+                          "rack"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "type": "number"
+                          },
+                          "max": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
                         ]
                       },
                       {
@@ -99412,35 +99368,31 @@
                   "lab.pitchRange": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "object",
-                            "properties": {
-                              "rack": {
-                                "type": "boolean",
-                                "const": true
-                              }
-                            },
-                            "required": [
-                              "rack"
-                            ],
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "min": {
-                                "type": "number"
-                              },
-                              "max": {
-                                "type": "number"
-                              }
-                            },
-                            "required": [
-                              "min",
-                              "max"
-                            ]
+                        "type": "object",
+                        "properties": {
+                          "rack": {
+                            "type": "boolean",
+                            "const": true
                           }
+                        },
+                        "required": [
+                          "rack"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "type": "number"
+                          },
+                          "max": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
                         ]
                       },
                       {
@@ -99487,51 +99439,47 @@
                   "lab.compressor": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "object",
-                            "properties": {
-                              "rack": {
-                                "type": "boolean",
-                                "const": true
-                              }
-                            },
-                            "required": [
-                              "rack"
-                            ],
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "on": {
-                                "type": "boolean"
-                              },
-                              "thresholdDb": {
-                                "type": "number"
-                              },
-                              "ratio": {
-                                "type": "number"
-                              },
-                              "attackMs": {
-                                "type": "number"
-                              },
-                              "releaseMs": {
-                                "type": "number"
-                              },
-                              "makeupDb": {
-                                "type": "number"
-                              }
-                            },
-                            "required": [
-                              "on",
-                              "thresholdDb",
-                              "ratio",
-                              "attackMs",
-                              "releaseMs",
-                              "makeupDb"
-                            ]
+                        "type": "object",
+                        "properties": {
+                          "rack": {
+                            "type": "boolean",
+                            "const": true
                           }
+                        },
+                        "required": [
+                          "rack"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "on": {
+                            "type": "boolean"
+                          },
+                          "thresholdDb": {
+                            "type": "number"
+                          },
+                          "ratio": {
+                            "type": "number"
+                          },
+                          "attackMs": {
+                            "type": "number"
+                          },
+                          "releaseMs": {
+                            "type": "number"
+                          },
+                          "makeupDb": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "on",
+                          "thresholdDb",
+                          "ratio",
+                          "attackMs",
+                          "releaseMs",
+                          "makeupDb"
                         ]
                       },
                       {
@@ -99542,44 +99490,40 @@
                   "lab.reverb": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "object",
-                            "properties": {
-                              "rack": {
-                                "type": "boolean",
-                                "const": true
-                              }
-                            },
-                            "required": [
-                              "rack"
-                            ],
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "on": {
-                                "type": "boolean"
-                              },
-                              "preset": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "wet": {
-                                "type": "number"
-                              },
-                              "preDelayMs": {
-                                "type": "number"
-                              }
-                            },
-                            "required": [
-                              "on",
-                              "preset",
-                              "wet",
-                              "preDelayMs"
-                            ]
+                        "type": "object",
+                        "properties": {
+                          "rack": {
+                            "type": "boolean",
+                            "const": true
                           }
+                        },
+                        "required": [
+                          "rack"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "on": {
+                            "type": "boolean"
+                          },
+                          "preset": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "wet": {
+                            "type": "number"
+                          },
+                          "preDelayMs": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "on",
+                          "preset",
+                          "wet",
+                          "preDelayMs"
                         ]
                       },
                       {
@@ -99590,59 +99534,55 @@
                   "lab.eqPreset": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "object",
-                            "properties": {
-                              "rack": {
-                                "type": "boolean",
-                                "const": true
-                              }
-                            },
-                            "required": [
-                              "rack"
-                            ],
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "on": {
-                                "type": "boolean"
-                              },
-                              "bands": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "kind": {
-                                      "type": "string",
-                                      "minLength": 1
-                                    },
-                                    "hz": {
-                                      "type": "number"
-                                    },
-                                    "gainDb": {
-                                      "type": "number"
-                                    },
-                                    "q": {
-                                      "type": "number"
-                                    }
-                                  },
-                                  "required": [
-                                    "kind",
-                                    "hz",
-                                    "gainDb",
-                                    "q"
-                                  ]
-                                }
-                              }
-                            },
-                            "required": [
-                              "on",
-                              "bands"
-                            ]
+                        "type": "object",
+                        "properties": {
+                          "rack": {
+                            "type": "boolean",
+                            "const": true
                           }
+                        },
+                        "required": [
+                          "rack"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "on": {
+                            "type": "boolean"
+                          },
+                          "bands": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "hz": {
+                                  "type": "number"
+                                },
+                                "gainDb": {
+                                  "type": "number"
+                                },
+                                "q": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "hz",
+                                "gainDb",
+                                "q"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "on",
+                          "bands"
                         ]
                       },
                       {
@@ -100206,16 +100146,12 @@
                   "navigation.defaultProject": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
@@ -100543,16 +100479,12 @@
                   "project-sharing.shareExpiresDays": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 3650
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
@@ -100928,15 +100860,11 @@
                   "project-audio.storageCapGb": {
                     "anyOf": [
                       {
-                        "anyOf": [
-                          {
-                            "type": "number",
-                            "minimum": 0
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
                       },
                       {
                         "type": "null"
