@@ -9,7 +9,6 @@ import {
   type BackfillView,
 } from "./backfill-ipc";
 
-/** The type a JSON import gives: every string literal is a `string`, so a union member cannot be checked by it. */
 type Widen<T> = T extends string
   ? string
   : T extends readonly (infer E)[]
@@ -19,8 +18,6 @@ type Widen<T> = T extends string
       : T;
 
 type ElementOf<T> = T extends readonly (infer E)[] ? E : never;
-
-/** Every key any member of the union `S` has: a discriminated union's own keys count, not just the shared ones. */
 type KeysOf<S> = S extends unknown ? keyof S : never;
 type PropOf<S, K> = S extends unknown
   ? K extends keyof S
@@ -28,7 +25,6 @@ type PropOf<S, K> = S extends unknown
     : never
   : never;
 
-/** `F` with every key `S` lacks turned into `never`: assigning the fixture to it fails on an extra key. */
 type Known<F, S> = F extends readonly unknown[]
   ? Known<ElementOf<F>, ElementOf<NonNullable<S>>>[]
   : F extends object
@@ -39,11 +35,9 @@ type Known<F, S> = F extends readonly unknown[]
       }
     : F;
 
-// A key the fixture lacks, an extra one, or a value of the wrong shape fails the typecheck.
 const wide = fixture satisfies Widen<BackfillView>;
 wide satisfies Known<typeof fixture, Widen<BackfillView>>;
 
-// Ensure dead commands stay absent from the IPC command map.
 // @ts-expect-error backfill_find is not a command
 type NoBackfillFind = BackfillCommands["backfill_find"];
 const _noBackfillFind: NoBackfillFind | undefined = undefined;
@@ -68,50 +62,34 @@ const TARGET_KINDS: BackfillTarget["kind"][] = [
   "new-track",
 ];
 
-describe("fixtures/backfill.json", () => {
-  test("parses cleanly against the runtime BackfillView contract", () => {
+describe("backfill IPC contract", () => {
+  test("fixtures/backfill.json parses cleanly and covers all states, target kinds, and doubt kinds", () => {
     const view = parseBackfillView(fixture);
-
     expect(view).toEqual(fixture as unknown as BackfillView);
-  });
 
-  test("covers every BackfillFolderState, BackfillTarget and set doubt kind", () => {
-    const view = parseBackfillView(fixture);
-    const seenStates = new Set(
-      view.folders.map((folder) => folder.state.state)
-    );
-    for (const state of FOLDER_STATES) {
-      expect(seenStates.has(state)).toBe(true);
-    }
+    const seenStates = new Set(view.folders.map((f) => f.state.state));
+    for (const state of FOLDER_STATES) expect(seenStates.has(state)).toBe(true);
 
     const seenTargets = new Set(
       view.chosen?.sets
-        .map((set) => set.target?.kind)
-        .filter((kind): kind is BackfillTarget["kind"] => kind !== undefined)
+        .map((s) => s.target?.kind)
+        .filter((k): k is BackfillTarget["kind"] => k !== undefined)
     );
-    for (const kind of TARGET_KINDS) {
-      expect(seenTargets.has(kind)).toBe(true);
-    }
+    for (const kind of TARGET_KINDS) expect(seenTargets.has(kind)).toBe(true);
 
     const seenDoubts = new Set(
       view.chosen?.sets
-        .map((set) => set.doubt?.kind)
-        .filter(
-          (kind): kind is "unreadable" | "unrecorded" => kind !== undefined
-        )
+        .map((s) => s.doubt?.kind)
+        .filter((k): k is "unreadable" | "unrecorded" => k !== undefined)
     );
     expect(seenDoubts).toEqual(new Set(["unreadable", "unrecorded"]));
   });
-});
 
-describe("parseBackfillView", () => {
-  test("rejects an unknown step", () => {
+  test("parseBackfillView rejects invalid steps, missing/extra keys, bad folder states, and bad target kinds", () => {
     expect(() => parseBackfillView({ ...fixture, step: "running" })).toThrow(
       "$.step"
     );
-  });
 
-  test("rejects missing or extra top-level keys", () => {
     const missing = Object.fromEntries(
       Object.entries(fixture).filter(([key]) => key !== "error")
     );
@@ -119,44 +97,35 @@ describe("parseBackfillView", () => {
     expect(() => parseBackfillView({ ...fixture, extra: true })).toThrow(
       "expected keys"
     );
-  });
 
-  test("rejects an unknown folder state or malformed variant payload", () => {
-    const badState = {
-      ...fixture,
-      folders: [{ ...fixture.folders[0], state: { state: "unknown" } }],
-    };
-    expect(() => parseBackfillView(badState)).toThrow("$.folders[0].state");
-
-    const badUploading = {
-      ...fixture,
-      folders: [
-        {
-          ...fixture.folders[0],
-          state: { state: "uploading", sent: "3", of: 9 },
-        },
-      ],
-    };
-    expect(() => parseBackfillView(badUploading)).toThrow(
-      "$.folders[0].state.sent"
-    );
-  });
-
-  test("rejects an unknown target kind", () => {
-    const badTarget = {
-      ...fixture,
-      chosen: {
-        ...fixture.chosen,
-        sets: [
+    expect(() =>
+      parseBackfillView({
+        ...fixture,
+        folders: [{ ...fixture.folders[0], state: { state: "unknown" } }],
+      })
+    ).toThrow("$.folders[0].state");
+    expect(() =>
+      parseBackfillView({
+        ...fixture,
+        folders: [
           {
-            ...fixture.chosen.sets[0],
-            target: { kind: "project", id: 1 },
+            ...fixture.folders[0],
+            state: { state: "uploading", sent: "3", of: 9 },
           },
         ],
-      },
-    };
-    expect(() => parseBackfillView(badTarget)).toThrow(
-      "$.chosen.sets[0].target.kind"
-    );
+      })
+    ).toThrow("$.folders[0].state.sent");
+
+    expect(() =>
+      parseBackfillView({
+        ...fixture,
+        chosen: {
+          ...fixture.chosen,
+          sets: [
+            { ...fixture.chosen.sets[0], target: { kind: "project", id: 1 } },
+          ],
+        },
+      })
+    ).toThrow("$.chosen.sets[0].target.kind");
   });
 });

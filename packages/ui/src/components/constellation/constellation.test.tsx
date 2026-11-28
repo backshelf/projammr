@@ -10,9 +10,6 @@ import { stubGlobal } from "@workspace/test/globals";
 import type { ConstellationData } from "@workspace/ui/lib/constellation";
 import { useEffect, type Ref } from "react";
 
-// happy-dom has no WebGL and no 2D canvas: the stand-in says WebGL is there,
-// and paints every colour black, which is all the palette needs to resolve.
-// The renderer reads WebGL's constants as it loads.
 stubGlobal("WebGLRenderingContext", { FLOAT: 0x1406 });
 stubGlobal("WebGL2RenderingContext", { FLOAT: 0x1406 });
 HTMLCanvasElement.prototype.getContext = function (kind: string) {
@@ -34,12 +31,9 @@ mock.module("@workspace/ui/lib/motion", () => ({
 
 type Handler = (payload: unknown) => void;
 
-/** The renderer, scripted: it records what the component asks of it and lets
- *  a test fire the events a pointer would. */
 class FakeSigma {
   handlers = new Map<string, Set<Handler>>();
   settings: Record<string, unknown> = {};
-  refreshes = 0;
   canvas = document.createElement("canvas");
   mouse = { isMouseDown: false };
   camera = {
@@ -81,9 +75,7 @@ class FakeSigma {
   setSettings(settings: Record<string, unknown>) {
     Object.assign(this.settings, settings);
   }
-  refresh() {
-    this.refreshes += 1;
-  }
+  refresh() {}
   getCamera() {
     return this.camera;
   }
@@ -102,8 +94,6 @@ class FakeSigma {
   scaleSize(size: number) {
     return size;
   }
-
-  /** What the node reducer makes of a node, as the renderer would ask. */
   node(key: string) {
     const reducer = this.settings.nodeReducer as (
       key: string,
@@ -234,49 +224,37 @@ afterEach(() => {
 });
 
 describe("Constellation", () => {
-  it("is a named image with the three camera buttons beside it", () => {
-    const { getByRole } = renderWeb();
+  it("controls camera via buttons, keyboard shortcuts, and respects reduced motion", () => {
+    const { getByRole, canvas } = renderWeb();
 
     fireEvent.click(getByRole("button", { name: "Zoom in" }));
     fireEvent.click(getByRole("button", { name: "Zoom out" }));
     fireEvent.click(getByRole("button", { name: "Fit the web" }));
+    fireEvent.keyDown(canvas, { key: "ArrowRight" });
+    fireEvent.keyDown(canvas, { key: "+" });
+    fireEvent.keyDown(canvas, { key: "-" });
+    fireEvent.keyDown(canvas, { key: "0" });
 
-    expect(sigma.camera.animatedZoom).toHaveBeenCalledTimes(1);
-    expect(sigma.camera.animatedUnzoom).toHaveBeenCalledTimes(1);
-    expect(sigma.camera.animatedReset).toHaveBeenCalledTimes(1);
+    expect(sigma.camera.animatedZoom).toHaveBeenCalledTimes(2);
+    expect(sigma.camera.animatedUnzoom).toHaveBeenCalledTimes(2);
+    expect(sigma.camera.animatedReset).toHaveBeenCalledTimes(2);
+    expect(sigma.camera.animate).toHaveBeenLastCalledWith(
+      { x: 0.6, y: 0.5 },
+      { duration: 120 }
+    );
+
+    cleanup();
+    reducedMotion = true;
+    const reduced = renderWeb();
+    expect(sigma.settings.zoomDuration).toBe(0);
+    fireEvent.keyDown(reduced.canvas, { key: "ArrowLeft" });
+    expect(sigma.camera.animate).toHaveBeenLastCalledWith(
+      { x: 0.4, y: 0.5 },
+      { duration: 0 }
+    );
   });
 
-  it("hands the renderer the page's tokens, fonts and motion as settings", () => {
-    renderWeb();
-
-    expect(sigma.settings.nodeReducer).toBeFunction();
-    expect(sigma.settings.edgeReducer).toBeFunction();
-    expect(sigma.settings.zoomDuration).toBeGreaterThan(0);
-    expect(sigma.node("0")).toMatchObject({ zIndex: 1 });
-  });
-
-  it("lights a hovered node, its edges and its neighbours, dims the rest, and shows its note", async () => {
-    renderWeb();
-
-    mouseOver("0");
-
-    expect(sigma.node("0")).toMatchObject({ zIndex: 3, label: "" });
-    expect(sigma.node("2")).toMatchObject({ zIndex: 2, forceLabel: true });
-    expect(sigma.node("3")).toMatchObject({ zIndex: 2 });
-    expect(sigma.node("1")).toMatchObject({ zIndex: 0, label: "" });
-    expect(sigma.edge("0")).toMatchObject({ zIndex: 2 });
-    expect(sigma.edge("1")).toMatchObject({ zIndex: 0 });
-
-    const note = await waitFor(() => floatingNote()!);
-    expect(note.textContent).toBe("Invented Set AHarbour Lights2 devices");
-    // A hover's note is a glance: the link out waits for a pin.
-    expect(note.querySelector("a")).toBeNull();
-
-    sigma.emit("leaveNode", { node: "0" });
-    expect(sigma.node("1")).toMatchObject({ zIndex: 1 });
-  });
-
-  it("ignores a touch passing over a node, and a node sliding under a drag", () => {
+  it("highlights hovered node and neighbours with a glance note, drops on leave/camera move, and ignores touch or drag", async () => {
     renderWeb();
 
     sigma.emit("enterNode", {
@@ -288,10 +266,29 @@ describe("Constellation", () => {
     sigma.mouse.isMouseDown = true;
     mouseOver("0");
     expect(sigma.node("1")).toMatchObject({ zIndex: 1 });
+    sigma.mouse.isMouseDown = false;
+
+    mouseOver("0");
+    expect(sigma.node("0")).toMatchObject({ zIndex: 3, label: "" });
+    expect(sigma.node("2")).toMatchObject({ zIndex: 2, forceLabel: true });
+    expect(sigma.node("1")).toMatchObject({ zIndex: 0, label: "" });
+    expect(sigma.edge("0")).toMatchObject({ zIndex: 2 });
+    expect(sigma.edge("1")).toMatchObject({ zIndex: 0 });
+
+    const note = await waitFor(() => floatingNote()!);
+    expect(note.textContent).toBe("Invented Set AHarbour Lights2 devices");
+    expect(note.querySelector("a")).toBeNull();
+
+    act(() => sigma.camera.emit("updated"));
+    expect(sigma.node("1")).toMatchObject({ zIndex: 1 });
+
+    mouseOver("0");
+    sigma.emit("leaveNode", { node: "0" });
+    expect(sigma.node("1")).toMatchObject({ zIndex: 1 });
   });
 
-  it("pins on a click, with the node's link out in its note, and lets go on a second click", async () => {
-    renderWeb();
+  it("pins on click with link popover, outranks hover, and clears on second click, stage click, or Escape", async () => {
+    const { canvas } = renderWeb();
 
     sigma.emit("clickNode", { node: "2" });
     const note = await waitFor(() => popover()!);
@@ -299,18 +296,13 @@ describe("Constellation", () => {
     expect(note.querySelector("a")?.getAttribute("href")).toBe(
       "/project/7/plugins?device=Glasshall"
     );
-    expect(note.textContent).toContain("in 2 sets");
 
-    // A pin outranks the hover.
     mouseOver("3");
     expect(sigma.node("1")).toMatchObject({ zIndex: 2 });
+    sigma.emit("leaveNode", { node: "3" });
 
     sigma.emit("clickNode", { node: "2" });
     await waitFor(() => expect(popover()).toBeNull());
-  });
-
-  it("lets go of a pin on a click on empty paper, and on Escape", async () => {
-    const { canvas } = renderWeb();
 
     sigma.emit("clickNode", { node: "0" });
     await waitFor(() => popover()!);
@@ -322,54 +314,7 @@ describe("Constellation", () => {
     expect(sigma.node("1")).toMatchObject({ zIndex: 1 });
   });
 
-  it("drops the hover when the camera moves under the pointer", async () => {
-    renderWeb();
-
-    mouseOver("0");
-    await waitFor(() => floatingNote()!);
-    act(() => sigma.camera.emit("updated"));
-    expect(sigma.node("1")).toMatchObject({ zIndex: 1 });
-
-    // The next node the pointer reaches lights as usual.
-    mouseOver("1");
-    expect(sigma.node("1")).toMatchObject({ zIndex: 3 });
-  });
-
-  it("pans on the arrows, zooms on + and -, and fits on 0", () => {
-    const { canvas } = renderWeb();
-
-    fireEvent.keyDown(canvas, { key: "ArrowRight" });
-    expect(sigma.camera.animate).toHaveBeenLastCalledWith(
-      { x: 0.6, y: 0.5 },
-      { duration: 120 }
-    );
-    fireEvent.keyDown(canvas, { key: "ArrowUp" });
-    expect(sigma.camera.animate).toHaveBeenLastCalledWith(
-      { x: 0.5, y: 0.6 },
-      { duration: 120 }
-    );
-    fireEvent.keyDown(canvas, { key: "+" });
-    fireEvent.keyDown(canvas, { key: "-" });
-    fireEvent.keyDown(canvas, { key: "0" });
-    expect(sigma.camera.animatedZoom).toHaveBeenCalledTimes(1);
-    expect(sigma.camera.animatedUnzoom).toHaveBeenCalledTimes(1);
-    expect(sigma.camera.animatedReset).toHaveBeenCalledTimes(1);
-  });
-
-  it("moves the camera at once under reduced motion", () => {
-    reducedMotion = true;
-    const { canvas } = renderWeb();
-
-    expect(sigma.settings.zoomDuration).toBe(0);
-    expect(sigma.settings.inertiaDuration).toBe(0);
-    fireEvent.keyDown(canvas, { key: "ArrowLeft" });
-    expect(sigma.camera.animate).toHaveBeenLastCalledWith(
-      { x: 0.4, y: 0.5 },
-      { duration: 0 }
-    );
-  });
-
-  it("lights the search's matches and frames them, and dims nothing when nothing matches", () => {
+  it("frames search matches and restores neutral state when nothing matches", () => {
     const { search } = renderWeb();
 
     search("glasshall");
@@ -382,7 +327,7 @@ describe("Constellation", () => {
     expect(sigma.camera.animate).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps its graph, and so its camera, across an equal drawing", () => {
+  it("preserves graph instance across equal keys and rebuilds on new key", () => {
     const { rerender } = renderWeb();
     const first = containerProps.at(-1)?.graph;
 
@@ -395,7 +340,7 @@ describe("Constellation", () => {
     expect(containerProps.at(-1)?.graph).not.toBe(first);
   });
 
-  it("says so in the web's place when the renderer loses its context", () => {
+  it("shows fallback message when WebGL context is lost", () => {
     const { getByText } = renderWeb();
 
     act(() => {

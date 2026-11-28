@@ -40,7 +40,7 @@ const ABLETON = ["tempo", "structure", "clips", "samplePaths", "trackColors"];
 describe("savePairLabel", () => {
   const stamp = (at: string) => ({ at });
 
-  it("gives two saves on one day that day once and both times", () => {
+  it("formats same-day, cross-day, first-save, and 12-hour clock labels", () => {
     expect(
       savePairLabel(
         {
@@ -50,9 +50,7 @@ describe("savePairLabel", () => {
         { asOf, format }
       )
     ).toBe("Sun 14 Jun · 18:32 → 21:05");
-  });
 
-  it("gives saves on two days a day each", () => {
     expect(
       savePairLabel(
         {
@@ -62,18 +60,14 @@ describe("savePairLabel", () => {
         { asOf, format }
       )
     ).toBe("Sat 13 Jun 22:10 → Sun 14 Jun 21:05");
-  });
 
-  it("says a save with nothing before it is the first seen, and today is today", () => {
     expect(
       savePairLabel(
         { before: null, after: stamp("2026-06-20T09:15:00+10:00") },
         { asOf, format }
       )
     ).toBe("Today · 09:15 · first save seen");
-  });
 
-  it("writes the times on the viewer's clock", () => {
     const twelve = formattersFor(
       { ...DEFAULT_FORMAT_PREFS, clock: "12h" },
       ZONE
@@ -107,8 +101,8 @@ describe("SaveDiffCard", () => {
       />
     );
 
-  it("draws the set, the values that moved and the outline", () => {
-    const html = render(
+  it("renders changed diffs, unchanged notice, first-save state, and DAW capability masking", () => {
+    const changed = render(
       diffSave(
         meta(),
         meta({
@@ -119,80 +113,51 @@ describe("SaveDiffCard", () => {
           },
         }),
         ABLETON
-      )
+      ),
+      { daw: "Ableton Live 12.3" }
+    );
+    expect(changed).toContain('role="img"');
+    expect(changed).toContain("ruler-caret");
+    expect(changed).toContain("2 tracks · 1 changed");
+    expect(changed).toContain("+Saturator");
+    expect(changed).toContain("Ableton Live 12.3 · Studio iMac");
+
+    expect(render(diffSave(meta(), meta(), ABLETON))).toContain(
+      "Nothing recorded changed between these saves."
     );
 
-    expect(html).toContain('role="img"');
-    expect(html).toContain("ruler-caret");
-    expect(html).toContain("Clips");
-    expect(html).toContain("2 tracks · 1 changed");
-    expect(html).toContain("+Saturator");
-  });
-
-  it("names where the newer save was made under when", () => {
-    const html = render(diffSave(meta(), meta(), ABLETON), {
-      daw: "Ableton Live 12.3",
-    });
-
-    expect(html).toContain("Sun 14 Jun · 18:32 → 21:05");
-    expect(html).toContain("Ableton Live 12.3 · Studio iMac");
-  });
-
-  it("says so when two saves read the same", () => {
-    const html = render(diffSave(meta(), meta(), ABLETON));
-    expect(html).toContain("Nothing recorded changed between these saves.");
-  });
-
-  it("draws a first save as the set, with nothing marked and no such note", () => {
-    const html = render(diffSave(null, meta(), ABLETON), {
+    const first = render(diffSave(null, meta(), ABLETON), {
       saves: { before: null, after: saves.after },
     });
+    expect(first).toContain("first save seen");
+    expect(first).not.toContain("data-mark=");
+    expect(first).not.toContain("Nothing recorded changed");
 
-    expect(html).toContain("first save seen");
-    expect(html).not.toContain("data-mark=");
-    expect(html).not.toContain("Nothing recorded changed");
+    const tempoOnly = render(
+      diffSave(meta(), meta({ tempo: "130" }), ["tempo"])
+    );
+    expect(tempoOnly).not.toContain("data-diff-row");
+    expect(tempoOnly).toContain("ruler-caret");
   });
 
-  it("draws no skyline or outline for a DAW that does not list its tracks", () => {
-    const html = render(diffSave(meta(), meta({ tempo: "130" }), ["tempo"]));
-
-    expect(html).not.toContain('role="img" aria-label="The set');
-    expect(html).not.toContain("data-diff-row");
-    expect(html).toContain("ruler-caret");
-  });
-
-  it("is a figure captioned by what it is given, when it is a page's proof", () => {
-    const html = renderToStaticMarkup(
+  it("supports figure caption, custom when slot, and header actions", () => {
+    const figure = renderToStaticMarkup(
       <SaveDiffCard
         as="figure"
         diff={diffSave(meta(), meta(), ABLETON)}
         saves={saves}
         asOf={asOf}
         timeZone={ZONE}
+        when={<span>Custom range</span>}
+        actions={<button type="button">Changes</button>}
       >
         <figcaption>halogen long outro.als</figcaption>
       </SaveDiffCard>
     );
-
-    expect(html).toMatch(/^<figure[^>]*><figcaption>halogen long outro.als/);
-  });
-
-  it("puts what it is handed in place of the save times, keeping where", () => {
-    const html = render(diffSave(meta(), meta(), ABLETON), {
-      daw: "Ableton Live 12.3",
-      when: <span>From 14 Jun To 14 Jun</span>,
-    });
-
-    expect(html).toContain("<span>From 14 Jun To 14 Jun</span>");
-    expect(html).not.toContain("18:32 → 21:05");
-    expect(html).toContain("Ableton Live 12.3 · Studio iMac");
-  });
-
-  it("sets the controls it is handed in its header", () => {
-    const html = render(diffSave(meta(), meta(), ABLETON), {
-      actions: <button type="button">Changes</button>,
-    });
-    expect(html).toMatch(
+    expect(figure).toMatch(/^<figure[^>]*><figcaption>halogen long outro.als/);
+    expect(figure).toContain("<span>Custom range</span>");
+    expect(figure).not.toContain("18:32 → 21:05");
+    expect(figure).toMatch(
       /<header.*<button type="button">Changes<\/button>.*<\/header>/
     );
   });

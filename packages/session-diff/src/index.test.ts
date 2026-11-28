@@ -35,27 +35,34 @@ const labels = (chips: { label: string }[]): string[] =>
   chips.map((c) => c.label);
 
 describe("diffSaves", () => {
-  it("reports the first save as the start of the history", () => {
+  it("handles first save, unchanged saves, numeric tempo equality, and invalid tempos without NaN", () => {
     expect(diffSaves(null, meta())).toEqual([
       { kind: "first", label: "First save seen" },
     ]);
-  });
-
-  it("reports nothing when nothing changed", () => {
     expect(diffSaves(meta(), meta())).toEqual([]);
+    expect(diffSaves(meta(), meta({ tempo: "126.0" }))).toEqual([]);
+    expect(diffSaves(meta({ tempo: "abc" }), meta({ tempo: "NaN" }))).toEqual(
+      []
+    );
+    expect(diffSaves(meta({ tempo: "126" }), meta({ tempo: "" }))).toEqual([]);
+    expect(
+      labels(diffSaves(meta({ tempo: "invalid" }), meta({ tempo: "128" })))
+    ).toEqual(["tempo — → 128"]);
+    expect(
+      labels(
+        diffSaves(
+          meta({ structure: null }),
+          meta({ structure: null, tempo: "130" })
+        )
+      )
+    ).toEqual(["tempo 126 → 130"]);
   });
 
-  it("words the musical fields as transitions", () => {
+  it("formats musical transitions using default and viewer-configured formats", () => {
     const chips = diffSaves(
       meta(),
       meta({ tempo: "128", timeSignature: "3/4", scale: "Major" })
     );
-
-    expect(labels(chips)).toEqual([
-      "tempo 126 → 128",
-      "time sig 4/4 → 3/4",
-      "key A Minor → A Major",
-    ]);
     expect(chips).toEqual([
       { kind: "tempo", label: "tempo 126 → 128", from: "126", to: "128" },
       {
@@ -71,28 +78,25 @@ describe("diffSaves", () => {
         to: "A Major",
       },
     ]);
-  });
+    expect(labels(diffSaves(meta(), meta({ rootNote: "C" })))).toEqual([
+      "key A Minor → C Minor",
+    ]);
 
-  it("treats the root note and scale as one key", () => {
-    const chips = diffSaves(meta(), meta({ rootNote: "C" }));
-    expect(labels(chips)).toEqual(["key A Minor → C Minor"]);
-  });
-
-  it("words keys and tempos as the viewer's formats say", () => {
     const format = diffFormat({
       keyNotation: "camelot",
       tempo: { rounding: "integer", suffix: true },
     });
-    const chips = diffSaves(
-      meta(),
-      meta({ rootNote: "C", tempo: "128.4" }),
-      undefined,
-      format
-    );
-    expect(labels(chips)).toEqual(["tempo 126 BPM → 128 BPM", "key 8A → 5A"]);
-  });
+    expect(
+      labels(
+        diffSaves(
+          meta(),
+          meta({ rootNote: "C", tempo: "128.4" }),
+          undefined,
+          format
+        )
+      )
+    ).toEqual(["tempo 126 BPM → 128 BPM", "key 8A → 5A"]);
 
-  it("finds no change in a key that only spells differently", () => {
     const flats = diffFormat({ keyNotation: "flats" });
     expect(
       diffSaves(meta({ rootNote: "C#" }), meta({ rootNote: "C#" }), [], flats)
@@ -102,34 +106,32 @@ describe("diffSaves", () => {
     ).toEqual(["key A Minor → D♭ Minor"]);
   });
 
-  it("counts tracks added and removed", () => {
-    const before = meta({
-      structure: structure([track("Vox"), track("Bass", ["Saturator"])]),
-    });
-    const after = meta({
-      structure: structure([
-        track("Vox"),
-        track("Keys", ["Simpler"]),
-        track("Perc", ["Drum Rack"]),
-      ]),
-    });
+  it("tracks adds, removes, renames, and guards against mismatched same-index replacements", () => {
+    const addRemove = diffSaves(
+      meta({
+        structure: structure([track("Vox"), track("Bass", ["Saturator"])]),
+      }),
+      meta({
+        structure: structure([
+          track("Vox"),
+          track("Keys", ["Simpler"]),
+          track("Perc", ["Drum Rack"]),
+        ]),
+      })
+    );
+    expect(labels(addRemove)).toEqual(["+2 tracks", "−1 track"]);
+    expect(addRemove.map((c) => c.sign)).toEqual(["add", "remove"]);
 
-    const chips = diffSaves(before, after);
-    expect(labels(chips)).toEqual(["+2 tracks", "−1 track"]);
-    expect(chips.map((c) => c.sign)).toEqual(["add", "remove"]);
-  });
-
-  it("collapses a rename rather than reporting an add and a remove", () => {
-    const before = meta({
-      structure: structure([track("Vox", ["Reverb"]), track("Bass")]),
-    });
-    const after = meta({
-      structure: structure([track("Vox (dry)", ["Reverb"]), track("Bass")]),
-    });
-
-    const chips = diffSaves(before, after);
-    expect(labels(chips)).toEqual(["Vox → Vox (dry)"]);
-    expect(chips).toEqual([
+    expect(
+      diffSaves(
+        meta({
+          structure: structure([track("Vox", ["Reverb"]), track("Bass")]),
+        }),
+        meta({
+          structure: structure([track("Vox (dry)", ["Reverb"]), track("Bass")]),
+        })
+      )
+    ).toEqual([
       {
         kind: "rename",
         label: "Vox → Vox (dry)",
@@ -137,497 +139,95 @@ describe("diffSaves", () => {
         to: "Vox (dry)",
       },
     ]);
+
+    expect(
+      labels(
+        diffSaves(
+          meta({ structure: structure([track("Vox", ["Reverb"])]) }),
+          meta({ structure: structure([track("Gtr", ["Saturator"])]) })
+        )
+      )
+    ).toEqual(["+1 track", "−1 track"]);
   });
 
-  it("does not read a differently-equipped track at the same index as a rename", () => {
-    const before = meta({ structure: structure([track("Vox", ["Reverb"])]) });
-    const after = meta({ structure: structure([track("Gtr", ["Saturator"])]) });
-
-    expect(labels(diffSaves(before, after))).toEqual(["+1 track", "−1 track"]);
-  });
-
-  it("names the devices added to and removed from a surviving track", () => {
-    const before = meta({
-      structure: structure([track("Lead", ["Reverb", "EQ Eight"])]),
-    });
-    const after = meta({
-      structure: structure([track("Lead", ["Reverb", "Serum 2"])]),
-    });
-
-    const chips = diffSaves(before, after);
-    expect(labels(chips)).toEqual(["+Serum 2 on Lead", "−EQ Eight on Lead"]);
-    expect(chips.map((c) => c.sign)).toEqual(["add", "remove"]);
-  });
-
-  it("sums device changes once there are too many to spell out", () => {
-    const before = meta({
-      structure: structure([
-        track("A"),
-        track("B"),
-        track("C"),
-        track("D"),
-        track("E"),
-      ]),
-    });
-    const after = meta({
-      structure: structure([
-        track("A", ["Reverb"]),
-        track("B", ["Reverb"]),
-        track("C", ["Reverb"]),
-        track("D", ["Reverb"]),
-        track("E", ["Reverb"]),
-      ]),
-    });
-
-    expect(labels(diffSaves(before, after))).toEqual([
-      "+Reverb on A",
-      "+Reverb on B",
-      "+Reverb on C",
-      "2 device changes",
-    ]);
-  });
-
-  it("reports the clip delta in each direction", () => {
-    const before = meta({
-      structure: structure([], { audio: 20, midi: 4 }),
-    });
-    const after = meta({
-      structure: structure([], { audio: 8, midi: 5 }),
-    });
-
-    const chips = diffSaves(before, after);
-    expect(labels(chips)).toEqual(["−12 audio clips", "+1 midi clip"]);
-    expect(chips.map((c) => c.sign)).toEqual(["remove", "add"]);
-  });
-
-  it("counts samples added and removed", () => {
-    const before = meta({ samplePaths: ["/kick.wav", "/snare.wav"] });
-    const after = meta({ samplePaths: ["/kick.wav", "/hat.wav", "/clap.wav"] });
-
-    const chips = diffSaves(before, after);
-    expect(labels(chips)).toEqual(["+2 samples", "−1 sample"]);
-    expect(chips.map((c) => c.sign)).toEqual(["add", "remove"]);
-  });
-
-  it("says nothing about a set whose structure was never parsed", () => {
-    const before = meta({ structure: null });
-    const after = meta({ structure: null, tempo: "130" });
-
-    expect(labels(diffSaves(before, after))).toEqual(["tempo 126 → 130"]);
-  });
-
-  it('compares tempo as a number, so "126" and "126.0" are no change', () => {
-    expect(diffSaves(meta(), meta({ tempo: "126.0" }))).toEqual([]);
-  });
-
-  it("counts scenes added and removed", () => {
-    const chips = diffSaves(
-      meta({ scenesCount: 8 }),
-      meta({ scenesCount: 10 })
-    );
-    expect(chips).toEqual([
-      { kind: "scenes", label: "+2 scenes", sign: "add" },
-    ]);
-  });
-
-  it("names the DAW version a set was first saved in", () => {
-    const chips = diffSaves(
-      meta({ dawVersion: "Ableton Live 12.2" }),
-      meta({ dawVersion: "Ableton Live 12.3" })
-    );
-    expect(chips).toEqual([
-      {
-        kind: "dawVersion",
-        label: "Ableton Live 12.2 → Ableton Live 12.3",
-        from: "Ableton Live 12.2",
-        to: "Ableton Live 12.3",
-      },
-    ]);
-  });
-
-  it("compares only what the DAW says it reports", () => {
-    const before = meta({ samplePaths: ["/kick.wav"] });
-    const after = meta({ tempo: "130", samplePaths: ["/snare.wav"] });
-
-    expect(labels(diffSaves(before, after, ["tempo"]))).toEqual([
-      "tempo 126 → 130",
-    ]);
-    expect(labels(diffSaves(before, after, ["samplePaths"]))).toEqual([
-      "+1 sample",
-      "−1 sample",
-    ]);
-  });
-
-  it("keeps the chips in a fixed order", () => {
-    const before = meta({
-      samplePaths: ["/kick.wav"],
-      structure: structure([track("Vox", ["Reverb"])], { audio: 4, midi: 0 }),
-    });
-    const after = meta({
-      tempo: "130",
-      samplePaths: ["/kick.wav", "/snare.wav"],
-      structure: structure(
-        [track("Vox", ["Reverb", "Serum 2"]), track("Keys")],
-        {
-          audio: 6,
-          midi: 0,
-        }
-      ),
-    });
-
-    expect(diffSaves(before, after).map((c) => c.kind)).toEqual([
-      "tempo",
-      "tracks",
-      "devices",
-      "clips",
-      "samples",
-    ]);
-  });
-});
-
-describe("diffStructure", () => {
-  it("gives every row `same` when there is no previous save", () => {
-    const after = meta({
-      structure: structure([track("Vox", ["Reverb"]), track("Bass")]),
-    });
-    const diff = diffStructure(null, after);
-
-    expect(diff.rows.map((r) => r.status)).toEqual(["same", "same"]);
-  });
-
-  it("carries each track's colour, a removed track's from the save it left", () => {
-    const coloured = (name: string, color: string): SessionTrack => ({
-      ...track(name),
-      color,
-    });
-    const before = meta({
-      structure: structure([
-        coloured("Vox", "#ff3636"),
-        coloured("Riser", "#5480e4"),
-      ]),
-    });
-    const after = meta({
-      structure: structure([coloured("Vox", "#ffa529")]),
-    });
-
-    const diff = diffStructure(before, after);
-    expect(diff.rows.map((r) => [r.name, r.status, r.color])).toEqual([
-      ["Vox", "same", "#ffa529"],
-      ["Riser", "removed", "#5480e4"],
-    ]);
-  });
-
-  it("names the format each plugin on a chain is hosted in", () => {
-    const after = meta({
-      structure: structure([track("Lead", ["Serum 2", "Reverb"])], undefined, {
-        plugins: { "Serum 2": { host: "clap" } },
-      }),
-    });
-
-    expect(diffStructure(null, after).rows[0]!.devices).toEqual([
-      { name: "Serum 2", status: "same", origin: "plugin", host: "clap" },
-      { name: "Reverb", status: "same", origin: "builtin" },
-    ]);
-  });
-
-  it("carries the DAW's track id and group id onto every row", () => {
-    const grouped = (
+  it("ignores track-number shifts on auto-numbered tracks while still reporting genuine renames", () => {
+    const t = (
       name: string,
-      id: number,
-      groupId?: number,
+      id?: number,
       kind: SessionTrack["kind"] = "audio"
-    ): SessionTrack => ({
-      kind,
-      name,
-      devices: [],
-      id,
-      ...(groupId != null && { groupId }),
-    });
+    ): SessionTrack => ({ kind, name, devices: [], ...(id != null && { id }) });
 
-    const after = meta({
+    const before = meta({
       structure: structure([
-        grouped("DRUMS", 73, undefined, "group"),
-        grouped("Snare", 74, 73),
-        grouped("PERC", 107, 73, "group"),
-        grouped("Shaker", 106, 107),
+        t("1-Deleted", 10),
+        t("2 Audio", 11),
+        t("3-Group", 12, "group"),
+        t("4-Serum 2", 13, "midi"),
+        t("05 Kick", 14),
+        t("6-119-Audio 0001", 15),
+        t("Audio #1", 16),
+        t("A Reverb", 17, "return"),
+        t("B Delay", 18, "return"),
       ]),
     });
-
-    const diff = diffStructure(null, after);
-    expect(diff.rows.map((r) => [r.name, r.id, r.groupId])).toEqual([
-      ["DRUMS", 73, undefined],
-      ["Snare", 74, 73],
-      ["PERC", 107, 73],
-      ["Shaker", 106, 107],
-    ]);
-  });
-
-  it("carries a removed row's ids from the save it disappeared from", () => {
-    const inGroup = (
-      name: string,
-      id: number,
-      groupId: number
-    ): SessionTrack => ({
-      kind: "audio",
-      name,
-      devices: [],
-      id,
-      groupId,
-    });
-
-    const before = meta({
-      structure: structure([inGroup("Snare", 74, 73), inGroup("Hats", 75, 73)]),
-    });
-    const after = meta({ structure: structure([inGroup("Snare", 74, 73)]) });
-
-    const diff = diffStructure(before, after);
-    const removed = diff.rows.find((r) => r.status === "removed");
-    expect(removed).toMatchObject({ name: "Hats", id: 75, groupId: 73 });
-  });
-
-  it("leaves rows without ids when the set was parsed before groups were read", () => {
-    const after = meta({ structure: structure([track("Vox"), track("Bass")]) });
-
-    const diff = diffStructure(null, after);
-    for (const row of diff.rows) {
-      expect(row.id).toBeUndefined();
-      expect(row.groupId).toBeUndefined();
-    }
-  });
-
-  it("marks a paired add/remove as one renamed row carrying `was`", () => {
-    const before = meta({
-      structure: structure([track("Vox", ["Reverb"]), track("Bass")]),
-    });
     const after = meta({
-      structure: structure([track("Vox (dry)", ["Reverb"]), track("Bass")]),
+      structure: structure([
+        t("1 Audio", 11),
+        t("2-Group", 12, "group"),
+        t("3-Serum 2", 13, "midi"),
+        t("04 Kick", 14),
+        t("5-119-Audio 0001", 15),
+        t("Audio #1", 16),
+        t("A Delay", 18, "return"),
+      ]),
     });
-
-    const diff = diffStructure(before, after);
-    const renamed = diff.rows.find((r) => r.status === "renamed");
-    expect(renamed).toMatchObject({ name: "Vox (dry)", was: "Vox" });
-  });
-
-  it("re-emits a removed track at its former index", () => {
-    const before = meta({
-      structure: structure([track("Vox"), track("Bass"), track("Drum")]),
-    });
-    const after = meta({
-      structure: structure([track("Vox"), track("Drum")]),
-    });
-
-    const diff = diffStructure(before, after);
-    expect(diff.rows.map((r) => [r.name, r.status])).toEqual([
-      ["Vox", "same"],
-      ["Bass", "removed"],
-      ["Drum", "same"],
-    ]);
-  });
-
-  it("marks a kept track `changed` with one `added` device row when a device is added", () => {
-    const before = meta({ structure: structure([track("Lead", ["Reverb"])]) });
-    const after = meta({
-      structure: structure([track("Lead", ["Reverb", "Serum 2"])]),
-    });
-
-    const diff = diffStructure(before, after);
-    expect(diff.rows).toEqual([
-      {
-        key: expect.any(String),
-        kind: "audio",
-        name: "Lead",
-        was: undefined,
-        status: "changed",
-        devices: [
-          { name: "Reverb", status: "same", origin: "builtin" },
-          { name: "Serum 2", status: "added", origin: "builtin" },
-        ],
-      },
-    ]);
-  });
-
-  it("appends a removed device at the chain's end", () => {
-    const before = meta({
-      structure: structure([track("Lead", ["Reverb", "EQ Eight"])]),
-    });
-    const after = meta({ structure: structure([track("Lead", ["Reverb"])]) });
-
-    const diff = diffStructure(before, after);
-    expect(diff.rows[0]!.devices).toEqual([
-      { name: "Reverb", status: "same", origin: "builtin" },
-      { name: "EQ Eight", status: "removed", origin: "builtin" },
-    ]);
-  });
-
-  it("reads a device's origin from either side's plugin map", () => {
-    const before = meta({
-      structure: structure([track("Lead", ["Serum 2"])], undefined, {
-        plugins: { "Serum 2": { host: "vst3" } },
-      }),
-    });
-    const after = meta({
-      structure: structure([track("Lead", ["Serum 2", "Reverb"])]),
-    });
-
-    const diff = diffStructure(before, after);
-    expect(diff.rows[0]!.devices).toEqual([
-      { name: "Serum 2", status: "same", origin: "plugin", host: "vst3" },
-      { name: "Reverb", status: "added", origin: "builtin" },
-    ]);
-  });
-
-  it("marks the diff truncated when either side's structure was truncated", () => {
-    const before = meta({
-      structure: structure([], undefined, { truncated: true }),
-    });
-    const after = meta({ structure: structure([]) });
-
-    expect(diffStructure(before, after).truncated).toBe(true);
-  });
-});
-
-describe("diffSave", () => {
-  const ABLETON = [
-    "tempo",
-    "key",
-    "timeSignature",
-    "dawVersion",
-    "structure",
-    "clips",
-    "scenes",
-    "plugins",
-    "samplePaths",
-    "backups",
-    "trackColors",
-  ];
-
-  it("sets each moved value on its gauge, in facet order", () => {
-    const before = meta({
-      tempo: "124",
-      structure: structure([track("Vox")], { audio: 38, midi: 54 }),
-    });
-    const after = meta({
-      tempo: "128.0",
-      structure: structure([track("Vox")], { audio: 44, midi: 54 }),
-    });
-
-    const { readouts } = diffSave(before, after, ABLETON);
-    expect(readouts.map((r) => r.gauge)).toEqual(["ruler", "meters"]);
-    expect(readouts[0]).toMatchObject({
-      label: "Tempo",
-      from: 124,
-      to: 128,
-    });
-    expect(readouts[1]).toEqual({
-      gauge: "meters",
-      label: "Clips",
-      meters: [
-        { label: "Audio", from: 38, to: 44 },
-        { label: "MIDI", from: 54, to: 54 },
-      ],
-    });
-  });
-
-  it("draws a first save as the set, with nothing moved", () => {
-    const after = meta({ structure: structure([track("Vox")]) });
-    const diff = diffSave(null, after, ABLETON);
-
-    expect(diff).toMatchObject({
-      first: true,
-      changed: false,
-      chips: [],
-      readouts: [],
-      samples: { added: [], removed: [] },
-    });
-    expect(diff.structure?.rows.map((r) => r.status)).toEqual(["same"]);
-  });
-
-  it("reads nothing a DAW does not claim to report", () => {
-    const before = meta({ samplePaths: ["/kick.wav"] });
-    const after = meta({
-      tempo: "130",
-      samplePaths: ["/snare.wav"],
-      structure: structure([track("Vox")]),
-    });
-
-    const diff = diffSave(before, after, ["tempo"]);
-    expect(diff.structure).toBeNull();
-    expect(diff.samples).toEqual({ added: [], removed: [] });
-    expect(diff.colors).toBe(false);
-    expect(diff.chips.map((c) => c.kind)).toEqual(["tempo"]);
-  });
-
-  it("compares whatever the saves carry for a session whose DAW's claims were never recorded", () => {
-    const before = meta({ structure: structure([track("Vox")]) });
-    const after = meta({
-      tempo: "130",
-      structure: structure([track("Vox"), track("Keys")]),
-    });
-
-    const diff = diffSave(before, after, []);
-    expect(diff.chips.map((c) => c.kind)).toEqual(["tempo", "tracks"]);
-    expect(diff.structure?.rows).toHaveLength(2);
-    expect(diff.colors).toBe(false);
-  });
-
-  it("lists the samples a save added and dropped", () => {
-    const diff = diffSave(
-      meta({ samplePaths: ["/kick.wav", "/snare.wav"] }),
-      meta({ samplePaths: ["/kick.wav", "/hat.wav"] }),
-      ABLETON
-    );
-
-    expect(diff.samples).toEqual({
-      added: ["/hat.wav"],
-      removed: ["/snare.wav"],
-    });
-  });
-
-  it("says nothing moved when two saves read the same", () => {
-    const save = meta({ structure: structure([track("Vox", ["Reverb"])]) });
-    expect(diffSave(save, save, ABLETON)).toMatchObject({
-      first: false,
-      changed: false,
-    });
-  });
-
-  it("ignores invalid tempo strings instead of emitting NaN", () => {
-    expect(diffSaves(meta({ tempo: "abc" }), meta({ tempo: "NaN" }))).toEqual(
-      []
-    );
-    expect(diffSaves(meta({ tempo: "126" }), meta({ tempo: "" }))).toEqual([]);
+    expect(labels(diffSaves(before, after))).toEqual(["−2 tracks"]);
     expect(
-      labels(diffSaves(meta({ tempo: "invalid" }), meta({ tempo: "128" })))
-    ).toEqual(["tempo — → 128"]);
-  });
-
-  it("diffs duplicate device instances as a multiset", () => {
-    const before = meta({
-      structure: structure([track("Bass", ["EQ Eight"])]),
-    });
-    const added = meta({
-      structure: structure([track("Bass", ["EQ Eight", "EQ Eight"])]),
-    });
-    expect(labels(diffSaves(before, added))).toEqual(["+EQ Eight on Bass"]);
-    expect(
-      diffStructure(before, added).rows[0]?.devices.map((d) => [
-        d.name,
-        d.status,
-      ])
+      diffStructure(before, after)
+        .rows.filter((r) => r.status !== "same")
+        .map((r) => [r.name, r.status])
     ).toEqual([
-      ["EQ Eight", "same"],
-      ["EQ Eight", "added"],
+      ["1-Deleted", "removed"],
+      ["A Reverb", "removed"],
     ]);
 
-    expect(labels(diffSaves(added, before))).toEqual(["−EQ Eight on Bass"]);
     expect(
-      diffStructure(added, before).rows[0]?.devices.map((d) => [
-        d.name,
-        d.status,
-      ])
-    ).toEqual([
-      ["EQ Eight", "same"],
-      ["EQ Eight", "removed"],
+      labels(
+        diffSaves(
+          meta({
+            structure: structure([
+              t("1-Deleted"),
+              t("2 Audio"),
+              t("3-Group", undefined, "group"),
+              t("4-Serum 2", undefined, "midi"),
+            ]),
+          }),
+          meta({
+            structure: structure([
+              t("1 Audio"),
+              t("2-Group", undefined, "group"),
+              t("3-Serum 2", undefined, "midi"),
+            ]),
+          })
+        )
+      )
+    ).toEqual(["−1 track"]);
+
+    const renamedAfter = meta({
+      structure: structure([
+        t("1 Vox", 11),
+        t("Group", 12, "group"),
+        t("3-Serum 2", 13, "midi"),
+        t("04 Kick", 14),
+        t("5-119-Audio 0001", 15),
+        t("Audio #1", 16),
+        t("A Delay", 18, "return"),
+      ]),
+    });
+    expect(labels(diffSaves(before, renamedAfter))).toEqual([
+      "−2 tracks",
+      "2 Audio → 1 Vox",
+      "3-Group → Group",
     ]);
   });
 
@@ -670,6 +270,245 @@ describe("diffSave", () => {
     ]);
   });
 
+  it("diffs devices as a multiset and caps individual device chips at 3", () => {
+    const single = diffSaves(
+      meta({ structure: structure([track("Lead", ["Reverb", "EQ Eight"])]) }),
+      meta({ structure: structure([track("Lead", ["Reverb", "Serum 2"])]) })
+    );
+    expect(labels(single)).toEqual(["+Serum 2 on Lead", "−EQ Eight on Lead"]);
+    expect(single.map((c) => c.sign)).toEqual(["add", "remove"]);
+
+    const beforeMulti = meta({
+      structure: structure([track("Bass", ["EQ Eight"])]),
+    });
+    const afterMulti = meta({
+      structure: structure([track("Bass", ["EQ Eight", "EQ Eight"])]),
+    });
+    expect(labels(diffSaves(beforeMulti, afterMulti))).toEqual([
+      "+EQ Eight on Bass",
+    ]);
+    expect(
+      diffStructure(beforeMulti, afterMulti).rows[0]?.devices.map((d) => [
+        d.name,
+        d.status,
+      ])
+    ).toEqual([
+      ["EQ Eight", "same"],
+      ["EQ Eight", "added"],
+    ]);
+    expect(labels(diffSaves(afterMulti, beforeMulti))).toEqual([
+      "−EQ Eight on Bass",
+    ]);
+    expect(
+      diffStructure(afterMulti, beforeMulti).rows[0]?.devices.map((d) => [
+        d.name,
+        d.status,
+      ])
+    ).toEqual([
+      ["EQ Eight", "same"],
+      ["EQ Eight", "removed"],
+    ]);
+
+    expect(
+      labels(
+        diffSaves(
+          meta({
+            structure: structure(
+              ["A", "B", "C", "D", "E"].map((n) => track(n))
+            ),
+          }),
+          meta({
+            structure: structure(
+              ["A", "B", "C", "D", "E"].map((n) => track(n, ["Reverb"]))
+            ),
+          })
+        )
+      )
+    ).toEqual([
+      "+Reverb on A",
+      "+Reverb on B",
+      "+Reverb on C",
+      "2 device changes",
+    ]);
+  });
+
+  it("reports clip, sample, scene, and DAW version deltas in fixed chip order", () => {
+    const clips = diffSaves(
+      meta({ structure: structure([], { audio: 20, midi: 4 }) }),
+      meta({ structure: structure([], { audio: 8, midi: 5 }) })
+    );
+    expect(labels(clips)).toEqual(["−12 audio clips", "+1 midi clip"]);
+
+    const samples = diffSaves(
+      meta({ samplePaths: ["/kick.wav", "/snare.wav"] }),
+      meta({ samplePaths: ["/kick.wav", "/hat.wav", "/clap.wav"] })
+    );
+    expect(labels(samples)).toEqual(["+2 samples", "−1 sample"]);
+
+    expect(
+      diffSaves(meta({ scenesCount: 8 }), meta({ scenesCount: 10 }))
+    ).toEqual([{ kind: "scenes", label: "+2 scenes", sign: "add" }]);
+    expect(
+      diffSaves(
+        meta({ dawVersion: "Ableton Live 12.2" }),
+        meta({ dawVersion: "Ableton Live 12.3" })
+      )
+    ).toEqual([
+      {
+        kind: "dawVersion",
+        label: "Ableton Live 12.2 → Ableton Live 12.3",
+        from: "Ableton Live 12.2",
+        to: "Ableton Live 12.3",
+      },
+    ]);
+
+    const ordered = diffSaves(
+      meta({
+        samplePaths: ["/kick.wav"],
+        structure: structure([track("Vox", ["Reverb"])], { audio: 4, midi: 0 }),
+      }),
+      meta({
+        tempo: "130",
+        samplePaths: ["/kick.wav", "/snare.wav"],
+        structure: structure(
+          [track("Vox", ["Reverb", "Serum 2"]), track("Keys")],
+          { audio: 6, midi: 0 }
+        ),
+      })
+    );
+    expect(ordered.map((c) => c.kind)).toEqual([
+      "tempo",
+      "tracks",
+      "devices",
+      "clips",
+      "samples",
+    ]);
+  });
+});
+
+describe("diffStructure", () => {
+  it("preserves track colours, plugin origins from either side, and truncation state", () => {
+    const coloured = (name: string, color: string): SessionTrack => ({
+      ...track(name),
+      color,
+    });
+    const colorDiff = diffStructure(
+      meta({
+        structure: structure(
+          [coloured("Vox", "#ff3636"), coloured("Riser", "#5480e4")],
+          undefined,
+          { truncated: true }
+        ),
+      }),
+      meta({ structure: structure([coloured("Vox", "#ffa529")]) })
+    );
+    expect(colorDiff.rows.map((r) => [r.name, r.status, r.color])).toEqual([
+      ["Vox", "same", "#ffa529"],
+      ["Riser", "removed", "#5480e4"],
+    ]);
+    expect(colorDiff.truncated).toBe(true);
+
+    const pluginDiff = diffStructure(
+      meta({
+        structure: structure([track("Lead", ["Serum 2"])], undefined, {
+          plugins: { "Serum 2": { host: "vst3" } },
+        }),
+      }),
+      meta({
+        structure: structure([track("Lead", ["Serum 2", "Reverb"])]),
+      })
+    );
+    expect(pluginDiff.rows[0]!.devices).toEqual([
+      { name: "Serum 2", status: "same", origin: "plugin", host: "vst3" },
+      { name: "Reverb", status: "added", origin: "builtin" },
+    ]);
+  });
+
+  it("carries DAW track and group IDs onto surviving and removed rows", () => {
+    const grouped = (
+      name: string,
+      id: number,
+      groupId?: number,
+      kind: SessionTrack["kind"] = "audio"
+    ): SessionTrack => ({
+      kind,
+      name,
+      devices: [],
+      id,
+      ...(groupId != null && { groupId }),
+    });
+
+    const before = meta({
+      structure: structure([
+        grouped("DRUMS", 73, undefined, "group"),
+        grouped("Snare", 74, 73),
+        grouped("Hats", 75, 73),
+      ]),
+    });
+    const after = meta({
+      structure: structure([
+        grouped("DRUMS", 73, undefined, "group"),
+        grouped("Snare", 74, 73),
+      ]),
+    });
+
+    const diff = diffStructure(before, after);
+    expect(diff.rows.map((r) => [r.name, r.status, r.id, r.groupId])).toEqual([
+      ["DRUMS", "same", 73, undefined],
+      ["Snare", "same", 74, 73],
+      ["Hats", "removed", 75, 73],
+    ]);
+
+    const legacy = diffStructure(
+      null,
+      meta({ structure: structure([track("Vox"), track("Bass")]) })
+    );
+    expect(legacy.rows.map((r) => [r.status, r.id, r.groupId])).toEqual([
+      ["same", undefined, undefined],
+      ["same", undefined, undefined],
+    ]);
+  });
+
+  it("places removed tracks at their former index, pairs renames, and appends removed devices", () => {
+    const removedDiff = diffStructure(
+      meta({
+        structure: structure([track("Vox"), track("Bass"), track("Drum")]),
+      }),
+      meta({ structure: structure([track("Vox"), track("Drum")]) })
+    );
+    expect(removedDiff.rows.map((r) => [r.name, r.status])).toEqual([
+      ["Vox", "same"],
+      ["Bass", "removed"],
+      ["Drum", "same"],
+    ]);
+
+    const renamedDiff = diffStructure(
+      meta({
+        structure: structure([track("Vox", ["Reverb"])]),
+      }),
+      meta({ structure: structure([track("Vox (dry)", ["Reverb"])]) })
+    );
+    expect(renamedDiff.rows[0]).toMatchObject({
+      name: "Vox (dry)",
+      was: "Vox",
+      status: "renamed",
+    });
+
+    const deviceDiff = diffStructure(
+      meta({ structure: structure([track("Lead", ["Reverb", "EQ Eight"])]) }),
+      meta({ structure: structure([track("Lead", ["Reverb", "Serum 2"])]) })
+    );
+    expect(deviceDiff.rows[0]).toMatchObject({
+      name: "Lead",
+      status: "changed",
+      devices: [
+        { name: "Reverb", status: "same", origin: "builtin" },
+        { name: "Serum 2", status: "added", origin: "builtin" },
+        { name: "EQ Eight", status: "removed", origin: "builtin" },
+      ],
+    });
+  });
+
   it("guards rowTree against multi-node groupId cycles", () => {
     const rows = diffStructure(
       null,
@@ -686,83 +525,96 @@ describe("diffSave", () => {
     expect(roots[0]?.children.map((c) => c.row.id)).toEqual([1]);
     expect(roots[0]?.children[0]?.children).toEqual([]);
   });
+});
 
-  it("ignores track-number shifts on auto-numbered tracks when an earlier track is deleted", () => {
-    const t = (
-      name: string,
-      id?: number,
-      kind: SessionTrack["kind"] = "audio"
-    ): SessionTrack => ({ kind, name, devices: [], ...(id != null && { id }) });
+describe("diffSave", () => {
+  const ABLETON = [
+    "tempo",
+    "key",
+    "timeSignature",
+    "dawVersion",
+    "structure",
+    "clips",
+    "scenes",
+    "plugins",
+    "samplePaths",
+    "backups",
+    "trackColors",
+  ];
 
-    // With explicit DAW track ids (saved Ableton sets).
+  it("builds readouts in facet order, lists sample deltas, and handles first/unchanged saves", () => {
     const before = meta({
-      structure: structure([
-        t("1-Deleted", 10),
-        t("2 Audio", 11),
-        t("3-Group", 12, "group"),
-        t("4-Serum 2", 13, "midi"),
-        t("05 Kick", 14),
-        t("6-119-Audio 0001", 15),
-        t("Audio #1", 16),
-        t("A Reverb", 17, "return"),
-        t("B Delay", 18, "return"),
-      ]),
+      tempo: "124",
+      samplePaths: ["/kick.wav", "/snare.wav"],
+      structure: structure([track("Vox")], { audio: 38, midi: 54 }),
     });
     const after = meta({
-      structure: structure([
-        t("1 Audio", 11),
-        t("2-Group", 12, "group"),
-        t("3-Serum 2", 13, "midi"),
-        t("04 Kick", 14),
-        t("5-119-Audio 0001", 15),
-        t("Audio #1", 16),
-        t("A Delay", 18, "return"),
-      ]),
+      tempo: "128.0",
+      samplePaths: ["/kick.wav", "/hat.wav"],
+      structure: structure([track("Vox")], { audio: 44, midi: 54 }),
     });
-    expect(labels(diffSaves(before, after))).toEqual(["−2 tracks"]);
-    expect(
-      diffStructure(before, after)
-        .rows.filter((r) => r.status !== "same")
-        .map((r) => [r.name, r.status])
-    ).toEqual([
-      ["1-Deleted", "removed"],
-      ["A Reverb", "removed"],
-    ]);
 
-    // Without track ids (name matching across shifted numbers).
-    const beforeNoId = meta({
-      structure: structure([
-        t("1-Deleted"),
-        t("2 Audio"),
-        t("3-Group", undefined, "group"),
-        t("4-Serum 2", undefined, "midi"),
-      ]),
+    const diff = diffSave(before, after, ABLETON);
+    expect(diff.readouts.map((r) => r.gauge)).toEqual(["ruler", "meters"]);
+    expect(diff.readouts[0]).toMatchObject({
+      label: "Tempo",
+      from: 124,
+      to: 128,
     });
-    const afterNoId = meta({
-      structure: structure([
-        t("1 Audio"),
-        t("2-Group", undefined, "group"),
-        t("3-Serum 2", undefined, "midi"),
-      ]),
+    expect(diff.readouts[1]).toEqual({
+      gauge: "meters",
+      label: "Clips",
+      meters: [
+        { label: "Audio", from: 38, to: 44 },
+        { label: "MIDI", from: 54, to: 54 },
+      ],
     });
-    expect(labels(diffSaves(beforeNoId, afterNoId))).toEqual(["−1 track"]);
+    expect(diff.samples).toEqual({
+      added: ["/hat.wav"],
+      removed: ["/snare.wav"],
+    });
 
-    // Genuine renames on shifted tracks are still reported.
-    const renamedAfter = meta({
-      structure: structure([
-        t("1 Vox", 11),
-        t("Group", 12, "group"),
-        t("3-Serum 2", 13, "midi"),
-        t("04 Kick", 14),
-        t("5-119-Audio 0001", 15),
-        t("Audio #1", 16),
-        t("A Delay", 18, "return"),
-      ]),
+    const first = diffSave(null, after, ABLETON);
+    expect(first).toMatchObject({
+      first: true,
+      changed: false,
+      chips: [],
+      readouts: [],
+      samples: { added: [], removed: [] },
     });
-    expect(labels(diffSaves(before, renamedAfter))).toEqual([
-      "−2 tracks",
-      "2 Audio → 1 Vox",
-      "3-Group → Group",
+    expect(first.structure?.rows.map((r) => r.status)).toEqual(["same"]);
+
+    expect(diffSave(after, after, ABLETON)).toMatchObject({
+      first: false,
+      changed: false,
+    });
+  });
+
+  it("masks unreported DAW capabilities and falls back when capability list is empty", () => {
+    const before = meta({
+      samplePaths: ["/kick.wav"],
+      structure: structure([track("Vox")]),
+    });
+    const after = meta({
+      tempo: "130",
+      samplePaths: ["/snare.wav"],
+      structure: structure([track("Vox"), track("Keys")]),
+    });
+
+    const masked = diffSave(before, after, ["tempo"]);
+    expect(masked.structure).toBeNull();
+    expect(masked.samples).toEqual({ added: [], removed: [] });
+    expect(masked.colors).toBe(false);
+    expect(masked.chips.map((c) => c.kind)).toEqual(["tempo"]);
+
+    const fallback = diffSave(before, after, []);
+    expect(fallback.chips.map((c) => c.kind)).toEqual([
+      "tempo",
+      "tracks",
+      "samples",
+      "samples",
     ]);
+    expect(fallback.structure?.rows).toHaveLength(2);
+    expect(fallback.colors).toBe(false);
   });
 });

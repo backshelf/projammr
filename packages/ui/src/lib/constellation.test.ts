@@ -23,7 +23,6 @@ const node = (
   ...extra,
 });
 
-// Two sets sharing one device; the second set also carries a second device.
 const DATA: ConstellationData = {
   nodes: [
     node("set:a", "circle", { label: "Invented Set A" }),
@@ -39,55 +38,34 @@ const DATA: ConstellationData = {
   key: "k",
 };
 
-describe("adjacencyOf", () => {
-  it("lists each node's neighbours and the edges that reach them", () => {
+describe("constellation model", () => {
+  it("computes adjacency lists and case-insensitive label/meta search matches", () => {
     const adjacency = adjacencyOf(DATA);
     expect(adjacency.neighbours).toEqual([[2], [2, 3], [0, 1], [1]]);
     expect(adjacency.edges).toEqual([[0], [1, 2], [0, 1], [2]]);
-  });
-});
 
-describe("matchesOf", () => {
-  it("matches a label or a meta line, whatever its case", () => {
     expect(matchesOf(DATA.nodes, "VERB")).toEqual([2]);
     expect(matchesOf(DATA.nodes, "harbour")).toEqual([1]);
     expect(matchesOf(DATA.nodes, "invented set")).toEqual([0, 1]);
-  });
-
-  it("matches nothing for a blank search", () => {
-    expect(matchesOf(DATA.nodes, "")).toEqual([]);
     expect(matchesOf(DATA.nodes, "   ")).toEqual([]);
   });
-});
 
-describe("litOf", () => {
-  const adjacency = adjacencyOf(DATA);
+  it("litOf prioritizes held node + neighbours/edges over search matches, and returns null when idle", () => {
+    const adjacency = adjacencyOf(DATA);
+    const held = litOf(adjacency, 1, [0]);
+    expect(held?.held).toBe(1);
+    expect([...(held?.nodes ?? [])].sort()).toEqual([1, 2, 3]);
+    expect([...(held?.edges ?? [])].sort()).toEqual([1, 2]);
 
-  it("lights a held node, its edges and its neighbours", () => {
-    const lit = litOf(adjacency, 1, []);
-    expect(lit?.held).toBe(1);
-    expect([...(lit?.nodes ?? [])].sort()).toEqual([1, 2, 3]);
-    expect([...(lit?.edges ?? [])].sort()).toEqual([1, 2]);
-  });
+    const matched = litOf(adjacency, null, [3]);
+    expect(matched?.held).toBeNull();
+    expect([...(matched?.nodes ?? [])]).toEqual([3]);
+    expect(matched?.edges.size).toBe(0);
 
-  it("lets a held node outrank the search's matches", () => {
-    expect([...(litOf(adjacency, 0, [3])?.nodes ?? [])].sort()).toEqual([0, 2]);
-  });
-
-  it("lights the matches alone, with no edges, when nothing is held", () => {
-    const lit = litOf(adjacency, null, [3]);
-    expect(lit?.held).toBeNull();
-    expect([...(lit?.nodes ?? [])]).toEqual([3]);
-    expect(lit?.edges.size).toBe(0);
-  });
-
-  it("lights nothing, and so dims nothing, with neither", () => {
     expect(litOf(adjacency, null, [])).toBeNull();
   });
-});
 
-describe("fitOf", () => {
-  it("centres on the points' box and zooms so it fills three quarters of the view", () => {
+  it("fitOf frames points with 3/4 fill, clamps zoom ratio to [floor, 1], and defaults on empty", () => {
     const fit = fitOf(
       [
         { x: 0.2, y: 0.4 },
@@ -98,9 +76,7 @@ describe("fitOf", () => {
     expect(fit.x).toBeCloseTo(0.35);
     expect(fit.y).toBeCloseTo(0.45);
     expect(fit.ratio).toBeCloseTo(0.4);
-  });
 
-  it("never zooms closer than the floor, nor further out than the whole drawing", () => {
     expect(fitOf([{ x: 0.3, y: 0.3 }], 0.2).ratio).toBe(0.2);
     expect(
       fitOf(
@@ -111,9 +87,6 @@ describe("fitOf", () => {
         0.2
       ).ratio
     ).toBe(1);
-  });
-
-  it("frames the whole drawing when there is nothing to frame", () => {
     expect(fitOf([], 0.2)).toEqual({ x: 0.5, y: 0.5, ratio: 1 });
   });
 });

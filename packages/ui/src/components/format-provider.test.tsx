@@ -15,7 +15,6 @@ import { renderToString } from "react-dom/server";
 
 afterEach(cleanup);
 
-/** A zone other than the one this suite runs in, so a correction shows. */
 const ELSEWHERE = runtimeZone() === "Asia/Tokyo" ? "UTC" : "Asia/Tokyo";
 
 function Zone() {
@@ -28,43 +27,14 @@ const provided = (prefs: FormatPrefs = DEFAULT_FORMAT_PREFS) => (
   </FormatProvider>
 );
 
-describe("useFormat", () => {
-  it("formats at the defaults in this runtime's zone with no provider", () => {
-    render(
-      <Formatted>
-        {(format) => (
-          <p>
-            {format.timeZone} {format.dateTime("2026-08-03T14:05:00Z")}
-          </p>
-        )}
-      </Formatted>
-    );
-
-    const expected = new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date("2026-08-03T14:05:00Z"));
-    expect(screen.getByText(`${runtimeZone()} ${expected}`)).toBeDefined();
-  });
-});
-
 describe("FormatProvider", () => {
-  it("formats the server's HTML in the zone it was handed", () => {
+  it("hydrates cleanly in the server zone before switching to the runtime zone", async () => {
     const container = document.createElement("div");
     container.innerHTML = renderToString(provided());
-
     expect(container.textContent).toBe(ELSEWHERE);
-  });
 
-  it("hydrates in the server's zone, then follows the browser's", async () => {
-    const container = document.createElement("div");
-    container.innerHTML = renderToString(provided());
     document.body.append(container);
     const onRecoverableError = mock();
-
     const root = await act(async () =>
       hydrateRoot(container, provided(), { onRecoverableError })
     );
@@ -75,22 +45,27 @@ describe("FormatProvider", () => {
     container.remove();
   });
 
-  it("reads in the preferred zone over both", () => {
-    render(provided({ ...DEFAULT_FORMAT_PREFS, timeZone: "America/Denver" }));
-
-    expect(screen.getByTestId("zone").textContent).toBe("America/Denver");
-  });
-
-  it("hands its set to a render function through Formatted", () => {
+  it("prefers explicit prefs.timeZone and exposes formatters through Formatted", () => {
     render(
       <FormatProvider
-        prefs={{ ...DEFAULT_FORMAT_PREFS, keyNotation: "camelot" }}
-        zone="UTC"
+        prefs={{
+          ...DEFAULT_FORMAT_PREFS,
+          timeZone: "America/Denver",
+          keyNotation: "camelot",
+        }}
+        zone={ELSEWHERE}
       >
+        <Zone />
         <Formatted>{(format) => <p>{format.key("A", "minor")}</p>}</Formatted>
       </FormatProvider>
     );
 
+    expect(screen.getByTestId("zone").textContent).toBe("America/Denver");
     expect(screen.getByText("8A")).toBeDefined();
+  });
+
+  it("falls back to default runtime zone without a provider", () => {
+    render(<Zone />);
+    expect(screen.getByTestId("zone").textContent).toBe(runtimeZone());
   });
 });

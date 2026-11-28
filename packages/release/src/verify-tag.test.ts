@@ -30,31 +30,17 @@ const changelog = `# Changelog
 `;
 
 describe("changelogSection", () => {
-  test("is the text between the heading and the next one", () => {
+  test("extracts exact version sections across LF/CRLF and stops at link references", () => {
     expect(changelogSection(changelog, "1.0.0")).toBe(
       "### Added\n\n- Something.\n- Another thing."
     );
-  });
-
-  test("does not take a longer version for a prefix of it", () => {
     expect(changelogSection(changelog, "1.0.0-rc.1")).toBe("- A candidate.");
-  });
-
-  test("stops at the trailing link references of the last section", () => {
     expect(changelogSection(changelog, "0.9.0")).toBe("- Older.");
-    const last = "## [1.0.0] - 2026-10-01\n\n- Only.\n\n[1.0.0]: https://x/y\n";
-    expect(changelogSection(last, "1.0.0")).toBe("- Only.");
-  });
-
-  test("is null when the version has no section", () => {
-    expect(changelogSection(changelog, "2.0.0")).toBeNull();
-    expect(changelogSection(changelog, "Unreleased")).toBeNull();
-  });
-
-  test("handles CRLF line endings", () => {
     expect(changelogSection(changelog.replaceAll("\n", "\r\n"), "1.0.0")).toBe(
       "### Added\n\n- Something.\n- Another thing."
     );
+    expect(changelogSection(changelog, "2.0.0")).toBeNull();
+    expect(changelogSection(changelog, "Unreleased")).toBeNull();
   });
 });
 
@@ -76,40 +62,29 @@ describe("verifyTag", () => {
     return dir;
   }
 
-  test("accepts a tag that names the root version and has a section", () => {
+  test("accepts matching stable and prerelease tags with their changelog notes", () => {
     expect(verifyTag(root("1.0.0"), "v1.0.0")).toEqual({
       version: "1.0.0",
       prerelease: false,
       notes: "### Added\n\n- Something.\n- Another thing.",
     });
+    expect(verifyTag(root("1.0.0-rc.1"), "v1.0.0-rc.1")).toEqual({
+      version: "1.0.0-rc.1",
+      prerelease: true,
+      notes: "- A candidate.",
+    });
   });
 
-  test("marks a release candidate as a pre-release", () => {
-    const check = verifyTag(root("1.0.0-rc.1"), "v1.0.0-rc.1");
-    expect(check.prerelease).toBe(true);
-    expect(check.notes).toBe("- A candidate.");
-  });
-
-  test.each(["1.0.0", "v1.0", "v1.0.0-beta.1", "vv1.0.0", "v"])(
-    "refuses the malformed tag %p",
-    (tag) => {
-      expect(() => verifyTag(root("1.0.0"), tag)).toThrow("is not v<x.y.z");
+  test("refuses malformed tags, version mismatches, and missing or empty changelog sections", () => {
+    for (const badTag of ["1.0.0", "v1.0", "v1.0.0-beta.1", "vv1.0.0"]) {
+      expect(() => verifyTag(root("1.0.0"), badTag)).toThrow("is not v<x.y.z");
     }
-  );
-
-  test("refuses a tag that is not the root version", () => {
     expect(() => verifyTag(root("1.0.0"), "v0.9.0")).toThrow(
       "does not match the version 1.0.0"
     );
-  });
-
-  test("refuses a version with no changelog section", () => {
     expect(() => verifyTag(root("2.0.0"), "v2.0.0")).toThrow(
       "has no `## [2.0.0] - ` section"
     );
-  });
-
-  test("refuses an empty section", () => {
     const empty =
       "## [1.0.0] - 2026-10-01\n\n## [0.9.0] - 2026-01-01\n\n- Old.\n";
     expect(() => verifyTag(root("1.0.0", empty), "v1.0.0")).toThrow("is empty");

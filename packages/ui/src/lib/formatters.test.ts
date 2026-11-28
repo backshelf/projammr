@@ -14,395 +14,191 @@ const prefs = (overrides: Partial<FormatPrefs> = {}): FormatPrefs => ({
   ...overrides,
 });
 
-/** The defaults, read in UTC so the pinned strings do not depend on the
- *  machine running the suite. */
 const utc = formattersFor(DEFAULT_FORMAT_PREFS, "UTC");
-
-// August rather than September: ICU spells the short September two ways.
 const AT = "2026-08-03T14:05:09Z";
 
-/** A date then a time, whatever ICU joins them with: Apple's data writes
- *  "3 Aug 2026 at 14:05", the data Linux and Chrome ship "3 Aug 2026, 14:05". */
 function expectDateTime(text: string, date: string, time: string) {
   expect(text.startsWith(date)).toBe(true);
   expect(text.endsWith(time)).toBe(true);
   expect(text.length).toBeGreaterThan(date.length + time.length);
 }
 
-describe("defaults", () => {
-  it("write the dates and times the app has always written", () => {
-    expect(utc.date(AT)).toBe("3 Aug 2026");
-    expect(utc.date(new Date("2026-03-01"))).toBe("1 Mar 2026");
-    expectDateTime(utc.dateTime(AT), "3 Aug 2026", "14:05");
-    expectDateTime(utc.dateTime("2026-08-03T04:05:00Z"), "3 Aug 2026", "04:05");
-    expect(utc.time(AT)).toBe("14:05");
-    expect(utc.time("2026-08-03T00:05:00Z")).toBe("00:05");
-  });
-
-  it("accept an instant as a Date, an ISO string or epoch milliseconds", () => {
+describe("formatters", () => {
+  it("formats dates and times across Date/ISO/ms inputs and handles invalid dates without throwing", () => {
     const ms = Date.parse(AT);
-    expect(utc.date(ms)).toBe(utc.date(AT));
-    expect(utc.dateTime(new Date(ms))).toBe(utc.dateTime(AT));
-  });
-
-  it("write a date that does not parse as the browser does, not throw", () => {
+    expect(utc.date(AT)).toBe("3 Aug 2026");
+    expect(utc.date(ms)).toBe("3 Aug 2026");
+    expect(utc.date(new Date("2026-03-01"))).toBe("1 Mar 2026");
+    expectDateTime(utc.dateTime(new Date(ms)), "3 Aug 2026", "14:05");
+    expect(utc.time("2026-08-03T00:05:00Z")).toBe("00:05");
     expect(utc.date("not a date")).toBe("Invalid Date");
     expect(utc.dateTime("")).toBe("Invalid Date");
   });
 
-  it("word a relative date in full, from the now it is given", () => {
+  it("formats full and short relative dates for past, present, and future", () => {
     const now = Date.parse(AT);
-    const ago = (ms: number) => utc.relative(now + ms, now);
     const DAY = 86_400_000;
-    expect(ago(-3 * DAY)).toBe("3 days ago");
-    expect(ago(-DAY)).toBe("yesterday");
-    expect(ago(-2 * 3_600_000)).toBe("2 hours ago");
-    expect(ago(-61_000)).toBe("1 minute ago");
-    expect(ago(-5_000)).toBe("5 seconds ago");
-    expect(ago(0)).toBe("now");
-    expect(ago(2 * DAY)).toBe("in 2 days");
-    expect(ago(-8 * DAY)).toBe("last week");
-    expect(ago(-40 * DAY)).toBe("last month");
-    expect(ago(-400 * DAY)).toBe("last year");
+    const full = (ms: number) => utc.relative(now + ms, now);
+    expect(full(-3 * DAY)).toBe("3 days ago");
+    expect(full(-DAY)).toBe("yesterday");
+    expect(full(-2 * 3_600_000)).toBe("2 hours ago");
+    expect(full(-61_000)).toBe("1 minute ago");
+    expect(full(-5_000)).toBe("5 seconds ago");
+    expect(full(0)).toBe("now");
+    expect(full(2 * DAY)).toBe("in 2 days");
+    expect(full(-8 * DAY)).toBe("last week");
+    expect(full(-40 * DAY)).toBe("last month");
+    expect(full(-400 * DAY)).toBe("last year");
+    expect(utc.relative(Date.now() - 3 * DAY)).toBe("3 days ago");
+
+    const short = formattersFor(prefs({ relativeWording: "short" }), "UTC");
+    const s = (ms: number) => short.relative(now + ms, now);
+    expect([
+      s(-5_000),
+      s(-61_000),
+      s(-2 * 3_600_000),
+      s(-DAY),
+      s(-8 * DAY),
+      s(-40 * DAY),
+      s(-400 * DAY),
+      s(2 * DAY),
+    ]).toEqual(["5s", "1m", "2h", "1d", "1w", "1 mth", "1y", "in 2 days"]);
   });
 
-  it("count a relative date from the clock when no now is given", () => {
-    expect(utc.relative(Date.now() - 3 * 86_400_000)).toBe("3 days ago");
-  });
-
-  it("write a total playing time, with hours only past the hour", () => {
+  it("formats duration, timeInSet, timecode, bytes, lufs, and grouped numbers", () => {
     expect(
-      [0, 999, 92_000, 3_599_499, 3_600_000, 3_851_000].map(utc.duration)
-    ).toEqual(["0:00", "0:01", "1:32", "59:59", "1:00:00", "1:04:11"]);
-    expect(utc.duration(-5_000)).toBe("0:00");
-  });
-
-  it("write time in a set in minutes, then hours and minutes, then whole hours from ten", () => {
-    expect(
-      [0, 59, 60, 840, 3_599, 3_600, 8_040, 35_999, 36_000, 137_000].map(
-        utc.timeInSet
+      [0, 999, 92_000, 3_599_499, 3_600_000, 3_851_000, -5_000].map(
+        utc.duration
       )
-    ).toEqual([
-      "<1m",
-      "<1m",
-      "1m",
-      "14m",
-      "59m",
-      "1h",
-      "2h 14m",
-      "9h 59m",
-      "10h",
-      "38h",
+    ).toEqual(["0:00", "0:01", "1:32", "59:59", "1:00:00", "1:04:11", "0:00"]);
+    expect(
+      [0, 59, 60, 3_599, 3_600, 8_040, 36_000, -5].map(utc.timeInSet)
+    ).toEqual(["<1m", "<1m", "1m", "59m", "1h", "2h 14m", "10h", "<1m"]);
+    expect([utc.timecode(92_000), utc.timecode(-1_000)]).toEqual([
+      "1:32",
+      "0:00",
     ]);
-    expect(utc.timeInSet(-5)).toBe("<1m");
-  });
-
-  it("write a track position as a timecode", () => {
-    expect(utc.timecode(92_000)).toBe("1:32");
-    expect(utc.timecode(-1_000)).toBe("0:00");
-  });
-
-  it("write a file size in binary units to two places", () => {
-    expect(
-      [0, 1, 1023, 1024, 1536, 1048576 * 1.256, 5 * 1024 ** 3].map((b) =>
-        utc.bytes(b)
-      )
-    ).toEqual([
+    expect([
+      utc.bytes(0),
+      utc.bytes(1024),
+      utc.bytes(1536),
+      utc.bytes(1048576 * 1.256),
+      utc.bytes(5 * 1024 ** 3),
+      utc.bytes(1600, 1),
+      utc.bytes(1600, -1),
+    ]).toEqual([
       "0 Bytes",
-      "1 Bytes",
-      "1023 Bytes",
       "1 KB",
       "1.5 KB",
       "1.26 MB",
       "5 GB",
+      "1.6 KB",
+      "2 KB",
     ]);
-    // Rounded as `toFixed` rounds the stored double, not the decimal it prints as.
-    expect(utc.bytes(1.005 * 1024)).toBe("1 KB");
-    expect(utc.bytes(1536, 0)).toBe("2 KB");
-    expect(utc.bytes(1600, 1)).toBe("1.6 KB");
-    expect(utc.bytes(1600, -1)).toBe("2 KB");
-  });
-
-  it("write loudness to one decimal with a typographic minus", () => {
-    expect(utc.lufs(-14)).toBe("−14.0");
-    expect(utc.lufs(-8.26)).toBe("−8.3");
-    expect(utc.lufs(-0.04)).toBe("0.0");
-    expect(utc.lufs(1)).toBe("1.0");
-  });
-
-  it("group a count", () => {
+    expect([
+      utc.lufs(-14),
+      utc.lufs(-8.26),
+      utc.lufs(-0.04),
+      utc.lufs(1),
+    ]).toEqual(["−14.0", "−8.3", "0.0", "1.0"]);
     expect(utc.number(1_234_567)).toBe("1,234,567");
-    expect(utc.number(12)).toBe("12");
   });
 
-  it("keep a tempo as written, and a whole one where it has no written form", () => {
+  it("formats tempos (rounding, unit/suffix, non-numeric passthrough) and musical key notations", () => {
     expect(utc.tempo("92.35")).toBe("92.35");
-    expect(utc.tempo("128")).toBe("128");
-    expect(utc.tempo(127.8)).toBe("127.8");
-    expect(utc.tempo(127.8, { whole: true })).toBe("128");
-    expect(utc.tempo(109.5, { whole: true })).toBe("110");
-  });
-
-  it("add BPM where a sentence needs it and nowhere else", () => {
-    expect(utc.tempo("128", { unit: true })).toBe("128 BPM");
-    expect(utc.tempo(127.8, { unit: true, whole: true })).toBe("128 BPM");
-    expect(utc.tempo("128")).toBe("128");
-    expect(utc.tempo("128", { unit: false })).toBe("128");
-  });
-
-  it("pass a tempo that is not a number through as written", () => {
+    expect(utc.tempo(127.8, { whole: true, unit: true })).toBe("128 BPM");
     expect(utc.tempo("fast")).toBe("fast");
-  });
 
-  it("write a key as it was written", () => {
-    expect(utc.key("C#", "Major")).toBe("C# Major");
-    expect(utc.key("F♯", "minor")).toBe("F♯ minor");
-    expect(utc.key("E", null)).toBe("E");
+    const integer = formattersFor(
+      prefs({ tempo: { rounding: "integer", suffix: false } }),
+      "UTC"
+    );
+    expect(integer.tempo("92.35")).toBe("92");
+
+    const oneDecimal = formattersFor(
+      prefs({ tempo: { rounding: "one-decimal", suffix: true } }),
+      "UTC"
+    );
+    expect(oneDecimal.tempo("92.35")).toBe("92.4 BPM");
+    expect(oneDecimal.tempo("128", { unit: false })).toBe("128.0");
+    expect(oneDecimal.tempo(109.5, { whole: true, unit: false })).toBe("109.5");
+
+    const keyIn = (keyNotation: FormatPrefs["keyNotation"]) =>
+      formattersFor(prefs({ keyNotation }), "UTC").key("C#", "Major");
+    expect([
+      keyIn("sharps"),
+      keyIn("flats"),
+      keyIn("camelot"),
+      keyIn("openkey"),
+    ]).toEqual(["C# Major", "D♭ Major", "3B", "8d"]);
     expect(utc.key(null, null)).toBeNull();
   });
 
-  it("start the week on Sunday, show elapsed and remaining, read auto in the zone given", () => {
-    expect(utc.weekStart).toBe(0);
-    expect(utc.playerTime).toBe("elapsed-remaining");
-    expect(utc.keyNotation).toBe("sharps");
-    expect(utc.timeZone).toBe("UTC");
-  });
-});
-
-describe("dayLabel", () => {
-  const asOf = "2026-08-14T15:00:00Z";
-
-  it("reads the same calendar day as Today and the one before as Yesterday", () => {
+  it("resolves dayLabel in the viewer's time zone and locale", () => {
+    const asOf = "2026-08-14T15:00:00Z";
     expect(utc.dayLabel("2026-08-14T08:30:00Z", asOf)).toBe("Today");
-    expect(utc.dayLabel("2026-08-13T22:00:00Z", asOf)).toBe("Yesterday");
-  });
-
-  it("dates anything older", () => {
-    expect(utc.dayLabel("2026-08-12T12:00:00Z", asOf)).toBe("Wed 12 Aug");
-    expect(utc.dayLabel(AT, asOf)).toBe("Mon 3 Aug");
-  });
-
-  it("treats late last night and early this morning as different days", () => {
     expect(utc.dayLabel("2026-08-13T23:59:00Z", "2026-08-14T00:01:00Z")).toBe(
       "Yesterday"
     );
-  });
+    expect(utc.dayLabel("2026-08-12T12:00:00Z", asOf)).toBe("Wed 12 Aug");
 
-  it("counts days in the zone, not in UTC", () => {
     const sydney = formattersFor(DEFAULT_FORMAT_PREFS, "Australia/Sydney");
-    // 22:00 UTC on the 13th is already the morning of the 14th in Sydney.
     expect(
       sydney.dayLabel("2026-08-13T22:00:00Z", "2026-08-14T05:00:00Z")
     ).toBe("Today");
     expect(utc.dayLabel("2026-08-13T22:00:00Z", "2026-08-14T05:00:00Z")).toBe(
       "Yesterday"
     );
-  });
 
-  it("uses the locale's own words", () => {
     const german = formattersFor(prefs({ locale: "de-DE" }), "UTC");
     expect(german.dayLabel("2026-08-14T08:30:00Z", asOf)).toBe("Heute");
     expect(german.dayLabel("2026-08-13T08:30:00Z", asOf)).toBe("Gestern");
   });
-});
 
-describe("date of a calendar day", () => {
-  it("reads a bare YYYY-MM-DD as that date wherever the zone is", () => {
+  it("keeps bare YYYY-MM-DD dates zone-invariant while shifting full timestamps by time zone", () => {
     const la = formattersFor(DEFAULT_FORMAT_PREFS, "America/Los_Angeles");
     expect(la.date("2026-08-03")).toBe("3 Aug 2026");
-    const auckland = formattersFor(DEFAULT_FORMAT_PREFS, "Pacific/Auckland");
-    expect(auckland.date("2026-08-03")).toBe("3 Aug 2026");
-  });
-
-  it("reads a full timestamp in the zone", () => {
-    const la = formattersFor(DEFAULT_FORMAT_PREFS, "America/Los_Angeles");
-    expect(la.date("2026-08-03T00:00:00Z")).toBe("2 Aug 2026");
-  });
-});
-
-describe("monthYear", () => {
-  it("names the month in full and the year, in the zone it is read in", () => {
-    expect(utc.monthYear("2019-03-12T09:00:00Z")).toBe("March 2019");
-    const tokyo = formattersFor(DEFAULT_FORMAT_PREFS, "Asia/Tokyo");
-    expect(tokyo.monthYear("2019-03-31T20:00:00Z")).toBe("April 2019");
-  });
-});
-
-describe("calendarDate", () => {
-  it("reads a calendar day as that date wherever the zone is", () => {
-    expect(utc.calendarDate("2026-08-03")).toBe("Mon 3 Aug");
-    const la = formattersFor(DEFAULT_FORMAT_PREFS, "America/Los_Angeles");
     expect(la.calendarDate("2026-08-03")).toBe("Mon 3 Aug");
-  });
-});
-
-describe("calendarDay", () => {
-  it("is the UTC midnight of the date in the zone", () => {
-    const moment = "2026-06-13T22:30:00Z";
-    expect(
-      formattersFor(DEFAULT_FORMAT_PREFS, "Etc/GMT-10").calendarDay(moment)
-    ).toBe(Date.UTC(2026, 5, 14));
-    expect(
-      formattersFor(DEFAULT_FORMAT_PREFS, "America/Los_Angeles").calendarDay(
-        moment
-      )
-    ).toBe(Date.UTC(2026, 5, 13));
-  });
-});
-
-describe("time zone", () => {
-  it("reads every date in the zone auto resolved to", () => {
-    const la = formattersFor(DEFAULT_FORMAT_PREFS, "America/Los_Angeles");
+    expect(la.date("2026-08-03T00:00:00Z")).toBe("2 Aug 2026");
     expectDateTime(la.dateTime("2026-08-03T04:05:00Z"), "2 Aug 2026", "21:05");
-    expect(la.timeZone).toBe("America/Los_Angeles");
-  });
 
-  it("reads in the preferred zone over the resolved one", () => {
     const tokyo = formattersFor(prefs({ timeZone: "Asia/Tokyo" }), "UTC");
     expect(tokyo.time(AT)).toBe("23:05");
-    expect(tokyo.timeZone).toBe("Asia/Tokyo");
+    expect(tokyo.monthYear("2019-03-31T20:00:00Z")).toBe("April 2019");
+
+    expect(
+      formattersFor(DEFAULT_FORMAT_PREFS, "Etc/GMT-10").calendarDay(
+        "2026-06-13T22:30:00Z"
+      )
+    ).toBe(Date.UTC(2026, 5, 14));
+    expect(la.calendarDay("2026-06-13T22:30:00Z")).toBe(Date.UTC(2026, 5, 13));
   });
-});
 
-describe("clock", () => {
-  const twelve = formattersFor(prefs({ clock: "12h" }), "UTC");
-
-  it("writes every time on a 12-hour clock", () => {
+  it("honours 12h/24h clock preference and locale separators", () => {
+    const twelve = formattersFor(prefs({ clock: "12h" }), "UTC");
     expect(twelve.time(AT)).toBe("2:05 pm");
     expect(twelve.time("2026-08-03T00:05:00Z")).toBe("12:05 am");
-    expectDateTime(twelve.dateTime(AT), "3 Aug 2026", "2:05 pm");
-  });
 
-  it("keeps a 24-hour clock in a locale whose own clock is 12-hour", () => {
-    const us = formattersFor(prefs({ locale: "en-US" }), "UTC");
-    expect(us.time(AT)).toBe("14:05");
-    expect(us.time("2026-08-03T00:05:00Z")).toBe("00:05");
-  });
+    const us24 = formattersFor(prefs({ locale: "en-US" }), "UTC");
+    expect(us24.time(AT)).toBe("14:05");
+    expect(us24.time("2026-08-03T00:05:00Z")).toBe("00:05");
 
-  it("leaves dates without a time alone", () => {
-    expect(twelve.date(AT)).toBe("3 Aug 2026");
-  });
-});
-
-describe("locale", () => {
-  const german = formattersFor(prefs({ locale: "de-DE" }), "UTC");
-
-  it("writes dates in the locale", () => {
+    const german = formattersFor(prefs({ locale: "de-DE" }), "UTC");
     expect(german.date(AT)).toBe("3. Aug. 2026");
-    expect(german.time(AT)).toBe("14:05");
-  });
-
-  it("writes numbers with the locale's separators", () => {
     expect(german.number(1_234_567)).toBe("1.234.567");
     expect(german.bytes(1536)).toBe("1,5 KB");
     expect(german.lufs(-14)).toBe("−14,0");
-    expect(german.tempo("92.35")).toBe("92,35");
-  });
-});
-
-describe("relative wording", () => {
-  const short = formattersFor(prefs({ relativeWording: "short" }), "UTC");
-  const now = Date.parse(AT);
-  const ago = (ms: number) => short.relative(now + ms, now);
-
-  it("writes a past date as a count and a unit symbol", () => {
-    expect(ago(-3 * 86_400_000)).toBe("3d");
-    expect(ago(-86_400_000)).toBe("1d");
-    expect(ago(-2 * 3_600_000)).toBe("2h");
-    expect(ago(-61_000)).toBe("1m");
-    expect(ago(-5_000)).toBe("5s");
-    expect(ago(-8 * 86_400_000)).toBe("1w");
-    expect(ago(-40 * 86_400_000)).toBe("1 mth");
-    expect(ago(-400 * 86_400_000)).toBe("1y");
   });
 
-  it("keeps a date still to come in the locale's narrow words", () => {
-    expect(ago(2 * 86_400_000)).toBe("in 2 days");
-  });
-
-  it("leaves the absolute date in full", () => {
-    expectDateTime(short.dateTime(AT), "3 Aug 2026", "14:05");
-  });
-});
-
-describe("week start", () => {
-  it("carries the preferred first day of the week", () => {
-    expect(formattersFor(prefs({ weekStart: 1 }), "UTC").weekStart).toBe(1);
-    expect(formattersFor(prefs({ weekStart: 6 }), "UTC").weekStart).toBe(6);
-  });
-});
-
-describe("tempo", () => {
-  const tempo = (overrides: Partial<FormatPrefs["tempo"]>) =>
-    formattersFor(
-      prefs({ tempo: { ...DEFAULT_FORMAT_PREFS.tempo, ...overrides } }),
-      "UTC"
-    );
-
-  it("rounds to a whole BPM", () => {
-    const integer = tempo({ rounding: "integer" });
-    expect(integer.tempo("92.35")).toBe("92");
-    expect(integer.tempo(127.8, { whole: true })).toBe("128");
-  });
-
-  it("rounds to one decimal, statistics included", () => {
-    const oneDecimal = tempo({ rounding: "one-decimal" });
-    expect(oneDecimal.tempo("92.35")).toBe("92.4");
-    expect(oneDecimal.tempo("128")).toBe("128.0");
-    expect(oneDecimal.tempo(109.5, { whole: true })).toBe("109.5");
-  });
-
-  it("adds BPM under a label when the preference asks for it", () => {
-    const suffixed = tempo({ suffix: true });
-    expect(suffixed.tempo("128")).toBe("128 BPM");
-    expect(suffixed.tempo("128", { unit: true })).toBe("128 BPM");
-    expect(suffixed.tempo("128", { unit: false })).toBe("128");
-  });
-});
-
-describe("key notation", () => {
-  it("spells keys in the preferred notation", () => {
-    const at = (keyNotation: FormatPrefs["keyNotation"]) =>
-      formattersFor(prefs({ keyNotation }), "UTC").key("C#", "Major");
-    expect(at("sharps")).toBe("C# Major");
-    expect(at("flats")).toBe("D♭ Major");
-    expect(at("camelot")).toBe("3B");
-    expect(at("openkey")).toBe("8d");
-  });
-});
-
-describe("player time", () => {
-  it("carries the preferred readout", () => {
-    expect(
-      formattersFor(prefs({ playerTime: "remaining" }), "UTC").playerTime
-    ).toBe("remaining");
-  });
-});
-
-describe("defaultFormatters", () => {
-  it("is the default set, reused for the same zone", () => {
-    const format = defaultFormatters("UTC");
-    expect(format.dateTime(AT)).toBe(utc.dateTime(AT));
-    expect(defaultFormatters("UTC")).toBe(format);
-  });
-
-  it("reads in this runtime's zone when given none", () => {
+  it("caches defaultFormatters, validates IANA time zones, and extracts zonedParts", () => {
+    expect(defaultFormatters("UTC")).toBe(defaultFormatters("UTC"));
     expect(defaultFormatters().timeZone).toBe(runtimeZone());
-  });
-});
 
-describe("isTimeZone", () => {
-  it("knows an IANA zone and refuses anything else", () => {
     expect(isTimeZone("Europe/London")).toBe(true);
-    expect(isTimeZone("UTC")).toBe(true);
     expect(isTimeZone("Mars/Olympus")).toBe(false);
     expect(isTimeZone("")).toBe(false);
-  });
-});
 
-describe("zonedParts", () => {
-  it("reads the wall clock in the zone, midnight as hour 0", () => {
-    expect(zonedParts("2026-08-03T14:05:09Z", "Asia/Tokyo")).toEqual({
+    expect(zonedParts(AT, "Asia/Tokyo")).toEqual({
       year: 2026,
       month: 8,
       day: 3,

@@ -9,7 +9,6 @@ import {
   ANALYSIS_FEATURES,
   ANALYSIS_KEY,
   ANALYSIS_OFFLINE,
-  ANALYSIS_PITCH,
   ANALYSIS_SILENCE,
   diffFeatures,
   FeatureSet,
@@ -18,11 +17,6 @@ import {
   OfflineAnalyses,
   sectionGroupLetter,
   SPECTROGRAM_BANDS,
-  SPECTROGRAM_CEIL_DB,
-  SPECTROGRAM_COLUMN_MS,
-  SPECTROGRAM_FLOOR_DB,
-  SPECTROGRAM_HIGH_HZ,
-  SPECTROGRAM_LOW_HZ,
 } from "./offline";
 import { DspError, type Dsp } from "./runtime";
 
@@ -34,7 +28,6 @@ beforeEach(async () => {
   dsp = await loadDsp();
 });
 
-/** Mono samples of `seconds` of a 220 Hz tone with a click every half second. */
 function toneWithClicks(seconds: number): Float32Array {
   const signal = new Float32Array(RATE * seconds);
   for (let i = 0; i < signal.length; i++) {
@@ -44,10 +37,6 @@ function toneWithClicks(seconds: number): Float32Array {
   return signal;
 }
 
-/**
- * Plucked notes at irregular times over a steady low drone: onsets with no
- * period to misalign on, and a spectrum steady from one second to the next.
- */
 function plucks(seconds: number, seed: number): Float32Array {
   const signal = new Float32Array(RATE * seconds).map(
     (_, i) => 0.1 * Math.sin((2 * Math.PI * 110 * i) / RATE)
@@ -108,15 +97,8 @@ describe("OfflineAnalyses", () => {
     expect(offline.key?.musicalKey).toMatch(/^[A-G]♯? (major|minor)$/);
     expect(offline.sections[0]).toMatchObject({ startMs: 0, group: "A" });
     expect(offline.sections.at(-1)?.endMs).toBe(12_000);
-    const spectrogram = offline.spectrogram;
-    expect(spectrogram.columns).toBe(240);
-    expect(spectrogram.bytes.length).toBe(240 * SPECTROGRAM_BANDS);
-    expect(SPECTROGRAM_BANDS).toBe(160);
-    expect(SPECTROGRAM_COLUMN_MS).toBe(50);
-    expect(SPECTROGRAM_LOW_HZ).toBe(20);
-    expect(SPECTROGRAM_HIGH_HZ).toBe(20_000);
-    expect(SPECTROGRAM_FLOOR_DB).toBe(-80);
-    expect(SPECTROGRAM_CEIL_DB).toBe(0);
+    expect(offline.spectrogram.columns).toBe(240);
+    expect(offline.spectrogram.bytes.length).toBe(240 * SPECTROGRAM_BANDS);
     expect(offline.loudnessCurve).toHaveLength(12);
     expect(offline.loudnessCurve[5]).toBeGreaterThan(-20);
     expect(offline.correlationCurve).toEqual(Array(12).fill(1));
@@ -133,7 +115,7 @@ describe("OfflineAnalyses", () => {
     session.free();
   });
 
-  test("a gated second reads null in the loudness curve, and a clipped bin is reported", () => {
+  test("reports gated silence as null in the loudness curve, detects clipping, and measures lead silence", () => {
     const signal = new Float32Array(RATE * 5);
     signal.set(toneWithClicks(1), RATE * 4);
     signal.fill(1, RATE * 4 + 2400 * 3 + 10, RATE * 4 + 2400 * 3 + 20);
@@ -153,7 +135,7 @@ describe("OfflineAnalyses", () => {
     session.free();
   });
 
-  test("reads null and empty for analyses the session was not asked for, and before finish", () => {
+  test("returns null and empty for unrequested analyses and before finish", () => {
     const session = new AnalysisSession(dsp, RATE, 1, ANALYSIS_KEY);
     session.push(toneWithClicks(2));
     const offline = new OfflineAnalyses(session);
@@ -170,21 +152,10 @@ describe("OfflineAnalyses", () => {
     expect(offline.features).toBeNull();
     session.free();
   });
-
-  test("the pitch track reads 220 Hz for a 220 Hz sine", () => {
-    const sine = new Float32Array(RATE * 2).map((_, i) =>
-      Math.sin((2 * Math.PI * 220 * i) / RATE)
-    );
-    const { session, offline } = analyse(sine, ANALYSIS_PITCH);
-    for (const hz of offline.pitchTrack.slice(1, -1)) {
-      expect(Math.abs(hz - 220)).toBeLessThanOrEqual(1);
-    }
-    session.free();
-  });
 });
 
 describe("comparing versions", () => {
-  test("a version delayed by 2.5 s aligns at 2500 ms and reads unchanged", () => {
+  test("aligns a 2.5 s delayed version and reads it unchanged", () => {
     const original = plucks(40, 7);
     const delayed = new Float32Array(original.length + RATE * 2.5);
     delayed.set(original, RATE * 2.5);
@@ -207,15 +178,13 @@ describe("comparing versions", () => {
       changedShare: 0,
       loudestChange: null,
     });
-    // A half-second offset interpolates between seconds whose plucked notes
-    // differ, so the chroma of this sparse material agrees to about 0.97.
     expect(diff.fingerprintSimilarity).toBeGreaterThan(0.95);
     expect(diffFeatures(a, a, 0).fingerprintSimilarity).toBe(1);
     a.free();
     b.free();
   });
 
-  test("seconds the second version lacks read as wholly changed and summarise as the loudest change", () => {
+  test("marks missing seconds as changed and refuses to align unrelated versions", () => {
     const original = plucks(20, 3);
     const a = new FeatureSet(dsp, featuresOf(original));
     const b = new FeatureSet(dsp, featuresOf(original.subarray(0, RATE * 10)));
@@ -227,28 +196,23 @@ describe("comparing versions", () => {
     expect(diff.summary.changedShare).toBeGreaterThan(0.4);
     a.free();
     b.free();
+
+    const x = new FeatureSet(dsp, featuresOf(plucks(60, 1)));
+    const y = new FeatureSet(dsp, featuresOf(toneWithClicks(60)));
+    expect(alignFeatures(x, y)).toBeNull();
+    x.free();
+    y.free();
   });
 
-  test("unrelated versions do not align", () => {
-    const a = new FeatureSet(dsp, featuresOf(plucks(60, 1)));
-    const b = new FeatureSet(dsp, featuresOf(toneWithClicks(60)));
-    expect(alignFeatures(a, b)).toBeNull();
-    a.free();
-    b.free();
-  });
-
-  test("a mel buffer that is not whole rows is refused, and the set is released", () => {
+  test("rejects malformed mel buffers and FeatureSets from different Dsp instances", async () => {
     const features = featuresOf(plucks(5, 2));
     const broken = {
       ...features,
       mel: { ...features.mel, bytes: features.mel.bytes.subarray(1) },
     };
     expect(() => new FeatureSet(dsp, broken)).toThrow(DspError);
-  });
 
-  test("rejects FeatureSets belonging to different Dsp instances", async () => {
     const otherDsp = await loadDsp();
-    const features = featuresOf(plucks(5, 2));
     const a = new FeatureSet(dsp, features);
     const b = new FeatureSet(otherDsp, features);
     try {

@@ -8,41 +8,37 @@ const DEFAULTS = [
 ];
 
 describe("completeArrangedList", () => {
-  it("returns a full stored list unchanged", () => {
-    const stored = [
+  it("preserves stored ordering and appends missing defaults in default order", () => {
+    const full = [
       { id: "c", shown: false, collapsed: true },
       { id: "a", shown: true, collapsed: false },
       { id: "b", shown: true, collapsed: true },
     ];
-    expect(completeArrangedList(stored, DEFAULTS)).toEqual(stored);
-  });
+    expect(completeArrangedList(full, DEFAULTS)).toEqual(full);
+    expect(completeArrangedList([], DEFAULTS)).toEqual(DEFAULTS);
 
-  it("appends the default's row for each id the stored list leaves out, in default order", () => {
-    const stored = [{ id: "b", shown: false, collapsed: true }];
-    expect(completeArrangedList(stored, DEFAULTS)).toEqual([
+    expect(
+      completeArrangedList(
+        [{ id: "b", shown: false, collapsed: true }],
+        DEFAULTS
+      )
+    ).toEqual([
       { id: "b", shown: false, collapsed: true },
       { id: "a", shown: true, collapsed: false },
       { id: "c", shown: true, collapsed: false },
     ]);
   });
 
-  it("drops stored ids the default does not name and repeats of an id", () => {
-    const stored = [
-      { id: "gone", shown: true, collapsed: false },
-      { id: "b", shown: false, collapsed: false },
-      { id: "b", shown: true, collapsed: true },
-    ];
-    expect(completeArrangedList(stored, DEFAULTS).map((row) => row.id)).toEqual(
-      ["b", "a", "c"]
+  it("drops unknown and duplicate stored ids, keeping the first occurrence", () => {
+    const result = completeArrangedList(
+      [
+        { id: "gone", shown: true, collapsed: false },
+        { id: "b", shown: false, collapsed: false },
+        { id: "b", shown: true, collapsed: true },
+      ],
+      DEFAULTS
     );
-    expect(completeArrangedList(stored, DEFAULTS)[0]).toEqual({
-      id: "b",
-      shown: false,
-      collapsed: false,
-    });
-  });
-
-  it("returns the default for an empty stored list", () => {
-    expect(completeArrangedList([], DEFAULTS)).toEqual(DEFAULTS);
+    expect(result.map((row) => row.id)).toEqual(["b", "a", "c"]);
+    expect(result[0]).toEqual({ id: "b", shown: false, collapsed: false });
   });
 });

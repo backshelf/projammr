@@ -18,7 +18,6 @@ beforeEach(async () => {
   dsp = await loadDsp();
 });
 
-/** `length` samples of a sine at `hz`, starting at sample `offset`. */
 function sine(
   hz: number,
   amplitude: number,
@@ -41,8 +40,6 @@ function interleaveStereo(mono: Float32Array): Float32Array {
   return out;
 }
 
-/** Uniform noise from a fixed seed, so a slope assertion is reproducible
- *  (the same generator `spectrum.test.ts` uses). */
 function whiteNoise(length: number, amplitude: number): Float32Array {
   let seed = 0x2545f491;
   const signal = new Float32Array(length);
@@ -53,12 +50,6 @@ function whiteNoise(length: number, amplitude: number): Float32Array {
   return signal;
 }
 
-/**
- * Feeds a signal to a session, then asserts every band of its average
- * matches `expectedDb` (captured from a direct run of the retired
- * TypeScript `createSpectrumMeter`, `spectrum-reference.fixture.json`) to
- * 0.1 dB.
- */
 function expectSpectrumMatchesReference(
   dsp: Dsp,
   signal: Float32Array,
@@ -76,51 +67,46 @@ function expectSpectrumMatchesReference(
   session.free();
 }
 
-describe("peaks", () => {
-  test("one magnitude per 50 ms, 0..1, a trailing partial bin counts", () => {
+describe("AnalysisSession", () => {
+  test("computes 50 ms peak bins including trailing partial bin, and omits peaks when unflagged", () => {
     const session = new AnalysisSession(dsp, RATE, 1, ANALYSIS_PEAKS);
-    session.push(sine(1000, 0.5, RATE)); // 1 s: 20 full 50 ms bins
-    session.push(sine(1000, 0.9, 100, RATE)); // a short trailing partial bin
+    session.push(sine(1000, 0.5, RATE));
+    session.push(sine(1000, 0.9, 100, RATE));
     session.finish();
 
-    const peaks = session.peaks;
-    expect(peaks).toHaveLength(21);
-    for (const value of peaks.slice(0, 20)) {
+    expect(session.peaks).toHaveLength(21);
+    for (const value of session.peaks.slice(0, 20)) {
       expect(Math.abs(value - 0.5)).toBeLessThan(0.001);
     }
     session.free();
+
+    const unflagged = new AnalysisSession(dsp, RATE, 1, ANALYSIS_LOUDNESS);
+    unflagged.push(sine(1000, 0.5, RATE));
+    unflagged.finish();
+    expect(unflagged.peaks).toHaveLength(0);
+    unflagged.free();
   });
 
-  test("is empty without the peaks flag", () => {
-    const session = new AnalysisSession(dsp, RATE, 1, ANALYSIS_LOUDNESS);
-    session.push(sine(1000, 0.5, RATE));
-    session.finish();
-    expect(session.peaks).toHaveLength(0);
-    session.free();
-  });
-});
-
-describe("loudness", () => {
-  test("a half-amplitude stereo sine reads about -6.0 LUFS and -6.02 dBTP", () => {
+  test("measures LUFS, true peak, LRA, duration, and -Infinity for silence", () => {
     const session = new AnalysisSession(dsp, RATE, 2, ANALYSIS_LOUDNESS);
     session.push(interleaveStereo(sine(1000, 0.5, RATE * 2)));
     session.finish();
 
-    const loudness = session.loudness;
-    expect(Math.abs(loudness.lufs - -6.0)).toBeLessThanOrEqual(0.1);
-    expect(Math.abs(loudness.truePeakDb - -6.02)).toBeLessThanOrEqual(0.05);
-    expect(loudness.lra).toBe(0);
+    expect(Math.abs(session.loudness.lufs - -6.0)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(session.loudness.truePeakDb - -6.02)).toBeLessThanOrEqual(
+      0.05
+    );
+    expect(session.loudness.lra).toBe(0);
+    expect(session.frames).toBe(BigInt(RATE * 2));
+    expect(session.durationMs).toBe(2000);
     session.free();
-  });
 
-  test("silence reads -Infinity", () => {
-    const session = new AnalysisSession(dsp, RATE, 1, ANALYSIS_LOUDNESS);
-    session.push(new Float32Array(RATE));
-    session.finish();
-
-    expect(session.loudness.lufs).toBe(-Infinity);
-    expect(session.loudness.truePeakDb).toBe(-Infinity);
-    session.free();
+    const silent = new AnalysisSession(dsp, RATE, 1, ANALYSIS_LOUDNESS);
+    silent.push(new Float32Array(RATE));
+    silent.finish();
+    expect(silent.loudness.lufs).toBe(-Infinity);
+    expect(silent.loudness.truePeakDb).toBe(-Infinity);
+    silent.free();
   });
 
   test("the absolute gate ignores leading silence", () => {
@@ -140,9 +126,7 @@ describe("loudness", () => {
     sineOnly.free();
   });
 
-  test("a 0.99-amplitude sine reads true peak above 0 dBTP from oversampling", () => {
-    // A cosine's crest lands exactly on a sample (`loudness.rs`'s own
-    // cargo test), isolating the oversampling filter's passband ripple.
+  test("oversampled true peak exceeds 0 dBTP on a 0.99-amplitude sine", () => {
     const quarterCycle = RATE / (4 * 1000);
     const session = new AnalysisSession(dsp, RATE, 2, ANALYSIS_LOUDNESS);
     session.push(interleaveStereo(sine(1000, 0.99, RATE, quarterCycle)));
@@ -151,43 +135,22 @@ describe("loudness", () => {
     expect(session.loudness.truePeakDb).toBeGreaterThan(0);
     session.free();
   });
-});
 
-describe("duration", () => {
-  test("frames and durationMs track every pushed sample", () => {
-    const session = new AnalysisSession(dsp, RATE, 1, 0);
-    session.push(new Float32Array(RATE * 1.5));
-    session.finish();
+  test("matches the reference spectrum average to 0.1 dB across sine, noise, silence, and half-silence", () => {
+    const halfSilence = new Float32Array(RATE * 4);
+    halfSilence.set(sine(440, 0.5, RATE), 0);
 
-    expect(session.frames).toBe(BigInt(RATE * 1.5));
-    expect(session.durationMs).toBe(1500);
-    session.free();
-  });
-});
-
-describe("spectrum", () => {
-  test.each([
-    ["a 440 Hz sine", () => sine(440, 0.5, RATE), spectrumReference.sine440Db],
-    ["white noise", () => whiteNoise(RATE * 4, 0.2), spectrumReference.noiseDb],
-    ["silence", () => new Float32Array(RATE), spectrumReference.silenceDb],
-  ] as const)(
-    "matches the retired TypeScript meter's average on %s to 0.1 dB",
-    (_name, makeSignal, expectedDb) => {
-      expectSpectrumMatchesReference(dsp, makeSignal(), expectedDb);
+    for (const [signal, expectedDb] of [
+      [sine(440, 0.5, RATE), spectrumReference.sine440Db],
+      [whiteNoise(RATE * 4, 0.2), spectrumReference.noiseDb],
+      [new Float32Array(RATE), spectrumReference.silenceDb],
+      [halfSilence, spectrumReference.halfSilenceDb],
+    ] as const) {
+      expectSpectrumMatchesReference(dsp, signal, expectedDb);
     }
-  );
-
-  test("matches the retired TypeScript meter's average on a half-silence signal to 0.1 dB", () => {
-    const signal = new Float32Array(RATE * 4);
-    signal.set(sine(440, 0.5, RATE), 0);
-    expectSpectrumMatchesReference(
-      dsp,
-      signal,
-      spectrumReference.halfSilenceDb
-    );
   });
 
-  test("is null before a full window and without the spectrum flag", () => {
+  test("returns null spectrum before a full window or without the spectrum flag", () => {
     const withoutFlag = new AnalysisSession(dsp, RATE, 1, ANALYSIS_PEAKS);
     withoutFlag.push(sine(440, 0.5, RATE));
     withoutFlag.finish();
@@ -199,23 +162,14 @@ describe("spectrum", () => {
     expect(tooShort.spectrum).toBeNull();
     tooShort.free();
   });
-});
 
-describe("lifecycle", () => {
-  test("an unknown flag bit fails construction with BadArgument", () => {
+  test("validates flag bits, channel alignment on push, and idempotent free", () => {
     expect(() => new AnalysisSession(dsp, RATE, 1, 1 << 13)).toThrow(DspError);
-  });
 
-  test("free is idempotent", () => {
-    const session = new AnalysisSession(dsp, RATE, 1, 0);
-    session.free();
-    expect(() => session.free()).not.toThrow();
-  });
-
-  test("push refuses a sample count that is not a multiple of the channel count", () => {
     const session = new AnalysisSession(dsp, RATE, 2, 0);
     expect(() => session.push(new Float32Array(3))).toThrow(RangeError);
     session.free();
+    expect(() => session.free()).not.toThrow();
   });
 
   test("frees its WASM handle if analysis_spectrum_layout throws during construction", () => {

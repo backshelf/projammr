@@ -19,8 +19,8 @@ import { BackfillRoot } from "./window";
 
 afterEach(teardown);
 
-describe("the window as the app loads it", () => {
-  test("shows the app's view once get_backfill answers, and follows each dit://backfill push", async () => {
+describe("BackfillRoot", () => {
+  test("loads get_backfill, follows dit://backfill step pushes, and surfaces IPC failures", async () => {
     mockBackfillApp(findView());
     render(
       <MotionProvider>
@@ -28,7 +28,6 @@ describe("the window as the app loads it", () => {
       </MotionProvider>
     );
     expect(screen.getByText("Waiting for the app…")).toBeTruthy();
-
     expect(
       await screen.findByText("Choose the folders your Live projects are in.")
     ).toBeTruthy();
@@ -45,9 +44,8 @@ describe("the window as the app loads it", () => {
         screen.getByRole("listbox", { name: "Folders to bring in" })
       ).toBeTruthy()
     );
-  });
 
-  test("says why when the app will not give a view", async () => {
+    await teardown();
     mockIPC(
       () => {
         throw "The app isn't running.";
@@ -59,13 +57,10 @@ describe("the window as the app loads it", () => {
         <BackfillRoot store={createBackfillStore()} />
       </MotionProvider>
     );
-
     expect(await screen.findByText("The app isn't running.")).toBeTruthy();
   });
-});
 
-describe("the window's keys across steps", () => {
-  test("Esc in an open picker closes the picker, not the window", async () => {
+  test("handles Esc inside open pickers without closing window, allows ⌘↩ from pickers, and scopes step keys", async () => {
     const calls = mockBackfillApp(checkView());
     renderWindow(checkView());
 
@@ -75,34 +70,20 @@ describe("the window's keys across steps", () => {
       expect(field.getAttribute("aria-expanded")).toBe("true")
     );
     fireEvent.keyDown(field, { key: "Escape" });
-
     await waitFor(() =>
       expect(field.getAttribute("aria-expanded")).toBe("false")
     );
     expect(argsOf(calls, "backfill_close")).toEqual([]);
-  });
 
-  test("⌘↩ goes on from inside a picker", async () => {
-    const calls = mockBackfillApp(checkView());
-    renderWindow(checkView());
-
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "Goes into" }), {
-      key: "Enter",
-      metaKey: true,
-    });
-
+    fireEvent.keyDown(field, { key: "Enter", metaKey: true });
     await waitFor(() =>
       expect(argsOf(calls, "backfill_start")).toHaveLength(1)
     );
-  });
 
-  test("a step's own keys are off in the others", () => {
-    const calls = mockBackfillApp(findView({ roots: ["/a"] }));
+    await teardown();
+    const findCalls = mockBackfillApp(findView({ roots: ["/a"] }));
     renderWindow(findView({ roots: ["/a"] }));
-
-    // Find has no Back.
     fireEvent.keyDown(window, { key: "[", metaKey: true });
-
-    expect(argsOf(calls, "backfill_back")).toEqual([]);
+    expect(argsOf(findCalls, "backfill_back")).toEqual([]);
   });
 });

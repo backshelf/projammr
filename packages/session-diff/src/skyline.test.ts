@@ -22,7 +22,6 @@ const row = (name: string, over: Partial<TrackRow> = {}): TrackRow => ({
   ...over,
 });
 
-/** DRUMS holding Kick and PERC, PERC holding Shaker, then a lead and a return. */
 const SET: TrackRow[] = [
   row("DRUMS", { kind: "group", id: 1, color: "#ff3636" }),
   row("Kick", { id: 2, groupId: 1 }),
@@ -33,7 +32,7 @@ const SET: TrackRow[] = [
 ];
 
 describe("rowTree", () => {
-  it("nests rows under the group their groupId names", () => {
+  it("nests groups, tracks subtree reach/changes, and promotes orphans with missing groups", () => {
     const [drums, lead, reverb] = rowTree(SET);
 
     expect(drums!.children.map((child) => child.row.name)).toEqual([
@@ -44,67 +43,57 @@ describe("rowTree", () => {
       "Shaker",
     ]);
     expect([lead!.row.name, reverb!.row.name]).toEqual(["Lead", "A Reverb"]);
-  });
-
-  it("measures a group's reach and whether anything inside it changed", () => {
-    const [drums, lead] = rowTree(SET);
-
     expect(subtreeSize(drums!)).toBe(3);
     expect(lastIndexOf(drums!)).toBe(3);
     expect(subtreeChanged(drums!)).toBe(true);
     expect(subtreeChanged(lead!)).toBe(false);
-  });
 
-  it("stands a row whose group is missing at the top of the set", () => {
-    const roots = rowTree([row("Kick", { id: 2, groupId: 99 })]);
-    expect(roots.map((node) => node.row.name)).toEqual(["Kick"]);
+    expect(
+      rowTree([row("Kick", { id: 2, groupId: 99 })]).map((n) => n.row.name)
+    ).toEqual(["Kick"]);
   });
 });
 
 describe("skylineOf", () => {
-  it("raises each bar by its chain, up to the ceiling", () => {
-    const { bars } = skylineOf({
-      rows: [
-        row("Empty"),
-        row("Half", { devices: chain(CHAIN_CEILING / 2) }),
-        row("Heavy", { devices: chain(CHAIN_CEILING * 2) }),
-      ],
-      truncated: false,
-    });
+  it("scales bar levels relative to the heaviest track, capped at CHAIN_CEILING, using kept vs removed chains", () => {
+    expect(
+      skylineOf({
+        rows: [
+          row("Empty"),
+          row("Half", { devices: chain(CHAIN_CEILING / 2) }),
+          row("Heavy", { devices: chain(CHAIN_CEILING * 2) }),
+        ],
+        truncated: false,
+      }).bars.map((b) => b.level)
+    ).toEqual([0, 0.5, 1]);
 
-    expect(bars.map((bar) => bar.level)).toEqual([0, 0.5, 1]);
+    expect(
+      skylineOf({
+        rows: [
+          row("Kick", { devices: chain(1) }),
+          row("Bass", { devices: chain(3) }),
+          row("Pad", { devices: chain(2) }),
+        ],
+        truncated: false,
+      }).bars.map((b) => b.level)
+    ).toEqual([1 / 3, 1, 2 / 3]);
+
+    expect(
+      skylineOf({
+        rows: [
+          row("Lead", {
+            status: "changed",
+            devices: [...chain(2), ...chain(2, "removed")],
+          }),
+          row("Riser", { status: "removed", devices: chain(4, "removed") }),
+        ],
+        truncated: false,
+      }).bars.map((b) => b.level)
+    ).toEqual([0.5, 1]);
   });
 
-  it("measures a surviving track by the chain it kept, a removed one by the chain it had", () => {
-    const { bars } = skylineOf({
-      rows: [
-        row("Lead", {
-          status: "changed",
-          devices: [...chain(2), ...chain(2, "removed")],
-        }),
-        row("Riser", { status: "removed", devices: chain(4, "removed") }),
-      ],
-      truncated: false,
-    });
-
-    expect(bars.map((bar) => bar.level)).toEqual([0.5, 1]);
-  });
-
-  it("stands the set's heaviest track full height, however short its chains", () => {
-    const { bars } = skylineOf({
-      rows: [
-        row("Kick", { devices: chain(1) }),
-        row("Bass", { devices: chain(3) }),
-        row("Pad", { devices: chain(2) }),
-      ],
-      truncated: false,
-    });
-
-    expect(bars.map((bar) => bar.level)).toEqual([1 / 3, 1, 2 / 3]);
-  });
-
-  it("marks what the save did to each track", () => {
-    const { bars } = skylineOf({
+  it("marks track change statuses, return bus boundaries, and nested group spans", () => {
+    const statusSkyline = skylineOf({
       rows: [
         row("Kept"),
         row("New", { status: "added" }),
@@ -114,19 +103,16 @@ describe("skylineOf", () => {
       ],
       truncated: false,
     });
-
-    expect(bars.map((bar) => bar.mark)).toEqual([
+    expect(statusSkyline.bars.map((b) => b.mark)).toEqual([
       null,
       "added",
       "removed",
       "changed",
       "changed",
     ]);
-  });
 
-  it("sets the returns apart from the tracks before them", () => {
-    const { bars } = skylineOf({ rows: SET, truncated: false });
-    expect(bars.map((bar) => bar.busStart)).toEqual([
+    const setSkyline = skylineOf({ rows: SET, truncated: false });
+    expect(setSkyline.bars.map((b) => b.busStart)).toEqual([
       false,
       false,
       false,
@@ -134,11 +120,7 @@ describe("skylineOf", () => {
       false,
       true,
     ]);
-  });
-
-  it("spans each group under the bars it holds, in the group's colour", () => {
-    const { spans } = skylineOf({ rows: SET, truncated: false });
-    expect(spans).toEqual([
+    expect(setSkyline.spans).toEqual([
       { from: 0, to: 3, depth: 0, name: "DRUMS", color: "#ff3636" },
       { from: 2, to: 3, depth: 1, name: "PERC", color: "#5480e4" },
     ]);

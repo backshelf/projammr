@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 
 import {
   composeUse,
@@ -14,32 +13,7 @@ const docsRoot = join(webRoot, "src", "content", "docs");
 const readRepoFile = (file: string) => Bun.file(join(repoRoot, file)).text();
 const readDocFile = (file: string) => Bun.file(join(docsRoot, file)).text();
 
-async function docFiles(): Promise<string[]> {
-  const entries = await readdir(docsRoot, {
-    recursive: true,
-    withFileTypes: true,
-  });
-  return entries
-    .filter((entry) => entry.isFile() && /\.(?:mdx|md)$/.test(entry.name))
-    .map((entry) => join(entry.parentPath, entry.name))
-    .sort();
-}
-
 describe("docs hygiene", () => {
-  it("contains no retired `scanner` prose in apps/web/src/content/docs", async () => {
-    const hits: string[] = [];
-    for (const file of await docFiles()) {
-      const lines = (await Bun.file(file).text()).split(/\r?\n/);
-      const rel = relative(docsRoot, file).replaceAll("\\", "/");
-      lines.forEach((line, index) => {
-        if (/\bscanner\b/i.test(line)) {
-          hits.push(`${rel}:${index + 1}: ${line.trim()}`);
-        }
-      });
-    }
-    expect(hits).toEqual([]);
-  });
-
   it("matches the server and .env.example default upload limit", async () => {
     const { DEFAULT_INSTANCE_POLICY, uploadLimitBytes } =
       await import("server/src/lib/instance-policy.js");

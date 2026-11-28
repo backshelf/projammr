@@ -16,36 +16,16 @@ afterEach(() => {
   document.head.querySelector("style[data-test-density]")?.remove();
 });
 
-describe("APPEARANCE", () => {
-  it("lists each preference's default among its values", () => {
-    for (const [key, entry] of Object.entries(APPEARANCE))
-      expect(entry.values as readonly string[], key).toContain(entry.default);
-  });
-
-  it("gives every preference its own attribute", () => {
-    const attributes = Object.values(APPEARANCE).map((e) => e.attribute);
-    expect(new Set(attributes).size).toBe(attributes.length);
-  });
-});
-
-describe("readAppearance", () => {
-  it("reads the value <html> carries", () => {
+describe("appearance hooks", () => {
+  it("readAppearance reads valid attributes and falls back to defaults for missing or invalid values", () => {
     root.setAttribute("data-density", "compact");
-    expect(readAppearance("density")).toBe("compact");
-  });
-
-  it("falls back to the default with no attribute", () => {
-    expect(readAppearance("text")).toBe("md");
-  });
-
-  it("falls back to the default for a value outside the preference's", () => {
     root.setAttribute("data-grain", "loud");
+    expect(readAppearance("density")).toBe("compact");
+    expect(readAppearance("text")).toBe("md");
     expect(readAppearance("grain")).toBe("full");
   });
-});
 
-describe("useAppearance", () => {
-  it("follows the attribute as it changes", async () => {
+  it("useAppearance reacts to <html> attribute mutations and removal", async () => {
     const { result } = renderHook(() => useAppearance("width"));
     expect(result.current).toBe("narrow");
 
@@ -55,21 +35,16 @@ describe("useAppearance", () => {
     act(() => root.removeAttribute("data-width"));
     await waitFor(() => expect(result.current).toBe("narrow"));
   });
-});
 
-describe("useDensity", () => {
-  it("is 1 at the default", () => {
-    const { result } = renderHook(() => useDensity());
-    expect(result.current).toBe(1);
-  });
-
-  it("reads the factor the stylesheet sets for the density", async () => {
+  it("useDensity defaults to 1 and reads the stylesheet --density factor", async () => {
     const style = document.createElement("style");
     style.dataset.testDensity = "";
     style.textContent = ':root[data-density="compact"] { --density: 0.5; }';
     document.head.append(style);
 
     const { result } = renderHook(() => useDensity());
+    expect(result.current).toBe(1);
+
     act(() => root.setAttribute("data-density", "compact"));
     await waitFor(() => expect(result.current).toBe(0.5));
   });

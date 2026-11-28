@@ -13,8 +13,6 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-motion");
 });
 
-/** Reports what Motion was configured with, what the shared hook answers, and
- *  what the OS alone says, for the three to be compared. */
 function Probe() {
   const { reducedMotion } = use(MotionConfigContext);
   const reduced = useReducedMotion();
@@ -39,43 +37,11 @@ const renderProbe = () => {
 };
 
 describe("MotionProvider", () => {
-  it("follows the OS when <html> carries no data-motion", () => {
+  it("resolves system/absent/unknown data-motion to OS preference and live-updates on reduce/full changes", async () => {
+    document.documentElement.dataset.motion = "invalid";
     const probe = renderProbe();
     expect(probe.dataset.config).toBe("user");
     expect(probe.dataset.reduced).toBe(probe.dataset.system);
-  });
-
-  it("follows the OS for data-motion=system", () => {
-    document.documentElement.dataset.motion = "system";
-    const probe = renderProbe();
-    expect(probe.dataset.config).toBe("user");
-    expect(probe.dataset.reduced).toBe(probe.dataset.system);
-  });
-
-  it("reduces motion for data-motion=reduce, whatever the OS says", () => {
-    document.documentElement.dataset.motion = "reduce";
-    const probe = renderProbe();
-    expect(probe.dataset.config).toBe("always");
-    expect(probe.dataset.reduced).toBe("true");
-  });
-
-  it("runs motion for data-motion=full, whatever the OS says", () => {
-    document.documentElement.dataset.motion = "full";
-    const probe = renderProbe();
-    expect(probe.dataset.config).toBe("never");
-    expect(probe.dataset.reduced).toBe("false");
-  });
-
-  it("treats a value outside the three as system", () => {
-    document.documentElement.dataset.motion = "sometimes";
-    const probe = renderProbe();
-    expect(probe.dataset.config).toBe("user");
-    expect(probe.dataset.reduced).toBe(probe.dataset.system);
-  });
-
-  it("follows the attribute when it changes after mount", async () => {
-    const probe = renderProbe();
-    expect(probe.dataset.config).toBe("user");
 
     act(() => {
       document.documentElement.dataset.motion = "reduce";

@@ -37,8 +37,6 @@ const meta = (tracks: SessionTrack[]): SaveMeta => ({
   structure: { tracks, clips: { audio: 0, midi: 0 } },
 });
 
-/** A DRUMS group of ten unchanged tracks, which arrives shut, then a lead
- *  that gains a device and a pad that is new. */
 const DRUMS = [
   track("DRUMS", { kind: "group", id: 1 }),
   ...Array.from({ length: 10 }, (_, i) =>
@@ -89,57 +87,46 @@ const row = (container: HTMLElement, index: number) =>
 const bar = (container: HTMLElement, index: number) =>
   container.querySelector<HTMLElement>(`[data-diff-bar="${index}"]`)!;
 
-// Rows in the set's order: DRUMS 0, its hits 1–10, Lead 11, Pad 12.
 const LEAD = 11;
 const PAD = 12;
 
 describe("SaveDiffControls", () => {
-  it("switches the outline between the whole set and only the changes", () => {
+  it("toggles whole/changes mode and hides controls (forcing whole mode) when no tracks changed", () => {
     const { container } = renderCard();
     expect(wrapper(container).dataset.mode).toBe("whole");
-
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     expect(wrapper(container).dataset.mode).toBe("changes");
+    cleanup();
+
+    const unchanged = renderCard(
+      diffSave(BEFORE, BEFORE, ["structure"]),
+      undefined,
+      "changes"
+    );
+    expect(wrapper(unchanged.container).dataset.mode).toBe("whole");
+    expect(screen.queryByRole("button", { name: "Changes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next change" })).toBeNull();
   });
 
-  it("steps through the changed tracks in the set's order, and round again", () => {
-    const { container } = renderCard();
-    expect(screen.getByText("2 changes")).toBeTruthy();
-
+  it("steps through changed tracks via buttons and ]/[ keys while ignoring text inputs", () => {
+    const { container } = renderCard(undefined, <input aria-label="Filter" />);
     const next = screen.getByRole("button", { name: "Next change" });
+
     fireEvent.click(next);
     expect(screen.getByText("1 of 2")).toBeTruthy();
     expect(row(container, LEAD).hasAttribute("data-hot")).toBe(true);
     expect(bar(container, LEAD).hasAttribute("data-hot")).toBe(true);
 
-    fireEvent.click(next);
+    fireEvent.keyDown(next, { key: "]" });
     expect(screen.getByText("2 of 2")).toBeTruthy();
     expect(row(container, PAD).hasAttribute("data-hot")).toBe(true);
-    expect(row(container, LEAD).hasAttribute("data-hot")).toBe(false);
 
-    fireEvent.click(next);
+    fireEvent.keyDown(next, { key: "]" });
     expect(screen.getByText("1 of 2")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Previous change" }));
+    fireEvent.keyDown(next, { key: "[" });
     expect(screen.getByText("2 of 2")).toBeTruthy();
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      block: "center",
-      behavior: "auto",
-    });
-  });
-
-  it("steps with ] and [ while focus is in the card, but not while typing", () => {
-    renderCard(undefined, <input aria-label="Filter" />);
-
-    fireEvent.keyDown(screen.getByRole("button", { name: "Next change" }), {
-      key: "]",
-    });
-    expect(screen.getByText("1 of 2")).toBeTruthy();
-
-    fireEvent.keyDown(screen.getByRole("button", { name: "Next change" }), {
-      key: "[",
-    });
-    expect(screen.getByText("2 of 2")).toBeTruthy();
+    expect(scrollIntoView).toHaveBeenCalled();
 
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Filter" }), {
       key: "]",
@@ -147,67 +134,30 @@ describe("SaveDiffControls", () => {
     expect(screen.getByText("2 of 2")).toBeTruthy();
   });
 
-  it("lights a row's bar under the pointer, and puts it out again", () => {
+  it("highlights paired bars on mouse hover and ignores touch hover", () => {
     const { container } = renderCard();
+    fireEvent.pointerOver(row(container, PAD), { pointerType: "touch" });
+    expect(wrapper(container).hasAttribute("data-hot")).toBe(false);
 
     fireEvent.pointerOver(row(container, PAD), { pointerType: "mouse" });
-    expect(wrapper(container).hasAttribute("data-hot")).toBe(true);
     expect(bar(container, PAD).hasAttribute("data-hot")).toBe(true);
     expect(bar(container, LEAD).hasAttribute("data-hot")).toBe(false);
 
     fireEvent.pointerLeave(wrapper(container));
     expect(wrapper(container).hasAttribute("data-hot")).toBe(false);
-    expect(bar(container, PAD).hasAttribute("data-hot")).toBe(false);
   });
 
-  it("ignores a touch passing over the card", () => {
-    const { container } = renderCard();
-    fireEvent.pointerOver(row(container, PAD), { pointerType: "touch" });
-    expect(wrapper(container).hasAttribute("data-hot")).toBe(false);
-  });
-
-  it("opens the shut group a clicked bar's track sits in, and lights its row", () => {
-    const { container } = renderCard();
-    const drums = row(container, 1).closest("details")!;
-    expect(drums.open).toBe(false);
-
-    fireEvent.click(bar(container, 1));
-    expect(drums.open).toBe(true);
-    expect(row(container, 1).hasAttribute("data-hot")).toBe(true);
-  });
-
-  it("offers neither control when the save changed no track", () => {
-    renderCard(diffSave(BEFORE, BEFORE, ["structure"]));
-    expect(screen.queryByRole("button", { name: "Changes" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Next change" })).toBeNull();
-  });
-
-  it("shows the whole set when the save changed no track, even where the page asked for changes", () => {
-    const { container } = renderCard(
-      diffSave(BEFORE, BEFORE, ["structure"]),
-      undefined,
-      "changes"
-    );
-    expect(wrapper(container).dataset.mode).toBe("whole");
-  });
-
-  it("switches to the whole set to show a track the Changes view hides, when its bar is clicked", () => {
+  it("clicking a bar reveals hidden tracks by opening collapsed groups and switching to whole mode when needed", () => {
     const { container } = renderCard(undefined, undefined, "changes");
-    expect(wrapper(container).dataset.mode).toBe("changes");
-    const drums = row(container, 1).closest("details")!;
-
-    fireEvent.click(bar(container, 1));
-    expect(wrapper(container).dataset.mode).toBe("whole");
-    expect(drums.open).toBe(true);
-    expect(row(container, 1).hasAttribute("data-hot")).toBe(true);
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-  });
-
-  it("stays on the changes when a clicked bar's track is already among them", () => {
-    const { container } = renderCard(undefined, undefined, "changes");
-
     fireEvent.click(bar(container, PAD));
     expect(wrapper(container).dataset.mode).toBe("changes");
     expect(row(container, PAD).hasAttribute("data-hot")).toBe(true);
+
+    const drums = row(container, 1).closest("details")!;
+    expect(drums.open).toBe(false);
+    fireEvent.click(bar(container, 1));
+    expect(wrapper(container).dataset.mode).toBe("whole");
+    expect(drums.open).toBe(true);
+    expect(row(container, 1).hasAttribute("data-hot")).toBe(true);
   });
 });

@@ -21,26 +21,17 @@ import { MotionProvider } from "./motion-provider";
 
 afterEach(cleanup);
 
-describe("DropdownMenuContent", () => {
-  it("renders an open menu named by role", () => {
+describe("DropdownMenu", () => {
+  it("renders menu and submenu items, fires onClick/onSelect, and closes on select", async () => {
+    const onClick = mock<(event: unknown) => void>();
+    const onSelect = mock<(event: unknown) => void>();
     render(
-      <DropdownMenu open>
+      <DropdownMenu defaultOpen>
         <DropdownMenuTrigger>Open</DropdownMenuTrigger>
         <DropdownMenuContent>
-          <DropdownMenuItem>Rename</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>,
-      { wrapper: MotionProvider }
-    );
-
-    expect(screen.getByRole("menu")).toBeTruthy();
-  });
-
-  it("shows a submenu trigger and its own content", () => {
-    render(
-      <DropdownMenu open>
-        <DropdownMenuTrigger>Open</DropdownMenuTrigger>
-        <DropdownMenuContent>
+          <DropdownMenuItem onClick={onClick} onSelect={onSelect}>
+            Delete
+          </DropdownMenuItem>
           <DropdownMenuSub open>
             <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
@@ -52,34 +43,14 @@ describe("DropdownMenuContent", () => {
       { wrapper: MotionProvider }
     );
 
-    expect(screen.getByText("More")).toBeTruthy();
     expect(screen.getByText("Nested")).toBeTruthy();
-  });
-});
-
-describe("DropdownMenuItem", () => {
-  it("fires onClick and onSelect when clicked", () => {
-    const onClick = mock<(event: unknown) => void>();
-    const onSelect = mock<(event: unknown) => void>();
-    render(
-      <DropdownMenu open>
-        <DropdownMenuTrigger>Open</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem onClick={onClick} onSelect={onSelect}>
-            Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>,
-      { wrapper: MotionProvider }
-    );
-
     fireEvent.click(screen.getByText("Delete"));
-
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
-  it("keeps the menu open when onSelect calls preventDefault", () => {
+  it("stays open when onSelect calls preventDefault", () => {
     render(
       <DropdownMenu open>
         <DropdownMenuTrigger>Open</DropdownMenuTrigger>
@@ -93,30 +64,10 @@ describe("DropdownMenuItem", () => {
     );
 
     fireEvent.click(screen.getByText("Repeat: off"));
-
     expect(screen.getByRole("menu")).toBeTruthy();
-    expect(screen.getByText("Repeat: off")).toBeTruthy();
   });
 
-  it("closes the menu on a plain select with no prevention", async () => {
-    render(
-      <DropdownMenu defaultOpen>
-        <DropdownMenuTrigger>Open</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem onSelect={() => {}}>Delete</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>,
-      { wrapper: MotionProvider }
-    );
-
-    fireEvent.click(screen.getByText("Delete"));
-
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  });
-});
-
-describe("DropdownMenuCheckboxItem", () => {
-  it("toggles aria-checked when clicked", () => {
+  it("toggles aria-checked on DropdownMenuCheckboxItem", () => {
     function Controlled() {
       const [checked, setChecked] = React.useState(false);
       return (
@@ -139,9 +90,7 @@ describe("DropdownMenuCheckboxItem", () => {
       .getByText("Lyrics mode")
       .closest('[role="menuitemcheckbox"]')!;
     expect(item.getAttribute("aria-checked")).toBe("false");
-
     fireEvent.click(item);
-
     expect(item.getAttribute("aria-checked")).toBe("true");
   });
 });

@@ -10,51 +10,27 @@ const OPTIONS = [
 ] as const;
 
 describe("SegmentedPill", () => {
-  it("marks the active option pressed and the other not", () => {
+  it("exposes accessible group, tracks aria-pressed, and only fires onValueChange for inactive options", () => {
+    const onValueChange = mock();
     render(
       <SegmentedPill
         options={[...OPTIONS]}
         value={"a"}
-        onValueChange={() => {}}
+        onValueChange={onValueChange}
         aria-label={"Side"}
       />
     );
 
+    expect(screen.getByRole("group", { name: "Side" })).not.toBeNull();
     const [a, b] = screen.getAllByRole("button");
     expect(a!.getAttribute("aria-pressed")).toBe("true");
     expect(b!.getAttribute("aria-pressed")).toBe("false");
-  });
 
-  it("calls onValueChange with the clicked option's value", () => {
-    const onValueChange = mock();
-    render(
-      <SegmentedPill
-        options={[...OPTIONS]}
-        value={"a"}
-        onValueChange={onValueChange}
-        aria-label={"Side"}
-      />
-    );
-
-    fireEvent.click(screen.getAllByRole("button")[1]!);
-
-    expect(onValueChange).toHaveBeenCalledWith("b");
-  });
-
-  it("never reports an empty selection when the active pill is clicked again", () => {
-    const onValueChange = mock();
-    render(
-      <SegmentedPill
-        options={[...OPTIONS]}
-        value={"a"}
-        onValueChange={onValueChange}
-        aria-label={"Side"}
-      />
-    );
-
-    fireEvent.click(screen.getAllByRole("button")[0]!);
-
+    fireEvent.click(a!);
     expect(onValueChange).not.toHaveBeenCalled();
+
+    fireEvent.click(b!);
+    expect(onValueChange).toHaveBeenCalledWith("b");
   });
 
   it("disables every option and ignores clicks when disabled", () => {
@@ -74,20 +50,6 @@ describe("SegmentedPill", () => {
       expect((button as HTMLButtonElement).disabled).toBe(true);
     }
     fireEvent.click(buttons[1]!);
-
     expect(onValueChange).not.toHaveBeenCalled();
-  });
-
-  it("names the group for a screen reader", () => {
-    render(
-      <SegmentedPill
-        options={[...OPTIONS]}
-        value={"a"}
-        onValueChange={() => {}}
-        aria-label={"Side"}
-      />
-    );
-
-    expect(screen.getByRole("group", { name: "Side" })).not.toBeNull();
   });
 });

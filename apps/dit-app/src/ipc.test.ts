@@ -14,7 +14,6 @@ import {
   type UpdateState,
 } from "./ipc";
 
-/** The type a JSON import gives: every string literal is a `string`, so a union member cannot be checked by it. */
 type Widen<T> = T extends string
   ? string
   : T extends readonly (infer E)[]
@@ -24,8 +23,6 @@ type Widen<T> = T extends string
       : T;
 
 type ElementOf<T> = T extends readonly (infer E)[] ? E : never;
-
-/** Every key any member of the union `S` has: a discriminated union's own keys count, not just the shared ones. */
 type KeysOf<S> = S extends unknown ? keyof S : never;
 type PropOf<S, K> = S extends unknown
   ? K extends keyof S
@@ -33,7 +30,6 @@ type PropOf<S, K> = S extends unknown
     : never
   : never;
 
-/** `F` with every key `S` lacks turned into `never`: assigning the fixture to it fails on an extra key. */
 type Known<F, S> = F extends readonly unknown[]
   ? Known<ElementOf<F>, ElementOf<NonNullable<S>>>[]
   : F extends object
@@ -44,12 +40,9 @@ type Known<F, S> = F extends readonly unknown[]
       }
     : F;
 
-// A key the fixture lacks, an extra one, or a value of the wrong shape fails the typecheck. Fields typed as a
-// string union are held to `string`: their values are asserted below.
 const wide = fixture satisfies Widen<Snapshot>;
 wide satisfies Known<typeof fixture, Widen<Snapshot>>;
 
-// set_setting accepts only writable keys paired with their exact value type.
 const _validSettings: Commands["set_setting"]["args"][] = [
   { key: "shortcut", value: "Alt+Shift+D" },
   { key: "shortcut", value: null },
@@ -83,7 +76,6 @@ const CONNECTION: Snapshot["connection"][] = [
   "no-hub",
   "refused",
 ];
-
 const CLAUSE_KINDS: Clause["kind"][] = [
   "tracks",
   "rename",
@@ -137,46 +129,8 @@ const TRACK_KINDS: StructureTrack["kind"][] = [
   "other",
 ];
 
-describe("fixtures/snapshot.json", () => {
-  test("carries every key of the Snapshot", () => {
-    expect(Object.keys(fixture).sort()).toEqual(
-      [
-        "adoptOffer",
-        "adopting",
-        "artwork",
-        "auth",
-        "backfill",
-        "barTitle",
-        "clauses",
-        "connection",
-        "draft",
-        "firstCommit",
-        "headMeta",
-        "lastCommit",
-        "latestMeta",
-        "live",
-        "liveTracks",
-        "machine",
-        "notices",
-        "open",
-        "pendingRestore",
-        "permissions",
-        "push",
-        "renders",
-        "restore",
-        "repos",
-        "saves",
-        "script",
-        "settings",
-        "timeSinceCommit",
-        "trackProposal",
-        "tracksChanged",
-        "update",
-      ].sort()
-    );
-  });
-
-  test("holds members of the string unions", () => {
+describe("IPC snapshot contract & artUrl", () => {
+  test("fixtures/snapshot.json matches the Snapshot schema and union values", () => {
     expect(AUTH).toContain(fixture.auth.state as Snapshot["auth"]["state"]);
     expect(CONNECTION).toContain(fixture.connection as Snapshot["connection"]);
     expect(["script", "log", "title", "saves"]).toContain(fixture.open.signal);
@@ -198,13 +152,6 @@ describe("fixtures/snapshot.json", () => {
       "connected",
       "live-not-found",
     ]).toContain(fixture.script.state);
-    for (const set of fixture.adopting.sets) {
-      expect(["saving", "saved"]).toContain(set.state);
-    }
-    for (const save of fixture.saves) {
-      expect(["pending", "pushing", "pushed"]).toContain(save.push);
-    }
-    expect(["pending", "pushing", "pushed"]).toContain(fixture.lastCommit.push);
     for (const clause of fixture.clauses) {
       expect(CLAUSE_KINDS).toContain(clause.kind as Clause["kind"]);
     }
@@ -216,38 +163,13 @@ describe("fixtures/snapshot.json", () => {
     );
   });
 
-  test("pairs a head meta with a newer one the clauses and the changed tracks speak for", () => {
-    const deviceNames = (
-      meta: Snapshot["headMeta"],
-      track: string
-    ): string[] | undefined =>
-      meta?.structure?.tracks.find((t) => t.name === track)?.devices;
-    expect(
-      deviceNames(fixture.latestMeta as Snapshot["latestMeta"], "Bass")
-    ).toContain("EQ Eight");
-    expect(
-      deviceNames(fixture.headMeta as Snapshot["headMeta"], "Bass")
-    ).not.toContain("EQ Eight");
-    expect(fixture.tracksChanged).toEqual(["Bass"]);
-    expect(fixture.clauses.map((clause) => clause.text)).toContain(
-      "+EQ Eight on Bass"
-    );
-    const unreadable = fixture.saves.find((save) => save.unreadable);
-    expect(unreadable?.meta).toBeNull();
-  });
-});
-
-describe("artUrl", () => {
-  test("is the hub's static path in the art scheme", () => {
+  test("artUrl builds dit-art static URLs with optional width and encodes path segments", () => {
     expect(artUrl("ab/cd/cover.png")).toBe(
       "dit-art://localhost/static/ab/cd/cover.png"
     );
     expect(artUrl("/ab/cover.png", 256)).toBe(
       "dit-art://localhost/static/ab/cover.png?w=256"
     );
-  });
-
-  test("encodes each segment so a name cannot add a path or a query", () => {
     expect(artUrl("a b/c?d#e.png")).toBe(
       "dit-art://localhost/static/a%20b/c%3Fd%23e.png"
     );

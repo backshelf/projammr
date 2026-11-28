@@ -12,80 +12,7 @@ import { ConfirmDeleteDialog } from "./confirm-delete-dialog";
 afterEach(cleanup);
 
 describe("ConfirmDeleteDialog", () => {
-  it("renders the confirm button as the destructive variant", () => {
-    render(
-      <ConfirmDeleteDialog
-        open
-        onOpenChange={() => {}}
-        title="Delete track?"
-        onConfirm={() => {}}
-      />
-    );
-
-    const confirmButton = screen.getByRole("button", { name: "Delete" });
-    expect(confirmButton.className).toContain("text-destructive");
-  });
-
-  it("keeps Delete disabled until confirmText matches exactly", () => {
-    render(
-      <ConfirmDeleteDialog
-        open
-        onOpenChange={() => {}}
-        title="Delete My Project?"
-        confirmText="My Project"
-        onConfirm={() => {}}
-      />
-    );
-
-    const confirmButton = screen.getByRole("button", {
-      name: "Delete",
-    }) as HTMLButtonElement;
-    const input = screen.getByLabelText("Type My Project to confirm");
-
-    expect(confirmButton.disabled).toBe(true);
-
-    fireEvent.change(input, { target: { value: "My Proj" } });
-    expect(confirmButton.disabled).toBe(true);
-
-    fireEvent.change(input, { target: { value: "My Project" } });
-    expect(confirmButton.disabled).toBe(false);
-  });
-
-  it("offers its confirm to the modal scope only while Delete is enabled", async () => {
-    const surfaces: ModalSurface[] = [];
-    const push = (surface: ModalSurface) => {
-      surfaces.push(surface);
-      return () => {};
-    };
-    const onConfirm = mock<() => void>();
-    render(
-      <ModalScopeProvider push={push}>
-        <ConfirmDeleteDialog
-          open
-          onOpenChange={() => {}}
-          title="Delete My Project?"
-          confirmText="My Project"
-          onConfirm={onConfirm}
-        />
-      </ModalScopeProvider>
-    );
-
-    // One push for the open dialog; its confirm follows the button's state.
-    expect(surfaces).toHaveLength(1);
-    const surface = surfaces[0]!;
-    expect(surface.confirm).toBeUndefined();
-
-    const input = screen.getByLabelText("Type My Project to confirm");
-    fireEvent.change(input, { target: { value: "My Project" } });
-    expect(surface.confirm).toBeDefined();
-
-    await act(async () => {
-      surface.confirm?.();
-    });
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-  });
-
-  it("calls onConfirm once the typed text matches", async () => {
+  it("gates Delete on exact confirmText match and enables immediately without confirmText", async () => {
     const onConfirm = mock<() => void>();
     render(
       <ConfirmDeleteDialog
@@ -97,18 +24,23 @@ describe("ConfirmDeleteDialog", () => {
       />
     );
 
-    const confirmButton = screen.getByRole("button", { name: "Delete" });
-    fireEvent.change(screen.getByLabelText("Type My Project to confirm"), {
-      target: { value: "My Project" },
-    });
+    const confirmButton = screen.getByRole("button", {
+      name: "Delete",
+    }) as HTMLButtonElement;
+    const input = screen.getByLabelText("Type My Project to confirm");
+
+    expect(confirmButton.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "My Proj" } });
+    expect(confirmButton.disabled).toBe(true);
+
+    fireEvent.change(input, { target: { value: "My Project" } });
+    expect(confirmButton.disabled).toBe(false);
     await act(async () => {
       fireEvent.click(confirmButton);
     });
-
     expect(onConfirm).toHaveBeenCalledTimes(1);
-  });
 
-  it("has no confirmation input when confirmText is not given", () => {
+    cleanup();
     render(
       <ConfirmDeleteDialog
         open
@@ -117,15 +49,48 @@ describe("ConfirmDeleteDialog", () => {
         onConfirm={() => {}}
       />
     );
-
-    const confirmButton = screen.getByRole("button", {
-      name: "Delete",
-    }) as HTMLButtonElement;
-    expect(confirmButton.disabled).toBe(false);
+    expect(
+      (screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("shows the content it is given between the description and the buttons", () => {
+  it("exposes confirm to ModalScopeProvider only while Delete is enabled", async () => {
+    const surfaces: ModalSurface[] = [];
+    const onConfirm = mock<() => void>();
+    render(
+      <ModalScopeProvider
+        push={(surface) => {
+          surfaces.push(surface);
+          return () => {};
+        }}
+      >
+        <ConfirmDeleteDialog
+          open
+          onOpenChange={() => {}}
+          title="Delete My Project?"
+          confirmText="My Project"
+          onConfirm={onConfirm}
+        />
+      </ModalScopeProvider>
+    );
+
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0]!.confirm).toBeUndefined();
+
+    fireEvent.change(screen.getByLabelText("Type My Project to confirm"), {
+      target: { value: "My Project" },
+    });
+    expect(surfaces[0]!.confirm).toBeDefined();
+
+    await act(async () => {
+      surfaces[0]!.confirm?.();
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders custom children between description and action buttons", () => {
     render(
       <ConfirmDeleteDialog
         open

@@ -10,13 +10,11 @@ afterEach(() => {
   cleanup();
 });
 
-/** Shows a toast and reads the theme the toaster rendered it in. */
 async function toastTheme(ui: ReactNode) {
   render(ui);
   act(() => {
     toast("Saved");
   });
-  // Sonner adds a published toast to its list on a timer.
   const list = await waitFor(() => {
     const found = document.querySelector("[data-sonner-theme]");
     if (!found) throw new Error("no toast list yet");
@@ -26,17 +24,7 @@ async function toastTheme(ui: ReactNode) {
 }
 
 describe("Toaster", () => {
-  it("follows next-themes' theme when given none", async () => {
-    expect(
-      await toastTheme(
-        <ThemeProvider attribute="class" defaultTheme="dark">
-          <Toaster />
-        </ThemeProvider>
-      )
-    ).toBe("dark");
-  });
-
-  it("follows next-themes' theme when given an undefined one", async () => {
+  it("inherits next-themes when theme is omitted or undefined, and lets explicit theme override", async () => {
     expect(
       await toastTheme(
         <ThemeProvider attribute="class" defaultTheme="dark">
@@ -44,9 +32,10 @@ describe("Toaster", () => {
         </ThemeProvider>
       )
     ).toBe("dark");
-  });
 
-  it("takes the theme it is given over next-themes'", async () => {
+    act(() => toast.dismiss());
+    cleanup();
+
     expect(
       await toastTheme(
         <ThemeProvider attribute="class" defaultTheme="dark">

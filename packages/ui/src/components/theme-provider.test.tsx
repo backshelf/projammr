@@ -10,43 +10,35 @@ function Hotkey({ toggle }: { toggle: () => void }) {
 afterEach(cleanup);
 
 describe("useThemeHotkey", () => {
-  it("toggles on a bare d", () => {
+  it("toggles on bare d/D and cleans up on unmount", () => {
     const toggle = mock();
-    render(<Hotkey toggle={toggle} />);
+    const { unmount } = render(<Hotkey toggle={toggle} />);
     fireEvent.keyDown(window, { key: "d" });
     fireEvent.keyDown(window, { key: "D" });
     expect(toggle).toHaveBeenCalledTimes(2);
+
+    unmount();
+    fireEvent.keyDown(window, { key: "d" });
+    expect(toggle).toHaveBeenCalledTimes(2);
   });
 
-  it("ignores d with a modifier, on repeat, or already handled", () => {
+  it("ignores modifiers, repeats, prevented events, typing in inputs, and other keys", () => {
     const toggle = mock();
-    render(<Hotkey toggle={toggle} />);
+    const { getByLabelText } = render(<Hotkey toggle={toggle} />);
     fireEvent.keyDown(window, { key: "d", metaKey: true });
     fireEvent.keyDown(window, { key: "d", ctrlKey: true });
     fireEvent.keyDown(window, { key: "d", altKey: true });
     fireEvent.keyDown(window, { key: "d", repeat: true });
+    fireEvent.keyDown(getByLabelText("field"), { key: "d" });
+    fireEvent.keyDown(window, { key: "e" });
+
     const handled = new KeyboardEvent("keydown", {
       key: "d",
       cancelable: true,
     });
     handled.preventDefault();
     window.dispatchEvent(handled);
-    expect(toggle).not.toHaveBeenCalled();
-  });
 
-  it("ignores d typed into a text field and other keys", () => {
-    const toggle = mock();
-    const { getByLabelText } = render(<Hotkey toggle={toggle} />);
-    fireEvent.keyDown(getByLabelText("field"), { key: "d" });
-    fireEvent.keyDown(window, { key: "e" });
-    expect(toggle).not.toHaveBeenCalled();
-  });
-
-  it("stops listening on unmount", () => {
-    const toggle = mock();
-    const { unmount } = render(<Hotkey toggle={toggle} />);
-    unmount();
-    fireEvent.keyDown(window, { key: "d" });
     expect(toggle).not.toHaveBeenCalled();
   });
 });

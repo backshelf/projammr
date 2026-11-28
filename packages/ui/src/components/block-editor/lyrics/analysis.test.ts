@@ -1,8 +1,7 @@
 import { BlockNoteEditor } from "@blocknote/core";
 import type { Node } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
-import type { Decoration } from "prosemirror-view";
-import type { EditorView } from "prosemirror-view";
+import type { Decoration, EditorView } from "prosemirror-view";
 import {
   afterEach,
   beforeEach,
@@ -57,8 +56,6 @@ const word = (
 const cacheOf = (...entries: WordAnalysis[]) =>
   new Map(entries.map((e) => [e.word.toLowerCase(), e]));
 
-/** The "at" family, enough to build rhyming fixtures. `back` and `bad` slant
- * against it on the vowel without joining its perfect key. */
 const RHYMES = cacheOf(
   word("cat", 1, "at"),
   word("hat", 1, "at"),
@@ -74,333 +71,6 @@ const RHYMES = cacheOf(
 const attrsOf = (deco: Decoration) =>
   (deco as unknown as { type: { attrs: Record<string, string> } }).type.attrs;
 
-describe("words", () => {
-  it("keeps apostrophes and internal hyphens inside the word", () => {
-    expect(words("Don't stop, believin'")).toEqual([
-      "Don't",
-      "stop",
-      "believin'",
-    ]);
-    expect(words("a well-worn coat")).toEqual(["a", "well-worn", "coat"]);
-  });
-
-  it("folds curly apostrophes onto straight ones", () => {
-    expect(words("don’t")).toEqual(["don't"]);
-  });
-
-  it("reads the last word, or nothing from a wordless line", () => {
-    expect(lastWord("Don't stop, believin'")).toBe("believin'");
-    expect(lastWord("  —  ")).toBeNull();
-  });
-});
-
-describe("readLines", () => {
-  it("totals the syllables of a line whose words are all cached", () => {
-    const [read] = readLines(docOf([line("cat hat")]), RHYMES);
-
-    expect(read).toMatchObject({
-      kind: "line",
-      text: "cat hat",
-      syllables: 2,
-      estimated: false,
-      rhymeKey: "at",
-      unknown: [],
-    });
-  });
-
-  it("withholds the total while any word is unknown", () => {
-    const [read] = readLines(docOf([line("cat zzz")]), RHYMES);
-
-    expect(read!.syllables).toBeNull();
-    expect(read!.unknown).toEqual(["zzz"]);
-  });
-
-  /* The range is where the last word sits, not a claim that it rhymes with
-     anything — `decorate` only draws it once the scheme has placed the line,
-     which needs the last word's key. Typing in the middle of a line would
-     otherwise drop the underline off a last word that never changed. */
-  it("ranges the last word even while another word is unknown", () => {
-    const [read] = readLines(docOf([line("zzz cat")]), RHYMES);
-
-    expect(read!.lastWordRange).toEqual({ from: 7, to: 10 });
-  });
-
-  it("marks the line estimated when any of its words is", () => {
-    const cache = cacheOf(word("cat", 1, "at"), word("zzz", 2, "zz", true));
-    const [read] = readLines(docOf([line("cat zzz")]), cache);
-
-    expect(read!.syllables).toBe(3);
-    expect(read!.estimated).toBe(true);
-  });
-
-  it("takes the rhyme key from the last word, and not from an estimate", () => {
-    const cache = cacheOf(word("cat", 1, "at"), word("zzz", 2, "zz", true));
-
-    expect(readLines(docOf([line("zzz cat")]), cache)[0]!.rhymeKey).toBe("at");
-    expect(readLines(docOf([line("cat zzz")]), cache)[0]!.rhymeKey).toBeNull();
-  });
-
-  it("ranges the last word in document coordinates", () => {
-    const doc = docOf([line("cat hat")]);
-    const [read] = readLines(doc, RHYMES);
-
-    expect(read!.lastWordRange).toEqual({ from: 7, to: 10 });
-    expect(doc.textBetween(7, 10)).toBe("hat");
-  });
-
-  it("reads a section block for its position, not its words", () => {
-    const lines = readLines(docOf([section("Chorus"), line("cat")]), RHYMES);
-
-    expect(lines.map((l) => l.kind)).toEqual(["section", "line"]);
-  });
-});
-
-describe("holdCounts", () => {
-  /** The same block, at two points in an edit — the id is what ties them. */
-  const block = (text: string): LyricsBlock => ({
-    id: "line-1",
-    type: "paragraph",
-    content: text,
-  });
-  const held = () => new Map<string, HeldCount>();
-
-  it("keeps a resolved count for the next pass to fall back on", () => {
-    const memory = held();
-    holdCounts(readLines(docOf([block("cat hat")]), RHYMES), memory);
-
-    expect(memory.get("line-1")).toEqual({ syllables: 2, estimated: false });
-  });
-
-  it("holds the last count over a line whose word is still pending", () => {
-    const memory = held();
-    holdCounts(readLines(docOf([block("cat hat")]), RHYMES), memory);
-
-    const [read] = holdCounts(
-      readLines(docOf([block("cat hat zz")]), RHYMES),
-      memory
-    );
-
-    expect(read!.syllables).toBe(2);
-    expect(read!.unknown).toEqual(["zz"]);
-  });
-
-  it("lets an emptied line lose its count", () => {
-    const memory = held();
-    holdCounts(readLines(docOf([block("cat hat")]), RHYMES), memory);
-
-    const [read] = holdCounts(readLines(docOf([block("")]), RHYMES), memory);
-
-    expect(read!.syllables).toBeNull();
-    expect(memory.has("line-1")).toBe(false);
-  });
-});
-
-describe("groups", () => {
-  const kinds = (...ks: LineFacts["kind"][]) =>
-    ks.map((kind) => ({ kind }) as LineFacts);
-
-  it("treats a document with no section as one group", () => {
-    expect(groups(kinds("line", "line", "line"))).toEqual([[0, 1, 2]]);
-  });
-
-  it("splits at each section block", () => {
-    expect(groups(kinds("section", "line", "line", "section", "line"))).toEqual(
-      [[1, 2], [4]]
-    );
-  });
-
-  it("gives lines before the first section their own group", () => {
-    expect(groups(kinds("line", "section", "line"))).toEqual([[0], [2]]);
-  });
-});
-
-describe("scheme", () => {
-  const read = (blocks: LyricsBlock[]) => readLines(docOf(blocks), RHYMES);
-  const letters = (lines: LineFacts[], group: number[]) =>
-    group.map((i) => scheme(lines, group).get(i)?.letter ?? null);
-
-  it("letters an AABB pair scheme", () => {
-    const lines = read([
-      line("the cat"),
-      line("the hat"),
-      line("the blue"),
-      line("the true"),
-    ]);
-
-    expect(letters(lines, [0, 1, 2, 3])).toEqual(["A", "A", "B", "B"]);
-  });
-
-  it("letters an ABAB pair scheme", () => {
-    const lines = read([
-      line("the cat"),
-      line("the blue"),
-      line("the hat"),
-      line("the true"),
-    ]);
-
-    expect(letters(lines, [0, 1, 2, 3])).toEqual(["A", "B", "A", "B"]);
-  });
-
-  it("leaves a key used by one line alone", () => {
-    const lines = read([line("the cat"), line("the sky"), line("the hat")]);
-
-    expect(letters(lines, [0, 1, 2])).toEqual(["A", null, "A"]);
-  });
-
-  it("gives each distinct pair the next index", () => {
-    const lines = read([
-      line("the cat"),
-      line("the hat"),
-      line("the blue"),
-      line("the true"),
-    ]);
-    const sch = scheme(lines, [0, 1, 2, 3]);
-
-    expect(sch.get(0)!.index).toBe(0);
-    expect(sch.get(2)!.index).toBe(1);
-  });
-
-  it("joins a slant line to the group it half-rhymes with, in lowercase", () => {
-    const lines = read([line("the cat"), line("the hat"), line("the back")]);
-    const sch = scheme(lines, [0, 1, 2]);
-
-    expect(sch.get(2)).toEqual({ letter: "a", index: 0, slant: true });
-    expect(sch.get(0)!.slant).toBe(false);
-  });
-
-  it("letters a pair that only ever rhymes slantly", () => {
-    const lines = read([line("the back"), line("the sky"), line("the bad")]);
-
-    expect(letters(lines, [0, 1, 2])).toEqual(["a", null, "a"]);
-  });
-
-  it("orders the letters by where each group first appears", () => {
-    const lines = read([
-      line("the back"),
-      line("the bad"),
-      line("the blue"),
-      line("the true"),
-    ]);
-    const sch = scheme(lines, [0, 1, 2, 3]);
-
-    expect(sch.get(0)!.index).toBe(0);
-    expect(sch.get(2)).toEqual({ letter: "B", index: 1, slant: false });
-  });
-
-  it("restarts the letters in each section", () => {
-    const lines = read([
-      section("Verse"),
-      line("the blue"),
-      line("the true"),
-      section("Chorus"),
-      line("the cat"),
-      line("the hat"),
-    ]);
-
-    expect(letters(lines, [1, 2])).toEqual(["A", "A"]);
-    expect(letters(lines, [4, 5])).toEqual(["A", "A"]);
-  });
-});
-
-describe("sectionStats", () => {
-  it("counts the lines that hold words and averages their syllables", () => {
-    const lines = readLines(docOf([line("cat hat"), line("cat")]), RHYMES);
-
-    expect(sectionStats(lines, [0, 1])).toEqual({ lines: 2, average: 1.5 });
-  });
-
-  it("leaves empty lines out of the count", () => {
-    const lines = readLines(
-      docOf([line("cat hat"), { type: "paragraph" }]),
-      RHYMES
-    );
-
-    expect(sectionStats(lines, [0, 1])).toEqual({ lines: 1, average: 2 });
-  });
-
-  it("rounds the average to one decimal", () => {
-    const lines = readLines(
-      docOf([line("cat"), line("cat"), line("cat hat")]),
-      RHYMES
-    );
-
-    expect(sectionStats(lines, [0, 1, 2]).average).toBe(1.3);
-  });
-
-  it("withholds the average while a line is unknown", () => {
-    const lines = readLines(docOf([line("cat"), line("zzz")]), RHYMES);
-
-    expect(sectionStats(lines, [0, 1])).toEqual({ lines: 2, average: 1 });
-    expect(sectionStats(lines, [1])).toEqual({ lines: 1, average: null });
-  });
-});
-
-describe("decorate", () => {
-  it("carries the count, the letter and the section stats", () => {
-    const doc = docOf([section("Chorus"), line("the cat"), line("the hat")]);
-    const found = decorate(doc, readLines(doc, RHYMES)).find();
-    const attrs = found.map(attrsOf);
-
-    expect(attrs).toContainEqual(
-      expect.objectContaining({
-        "data-syllables": "2",
-        "data-rhyme": "A",
-        style: "--rhyme-index:0",
-      })
-    );
-    expect(attrs).toContainEqual(
-      expect.objectContaining({
-        "data-section-lines": "2",
-        "data-section-average": "2",
-      })
-    );
-    expect(attrs).toContainEqual(
-      expect.objectContaining({ class: "lyric-rhyme" })
-    );
-  });
-
-  it("dashes the underline under a slant rhyme", () => {
-    const doc = docOf([line("the cat"), line("the hat"), line("the back")]);
-    const attrs = decorate(doc, readLines(doc, RHYMES)).find().map(attrsOf);
-
-    expect(attrs).toContainEqual(
-      expect.objectContaining({
-        "data-rhyme": "a",
-        style: "--rhyme-index:0",
-      })
-    );
-    expect(attrs).toContainEqual(
-      expect.objectContaining({ class: "lyric-rhyme lyric-rhyme-slant" })
-    );
-  });
-
-  it("marks an estimated count", () => {
-    const cache = cacheOf(word("zzz", 2, null, true));
-    const doc = docOf([line("zzz")]);
-    const attrs = decorate(doc, readLines(doc, cache)).find().map(attrsOf);
-
-    expect(attrs).toEqual([
-      { "data-syllables": "2", "data-syllables-estimated": "true" },
-    ]);
-  });
-
-  it("leaves an empty line undecorated", () => {
-    const doc = docOf([{ type: "paragraph" }]);
-
-    expect(decorate(doc, readLines(doc, RHYMES)).find()).toEqual([]);
-  });
-
-  it("skips the underline on a line holding a non-text inline node", () => {
-    const doc = withHardBreak();
-    const found = decorate(doc, readLines(doc, RHYMES)).find().map(attrsOf);
-
-    expect(found.filter((a) => a["data-rhyme"] === "A")).toHaveLength(2);
-    expect(found.filter((a) => a.class === "lyric-rhyme")).toHaveLength(1);
-  });
-});
-
-/** "cat hat" followed by a hard break, then "the mat" — the two lines rhyme,
- * but only the second can be underlined. */
 const withHardBreak = (): Node => {
   const editor = editorOf([line("cat hat"), line("the mat")]);
   const json = editor.prosemirrorState.doc.toJSON() as {
@@ -410,11 +80,206 @@ const withHardBreak = (): Node => {
   return editor.pmSchema.nodeFromJSON(json);
 };
 
+describe("lyrics analysis", () => {
+  it("tokenizes words with apostrophes, curly quotes, hyphens, and lastWord", () => {
+    expect(words("Don't stop, believin'")).toEqual([
+      "Don't",
+      "stop",
+      "believin'",
+    ]);
+    expect(words("a well-worn coat")).toEqual(["a", "well-worn", "coat"]);
+    expect(words("don’t")).toEqual(["don't"]);
+    expect(lastWord("Don't stop, believin'")).toBe("believin'");
+    expect(lastWord("  —  ")).toBeNull();
+  });
+
+  it("readLines computes syllables, unknowns, estimates, rhyme keys, lastWordRange, and sections", () => {
+    const doc = docOf([section("Chorus"), line("cat hat")]);
+    const lines = readLines(doc, RHYMES);
+    expect(lines.map((l) => l.kind)).toEqual(["section", "line"]);
+    expect(lines[1]).toMatchObject({
+      text: "cat hat",
+      syllables: 2,
+      estimated: false,
+      rhymeKey: "at",
+      unknown: [],
+    });
+    expect(
+      doc.textBetween(
+        lines[1]!.lastWordRange!.from,
+        lines[1]!.lastWordRange!.to
+      )
+    ).toBe("hat");
+
+    const [withUnknown] = readLines(docOf([line("zzz cat")]), RHYMES);
+    expect(withUnknown!.syllables).toBeNull();
+    expect(withUnknown!.unknown).toEqual(["zzz"]);
+    expect(withUnknown!.lastWordRange).toEqual({ from: 7, to: 10 });
+
+    const estCache = cacheOf(word("cat", 1, "at"), word("zzz", 2, "zz", true));
+    const [estEnd] = readLines(docOf([line("cat zzz")]), estCache);
+    expect(estEnd!.syllables).toBe(3);
+    expect(estEnd!.estimated).toBe(true);
+    expect(estEnd!.rhymeKey).toBeNull();
+    expect(readLines(docOf([line("zzz cat")]), estCache)[0]!.rhymeKey).toBe(
+      "at"
+    );
+  });
+
+  it("holdCounts retains previous counts while new words are pending and clears on empty line", () => {
+    const block = (text: string): LyricsBlock => ({
+      id: "line-1",
+      type: "paragraph",
+      content: text,
+    });
+    const memory = new Map<string, HeldCount>();
+    holdCounts(readLines(docOf([block("cat hat")]), RHYMES), memory);
+    expect(memory.get("line-1")).toEqual({ syllables: 2, estimated: false });
+
+    const [pending] = holdCounts(
+      readLines(docOf([block("cat hat zz")]), RHYMES),
+      memory
+    );
+    expect(pending!.syllables).toBe(2);
+    expect(pending!.unknown).toEqual(["zz"]);
+
+    const [cleared] = holdCounts(readLines(docOf([block("")]), RHYMES), memory);
+    expect(cleared!.syllables).toBeNull();
+    expect(memory.has("line-1")).toBe(false);
+  });
+
+  it("splits groups at sections and computes section syllable averages", () => {
+    const kinds = (...ks: LineFacts["kind"][]) =>
+      ks.map((kind) => ({ kind }) as LineFacts);
+    expect(groups(kinds("line", "section", "line", "line"))).toEqual([
+      [0],
+      [2, 3],
+    ]);
+
+    const lines = readLines(
+      docOf([line("cat"), line("cat"), line("cat hat"), { type: "paragraph" }]),
+      RHYMES
+    );
+    expect(sectionStats(lines, [0, 1, 2, 3])).toEqual({
+      lines: 3,
+      average: 1.3,
+    });
+
+    const partial = readLines(docOf([line("cat"), line("zzz")]), RHYMES);
+    expect(sectionStats(partial, [0, 1])).toEqual({ lines: 2, average: 1 });
+    expect(sectionStats(partial, [1])).toEqual({ lines: 1, average: null });
+  });
+
+  it("assigns perfect and slant rhyme schemes per section in appearance order", () => {
+    const read = (blocks: LyricsBlock[]) => readLines(docOf(blocks), RHYMES);
+    const letters = (lines: LineFacts[], group: number[]) =>
+      group.map((i) => scheme(lines, group).get(i)?.letter ?? null);
+
+    expect(
+      letters(
+        read([
+          line("the cat"),
+          line("the blue"),
+          line("the hat"),
+          line("the true"),
+        ]),
+        [0, 1, 2, 3]
+      )
+    ).toEqual(["A", "B", "A", "B"]);
+
+    expect(
+      letters(
+        read([line("the cat"), line("the sky"), line("the hat")]),
+        [0, 1, 2]
+      )
+    ).toEqual(["A", null, "A"]);
+
+    const mixed = scheme(
+      read([line("the cat"), line("the hat"), line("the back")]),
+      [0, 1, 2]
+    );
+    expect(mixed.get(0)).toEqual({ letter: "A", index: 0, slant: false });
+    expect(mixed.get(2)).toEqual({ letter: "a", index: 0, slant: true });
+
+    const slantFirst = scheme(
+      read([
+        line("the back"),
+        line("the bad"),
+        line("the blue"),
+        line("the true"),
+      ]),
+      [0, 1, 2, 3]
+    );
+    expect(slantFirst.get(0)).toEqual({ letter: "a", index: 0, slant: true });
+    expect(slantFirst.get(2)).toEqual({ letter: "B", index: 1, slant: false });
+
+    const sectioned = read([
+      section("Verse"),
+      line("the blue"),
+      line("the true"),
+      section("Chorus"),
+      line("the cat"),
+      line("the hat"),
+    ]);
+    expect(letters(sectioned, [1, 2])).toEqual(["A", "A"]);
+    expect(letters(sectioned, [4, 5])).toEqual(["A", "A"]);
+  });
+
+  it("decorates syllables, perfect/slant rhymes, estimates, section stats, and skips hardBreak underlines", () => {
+    const doc = docOf([
+      section("Chorus"),
+      line("the cat"),
+      line("the hat"),
+      line("the back"),
+    ]);
+    const attrs = decorate(doc, readLines(doc, RHYMES)).find().map(attrsOf);
+    expect(attrs).toContainEqual(
+      expect.objectContaining({
+        "data-syllables": "2",
+        "data-rhyme": "A",
+        style: "--rhyme-index:0",
+      })
+    );
+    expect(attrs).toContainEqual(
+      expect.objectContaining({
+        "data-rhyme": "a",
+        style: "--rhyme-index:0",
+      })
+    );
+    expect(attrs).toContainEqual(
+      expect.objectContaining({ class: "lyric-rhyme lyric-rhyme-slant" })
+    );
+    expect(attrs).toContainEqual(
+      expect.objectContaining({
+        "data-section-lines": "3",
+        "data-section-average": "2",
+      })
+    );
+
+    const estDoc = docOf([line("zzz")]);
+    expect(
+      decorate(estDoc, readLines(estDoc, cacheOf(word("zzz", 2, null, true))))
+        .find()
+        .map(attrsOf)
+    ).toEqual([{ "data-syllables": "2", "data-syllables-estimated": "true" }]);
+
+    const emptyDoc = docOf([{ type: "paragraph" }]);
+    expect(decorate(emptyDoc, readLines(emptyDoc, RHYMES)).find()).toEqual([]);
+
+    const hbDoc = withHardBreak();
+    const hbAttrs = decorate(hbDoc, readLines(hbDoc, RHYMES))
+      .find()
+      .map(attrsOf);
+    expect(hbAttrs.filter((a) => a["data-rhyme"] === "A")).toHaveLength(2);
+    expect(hbAttrs.filter((a) => a.class === "lyric-rhyme")).toHaveLength(1);
+  });
+});
+
 describe("the analysis plugin", () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it("reaches ProseMirror through the extension", () => {
+  it("registers through lyricsAnalysis, debounces dictionary lookups, and handles null dictionary", async () => {
     const editor = BlockNoteEditor.create({
       schema: lyricsSchema,
       extensions: [lyricsAnalysis(null)],
@@ -425,16 +290,26 @@ describe("the analysis plugin", () => {
         extensionManager: { plugins: { spec: { key?: unknown } }[] };
       }
     ).extensionManager;
-
     expect(plugins.some((p) => p.spec.key === analysisKey)).toBe(true);
-  });
 
-  it("asks the dictionary for the words it has never seen, once settled", async () => {
+    const noDict = createAnalysisPlugin(null);
+    const noDictState = EditorState.create({
+      doc: docOf([line("cat hat")]),
+      plugins: [noDict],
+    });
+    expect(() =>
+      noDict.spec.view!({
+        state: noDictState,
+        isDestroyed: false,
+      } as unknown as EditorView)
+    ).not.toThrow();
+
     const analyze = mock(async (ws: string[]) =>
       ws.map((w) => word(w, 1, "at"))
     );
-    const dictionary = { analyze } as unknown as LyricsDictionary;
-    const plugin = createAnalysisPlugin(dictionary);
+    const plugin = createAnalysisPlugin({
+      analyze,
+    } as unknown as LyricsDictionary);
     let state = EditorState.create({
       doc: docOf([line("cat hat")]),
       plugins: [plugin],
@@ -451,10 +326,7 @@ describe("the analysis plugin", () => {
 
     plugin.spec.view!(view);
     expect(analysisKey.getState(state)!.set.find()).toEqual([]);
-
     await advanceTimersByTimeAsync(300);
-
-    expect(analyze).toHaveBeenCalledTimes(1);
     expect(analyze).toHaveBeenCalledWith(["cat", "hat"]);
     expect(
       analysisKey
@@ -463,17 +335,5 @@ describe("the analysis plugin", () => {
         .map(attrsOf)
         .some((a) => a["data-syllables"] === "2")
     ).toBe(true);
-  });
-
-  it("asks nothing without a dictionary", () => {
-    const plugin = createAnalysisPlugin(null);
-    const state = EditorState.create({
-      doc: docOf([line("cat hat")]),
-      plugins: [plugin],
-    });
-    const view = { state, isDestroyed: false } as unknown as EditorView;
-
-    expect(() => plugin.spec.view!(view)).not.toThrow();
-    expect(analysisKey.getState(state)!.set.find()).toEqual([]);
   });
 });

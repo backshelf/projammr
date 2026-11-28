@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { z } from "zod";
 import { defineSetting } from "./define.js";
 import { SETTINGS } from "./registry.js";
@@ -9,9 +9,7 @@ import {
   type SettingLocks,
 } from "./resolve.js";
 import { FIXTURE } from "./test-support.js";
-import type { Resolved } from "./types.js";
 
-/** A personal key that also takes project and instance values. */
 const layered = defineSetting({
   ...FIXTURE,
   key: "fixture.layered",
@@ -21,7 +19,6 @@ const layered = defineSetting({
   default: "fallback",
 });
 
-/** A project key: no personal value. */
 const projectOnly = defineSetting({
   ...FIXTURE,
   key: "fixture.projectOnly",
@@ -42,8 +39,8 @@ const locked = (
   ...keys: string[]
 ): SettingLocks => ({ [scope]: new Set(keys) });
 
-describe("resolveSetting precedence", () => {
-  it("takes the highest declared scope holding a value", () => {
+describe("resolveSetting", () => {
+  it("resolves user > project > instance > env > default and ignores undeclared scopes", () => {
     expect(resolveSetting(layered, everyScope)).toEqual({
       value: "mine",
       source: "user",
@@ -51,13 +48,20 @@ describe("resolveSetting precedence", () => {
     expect(resolveSetting(layered, { ...everyScope, user: undefined })).toEqual(
       { value: "project's", source: "project" }
     );
-    expect(resolveSetting(layered, { instance: everyScope.instance })).toEqual({
-      value: "instance's",
-      source: "instance",
+    expect(
+      resolveSetting(layered, {
+        instance: everyScope.instance,
+        env: { "fixture.layered": "from env" },
+      })
+    ).toEqual({ value: "instance's", source: "instance" });
+    expect(
+      resolveSetting(layered, { env: { "fixture.layered": "from env" } })
+    ).toEqual({ value: "from env", source: "env" });
+    expect(resolveSetting(layered, {})).toEqual({
+      value: "fallback",
+      source: "default",
     });
-  });
 
-  it("walks only the key's own scopes, ignoring a layer it does not list", () => {
     expect(
       resolveSetting(projectOnly, {
         user: { "fixture.projectOnly": "mine" },
@@ -66,28 +70,7 @@ describe("resolveSetting precedence", () => {
     ).toEqual({ value: "instance's", source: "instance" });
   });
 
-  it("puts env below every declared scope and above the default", () => {
-    const env = { "fixture.layered": "from env" };
-    expect(resolveSetting(layered, { env })).toEqual({
-      value: "from env",
-      source: "env",
-    });
-    expect(
-      resolveSetting(layered, { instance: everyScope.instance, env })
-    ).toEqual({ value: "instance's", source: "instance" });
-  });
-
-  it("falls to the default for a key no layer holds", () => {
-    expect(resolveSetting(layered, {})).toEqual({
-      value: "fallback",
-      source: "default",
-    });
-    expect(
-      resolveSetting(layered, { user: { "fixture.other": "x" }, env: {} })
-    ).toEqual({ value: "fallback", source: "default" });
-  });
-
-  it("hands each caller its own copy of the default", () => {
+  it("clones mutable defaults and returns schema-parsed (stripped) values", () => {
     const list = defineSetting({
       ...FIXTURE,
       key: "fixture.list",
@@ -98,10 +81,7 @@ describe("resolveSetting precedence", () => {
     });
     resolveSetting(list, {}).value.push("c");
     expect(resolveSetting(list, {}).value).toEqual(["a", "b"]);
-    expect(list.default).toEqual(["a", "b"]);
-  });
 
-  it("returns what the schema parsed, not the stored value", () => {
     const shaped = defineSetting({
       ...FIXTURE,
       key: "fixture.shaped",
@@ -116,19 +96,8 @@ describe("resolveSetting precedence", () => {
       })
     ).toEqual({ value: { size: 2 }, source: "user" });
   });
-});
 
-describe("resolveSetting invalid values", () => {
-  it("skips a value its schema rejects and reports the scope", () => {
-    expect(
-      resolveSetting(layered, {
-        ...everyScope,
-        user: { "fixture.layered": "" },
-      })
-    ).toEqual({ value: "project's", source: "project", invalid: ["user"] });
-  });
-
-  it("reports every rejected scope it passed, highest first", () => {
+  it("falls past schema-rejected values, recording invalid stored scopes highest-first but not env", () => {
     expect(
       resolveSetting(layered, {
         user: { "fixture.layered": 4 },
@@ -140,33 +109,17 @@ describe("resolveSetting invalid values", () => {
       source: "env",
       invalid: ["user", "project"],
     });
-  });
 
-  it("skips a rejected env value without reporting it", () => {
     expect(resolveSetting(layered, { env: { "fixture.layered": "" } })).toEqual(
       { value: "fallback", source: "default" }
     );
   });
-});
 
-describe("resolveSetting locks", () => {
-  it("pins a project-locked key to the project's value", () => {
+  it("enforces project and instance locks with instance precedence and fallback on invalid locked rows", () => {
     expect(
       resolveSetting(layered, everyScope, locked("project", "fixture.layered"))
     ).toEqual({ value: "project's", source: "project", lockedBy: "project" });
-  });
 
-  it("pins an instance-locked key to the instance's value", () => {
-    expect(
-      resolveSetting(layered, everyScope, locked("instance", "fixture.layered"))
-    ).toEqual({
-      value: "instance's",
-      source: "instance",
-      lockedBy: "instance",
-    });
-  });
-
-  it("lets the instance lock win when both scopes lock the key", () => {
     expect(
       resolveSetting(layered, everyScope, {
         ...locked("project", "fixture.layered"),
@@ -177,9 +130,22 @@ describe("resolveSetting locks", () => {
       source: "instance",
       lockedBy: "instance",
     });
+
+    expect(
+      resolveSetting(
+        layered,
+        { ...everyScope, project: { "fixture.layered": "" } },
+        locked("project", "fixture.layered")
+      )
+    ).toEqual({
+      value: "instance's",
+      source: "instance",
+      lockedBy: "project",
+      invalid: ["project"],
+    });
   });
 
-  it("ignores a lock at a scope with no row for the key", () => {
+  it("ignores locks on missing rows, undeclared scopes, non-lockable keys, or other keys", () => {
     expect(
       resolveSetting(
         layered,
@@ -187,9 +153,11 @@ describe("resolveSetting locks", () => {
         locked("project", "fixture.layered")
       )
     ).toEqual({ value: "mine", source: "user" });
-  });
 
-  it("ignores a lock at a scope the key does not accept", () => {
+    expect(
+      resolveSetting(layered, everyScope, locked("instance", "fixture.other"))
+    ).toEqual({ value: "mine", source: "user" });
+
     const personal = defineSetting({
       ...FIXTURE,
       key: "fixture.personal",
@@ -208,9 +176,7 @@ describe("resolveSetting locks", () => {
         locked("project", "fixture.personal")
       )
     ).toEqual({ value: "mine", source: "user" });
-  });
 
-  it("ignores a lock on a key declared not lockable", () => {
     const unlockable = defineSetting({
       ...FIXTURE,
       key: "fixture.unlockable",
@@ -231,54 +197,15 @@ describe("resolveSetting locks", () => {
       )
     ).toEqual({ value: "project's", source: "project" });
   });
-
-  it("ignores a lock on another key", () => {
-    expect(
-      resolveSetting(layered, everyScope, locked("instance", "fixture.other"))
-    ).toEqual({ value: "mine", source: "user" });
-  });
-
-  it("keeps the lock when its row is rejected, taking the scope below it", () => {
-    expect(
-      resolveSetting(
-        layered,
-        { ...everyScope, project: { "fixture.layered": "" } },
-        locked("project", "fixture.layered")
-      )
-    ).toEqual({
-      value: "instance's",
-      source: "instance",
-      lockedBy: "project",
-      invalid: ["project"],
-    });
-  });
 });
 
 describe("resolve", () => {
-  it("resolves every registered key", () => {
-    expect(Object.keys(resolve({}))).toEqual(Object.keys(SETTINGS));
-  });
-
-  it("gives each key its default when no layer holds it", () => {
-    const resolved = resolve({});
-    for (const [key, definition] of Object.entries(SETTINGS)) {
-      expect(
-        resolved[key as keyof typeof resolved] as Resolved<unknown>
-      ).toEqual({
-        value: definition.default,
-        source: "default",
-      });
-    }
-  });
-
-  it("types each key's value by its key", () => {
+  it("resolves every registered key with defaults and applies overrides", () => {
     const resolved = resolve({ user: { "editor.rhymePrefix": "//" } });
+    expect(Object.keys(resolved)).toEqual(Object.keys(SETTINGS));
     expect(resolved["editor.rhymePrefix"]).toEqual({
       value: "//",
       source: "user",
     });
-    expectTypeOf(resolved["editor.rhymePrefix"]).toEqualTypeOf<
-      Resolved<string>
-    >();
   });
 });

@@ -15,23 +15,16 @@ const enc = new TextEncoder();
 const XML =
   '<?xml version="1.0" encoding="UTF-8"?><Ableton><LiveSet/></Ableton>';
 
-describe("compileDit", () => {
-  test("returns the same module on every call", () => {
-    expect(compileDit()).toBeInstanceOf(WebAssembly.Module);
-    expect(compileDit()).toBe(compileDit());
-  });
-});
-
 describe("loadDit", () => {
-  test("gives each call its own instance", () => {
-    expect(loadDit().exports).not.toBe(loadDit().exports);
+  test("caches the compiled module while isolating each instance and its memory", () => {
+    expect(compileDit()).toBe(compileDit());
+    const a = loadDit();
+    const b = loadDit();
+    expect(a.exports).not.toBe(b.exports);
+    expect(a.exports.memory).not.toBe(b.exports.memory);
   });
 
-  test("gives each instance its own memory", () => {
-    expect(loadDit().exports.memory).not.toBe(loadDit().exports.memory);
-  });
-
-  test("the ABI version matches the crate's constant", () => {
+  test("matches the crate's ABI_VERSION constant", () => {
     const source = readFileSync(
       new URL("../crates/dit-wasm/src/lib.rs", import.meta.url),
       "utf8"
@@ -43,7 +36,7 @@ describe("loadDit", () => {
 });
 
 describe("Dit.parse", () => {
-  test("reads the metadata of the arranged fixture", () => {
+  test("reads metadata from a real Ableton fixture", () => {
     const als = readFileSync(
       new URL(
         "../crates/dit-daw-ableton/fixtures/Contract Fixtures Project/Arranged Set.als",
@@ -56,7 +49,7 @@ describe("Dit.parse", () => {
     expect(meta.structure?.tracks.length).toBeGreaterThan(0);
   });
 
-  test("throws a DitError for a document that is not a set", () => {
+  test("throws Malformed DitError for invalid input", () => {
     const error = catchError(() =>
       loadDit().parse("ableton", enc.encode("not xml at all"))
     );
@@ -66,24 +59,29 @@ describe("Dit.parse", () => {
 });
 
 describe("Dit.materialise", () => {
-  test("rebuilds a document from one leaf", () => {
-    const { pack, treeId, sideId } = buildPack([XML]);
-    const out = loadDit().materialise("ableton", pack, treeId, sideId);
-    expect(new TextDecoder().decode(out)).toBe(XML);
+  test("rebuilds a document from single and multiple leaves in order", () => {
+    const single = buildPack([XML]);
+    expect(
+      new TextDecoder().decode(
+        loadDit().materialise(
+          "ableton",
+          single.pack,
+          single.treeId,
+          single.sideId
+        )
+      )
+    ).toBe(XML);
+
+    const multi = buildPack([XML.slice(0, 40), XML.slice(40)]);
+    expect(
+      new TextDecoder().decode(
+        loadDit().materialise("ableton", multi.pack, multi.treeId, multi.sideId)
+      )
+    ).toBe(XML);
   });
 
-  test("joins leaves in order", () => {
-    const { pack, treeId, sideId } = buildPack([
-      XML.slice(0, 40),
-      XML.slice(40),
-    ]);
-    const out = loadDit().materialise("ableton", pack, treeId, sideId);
-    expect(new TextDecoder().decode(out)).toBe(XML);
-  });
-
-  test("throws a corrupt DitError when a body byte is flipped", () => {
+  test("throws Corrupt DitError when a body byte is flipped", () => {
     const { pack, treeId, sideId } = buildPack([XML]);
-    // The first record is the XML Blob: 32 id + 1 kind + 4 length, then the body.
     pack.set([(pack[40] ?? 0) ^ 0xff], 40);
     const error = catchError(() =>
       loadDit().materialise("ableton", pack, treeId, sideId)

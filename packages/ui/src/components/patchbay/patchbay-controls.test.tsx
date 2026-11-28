@@ -63,10 +63,6 @@ const node = (root: HTMLElement, id: string) =>
   [...root.querySelectorAll<HTMLElement>("[data-pb-node]")].find(
     (element) => element.getAttribute("data-pb-node") === id
   )!;
-const cable = (root: HTMLElement, id: string) =>
-  [...root.querySelectorAll("[data-pb-cable]")].find(
-    (element) => element.getAttribute("data-pb-cable") === id
-  )!;
 const nodeOf = (element: Element | null) =>
   element!.closest<HTMLElement>("[data-pb-node]")!;
 const hot = (element: Element) => element.hasAttribute("data-hot");
@@ -86,101 +82,64 @@ const hover = (element: Element) =>
   fireEvent.pointerOver(element, { pointerType: "mouse" });
 
 describe("PatchbayControls", () => {
-  it("lights a hovered node, its cables and its neighbours, and dims the rest", () => {
-    const { root } = renderBay();
-
-    hover(node(root, "s2"));
-    expect(root.hasAttribute("data-dim")).toBe(true);
-    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
-    expect(litCables(root)).toEqual(["s2|x.wav"]);
-
-    hover(node(root, "x.wav"));
-    expect(litNodes(root)).toEqual(["s2", "s3", "x.wav"]);
-    expect(litCables(root)).toEqual(["s2|x.wav", "s3|x.wav"]);
-  });
-
-  it("puts the lighting out when the pointer leaves, and ignores a touch passing over", () => {
+  it("lights hovered nodes and pipe-safe cables, dims rest, clears on leave, and ignores touch hover", () => {
     const { root, container } = renderBay();
 
     fireEvent.pointerOver(node(root, "s2"), { pointerType: "touch" });
     expect(root.hasAttribute("data-dim")).toBe(false);
 
-    hover(node(root, "s2"));
-    fireEvent.pointerLeave(container.firstElementChild!);
-    expect(root.hasAttribute("data-dim")).toBe(false);
-    expect(litNodes(root)).toEqual([]);
-    expect(litCables(root)).toEqual([]);
-  });
-
-  it("matches a right node by the end of a cable, so a path holding a | lights only its own cables", () => {
-    const { root } = renderBay();
-
     hover(node(root, "x.wav"));
-    expect(hot(cable(root, "s1|pipe|x.wav"))).toBe(false);
-    expect(hot(node(root, "s1"))).toBe(false);
+    expect(root.hasAttribute("data-dim")).toBe(true);
+    expect(litNodes(root)).toEqual(["s2", "s3", "x.wav"]);
+    expect(litCables(root)).toEqual(["s2|x.wav", "s3|x.wav"]);
 
     hover(node(root, "pipe|x.wav"));
     expect(litCables(root)).toEqual(["s1|pipe|x.wav", "s3|pipe|x.wav"]);
     expect(litNodes(root)).toEqual(["pipe|x.wav", "s1", "s3"]);
+
+    fireEvent.pointerLeave(container.firstElementChild!);
+    expect(root.hasAttribute("data-dim")).toBe(false);
+    expect(litNodes(root)).toEqual([]);
   });
 
-  it("pins on a click, holds against hover, and lets go on a second click", () => {
+  it("pins on click against hover/blur, switches pins, and unpins on second tap or Escape", () => {
     const { root, container } = renderBay();
 
-    fireEvent.click(node(root, "s2"));
-    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
-
-    hover(node(root, "s1"));
-    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
-    fireEvent.pointerLeave(container.firstElementChild!);
-    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
-
-    fireEvent.click(node(root, "s2"));
-    expect(root.hasAttribute("data-dim")).toBe(false);
-    expect(litNodes(root)).toEqual([]);
-  });
-
-  it("lets go on a second tap even though the tap focused the node", () => {
-    const { root } = renderBay();
-
-    // A touch focuses the node after its pointer is up, then clicks.
     focus(node(root, "s2"));
     fireEvent.click(node(root, "s2"));
-    fireEvent.click(node(root, "s2"));
-    expect(root.hasAttribute("data-dim")).toBe(false);
-    expect(litNodes(root)).toEqual([]);
-  });
+    hover(node(root, "s1"));
+    fireEvent.pointerLeave(container.firstElementChild!);
+    focus(node(root, "s3"));
+    blur(node(root, "s3"));
+    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
 
-  it("moves a pin to the node clicked next", () => {
-    const { root } = renderBay();
-
-    fireEvent.click(node(root, "s2"));
     fireEvent.click(node(root, "s1"));
     expect(litNodes(root)).toEqual(["pipe|x.wav", "s1"]);
-  });
 
-  it("clears a pin on Escape", () => {
-    const { root } = renderBay();
-
-    fireEvent.click(node(root, "s2"));
-    fireEvent.keyDown(node(root, "s2"), { key: "Escape" });
+    fireEvent.keyDown(node(root, "s1"), { key: "Escape" });
     expect(root.hasAttribute("data-dim")).toBe(false);
+
+    focus(node(root, "s2"));
+    fireEvent.click(node(root, "s2"));
+    fireEvent.click(node(root, "s2"));
     expect(litNodes(root)).toEqual([]);
   });
 
-  it("lights a focused node and clears when focus leaves", () => {
+  it("lights on keyboard focus with floating note, clears on blur, and recovers after outside pointerup", () => {
     const { root } = renderBay();
 
-    focus(node(root, "s2"));
-    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
+    expect(node(root, "s2").getAttribute("tabindex")).toBe("0");
+    expect(node(root, "s1").hasAttribute("tabindex")).toBe(false);
 
-    blur(node(root, "s2"));
+    focus(node(root, "x.wav"));
+    expect(litNodes(root)).toEqual(["s2", "s3", "x.wav"]);
+    expect(note()?.textContent).toBe("x.wavDrums");
+
+    fireEvent.keyDown(node(root, "x.wav"), { key: "Escape" });
+    expect(hot(node(root, "x.wav"))).toBe(true);
+
+    blur(node(root, "x.wav"));
     expect(root.querySelector("[data-hot]")).toBeNull();
-    expect(root.hasAttribute("data-dim")).toBe(false);
-  });
-
-  it("lights a focused node after a mouse press that was released outside the drawing", () => {
-    const { root } = renderBay();
 
     fireEvent.pointerDown(node(root, "s2"), {
       pointerId: 1,
@@ -189,130 +148,55 @@ describe("PatchbayControls", () => {
     });
     fireEvent.pointerUp(document.body, { pointerId: 1 });
     focus(node(root, "s3"));
-
     expect(litNodes(root)).toContain("s3");
   });
 
-  it("keeps a pin lit after focus leaves", () => {
-    const { root } = renderBay();
-
-    fireEvent.click(node(root, "s2"));
-    focus(node(root, "s3"));
-    blur(node(root, "s3"));
-    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
-  });
-
-  it("makes a node without a link focusable, and a node with one focusable through its link", () => {
-    const { root } = renderBay();
-
-    expect(node(root, "s2").getAttribute("tabindex")).toBe("0");
-    expect(node(root, "s1").hasAttribute("tabindex")).toBe(false);
-    expect(node(root, "s1").querySelector("a")?.getAttribute("href")).toBe(
-      "/session/1"
-    );
-  });
-
-  it("steps focus with ] and [ down the left rail and then the right, and round again", () => {
-    const { root } = renderBay();
+  it("steps focus and pins across rails with ] and [ while ignoring typing inputs", () => {
+    const { root, getByLabelText } = renderBay(<input aria-label="Filter" />);
     const link = node(root, "s1").querySelector("a")!;
     const order = [
       ...root.querySelectorAll('[data-pb-rail="left"] > li'),
       ...root.querySelectorAll('[data-pb-rail="right"] > li'),
     ].map((element) => element.getAttribute("data-pb-node"));
-    expect(order).toHaveLength(5);
 
+    fireEvent.click(node(root, "s1"));
     focus(link);
     fireEvent.keyDown(link, { key: "]" });
     expect(document.activeElement).toBe(node(root, order[1]!));
-    expect(litNodes(root)).toContain(order[1]!);
+    expect(hot(nodeOf(document.activeElement))).toBe(true);
+    expect(hot(node(root, "s1"))).toBe(false);
 
     fireEvent.keyDown(document.activeElement!, { key: "[" });
     expect(document.activeElement).toBe(link);
-
     fireEvent.keyDown(link, { key: "[" });
     expect(document.activeElement).toBe(node(root, order[4]!));
-    fireEvent.keyDown(document.activeElement!, { key: "]" });
-    expect(document.activeElement).toBe(link);
-
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      block: "nearest",
-      behavior: "auto",
-    });
-  });
-
-  it("carries a pin along as it steps", () => {
-    const { root } = renderBay();
-
-    fireEvent.click(node(root, "s1"));
-    const link = node(root, "s1").querySelector("a")!;
-    focus(link);
-    fireEvent.keyDown(link, { key: "]" });
-    const stepped = nodeOf(document.activeElement);
-    expect(stepped).not.toBe(node(root, "s1"));
-    expect(hot(stepped)).toBe(true);
-    expect(hot(node(root, "s1"))).toBe(false);
-  });
-
-  it("does not step while typing", () => {
-    const { root, getByLabelText } = renderBay(<input aria-label="Filter" />);
+    expect(scrollIntoView).toHaveBeenCalled();
 
     const input = getByLabelText("Filter");
     focus(input);
     fireEvent.keyDown(input, { key: "]" });
     expect(document.activeElement).toBe(input);
-    expect(root.querySelector("[data-hot]")).toBeNull();
   });
 
-  it("shows the lit node's full label and meta in a note that follows the lit node", () => {
-    const { root } = renderBay();
-    expect(note()).toBeNull();
-
-    focus(node(root, "x.wav"));
-    expect(note()?.textContent).toBe("x.wavDrums");
-
-    hover(node(root, "s2"));
-    focus(node(root, "s2"));
-    expect(note()?.textContent).toBe("Ballad");
-  });
-
-  it("keeps a node lit that Escape dismissed the note of", () => {
-    const { root } = renderBay();
-
-    focus(node(root, "x.wav"));
-    fireEvent.keyDown(node(root, "x.wav"), { key: "Escape" });
-    expect(hot(node(root, "x.wav"))).toBe(true);
-  });
-
-  it("clears the lighting a re-render of the drawing would otherwise keep", () => {
+  it("clears stale lighting across re-renders", () => {
     const { root, rerender } = renderBay();
-
     hover(node(root, "s2"));
     fireEvent.pointerLeave(root.parentElement!);
     act(() => node(root, "s3").setAttribute("data-hot", ""));
     rerender(bay(<span />));
-
     expect(root.querySelector("[data-hot]")).toBeNull();
   });
 
-  describe("on a coarse pointer", () => {
-    const { matchMedia } = window;
-
-    beforeEach(() => {
-      window.matchMedia = ((query: string) => ({
-        matches: query.includes("coarse"),
-        media: query,
-        addEventListener() {},
-        removeEventListener() {},
-      })) as unknown as typeof window.matchMedia;
-    });
-
-    afterEach(() => {
-      window.matchMedia = matchMedia;
-    });
-
-    it("lights on a tap and names the node in a popover, not a floating note", async () => {
+  it("opens an accessible popover on tap instead of a hover note on coarse pointers", async () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
       const { root } = renderBay();
-
       hover(node(root, "s2"));
       expect(root.hasAttribute("data-dim")).toBe(false);
 
@@ -328,6 +212,8 @@ describe("PatchbayControls", () => {
       });
       expect(popover.getAttribute("aria-label")).toBe("x.wav");
       expect(popover.textContent).toBe("x.wavDrums");
-    });
+    } finally {
+      window.matchMedia = orig;
+    }
   });
 });

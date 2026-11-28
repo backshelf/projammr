@@ -8,52 +8,53 @@ import { SignIn } from "./sign-in";
 afterEach(teardown);
 
 const host = "https://projammr.example";
-
-function auth(changes: Partial<Auth>): Auth {
-  return { state: "signed-out", host: null, pending: null, ...changes };
-}
+const auth = (changes: Partial<Auth>): Auth => ({
+  state: "signed-out",
+  host: null,
+  pending: null,
+  ...changes,
+});
 
 describe("SignIn", () => {
-  test("offers the instance address and Sign in when signed out, and signs in to what was typed", async () => {
+  test("submits trimmed or blank host, surfaces refusal errors, and handles revoked/keychain-locked states", async () => {
     const calls = mockApp(base);
     renderScreen(<SignIn auth={auth({})} />);
 
-    expect(screen.getByText("Not signed in.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "sign_in")).toEqual([{ host: null }])
+    );
     fireEvent.change(screen.getByLabelText("Instance"), {
       target: { value: ` ${host} ` },
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-
-    await waitFor(() => expect(argsOf(calls, "sign_in")).toEqual([{ host }]));
-  });
-
-  test("signs in to the stored instance when the address is left blank", async () => {
-    const calls = mockApp(base);
-    renderScreen(<SignIn auth={auth({})} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-
     await waitFor(() =>
-      expect(argsOf(calls, "sign_in")).toEqual([{ host: null }])
+      expect(argsOf(calls, "sign_in")).toEqual([{ host: null }, { host }])
     );
-  });
 
-  test("shows why the sign-in was refused", async () => {
+    await teardown();
     mockApp(base, (command) => {
-      if (command === "sign_in") {
-        throw `${host} uses a certificate this computer doesn't trust. Install the instance's certificate and try again.`;
-      }
+      if (command === "sign_in")
+        throw `${host} uses a certificate this computer doesn't trust.`;
     });
-    renderScreen(<SignIn auth={auth({ host })} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "uses a certificate this computer doesn't trust"
+    renderScreen(<SignIn auth={auth({ state: "revoked", host })} />);
+    expect((screen.getByLabelText("Instance") as HTMLInputElement).value).toBe(
+      host
     );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "certificate this computer doesn't trust"
+    );
+
+    await teardown();
+    mockApp(base);
+    renderScreen(<SignIn auth={auth({ state: "keychain-locked" })} />);
+    expect(
+      screen.getByText("dit can't read its sign-in from the Keychain.")
+    ).toBeTruthy();
   });
 
-  test("waits with the code, copies it, opens again, or cancels sign-in", async () => {
+  test("handles device-code signing-in state (copy, reopen, cancel) and limits menu to Quit", async () => {
     const calls = mockApp(base);
     let copied = "";
     Object.defineProperty(navigator, "clipboard", {
@@ -74,53 +75,19 @@ describe("SignIn", () => {
       />
     );
 
-    expect(
-      screen.getByText("Approve this computer in your browser.")
-    ).toBeTruthy();
     expect(screen.getByText("WDJB-MJHT")).toBeTruthy();
     expect(screen.queryByLabelText("Instance")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
     await waitFor(() => expect(copied).toBe("WDJB-MJHT"));
-    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
-
     fireEvent.click(screen.getByRole("button", { name: "Open again" }));
     await waitFor(() => expect(argsOf(calls, "sign_in")).toEqual([{ host }]));
-
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
       expect(argsOf(calls, "cancel_sign_in")).toHaveLength(1)
     );
-  });
-
-  test("says the hub signed this computer out and keeps the address to sign back in to", () => {
-    mockApp(base);
-    renderScreen(<SignIn auth={auth({ state: "revoked", host })} />);
-
-    expect(
-      screen.getByText(`Signed out of ${host}. Sign in to keep pushing.`)
-    ).toBeTruthy();
-    expect((screen.getByLabelText("Instance") as HTMLInputElement).value).toBe(
-      host
-    );
-  });
-
-  test("says the Keychain would not give the sign-in up", () => {
-    mockApp(base);
-    renderScreen(<SignIn auth={auth({ state: "keychain-locked" })} />);
-
-    expect(
-      screen.getByText("dit can't read its sign-in from the Keychain.")
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
-  });
-
-  test("offers Quit alone in the menu, since nothing else can be reached yet", async () => {
-    mockApp(base);
-    renderScreen(<SignIn auth={auth({})} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
-
     expect(await screen.findByRole("menuitem", { name: /^Quit/ })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
   });

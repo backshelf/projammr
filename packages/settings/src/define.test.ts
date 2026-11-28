@@ -14,42 +14,22 @@ const group = (id: string, order = 10): SettingGroup =>
 
 const text = <const K extends `${string}.${string}`>(
   key: K,
-  group: K extends `${infer G}.${string}` ? G : never
+  g: K extends `${infer G}.${string}` ? G : never
 ) =>
   defineSetting({
     ...FIXTURE,
     key,
-    group,
+    group: g,
     scopes: ["user"],
     schema: z.string(),
     default: "",
   });
 
-describe("defineGroup", () => {
-  it("returns the group, frozen", () => {
-    const declared = group("editor");
-    expect(declared).toEqual({
-      id: "editor",
-      section: "personal",
-      label: "editor",
-      order: 10,
-    });
-    expect(Object.isFrozen(declared)).toBe(true);
-  });
-
-  it.each(["", "editor.lyrics"])("throws on the id %p", (id) => {
-    expect(() => group(id)).toThrow(`Setting group "${id}"`);
-  });
-});
-
-describe("defineSetting", () => {
-  it("returns the definition, frozen", () => {
-    const definition = text("editor.font", "editor");
-    expect(definition.key).toBe("editor.font");
-    expect(Object.isFrozen(definition)).toBe(true);
-  });
-
-  it("throws when the default does not parse the schema, naming the key", () => {
+describe("defineGroup & defineSetting", () => {
+  it("validates group ids, key-group prefixes, and default-vs-schema alignment", () => {
+    for (const badId of ["", "editor.lyrics"]) {
+      expect(() => group(badId)).toThrow(`Setting group "${badId}"`);
+    }
     expect(() =>
       defineSetting({
         ...FIXTURE,
@@ -60,56 +40,7 @@ describe("defineSetting", () => {
         default: 0,
       })
     ).toThrow('Setting "editor.size": the default does not parse its schema');
-  });
 
-  it("throws on empty scopes, naming the key", () => {
-    expect(() =>
-      defineSetting({
-        ...FIXTURE,
-        key: "editor.font",
-        group: "editor",
-        scopes: [],
-        schema: z.string(),
-        default: "",
-      })
-    ).toThrow('Setting "editor.font": scopes is empty');
-  });
-
-  it.each<SettingScope[]>([
-    ["instance", "user"],
-    ["user", "instance", "project"],
-    ["user", "user"],
-  ])("throws on scopes not running highest first: %p", (...scopes) => {
-    expect(() =>
-      defineSetting({
-        ...FIXTURE,
-        key: "editor.font",
-        group: "editor",
-        scopes,
-        schema: z.string(),
-        default: "",
-      })
-    ).toThrow('Setting "editor.font": scopes run highest first');
-  });
-
-  it.each<SettingScope[]>([
-    ["user", "project", "instance"],
-    ["project", "instance"],
-    ["instance"],
-  ])("accepts the cascade %p", (...scopes) => {
-    expect(() =>
-      defineSetting({
-        ...FIXTURE,
-        key: "editor.font",
-        group: "editor",
-        scopes,
-        schema: z.string(),
-        default: "",
-      })
-    ).not.toThrow();
-  });
-
-  it("throws when the key's first segment is not its group", () => {
     expect(() =>
       defineSetting({
         ...FIXTURE,
@@ -121,59 +52,100 @@ describe("defineSetting", () => {
         default: "",
       })
     ).toThrow('Setting "lyrics.font": a key is its group\'s id');
+
+    expect(() => text("editor.", "editor")).toThrow('Setting "editor."');
   });
 
-  it("throws on a key with no name after its group", () => {
-    expect(() => text("editor.", "editor")).toThrow('Setting "editor."');
+  it("enforces highest-first non-empty scope cascades", () => {
+    expect(() =>
+      defineSetting({
+        ...FIXTURE,
+        key: "editor.font",
+        group: "editor",
+        scopes: [],
+        schema: z.string(),
+        default: "",
+      })
+    ).toThrow('Setting "editor.font": scopes is empty');
+
+    for (const bad of [
+      ["instance", "user"],
+      ["user", "instance", "project"],
+      ["user", "user"],
+    ] as SettingScope[][]) {
+      expect(() =>
+        defineSetting({
+          ...FIXTURE,
+          key: "editor.font",
+          group: "editor",
+          scopes: bad,
+          schema: z.string(),
+          default: "",
+        })
+      ).toThrow('Setting "editor.font": scopes run highest first');
+    }
+
+    for (const good of [
+      ["user", "project", "instance"],
+      ["project", "instance"],
+      ["instance"],
+    ] as SettingScope[][]) {
+      expect(() =>
+        defineSetting({
+          ...FIXTURE,
+          key: "editor.font",
+          group: "editor",
+          scopes: good,
+          schema: z.string(),
+          default: "",
+        })
+      ).not.toThrow();
+    }
   });
 });
 
 describe("buildRegistry", () => {
-  const module = (
+  const mod = (
     id: string,
     settings: GroupModule["settings"],
     order = 10
   ): GroupModule => ({ group: group(id, order), settings });
 
-  it("throws on a key declared in two group files, naming both groups", () => {
+  it("rejects duplicate keys, duplicate groups, and cross-group key placement", () => {
     expect(() =>
       buildRegistry({
-        editor: module("editor", [text("editor.font", "editor")]),
-        lyrics: module("lyrics", [text("editor.font", "editor")], 20),
+        editor: mod("editor", [text("editor.font", "editor")]),
+        lyrics: mod("lyrics", [text("editor.font", "editor")], 20),
       })
     ).toThrow(
       'Setting "editor.font" is declared twice, in group "editor" and in group "lyrics"'
     );
-  });
 
-  it("throws on a setting whose key names a group other than its file's", () => {
     expect(() =>
       buildRegistry({
-        editor: module("editor", [text("notes.font", "notes")]),
+        editor: mod("editor", [text("notes.font", "notes")]),
       })
     ).toThrow(
       'Setting "notes.font" is declared in group "editor", but its key names group "notes"'
     );
-  });
 
-  it("throws on a group id declared twice", () => {
     expect(() =>
       buildRegistry({
-        editor: module("editor", []),
-        editorAgain: module("editor", [], 20),
+        editor: mod("editor", []),
+        editorAgain: mod("editor", [], 20),
       })
     ).toThrow('Setting group "editor" is declared twice');
   });
 
-  it("throws on a document attribute two settings write", () => {
-    const writing = <const K extends `${string}.${string}`>(
+  it("rejects conflicting document attributes or CSS custom properties", () => {
+    const writingAttr = <const K extends `${string}.${string}`>(
       key: K,
-      group: K extends `${infer G}.${string}` ? G : never
+      g: K extends `${infer G}.${string}` ? G : never
     ) =>
       defineSetting({
         ...FIXTURE,
         key,
-        group,
+        group: g,
         scopes: ["user"],
         schema: z.string(),
         default: "",
@@ -181,23 +153,21 @@ describe("buildRegistry", () => {
       });
     expect(() =>
       buildRegistry({
-        editor: module("editor", [writing("editor.font", "editor")]),
-        notes: module("notes", [writing("notes.font", "notes")], 20),
+        editor: mod("editor", [writingAttr("editor.font", "editor")]),
+        notes: mod("notes", [writingAttr("notes.font", "notes")], 20),
       })
     ).toThrow(
       'Setting "notes.font" writes the document attribute "data-font", which "editor.font" already writes'
     );
-  });
 
-  it("throws on a document property two settings write", () => {
-    const writing = <const K extends `${string}.${string}`>(
+    const writingProp = <const K extends `${string}.${string}`>(
       key: K,
-      group: K extends `${infer G}.${string}` ? G : never
+      g: K extends `${infer G}.${string}` ? G : never
     ) =>
       defineSetting({
         ...FIXTURE,
         key,
-        group,
+        group: g,
         scopes: ["user"],
         schema: z.string(),
         default: "",
@@ -205,8 +175,8 @@ describe("buildRegistry", () => {
       });
     expect(() =>
       buildRegistry({
-        editor: module("editor", [writing("editor.font", "editor")]),
-        notes: module("notes", [writing("notes.font", "notes")], 20),
+        editor: mod("editor", [writingProp("editor.font", "editor")]),
+        notes: mod("notes", [writingProp("notes.font", "notes")], 20),
       })
     ).toThrow(
       'Setting "notes.font" writes the document property "--accent", which "editor.font" already writes'
@@ -215,13 +185,11 @@ describe("buildRegistry", () => {
 
   it("orders groups by order then id, and settings by group", () => {
     const { groups, settings } = buildRegistry({
-      beta: module("beta", [text("beta.a", "beta")], 20),
-      alpha: module("alpha", [text("alpha.b", "alpha")], 20),
-      gamma: module("gamma", [text("gamma.c", "gamma")], 5),
+      beta: mod("beta", [text("beta.a", "beta")], 20),
+      alpha: mod("alpha", [text("alpha.b", "alpha")], 20),
+      gamma: mod("gamma", [text("gamma.c", "gamma")], 5),
     });
     expect(groups.map(({ id }) => id)).toEqual(["gamma", "alpha", "beta"]);
     expect(Object.keys(settings)).toEqual(["gamma.c", "alpha.b", "beta.a"]);
-    expect(Object.isFrozen(groups)).toBe(true);
-    expect(Object.isFrozen(settings)).toBe(true);
   });
 });

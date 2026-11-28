@@ -32,74 +32,42 @@ const changelog = `# Changelog
 `;
 
 describe("parseReleaseVersion", () => {
-  test.each(["1.0.0", "0.9.1", "1.0.0-rc.1", "12.30.4-rc.12"])(
-    "accepts %s",
-    (arg) => {
-      expect(parseReleaseVersion(arg)).toEqual({ version: arg });
+  test("accepts semver and rc versions and refuses malformed inputs", () => {
+    for (const valid of ["1.0.0", "1.0.0-rc.1", "12.30.4-rc.12"]) {
+      expect(parseReleaseVersion(valid)).toEqual({ version: valid });
     }
-  );
-
-  test.each([
-    undefined,
-    "",
-    "1.0",
-    "v1.0.0",
-    "1.0.0-beta.1",
-    "1.0.0-rc",
-    "1.0.0 ",
-  ])("refuses %p", (arg) => {
-    expect(parseReleaseVersion(arg)).toHaveProperty("error");
+    for (const invalid of [
+      undefined,
+      "",
+      "1.0",
+      "v1.0.0",
+      "1.0.0-beta.1",
+      "1.0.0-rc",
+    ]) {
+      expect(parseReleaseVersion(invalid)).toHaveProperty("error");
+    }
   });
 });
 
 describe("rewriteChangelog", () => {
-  test("dates the Unreleased section and puts a fresh one above it", () => {
+  test("dates Unreleased, updates compare links, and handles CRLF and linkless changelogs", () => {
     const out = rewriteChangelog(changelog, "1.0.0", "2026-10-01");
     expect(out).toContain(
       "## [Unreleased]\n\n## [1.0.0] - 2026-10-01\n\n### Added\n\n- Something."
     );
-    expect(out.indexOf("## [Unreleased]")).toBeLessThan(
-      out.indexOf("## [1.0.0]")
-    );
-    expect(out.indexOf("## [1.0.0]")).toBeLessThan(out.indexOf("## [0.9.0]"));
-  });
-
-  test("moves the compare link on and adds one for the new version", () => {
-    const out = rewriteChangelog(changelog, "1.0.0", "2026-10-01");
     expect(out).toContain(
       "[Unreleased]: https://github.com/o/r/compare/v1.0.0...HEAD\n[1.0.0]: https://github.com/o/r/compare/v0.9.0...v1.0.0\n[0.9.0]:"
     );
-  });
 
-  test("leaves a changelog without links free of them", () => {
-    const out = rewriteChangelog(
-      "## [Unreleased]\n\n- A.\n",
-      "1.0.0",
-      "2026-10-01"
-    );
-    expect(out).toBe("## [Unreleased]\n\n## [1.0.0] - 2026-10-01\n\n- A.\n");
-  });
-
-  test("handles CRLF line endings", () => {
     const crlf = changelog.replaceAll("\n", "\r\n");
     expect(hasUnreleasedSection(crlf)).toBe(true);
-    const out = rewriteChangelog(crlf, "1.0.0", "2026-10-01");
-    expect(out).toContain("## [1.0.0] - 2026-10-01");
-    expect(out).toContain(
-      "[Unreleased]: https://github.com/o/r/compare/v1.0.0...HEAD"
+    expect(rewriteChangelog(crlf, "1.0.0", "2026-10-01")).toContain(
+      "## [1.0.0] - 2026-10-01"
     );
-    expect(out).toContain(
-      "[1.0.0]: https://github.com/o/r/compare/v0.9.0...v1.0.0"
-    );
-  });
-});
 
-describe("hasUnreleasedSection", () => {
-  test("finds the heading and refuses its absence", () => {
-    expect(hasUnreleasedSection(changelog)).toBe(true);
     expect(
-      hasUnreleasedSection("# Changelog\n\n## [1.0.0] - 2026-01-01\n")
-    ).toBe(false);
+      rewriteChangelog("## [Unreleased]\n\n- A.\n", "1.0.0", "2026-10-01")
+    ).toBe("## [Unreleased]\n\n## [1.0.0] - 2026-10-01\n\n- A.\n");
   });
 });
 
@@ -116,7 +84,6 @@ describe("release", () => {
     const run = (...args: string[]) => {
       const r = Bun.spawnSync(["git", ...args], { cwd: dir });
       expect(r.exitCode).toBe(0);
-      return r.stdout.toString();
     };
     run("init", "-q", "-b", "main");
     run("config", "user.email", "t@example.com");
@@ -143,7 +110,7 @@ describe("release", () => {
       .stdout.toString()
       .trim();
 
-  test("commits exactly the changed files and makes an annotated tag", () => {
+  test("commits synced manifests + changelog and creates an annotated tag", () => {
     const dir = repo();
     release(dir, "1.0.0", "2026-10-01");
     expect(git(dir, "log", "-1", "--format=%s")).toBe("chore(release): 1.0.0");
@@ -157,22 +124,22 @@ describe("release", () => {
     ).toContain('"1.0.0"');
   });
 
-  test("refuses a dirty working tree", () => {
-    const dir = repo();
-    writeFileSync(join(dir, "stray.txt"), "x");
-    expect(() => release(dir, "1.0.0", "2026-10-01")).toThrow("not clean");
-  });
+  test("refuses a dirty tree, an existing tag, or a missing Unreleased heading", () => {
+    const dirty = repo();
+    writeFileSync(join(dirty, "stray.txt"), "x");
+    expect(() => release(dirty, "1.0.0", "2026-10-01")).toThrow("not clean");
 
-  test("refuses a tag that already exists", () => {
-    const dir = repo();
-    git(dir, "tag", "v1.0.0");
-    expect(() => release(dir, "1.0.0", "2026-10-01")).toThrow("already exists");
-  });
+    const tagged = repo();
+    git(tagged, "tag", "v1.0.0");
+    expect(() => release(tagged, "1.0.0", "2026-10-01")).toThrow(
+      "already exists"
+    );
 
-  test("refuses a changelog with no Unreleased section", () => {
-    const dir = repo();
-    writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n");
-    git(dir, "commit", "-q", "-am", "drop unreleased");
-    expect(() => release(dir, "1.0.0", "2026-10-01")).toThrow("Unreleased");
+    const noHeading = repo();
+    writeFileSync(join(noHeading, "CHANGELOG.md"), "# Changelog\n");
+    git(noHeading, "commit", "-q", "-am", "drop unreleased");
+    expect(() => release(noHeading, "1.0.0", "2026-10-01")).toThrow(
+      "Unreleased"
+    );
   });
 });

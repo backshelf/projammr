@@ -14,7 +14,6 @@ const density = defineSetting({
   document: { attribute: "data-density", value: (v) => v },
 });
 
-/** Writes its attribute only when on. */
 const grain = defineSetting({
   ...FIXTURE,
   key: "fixture.grain",
@@ -34,7 +33,6 @@ const plain = defineSetting({
   default: "",
 });
 
-/** Writes its property only when set. */
 const accent = defineSetting({
   ...FIXTURE,
   key: "fixture.accent",
@@ -50,36 +48,30 @@ const accent = defineSetting({
 
 const definitions = [density, grain, plain, accent];
 
-describe("documentAttributes", () => {
-  it("maps each value with a document entry onto its attribute", () => {
+describe("document projection", () => {
+  it("projects valid document attributes, omits null/property entries, and falls back to defaults on missing or invalid values", () => {
     expect(
       documentAttributes(
         {
           "fixture.density": "compact",
           "fixture.grain": true,
           "fixture.plain": "x",
+          "fixture.accent": "#ff8800",
         },
         definitions
       )
     ).toEqual({ "data-density": "compact", "data-grain": "" });
-  });
 
-  it("drops an attribute whose value maps to null", () => {
     expect(
       documentAttributes(
         { "fixture.density": "compact", "fixture.grain": false },
         definitions
       )
     ).toEqual({ "data-density": "compact" });
-  });
 
-  it("maps a missing key from its default", () => {
     expect(documentAttributes({}, definitions)).toEqual({
       "data-density": "comfortable",
     });
-  });
-
-  it("maps a value its schema rejects from the default", () => {
     expect(
       documentAttributes(
         { "fixture.density": "roomy", "fixture.grain": "yes" },
@@ -88,33 +80,17 @@ describe("documentAttributes", () => {
     ).toEqual({ "data-density": "comfortable" });
   });
 
-  it("ignores a property-form entry", () => {
+  it("projects valid CSS custom properties, omits null/attribute entries, and falls back on missing values", () => {
     expect(
-      documentAttributes({ "fixture.accent": "#ff8800" }, definitions)
-    ).toEqual({ "data-density": "comfortable" });
-  });
-});
-
-describe("documentProperties", () => {
-  it("maps a value with a document entry onto its property", () => {
-    expect(
-      documentProperties({ "fixture.accent": "#ff8800" }, definitions)
+      documentProperties(
+        { "fixture.accent": "#ff8800", "fixture.density": "compact" },
+        definitions
+      )
     ).toEqual({ "--fixture-accent": "#ff8800" });
-  });
 
-  it("drops a property whose value maps to null", () => {
     expect(documentProperties({ "fixture.accent": "" }, definitions)).toEqual(
       {}
     );
-  });
-
-  it("maps a missing key from its default", () => {
     expect(documentProperties({}, definitions)).toEqual({});
-  });
-
-  it("ignores an attribute-form entry", () => {
-    expect(
-      documentProperties({ "fixture.density": "compact" }, definitions)
-    ).toEqual({});
   });
 });

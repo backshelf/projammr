@@ -3,13 +3,6 @@ import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
 
-/**
- * happy-dom keeps `scrollTop` as a free number and reports every box as zero
- * high, so the container is given a browser's geometry: a settable offset the
- * setter clamps to the scrollable distance, over a content height the test
- * chooses. Growth is what a streamed section does to the page, and the clamp
- * is what makes a restore land short of its target.
- */
 const page = { scrollHeight: 2000, clientHeight: 800 };
 const offsets = new WeakMap<HTMLElement, number>();
 const measured = {
@@ -39,10 +32,6 @@ Object.defineProperties(Element.prototype, {
   },
 });
 
-/**
- * happy-dom's own ResizeObserver never calls back, so growth is reported by
- * the test: {@link growTo} raises the page and tells whoever is watching.
- */
 const watchers: ResizeObserverCallback[] = [];
 
 globalThis.ResizeObserver = class {
@@ -79,7 +68,6 @@ process.on("exit", () => {
   }
 });
 
-/** The rAF the scroll listener throttles its save onto. */
 const frame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -92,7 +80,6 @@ function mount() {
   return container.firstElementChild as HTMLElement;
 }
 
-/** The notebook's shape: two containers standing on one history entry. */
 function mountPanes() {
   const { container } = render(
     <>
@@ -114,66 +101,46 @@ async function scrollTo(el: HTMLElement, top: number) {
   return el;
 }
 
-/** The stamp the hook puts on a history entry the Navigation API has no key for. */
 const stamp = () => (window.history.state as Record<string, unknown>).__pjEntry;
 
 describe("useScrollRestoration", () => {
-  it("restores the saved offset before the first paint", async () => {
-    await scrollTo(mount(), 500);
-    cleanup();
-
-    expect(mount().scrollTop).toBe(500);
-  });
-
-  it("keeps the same stamp after Next drops it", async () => {
+  it("restores saved offset on revisit, does not restore a fresh forward entry, and survives Next state replacement", async () => {
     const el = await scrollTo(mount(), 500);
     const original = stamp();
     expect(typeof original).toBe("string");
 
     window.history.replaceState({ __NA: true }, "");
     await scrollTo(el, 520);
-
     expect(stamp()).toBe(original);
     expect((window.history.state as { __NA?: boolean }).__NA).toBe(true);
     cleanup();
     expect(mount().scrollTop).toBe(520);
-  });
-
-  it("does not restore a second forward visit", async () => {
-    await scrollTo(mount(), 500);
     cleanup();
 
     window.history.replaceState({}, "");
     expect(mount().scrollTop).toBe(0);
   });
 
-  it("clamps, then reaches the target when content grows", async () => {
+  it("retries restoration as streamed content grows and stops after user gesture", async () => {
     await scrollTo(mount(), 500);
     cleanup();
 
     page.scrollHeight = 900;
     const el = mount();
     expect(el.scrollTop).toBe(100);
-
     growTo(2000);
     expect(el.scrollTop).toBe(500);
-  });
-
-  it("stops retrying after a gesture", async () => {
-    await scrollTo(mount(), 500);
     cleanup();
 
     page.scrollHeight = 900;
-    const el = mount();
+    const el2 = mount();
     window.dispatchEvent(new Event("touchstart"));
-
     growTo(2000);
-    expect(el.scrollTop).toBe(100);
+    expect(el2.scrollTop).toBe(100);
   });
 
-  it("keeps a separate offset per named pane", async () => {
+  it("tracks separate offsets per named pane", async () => {
     const [list, note] = mountPanes();
-
     await scrollTo(list!, 300);
     await scrollTo(note!, 700);
     cleanup();
@@ -181,7 +148,7 @@ describe("useScrollRestoration", () => {
     expect(mountPanes().map((el) => el.scrollTop)).toEqual([300, 700]);
   });
 
-  it("prefers the Navigation API key", async () => {
+  it("prefers the Navigation API entry key when available", async () => {
     const entry = { key: "k1" };
     stubGlobal("navigation", { currentEntry: entry });
 

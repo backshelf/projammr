@@ -12,7 +12,6 @@ import {
 
 const head = base.headMeta as SetMeta;
 const latest = base.latestMeta as SetMeta;
-
 const drums: StructureTrack = {
   kind: "audio",
   name: "Drums",
@@ -29,60 +28,54 @@ const bassWithEq: StructureTrack = {
   ...bass,
   devices: ["Operator", "EQ Eight"],
 };
-
-const statuses = (structure: StructureDiff | null): string[][] | undefined =>
+const statuses = (
+  structure: StructureDiff | null
+): [string, string][] | undefined =>
   structure?.rows.map((row) => [row.name, row.status]);
 
-describe("the skyline's rows", () => {
-  test("light the tracks the newest save changed since the last commit", () => {
-    const structure = skylineStructure({
+describe("skyline-model", () => {
+  test("diffs head vs latest/changed tracks, marks all added without head, and returns null without tracks", () => {
+    const diff = skylineStructure({
       head,
       latest,
       live: null,
-      changed: [],
-    });
-
-    expect(statuses(structure)).toEqual([
-      ["Drums", "same"],
-      ["Bass", "changed"],
-      ["Pad", "added"],
-      ["Master", "same"],
-    ]);
-    expect(litRows(structure!).map((row) => row.name)).toEqual(["Bass", "Pad"]);
-  });
-
-  test("light a track whose content changed though its devices did not, by the names the app reads", () => {
-    const structure = skylineStructure({
-      head,
-      latest,
-      live: null,
-      changed: ["Drums", "Bass"],
-    });
-
-    expect(statuses(structure)).toEqual([
+      changed: ["Drums"],
+    })!;
+    expect(statuses(diff)).toEqual([
       ["Drums", "changed"],
       ["Bass", "changed"],
       ["Pad", "added"],
       ["Master", "same"],
     ]);
+    expect(litRows(diff).map((r) => r.name)).toEqual(["Drums", "Bass", "Pad"]);
+
+    expect(
+      skylineStructure({
+        head: null,
+        latest,
+        live: null,
+        changed: [],
+      })?.rows.every((r) => r.status === "added")
+    ).toBe(true);
+    expect(
+      litRows(
+        skylineStructure({ head, latest: head, live: null, changed: [] })!
+      )
+    ).toEqual([]);
+    expect(
+      skylineStructure({ head, latest: null, live: null, changed: [] })
+    ).toBeNull();
+    expect(
+      skylineStructure({
+        head,
+        latest: { ...latest, structure: null },
+        live: null,
+        changed: [],
+      })
+    ).toBeNull();
   });
 
-  test("draw the script's latest tracks as a set of their own, ahead of any save", () => {
-    const structure = skylineStructure({
-      head,
-      latest,
-      live: [drums, bassWithEq, { ...head.structure!.tracks[2]! }],
-      changed: [],
-    });
-
-    expect(statuses(structure)).toEqual([
-      ["Drums", "same"],
-      ["Bass", "changed"],
-      ["Master", "same"],
-    ]);
-  });
-
-  test("pair live script tracks (positional ids + master) against saved XML ids and shifted track numbers", () => {
+  test("pairs live script tracks (positional ids + master) against saved XML ids and shifted track numbers", () => {
     const savedHead: SetMeta = {
       ...head,
       structure: {
@@ -117,7 +110,7 @@ describe("the skyline's rows", () => {
       latest: savedHead,
       live: liveFromScript,
       changed: [],
-    });
+    })!;
 
     expect(statuses(structure)).toEqual([
       ["1-Deleted", "removed"],
@@ -125,105 +118,58 @@ describe("the skyline's rows", () => {
       ["2-Serum 2", "same"],
       ["DRUMS", "same"],
     ]);
-    expect(summarize(structure!, true)).toBe(
+    expect(summarize(structure, true)).toBe(
       "1 track changed since the last commit"
     );
   });
 
-  test("make every track new in a set with no commit", () => {
+  test("describes row changes and summarizes committed, uncommitted, and unchanged sets", () => {
     const structure = skylineStructure({
-      head: null,
+      head,
       latest,
       live: null,
       changed: [],
-    });
+    })!;
+    const named = (name: string): string =>
+      describeRow(structure.rows.find((row) => row.name === name)!);
 
-    expect(structure?.rows.every((row) => row.status === "added")).toBe(true);
-  });
-
-  test("light nothing when the newest save is the commit's own", () => {
-    const structure = skylineStructure({
-      head,
-      latest: head,
-      live: null,
-      changed: [],
-    });
-
-    expect(litRows(structure!)).toEqual([]);
-  });
-
-  test("are none while no set has tracks to draw", () => {
-    expect(
-      skylineStructure({ head, latest: null, live: null, changed: [] })
-    ).toBeNull();
-    expect(
-      skylineStructure({
-        head,
-        latest: { ...latest, structure: null },
-        live: null,
-        changed: [],
-      })
-    ).toBeNull();
-  });
-});
-
-describe("naming a track", () => {
-  const structure = skylineStructure({
-    head,
-    latest,
-    live: null,
-    changed: [],
-  })!;
-  const named = (name: string): string =>
-    describeRow(structure.rows.find((row) => row.name === name)!);
-
-  test("a lit track names what it gained", () => {
     expect(named("Bass")).toBe("Bass \u00b7 +EQ Eight");
-  });
-
-  test("an added track says so", () => {
     expect(named("Pad")).toBe("Pad \u00b7 added");
-  });
-
-  test("a track as it was is named with its chain", () => {
     expect(named("Drums")).toBe("Drums \u00b7 1 device");
     expect(named("Master")).toBe("Master");
-  });
 
-  test("a track lit by its content alone says it was edited", () => {
-    const edited = skylineStructure({
-      head,
-      latest,
-      live: null,
-      changed: ["Drums"],
-    })!;
+    expect(
+      describeRow(
+        skylineStructure({ head, latest, live: null, changed: ["Drums"] })!
+          .rows[0]!
+      )
+    ).toBe("Drums \u00b7 edited");
 
-    expect(describeRow(edited.rows[0]!)).toBe("Drums \u00b7 edited");
-  });
+    expect(
+      describeRow(
+        skylineStructure({
+          head: { ...head, structure: { tracks: [bassWithEq] } },
+          latest: { ...latest, structure: { tracks: [bass] } },
+          live: null,
+          changed: [],
+        })!.rows[0]!
+      )
+    ).toBe("Bass \u00b7 \u2212EQ Eight");
 
-  test("a device taken off is a minus", () => {
-    const removed = skylineStructure({
-      head: { ...head, structure: { tracks: [bassWithEq] } },
-      latest: { ...latest, structure: { tracks: [bass] } },
-      live: null,
-      changed: [],
-    })!;
+    expect(
+      describeRow(
+        skylineStructure({
+          head: { ...head, structure: { tracks: [drums] } },
+          latest: {
+            ...latest,
+            structure: { tracks: [{ ...drums, name: "Kit" }] },
+          },
+          live: null,
+          changed: [],
+        })!.rows[0]!
+      )
+    ).toBe("Kit \u00b7 was Drums");
 
-    expect(describeRow(removed.rows[0]!)).toBe("Bass \u00b7 \u2212EQ Eight");
-  });
-
-  test("a renamed track names the track it was", () => {
-    const renamed = skylineStructure({
-      head: { ...head, structure: { tracks: [drums] } },
-      latest: { ...latest, structure: { tracks: [{ ...drums, name: "Kit" }] } },
-      live: null,
-      changed: [],
-    })!;
-
-    expect(describeRow(renamed.rows[0]!)).toBe("Kit \u00b7 was Drums");
-  });
-
-  test("the summary counts the lit tracks, or says there are none", () => {
     expect(summarize(structure, true)).toBe(
       "2 tracks changed since the last commit"
     );

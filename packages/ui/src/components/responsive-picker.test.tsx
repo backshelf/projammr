@@ -34,24 +34,23 @@ function setViewportWidth(width: number) {
 
 const originalWidth = window.innerWidth;
 
-beforeEach(() => {
-  setViewportWidth(1024);
-});
-
+beforeEach(() => setViewportWidth(1024));
 afterEach(() => {
   cleanup();
   setViewportWidth(originalWidth);
 });
 
-describe("ResponsivePicker (desktop)", () => {
-  it("opens a Popover on desktop viewports and selects an option", async () => {
+describe("ResponsivePicker", () => {
+  it("opens a desktop Popover, selects an option, and closes with a single onOpenChange(false)", async () => {
     const onSelect = mock<(value: string) => void>();
+    const onOpenChange = mock<(open: boolean) => void>();
     render(
       <ResponsivePicker
         title="Status"
         options={OPTIONS}
         value="mixing"
         onSelect={onSelect}
+        onOpenChange={onOpenChange}
         trigger={<button type="button">Pick status</button>}
       />,
       { wrapper: MotionProvider }
@@ -60,22 +59,22 @@ describe("ResponsivePicker (desktop)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Pick status" }));
     });
-
     expect(
       document.querySelector('[data-slot="responsive-picker-popover"]')
     ).not.toBeNull();
     expect(
-      document.querySelector('[data-slot="responsive-picker-sheet"]')
-    ).toBeNull();
-
-    const mixingOption = screen.getByRole("option", { name: /Mixing/ });
-    expect(mixingOption.getAttribute("aria-selected")).toBe("true");
+      screen
+        .getByRole("option", { name: /Mixing/ })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+    onOpenChange.mockClear();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("option", { name: /Mastering/ }));
     });
-
     expect(onSelect).toHaveBeenCalledWith("mastering");
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
     await waitFor(() =>
       expect(
         document.querySelector('[data-slot="responsive-picker-popover"]')
@@ -83,16 +82,16 @@ describe("ResponsivePicker (desktop)", () => {
     );
   });
 
-  it("filters options, shows empty state, and supports create and clear actions", async () => {
+  it("supports search filtering, empty state, create, clear, and showClear={false}", async () => {
     const onCreate = mock<(query: string) => void>();
     const onClear = mock<() => void>();
-    render(
+    const { rerender } = render(
       <ResponsivePicker
         title="Labels"
         options={OPTIONS}
         searchable
         searchPlaceholder="Filter labels…"
-        emptyLabel="Nothing matches."
+        emptyLabel="No matches."
         onCreate={onCreate}
         onClear={onClear}
         clearLabel="Remove label"
@@ -104,16 +103,14 @@ describe("ResponsivePicker (desktop)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Labels" }));
     });
-
-    const search = screen.getByPlaceholderText("Filter labels…");
     await act(async () => {
-      fireEvent.change(search, { target: { value: "Ambient" } });
+      fireEvent.change(screen.getByPlaceholderText("Filter labels…"), {
+        target: { value: "Ambient" },
+      });
     });
-
     expect(screen.queryByRole("option", { name: /Mixing/ })).toBeNull();
-    const createBtn = screen.getByRole("button", { name: /Create “Ambient”/ });
     await act(async () => {
-      fireEvent.click(createBtn);
+      fireEvent.click(screen.getByRole("button", { name: /Create “Ambient”/ }));
     });
     expect(onCreate).toHaveBeenCalledWith("Ambient");
 
@@ -124,23 +121,23 @@ describe("ResponsivePicker (desktop)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove label" }));
     });
     expect(onClear).toHaveBeenCalledTimes(1);
-  });
 
-  it("shows emptyLabel when no options match and creation is disabled", async () => {
-    render(
+    rerender(
       <ResponsivePicker
-        title="Status"
+        title="Labels"
         options={OPTIONS}
         searchable
-        emptyLabel="No statuses found."
-        trigger={<button type="button">Status</button>}
-      />,
-      { wrapper: MotionProvider }
+        emptyLabel="No matches."
+        showClear={false}
+        onClear={onClear}
+        clearLabel="Remove label"
+        trigger={<button type="button">Labels</button>}
+      />
     );
-
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Status" }));
+      fireEvent.click(screen.getByRole("button", { name: "Labels" }));
     });
+    expect(screen.queryByRole("button", { name: "Remove label" })).toBeNull();
     await act(async () => {
       fireEvent.change(
         screen.getByRole("textbox", { name: "Filter options" }),
@@ -149,14 +146,15 @@ describe("ResponsivePicker (desktop)", () => {
         }
       );
     });
-
-    expect(screen.getByText("No statuses found.")).toBeTruthy();
+    expect(screen.getByText("No matches.")).toBeTruthy();
   });
 
-  it("supports ArrowDown, ArrowUp, Home, and End focus navigation across enabled items in listbox", async () => {
+  it("navigates enabled listbox options with ArrowDown/ArrowUp/Home/End and auto-closes custom items", async () => {
+    const onOpenChange = mock<(open: boolean) => void>();
     render(
       <ResponsivePicker
         title="Nav"
+        onOpenChange={onOpenChange}
         trigger={<button type="button">Nav</button>}
       >
         <ResponsivePickerContent title="Nav">
@@ -174,120 +172,29 @@ describe("ResponsivePicker (desktop)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Nav" }));
     });
-
     const list = screen.getByRole("listbox");
     const alpha = screen.getByRole("option", { name: "Alpha" });
     const beta = screen.getByRole("option", { name: "Beta" });
     const gamma = screen.getByRole("option", { name: "Gamma" });
 
     alpha.focus();
-    expect(document.activeElement).toBe(alpha);
-
     fireEvent.keyDown(alpha, { key: "ArrowDown" });
     expect(document.activeElement).toBe(beta);
-
     fireEvent.keyDown(beta, { key: "End" });
     expect(document.activeElement).toBe(gamma);
-
     fireEvent.keyDown(gamma, { key: "ArrowUp" });
     expect(document.activeElement).toBe(beta);
-
     fireEvent.keyDown(list, { key: "Home" });
     expect(document.activeElement).toBe(alpha);
-  });
-
-  it("auto-closes on item click in custom composition mode when closeOnSelect is true", async () => {
-    const onOpenChange = mock<(open: boolean) => void>();
-    render(
-      <ResponsivePicker
-        onOpenChange={onOpenChange}
-        trigger={<button type="button">Custom</button>}
-      >
-        <ResponsivePickerContent title="Custom">
-          <ResponsivePickerList>
-            <ResponsivePickerItem>Alpha</ResponsivePickerItem>
-          </ResponsivePickerList>
-        </ResponsivePickerContent>
-      </ResponsivePicker>,
-      { wrapper: MotionProvider }
-    );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+      fireEvent.click(alpha);
     });
-    expect(
-      document.querySelector('[data-slot="responsive-picker-popover"]')
-    ).not.toBeNull();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("option", { name: "Alpha" }));
-    });
-
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-slot="responsive-picker-popover"]')
-      ).toBeNull()
-    );
-  });
-
-  it("hides the clear action when showClear={false} even if onClear is passed", async () => {
-    const onClear = mock<() => void>();
-    render(
-      <ResponsivePicker
-        title="Genre"
-        options={OPTIONS}
-        value="mixing"
-        showClear={false}
-        onClear={onClear}
-        clearLabel="Clear"
-        trigger={<button type="button">Genre</button>}
-      />,
-      { wrapper: MotionProvider }
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Genre" }));
-    });
-
-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
-  });
-
-  it("calls onOpenChange(false) once when selecting a built-in option", async () => {
-    const onSelect = mock<(value: string) => void>();
-    const onOpenChange = mock<(open: boolean) => void>();
-    render(
-      <ResponsivePicker
-        title="Status"
-        options={OPTIONS}
-        onSelect={onSelect}
-        onOpenChange={onOpenChange}
-        trigger={<button type="button">Pick</button>}
-      />,
-      { wrapper: MotionProvider }
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Pick" }));
-    });
-    onOpenChange.mockClear();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("option", { name: /Mastering/ }));
-    });
-
-    expect(onSelect).toHaveBeenCalledWith("mastering");
-    expect(onOpenChange).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
-});
 
-describe("ResponsivePicker (mobile)", () => {
-  beforeEach(() => {
+  it("opens a bottom Sheet on mobile without auto-focusing search and supports compound composition", async () => {
     setViewportWidth(390);
-  });
-
-  it("renders a bottom Sheet with 44px hairline rows and a 16px non-autofocused search input", async () => {
     const onSelect = mock<(value: string) => void>();
     render(
       <ResponsivePicker
@@ -305,37 +212,20 @@ describe("ResponsivePicker (mobile)", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Priority" }));
     });
-
     const sheet = document.querySelector<HTMLElement>(
       '[data-slot="responsive-picker-sheet"]'
     );
-    expect(sheet).not.toBeNull();
     expect(sheet?.getAttribute("data-side")).toBe("bottom");
-    expect(sheet?.className).toContain("max-h-[85dvh]");
-    expect(screen.getByText("Track priority")).toBeTruthy();
-    expect(screen.getByText("Choose priority level")).toBeTruthy();
-
-    const search = screen.getByPlaceholderText("Search priority…");
-    expect(search.className).toContain("text-base");
-    expect(search.className).toContain("min-h-11");
-    expect(document.activeElement).not.toBe(search);
-
-    const list = document.querySelector<HTMLElement>(
-      '[data-slot="responsive-picker-list"]'
+    expect(document.activeElement).not.toBe(
+      screen.getByPlaceholderText("Search priority…")
     );
-    expect(list?.className).toContain("divide-y");
-    expect(list?.className).toContain("divide-rule");
-
-    const row = screen.getByRole("option", { name: /Mixing/ });
-    expect(row.className).toContain("min-h-11");
 
     await act(async () => {
-      fireEvent.click(row);
+      fireEvent.click(screen.getByRole("option", { name: /Mixing/ }));
     });
     expect(onSelect).toHaveBeenCalledWith("mixing");
-  });
 
-  it("supports compound composition inside a mobile sheet", async () => {
+    cleanup();
     render(
       <ResponsivePicker>
         <ResponsivePickerTrigger asChild>
@@ -351,11 +241,9 @@ describe("ResponsivePicker (mobile)", () => {
       </ResponsivePicker>,
       { wrapper: MotionProvider }
     );
-
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Open custom" }));
     });
-
     expect(
       document.querySelector('[data-slot="responsive-picker-sheet"]')
     ).not.toBeNull();

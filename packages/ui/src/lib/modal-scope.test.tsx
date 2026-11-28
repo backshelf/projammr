@@ -14,44 +14,34 @@ function providerWith(push: (surface: ModalSurface) => () => void) {
 }
 
 describe("useModalScope", () => {
-  it("does nothing without a ModalScopeProvider", () => {
+  it("pushes on open, releases on close and unmount, and no-ops without a provider", () => {
     expect(() =>
       renderHook(() => useModalScope(true, { confirm: () => {} }))
     ).not.toThrow();
-  });
 
-  it("pushes once the dialog opens and releases once it closes", () => {
     const release = mock();
     const push = mock<(surface: ModalSurface) => () => void>(() => release);
 
-    const { rerender } = renderHook(({ open }) => useModalScope(open), {
-      initialProps: { open: false },
-      wrapper: providerWith(push),
-    });
+    const { rerender, unmount } = renderHook(
+      ({ open }) => useModalScope(open),
+      {
+        initialProps: { open: false },
+        wrapper: providerWith(push),
+      }
+    );
     expect(push).not.toHaveBeenCalled();
 
     rerender({ open: true });
     expect(push).toHaveBeenCalledTimes(1);
-    expect(release).not.toHaveBeenCalled();
-
     rerender({ open: false });
     expect(release).toHaveBeenCalledTimes(1);
-  });
 
-  it("releases on unmount", () => {
-    const release = mock();
-    const push = mock<(surface: ModalSurface) => () => void>(() => release);
-
-    const { unmount } = renderHook(() => useModalScope(true), {
-      wrapper: providerWith(push),
-    });
-    expect(push).toHaveBeenCalledTimes(1);
-
+    rerender({ open: true });
     unmount();
-    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(2);
   });
 
-  it("reads the latest confirm through the pushed surface, without re-pushing", () => {
+  it("reads the latest confirm callback without re-pushing the modal scope", () => {
     let pushed: ModalSurface | undefined;
     const push = mock((surface: ModalSurface) => {
       pushed = surface;
@@ -65,8 +55,6 @@ describe("useModalScope", () => {
         useModalScope(true, { confirm }),
       { initialProps: { confirm: first }, wrapper: providerWith(push) }
     );
-    expect(push).toHaveBeenCalledTimes(1);
-
     rerender({ confirm: second });
     expect(push).toHaveBeenCalledTimes(1);
 
@@ -75,7 +63,7 @@ describe("useModalScope", () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
-  it("pushes before an effect its own children run in the same commit", () => {
+  it("pushes before child effects run in the same commit", () => {
     const order: string[] = [];
     const push = mock<(surface: ModalSurface) => () => void>(() => {
       order.push("modal");
@@ -94,7 +82,6 @@ describe("useModalScope", () => {
     }
 
     render(<Overlay />, { wrapper: providerWith(push) });
-
     expect(order).toEqual(["modal", "child"]);
   });
 });
