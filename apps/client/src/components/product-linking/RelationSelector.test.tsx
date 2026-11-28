@@ -36,12 +36,13 @@ const relationType = (id: number, name: string): RelationTypeEntry => ({
 });
 
 describe("RelationSelector", () => {
-  it("disables the type select while the types load", async () => {
+  it("disables the type select while loading and enables it once types resolve", async () => {
     render(<RelationSelector trackId={1} />);
 
     expect(screen.getByRole("combobox")).toHaveProperty("disabled", true);
     expect(screen.queryByText(/no relation types/i)).toBeNull();
     await act(async () => resolveTypes([relationType(1, "remix")]));
+    expect(screen.getByRole("combobox")).toHaveProperty("disabled", false);
   });
 
   it("shows the error and no picker when the types fail to load", async () => {
@@ -63,12 +64,5 @@ describe("RelationSelector", () => {
         .getAttribute("href")
     ).toBe("/settings/project/7/relation-types");
     expect(screen.queryByRole("combobox")).toBeNull();
-  });
-
-  it("shows the type select once types are loaded", async () => {
-    render(<RelationSelector trackId={1} />);
-    await act(async () => resolveTypes([relationType(1, "remix")]));
-
-    expect(screen.getByRole("combobox")).toHaveProperty("disabled", false);
   });
 });

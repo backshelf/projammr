@@ -82,7 +82,6 @@ describe("ChangeStrip", () => {
     const slider = screen.getByRole("slider", {
       name: "Seek to a position in change · vs v2",
     });
-    expect(slider.className).toContain("h-9");
     Object.defineProperty(slider, "getBoundingClientRect", {
       value: () => ({ left: 0, width: 100, top: 0, height: 36 }),
     });

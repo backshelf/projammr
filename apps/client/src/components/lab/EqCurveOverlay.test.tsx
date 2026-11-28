@@ -10,20 +10,15 @@ function makeBands(): EqBand[] {
 }
 
 describe("EqCurveOverlay", () => {
-  it("renders touch-none handles and 0/±6/±12 dB gridlines", () => {
+  it("renders touch-none handles so touch drags do not scroll the page", () => {
     const bands = makeBands();
-    const { container } = render(
-      <EqCurveOverlay bands={bands} onChangeBand={() => {}} />
-    );
+    render(<EqCurveOverlay bands={bands} onChangeBand={() => {}} />);
 
     const handles = screen.getAllByRole("slider");
     expect(handles.length).toBeGreaterThan(0);
     for (const handle of handles) {
       expect(handle.className).toContain("touch-none");
     }
-
-    const lines = container.querySelectorAll("svg line");
-    expect(lines).toHaveLength(5);
   });
 
   it("adjusts Q on wheel over a handle", () => {

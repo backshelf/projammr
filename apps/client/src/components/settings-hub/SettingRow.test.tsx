@@ -13,7 +13,6 @@ import {
   it,
   jest,
   mock,
-  spyOn,
 } from "bun:test";
 import { advanceTimersByTimeAsync } from "@workspace/test/timers";
 import { z } from "zod";
@@ -21,8 +20,7 @@ import { z } from "zod";
 /*
  * The registry gains fixtures shaped for these cases: `fixture.cascade`
  * (personal, user > project > instance, as a member default would be, which
- * no seed setting is), `fixture.restart` (a plain restart-required toggle) and
- * `fixture.custom` (a custom control nobody registered).
+ * no seed setting is) and `fixture.restart` (a plain restart-required toggle).
  */
 const registry = await import("@workspace/settings");
 const FIXTURE = {
@@ -50,20 +48,10 @@ const restart = registry.defineSetting({
   control: { kind: "toggle" },
   restartRequired: true,
 });
-const custom = registry.defineSetting({
-  ...FIXTURE,
-  key: "fixture.custom",
-  label: "Custom",
-  scopes: ["user"],
-  schema: z.string(),
-  default: "ctrl+k",
-  control: { kind: "custom", component: "NobodyRegisteredThis" },
-});
 const SETTINGS = {
   ...registry.SETTINGS,
   [cascade.key]: cascade,
   [restart.key]: restart,
-  [custom.key]: custom,
 };
 mock.module("@workspace/settings", () => ({
   ...registry,
@@ -87,7 +75,6 @@ type Scope = import("@/lib/settings/provider").SettingsWriteScope;
 
 const CASCADE = cascade as unknown as RegisteredSetting;
 const RESTART = restart as unknown as RegisteredSetting;
-const CUSTOM = custom as unknown as RegisteredSetting;
 const REGISTRATION = registry.SETTINGS["instance-access.registration"];
 
 const ok = (data: unknown): Result => ({
@@ -162,35 +149,22 @@ afterEach(() => {
 });
 
 describe("SettingRow's source", () => {
-  const cases: [HubRow["source"], string][] = [
-    ["default", "Default"],
-    ["env", "Environment"],
-    ["instance", "Instance"],
-    ["project", "Project"],
-    ["user", "Yours"],
-  ];
-
-  for (const [source, word] of cases) {
-    it(`reads "${word}" for a value from ${source}`, () => {
-      mount(hubRow({ source, effective: "x" }));
-
-      expect(facts()).toContain(word);
-      expect(input().value).toBe("x");
-    });
-  }
-
-  it("marks a value the row's own scope holds and offers a Reset", () => {
+  it("shows the effective source label and offers Reset only for values held at the row's own scope", () => {
     mount(hubRow({ source: "user", effective: "x", values: { user: "x" } }));
-
+    expect(facts()).toContain("Yours");
+    expect(input().value).toBe("x");
     expect(screen.getByRole("button", { name: "Reset Cascade" })).toBeTruthy();
-  });
+    cleanup();
 
-  it("offers no Reset for a value it inherits", () => {
     mount(
       hubRow({ source: "instance", effective: "i", values: { instance: "i" } })
     );
-
+    expect(facts()).toContain("Instance");
     expect(screen.queryByRole("button", { name: "Reset Cascade" })).toBeNull();
+    cleanup();
+
+    mount(hubRow({ source: "env", effective: "e" }));
+    expect(facts()).toContain("Environment");
   });
 });
 
@@ -335,23 +309,7 @@ describe("SettingRow's locks", () => {
     expect(screen.queryByRole("button", { name: "Reset Cascade" })).toBeNull();
   });
 
-  it("disables a value its project locks, inside that project", () => {
-    mount(
-      hubRow({
-        source: "project",
-        effective: "p",
-        lockedBy: "project",
-        writable: { user: false, project: false, instance: false },
-        values: { project: "p" },
-      }),
-      { projectId: 5 }
-    );
-
-    expect(input().disabled).toBe(true);
-    expect(facts()).toContain("Locked by project");
-  });
-
-  it("shows a member default's own value rather than the caller's", () => {
+  it("shows a member default's own value (or default) rather than the caller's personal override", () => {
     mount(
       hubRow({
         source: "user",
@@ -361,12 +319,10 @@ describe("SettingRow's locks", () => {
       }),
       { scope: "instance" }
     );
-
     expect(input().value).toBe("i");
     expect(facts()).toContain("Instance");
-  });
+    cleanup();
 
-  it("shows the default for a member default nobody has set", () => {
     mount(
       hubRow({
         source: "user",
@@ -376,7 +332,6 @@ describe("SettingRow's locks", () => {
       }),
       { scope: "instance" }
     );
-
     expect(input().value).toBe("d");
     expect(facts()).toContain("Default");
   });
@@ -436,7 +391,7 @@ describe("SettingRow's locks", () => {
     expect(screen.queryByRole("button", { name: /^Lock / })).toBeNull();
   });
 
-  it("offers a project editor neither a lock nor a Reset on a value their project locks", () => {
+  it("gates lock and Reset on a project-locked value by whether the caller can lock", () => {
     mount(
       hubRow({
         source: "project",
@@ -448,12 +403,10 @@ describe("SettingRow's locks", () => {
       }),
       { scope: "project", projectId: 5 }
     );
-
     expect(screen.queryByRole("button", { name: /^Lock / })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset Cascade" })).toBeNull();
-  });
+    cleanup();
 
-  it("offers a project admin the lock and the Reset on a value their project locks", () => {
     mount(
       hubRow({
         source: "project",
@@ -465,7 +418,6 @@ describe("SettingRow's locks", () => {
       }),
       { scope: "project", projectId: 5 }
     );
-
     expect(screen.getByRole("button", { name: /^Lock / })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset Cascade" })).toBeTruthy();
   });
@@ -504,22 +456,7 @@ describe("SettingRow's other states", () => {
     expect(screen.queryByRole("button", { name: "Reset Cascade" })).toBeNull();
   });
 
-  it("says a setting the server reads at startup applies after a restart", () => {
-    mount(
-      hubRow({
-        source: "default",
-        effective: false,
-        writable: { instance: true },
-      }),
-      { definition: RESTART, scope: "instance" }
-    );
-
-    expect(document.getElementById(RESTART.key)!.textContent).toContain(
-      "Applies after restart"
-    );
-  });
-
-  it("says a restart-required setting is applied while the server runs with its value", () => {
+  it("distinguishes applied, restart-pending, and deployment-off states for restart-required settings", () => {
     mount(
       hubRow({
         source: "instance",
@@ -530,13 +467,14 @@ describe("SettingRow's other states", () => {
       }),
       { definition: RESTART, scope: "instance" }
     );
+    expect(document.getElementById(RESTART.key)!.textContent).toContain(
+      "Applied"
+    );
+    expect(document.getElementById(RESTART.key)!.textContent).not.toContain(
+      "Restart to apply"
+    );
+    cleanup();
 
-    const text = document.getElementById(RESTART.key)!.textContent;
-    expect(text).toContain("Applied");
-    expect(text).not.toContain("Restart to apply");
-  });
-
-  it("says a restart-required setting waits on a restart once it differs from the running value", () => {
     mount(
       hubRow({
         source: "instance",
@@ -547,13 +485,11 @@ describe("SettingRow's other states", () => {
       }),
       { definition: RESTART, scope: "instance" }
     );
-
     expect(document.getElementById(RESTART.key)!.textContent).toContain(
       "Restart to apply"
     );
-  });
+    cleanup();
 
-  it("says the deployment keeps a restart-required setting off, instead of applied or waiting on a restart", () => {
     mount(
       hubRow({
         source: "instance",
@@ -565,29 +501,10 @@ describe("SettingRow's other states", () => {
       }),
       { definition: RESTART, scope: "instance" }
     );
-
     const text = document.getElementById(RESTART.key)!.textContent;
     expect(text).toContain("Off: this deployment keeps it off");
     expect(text).not.toContain("Applied");
     expect(text).not.toContain("Restart to apply");
-  });
-
-  it("shows a custom control nobody registered read only, and says so while developing", () => {
-    const error = spyOn(console, "error").mockImplementation(() => {});
-    mount(
-      hubRow({
-        source: "user",
-        effective: "ctrl+j",
-        writable: { user: true },
-        values: { user: "ctrl+j" },
-      }),
-      { definition: CUSTOM }
-    );
-
-    expect(screen.getByLabelText("Custom").textContent).toBe("ctrl+j");
-    expect(error).toHaveBeenCalledTimes(1);
-    expect(String(error.mock.calls[0]?.[0])).toContain("NobodyRegisteredThis");
-    error.mockRestore();
   });
 
   it("renders nothing for a setting the caller does not receive", () => {

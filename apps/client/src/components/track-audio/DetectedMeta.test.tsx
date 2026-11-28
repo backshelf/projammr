@@ -70,38 +70,32 @@ function renderMeta({
 }
 
 describe("DetectedMeta direct Key and BPM editing", () => {
-  it("picks a key via ResponsivePicker targeting mainSessionId without showing Clear key when unset", async () => {
-    renderMeta();
+  it("picks and clears a key targeting mainSessionId, hiding Clear when unset", async () => {
+    const { unmount } = renderMeta();
 
-    const trigger = screen.getByRole("button", { name: /Edit key/ });
-    expect(trigger.getAttribute("aria-label")).toBe("Add key — Edit key");
     await act(async () => {
-      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole("button", { name: /Edit key/ }));
     });
     expect(screen.queryByRole("button", { name: "Clear key" })).toBeNull();
 
     await act(async () => {
       fireEvent.click(await screen.findByRole("option", { name: "C# Minor" }));
     });
-
     expect(patchEntityFields).toHaveBeenCalledWith("session", 42, {
       rootNote: "C#",
       scale: "Minor",
     });
-  });
 
-  it("clears the existing key on mainSessionId", async () => {
+    unmount();
+    patchEntityFields.mockClear();
     renderMeta({ ownKey: { tonic: "C#", scale: "Minor" } });
 
-    const trigger = screen.getByRole("button", { name: /Edit key/ });
-    expect(trigger.getAttribute("aria-label")).toBe("C# Minor — Edit key");
     await act(async () => {
-      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole("button", { name: /Edit key/ }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Clear key" }));
     });
-
     expect(patchEntityFields).toHaveBeenCalledWith("session", 42, {
       rootNote: null,
       scale: null,

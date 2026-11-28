@@ -38,7 +38,6 @@ const energy: RangeFilterConfig = {
   control: "range",
   input: "number",
 };
-const release: RangeFilterConfig = { ...energy, input: "date" };
 const notes: TextFilterConfig = {
   id: "cf_6",
   label: "Notes",
@@ -80,40 +79,27 @@ async function open(name: RegExp) {
   });
 }
 
-describe("the range encoding", () => {
-  it("reads both ends, either one open", () => {
+describe("filter encodings", () => {
+  it("encodes, decodes, and summarises closed and open-ended ranges", () => {
     expect(rangeEnds("3..9")).toEqual({ from: "3", to: "9" });
     expect(rangeEnds("..9")).toEqual({ from: "", to: "9" });
     expect(rangeEnds("3..")).toEqual({ from: "3", to: "" });
     expect(rangeEnds(null)).toEqual({ from: "", to: "" });
-  });
-
-  it("writes nothing for two open ends", () => {
     expect(rangeValue(" 3 ", "")).toBe("3..");
     expect(rangeValue("", "")).toBeNull();
-  });
-
-  it("reads as both ends, or the bound it has", () => {
     expect(filterSummary(energy, "3..9")).toBe("3–9");
     expect(filterSummary(energy, "3..")).toBe("≥ 3");
     expect(filterSummary(energy, "..9")).toBe("≤ 9");
   });
-});
 
-describe("the membership encoding", () => {
-  it("flips an option in and out of the set", () => {
+  it("toggles membership sets and keeps commas intact in single-choice values", () => {
     expect(toggleMember(null, "a1")).toBe("a1");
     expect(toggleMember("a1", "b2")).toBe("a1,b2");
     expect(toggleMember("a1,b2", "a1")).toBe("b2");
     expect(toggleMember("a1", "a1")).toBeNull();
-  });
-
-  it("reads as the first option's label and how many more", () => {
     expect(filterSummary(mood, "a1,b2")).toBe("Dark +1");
     expect(filterSummary(mood, "gone")).toBe("gone");
-  });
 
-  it("reads a single choice whole, comma and all", () => {
     const artist: ChoiceFilterConfig = {
       id: "artists",
       label: "Artist",
@@ -124,8 +110,8 @@ describe("the membership encoding", () => {
   });
 });
 
-describe("a range filter", () => {
-  it("applies both ends as the server's range", async () => {
+describe("FilterMenu controls", () => {
+  it("applies closed or open ranges, hydrates existing bounds, and clears", async () => {
     const { onChange } = renderMenu(energy);
     await open(/Energy/);
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "5" } });
@@ -134,21 +120,19 @@ describe("a range filter", () => {
       fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     });
     expect(onChange).toHaveBeenCalledWith("5..9");
-  });
+    cleanup();
 
-  it("leaves an empty end open", async () => {
-    const { onChange } = renderMenu(release);
+    const clear = renderMenu(energy, "3..9");
+    expect(screen.getByRole("button", { name: /Energy: 3–9/ })).toBeTruthy();
     await open(/Energy/);
-    fireEvent.change(screen.getByLabelText("From"), {
-      target: { value: "2026-11-01" },
-    });
+    expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("3");
     await act(async () => {
-      fireEvent.submit(screen.getByRole("form", { name: "Filter by Energy" }));
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     });
-    expect(onChange).toHaveBeenCalledWith("2026-11-01..");
+    expect(clear.onChange).toHaveBeenCalledWith(null);
   });
 
-  it("refuses an end its kind does not read, and says so beside the inputs", async () => {
+  it("rejects unparseable range ends and inverted From > To bounds", async () => {
     const { onChange } = renderMenu(energy);
     await open(/Energy/);
     fireEvent.change(screen.getByLabelText("From"), {
@@ -161,14 +145,7 @@ describe("a range filter", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "From: Must be a number"
     );
-    expect(screen.getByLabelText("From").getAttribute("aria-invalid")).toBe(
-      "true"
-    );
-  });
 
-  it("refuses a From past the To", async () => {
-    const { onChange } = renderMenu(energy);
-    await open(/Energy/);
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "9" } });
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "5" } });
     await act(async () => {
@@ -178,20 +155,7 @@ describe("a range filter", () => {
     expect(screen.getByRole("alert").textContent).toBe("From is after To");
   });
 
-  it("opens on the range it holds, shows it on its trigger and clears it", async () => {
-    const { onChange } = renderMenu(energy, "3..9");
-    expect(screen.getByRole("button", { name: /Energy: 3–9/ })).toBeTruthy();
-    await open(/Energy/);
-    expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("3");
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    });
-    expect(onChange).toHaveBeenCalledWith(null);
-  });
-});
-
-describe("a text filter", () => {
-  it("applies the text the column must contain", async () => {
+  it("applies trimmed text filter values", async () => {
     const { onChange } = renderMenu(notes);
     await open(/Notes/);
     fireEvent.change(screen.getByLabelText("Contains"), {
@@ -202,64 +166,35 @@ describe("a text filter", () => {
     });
     expect(onChange).toHaveBeenCalledWith("vocal");
   });
-});
 
-describe("the priority filter", () => {
-  const priority = priorityFilterColumn([LOW, HIGH, URGENT]);
-  const optionValue = (level: { id: number }) => String(level.id);
+  it("toggles priority levels in and out of a comma list and summarises in scale order", async () => {
+    const priority = priorityFilterColumn([LOW, HIGH, URGENT]);
+    const idOf = (level: { id: number }) => String(level.id);
 
-  it("toggles levels into a comma list and back out to none", async () => {
-    const first = renderMenu(priority);
-    await open(/Priority/);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /High/ }));
-    });
-    expect(first.onChange).toHaveBeenCalledWith(optionValue(HIGH));
-    cleanup();
-
-    const second = renderMenu(priority, optionValue(HIGH));
+    const first = renderMenu(priority, idOf(HIGH));
     await open(/Priority/);
     await act(async () => {
       fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Low/ }));
     });
-    expect(second.onChange).toHaveBeenCalledWith(
-      `${optionValue(HIGH)},${optionValue(LOW)}`
-    );
+    expect(first.onChange).toHaveBeenCalledWith(`${idOf(HIGH)},${idOf(LOW)}`);
     cleanup();
 
-    const third = renderMenu(
-      priority,
-      `${optionValue(HIGH)},${optionValue(LOW)}`
-    );
-    await open(/Priority/);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Low/ }));
-    });
-    expect(third.onChange).toHaveBeenCalledWith(optionValue(HIGH));
-    cleanup();
-
-    const fourth = renderMenu(priority, optionValue(HIGH));
+    const cleared = renderMenu(priority, idOf(HIGH));
     await open(/Priority/);
     await act(async () => {
       fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /High/ }));
     });
-    expect(fourth.onChange).toHaveBeenCalledWith(null);
-  });
+    expect(cleared.onChange).toHaveBeenCalledWith(null);
 
-  it("names every chosen level in the scale's order, not the order clicked", () => {
-    const value = `${optionValue(URGENT)},${optionValue(LOW)}`;
-    expect(filterSummary(priority, value)).toBe(`${LOW.name}, ${URGENT.name}`);
-  });
-
-  it("reads a level the scale no longer has as its raw id", () => {
-    expect(filterSummary(priority, `${optionValue(HIGH)},999`)).toBe(
+    expect(filterSummary(priority, `${idOf(URGENT)},${idOf(LOW)}`)).toBe(
+      `${LOW.name}, ${URGENT.name}`
+    );
+    expect(filterSummary(priority, `${idOf(HIGH)},999`)).toBe(
       `${HIGH.name}, 999`
     );
   });
-});
 
-describe("a membership filter", () => {
-  it("adds an option to the set it holds, with each option's count", async () => {
+  it("adds options in a membership filter with facet counts", async () => {
     const { onChange } = renderMenu(mood, "a1", { a1: 4, b2: 2 });
     await open(/Mood: Dark/);
     const mellow = screen.getByRole("menuitemcheckbox", { name: /Mellow/ });
@@ -270,26 +205,13 @@ describe("a membership filter", () => {
     expect(onChange).toHaveBeenCalledWith("a1,b2");
   });
 
-  it("shows no counts for a filter the server keeps none for", async () => {
-    const [cleared] = customFieldFilterColumns([
-      customField(4, "Cleared", "checkbox"),
-    ]);
-    renderMenu(cleared!);
-    await open(/Cleared/);
-    expect(
-      screen.getByRole("menuitemcheckbox", { name: "Yes" }).textContent
-    ).toBe("Yes");
-  });
-});
+  it("maps each custom field type to its server filter encoding keyed cf_<id>", () => {
+    const field = (
+      id: number,
+      type: CustomField["type"],
+      options: CustomField["options"] = []
+    ) => customField(id, `F${id}`, type, options);
 
-describe("customFieldFilterColumns", () => {
-  const field = (
-    id: number,
-    type: CustomField["type"],
-    options: CustomField["options"] = []
-  ) => customField(id, `F${id}`, type, options);
-
-  it("gives each type the filter its encoding takes, keyed cf_<id>", () => {
     const [text, number, date, select, checkbox, url] =
       customFieldFilterColumns([
         field(1, "text"),
@@ -320,10 +242,8 @@ describe("customFieldFilterColumns", () => {
       options: [{ value: "set" }, { value: "unset" }],
     });
   });
-});
 
-describe("a typed filter in the phone sheet", () => {
-  it("opens onto its form and applies through it", async () => {
+  it("opens and applies a typed range filter inside the phone FilterSheet", async () => {
     const onFilterChange = mock();
     render(
       <FilterSheet

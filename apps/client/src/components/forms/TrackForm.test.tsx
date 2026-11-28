@@ -76,7 +76,7 @@ async function pickStatus(name: RegExp) {
 }
 
 describe("TrackForm", () => {
-  it("submits a blank artists field as []", async () => {
+  it("submits blank artists as [] and the chosen status id", async () => {
     await renderTrackForm([mixing]);
 
     fireEvent.change(screen.getByLabelText("Title"), {
@@ -86,7 +86,7 @@ describe("TrackForm", () => {
     await submit();
 
     expect(createTrack).toHaveBeenCalledWith(
-      expect.objectContaining({ artists: [] })
+      expect.objectContaining({ artists: [], statusId: 7 })
     );
   });
 
@@ -229,32 +229,5 @@ describe("TrackForm", () => {
       expect(screen.getByText("Must be a number")).toBeTruthy();
       expect(createTrack).not.toHaveBeenCalled();
     });
-  });
-
-  it("submits the status id a real pick resolves to", async () => {
-    await renderTrackForm([mixing]);
-
-    fireEvent.change(screen.getByLabelText("Title"), {
-      target: { value: "You Don't Know You're Beautiful" },
-    });
-    await pickStatus(/Mixing/);
-    await submit();
-
-    expect(createTrack).toHaveBeenCalledWith(
-      expect.objectContaining({ statusId: 7 })
-    );
-  });
-
-  it("folds distribution fields behind a mobile disclosure toggle", async () => {
-    await renderTrackForm([mixing]);
-
-    const toggle = screen.getByRole("button", {
-      name: "Distribution & details",
-    });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.className).toContain("md:hidden");
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
 });

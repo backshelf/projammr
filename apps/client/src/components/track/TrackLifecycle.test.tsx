@@ -86,9 +86,6 @@ afterEach(() => {
   deleteAnswer = "ok";
 });
 
-const actionNames = () =>
-  screen.getAllByRole("button").map((button) => button.textContent);
-
 async function confirmDelete() {
   fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
   const confirm = await screen.findByRole("button", { name: "Delete" });
@@ -98,35 +95,37 @@ async function confirmDelete() {
 }
 
 describe("TrackRailActions", () => {
-  it("offers Archive then Delete on a live track", () => {
-    render(<TrackRailActions {...track} archived={false} />);
-
-    expect(actionNames()).toEqual(["Archive track", "Delete track"]);
-  });
-
-  it("offers Delete alone on an archived track", () => {
-    render(<TrackRailActions {...track} archived />);
-
-    expect(actionNames()).toEqual(["Delete track"]);
-  });
-
-  it("archives the one track by id, naming it, and toasts the result", async () => {
-    render(<TrackRailActions {...track} archived={false} />);
+  it("archives a live track, hides Archive when already archived, and unarchives via UnarchiveAction", async () => {
+    const { rerender } = render(
+      <TrackRailActions {...track} archived={false} />
+    );
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Archive track" }));
     });
-
     expect(archiveTracks).toHaveBeenCalledTimes(1);
-    const input = archiveTracks.mock.calls[0]![0];
-    expect(input.projectId).toBe(7);
-    expect(input.selection).toEqual({ ids: [42] });
-    expect(input.title).toBe("Demo");
-    expect(input.router).toBe(router);
+    expect(archiveTracks.mock.calls[0]![0]).toMatchObject({
+      projectId: 7,
+      selection: { ids: [42] },
+      title: "Demo",
+      router,
+    });
     expect(toastActionResult).toHaveBeenCalledWith(
       archiveResult,
       DEFAULT_FEEDBACK.undoWindowMs
     );
+
+    rerender(<TrackRailActions {...track} archived />);
+    expect(screen.queryByRole("button", { name: "Archive track" })).toBeNull();
+
+    rerender(<UnarchiveAction {...track} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
+    });
+    expect(unarchiveTracks.mock.calls[0]![0]).toMatchObject({
+      selection: { ids: [42] },
+      title: "Demo",
+    });
   });
 
   it("confirms before deleting, then lands on the tracks list without refreshing the deleted page", async () => {
@@ -214,23 +213,5 @@ describe("the delete key", () => {
 
     expect(screen.queryByText("Delete Demo?")).toBeNull();
     expect(deletePaths).toHaveLength(0);
-  });
-});
-
-describe("UnarchiveAction", () => {
-  it("unarchives the one track by id, naming it", async () => {
-    render(<UnarchiveAction {...track} />);
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
-    });
-
-    const input = unarchiveTracks.mock.calls[0]![0];
-    expect(input.selection).toEqual({ ids: [42] });
-    expect(input.title).toBe("Demo");
-    expect(toastActionResult).toHaveBeenCalledWith(
-      archiveResult,
-      DEFAULT_FEEDBACK.undoWindowMs
-    );
   });
 });

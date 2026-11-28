@@ -40,21 +40,13 @@ describe("KeyCapture", () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it("captures a shifted letter as the canonical combo", () => {
+  it("captures shifted and Caps Lock letters as canonical shift+letter", () => {
     const { field, onCapture } = mount();
 
     fireEvent.keyDown(field, { key: "J", shiftKey: true });
+    fireEvent.keyDown(field, { key: "K" });
 
-    expect(onCapture).toHaveBeenCalledTimes(1);
-    expect(onCapture).toHaveBeenCalledWith("shift+j");
-  });
-
-  it("reads a letter typed under Caps Lock as shift+letter", () => {
-    const { field, onCapture } = mount();
-
-    fireEvent.keyDown(field, { key: "J" });
-
-    expect(onCapture).toHaveBeenCalledWith("shift+j");
+    expect(onCapture.mock.calls).toEqual([["shift+j"], ["shift+k"]]);
   });
 
   it("captures a modifier combo, a digit and a named key at once", () => {
@@ -71,11 +63,15 @@ describe("KeyCapture", () => {
     ]);
   });
 
-  it("makes a chord of a bare letter and a second press inside the window", async () => {
+  it("announces a pending letter and makes a chord with a second press inside the window", async () => {
     const { field, onCapture } = mount(10_000);
 
     fireEvent.keyDown(field, { key: "g" });
     expect(onCapture).not.toHaveBeenCalled();
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(
+      "g, waiting for a second key"
+    );
+    expect(field.querySelector("kbd")?.textContent).toBe("G");
     fireEvent.keyDown(field, { key: "c" });
 
     expect(onCapture).toHaveBeenCalledTimes(1);
@@ -91,16 +87,6 @@ describe("KeyCapture", () => {
 
     expect(onCapture).toHaveBeenCalledTimes(1);
     expect(onCapture).toHaveBeenCalledWith("g");
-  });
-
-  it("announces the pending letter and shows it as a cap", () => {
-    const { field } = mount(10_000);
-
-    fireEvent.keyDown(field, { key: "g" });
-
-    const live = document.querySelector('[aria-live="polite"]');
-    expect(live?.textContent).toBe("g, waiting for a second key");
-    expect(field.querySelector("kbd")?.textContent).toBe("G");
   });
 
   it("keeps waiting through a bare modifier while a letter is pending", () => {
@@ -123,23 +109,15 @@ describe("KeyCapture", () => {
     expect(onCapture).not.toHaveBeenCalled();
   });
 
-  it("cancels on Escape and never captures it", () => {
+  it("cancels on Escape (dropping any pending letter) and never captures it", async () => {
     const { field, onCapture, onCancel } = mount();
 
     fireEvent.keyDown(field, { key: "Escape" });
-
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onCapture).not.toHaveBeenCalled();
-  });
-
-  it("cancels on Escape while a letter is pending and drops the letter", async () => {
-    const { field, onCapture, onCancel } = mount();
-
     fireEvent.keyDown(field, { key: "g" });
     fireEvent.keyDown(field, { key: "Escape" });
     await wait(WINDOW_MS * 3);
 
-    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledTimes(2);
     expect(onCapture).not.toHaveBeenCalled();
   });
 
@@ -155,27 +133,20 @@ describe("KeyCapture", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it("consumes every key it handles so the window keymap skips it", () => {
-    const { field } = mount();
+  it("consumes and defaultPrevents handled keys so the window keymap skips them", () => {
+    const { field } = mount(10_000);
     const seen: boolean[] = [];
     const onWindow = (event: KeyboardEvent) =>
       seen.push(event.defaultPrevented);
     window.addEventListener("keydown", onWindow);
 
     // The window listener is the bubbling path the keymap listens on.
-    fireEvent.keyDown(field, { key: "Shift" });
-    fireEvent.keyDown(field, { key: "j" });
-    fireEvent.keyDown(field, { key: "Escape" });
+    expect(fireEvent.keyDown(field, { key: "Shift" })).toBe(false);
+    expect(fireEvent.keyDown(field, { key: "k", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(field, { key: "Escape" })).toBe(false);
     window.removeEventListener("keydown", onWindow);
 
     expect(seen).toEqual([]);
-  });
-
-  it("marks a captured key as defaultPrevented", () => {
-    const { field } = mount(10_000);
-
-    expect(fireEvent.keyDown(field, { key: "k", metaKey: true })).toBe(false);
-    expect(fireEvent.keyDown(field, { key: "Shift" })).toBe(false);
   });
 
   it("lets Tab through so focus can leave", () => {

@@ -80,35 +80,29 @@ const shownLabels = () =>
 afterEach(cleanup);
 
 describe("HubSearchResults", () => {
-  it("finds a setting by its label", () => {
+  it("finds settings by label, description, or keyword", () => {
     results("rhyme");
-
-    // Only one match is a text control ("Rhyme prefix"); the toggles
-    // "Rhyme suggestions" and "Rhyme letters" also match the query and count
-    // toward the summary, but render as switches, not textboxes.
     expect(shownLabels()).toEqual(["Rhyme prefix"]);
     expect(summary()).toBe("3 settings match “rhyme”");
-  });
+    cleanup();
 
-  it("finds a setting by its description", () => {
     results("synonym menu");
-
     expect(shownLabels()).toEqual(["Synonym prefix"]);
-  });
+    cleanup();
 
-  it("finds a setting by a keyword", () => {
     results("THESAURUS");
-
     expect(shownLabels()).toEqual(["Synonym prefix"]);
   });
 
-  it("needs every word of the query to match", () => {
+  it("requires every query word to match and ignores blank queries", () => {
     results("lyrics trigger");
     expect(shownLabels()).toEqual(["Rhyme prefix", "Synonym prefix"]);
     cleanup();
 
     results("rhyme thesaurus");
     expect(shownLabels()).toEqual([]);
+
+    expect(searchSettings(memberIndex, "   ")).toEqual([]);
   });
 
   it("finds a setting in every section the caller can open, under its group and section", () => {
@@ -136,12 +130,6 @@ describe("HubSearchResults", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
     expect(onClear).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("searchSettings", () => {
-  it("matches nothing for a query with no words", () => {
-    expect(searchSettings(memberIndex, "   ")).toEqual([]);
   });
 });
 

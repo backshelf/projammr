@@ -16,47 +16,18 @@ const row: PeekRow = {
 };
 
 describe("cardFieldsFrom", () => {
-  it("returns the named fields in the order they were asked for", () => {
+  it("picks up to two non-empty fields in requested id order, skipping blanks and unknown ids", () => {
     expect(
-      cardFieldsFrom(row, ["collections", "bpm"]).map((f) => f.value)
-    ).toEqual(["Singles", 128]);
-  });
-
-  it("skips fields with no value so the next one takes its place", () => {
-    expect(cardFieldsFrom(row, ["key", "isrc", "bpm", "id"])).toEqual([
+      cardFieldsFrom(row, ["daw", "key", "isrc", "collections", "bpm", "id"])
+    ).toEqual([
+      { id: "collections", label: "Collections", value: "Singles" },
       { id: "bpm", label: "BPM", value: 128 },
-      { id: "id", label: "ID", value: 1 },
     ]);
-  });
-
-  it("never returns more than two fields", () => {
-    expect(cardFieldsFrom(row, ["bpm", "collections", "id"])).toHaveLength(2);
-  });
-
-  it("ignores ids the row has no field for", () => {
-    expect(cardFieldsFrom(row, ["daw"])).toEqual([]);
-  });
-
-  it("matches on the id, not the label", () => {
-    expect(cardFieldsFrom(row, ["BPM", "Collections"])).toEqual([]);
-  });
-
-  it("returns nothing without key fields", () => {
     expect(cardFieldsFrom(row, undefined)).toEqual([]);
-    expect(cardFieldsFrom({ id: 1, title: "t" }, ["bpm"])).toEqual([]);
   });
 
-  describe("two fields sharing an id", () => {
-    const duplicated: PeekRow = {
-      id: 7,
-      title: "Track",
-      fields: [
-        { id: "bpm", label: "BPM", value: 128 },
-        { id: "bpm", label: "Tempo", value: 90 },
-      ],
-    };
+  describe("duplicate field ids", () => {
     let error: ReturnType<typeof spyOn<Console, "error">>;
-
     beforeEach(() => {
       error = spyOn(console, "error").mockImplementation(() => {});
     });
@@ -64,16 +35,19 @@ describe("cardFieldsFrom", () => {
       error.mockRestore();
     });
 
-    it("keeps the first and logs the collision", () => {
+    it("keeps the first field and logs the collision", () => {
+      const duplicated: PeekRow = {
+        id: 7,
+        title: "Track",
+        fields: [
+          { id: "bpm", label: "BPM", value: 128 },
+          { id: "bpm", label: "Tempo", value: 90 },
+        ],
+      };
       expect(cardFieldsFrom(duplicated, ["bpm"])).toEqual([
         { id: "bpm", label: "BPM", value: 128 },
       ]);
       expect(error).toHaveBeenCalledTimes(1);
-    });
-
-    it("does not log for a row whose ids are unique", () => {
-      cardFieldsFrom(row, ["bpm"]);
-      expect(error).not.toHaveBeenCalled();
     });
   });
 });

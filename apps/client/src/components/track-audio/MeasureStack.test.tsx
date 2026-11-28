@@ -131,9 +131,12 @@ function renderStack(
 }
 
 describe("MeasureStack", () => {
-  it("preserves desktop multi-strip legend and renders all selected strips", async () => {
+  it("renders selected strips on desktop and hides unavailable strips like Change on v1", async () => {
     stubViewport(false);
-    const { props } = renderStack({ trackAudioId: 201, previousAudioId: 200 });
+    const { props, unmount } = renderStack({
+      trackAudioId: 201,
+      previousAudioId: 200,
+    });
 
     await screen.findByRole("slider", { name: /loudness/i });
     await screen.findByRole("slider", { name: /change/i });
@@ -143,10 +146,8 @@ describe("MeasureStack", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Spectrogram" }));
     expect(props.onToggle).toHaveBeenCalledWith("spectrogram");
-  });
 
-  it("hides unavailable strips (like Change on v1) from the desktop legend", async () => {
-    stubViewport(false);
+    unmount();
     renderStack({
       trackAudioId: 202,
       previousAudioId: null,
@@ -160,7 +161,7 @@ describe("MeasureStack", () => {
     ).toEqual(["Loudness", "Spectrogram"]);
   });
 
-  it("defaults phones to one active strip with a compact switcher using Spectrogram", async () => {
+  it("defaults phones to one active strip with lazy diff fetching", async () => {
     stubViewport(true);
     const { props } = renderStack({ trackAudioId: 301, previousAudioId: 300 });
 
@@ -187,8 +188,24 @@ describe("MeasureStack", () => {
     expect(getDiff).toHaveBeenCalledWith(300, 301);
   });
 
-  it("allows deselecting the active strip back to [] on phone even with only 1 available strip", async () => {
+  it("only offers available strips on phone and allows deselecting back to []", async () => {
     stubViewport(true);
+    const { unmount } = renderStack({
+      trackAudioId: 401,
+      previousAudioId: null,
+      spectrogramKey: "spec/401.png",
+    });
+
+    await screen.findByRole("slider", { name: /loudness/i });
+    expect(
+      Array.from(
+        screen
+          .getByRole("group", { name: "Analysis strip" })
+          .querySelectorAll("button")
+      ).map((b) => b.textContent)
+    ).toEqual(["Loudness", "Spectrogram"]);
+
+    unmount();
     const { props } = renderStack({
       trackAudioId: 402,
       previousAudioId: null,
@@ -197,28 +214,8 @@ describe("MeasureStack", () => {
     });
 
     await screen.findByRole("slider", { name: /loudness/i });
-    const switcher = screen.getByRole("group", { name: "Analysis strip" });
-    expect(
-      Array.from(switcher.querySelectorAll("button")).map((b) => b.textContent)
-    ).toEqual(["Loudness"]);
-
     fireEvent.click(screen.getByRole("button", { name: "Loudness" }));
     expect(props.onClear).toHaveBeenCalledTimes(1);
-  });
-
-  it("only offers strips available for the track on phone", async () => {
-    stubViewport(true);
-    renderStack({
-      trackAudioId: 401,
-      previousAudioId: null,
-      spectrogramKey: "spec/401.png",
-    });
-
-    await screen.findByRole("slider", { name: /loudness/i });
-    const switcher = screen.getByRole("group", { name: "Analysis strip" });
-    expect(
-      Array.from(switcher.querySelectorAll("button")).map((b) => b.textContent)
-    ).toEqual(["Loudness", "Spectrogram"]);
   });
 
   it("falls back to an available strip when the active phone strip disappears", async () => {

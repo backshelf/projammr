@@ -96,60 +96,42 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("QueueList keys", () => {
-  it("starts the cursor on the first upcoming entry", () => {
+  it("navigates with j/k, clamps at both ends, and jumps on Enter", () => {
     const { container } = renderInRegistry();
     expect(hasCursor(container, "one")).toBe(true);
-    expect(container.querySelectorAll("[data-cursor]")).toHaveLength(1);
-  });
 
-  it("moves the cursor with j and k", () => {
-    const { container } = renderInRegistry();
-    press("j");
-    expect(hasCursor(container, "two")).toBe(true);
-    press("j");
-    expect(hasCursor(container, "three")).toBe(true);
-    press("k");
-    expect(hasCursor(container, "two")).toBe(true);
-    expect(container.querySelectorAll("[data-cursor]")).toHaveLength(1);
-  });
-
-  it("clamps at both ends", () => {
-    const { container } = renderInRegistry();
     press("k");
     expect(hasCursor(container, "one")).toBe(true);
-    press("j");
-    press("j");
-    press("j");
-    press("j");
-    expect(hasCursor(container, "three")).toBe(true);
-  });
 
-  it("jumps to the cursor's entry on Enter", () => {
-    renderInRegistry();
     press("j");
+    expect(hasCursor(container, "two")).toBe(true);
     press("Enter");
     expect(jump).toHaveBeenCalledWith(2);
+
+    press("j");
+    press("j");
+    press("j");
+    expect(hasCursor(container, "three")).toBe(true);
+    press("k");
+    expect(hasCursor(container, "two")).toBe(true);
+    expect(container.querySelectorAll("[data-cursor]")).toHaveLength(1);
   });
 
-  it("removes the cursor's entry on x and keeps the cursor on the entry that took its place", () => {
-    const { container } = renderInRegistry();
+  it("removes on x, keeping the cursor on the replacement or new last entry, and no-ops when empty", () => {
+    const { container, unmount } = renderInRegistry();
     press("j");
     press("x");
     expect(remove).toHaveBeenCalledWith(2);
     expect(hasCursor(container, "three")).toBe(true);
-  });
 
-  it("moves the cursor to the new last entry when the last one is removed", () => {
-    const { container } = renderInRegistry();
-    press("j");
-    press("j");
     press("x");
     expect(remove).toHaveBeenCalledWith(3);
-    expect(hasCursor(container, "two")).toBe(true);
-  });
+    expect(hasCursor(container, "one")).toBe(true);
 
-  it("does nothing on x or Enter with an empty upcoming list", () => {
+    unmount();
     entries = [];
+    remove.mockClear();
+    jump.mockClear();
     renderInRegistry();
     press("x");
     press("Enter");

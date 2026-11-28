@@ -29,7 +29,6 @@ type ThemeState = ReturnType<typeof useTheme>;
 
 const root = document.documentElement;
 
-/** The theme classes on `<html>`, in order. */
 function themeClasses() {
   return [...root.classList].filter((name) => /^(light|dark)$/.test(name));
 }
@@ -76,19 +75,19 @@ afterEach(() => {
 });
 
 describe("AppThemeProvider's class on <html>", () => {
-  it("is light for a light theme, whatever the OS asks for", () => {
+  it("applies explicit light or dark themes regardless of OS preference", () => {
     stubColorScheme(true);
     saved = "light";
-    const view = renderTheme();
+    const lightView = renderTheme();
     expect(themeClasses()).toEqual(["light"]);
-    expect(view.theme.resolvedTheme).toBe("light");
-  });
+    expect(lightView.theme.resolvedTheme).toBe("light");
+    lightView.unmount();
 
-  it("is dark for a dark theme, whatever the OS asks for", () => {
+    stubColorScheme(false);
     saved = "dark";
-    const view = renderTheme();
+    const darkView = renderTheme();
     expect(themeClasses()).toEqual(["dark"]);
-    expect(view.theme.resolvedTheme).toBe("dark");
+    expect(darkView.theme.resolvedTheme).toBe("dark");
   });
 
   it("follows the OS for a system theme, as it changes", () => {
@@ -113,9 +112,6 @@ describe("AppThemeProvider's class on <html>", () => {
   });
 
   it("puts a system theme's class back after React rewrites <html>'s className", () => {
-    // The root layout's shape: React owns `<html className>` and renders the
-    // provider inside it, so a route refresh that changes the class string
-    // re-renders both in one commit.
     stubColorScheme(true);
     const reactRoot = createRoot(document);
     function Document({ className }: { className: string }) {
@@ -145,41 +141,32 @@ describe("AppThemeProvider's class on <html>", () => {
   });
 });
 
-describe("AppThemeProvider's setTheme", () => {
-  it("saves the member's appearance.theme", () => {
+describe("AppThemeProvider's setTheme and persistence", () => {
+  it("saves the member's appearance.theme and toasts a refused save", async () => {
     saved = "light";
     const view = renderTheme();
     act(() => view.theme.setTheme("dark"));
     expect(write).toHaveBeenCalledWith({ "appearance.theme": "dark" });
-  });
 
-  it("toasts a refused save", async () => {
     const refusal = new Error("Settings are locked");
     write.mockImplementationOnce(() => Promise.reject(refusal));
-    const view = renderTheme();
     await act(async () => view.theme.setTheme("dark"));
     expect(toastRefusedWrite).toHaveBeenCalledWith(refusal);
   });
 
-  it("signed out, holds the theme for the page and saves nothing", () => {
+  it("signed out, holds setTheme locally without saving or overwriting localStorage", () => {
+    store.set(THEME_STORAGE_KEY, "dark");
     userId = null;
-    saved = "light";
+    saved = "system";
     const view = renderTheme();
-    act(() => view.theme.setTheme("dark"));
-    expect(view.theme.theme).toBe("dark");
-    expect(themeClasses()).toEqual(["dark"]);
+    act(() => view.theme.setTheme("light"));
+    expect(view.theme.theme).toBe("light");
+    expect(themeClasses()).toEqual(["light"]);
     expect(write).not.toHaveBeenCalled();
-  });
-});
-
-describe("AppThemeProvider's stored theme", () => {
-  it("keeps the member's theme for the head script", () => {
-    saved = "dark";
-    renderTheme();
     expect(store.get(THEME_STORAGE_KEY)).toBe("dark");
   });
 
-  it("follows the theme as it changes", () => {
+  it("mirrors the signed-in member's theme into localStorage for the head script", () => {
     saved = "light";
     const view = renderTheme();
     expect(store.get(THEME_STORAGE_KEY)).toBe("light");
@@ -190,15 +177,6 @@ describe("AppThemeProvider's stored theme", () => {
         <span />
       </AppThemeProvider>
     );
-    expect(store.get(THEME_STORAGE_KEY)).toBe("dark");
-  });
-
-  it("signed out, leaves what the member last chose", () => {
-    store.set(THEME_STORAGE_KEY, "dark");
-    userId = null;
-    saved = "system";
-    const view = renderTheme();
-    act(() => view.theme.setTheme("light"));
     expect(store.get(THEME_STORAGE_KEY)).toBe("dark");
   });
 
@@ -215,24 +193,21 @@ describe("AppThemeProvider's stored theme", () => {
 });
 
 describe("AppThemeProvider with a kept theme", () => {
-  it("signed out on a system theme, follows the kept theme over the OS", () => {
-    store.set(THEME_STORAGE_KEY, "dark");
+  it("signed out on system, follows a kept theme over OS and falls back to OS when empty", () => {
     userId = null;
-    // The head script's class, which hydration must not swap for the OS's.
+    const emptyView = renderTheme();
+    expect(emptyView.theme.resolvedTheme).toBe("light");
+    expect(themeClasses()).toEqual(["light"]);
+    emptyView.unmount();
+
+    store.set(THEME_STORAGE_KEY, "dark");
     root.classList.add("dark");
-    const view = renderTheme();
-    expect(view.theme.resolvedTheme).toBe("dark");
+    const keptView = renderTheme();
+    expect(keptView.theme.resolvedTheme).toBe("dark");
     expect(themeClasses()).toEqual(["dark"]);
   });
 
-  it("signed out with nothing kept, follows the OS", () => {
-    userId = null;
-    const view = renderTheme();
-    expect(view.theme.resolvedTheme).toBe("light");
-    expect(themeClasses()).toEqual(["light"]);
-  });
-
-  it("signed out, takes a theme kept in another tab", () => {
+  it("signed out, adopts a theme kept in another tab via storage event", () => {
     userId = null;
     const view = renderTheme();
     expect(themeClasses()).toEqual(["light"]);
@@ -245,15 +220,6 @@ describe("AppThemeProvider with a kept theme", () => {
     expect(themeClasses()).toEqual(["dark"]);
   });
 
-  it("signed out, lets setTheme override the kept theme for the page", () => {
-    store.set(THEME_STORAGE_KEY, "dark");
-    userId = null;
-    const view = renderTheme();
-    act(() => view.theme.setTheme("light"));
-    expect(themeClasses()).toEqual(["light"]);
-    expect(store.get(THEME_STORAGE_KEY)).toBe("dark");
-  });
-
   it("signed in on a saved system theme, ignores a stale kept theme", () => {
     store.set(THEME_STORAGE_KEY, "dark");
     const view = renderTheme();
@@ -263,42 +229,23 @@ describe("AppThemeProvider with a kept theme", () => {
 });
 
 describe("AppThemeProvider's d key", () => {
-  it("signed out, toggles the page's theme", () => {
+  it("toggles the signed-out page theme only when bindThemeHotkey is enabled", () => {
     userId = null;
     saved = "light";
-    const view = renderTheme({ bindThemeHotkey: true });
+    const bound = renderTheme({ bindThemeHotkey: true });
     act(() => {
       fireEvent.keyDown(window, { key: "d" });
     });
-    expect(view.theme.theme).toBe("dark");
+    expect(bound.theme.theme).toBe("dark");
     expect(themeClasses()).toEqual(["dark"]);
     expect(write).not.toHaveBeenCalled();
-  });
+    bound.unmount();
 
-  it("is left to the hotkey registry when unbound", () => {
-    saved = "light";
-    const view = renderTheme({ bindThemeHotkey: false });
+    const unbound = renderTheme({ bindThemeHotkey: false });
     act(() => {
       fireEvent.keyDown(window, { key: "d" });
     });
-    expect(view.theme.theme).toBe("light");
+    expect(unbound.theme.theme).toBe("light");
     expect(write).not.toHaveBeenCalled();
-  });
-});
-
-describe("useTheme", () => {
-  it("throws outside AppThemeProvider", () => {
-    function Orphan() {
-      useTheme();
-      return null;
-    }
-    const quiet = mock(() => {});
-    const original = console.error;
-    console.error = quiet;
-    try {
-      expect(() => render(<Orphan />)).toThrow("AppThemeProvider");
-    } finally {
-      console.error = original;
-    }
   });
 });

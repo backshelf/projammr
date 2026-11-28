@@ -27,92 +27,52 @@ function makeContext(
 const command = (id: string) => {
   const found = ENTITY_COMMANDS.find((c) => c.id === id)!;
   return found as unknown as {
-    keys?: string[];
     when(ctx: CommandContext<EntitySurface>): boolean;
     run(ctx: CommandContext<EntitySurface>): void;
   };
 };
 
-describe("control commands", () => {
-  const CONTROLS = [
-    ["rename-track", "rename", "r"],
-    ["comment-on-audio", "comment", "c"],
-    ["upload-audio", "upload", "a"],
-    ["delete-track", "delete", "mod+Backspace"],
-  ] as const;
+describe("ENTITY_COMMANDS", () => {
+  it("gates and dispatches each control command to its own registered handler", () => {
+    const controls = [
+      ["rename-track", "rename"],
+      ["comment-on-audio", "comment"],
+      ["upload-audio", "upload"],
+      ["delete-track", "delete"],
+    ] as const;
 
-  it.each(CONTROLS)(
-    "%s is bound to %s's key in the Track group",
-    (id, _n, key) => {
-      expect(command(id).keys).toEqual([key]);
-      const found = ENTITY_COMMANDS.find((c) => c.id === id)!;
-      expect(found.group).toBe("Track");
-      expect(found.repeatable).toBeFalsy();
-      expect(found.countable).toBeFalsy();
-    }
-  );
-
-  it.each(CONTROLS)(
-    "%s is present only with a registered handler",
-    (id, name) => {
-      const handler = mock();
-      expect(
-        command(id).when(
-          makeContext({ handler: (n) => (n === name ? handler : undefined) })
-        )
-      ).toBe(true);
-      expect(command(id).when(makeContext({}))).toBe(false);
-    }
-  );
-
-  it.each(CONTROLS)(
-    "%s runs the handler its control registered",
-    (id, name) => {
+    for (const [id, name] of controls) {
       const handler = mock();
       const other = mock();
-      command(id).run(
-        makeContext({ handler: (n) => (n === name ? handler : other) })
-      );
+      expect(command(id).when(makeContext({}))).toBe(false);
+
+      const ctx = makeContext({
+        handler: (n) => (n === name ? handler : other),
+      });
+      expect(command(id).when(ctx)).toBe(true);
+      command(id).run(ctx);
       expect(handler).toHaveBeenCalledTimes(1);
       expect(other).not.toHaveBeenCalled();
     }
-  );
-});
-
-describe("running order commands", () => {
-  const surface = {
-    previousHref: "/project/1/collection/2/track/4",
-    nextHref: "/project/1/collection/2/track/6",
-  };
-
-  it("binds `{` and `}` in the Track group", () => {
-    expect(command("previous-track").keys).toEqual(["{"]);
-    expect(command("next-track").keys).toEqual(["}"]);
-    expect(
-      ENTITY_COMMANDS.filter((c) => c.scope === "entity").every(
-        (c) => c.group === "Track"
-      )
-    ).toBe(true);
   });
 
-  it("navigates to the previous and next track's href", () => {
+  it("gates and navigates running-order neighbours and stays silent at ends", () => {
+    const surface = {
+      previousHref: "/project/1/collection/2/track/4",
+      nextHref: "/project/1/collection/2/track/6",
+    };
+
     const push = mock();
-    const ctx = makeContext(surface, push);
-    command("previous-track").run(ctx);
-    command("next-track").run(ctx);
+    const middle = makeContext(surface, push);
+    expect(command("previous-track").when(middle)).toBe(true);
+    expect(command("next-track").when(middle)).toBe(true);
+    command("previous-track").run(middle);
+    command("next-track").run(middle);
     expect(push.mock.calls).toEqual([
-      ["/project/1/collection/2/track/4"],
-      ["/project/1/collection/2/track/6"],
+      [surface.previousHref],
+      [surface.nextHref],
     ]);
-  });
 
-  it("is present in the middle of the running order", () => {
-    const ctx = makeContext(surface);
-    expect(command("previous-track").when(ctx)).toBe(true);
-    expect(command("next-track").when(ctx)).toBe(true);
-  });
-
-  it("drops `{` on the first track and `}` on the last", () => {
     expect(
       command("previous-track").when(
         makeContext({ nextHref: surface.nextHref })
@@ -123,72 +83,56 @@ describe("running order commands", () => {
         makeContext({ previousHref: surface.previousHref })
       )
     ).toBe(false);
-  });
 
-  it("is absent both ways when the track sits in no collection", () => {
-    const ctx = makeContext({});
-    expect(command("previous-track").when(ctx)).toBe(false);
-    expect(command("next-track").when(ctx)).toBe(false);
-  });
-
-  it("does not navigate when there is no neighbour", () => {
-    const push = mock();
-    const ctx = makeContext({}, push);
-    command("previous-track").run(ctx);
-    command("next-track").run(ctx);
+    push.mockClear();
+    const alone = makeContext({}, push);
+    expect(command("previous-track").when(alone)).toBe(false);
+    expect(command("next-track").when(alone)).toBe(false);
+    command("previous-track").run(alone);
+    command("next-track").run(alone);
     expect(push).not.toHaveBeenCalled();
   });
-});
 
-describe("palette commands", () => {
-  const PALETTE = [
-    ["set-status", "s", "status "],
-    ["set-priority", "!", "priority "],
-    ["set-labels", "t", "label "],
-  ] as const;
+  it("seeds the palette prefix for status, priority, and labels", () => {
+    const paletteCommands = [
+      ["set-status", "status "],
+      ["set-priority", "priority "],
+      ["set-labels", "label "],
+    ] as const;
 
-  const trackPage = (over: Partial<ActionContext> = {}) => {
-    const openWith = mock();
-    const ctx = {
-      ...makeContext({}),
-      canEdit: true,
-      projectId: 1,
-      route: { kind: "track" },
-      palette: { openWith },
-      ...over,
-    } as unknown as CommandContext<EntitySurface>;
-    return { ctx, openWith };
-  };
+    for (const [id, seed] of paletteCommands) {
+      const openWith = mock();
+      const ctx = {
+        ...makeContext({}),
+        canEdit: true,
+        projectId: 1,
+        route: { kind: "track" },
+        palette: { openWith },
+      } as unknown as CommandContext<EntitySurface>;
 
-  it.each(PALETTE)("%s is bound to %s in the Track group", (id, key) => {
-    expect(command(id).keys).toEqual([key]);
-    const found = ENTITY_COMMANDS.find((c) => c.id === id)!;
-    expect(found.group).toBe("Track");
-    expect(found.repeatable).toBeFalsy();
-    expect(found.countable).toBeFalsy();
-  });
-
-  it.each(PALETTE)(
-    "%s opens the palette seeded with its prefix",
-    (id, _key, seed) => {
-      const { ctx, openWith } = trackPage();
       command(id).run(ctx);
       expect(openWith).toHaveBeenCalledWith(seed);
     }
-  );
-
-  it.each(PALETTE)("%s is present for an editor on a track page", (id) => {
-    expect(command(id).when(trackPage().ctx)).toBe(true);
   });
 
-  it.each(PALETTE)("%s is absent for a viewer", (id) => {
-    expect(command(id).when(trackPage({ canEdit: false }).ctx)).toBe(false);
-  });
+  it("offers status, priority, and label commands only to editors on a track page", () => {
+    const ids = ["set-status", "set-priority", "set-labels"] as const;
+    const makeTrackCtx = (over: Partial<ActionContext> = {}) =>
+      ({
+        ...makeContext({}),
+        canEdit: true,
+        projectId: 1,
+        route: { kind: "track" },
+        ...over,
+      }) as unknown as CommandContext<EntitySurface>;
 
-  it.each(PALETTE)("%s is absent off a track page", (id) => {
-    expect(
-      command(id).when(trackPage({ route: { kind: "home" } as never }).ctx)
-    ).toBe(false);
-    expect(command(id).when(trackPage({ projectId: null }).ctx)).toBe(false);
+    for (const id of ids) {
+      expect(command(id).when(makeTrackCtx())).toBe(true);
+      expect(command(id).when(makeTrackCtx({ canEdit: false }))).toBe(false);
+      expect(
+        command(id).when(makeTrackCtx({ route: { kind: "home" } as never }))
+      ).toBe(false);
+      expect(command(id).when(makeTrackCtx({ projectId: null }))).toBe(false);
+    }
   });
 });

@@ -51,35 +51,26 @@ function capture(id: string, key: string, init: object = {}) {
 }
 
 describe("KeybindingMapControl (app shortcuts)", () => {
-  it("lists a command with no keys and one with keys, under their groups", () => {
+  it("lists bound and unbound commands under their groups, omits linked ones, and hides Reset all when unchanged", () => {
     mount({});
 
     const lab = screen.getByRole("region", { name: "Lab" });
     expect(within(lab).getByText(labelOf("open-lab"))).toBeTruthy();
     expect(within(lab).getByText("Unbound")).toBeTruthy();
     expect(screen.getByText(labelOf("toggle-lab"))).toBeTruthy();
-  });
-
-  it("does not list a command that follows another's keys", () => {
-    mount({});
-
     expect(screen.queryByText(labelOf("close-keyboard-shortcuts"))).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reset all to defaults" })
+    ).toBeNull();
   });
 
-  it("writes the captured combo as the command's only keys", () => {
+  it("writes the captured combo and returns focus to Change", () => {
     const onChange = mount({});
 
     capture("toggle-lab", "F9");
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({ "toggle-lab": ["F9"] });
-  });
-
-  it("returns focus to Change once the capture is done", () => {
-    mount({});
-
-    capture("toggle-lab", "F9");
-
     expect(document.activeElement).toBe(
       screen.getByRole("button", {
         name: `Change keys for ${labelOf("toggle-lab")}`,
@@ -87,15 +78,7 @@ describe("KeybindingMapControl (app shortcuts)", () => {
     );
   });
 
-  it("adds a key to a command that had none", () => {
-    const onChange = mount({});
-
-    capture("open-lab", "F9");
-
-    expect(onChange).toHaveBeenCalledWith({ "open-lab": ["F9"] });
-  });
-
-  it("refuses a capture another command already owns, with no write", () => {
+  it("refuses a conflicting capture without writing, then accepts a valid key and clears the alert", () => {
     const onChange = mount({});
 
     capture("toggle-lab", "k", { ctrlKey: true });
@@ -104,17 +87,7 @@ describe("KeybindingMapControl (app shortcuts)", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       `already runs ${labelOf("command-palette")}.`
     );
-    expect(
-      screen.getByRole("button", {
-        name: `Press the new keys for ${labelOf("toggle-lab")}`,
-      })
-    ).toBeTruthy();
-  });
 
-  it("takes a different key after a refusal", () => {
-    const onChange = mount({});
-
-    capture("toggle-lab", "k", { ctrlKey: true });
     fireEvent.keyDown(
       screen.getByRole("button", {
         name: `Press the new keys for ${labelOf("toggle-lab")}`,
@@ -137,14 +110,6 @@ describe("KeybindingMapControl (app shortcuts)", () => {
         name: `Change keys for ${labelOf("toggle-lab")}`,
       })
     ).toBeTruthy();
-  });
-
-  it("drops an override that equals the defaults", () => {
-    const onChange = mount({ "keyboard-shortcuts": ["F9"] });
-
-    capture("keyboard-shortcuts", "?");
-
-    expect(onChange).toHaveBeenCalledWith({});
   });
 
   it("removes a command's keys by writing an empty list", () => {
@@ -174,8 +139,14 @@ describe("KeybindingMapControl (app shortcuts)", () => {
     );
   });
 
-  it("shows the defaults beside an override and resets it on its own", () => {
+  it("shows defaults and per-row reset only on overridden commands", () => {
     const onChange = mount({ "toggle-lab": ["F9"], "open-lab": ["F8"] });
+
+    expect(
+      screen.queryByRole("button", {
+        name: `Reset keys for ${labelOf("toggle-mono")}`,
+      })
+    ).toBeNull();
 
     const row = screen.getByText(labelOf("toggle-lab")).closest("li");
     expect(row?.textContent).toContain("Default:");
@@ -188,16 +159,6 @@ describe("KeybindingMapControl (app shortcuts)", () => {
     expect(onChange).toHaveBeenCalledWith({ "open-lab": ["F8"] });
   });
 
-  it("offers no reset on a command at its defaults", () => {
-    mount({ "toggle-lab": ["F9"] });
-
-    expect(
-      screen.queryByRole("button", {
-        name: `Reset keys for ${labelOf("toggle-mono")}`,
-      })
-    ).toBeNull();
-  });
-
   it("resets everything to `{}` only after the confirm", () => {
     const onChange = mount({ "toggle-lab": ["F9"] });
 
@@ -208,14 +169,6 @@ describe("KeybindingMapControl (app shortcuts)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset all" }));
 
     expect(onChange).toHaveBeenCalledWith({});
-  });
-
-  it("offers no reset all while nothing is changed", () => {
-    mount({});
-
-    expect(
-      screen.queryByRole("button", { name: "Reset all to defaults" })
-    ).toBeNull();
   });
 
   it("lists a stored id no command has, and removes it", () => {

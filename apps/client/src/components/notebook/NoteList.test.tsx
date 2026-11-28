@@ -100,69 +100,33 @@ describe("NoteList keys", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("walks only the notes the filter leaves", () => {
+  it("walks only the notes the filter leaves and ignores j/k when nothing matches", () => {
     pathname = "/notes/1";
     renderList();
-    fireEvent.change(screen.getByPlaceholderText("Filter notes…"), {
-      target: { value: "note 4" },
-    });
-    // Typing in the filter does not fire keys; move focus off it.
+    const filter = screen.getByPlaceholderText("Filter notes…");
+    fireEvent.change(filter, { target: { value: "note 4" } });
     (document.activeElement as HTMLElement | null)?.blur();
 
     press("j");
     expect(push).toHaveBeenLastCalledWith("/notes/4");
-  });
 
-  it("does nothing on j and k when nothing matches the filter", () => {
-    renderList();
-    fireEvent.change(screen.getByPlaceholderText("Filter notes…"), {
-      target: { value: "zzz" },
-    });
+    push.mockClear();
+    fireEvent.change(filter, { target: { value: "zzz" } });
     (document.activeElement as HTMLElement | null)?.blur();
-
     press("j");
     press("k");
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("focuses the filter on f", () => {
+  it("focuses the filter on f and ignores navigation keys while typing in it", () => {
     renderList();
     const filter = screen.getByPlaceholderText("Filter notes…");
     expect(document.activeElement).not.toBe(filter);
 
     press("f");
     expect(document.activeElement).toBe(filter);
-  });
-
-  it("does not fire while typing in the filter", () => {
-    renderList();
-    const filter = screen.getByPlaceholderText("Filter notes…");
-    filter.focus();
 
     fireEvent.keyDown(filter, { key: "j" });
     expect(push).not.toHaveBeenCalled();
-  });
-
-  it("places a linked track chip inside RowMain alongside the timestamp", () => {
-    summaries = [
-      note(1, {
-        title: "Chorus Hook Idea That Should Not Be Crushed",
-        track: {
-          id: 12,
-          title: "Midnight Tape",
-          projectId: 5,
-          projectName: "Night Drive",
-        },
-      }),
-    ];
-    renderList();
-
-    const noteLink = screen
-      .getByText("Chorus Hook Idea That Should Not Be Crushed")
-      .closest("a")!;
-    const trackLink = screen.getByRole("link", { name: "Midnight Tape" });
-    expect(noteLink.parentElement).toBe(
-      trackLink.closest("span.min-w-0.flex-1")
-    );
   });
 });

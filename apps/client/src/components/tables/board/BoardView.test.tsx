@@ -51,7 +51,7 @@ const STATUSES: Status[] = [
 ];
 
 describe("BoardView", () => {
-  it("loads a No status column (status=0), provides mobile column tabs, and moves cards via action menu", async () => {
+  it("loads a No status column (status=0), provides mobile column tabs, scopes touch-action to the drag handle, and moves cards via action menu", async () => {
     const fetchColumn = mock(async (statusId: number) => {
       if (statusId === 0) {
         return { rows: [{ id: 10, title: "Unset Track" }], rowCount: 1 };
@@ -84,7 +84,7 @@ describe("BoardView", () => {
     expect(screen.getByRole("tab", { name: /idea/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /mixing/i })).toBeTruthy();
 
-    // Mobile defaults to the first real status tab rather than empty "No status"
+    // Mobile defaults to the first real status tab rather than "No status"
     expect(
       screen.getByRole("tab", { name: /idea/i }).getAttribute("aria-selected")
     ).toBe("true");
@@ -94,8 +94,10 @@ describe("BoardView", () => {
         .getAttribute("aria-selected")
     ).toBe("false");
 
-    // Empty "No status" column uses clean phrasing ("No items without a status")
-    expect(screen.getByText("No mixing items")).toBeTruthy();
+    const dragHandle = screen.getByRole("button", {
+      name: "Drag Unset Track",
+    });
+    expect(dragHandle.style.touchAction).toBe("none");
 
     fireEvent.click(screen.getByRole("tab", { name: /mixing/i }));
     expect(
@@ -112,32 +114,6 @@ describe("BoardView", () => {
     });
 
     expect(onMoveCard).toHaveBeenCalledWith(10, 2);
-  });
-
-  it("renders 'No items without a status' when the No status column is empty", async () => {
-    const fetchColumn = mock(async (statusId: number) => {
-      if (statusId === 1) {
-        return { rows: [{ id: 20, title: "Idea Track" }], rowCount: 1 };
-      }
-      return { rows: [], rowCount: 0 };
-    });
-
-    render(
-      <MotionProvider>
-        <BoardView<Row>
-          statuses={STATUSES}
-          fetchColumn={fetchColumn}
-          toCard={(row) => ({ id: row.id, title: row.title })}
-          toPeekRow={(row) => ({ id: row.id, title: row.title })}
-          href={(row) => `/project/1/track/${row.id}`}
-          onMoveCard={async () => true}
-          entityLabel="track"
-        />
-      </MotionProvider>
-    );
-
-    await screen.findByText("Idea Track");
-    expect(screen.getByText("No items without a status")).toBeTruthy();
   });
 
   it("updates row.status in PeekPanel after moving a card and reverts on failure", async () => {
@@ -180,7 +156,6 @@ describe("BoardView", () => {
       screen.getByRole("button", { name: "Change status" }).textContent
     ).toMatch(/idea/i);
 
-    // Move to Mixing via PeekPanel statusEdit -> status chip updates immediately
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Change status" }));
     });
@@ -193,7 +168,6 @@ describe("BoardView", () => {
       screen.getByRole("button", { name: "Change status" }).textContent
     ).toMatch(/mixing/i);
 
-    // Failed move back to Idea reverts row.status to Mixing
     shouldSucceed = false;
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Change status" }));

@@ -139,24 +139,6 @@ describe("createMeasurementStore", () => {
     expect(fetchOne.mock.calls.map(([id]) => id)).toEqual([7, 8, 9]);
   });
 
-  it("asks again when asked after the ladder has given up", async () => {
-    fetchOne.mockResolvedValue(null);
-    const store = newStore();
-    const key = measurementKey([10]);
-
-    store.loadMissing(key);
-    await advanceTimersByTimeAsync(3000 + 6000 + 12000 + 24000);
-    expect(fetchOne).toHaveBeenCalledTimes(5);
-
-    fetchOne.mockResolvedValue([0.6]);
-    // What a finished analysis job does once the ladder has given up.
-    store.loadMissing(key);
-    await advanceTimersByTimeAsync(0);
-
-    expect(fetchOne).toHaveBeenCalledTimes(6);
-    expect(store.snapshot(key).get(10)).toEqual([0.6]);
-  });
-
   it("fills in a value that lands after the ladder ran out once its version's job finishes, while other analysis still runs", async () => {
     fetchOne.mockResolvedValue(null);
     const store = newStore();
@@ -228,16 +210,7 @@ describe("loadTrackAudioMeasure", () => {
     getMeasure.mockReset();
   });
 
-  it("fetches a version's value through the measure endpoint, by name", async () => {
-    getMeasure.mockResolvedValue([0.1, 0.2]);
-
-    await expect(loadTrackAudioMeasure(20, "peaks")).resolves.toEqual([
-      0.1, 0.2,
-    ]);
-    expect(getMeasure).toHaveBeenCalledWith(20, "peaks");
-  });
-
-  it("keeps one measure's cache apart from another's for the same version", async () => {
+  it("fetches measures by name and keeps each measure's cache separate for the same version", async () => {
     const curve = { hz: [20, 200, 2000], db: [-40, -40, -40] };
     getMeasure.mockImplementation((_id: number, measure: string) =>
       Promise.resolve(measure === "peaks" ? [0.3] : curve)
@@ -250,6 +223,8 @@ describe("loadTrackAudioMeasure", () => {
 
     expect(peaks).toEqual([0.3]);
     expect(spectrum).toEqual(curve);
+    expect(getMeasure).toHaveBeenCalledWith(21, "peaks");
+    expect(getMeasure).toHaveBeenCalledWith(21, "spectrum");
     expect(getMeasure).toHaveBeenCalledTimes(2);
   });
 });

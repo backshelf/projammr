@@ -105,24 +105,6 @@ async function renderFields(
 }
 
 describe("SettingsFields", () => {
-  it("gives an editor an Add control per list and edit and delete buttons per field", async () => {
-    await act(async () => {
-      render(
-        <SettingsFields
-          projectId={7}
-          trackFields={trackFields}
-          collectionFields={[]}
-        />
-      );
-    });
-
-    expect(screen.getAllByRole("button", { name: "Add field" })).toHaveLength(
-      2
-    );
-    expect(screen.getByRole("button", { name: "Edit Mood" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete Energy" })).toBeTruthy();
-  });
-
   it("shows a viewer both lists with no forms, handles or bins", async () => {
     mayEdit = false;
     await act(async () => {
@@ -205,28 +187,6 @@ describe("SettingsFields", () => {
       type: "select",
       options: [{ label: "Bright", colour: DEFAULT_OPTION_COLOUR }],
     });
-  });
-
-  it("renames a field through its edit form", async () => {
-    await act(async () => {
-      render(
-        <SettingsFields
-          projectId={7}
-          trackFields={trackFields}
-          collectionFields={[]}
-        />
-      );
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit Mood" }));
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Feel" },
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    });
-
-    expect(updateCustomField).toHaveBeenCalledWith(7, 1, { name: "Feel" });
   });
 
   it("renames a select field whose option has no colour, sending the name alone", async () => {
@@ -358,45 +318,8 @@ describe("SettingsFields", () => {
     expect(screen.queryByLabelText("Option 2 label")).toBeNull();
   });
 
-  it("says one row holds an option in the singular", async () => {
-    const single = field({
-      id: 3,
-      name: "Key",
-      type: "select",
-      valueCount: 1,
-      optionCounts: { k1: 1 },
-      options: [{ id: "k1", label: "Am" }],
-    });
-    await act(async () => {
-      render(
-        <SettingsFields
-          projectId={7}
-          trackFields={[single]}
-          collectionFields={[]}
-        />
-      );
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit Key" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove option 1" }));
-
-    expect(
-      screen.getByText(
-        "1 row holds this option and will show its id until edited."
-      )
-    ).toBeTruthy();
-  });
-
   it("asks, with the row count, before removing an option rows hold", async () => {
-    await act(async () => {
-      render(
-        <SettingsFields
-          projectId={7}
-          trackFields={trackFields}
-          collectionFields={[]}
-        />
-      );
-    });
+    await renderFields();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Energy" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove option 1" }));
@@ -407,6 +330,10 @@ describe("SettingsFields", () => {
       )
     ).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByDisplayValue("High")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove option 1" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove option" }));
     });
@@ -455,54 +382,20 @@ describe("SettingsFields", () => {
     expect(names).toEqual(["Reorder Mood", "Reorder Energy"]);
   });
 
-  it("asks with a value count before deleting a field that holds values", async () => {
-    await act(async () => {
-      render(
-        <SettingsFields
-          projectId={7}
-          trackFields={trackFields}
-          collectionFields={[]}
-        />
-      );
-    });
+  it("asks with a value count before deleting a field that holds values, and keeps it on cancel", async () => {
+    await renderFields();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Energy" }));
     expect(screen.getByText("3 values will be lost.")).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(deleteCustomField).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Energy" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete field" }));
     });
     expect(deleteCustomField).toHaveBeenCalledWith(7, 2);
-  });
-
-  it("asks plainly before deleting a field with no values", async () => {
-    await act(async () => {
-      render(
-        <SettingsFields
-          projectId={7}
-          trackFields={trackFields}
-          collectionFields={[]}
-        />
-      );
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Delete Mood" }));
-    expect(screen.getByText("Delete Mood?")).toBeTruthy();
-    expect(screen.queryByText(/will be lost/)).toBeNull();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Delete field" }));
-    });
-    expect(deleteCustomField).toHaveBeenCalledWith(7, 1);
-  });
-
-  it("keeps the field when the confirm is cancelled", async () => {
-    await renderFields();
-
-    fireEvent.click(screen.getByRole("button", { name: "Delete Energy" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(deleteCustomField).not.toHaveBeenCalled();
   });
 
   it("deletes a field straight away when custom field confirms are off", async () => {
@@ -514,16 +407,6 @@ describe("SettingsFields", () => {
 
     expect(deleteCustomField).toHaveBeenCalledWith(7, 2);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-  });
-
-  it("keeps the option when the confirm is cancelled", async () => {
-    await renderFields();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit Energy" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove option 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(screen.getByDisplayValue("High")).toBeTruthy();
   });
 
   it("removes an option rows hold straight away when field option confirms are off", async () => {

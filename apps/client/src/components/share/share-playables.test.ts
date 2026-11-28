@@ -10,31 +10,15 @@ const track = (trackAudio: SharelinkTrack["trackAudio"]): SharelinkTrack => ({
 });
 
 describe("shareEntries", () => {
-  it("carries the version, date and duration a listener needs to tell mixes apart", () => {
-    const [entry] = shareEntries("tok", [
-      track({
-        id: 5,
-        assetId: 9,
-        version: 3,
-        createdAt: "2026-01-02T00:00:00.000Z",
-        durationMs: 40_000,
-      }),
+  it("drops tracks with no audio and preserves null metadata instead of inventing values", () => {
+    const entries = shareEntries("tok", [
+      track({}),
+      track({ id: 5, assetId: 9 }),
     ]);
 
-    expect(entry?.version).toBe(3);
-    expect(entry?.createdAt).toBe("2026-01-02T00:00:00.000Z");
-    expect(entry?.durationMs).toBe(40_000);
-  });
-
-  it("falls back to null rather than a made-up version or date", () => {
-    const [entry] = shareEntries("tok", [track({ id: 5, assetId: 9 })]);
-
-    expect(entry?.version).toBeNull();
-    expect(entry?.createdAt).toBeNull();
-    expect(entry?.durationMs).toBeNull();
-  });
-
-  it("drops a track with no audio behind it", () => {
-    expect(shareEntries("tok", [track({})])).toEqual([]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.version).toBeNull();
+    expect(entries[0]?.createdAt).toBeNull();
+    expect(entries[0]?.durationMs).toBeNull();
   });
 });

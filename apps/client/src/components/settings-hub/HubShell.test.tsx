@@ -86,7 +86,7 @@ describe("HubShell's anchor", () => {
   afterEach(() => {
     jest.useRealTimers();
   });
-  it("focuses and marks the machine row a #machine-<id> link names", () => {
+  it("focuses and marks the machine row a #machine-<id> link names, then clears the mark keeping focus", () => {
     happyDOM.setURL("http://localhost/settings/devices#machine-abc");
 
     mount(machineRow("abc"));
@@ -94,34 +94,22 @@ describe("HubShell's anchor", () => {
     const row = document.getElementById("machine-abc")!;
     expect(document.activeElement).toBe(row);
     expect(row.hasAttribute("data-target")).toBe(true);
-  });
 
-  it("lets the mark go after a moment, keeping focus", () => {
-    happyDOM.setURL("http://localhost/settings/devices#machine-abc");
-
-    mount(machineRow("abc"));
     jest.advanceTimersByTime(2000);
-
-    const row = document.getElementById("machine-abc")!;
     expect(row.hasAttribute("data-target")).toBe(false);
     expect(document.activeElement).toBe(row);
   });
 
-  it("leaves focus alone when the hash names no machine on the page", () => {
+  it("leaves focus alone when there is no matching hash", () => {
     happyDOM.setURL("http://localhost/settings/devices#machine-gone");
-
     mount(machineRow("abc"));
-
     expect(document.activeElement).not.toBe(
       document.getElementById("machine-abc")
     );
-  });
+    cleanup();
 
-  it("leaves focus alone when the URL carries no hash", () => {
     happyDOM.setURL("http://localhost/settings/devices");
-
     mount(machineRow("abc"));
-
     expect(document.activeElement).not.toBe(
       document.getElementById("machine-abc")
     );
@@ -226,7 +214,7 @@ describe("HubShell's search", () => {
   const statusText = () =>
     document.querySelector('p[role="status"]')?.textContent ?? "";
 
-  it("filters settings and clears the query when clicking a search result link", async () => {
+  it("filters settings and clears the query when clicking a result link or sidebar nav link", async () => {
     renderHub({ section: "personal" });
 
     const box = screen.getByRole("searchbox", {
@@ -238,36 +226,22 @@ describe("HubShell's search", () => {
 
     expect(statusText()).toMatch(/settings? match(?:es)? “rhyme prefix”/);
 
-    // The result group's section link navigates to the group and clears search.
     const resultRegion = screen.getByRole("region", {
       name: "Editor, Personal",
     });
-    const resultLink = resultRegion.querySelector("a")!;
     await act(async () => {
-      fireEvent.click(resultLink);
+      fireEvent.click(resultRegion.querySelector("a")!);
     });
-
     expect(box.value).toBe("");
     expect(statusText()).toBe("");
-  });
 
-  it("clears the query when clicking a sidebar nav link", async () => {
-    renderHub({ section: "personal" });
-
-    const box = screen.getByRole("searchbox", {
-      name: "Search settings",
-    }) as HTMLInputElement;
     await act(async () => {
       fireEvent.change(box, { target: { value: "rhyme prefix" } });
     });
-    expect(statusText()).toMatch(/settings? match(?:es)? “rhyme prefix”/);
-
     const nav = screen.getByRole("navigation", { name: "Settings" });
-    const devicesLink = nav.querySelector('a[href="/settings/devices"]')!;
     await act(async () => {
-      fireEvent.click(devicesLink);
+      fireEvent.click(nav.querySelector('a[href="/settings/devices"]')!);
     });
-
     expect(box.value).toBe("");
     expect(statusText()).toBe("");
   });

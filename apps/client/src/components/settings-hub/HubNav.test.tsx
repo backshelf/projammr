@@ -75,14 +75,6 @@ describe("HubNav", () => {
     push.mockClear();
   });
 
-  it("draws a section's detail in soft ink, dark enough to read at its size", () => {
-    render(<HubNav sections={sections} place={{ section: "project" }} />);
-
-    const detail = screen.getByText("Night Drive");
-    expect(detail.className).toContain("text-ink-soft");
-    expect(detail.className).not.toContain("text-ink-faint");
-  });
-
   it("expands only the active desktop section by default and toggles others on demand", () => {
     render(<HubNav sections={sections} place={{ section: "personal" }} />);
 

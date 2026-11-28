@@ -14,7 +14,6 @@ import type { MusicPlayerTrack } from "./types";
 
 const defaultPrefs = DEFAULT_PLAYER_INITIAL.prefs;
 
-/** The stored settings over `initial`, safe auditions remembered unless said otherwise. */
 const read = (
   storage: ReturnType<typeof memoryStorage>,
   initial: PlayerSettings = DEFAULT_PLAYER_INITIAL,
@@ -36,26 +35,11 @@ function memoryStorage(entries: Record<string, unknown> = {}) {
 }
 
 describe("readStoredSettings", () => {
-  it("reads defaults from empty storage and writes nothing", () => {
-    const storage = memoryStorage();
+  it("returns initial settings on empty storage without writing, and merges partial stored blobs over initial", () => {
+    const empty = memoryStorage();
+    expect(read(empty)).toEqual({ prefs: defaultPrefs, lab: DEFAULT_LAB });
+    expect(empty.read("music_player_lab")).toBeUndefined();
 
-    expect(read(storage)).toEqual({
-      prefs: defaultPrefs,
-      lab: DEFAULT_LAB,
-    });
-    expect(storage.read("music_player_lab")).toBeUndefined();
-  });
-
-  it("starts a browser with nothing stored from `initial`", () => {
-    const initial: PlayerSettings = {
-      prefs: { volume: 0.5, muted: true, repeat: "all", shuffle: true },
-      lab: { ...DEFAULT_LAB, mode: "linked" },
-    };
-
-    expect(read(memoryStorage(), initial)).toEqual(initial);
-  });
-
-  it("lets every stored field win over `initial` and fills the rest from it", () => {
     const initial: PlayerSettings = {
       prefs: { volume: 0.5, muted: true, repeat: "all", shuffle: true },
       lab: {
@@ -67,11 +51,12 @@ describe("readStoredSettings", () => {
         },
       },
     };
+    expect(read(memoryStorage(), initial)).toEqual(initial);
+
     const storage = memoryStorage({
       music_player_prefs: { volume: 0.8, muted: false },
       music_player_lab: { speed: 1.2, rack: { comp: { on: true } } },
     });
-
     const { prefs, lab } = read(storage, initial);
 
     expect(prefs).toEqual({
@@ -87,47 +72,10 @@ describe("readStoredSettings", () => {
       ratio: 8,
       on: true,
     });
+    expect(lab.rack.eq).toEqual(DEFAULT_LAB.rack.eq);
   });
 
-  it("forgets every audition when the policy remembers none", () => {
-    const storage = memoryStorage({
-      music_player_lab: {
-        ...DEFAULT_LAB,
-        speed: 0.9,
-        auditions: { ...DEFAULT_LAB.auditions, crossfeed: true, width: 0.5 },
-      },
-    });
-
-    const { lab } = read(storage, DEFAULT_PLAYER_INITIAL, false);
-
-    expect(lab.speed).toBe(0.9);
-    expect(lab.auditions).toEqual(DEFAULT_LAB.auditions);
-  });
-
-  it("keeps a listener's saved rate as linked speed and rewrites both blobs once", () => {
-    const storage = memoryStorage({
-      music_player_prefs: { volume: 0.4, rate: 1.25, repeat: "all" },
-    });
-
-    const { prefs, lab } = read(storage);
-
-    expect(prefs).toEqual({ ...defaultPrefs, volume: 0.4, repeat: "all" });
-    expect(lab.mode).toBe("linked");
-    expect(lab.speed).toBe(1.25);
-    expect(storage.read("music_player_prefs")).not.toHaveProperty("rate");
-    expect(storage.read("music_player_lab")).toMatchObject({
-      mode: "linked",
-      speed: 1.25,
-    });
-  });
-
-  it("clamps a saved rate below the speed range", () => {
-    const storage = memoryStorage({ music_player_prefs: { rate: 0.25 } });
-
-    expect(read(storage).lab.speed).toBe(0.5);
-  });
-
-  it("resets the dangerous auditions on load and keeps the others", () => {
+  it("resets dangerous auditions on load, keeps safe ones when remembered, and drops all when rememberAuditions is false", () => {
     const storage = memoryStorage({
       music_player_lab: {
         ...DEFAULT_LAB,
@@ -143,29 +91,39 @@ describe("readStoredSettings", () => {
       },
     });
 
-    const { lab } = read(storage);
-
-    expect(lab.speed).toBe(0.9);
-    expect(lab.auditions).toEqual({
+    const remembered = read(storage);
+    expect(remembered.lab.speed).toBe(0.9);
+    expect(remembered.lab.auditions).toEqual({
       ...DEFAULT_LAB.auditions,
       crossfeed: true,
     });
+
+    const forgotten = read(storage, DEFAULT_PLAYER_INITIAL, false);
+    expect(forgotten.lab.speed).toBe(0.9);
+    expect(forgotten.lab.auditions).toEqual(DEFAULT_LAB.auditions);
   });
 
-  it("fills settings a stored blob lacks from the defaults", () => {
+  it("migrates legacy saved rate to clamped linked speed and rewrites both storage blobs once", () => {
     const storage = memoryStorage({
-      music_player_lab: { mode: "pitch", rack: { comp: { on: true } } },
+      music_player_prefs: { volume: 0.4, rate: 1.25, repeat: "all" },
+    });
+    const { prefs, lab } = read(storage);
+
+    expect(prefs).toEqual({ ...defaultPrefs, volume: 0.4, repeat: "all" });
+    expect(lab.mode).toBe("linked");
+    expect(lab.speed).toBe(1.25);
+    expect(storage.read("music_player_prefs")).not.toHaveProperty("rate");
+    expect(storage.read("music_player_lab")).toMatchObject({
+      mode: "linked",
+      speed: 1.25,
     });
 
-    const { lab } = read(storage);
-
-    expect(lab.mode).toBe("pitch");
-    expect(lab.rack.comp).toEqual({ ...DEFAULT_LAB.rack.comp, on: true });
-    expect(lab.rack.eq).toEqual(DEFAULT_LAB.rack.eq);
+    const clamped = memoryStorage({ music_player_prefs: { rate: 0.25 } });
+    expect(read(clamped).lab.speed).toBe(0.5);
   });
 });
 
-describe("queueToStored", () => {
+describe("queue persistence helpers", () => {
   const version = (id: number): MusicPlayerTrack => ({
     ownerType: "track",
     ownerId: 100 + id,
@@ -179,9 +137,10 @@ describe("queueToStored", () => {
     asset: { id: 9, name: "memo.m4a", assetPath: "./memo.m4a" },
   };
 
-  it("keeps each entry in play order by what fetches it afresh, and the position", () => {
-    const queue = Q.replace([version(1), file, version(2)], 1, false);
+  it("queueToStored serializes play order including shuffle and returns null when empty", () => {
+    expect(queueToStored(Q.empty)).toBeNull();
 
+    const queue = Q.replace([version(1), file, version(2)], 1, false);
     expect(queueToStored(queue)).toEqual({
       entries: [
         { kind: "version", trackId: 101, trackAudioId: 201 },
@@ -190,12 +149,11 @@ describe("queueToStored", () => {
       ],
       pos: 1,
     });
-  });
 
-  it("keeps a shuffled queue in the order it plays", () => {
-    const queue = { ...Q.replace([version(1), version(2)], 0, false) };
-    const shuffled = { ...queue, order: [1, 0] };
-
+    const shuffled = {
+      ...Q.replace([version(1), version(2)], 0, false),
+      order: [1, 0],
+    };
     expect(
       queueToStored(shuffled)?.entries.map((entry) =>
         entry.kind === "version" ? entry.trackId : null
@@ -203,27 +161,18 @@ describe("queueToStored", () => {
     ).toEqual([102, 101]);
   });
 
-  it("keeps nothing for an empty queue", () => {
-    expect(queueToStored(Q.empty)).toBeNull();
-  });
-});
+  it("readStoredQueue round-trips valid entries, strips malformed ones while adjusting pos, and rejects corrupt blobs", () => {
+    const entries: StoredQueueEntry[] = [
+      { kind: "version", trackId: 1, trackAudioId: 11 },
+      { kind: "asset", ownerType: "session", ownerId: 3, assetId: 30 },
+    ];
+    expect(
+      readStoredQueue(
+        memoryStorage({ music_player_queue: { entries, pos: 1 } })
+      )
+    ).toEqual({ entries, pos: 1 });
 
-describe("readStoredQueue", () => {
-  const entries: StoredQueueEntry[] = [
-    { kind: "version", trackId: 1, trackAudioId: 11 },
-    { kind: "asset", ownerType: "session", ownerId: 3, assetId: 30 },
-  ];
-
-  it("reads back what was kept", () => {
-    const storage = memoryStorage({
-      music_player_queue: { entries, pos: 1 },
-    });
-
-    expect(readStoredQueue(storage)).toEqual({ entries, pos: 1 });
-  });
-
-  it("drops an entry that does not name what it plays, and holds the position on its entry", () => {
-    const storage = memoryStorage({
+    const mixed = memoryStorage({
       music_player_queue: {
         entries: [
           { kind: "version", trackId: "1" },
@@ -233,11 +182,8 @@ describe("readStoredQueue", () => {
         pos: 2,
       },
     });
+    expect(readStoredQueue(mixed)).toEqual({ entries, pos: 1 });
 
-    expect(readStoredQueue(storage)).toEqual({ entries, pos: 1 });
-  });
-
-  it("reads nothing from an empty, missing or corrupt value", () => {
     expect(readStoredQueue(memoryStorage())).toBeNull();
     expect(
       readStoredQueue(memoryStorage({ music_player_queue: { entries: [] } }))
@@ -246,18 +192,10 @@ describe("readStoredQueue", () => {
       readStoredQueue(memoryStorage({ music_player_queue: [1, 2] }))
     ).toBeNull();
   });
-});
 
-describe("keptPosition", () => {
-  it("stays on its entry when the entry is kept", () => {
+  it("keptPosition tracks the current entry, advances if dropped, and clamps at the tail", () => {
     expect(keptPosition(["a", null, "c"], 2)).toBe(1);
-  });
-
-  it("moves on to the next kept entry when its own was dropped", () => {
     expect(keptPosition(["a", null, "c"], 1)).toBe(1);
-  });
-
-  it("clamps to the last kept entry when nothing after it is kept", () => {
     expect(keptPosition(["a", "b", null], 2)).toBe(1);
   });
 });

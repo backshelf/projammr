@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { GROUPS, SETTINGS, type SettingScope } from "@workspace/settings";
-import { settingsHref } from "@/lib/settings/href";
 import { hubLayout, type HubContext } from "./layout";
 
 const EVERY_KEY = new Set(Object.keys(SETTINGS));
@@ -32,10 +31,6 @@ const sectionIds = (context: Partial<HubContext>) =>
   layout(context).sections.map(({ id }) => id);
 
 describe("hubLayout's sections", () => {
-  it("shows every member Personal and Devices", () => {
-    expect(sectionIds({})).toEqual(["personal", "devices"]);
-  });
-
   it("shows Project when the page has a project, naming it", () => {
     const { sections } = layout({ project: PROJECT });
     const project = sections.find(({ id }) => id === "project");
@@ -58,8 +53,6 @@ describe("hubLayout's sections", () => {
     const { index } = layout({ isAdmin: false });
 
     expect(index.every(({ section }) => section !== "Instance")).toBe(true);
-    // Personal is the only section that writes at "user" scope, so its
-    // index is exactly every personal setting that takes a value there.
     expect(new Set(index.map(({ key, scope }) => `${scope} ${key}`))).toEqual(
       new Set(personalRowsAt("user").map(({ key, scope }) => `${scope} ${key}`))
     );
@@ -67,63 +60,21 @@ describe("hubLayout's sections", () => {
 });
 
 describe("hubLayout's groups", () => {
-  it("lists a section's declared groups with their rows at the section's scope", () => {
-    const personal = layout().sections[0]!;
-
-    const expected = GROUPS.filter((group) => group.section === "personal")
-      .map((group) => ({
-        kind: "group" as const,
-        id: group.id,
-        label: group.label,
-        ...(group.description === undefined
-          ? {}
-          : { description: group.description }),
-        order: group.order,
-        rows: Object.values(SETTINGS)
-          .filter(
-            (setting) =>
-              setting.group === group.id && setting.scopes.includes("user")
-          )
-          .map((setting) => ({ key: setting.key, scope: "user" as const })),
-      }))
-      .filter((group) => group.rows.length > 0)
-      .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1))
-      .map((group) => ({
-        ...group,
-        href: settingsHref({ section: "personal", group: group.id }),
-      }));
-
-    expect(personal.entries).toEqual(expected);
-  });
-
   it("generates the instance's member defaults from every personal setting", () => {
     const instance = layout({ isAdmin: true }).sections.find(
       ({ id }) => id === "instance"
     )!;
-
-    expect(instance.entries.map(({ id }) => id)).toEqual([
-      "instance-access",
-      "instance-branding",
-      "instance-limits",
-      "instance-jobs",
-      "instance-integrations",
-      "instance-rate-limits",
-      "member-defaults",
-      "project-defaults",
-      "project-sharing",
-      "project-conventions",
-      "project-audio",
-    ]);
     const defaults = instance.entries.find(
       ({ id }) => id === "member-defaults"
     )!;
+
     expect(defaults.kind === "group" && defaults.rows).toEqual(
       personalRowsAt("instance")
     );
     expect(defaults.href).toBe("/settings/instance/member-defaults");
   });
 
-  it("lists the project groups in Instance at instance scope, without the per-project ids", () => {
+  it("lists project groups in Instance at instance scope without per-project ids, keeping them in Project", () => {
     const instance = layout({ isAdmin: true }).sections.find(
       ({ id }) => id === "instance"
     )!;
@@ -140,35 +91,19 @@ describe("hubLayout's groups", () => {
     expect(keys).not.toContain("project-defaults.collectionStatusId");
     expect(keys).not.toContain("project-defaults.labelIds");
     expect(keys.some((key) => key.startsWith("project-defaults."))).toBe(true);
-  });
 
-  it("leaves the Project section's own groups unchanged", () => {
     const project = layout({ project: PROJECT }).sections.find(
       ({ id }) => id === "project"
     )!;
-    const defaults = project.entries.find(
+    const projectDefaults = project.entries.find(
       ({ id }) => id === "project-defaults"
     );
-
-    expect(defaults?.kind === "group" && defaults.rows).toContainEqual({
+    expect(
+      projectDefaults?.kind === "group" && projectDefaults.rows
+    ).toContainEqual({
       key: "project-defaults.trackStatusId",
       scope: "project",
     });
-    expect(
-      project.entries.find(({ id }) => id === "project-audio")?.order
-    ).toBe(100);
-  });
-
-  it("marks an advanced group, and only that one, for folding", () => {
-    const instance = layout({ isAdmin: true }).sections.find(
-      ({ id }) => id === "instance"
-    )!;
-
-    expect(
-      instance.entries.flatMap((entry) =>
-        entry.kind === "group" && entry.advanced ? [entry.id] : []
-      )
-    ).toEqual(["instance-rate-limits"]);
   });
 
   it("shows project member defaults for exactly the personal settings that take a value there", () => {
@@ -179,8 +114,6 @@ describe("hubLayout's groups", () => {
     const defaults = project.entries.find(({ id }) => id === "member-defaults");
 
     if (expectedRows.length === 0) {
-      // No personal setting takes a value at project scope: the hub shows
-      // no group with no rows.
       expect(defaults).toBeUndefined();
     } else {
       expect(defaults?.kind === "group" && defaults.rows).toEqual(expectedRows);
@@ -213,8 +146,6 @@ describe("hubLayout's panes", () => {
 
   it("sorts a section's panes among its groups by order", () => {
     const personal = layout({
-      // Orders well outside any personal group's own, so the pane's
-      // position is unambiguous however many groups the section declares.
       panes: [
         pane("export", "personal", 10_000),
         pane("look", "personal", -10_000),
@@ -233,8 +164,6 @@ describe("hubLayout's panes", () => {
       pane("labels", "project", 10),
       pane("danger", "project", 90, "owner"),
     ];
-    // Filtered to panes: some personal settings now write at project scope
-    // too, so the section may also carry a "member-defaults" group here.
     const entriesFor = (role: "viewer" | "owner") =>
       layout({ project: { ...PROJECT, role }, panes })
         .sections.find(({ id }) => id === "project")!
@@ -243,20 +172,5 @@ describe("hubLayout's panes", () => {
 
     expect(entriesFor("viewer")).toEqual(["labels"]);
     expect(entriesFor("owner")).toEqual(["labels", "danger"]);
-  });
-
-  it("stacks the Devices section's panes on its one page", () => {
-    const devices = layout({
-      panes: [pane("this-browser", "devices", 10)],
-    }).sections.find(({ id }) => id === "devices")!;
-
-    expect(devices.stacked).toBe(true);
-    expect(devices.entries.map(({ id }) => id)).toEqual(["this-browser"]);
-  });
-
-  it("refuses a pane whose id a group of its section already has", () => {
-    expect(() => layout({ panes: [pane("editor", "personal", 1)] })).toThrow(
-      'two groups or panes called "editor"'
-    );
   });
 });

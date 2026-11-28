@@ -10,71 +10,43 @@ const sessionFor = (isAnonymous: boolean) =>
   }) as unknown as NonNullable<SessionData>;
 
 describe("resolveSessionState", () => {
-  it("reads a real account off the verified cookie", () => {
-    const state = resolveSessionState(sessionFor(false), null);
-
-    expect(state.kind).toBe("member");
-    expect(sessionUser(state)?.id).toBe("user_1");
-  });
-
-  it("reads an anonymous account off the verified cookie as a guest", () => {
-    expect(resolveSessionState(sessionFor(true), null).kind).toBe("guest");
-  });
-
-  it("does not call the API when the cookie answers", () => {
-    const state = resolveSessionState(sessionFor(false), {
+  it("prefers the verified cookie over API errors and distinguishes member vs guest", () => {
+    const member = resolveSessionState(sessionFor(false), {
       data: null,
       error: { status: 429 },
     });
+    expect(member.kind).toBe("member");
+    expect(sessionUser(member)?.id).toBe("user_1");
+    expect(isSignedOut(member)).toBe(false);
 
-    expect(state.kind).toBe("member");
+    const guest = resolveSessionState(sessionFor(true), null);
+    expect(guest.kind).toBe("guest");
+    expect(isSignedOut(guest)).toBe(true);
   });
 
-  it("takes the session from the API when there is no cookie", () => {
-    const state = resolveSessionState(null, {
-      data: sessionFor(false),
-      error: null,
-    });
+  it("falls back to the API when no cookie exists and treats 401 as signed out", () => {
+    expect(
+      resolveSessionState(null, { data: sessionFor(false), error: null }).kind
+    ).toBe("member");
 
-    expect(state.kind).toBe("member");
-  });
-
-  it("treats a 401 as nobody being signed in", () => {
-    const state = resolveSessionState(null, {
+    const signedOut = resolveSessionState(null, {
       data: null,
       error: { status: 401 },
     });
-
-    expect(state.kind).toBe("signed-out");
-    expect(isSignedOut(state)).toBe(true);
+    expect(signedOut.kind).toBe("signed-out");
+    expect(isSignedOut(signedOut)).toBe(true);
   });
 
-  // The bug this guards: a rate-limited session read presented as a signed-out
-  // visitor, so every page rendered its signed-out shell and every guarded
-  // route bounced — retries that kept the limiter saturated.
-  it("treats a 429 as unavailable rather than signed out", () => {
-    const state = resolveSessionState(null, {
+  // Guards against rate-limit or transport errors presenting as signed-out and
+  // causing redirect loops that keep the limiter saturated.
+  it("treats 429 and unanswered reads as unavailable rather than signed out", () => {
+    const limited = resolveSessionState(null, {
       data: null,
       error: { status: 429 },
     });
+    expect(limited).toEqual({ kind: "unavailable", status: 429 });
+    expect(isSignedOut(limited)).toBe(false);
 
-    expect(state).toEqual({ kind: "unavailable", status: 429 });
-    expect(isSignedOut(state)).toBe(false);
-  });
-
-  it("treats an unanswered read as unavailable", () => {
     expect(resolveSessionState(null, null)).toEqual({ kind: "unavailable" });
-  });
-});
-
-describe("isSignedOut", () => {
-  it("counts a guest, who is only meant to reach a share or invite page", () => {
-    expect(isSignedOut(resolveSessionState(sessionFor(true), null))).toBe(true);
-  });
-
-  it("does not count a member", () => {
-    expect(isSignedOut(resolveSessionState(sessionFor(false), null))).toBe(
-      false
-    );
   });
 });

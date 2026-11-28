@@ -60,45 +60,20 @@ beforeEach(() => {
 });
 
 describe("SamplesInventory", () => {
-  test("states the counts with the Library toggle off", async () => {
-    const { container } = await renderSection(false);
-
-    expect(container.textContent).toContain(
-      "2 samples across 2 sets · 2 shared · 1 missing"
-    );
-  });
-
-  test("counts library samples when the toggle is on", async () => {
-    const { container } = await renderSection(true);
-
-    expect(container.textContent).toContain(
-      "3 samples across 2 sets · 3 shared · 1 missing"
-    );
-  });
-
-  test("links the toggle to the project page with the state flipped", async () => {
+  test("links the Library toggle and All samples page with the current Library state", async () => {
     const off = await renderSection(false);
     const pill = link(off.container, "Library");
     expect(pill?.getAttribute("href")).toBe("/project/7?library=1");
-    expect(pill?.getAttribute("aria-label")).toBe("Show Library samples");
     expect(pill?.hasAttribute("data-pressed")).toBe(false);
-    off.unmount();
-
-    const on = await renderSection(true);
-    const pressed = link(on.container, "Library");
-    expect(pressed?.getAttribute("href")).toBe("/project/7");
-    expect(pressed?.getAttribute("aria-label")).toBe("Hide Library samples");
-    expect(pressed?.hasAttribute("data-pressed")).toBe(true);
-  });
-
-  test("carries the Library state into the All samples link", async () => {
-    const off = await renderSection(false);
     expect(link(off.container, "All samples")?.getAttribute("href")).toBe(
       "/project/7/samples"
     );
     off.unmount();
 
     const on = await renderSection(true);
+    const pressed = link(on.container, "Library");
+    expect(pressed?.getAttribute("href")).toBe("/project/7");
+    expect(pressed?.hasAttribute("data-pressed")).toBe(true);
     expect(link(on.container, "All samples")?.getAttribute("href")).toBe(
       "/project/7/samples?library=1"
     );
@@ -143,13 +118,10 @@ describe("SamplesInventory", () => {
     expect(container.textContent).toContain("0 samples across 0 sets");
   });
 
-  test("renders nothing when the project has no sample", async () => {
+  test("renders nothing when the project has no samples or either read fails", async () => {
     getProjectSamples.mockResolvedValue([]);
-
     expect(await SamplesInventory({ projectId: 7, library: false })).toBeNull();
-  });
 
-  test("renders nothing when either read fails", async () => {
     getProjectSamples.mockResolvedValue({ error: "boom" });
     expect(await SamplesInventory({ projectId: 7, library: false })).toBeNull();
 

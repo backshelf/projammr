@@ -34,85 +34,43 @@ const press = async (input: HTMLInputElement, key: string) => {
 };
 
 describe("PeekTitleEditor", () => {
-  it("focuses the input with the whole title selected", () => {
-    const { input } = renderEditor();
+  it("focuses with the title selected and saves trimmed edits on Enter or blur", async () => {
+    const first = renderEditor();
+    expect(document.activeElement).toBe(first.input);
+    expect(first.input.selectionStart).toBe(0);
+    expect(first.input.selectionEnd).toBe("Blue Hour".length);
 
-    expect(document.activeElement).toBe(input);
-    expect(input.value).toBe("Blue Hour");
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe("Blue Hour".length);
+    type(first.input, "  Golden Hour  ");
+    await press(first.input, "Enter");
+    expect(first.save).toHaveBeenCalledWith("Golden Hour");
+    expect(first.onEnd).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const blurred = renderEditor();
+    type(blurred.input, "  Golden Hour  ");
+    await act(async () => {
+      fireEvent.blur(blurred.input);
+    });
+    expect(blurred.save).toHaveBeenCalledWith("Golden Hour");
+    expect(blurred.onEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("saves the trimmed title on Enter and ends", async () => {
+  it("cancels on Escape without saving, stops propagation to the sheet, and ignores the trailing blur", async () => {
     const { input, save, onEnd } = renderEditor();
-
-    type(input, "  Golden Hour  ");
-    await press(input, "Enter");
-
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith("Golden Hour");
-    expect(onEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it("ends without saving on Escape", async () => {
-    const { input, save, onEnd } = renderEditor();
+    const reached = mock<() => void>();
+    document.addEventListener("keydown", reached);
 
     type(input, "Golden Hour");
-    await press(input, "Escape");
-
-    expect(save).not.toHaveBeenCalled();
-    expect(onEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it("saves the edited title on blur", async () => {
-    const { input, save, onEnd } = renderEditor();
-
-    type(input, "  Golden Hour  ");
-    await act(async () => {
-      fireEvent.blur(input);
-    });
-
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith("Golden Hour");
-    expect(onEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it("ends once when Escape is followed by the blur it causes", async () => {
-    const { input, onEnd } = renderEditor();
-
     await press(input, "Escape");
     fireEvent.blur(input);
+    document.removeEventListener("keydown", reached);
 
-    expect(onEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows the required error for a blank title and does not save", async () => {
-    const { input, save, onEnd } = renderEditor();
-
-    type(input, "   ");
-    await press(input, "Enter");
-
-    expect(screen.getByRole("alert").textContent).toBe("Title is required");
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("aria-describedby")).toBe(
-      screen.getByRole("alert").id
-    );
     expect(save).not.toHaveBeenCalled();
-    expect(onEnd).not.toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(reached).not.toHaveBeenCalled();
   });
 
-  it("clears the error once the title is edited", async () => {
-    const { input } = renderEditor();
-
-    type(input, "");
-    await press(input, "Enter");
-    type(input, "Golden Hour");
-
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(input.getAttribute("aria-invalid")).toBe("false");
-  });
-
-  it("ends without saving when the title is unchanged", async () => {
+  it("ends without saving when the trimmed title is unchanged", async () => {
     const { input, save, onEnd } = renderEditor();
 
     type(input, "  Blue Hour ");
@@ -122,82 +80,69 @@ describe("PeekTitleEditor", () => {
     expect(onEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("stays open with the error when the save reports failure", async () => {
-    const { input, save, onEnd } = renderEditor(async () => false);
+  it("blocks blank titles with an accessible alert and clears the error on edit", async () => {
+    const { input, save, onEnd } = renderEditor();
 
-    type(input, "Golden Hour");
+    type(input, "   ");
     await press(input, "Enter");
 
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("alert").textContent).toBe("Save failed");
-    expect(input.value).toBe("Golden Hour");
+    expect(screen.getByRole("alert").textContent).toBe("Title is required");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(save).not.toHaveBeenCalled();
     expect(onEnd).not.toHaveBeenCalled();
+
+    type(input, "Golden Hour");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBe("false");
   });
 
-  it("stays open with the error when the save throws", async () => {
-    const { input, onEnd } = renderEditor(async () => {
+  it("stays open with the draft on failed or thrown saves and allows retrying", async () => {
+    let attempts = 0;
+    const retried = renderEditor(async () => ++attempts > 1);
+    type(retried.input, "Golden Hour");
+    await press(retried.input, "Enter");
+
+    expect(screen.getByRole("alert").textContent).toBe("Save failed");
+    expect(retried.input.value).toBe("Golden Hour");
+    expect(retried.onEnd).not.toHaveBeenCalled();
+
+    await press(retried.input, "Enter");
+    expect(retried.save).toHaveBeenCalledTimes(2);
+    expect(retried.onEnd).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const thrown = renderEditor(async () => {
       throw new Error("offline");
     });
-
-    type(input, "Golden Hour");
-    await press(input, "Enter");
-
+    type(thrown.input, "Golden Hour");
+    await press(thrown.input, "Enter");
     expect(screen.getByRole("alert").textContent).toBe("Save failed");
-    expect(onEnd).not.toHaveBeenCalled();
+    expect(thrown.onEnd).not.toHaveBeenCalled();
   });
 
-  it("can save again after a failed save", async () => {
-    let attempts = 0;
-    const { input, save, onEnd } = renderEditor(async () => ++attempts > 1);
-
-    type(input, "Golden Hour");
-    await press(input, "Enter");
-    await press(input, "Enter");
-
-    expect(save).toHaveBeenCalledTimes(2);
-    expect(onEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it("saves once when Enter is pressed again while a save is in flight", async () => {
+  it("deduplicates saves while in flight and does not double-end if Escape happens mid-save", async () => {
     let finish: (saved: boolean) => void = () => {};
-    const { input, save, onEnd } = renderEditor(
+    const first = renderEditor(
       () => new Promise<boolean>((resolve) => (finish = resolve))
     );
+    type(first.input, "Golden Hour");
+    await press(first.input, "Enter");
+    await press(first.input, "Enter");
 
-    type(input, "Golden Hour");
-    await press(input, "Enter");
-    await press(input, "Enter");
-
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(input.readOnly).toBe(true);
-
+    expect(first.save).toHaveBeenCalledTimes(1);
+    expect(first.input.readOnly).toBe(true);
     await act(async () => finish(true));
+    await waitFor(() => expect(first.onEnd).toHaveBeenCalledTimes(1));
+    cleanup();
 
-    await waitFor(() => expect(onEnd).toHaveBeenCalledTimes(1));
-  });
-
-  it("does not end twice when a save resolves after Escape", async () => {
-    let finish: (saved: boolean) => void = () => {};
-    const { input, onEnd } = renderEditor(
-      () => new Promise<boolean>((resolve) => (finish = resolve))
+    let finishEsc: (saved: boolean) => void = () => {};
+    const escaped = renderEditor(
+      () => new Promise<boolean>((resolve) => (finishEsc = resolve))
     );
-
-    type(input, "Golden Hour");
-    await press(input, "Enter");
-    await press(input, "Escape");
-    await act(async () => finish(true));
-
-    expect(onEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps Escape from reaching the document, where the sheet listens", async () => {
-    const { input } = renderEditor();
-    const reached = mock<() => void>();
-    document.addEventListener("keydown", reached);
-
-    await press(input, "Escape");
-    document.removeEventListener("keydown", reached);
-
-    expect(reached).not.toHaveBeenCalled();
+    type(escaped.input, "Golden Hour");
+    await press(escaped.input, "Enter");
+    await press(escaped.input, "Escape");
+    await act(async () => finishEsc(true));
+    expect(escaped.onEnd).toHaveBeenCalledTimes(1);
   });
 });

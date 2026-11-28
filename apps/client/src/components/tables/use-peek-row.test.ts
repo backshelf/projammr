@@ -16,9 +16,6 @@ function url() {
   return window.location.pathname + window.location.search;
 }
 
-// `peek-param.ts` reads the real location. happy-dom starts on `about:blank`,
-// where `history` cannot take a path, so the window is moved onto a real
-// origin first; each test then starts from a known entry.
 beforeEach(() => {
   (
     window as unknown as { happyDOM: { setURL(url: string): void } }
@@ -28,134 +25,83 @@ beforeEach(() => {
 afterEach(() => setUrl("/"));
 
 describe("usePeekRow", () => {
-  describe("first render", () => {
-    it("starts closed on the server even when the URL names a row", () => {
-      setUrl("/project/1/tracks?peek=7");
-      let seen: number | null | undefined;
-      function Probe() {
-        [seen] = usePeekRow(true);
-        return null;
-      }
-      renderToString(createElement(Probe));
-      expect(seen).toBeNull();
+  it("renders closed during SSR and hydration, then adopts a valid URL peek param", async () => {
+    setUrl("/project/1/tracks?peek=7");
+    const seen: (number | null)[] = [];
+    function Probe() {
+      const [peekId] = usePeekRow(true);
+      seen.push(peekId);
+      return null;
+    }
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(createElement(Probe));
+    expect(seen).toEqual([null]);
+    seen.length = 0;
+
+    let root!: ReturnType<typeof hydrateRoot>;
+    await act(async () => {
+      root = hydrateRoot(container, createElement(Probe));
     });
 
-    it("renders closed through the hydration pass, then adopts the URL", async () => {
-      setUrl("/project/1/tracks?peek=7");
-      const seen: (number | null)[] = [];
-      function Probe() {
-        const [peekId] = usePeekRow(true);
-        seen.push(peekId);
-        return null;
-      }
-      const container = document.createElement("div");
-      container.innerHTML = renderToString(createElement(Probe));
-      seen.length = 0;
+    expect(seen[0]).toBeNull();
+    expect(seen.at(-1)).toBe(7);
+    await act(async () => root.unmount());
 
-      let root!: ReturnType<typeof hydrateRoot>;
-      await act(async () => {
-        root = hydrateRoot(container, createElement(Probe));
-      });
-
-      expect(seen[0]).toBeNull();
-      expect(seen.at(-1)).toBe(7);
-      await act(async () => root.unmount());
-    });
+    setUrl("/project/1/tracks?peek=abc");
+    expect(renderHook(() => usePeekRow(true)).result.current[0]).toBeNull();
   });
 
-  describe("adopting the URL", () => {
-    it("adopts the URL's row once hydrated when persisting", () => {
-      setUrl("/project/1/tracks?peek=7");
-      const { result } = renderHook(() => usePeekRow(true));
-      expect(result.current[0]).toBe(7);
-    });
+  it("pushes on open preserving other params, skips duplicate writes, and replaces on close", () => {
+    setUrl("/project/1/tracks?sort=title");
+    const { result } = renderHook(() => usePeekRow(true));
 
-    it("stays closed when the URL names no valid row", () => {
-      setUrl("/project/1/tracks?peek=abc");
-      const { result } = renderHook(() => usePeekRow(true));
-      expect(result.current[0]).toBeNull();
-    });
+    const beforeOpen = window.history.length;
+    act(() => result.current[1](4));
+    expect(result.current[0]).toBe(4);
+    expect(url()).toBe("/project/1/tracks?sort=title&peek=4");
+    expect(window.history.length).toBe(beforeOpen + 1);
 
-    it("never adopts the URL when not persisting", () => {
-      setUrl("/project/1/tracks?peek=7");
-      const { result } = renderHook(() => usePeekRow(false));
-      expect(result.current[0]).toBeNull();
-    });
+    const afterOpen = window.history.length;
+    act(() => result.current[1](4));
+    expect(window.history.length).toBe(afterOpen);
+
+    act(() => result.current[1](null));
+    expect(result.current[0]).toBeNull();
+    expect(url()).toBe("/project/1/tracks?sort=title");
+    expect(window.history.length).toBe(afterOpen);
   });
 
-  describe("setPeek", () => {
-    it("pushes a history entry on open when persisting", () => {
-      const { result } = renderHook(() => usePeekRow(true));
-      const before = window.history.length;
-      act(() => result.current[1](4));
-      expect(result.current[0]).toBe(4);
-      expect(url()).toBe("/project/1/tracks?peek=4");
-      expect(window.history.length).toBe(before + 1);
-    });
+  it("syncs with popstate when persisting", () => {
+    const { result } = renderHook(() => usePeekRow(true));
 
-    it("replaces the entry on close when persisting", () => {
-      setUrl("/project/1/tracks?peek=4");
-      const { result } = renderHook(() => usePeekRow(true));
-      const before = window.history.length;
-      act(() => result.current[1](null));
-      expect(result.current[0]).toBeNull();
-      expect(url()).toBe("/project/1/tracks");
-      expect(window.history.length).toBe(before);
+    setUrl("/project/1/tracks?peek=9");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
     });
+    expect(result.current[0]).toBe(9);
 
-    it("keeps the other query params when writing the row", () => {
-      setUrl("/project/1/tracks?sort=title");
-      const { result } = renderHook(() => usePeekRow(true));
-      act(() => result.current[1](4));
-      expect(url()).toBe("/project/1/tracks?sort=title&peek=4");
+    setUrl("/project/1/tracks");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
     });
-
-    it("writes nothing when the URL already holds the row", () => {
-      setUrl("/project/1/tracks?peek=4");
-      const { result } = renderHook(() => usePeekRow(true));
-      const before = window.history.length;
-      act(() => result.current[1](4));
-      expect(window.history.length).toBe(before);
-      expect(url()).toBe("/project/1/tracks?peek=4");
-    });
-
-    it("updates state but leaves the URL alone when not persisting", () => {
-      const { result } = renderHook(() => usePeekRow(false));
-      const before = window.history.length;
-      act(() => result.current[1](4));
-      expect(result.current[0]).toBe(4);
-      expect(url()).toBe("/project/1/tracks");
-      expect(window.history.length).toBe(before);
-      act(() => result.current[1](null));
-      expect(result.current[0]).toBeNull();
-    });
+    expect(result.current[0]).toBeNull();
   });
 
-  describe("popstate", () => {
-    it("re-adopts the URL's row when persisting", () => {
-      const { result } = renderHook(() => usePeekRow(true));
-      expect(result.current[0]).toBeNull();
+  it("stays local and ignores URL adoption, writes, and popstate when persist is false", () => {
+    setUrl("/project/1/tracks?peek=7");
+    const { result } = renderHook(() => usePeekRow(false));
+    expect(result.current[0]).toBeNull();
 
-      setUrl("/project/1/tracks?peek=9");
-      act(() => {
-        window.dispatchEvent(new PopStateEvent("popstate"));
-      });
-      expect(result.current[0]).toBe(9);
+    const before = window.history.length;
+    act(() => result.current[1](4));
+    expect(result.current[0]).toBe(4);
+    expect(url()).toBe("/project/1/tracks?peek=7");
+    expect(window.history.length).toBe(before);
 
-      setUrl("/project/1/tracks");
-      act(() => {
-        window.dispatchEvent(new PopStateEvent("popstate"));
-      });
-      expect(result.current[0]).toBeNull();
+    setUrl("/project/1/tracks?peek=9");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
     });
-
-    it("is ignored when not persisting", () => {
-      const { result } = renderHook(() => usePeekRow(false));
-      setUrl("/project/1/tracks?peek=9");
-      act(() => {
-        window.dispatchEvent(new PopStateEvent("popstate"));
-      });
-      expect(result.current[0]).toBeNull();
-    });
+    expect(result.current[0]).toBe(4);
   });
 });

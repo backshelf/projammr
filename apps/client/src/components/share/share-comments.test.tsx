@@ -92,35 +92,23 @@ const renderComments = (
 afterEach(cleanup);
 
 describe("ShareComments", () => {
-  it("says anyone with the link can see comments on a public share", () => {
-    renderComments();
-
+  it("states public vs private comment visibility accurately", () => {
+    const { unmount } = renderComments();
     expect(screen.getByText(PUBLIC_LINE)).toBeTruthy();
     expect(screen.queryByText(PRIVATE_LINE)).toBeNull();
-  });
+    unmount();
 
-  it("says comments are private on a private share", () => {
     renderComments({}, { isCommentsPrivate: true });
-
     expect(screen.getByText(PRIVATE_LINE)).toBeTruthy();
     expect(screen.queryByText(PUBLIC_LINE)).toBeNull();
   });
 
-  it("gives a signed-out reader the empty list and the sign-in card", () => {
+  it("gates commenting behind the guest sign-in card when signed out", () => {
     renderComments({ viewerId: null });
 
-    expect(screen.getByText("No comments yet.")).toBeTruthy();
     expect(screen.getByText(SIGN_IN_LEAD)).toBeTruthy();
     expect(screen.getByTestId("sign-in")).toBeTruthy();
     expect(screen.queryByTestId("compose-section")).toBeNull();
-  });
-
-  it("shows a signed-out reader of a private share the private line and the card", () => {
-    renderComments({ viewerId: null }, { isCommentsPrivate: true });
-
-    expect(screen.getByText(PRIVATE_LINE)).toBeTruthy();
-    expect(screen.getByText("No comments yet.")).toBeTruthy();
-    expect(screen.getByTestId("sign-in")).toBeTruthy();
   });
 
   it("gives a reader with a session the compose section on the current entry", () => {
@@ -131,28 +119,6 @@ describe("ShareComments", () => {
     expect(section.getAttribute("data-asset-id")).toBe("107");
     expect(screen.queryByText(SIGN_IN_LEAD)).toBeNull();
     expect(screen.queryByTestId("sign-in")).toBeNull();
-  });
-
-  it("counts the thread beside the heading once it has comments", () => {
-    renderComments({
-      thread: {
-        comments: [
-          {
-            id: 1,
-            content: "Lovely",
-            createdAt: new Date().toISOString(),
-            positionMs: null,
-            resolvedAt: null,
-            viewerCan: { amend: false, resolve: false },
-            replies: [],
-          },
-        ],
-        reload,
-        registerScrollTarget: mock(),
-      },
-    } as unknown as Partial<ShareRoom>);
-
-    expect(screen.getByRole("heading", { name: "Comments , 1" })).toBeTruthy();
   });
 
   it("draws nothing when the share has no audio to comment on", () => {

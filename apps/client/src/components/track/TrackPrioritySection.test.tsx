@@ -22,8 +22,7 @@ const patchEntityFields = mock(
 );
 mock.module("@/entities/mutations", () => ({ patchEntityFields }));
 
-const { HIGH, LEVEL_COLOURS, LOW, NONE, SEEDED_SCALE } =
-  await import("@/fields/priority-fixture");
+const { HIGH, LOW, SEEDED_SCALE } = await import("@/fields/priority-fixture");
 const { ProjectProvider } = await import("@/hooks/use-project-role");
 const { TrackPrioritySection } = await import("./TrackPrioritySection");
 
@@ -43,22 +42,6 @@ async function openMenu() {
 }
 
 describe("TrackPrioritySection", () => {
-  it("shows the track's own level, in its colour, before the scale is read", () => {
-    render(<TrackPrioritySection trackId={9} level={HIGH} levels={[]} />);
-
-    const chip = trigger().querySelector<HTMLElement>(
-      '[data-slot="status-chip"]'
-    );
-    expect(chip?.textContent).toBe("High");
-    expect(chip?.style.getPropertyValue("--status")).toBe(LEVEL_COLOURS.ink);
-  });
-
-  it("shows the default level as a chip like any other", () => {
-    render(<TrackPrioritySection trackId={9} level={NONE} levels={[]} />);
-
-    expect(trigger().textContent).toBe("None");
-  });
-
   it("offers the project's scale, bottom level first", async () => {
     render(
       <TrackPrioritySection trackId={9} level={LOW} levels={SEEDED_SCALE} />
@@ -72,10 +55,16 @@ describe("TrackPrioritySection", () => {
     ).toEqual(["None", "Low", "Medium", "High", "Urgent"]);
   });
 
-  it("writes the picked level's id", async () => {
+  it("writes the picked level's id and skips writing when picking the current level", async () => {
     render(
       <TrackPrioritySection trackId={9} level={LOW} levels={SEEDED_SCALE} />
     );
+
+    const sameMenu = await openMenu();
+    await act(async () => {
+      fireEvent.click(within(sameMenu).getByRole("option", { name: "Low" }));
+    });
+    expect(patchEntityFields).not.toHaveBeenCalled();
 
     const menu = await openMenu();
     await act(async () => {
@@ -86,19 +75,6 @@ describe("TrackPrioritySection", () => {
     expect(patchEntityFields).toHaveBeenCalledWith("track", 9, {
       priorityId: HIGH.id,
     });
-  });
-
-  it("writes nothing when the track's own level is picked again", async () => {
-    render(
-      <TrackPrioritySection trackId={9} level={LOW} levels={SEEDED_SCALE} />
-    );
-
-    const menu = await openMenu();
-    await act(async () => {
-      fireEvent.click(within(menu).getByRole("option", { name: "Low" }));
-    });
-
-    expect(patchEntityFields).not.toHaveBeenCalled();
   });
 
   it("renders the badge read-only without a menu trigger for viewers", () => {

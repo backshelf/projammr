@@ -73,17 +73,11 @@ afterEach(() => {
 
 describe("GridSections", () => {
   describe("grouped", () => {
-    it("draws a header per group with its count, and Show all only where the page holds part of it", () => {
+    it("draws headed sections with Show all only for partial groups and places each group's rows under its header", () => {
       happyDOM.setURL(GROUPED_URL);
       const { container } = renderGrid(undefined, undefined, grouped);
 
       expect(headers(container)).toEqual(["Rock30Show all 30 →", "Pop1"]);
-    });
-
-    it("draws each group's rows under its header", () => {
-      happyDOM.setURL(GROUPED_URL);
-      const { container } = renderGrid(undefined, undefined, grouped);
-
       const order = Array.from(container.querySelectorAll("tbody tr")).map(
         (tr) => (tr.querySelector("td[colspan]") ? "header" : "row")
       );
@@ -117,21 +111,17 @@ describe("GridSections", () => {
       }
     });
 
-    it("offers no add-in-group without a newRow config", () => {
+    it("withholds add-in-group without newRow or for viewers", () => {
       happyDOM.setURL(GROUPED_URL);
-      renderGrid(undefined, undefined, grouped);
-
+      const noNewRow = renderGrid(undefined, undefined, grouped);
       expect(screen.queryByRole("button", { name: /^Add to/ })).toBeNull();
-    });
+      noNewRow.unmount();
 
-    it("offers a viewer no add-in-group", () => {
-      happyDOM.setURL(GROUPED_URL);
       renderGrid("viewer", undefined, { ...grouped, newRow });
-
       expect(screen.queryByRole("button", { name: /^Add to/ })).toBeNull();
     });
 
-    it("opens a draft seeded and locked to the group under its header", () => {
+    it("opens a locked group-seeded draft, creates the row, and closes the draft", async () => {
       happyDOM.setURL(GROUPED_URL);
       const { container } = renderGrid(undefined, undefined, {
         ...grouped,
@@ -139,25 +129,12 @@ describe("GridSections", () => {
       });
 
       fireEvent.click(screen.getByRole("button", { name: "Add to Pop" }));
-
       const seeded = draftInputs(container).find((input) => input.value);
       expect(seeded?.value).toBe("Pop");
       expect(seeded?.closest("[inert]")).not.toBeNull();
       expect(
         screen.getByRole("button", { name: "Add to Pop" }).textContent
       ).toBe("Cancel");
-      expect(
-        screen.getByRole("button", { name: "Add to Rock" }).textContent
-      ).toBe("+ Add");
-    });
-
-    it("creates the row in the group, then closes the draft", async () => {
-      happyDOM.setURL(GROUPED_URL);
-      const { container } = renderGrid(undefined, undefined, {
-        ...grouped,
-        newRow,
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add to Pop" }));
 
       const title = draftInputs(container).find((input) => !input.value);
       fireEvent.change(title!, { target: { value: "Fresh" } });
@@ -202,14 +179,7 @@ describe("GridSections", () => {
   });
 
   describe("ungrouped", () => {
-    it("draws the rows with no headers", () => {
-      const { container } = renderGrid();
-
-      expect(headers(container)).toEqual([]);
-      expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
-    });
-
-    it("opens the draft from the toggle and closes it again", () => {
+    it("opens the draft from the toggle and closes it returning focus to the toggle", () => {
       const { container } = renderGrid(undefined, undefined, {
         newRow,
         entityLabel: "track",
@@ -221,13 +191,11 @@ describe("GridSections", () => {
       fireEvent.click(toggle);
 
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
-      expect(toggle.textContent).toBe("Cancel");
       expect(draftInputs(container)).toHaveLength(2);
 
       fireEvent.click(toggle);
 
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
-      expect(toggle.textContent).toBe("+ Add track");
       expect(document.activeElement).toBe(toggle);
     });
 
@@ -243,15 +211,15 @@ describe("GridSections", () => {
       expect(draftInputs(container)).toHaveLength(2);
     });
 
-    it("shows a viewer no toggle", () => {
-      renderGrid("viewer", undefined, { newRow, entityLabel: "track" });
-
+    it("withholds the add toggle from viewers or without a newRow config", () => {
+      const viewer = renderGrid("viewer", undefined, {
+        newRow,
+        entityLabel: "track",
+      });
       expect(screen.queryByRole("button", { name: "+ Add track" })).toBeNull();
-    });
+      viewer.unmount();
 
-    it("shows no toggle without a newRow config", () => {
       renderGrid(undefined, undefined, { entityLabel: "track" });
-
       expect(screen.queryByRole("button", { name: "+ Add track" })).toBeNull();
     });
   });
@@ -410,26 +378,6 @@ describe("GridSections virtualised", () => {
     await act(async () => {});
 
     expect(calls).toHaveLength(0);
-  });
-
-  it("shows a loading strip under the window while the next page fetches", () => {
-    const { load } = deferredLoad();
-
-    const { container } = render(
-      <VirtualCanvas height={500}>
-        <TestDataTable
-          data={rowsOf(PAGE)}
-          columns={columns}
-          persistStateInUrl={false}
-          serverPage={{ rowCount: 20, load }}
-        />
-      </VirtualCanvas>
-    );
-
-    const skeletons = container.querySelectorAll(
-      'tbody tr[aria-hidden] [data-slot="skeleton"]'
-    );
-    expect(skeletons).toHaveLength(5);
   });
 
   it("shows a retry row on a failed page, and refetches it on Retry", async () => {

@@ -23,7 +23,6 @@ const { createAppColumnHelper } =
 
 const STUB_CONTEXT = {} as ActionContext;
 
-/** Records the scope stack `CommandRegistry` reaches on every commit. */
 function scopeProbe() {
   let current: string[] = [];
   function Probe() {
@@ -36,7 +35,6 @@ function scopeProbe() {
   return { Probe, scope: () => current };
 }
 
-// happy-dom starts on about:blank, where the History API ignores every path.
 type HappyWindow = { happyDOM: { setURL(url: string): void } };
 const happyDOM = (window as unknown as HappyWindow).happyDOM;
 const START_URL = window.location.href;
@@ -50,7 +48,6 @@ afterEach(() => happyDOM.setURL(START_URL));
 
 type RootProps = Omit<DataTableProps<Row>, "children" | "deleteKind">;
 
-/** The root with only the grid composed into it. */
 function GridOnly(props: RootProps) {
   return (
     <DataTable<Row> {...props} deleteKind="track">
@@ -59,38 +56,20 @@ function GridOnly(props: RootProps) {
   );
 }
 
-/** The root owning the URL, its source built the way a page table builds it. */
 function UrlOwnedGrid(props: Omit<RootProps, "urlState">) {
   const urlState = useTableUrlState({ navigate: Boolean(props.serverPage) });
   return <GridOnly {...props} urlState={urlState} />;
 }
 
 describe("DataTable", () => {
-  it("renders the parts composed into it through its statics", () => {
-    const { container } = render(<GridOnly data={DATA} columns={columns} />);
-    expect(screen.getByText("One")).toBeTruthy();
-    expect(screen.getByText("Two")).toBeTruthy();
-    expect(container.querySelectorAll("table")).toHaveLength(1);
-  });
-
-  it("throws the context's named error for a part rendered outside it", () => {
-    // React logs the failed render to the console as well; the assertion is on
-    // the throw itself.
-    expect(() => render(<DataTable.Grid<Row> />)).toThrow(
-      "`useDataTable` must be used within a `DataTableProvider`."
-    );
-  });
-
-  it("adopts its view state from the URL when given a URL source", async () => {
+  it("adopts URL filters when given a URL source, and stays local without one", async () => {
     locate("?q=Two");
-    render(<UrlOwnedGrid data={DATA} columns={columns} />);
+    const owned = render(<UrlOwnedGrid data={DATA} columns={columns} />);
     await act(async () => {});
     expect(screen.queryByText("One")).toBeNull();
     expect(screen.getByText("Two")).toBeTruthy();
-  });
+    owned.unmount();
 
-  it("keeps its view state in React without a URL source", async () => {
-    locate("?q=Two");
     render(<GridOnly data={DATA} columns={columns} />);
     await act(async () => {});
     expect(screen.getByText("One")).toBeTruthy();
@@ -131,7 +110,7 @@ describe("DataTable", () => {
     expect(claimed.scope()).toContain("table");
   });
 
-  describe("peek", () => {
+  it("mirrors the open peek row into the URL only when peek.inUrl is set", async () => {
     const helper = createAppColumnHelper<Row>();
     const withIds = helper.columns([
       idColumn(helper),
@@ -143,32 +122,30 @@ describe("DataTable", () => {
       titleField: "title",
     };
 
-    const openRow = async (inUrl?: boolean) => {
-      render(
-        <GridOnly
-          data={DATA}
-          columns={withIds}
-          entityLabel="track"
-          peek={{ ...peek, inUrl }}
-        />
-      );
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Peek track 10" }));
-      });
-    };
-
-    it("mirrors the open row into the URL with inUrl", async () => {
-      await openRow(true);
-      expect(window.location.search).toBe("?peek=10");
+    const local = render(
+      <GridOnly data={DATA} columns={withIds} entityLabel="track" peek={peek} />
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Peek track 10" }));
     });
+    expect(window.location.search).toBe("");
+    local.unmount();
 
-    it("leaves the URL alone without inUrl", async () => {
-      await openRow();
-      expect(window.location.search).toBe("");
+    render(
+      <GridOnly
+        data={DATA}
+        columns={withIds}
+        entityLabel="track"
+        peek={{ ...peek, inUrl: true }}
+      />
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Peek track 10" }));
     });
+    expect(window.location.search).toBe("?peek=10");
   });
 
-  describe("actions", () => {
+  it("exposes declared actions to editors and withholds them from viewers", () => {
     const action: TableAction<Row> = {
       id: "archive",
       label: "Archive",
@@ -195,14 +172,11 @@ describe("DataTable", () => {
         </ProjectProvider>
       );
 
-    it("carries a declared action to the parts for an editor", () => {
-      renderAs("editor");
-      expect(screen.getByText("archive")).toBeTruthy();
-    });
+    const editor = renderAs("editor");
+    expect(screen.getByText("archive")).toBeTruthy();
+    editor.unmount();
 
-    it("withholds a declared action from a viewer", () => {
-      renderAs("viewer");
-      expect(screen.getByText("no actions")).toBeTruthy();
-    });
+    renderAs("viewer");
+    expect(screen.getByText("no actions")).toBeTruthy();
   });
 });

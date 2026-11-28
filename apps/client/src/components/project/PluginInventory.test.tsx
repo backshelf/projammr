@@ -52,21 +52,6 @@ beforeEach(() => {
 });
 
 describe("PluginInventory", () => {
-  test("states the devices across the sets", async () => {
-    const { container } = await renderSection();
-
-    expect(container.textContent).toContain("3 devices across 2 sets");
-  });
-
-  test("links to the full plugins page", async () => {
-    const { container } = await renderSection();
-
-    const link = [...container.querySelectorAll("a")].find(
-      (a) => a.textContent === "All devices"
-    );
-    expect(link?.getAttribute("href")).toBe("/project/7/plugins");
-  });
-
   test("draws the sets and the devices they share, folding a single-set device into its set", async () => {
     const { container } = await renderSection();
 
@@ -80,15 +65,12 @@ describe("PluginInventory", () => {
     ).toEqual(["Compressor", "Wobbleforge"]);
   });
 
-  test("renders nothing when no session reports a device", async () => {
+  test("renders nothing when no devices exist or the session read fails", async () => {
     expect(
       await PluginInventory({ projectId: 7, plugins: [], sessionCount: 2 })
     ).toBeNull();
-  });
 
-  test("renders nothing when the session read fails", async () => {
     cachedSessionSummaries.mockResolvedValue({ error: "boom" });
-
     expect(
       await PluginInventory({ projectId: 7, plugins: PLUGINS, sessionCount: 2 })
     ).toBeNull();

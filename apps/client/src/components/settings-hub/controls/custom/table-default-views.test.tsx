@@ -64,18 +64,7 @@ afterEach(() => {
 });
 
 describe("TableDefaultViewsControl", () => {
-  it("shows None for a kind with no default", async () => {
-    mount({});
-    await settle();
-
-    expect(screen.getByText("Collections:")).toBeTruthy();
-    const clear = screen.getByRole("button", {
-      name: "Clear the default collections view",
-    });
-    expect(clear.hasAttribute("disabled")).toBe(true);
-  });
-
-  it("shows the default view's name once it resolves, and enables Clear", async () => {
+  it("resolves default view names with Clear enabled, and disables Clear when a kind has no default", async () => {
     mount({ "1": { track: 11 } });
     await settle();
 
@@ -85,6 +74,11 @@ describe("TableDefaultViewsControl", () => {
         .getByRole("button", { name: "Clear the default tracks view" })
         .hasAttribute("disabled")
     ).toBe(false);
+    expect(
+      screen
+        .getByRole("button", { name: "Clear the default collections view" })
+        .hasAttribute("disabled")
+    ).toBe(true);
   });
 
   it("Clear keeps other kinds' and other projects' entries", async () => {

@@ -12,8 +12,6 @@ mock.module("./AssetRowActions", () => ({ AssetRowActions: () => null }));
 
 const { AssetsTable } = await import("./AssetsTable");
 
-const PAGE = 50;
-
 function assetsOf(count: number, from = 1) {
   return Array.from({ length: count }, (_, index) => ({
     id: from + index,
@@ -47,36 +45,17 @@ async function renderAssets(assets: AssetWithContext[], rowCount: number) {
 }
 
 describe("AssetsTable", () => {
-  it("renders each file's name and its size", async () => {
+  it("renders each file's name, formatted size, and server total count", async () => {
     locate("");
-    await renderAssets(assetsOf(2), 2);
+    await renderAssets(assetsOf(2), 60);
 
     expect(screen.getByText("take-1.wav")).toBeTruthy();
     expect(screen.getByText("take-2.wav")).toBeTruthy();
     expect(screen.getAllByText("2 KB")).toHaveLength(2);
-  });
-
-  it("composes the toolbar, grid, selection and paging", async () => {
-    locate("");
-    await renderAssets(assetsOf(2), 2);
-
-    // The desktop and phone toolbars each carry the search box.
-    expect(screen.getAllByLabelText("Search the table")).not.toHaveLength(0);
-    expect(screen.getByRole("grid")).toBeTruthy();
-    expect(
-      screen.getByRole("checkbox", { name: "Select all loaded rows" })
-    ).toBeTruthy();
-    expect(screen.getByText("2 rows")).toBeTruthy();
-  });
-
-  it("counts the server's total rather than the rows loaded", async () => {
-    locate("");
-    await renderAssets(assetsOf(PAGE), 60);
-
     expect(screen.getByText("60 rows")).toBeTruthy();
   });
 
-  it("keeps multiple attachments single-line behind a +N overflow pill", async () => {
+  it("collapses multiple attachments behind a +N overflow pill that reveals the rest", async () => {
     locate("");
     const asset = {
       ...assetsOf(1)[0]!,

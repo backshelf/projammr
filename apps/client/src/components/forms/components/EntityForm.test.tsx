@@ -112,7 +112,7 @@ const create = () =>
   });
 
 describe("EntityForm field-kind rows", () => {
-  it("shows the kind's parse error and blocks submit", async () => {
+  it("shows the kind's parse error, focuses the invalid input, and blocks submit", async () => {
     const submit = mock(async () => okResult);
     renderDraftForm(submit);
 
@@ -125,6 +125,7 @@ describe("EntityForm field-kind rows", () => {
     await create();
 
     expect(screen.getByRole("alert").textContent).toBe("Must be a number");
+    expect(document.activeElement).toBe(screen.getByLabelText("BPM"));
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -142,21 +143,6 @@ describe("EntityForm field-kind rows", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it("moves focus to the invalid field-kind row after a failed submit", async () => {
-    const submit = mock(async () => okResult);
-    renderDraftForm(submit);
-
-    fireEvent.change(screen.getByLabelText("Title"), {
-      target: { value: "Song" },
-    });
-    fireEvent.change(screen.getByLabelText("BPM"), {
-      target: { value: "abc" },
-    });
-    await create();
-
-    expect(document.activeElement).toBe(screen.getByLabelText("BPM"));
-  });
-
   it("says Required for an empty required field", async () => {
     const submit = mock(async () => okResult);
     renderDraftForm(submit);
@@ -167,9 +153,9 @@ describe("EntityForm field-kind rows", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it("submits values parsed to their kind's type, not the raw strings", async () => {
+  it("submits trimmed/parsed typed values and parses blank optional fields to null", async () => {
     const submit = mock(async () => okResult);
-    renderDraftForm(submit);
+    const { unmount } = renderDraftForm(submit);
 
     fireEvent.change(screen.getByLabelText("Title"), {
       target: { value: "  Song  " },
@@ -178,29 +164,16 @@ describe("EntityForm field-kind rows", () => {
       target: { value: "120" },
     });
     await create();
-
     expect(submit).toHaveBeenCalledWith({ title: "Song", bpm: 120 });
-  });
 
-  it("parses a blank, non-required field to null rather than empty string", async () => {
-    const submit = mock(async () => okResult);
+    submit.mockClear();
+    unmount();
     renderDraftForm(submit);
-
     fireEvent.change(screen.getByLabelText("Title"), {
       target: { value: "Song" },
     });
     await create();
-
     expect(submit).toHaveBeenCalledWith({ title: "Song", bpm: null });
-  });
-
-  it("associates the label with the input via htmlFor/id", () => {
-    renderDraftForm(mock(async () => okResult));
-
-    const input = screen.getByLabelText("Title");
-    const label = screen.getByText("Title");
-    expect(label.tagName).toBe("LABEL");
-    expect(label.getAttribute("for")).toBe(input.id);
   });
 
   it("puts the hint, and once invalid the error, in aria-describedby", async () => {

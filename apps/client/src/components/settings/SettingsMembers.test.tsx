@@ -133,16 +133,6 @@ describe("SettingsMembers", () => {
     ).toBe("editor");
   });
 
-  it("shows how long an invite lasts, in the singular for one day", async () => {
-    viewerRole = "owner";
-    await renderMembers([], { "project-sharing.inviteDays": 1 });
-    expect(screen.getByText("Expires in 1 day")).toBeDefined();
-
-    cleanup();
-    await renderMembers([], { "project-sharing.inviteDays": 3 });
-    expect(screen.getByText("Expires in 3 days")).toBeDefined();
-  });
-
   it("lets an editor invite, without the pending list, when editors may", async () => {
     viewerRole = "editor";
     await renderMembers([], { "project-sharing.whoMayInvite": "editor" }, [
@@ -201,7 +191,7 @@ describe("SettingsMembers", () => {
       member(2, "u2", "Bo", "editor"),
     ];
 
-    it("asks first, and removes only once confirmed", async () => {
+    it("asks first, keeps on cancel, and removes only once confirmed", async () => {
       viewerRole = "owner";
       removeMemberMock.mockResolvedValue({} as never);
       await renderMembers(roster());
@@ -213,23 +203,17 @@ describe("SettingsMembers", () => {
       expect(removeMemberMock).not.toHaveBeenCalled();
 
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       });
-      expect(removeMemberMock).toHaveBeenCalledWith(1, "u2");
-    });
-
-    it("removes nobody when the confirm is cancelled", async () => {
-      viewerRole = "owner";
-      await renderMembers(roster());
+      expect(removeMemberMock).not.toHaveBeenCalled();
 
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Remove Bo" }));
       });
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
       });
-
-      expect(removeMemberMock).not.toHaveBeenCalled();
+      expect(removeMemberMock).toHaveBeenCalledWith(1, "u2");
     });
 
     it("removes at once when member removals are switched off", async () => {

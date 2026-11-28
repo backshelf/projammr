@@ -1,5 +1,5 @@
 import type { Row } from "@/components/tables/test-support";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, mock } from "bun:test";
 
 // The panel has its own suite; this one is about the handle in the id cell.
@@ -42,41 +42,20 @@ const press = (id: number) =>
   });
 
 describe("the id cell's peek handle", () => {
-  it("is a button labelled for its row that reads collapsed until the row opens", () => {
+  it("opens, switches between rows, and toggles closed with aria-expanded", async () => {
     renderIds({ peek });
-
-    for (const { id } of DATA) {
-      expect(handle(id).getAttribute("aria-expanded")).toBe("false");
-      expect(within(handle(id)).getByText(String(id))).toBeTruthy();
-    }
-  });
-
-  it("opens its row and reflects it in aria-expanded, leaving the others closed", async () => {
-    renderIds({ peek });
+    expect(handle(10).getAttribute("aria-expanded")).toBe("false");
 
     await press(10);
-
     expect(handle(10).getAttribute("aria-expanded")).toBe("true");
     expect(handle(11).getAttribute("aria-expanded")).toBe("false");
-  });
 
-  it("closes the row when pressed again", async () => {
-    renderIds({ peek });
-
-    await press(10);
-    await press(10);
-
-    expect(handle(10).getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("moves to another row when that row's handle is pressed", async () => {
-    renderIds({ peek });
-
-    await press(10);
     await press(11);
-
     expect(handle(10).getAttribute("aria-expanded")).toBe("false");
     expect(handle(11).getAttribute("aria-expanded")).toBe("true");
+
+    await press(11);
+    expect(handle(11).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("renders the id as plain text when the table has no peek", () => {

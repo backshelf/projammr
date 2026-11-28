@@ -11,23 +11,17 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 );
 
 describe("command palette context", () => {
-  it("opens with an empty initial query on a plain open", () => {
+  it("seeds initialQuery on openWith and clears stale seeds on a plain open", () => {
     const { result } = renderHook(() => useCommandPalette(), { wrapper });
+
     act(() => result.current.setOpen(true));
     expect(result.current.open).toBe(true);
     expect(result.current.initialQuery).toBe("");
-  });
 
-  it("opens with the seed from openWith", () => {
-    const { result } = renderHook(() => useCommandPalette(), { wrapper });
     act(() => result.current.openWith("status "));
     expect(result.current.open).toBe(true);
     expect(result.current.initialQuery).toBe("status ");
-  });
 
-  it("drops the seed when the next open is plain", () => {
-    const { result } = renderHook(() => useCommandPalette(), { wrapper });
-    act(() => result.current.openWith("label "));
     act(() => result.current.setOpen(false));
     act(() => result.current.setOpen(true));
     expect(result.current.initialQuery).toBe("");

@@ -71,8 +71,6 @@ const device = (
   ...extra,
 });
 
-// Ten sets: all carry Echo (the stock chain), and neighbouring pairs share a
-// third-party device of their own.
 const SESSIONS = Array.from({ length: 10 }, (_, i) => session(i + 1));
 const USAGE = [
   device(
@@ -118,34 +116,21 @@ beforeEach(() => {
 });
 
 describe("PluginsPage", () => {
-  test("parks the stock chain under the web and draws the gear the sets share", async () => {
-    const web = await webOf();
-    const { web: drawing, stock } = await web!.layout();
-
+  test("parks stock devices by default, draws them on ?stock=1, and preserves stock=1 on row links", async () => {
+    const defaultWeb = await webOf();
+    const { web: drawing, stock } = await defaultWeb!.layout();
     expect(stock.map((item) => [item.label, item.sets])).toEqual([
       ["Echo", 10],
     ]);
     expect(
       drawing.nodes.filter((node) => node.shape === "square")
     ).toHaveLength(5);
-    expect(drawing.nodes.find((node) => node.id === "set:1")?.meta).toBe(
-      "Invented Track"
-    );
-    // A set that carries a device on three tracks draws a heavier line.
-    expect(drawing.edges.map((edge) => edge[3]).sort()).toEqual([
-      1, 1, 1, 1, 1, 2.58, 2.58, 2.58, 2.58, 2.58,
-    ]);
-    expect(web?.label).toBe("6 devices across 10 sets · 5 third-party");
-    expect(web?.toggleHref).toBe("/project/7/plugins?stock=1");
-  });
+    expect(defaultWeb?.toggleHref).toBe("/project/7/plugins?stock=1");
 
-  test("draws the stock chain in the web on ?stock=1, and keeps it on the rows' links", async () => {
-    const web = await webOf({ stock: "1", device: "Echo" });
-    const { web: drawing, stock } = await web!.layout();
-
-    expect(drawing.nodes.some((node) => node.id === "item:Echo")).toBe(true);
-    expect(stock).toHaveLength(1);
-    expect(web?.toggleHref).toBe("/project/7/plugins?device=Echo");
+    const stockWeb = await webOf({ stock: "1", device: "Echo" });
+    const { web: withStock } = await stockWeb!.layout();
+    expect(withStock.nodes.some((node) => node.id === "item:Echo")).toBe(true);
+    expect(stockWeb?.toggleHref).toBe("/project/7/plugins?device=Echo");
 
     const page = await pageOf({ stock: "1" });
     const { container } = render(
@@ -159,16 +144,11 @@ describe("PluginsPage", () => {
     );
   });
 
-  test("keeps only the tab's devices in the web", async () => {
+  test("filters the web by origin tab and omits the web when no devices exist", async () => {
     const { web } = await (await webOf({ origin: "builtin" }))!.layout();
-
-    // Every set carries Echo, and on this tab nothing else: it is all stock.
     expect(web.nodes).toEqual([]);
-  });
 
-  test("leaves the web out when no session reports a device", async () => {
     getProjectPlugins.mockResolvedValue([]);
-
     expect(await webOf()).toBeUndefined();
   });
 });

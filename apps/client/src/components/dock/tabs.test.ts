@@ -18,23 +18,27 @@ const activeTabs = (ctx: TabContext) =>
   TABS.filter((tab) => tab.isActive(ctx)).map((tab) => tab.id);
 
 describe("TABS", () => {
-  it.each<[string, DockTabId]>([
-    ["collection/all", "collections"],
-    ["collection/3", "collections"],
-    ["collection/3/track/9", "collections"],
-    ["collection/3/track/9/session/7", "collections"],
-    ["track/all", "tracks"],
-    ["track/12", "tracks"],
-    ["track/new", "tracks"],
-    ["session/all", "studio"],
-    ["session/7", "studio"],
-    ["plugins", "studio"],
-    ["samples", "studio"],
-  ])("lights one tab for /%s", (path, expected) => {
-    expect(activeTabs(ctxAt(path))).toEqual([expected]);
-  });
+  it("lights exactly one tab for each covered route and none for uncovered or unknown routes", () => {
+    const cases: [string, DockTabId[]][] = [
+      ["collection/all", ["collections"]],
+      ["collection/3", ["collections"]],
+      ["collection/3/track/9", ["collections"]],
+      ["collection/3/track/9/session/7", ["collections"]],
+      ["track/all", ["tracks"]],
+      ["track/12", ["tracks"]],
+      ["track/new", ["tracks"]],
+      ["session/all", ["studio"]],
+      ["session/7", ["studio"]],
+      ["plugins", ["studio"]],
+      ["samples", ["studio"]],
+      ["repo/1", []],
+      ["nonsense", []],
+    ];
 
-  it("lights Home on the project root", () => {
+    for (const [path, expected] of cases) {
+      expect(activeTabs(ctxAt(path))).toEqual(expected);
+    }
+
     expect(
       activeTabs({
         projectId: 7,
@@ -42,31 +46,17 @@ describe("TABS", () => {
         pathname: "/project/7",
       })
     ).toEqual(["home"]);
+
+    expect(
+      activeTabs({ projectId: 7, route: null, pathname: "/notes/12" })
+    ).toEqual(["notes"]);
   });
 
-  it("lights nothing on a project page no tab covers", () => {
-    expect(activeTabs(ctxAt("repo/1"))).toEqual([]);
-  });
+  it("resolves project-scoped tab hrefs only inside a project, while Notes always resolves", () => {
+    const hrefsFor = (ctx: TabContext) =>
+      TABS.map((tab) => (tab.kind === "link" ? tab.href(ctx) : null));
 
-  it("lights nothing on a route it does not recognise", () => {
-    expect(activeTabs(ctxAt("nonsense"))).toEqual([]);
-  });
-
-  it("lights Notes on /notes and its detail routes", () => {
-    const notesCtx: TabContext = {
-      projectId: 7,
-      route: null,
-      pathname: "/notes/12",
-    };
-    expect(activeTabs(notesCtx)).toEqual(["notes"]);
-  });
-
-  it("addresses every project tab plus Notes, and nothing for Search", () => {
-    const ctx = ctxAt("collection/all");
-    const hrefs = TABS.map((tab) =>
-      tab.kind === "link" ? tab.href(ctx) : null
-    );
-    expect(hrefs).toEqual([
+    expect(hrefsFor(ctxAt("collection/all"))).toEqual([
       "/project/7",
       "/project/7/collection/all",
       "/project/7/track/all",
@@ -74,18 +64,10 @@ describe("TABS", () => {
       null,
       "/project/7/session/all",
     ]);
-  });
 
-  it("returns null hrefs for the project-scoped tabs with no project in context, but Notes still resolves", () => {
-    const ctx: TabContext = {
-      projectId: null,
-      route: null,
-      pathname: "/notes",
-    };
-    const hrefs = TABS.map((tab) =>
-      tab.kind === "link" ? tab.href(ctx) : null
-    );
-    expect(hrefs).toEqual([null, null, null, NOTES_HREF, null, null]);
+    expect(
+      hrefsFor({ projectId: null, route: null, pathname: "/notes" })
+    ).toEqual([null, null, null, NOTES_HREF, null, null]);
   });
 
   it("gates collection and track long-press shortcuts to editors", () => {
@@ -96,6 +78,7 @@ describe("TABS", () => {
     if (collections.kind !== "link" || tracks.kind !== "link") {
       throw new Error("expected link tabs");
     }
+
     expect(collections.longPressHref?.(viewerCtx)).toBeNull();
     expect(tracks.longPressHref?.(viewerCtx)).toBeNull();
     expect(collections.longPressHref?.(editorCtx)).toBe(
@@ -103,19 +86,13 @@ describe("TABS", () => {
     );
     expect(tracks.longPressHref?.(editorCtx)).toBe("/project/7/track/new");
   });
-
-  it("Search is the only palette tab", () => {
-    expect(
-      TABS.filter((tab) => tab.kind === "palette").map((t) => t.id)
-    ).toEqual(["search"]);
-  });
 });
 
 describe("dockTabs", () => {
   const ids = (list: readonly DockTabId[]) =>
     dockTabs(list).map((tab) => tab.id);
 
-  it("shows Home, Collections, Tracks, Notes, Search by default (leaving opt-in studio off)", () => {
+  it("returns the default song-first tabs with opt-in studio omitted", () => {
     expect(ids(DEFAULT_SHELL.dockTabs)).toEqual([
       "home",
       "collections",
@@ -125,19 +102,10 @@ describe("dockTabs", () => {
     ]);
   });
 
-  it("orders the tabs as listed and leaves out any not listed", () => {
+  it("respects custom ordering, deduplicates, drops unknown ids, and allows 0–1 tabs", () => {
     expect(ids(["search", "tracks"])).toEqual(["search", "tracks"]);
-  });
-
-  it("shows a tab listed twice once", () => {
     expect(ids(["notes", "notes", "tracks"])).toEqual(["notes", "tracks"]);
-  });
-
-  it("passes over an id no tab answers to", () => {
     expect(ids(["tracks", "mixer" as DockTabId])).toEqual(["tracks"]);
-  });
-
-  it("gives a bar of fewer than two tabs just those", () => {
     expect(ids(["notes"])).toEqual(["notes"]);
     expect(ids([])).toEqual([]);
   });

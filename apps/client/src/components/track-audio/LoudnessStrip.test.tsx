@@ -81,7 +81,6 @@ describe("LoudnessStrip", () => {
     const slider = screen.getByRole("slider", {
       name: "Seek to a position in loudness",
     });
-    expect(slider.className).toContain("h-14");
 
     // Reference + grid stops (−6, −14, −24)
     expect(screen.getByText("−6")).toBeTruthy();

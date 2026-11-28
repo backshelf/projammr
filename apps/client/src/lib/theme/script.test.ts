@@ -14,7 +14,6 @@ import { stubColorScheme } from "./test-support";
 
 const root = document.documentElement;
 
-/** A stand-in `localStorage`; `null` is one whose every call throws. */
 function stubStorage(entries: Record<string, string> | null) {
   const store = new Map(Object.entries(entries ?? {}));
   stubGlobal(
@@ -60,97 +59,45 @@ afterEach(() => {
 });
 
 describe("THEME_SCRIPT", () => {
-  it("adds dark to a system theme when the OS is dark", () => {
+  it("applies OS preference for system theme and leaves server-rendered explicit themes untouched", () => {
     expect(runOn("system", true)).toEqual(["dark"]);
-  });
-
-  it("adds light to a system theme when the OS is light", () => {
     expect(runOn("system", false)).toEqual(["light"]);
+    expect(runOn("dark", false, { [THEME_STORAGE_KEY]: "light" })).toEqual([]);
+    expect(runOn("light", true, { [THEME_STORAGE_KEY]: "dark" })).toEqual([]);
   });
 
-  it("leaves an explicit theme to the server's class", () => {
-    expect(runOn("dark", false)).toEqual([]);
-    expect(runOn("light", true)).toEqual([]);
-  });
-
-  it("uses the stored dark theme for a system one on a light OS", () => {
+  it("honours stored theme when signed out on system theme, ignoring it when signed in or invalid", () => {
     expect(runOn("system", false, { [THEME_STORAGE_KEY]: "dark" })).toEqual([
       "dark",
     ]);
-  });
-
-  it("uses the stored light theme for a system one on a dark OS", () => {
     expect(runOn("system", true, { [THEME_STORAGE_KEY]: "light" })).toEqual([
       "light",
     ]);
-  });
-
-  it("follows the OS when the stored theme is system or unrecognised", () => {
-    expect(runOn("system", true, { [THEME_STORAGE_KEY]: "system" })).toEqual([
-      "dark",
-    ]);
+    expect(
+      runOn("system", false, { [THEME_STORAGE_KEY]: "dark" }, false)
+    ).toEqual(["light"]);
     expect(runOn("system", false, { [THEME_STORAGE_KEY]: "sepia" })).toEqual([
       "light",
     ]);
   });
 
-  it("follows the OS when localStorage throws", () => {
+  it("falls back to OS preference and never throws when localStorage is denied", () => {
     expect(runOn("system", true, null)).toEqual(["dark"]);
+    expect(() => storeTheme("dark")).not.toThrow();
+    expect(storedTheme()).toBeNull();
   });
 
-  it("follows the OS for a signed-in system theme whatever is stored", () => {
-    expect(
-      runOn("system", false, { [THEME_STORAGE_KEY]: "dark" }, false)
-    ).toEqual(["light"]);
-  });
-
-  it("leaves an explicit theme alone whatever is stored", () => {
-    expect(runOn("light", true, { [THEME_STORAGE_KEY]: "dark" })).toEqual([]);
-  });
-});
-
-describe("the offline page's <html>", () => {
-  // The service worker precaches `/offline` signed out, so the root layout
-  // renders it from the instance's settings; a default instance is `system`.
-  it("carries no explicit theme class under the default instance settings", () => {
+  it("carries no explicit theme class on the precached offline page under default settings", () => {
     expect(
       explicitTheme(DEFAULT_EFFECTIVE_SETTINGS.values["appearance.theme"])
     ).toBeUndefined();
   });
-});
 
-describe("storeTheme", () => {
-  it("keeps the theme under the key the script reads", () => {
-    const store = stubStorage({});
-    storeTheme("dark");
-    expect(store.get(THEME_STORAGE_KEY)).toBe("dark");
-  });
-
-  it("carries on when localStorage throws", () => {
-    stubStorage(null);
-    expect(() => storeTheme("dark")).not.toThrow();
-  });
-});
-
-describe("storedTheme", () => {
-  it("reads a kept light or dark theme", () => {
-    stubStorage({ [THEME_STORAGE_KEY]: "dark" });
-    expect(storedTheme()).toBe("dark");
-    stubStorage({ [THEME_STORAGE_KEY]: "light" });
-    expect(storedTheme()).toBe("light");
-  });
-
-  it("is null for nothing kept, system or an unrecognised value", () => {
+  it("round-trips valid light/dark themes through storage and ignores invalid entries", () => {
     stubStorage({});
-    expect(storedTheme()).toBeNull();
-    stubStorage({ [THEME_STORAGE_KEY]: "system" });
-    expect(storedTheme()).toBeNull();
+    storeTheme("dark");
+    expect(storedTheme()).toBe("dark");
     stubStorage({ [THEME_STORAGE_KEY]: "sepia" });
-    expect(storedTheme()).toBeNull();
-  });
-
-  it("is null when localStorage throws", () => {
-    stubStorage(null);
     expect(storedTheme()).toBeNull();
   });
 });

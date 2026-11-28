@@ -48,19 +48,23 @@ function mount(value: unknown, disabled = false) {
 }
 
 describe("OrderedListControl", () => {
-  it("renders the default in order", () => {
-    mount(definition.default);
-
-    const rows = screen.getAllByText(/Collections|Tracks|Notebook/);
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "Collections",
-      "Tracks",
-      "Notebook",
-    ]);
-  });
-
-  it("moving a row writes the swapped list", () => {
+  it("disables boundary move buttons and writes the swapped list on reorder", () => {
     const onChange = mount(definition.default);
+
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Move Collections up",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Move Notebook down",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Move Tracks up" }));
 
@@ -141,19 +145,5 @@ describe("OrderedListControl", () => {
         row.id === "collections" ? { ...row, shown: false } : row
       )
     );
-  });
-
-  it("disables the up button on the first row and the down button on the last", () => {
-    mount(definition.default);
-
-    const up = screen.getByRole("button", {
-      name: "Move Collections up",
-    }) as HTMLButtonElement;
-    const down = screen.getByRole("button", {
-      name: "Move Notebook down",
-    }) as HTMLButtonElement;
-
-    expect(up.disabled).toBe(true);
-    expect(down.disabled).toBe(true);
   });
 });

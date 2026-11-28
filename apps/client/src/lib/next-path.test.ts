@@ -3,46 +3,40 @@ import { describe, expect, it } from "bun:test";
 import { nextPath, signInUrlFor } from "./next-path";
 
 describe("nextPath", () => {
-  it("keeps a path on this origin, query and all", () => {
+  it("keeps same-origin paths with query strings and normalises safe dot segments", () => {
     expect(nextPath("/device?user_code=ABCD1234")).toBe(
       "/device?user_code=ABCD1234"
     );
+    expect(nextPath("/a/../b")).toBe("/b");
+    expect(nextPath("/a/./b?x=1#h")).toBe("/a/b?x=1#h");
+    expect(nextPath("/a/b/../../c")).toBe("/c");
   });
 
-  it("falls back to the home route when there is no next", () => {
-    expect(nextPath(undefined)).toBe("/");
-    expect(nextPath("")).toBe("/");
-  });
-
-  it.each([
-    "https://evil.example",
-    "//evil.example",
-    "/\\evil.example",
-    "/\\/evil.example",
-    "javascript:alert(1)",
-    "/\t/evil.example",
-    "device",
-    "/..//evil.example",
-    "/.//evil.example",
-    "/%2e%2e//evil.example",
-    "/%2E//evil.example",
-    "/a/..//evil.example",
-    "/..//evil.example/x?y#z",
-  ])("falls back to the home route for %j", (next) => {
-    expect(nextPath(next)).toBe("/");
-  });
-
-  it.each([
-    ["/a/../b", "/b"],
-    ["/a/./b?x=1#h", "/a/b?x=1#h"],
-    ["/a/b/../../c", "/c"],
-  ])("resolves the dot segments of %j", (next, expected) => {
-    expect(nextPath(next)).toBe(expected);
+  it("rejects open-redirect payloads, schemes, and traversal tricks back to /", () => {
+    for (const unsafe of [
+      undefined,
+      "",
+      "https://evil.example",
+      "//evil.example",
+      "/\\evil.example",
+      "/\\/evil.example",
+      "javascript:alert(1)",
+      "/\t/evil.example",
+      "device",
+      "/..//evil.example",
+      "/.//evil.example",
+      "/%2e%2e//evil.example",
+      "/%2E//evil.example",
+      "/a/..//evil.example",
+      "/..//evil.example/x?y#z",
+    ]) {
+      expect(nextPath(unsafe)).toBe("/");
+    }
   });
 });
 
 describe("signInUrlFor", () => {
-  it("carries the path, query included, through nextPath unchanged", () => {
+  it("round-trips a destination path and query through nextPath unchanged", () => {
     const url = signInUrlFor("/device?user_code=ABCD1234");
     const next = new URL(url, "http://x").searchParams.get("next") ?? undefined;
 

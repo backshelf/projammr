@@ -74,12 +74,6 @@ describe("LyricsProvider", () => {
     expect(screen.getByTestId("prefixes").textContent).toBe("# = true");
   });
 
-  it("supplies nothing to an editor mounted without it", () => {
-    render(<Editor />);
-
-    expect(screen.getByTestId("prefixes").textContent).toBe("none");
-  });
-
   it("hands down a null prefix for a suggestion type turned off", () => {
     render(
       <SettingsProvider

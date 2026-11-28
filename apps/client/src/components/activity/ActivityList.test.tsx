@@ -49,33 +49,43 @@ const change = (field: string, from: unknown, to: unknown) =>
   });
 
 describe("ActivityList", () => {
-  it("shows an update row's before → after", () => {
-    const html = render([
-      row({
-        action: "updated",
-        changes: { bpm: { from: 120, to: 124 } },
-      }),
-    ]);
-    expect(html).toContain("Someone updated track Intro");
-    expect(html).toMatch(/bpm: <span[^>]*>120<\/span> → <span[^>]*>124/);
-  });
-
-  it("prints a lone status change as a bare, named transition", () => {
+  it("resolves status and priority ids to vocabulary names without affecting other numeric fields", () => {
     const html = render(
       [
-        row({
-          action: "updated",
-          changes: { statusId: { from: 3, to: 4 } },
-        }),
+        change("statusId", 3, 4),
+        change("priorityId", LOW.id, URGENT.id),
+        change("trackNumber", LOW.id, URGENT.id),
       ],
       VOCABULARIES
     );
-    expect(html).toMatch(/<span[^>]*>Writing<\/span> →[^<]*<span[^>]*>Mixing/);
-    expect(html).not.toContain("Status:");
-    expect(html).not.toContain("statusId");
+    expect(html).toMatch(
+      /Status: <span[^>]*>Writing<\/span> → <span[^>]*>Mixing/
+    );
+    expect(html).toMatch(
+      /Priority: <span[^>]*>Low<\/span> → <span[^>]*>Urgent/
+    );
+    expect(html).not.toContain("priorityId");
+    expect(html).toContain(`>${URGENT.id}<`);
   });
 
-  it("shows a comment row's excerpt and its position", () => {
+  it("falls back to raw ids when a level is deleted or no vocabulary is provided", () => {
+    const deletedLevel = render(
+      [change("priorityId", 99, NONE.id)],
+      VOCABULARIES
+    );
+    expect(deletedLevel).toMatch(
+      /Priority: <span[^>]*>99<\/span> → <span[^>]*>None/
+    );
+
+    const noVocab = render([change("priorityId", LOW.id, URGENT.id)]);
+    expect(noVocab).toMatch(
+      new RegExp(
+        `Priority: <span[^>]*>${LOW.id}</span> → <span[^>]*>${URGENT.id}`
+      )
+    );
+  });
+
+  it("shows a comment row's excerpt and formatted position", () => {
     const html = render([
       row({
         action: "commented",
@@ -84,48 +94,6 @@ describe("ActivityList", () => {
     ]);
     expect(html).toContain("Too quiet here");
     expect(html).toContain("commented on track Intro at 1:52");
-  });
-
-  it("names the priority levels a priority change moved between", () => {
-    const html = render(
-      [change("priorityId", LOW.id, URGENT.id)],
-      VOCABULARIES
-    );
-    expect(html).toMatch(
-      /Priority: <span[^>]*>Low<\/span> → <span[^>]*>Urgent/
-    );
-    expect(html).not.toContain("priorityId");
-    expect(html).not.toContain(`>${LOW.id}<`);
-  });
-
-  it("names the statuses a status change moved between", () => {
-    const html = render([change("statusId", 3, 4)], VOCABULARIES);
-    expect(html).toMatch(
-      /Status: <span[^>]*>Writing<\/span> → <span[^>]*>Mixing/
-    );
-  });
-
-  it("prints the id of a level the scale no longer has", () => {
-    const html = render([change("priorityId", 99, NONE.id)], VOCABULARIES);
-    expect(html).toMatch(/Priority: <span[^>]*>99<\/span> → <span[^>]*>None/);
-  });
-
-  it("prints ids as they are when no vocabulary is at hand", () => {
-    const html = render([change("priorityId", LOW.id, URGENT.id)]);
-    expect(html).toMatch(
-      new RegExp(
-        `Priority: <span[^>]*>${LOW.id}</span> → <span[^>]*>${URGENT.id}`
-      )
-    );
-  });
-
-  it("names nothing but the vocabulary's own field", () => {
-    const html = render(
-      [change("trackNumber", LOW.id, URGENT.id)],
-      VOCABULARIES
-    );
-    expect(html).not.toContain("Low");
-    expect(html).toContain(`>${URGENT.id}<`);
   });
 
   describe("a custom field's change", () => {
@@ -140,17 +108,17 @@ describe("ActivityList", () => {
       ],
     };
 
-    it("reads under the field's name, a select's values by their labels", () => {
-      const html = render([change("cf_1", "a1", "b2")], fields);
-      expect(html).toMatch(/Mood: <span[^>]*>Dark<\/span> → <span[^>]*>Mellow/);
-      expect(html).not.toContain("cf_1");
-    });
-
-    it("reads a box as Yes or No, and a cleared value as a dash", () => {
+    it("resolves field names, select labels, checkboxes, and cleared values", () => {
       const html = render(
-        [change("cf_4", false, true), change("cf_2", 7, null)],
+        [
+          change("cf_1", "a1", "b2"),
+          change("cf_4", false, true),
+          change("cf_2", 7, null),
+        ],
         fields
       );
+      expect(html).toMatch(/Mood: <span[^>]*>Dark<\/span> → <span[^>]*>Mellow/);
+      expect(html).not.toContain("cf_1");
       expect(html).toMatch(/Cleared: <span[^>]*>No<\/span> → <span[^>]*>Yes/);
       expect(html).toMatch(/Energy: <span[^>]*>7<\/span> → <span[^>]*>—/);
     });
@@ -159,20 +127,5 @@ describe("ActivityList", () => {
       const html = render([change("cf_9", "x", "y")], fields);
       expect(html).toMatch(/cf_9: <span[^>]*>x<\/span> → <span[^>]*>y/);
     });
-  });
-
-  it("shows every row's relative time", () => {
-    const rows = [
-      row({ id: 1 }),
-      row({
-        id: 2,
-        createdAt: new Date(Date.now() - 86_400_000).toISOString(),
-      }),
-    ];
-    const html = render(rows);
-    for (const r of rows) {
-      expect(html).toContain(format.relative(r.createdAt));
-    }
-    expect(html.match(/<li/g)).toHaveLength(2);
   });
 });

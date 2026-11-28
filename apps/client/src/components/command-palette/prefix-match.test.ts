@@ -7,79 +7,50 @@ const COMMANDS = [
 ];
 
 describe("matchPrefixCommand", () => {
-  it("matches a completed prefix and returns the remainder", () => {
-    const match = matchPrefixCommand(COMMANDS, "play low tide");
-    expect(match?.command.id).toBe("play");
-    expect(match?.remainder).toBe("low tide");
-  });
-
-  it("is case-insensitive on the prefix", () => {
-    expect(matchPrefixCommand(COMMANDS, "PLAY Low Tide")?.remainder).toBe(
+  it("matches a completed prefix case-insensitively while preserving and trimming the remainder", () => {
+    expect(matchPrefixCommand(COMMANDS, "play low tide")).toMatchObject({
+      command: { id: "play" },
+      remainder: "low tide",
+    });
+    expect(matchPrefixCommand(COMMANDS, "PLAY   Low Tide  ")?.remainder).toBe(
       "Low Tide"
     );
+    expect(matchPrefixCommand(COMMANDS, "play ")).toMatchObject({
+      command: { id: "play" },
+      remainder: "",
+    });
   });
 
-  it("preserves the remainder's own casing", () => {
-    expect(matchPrefixCommand(COMMANDS, "play Low Tide")?.remainder).toBe(
-      "Low Tide"
-    );
-  });
-
-  it("trims the remainder", () => {
-    expect(matchPrefixCommand(COMMANDS, "play   low tide  ")?.remainder).toBe(
-      "low tide"
-    );
-  });
-
-  it("matches the prefix with an empty remainder", () => {
-    const match = matchPrefixCommand(COMMANDS, "play ");
-    expect(match?.command.id).toBe("play");
-    expect(match?.remainder).toBe("");
-  });
-
-  it("does not match a partially typed prefix", () => {
+  it("rejects partial, mid-query, and unmatched prefixes, and prefers the first overlapping command", () => {
     expect(matchPrefixCommand(COMMANDS, "pla")).toBeNull();
     expect(matchPrefixCommand(COMMANDS, "play")).toBeNull();
-  });
-
-  it("does not match a prefix appearing later in the query", () => {
     expect(matchPrefixCommand(COMMANDS, "songs to play now")).toBeNull();
-  });
-
-  it("returns null for a query matching no registered prefix", () => {
     expect(matchPrefixCommand(COMMANDS, "low tide")).toBeNull();
     expect(matchPrefixCommand(COMMANDS, "")).toBeNull();
-  });
 
-  it("picks the first registered command when prefixes overlap", () => {
     const overlapping = [
       { id: "p", prefix: "p " },
       { id: "play", prefix: "play " },
     ];
     expect(matchPrefixCommand(overlapping, "p low")?.command.id).toBe("p");
   });
-});
 
-describe("matchPrefixCommand with aliases", () => {
-  it("opens a command from an alias typed in full, with its remainder", () => {
-    const match = matchPrefixCommand(COMMANDS, "P low tide", { p: "play" });
-    expect(match?.command.id).toBe("play");
-    expect(match?.remainder).toBe("low tide");
-  });
-
-  it("does not open the command while the alias is still being typed", () => {
+  it("matches complete aliases and ignores partial, unknown, or blank ones", () => {
+    expect(
+      matchPrefixCommand(COMMANDS, "P low tide", { p: "play" })
+    ).toMatchObject({
+      command: { id: "play" },
+      remainder: "low tide",
+    });
     expect(matchPrefixCommand(COMMANDS, "pl", { pl: "play" })).toBeNull();
     expect(matchPrefixCommand(COMMANDS, "plx low", { pl: "play" })).toBeNull();
+    expect(matchPrefixCommand(COMMANDS, "x low", { x: "gone" })).toBeNull();
+    expect(matchPrefixCommand(COMMANDS, " low", { " ": "play" })).toBeNull();
   });
 
-  it("keeps a command's own prefix ahead of an alias for another", () => {
+  it("keeps a command's own prefix ahead of an alias pointing to another command", () => {
     expect(
       matchPrefixCommand(COMMANDS, "go home", { go: "play" })?.command.id
     ).toBe("go");
-  });
-
-  it("passes over an alias for a command that does not exist, or a blank one", () => {
-    expect(matchPrefixCommand(COMMANDS, "x low", { x: "gone" })).toBeNull();
-    expect(matchPrefixCommand(COMMANDS, " low", { " ": "play" })).toBeNull();
   });
 });

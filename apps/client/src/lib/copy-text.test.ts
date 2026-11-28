@@ -26,55 +26,36 @@ function stubDocument(execCommand: () => boolean) {
 describe("copyText", () => {
   afterEach(() => unstubAllGlobals());
 
-  it("uses the Clipboard API when it succeeds", async () => {
+  it("uses the Clipboard API when available", async () => {
     const writeText = mock(() => Promise.resolve());
     stubGlobal("navigator", { clipboard: { writeText } });
 
-    const ok = await copyText("https://example.com/track/1");
-
-    expect(ok).toBe(true);
+    expect(await copyText("https://example.com/track/1")).toBe(true);
     expect(writeText).toHaveBeenCalledWith("https://example.com/track/1");
   });
 
-  it("falls back to execCommand when navigator.clipboard is undefined", async () => {
-    stubGlobal("navigator", {});
-    stubDocument(() => true);
-
-    const ok = await copyText("https://example.com/track/1");
-
-    expect(ok).toBe(true);
-  });
-
-  it("falls back to execCommand when writeText rejects", async () => {
-    stubGlobal("navigator", {
-      clipboard: { writeText: () => Promise.reject(new Error("denied")) },
-    });
+  it("falls back to execCommand when navigator.clipboard is absent or rejects", async () => {
     const execCommand = mock(() => true);
     stubDocument(execCommand);
 
-    const ok = await copyText("https://example.com/track/1");
+    stubGlobal("navigator", {});
+    expect(await copyText("https://example.com/track/1")).toBe(true);
 
-    expect(ok).toBe(true);
-    expect(execCommand).toHaveBeenCalledWith("copy");
+    stubGlobal("navigator", {
+      clipboard: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+    expect(await copyText("https://example.com/track/1")).toBe(true);
+    expect(execCommand).toHaveBeenCalledTimes(2);
   });
 
-  it("reports failure when execCommand returns false", async () => {
+  it("returns false when fallback copy fails or throws", async () => {
     stubGlobal("navigator", {});
     stubDocument(() => false);
+    expect(await copyText("https://example.com/track/1")).toBe(false);
 
-    const ok = await copyText("https://example.com/track/1");
-
-    expect(ok).toBe(false);
-  });
-
-  it("reports failure when execCommand throws", async () => {
-    stubGlobal("navigator", {});
     stubDocument(() => {
       throw new Error("not supported");
     });
-
-    const ok = await copyText("https://example.com/track/1");
-
-    expect(ok).toBe(false);
+    expect(await copyText("https://example.com/track/1")).toBe(false);
   });
 });

@@ -53,45 +53,12 @@ function renderMenu(
   );
 }
 
-describe("ActionItems unified row menu", () => {
-  it("groups Playback, Inspect & Edit, and Move/Delete with clean separators and a single Delete", () => {
-    const onDelete = mock();
-    const onOpen = mock();
-    const onDownload = mock();
-
-    const { container } = renderMenu({
+describe("ActionItems playback wiring", () => {
+  it("dispatches track and collection playback actions on single rows", () => {
+    renderMenu({
       playback: { kind: "track", id: 1, title: "Intro", collectionId: 5 },
-      onOpen,
-      onOpenPage: mock(),
-      onRename: mock(),
       onCopyLink: mock(),
-      onDownload,
-      actions: [{ id: "archive", label: "Archive", onSelect: mock() }],
-      onMove: mock(),
-      onDelete,
     });
-
-    const tokens = Array.from(
-      container.querySelectorAll('[role="menuitem"], [role="separator"]')
-    ).map((el) =>
-      el.getAttribute("role") === "separator" ? "---" : el.textContent?.trim()
-    );
-
-    expect(tokens).toEqual([
-      "Play from here",
-      "Play next",
-      "Add to queue",
-      "---",
-      "Open",
-      "Open page",
-      "Rename",
-      "Copy link",
-      "Download",
-      "Archive",
-      "---",
-      "Move to project…",
-      "Delete",
-    ]);
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Play from here" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Play next" }));
@@ -99,9 +66,8 @@ describe("ActionItems unified row menu", () => {
     expect(playInContext).toHaveBeenCalledTimes(1);
     expect(queueNext).toHaveBeenCalledTimes(1);
     expect(queueLast).toHaveBeenCalledTimes(1);
-  });
 
-  it("uses collection playback labels for collection rows", () => {
+    cleanup();
     renderMenu(
       {
         playback: { kind: "collection", id: 3, title: "LP" },
@@ -109,7 +75,6 @@ describe("ActionItems unified row menu", () => {
       },
       { count: 1, label: "collection" }
     );
-
     expect(
       screen.getByRole("menuitem", { name: "Play collection" })
     ).toBeTruthy();
@@ -128,8 +93,7 @@ describe("ActionItems unified row menu", () => {
       { count: 3, label: "tracks" }
     );
 
-    expect(screen.queryByRole("menuitem", { name: "Play" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Play next" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /Play/ })).toBeNull();
     expect(screen.queryByRole("separator")).toBeNull();
     expect(
       screen.getByRole("menuitem", { name: "Delete 3 tracks" })

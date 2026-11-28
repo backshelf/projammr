@@ -36,62 +36,46 @@ const row = (fields: Partial<HubRow>): HubRow => ({
   ...fields,
 });
 
-describe("rowView's lock", () => {
-  it("offers a project row's lock to a caller the server lets lock there", () => {
-    const view = rowView(editorKey, "project", row(ADMIN));
+describe("rowView permissions", () => {
+  it("offers a lock only when the server marks the scope lockable", () => {
+    expect(rowView(editorKey, "project", row(ADMIN)).lock).toEqual({
+      locked: false,
+    });
 
-    expect(view.lock).toEqual({ locked: false });
+    const editorView = rowView(editorKey, "project", row(EDITOR));
+    expect(editorView.editable).toBe(true);
+    expect(editorView.lock).toBeUndefined();
+
+    expect(
+      rowView(
+        editorKey,
+        "project",
+        row({ ...ADMIN, lockable: { user: false } })
+      ).lock
+    ).toBeUndefined();
   });
 
-  it("offers no lock to an editor who may write the key at the project", () => {
-    const view = rowView(editorKey, "project", row(EDITOR));
-
-    expect(view.editable).toBe(true);
-    expect(view.lock).toBeUndefined();
-  });
-
-  it("offers no lock at a scope the server does not state a lock for", () => {
-    const view = rowView(
-      editorKey,
-      "project",
-      row({ ...ADMIN, lockable: { user: false } })
-    );
-
-    expect(view.lock).toBeUndefined();
-  });
-});
-
-describe("rowView's Reset", () => {
-  const lockedHere: Partial<HubRow> = { lockedBy: "project" };
-
-  it("offers Reset on a row an editor holds a value on", () => {
+  it("gates Reset on a scope-locked row by whether the caller can lock at that scope", () => {
     expect(rowView(editorKey, "project", row(EDITOR)).resettable).toBe(true);
-  });
 
-  it("offers no Reset on a row locked at its own scope to a caller who cannot lock there", () => {
-    const view = rowView(
+    const lockedForEditor = rowView(
       editorKey,
       "project",
-      row({ ...EDITOR, ...lockedHere })
+      row({ ...EDITOR, lockedBy: "project" })
     );
+    expect(lockedForEditor.modified).toBe(true);
+    expect(lockedForEditor.resettable).toBe(false);
 
-    expect(view.modified).toBe(true);
-    expect(view.editable).toBe(true);
-    expect(view.resettable).toBe(false);
-  });
-
-  it("offers Reset on a row locked at its own scope to a caller who can lock there", () => {
-    const view = rowView(
+    const lockedForAdmin = rowView(
       editorKey,
       "project",
-      row({ ...ADMIN, ...lockedHere })
+      row({ ...ADMIN, lockedBy: "project" })
     );
-
-    expect(view.resettable).toBe(true);
-    expect(view.lock).toEqual({ locked: true });
+    expect(lockedForAdmin.resettable).toBe(true);
+    expect(lockedForAdmin.lock).toEqual({ locked: true });
   });
 
-  it("offers no Reset on a row holding no value of its own, or one the caller may not write", () => {
+  it("offers no Reset on an inherited or non-writable row", () => {
     expect(
       rowView(editorKey, "project", row({ ...EDITOR, values: {} })).resettable
     ).toBe(false);

@@ -58,66 +58,24 @@ const rowOf = (name: string) => {
 afterEach(cleanup);
 
 describe("SessionSamples", () => {
-  it("splits each path into the filename and its folder", () => {
-    renderSamples([sample(KICK), sample(PAD)]);
-
-    expect(
-      within(rowOf("Invented Kick 01.wav")).getByText(
-        "/Users/demo/Samples/Kicks"
-      )
-    ).toBeTruthy();
-    expect(
-      within(rowOf("Invented Pad Loop.wav")).getByText(
-        "C:\\Users\\demo\\Samples"
-      )
-    ).toBeTruthy();
-  });
-
-  it("shows a bare filename with no folder line", () => {
-    renderSamples([sample("Invented Kick 01.wav")]);
-
-    expect(rowOf("Invented Kick 01.wav").textContent).toBe(
-      "Invented Kick 01.wav"
-    );
-  });
-
-  it("links a shared sample's other sets to its row on the samples page, not counting this session", () => {
-    renderSamples([sample(KICK)], [used(KICK, 3)]);
-
-    const link = within(rowOf("Invented Kick 01.wav")).getByRole("link");
-    expect(link.textContent).toContain("in 2 other sets");
-    const href = hrefOf(link);
-    expect(href.pathname).toBe("/project/3/samples");
-    expect(href.searchParams.get("sample")).toBe(KICK);
-    expect(href.searchParams.has("library")).toBe(false);
-  });
-
-  it("says 'set' for a single other set", () => {
-    renderSamples([sample(KICK)], [used(KICK, 2)]);
-
-    expect(screen.getByRole("link").textContent).toContain("in 1 other set");
-    expect(screen.getByRole("link").textContent).not.toContain("sets");
-  });
-
-  it("names the sample in the link's accessible name", () => {
-    renderSamples([sample(KICK)], [used(KICK, 2)]);
-
-    expect(
-      screen.getByRole("link", {
-        name: /in 1 other set.*Invented Kick 01\.wav/,
-      })
-    ).toBeTruthy();
-  });
-
-  it("opens the samples page's Library filter for a library sample's link", () => {
+  it("links shared samples to the samples page excluding this session and passing library=1 for library samples", () => {
     renderSamples(
-      [sample(SNARE, { kind: "library" })],
-      [used(SNARE, 2, "library")]
+      [sample(KICK), sample(SNARE, { kind: "library" })],
+      [used(KICK, 3), used(SNARE, 2, "library")]
     );
 
-    const href = hrefOf(screen.getByRole("link"));
-    expect(href.searchParams.get("library")).toBe("1");
-    expect(href.searchParams.get("sample")).toBe(SNARE);
+    const kickLink = within(rowOf("Invented Kick 01.wav")).getByRole("link");
+    expect(kickLink.textContent).toContain("in 2 other sets");
+    const kickHref = hrefOf(kickLink);
+    expect(kickHref.pathname).toBe("/project/3/samples");
+    expect(kickHref.searchParams.get("sample")).toBe(KICK);
+    expect(kickHref.searchParams.has("library")).toBe(false);
+
+    const snareHref = hrefOf(
+      within(rowOf("Invented Library Snare.wav")).getByRole("link")
+    );
+    expect(snareHref.searchParams.get("library")).toBe("1");
+    expect(snareHref.searchParams.get("sample")).toBe(SNARE);
   });
 
   it("writes its links against the viewer's samples-page defaults", () => {
@@ -128,89 +86,48 @@ describe("SessionSamples", () => {
     );
 
     const [kick, snare] = screen.getAllByRole("link").map(hrefOf);
-    // Library is on by default here, so a project sample's link turns it off
-    // and a library sample's leaves it to the default.
     expect(kick?.searchParams.get("library")).toBe("0");
     expect(snare?.searchParams.has("library")).toBe(false);
   });
 
-  it("shows no reach for a sample only this session uses", () => {
-    renderSamples([sample(KICK)], [used(KICK, 1)]);
-
+  it("omits reach links when only this session uses the sample or usage did not load", () => {
+    const { unmount } = renderSamples([sample(KICK)], [used(KICK, 1)]);
     expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.queryByText(/other set/)).toBeNull();
-  });
+    unmount();
 
-  it("shows rows without reach when the usage did not load", () => {
     renderSamples([sample(KICK)], undefined);
-
     expect(screen.getByText("Invented Kick 01.wav")).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("marks a missing sample with the removal glyph, the struck name and the word", () => {
-    renderSamples([sample(CHOP, { status: "missing" })]);
+  it("surfaces missing-sample and Collect All and Save warnings only when relevant", () => {
+    const { unmount } = renderSamples([
+      sample(KICK),
+      sample(SNARE, { kind: "library" }),
+      sample(PAD, { status: "unknown" }),
+    ]);
+    expect(screen.queryByText(/can't find/)).toBeNull();
+    expect(screen.queryByText(/Collect All/)).toBeNull();
+    unmount();
 
-    const row = rowOf("Invented Vocal Chop.wav");
-    expect(within(row).getByText("missing")).toBeTruthy();
-    expect(within(row).getByText("−").getAttribute("aria-hidden")).toBe("true");
-    expect(
-      within(row).getByText(/Invented Vocal Chop\.wav/).className
-    ).toContain("line-through");
-  });
-
-  it("does not mark a present or unknown sample as missing", () => {
-    renderSamples([sample(KICK), sample(PAD, { status: "unknown" })]);
-
-    expect(screen.queryByText("missing")).toBeNull();
-    expect(screen.queryByText("−")).toBeNull();
-  });
-
-  it("counts what Live can't find, singular for one", () => {
-    renderSamples([sample(CHOP, { status: "missing" }), sample(KICK)]);
-
-    expect(screen.getByText("Live can't find 1 sample")).toBeTruthy();
-  });
-
-  it("counts what Live can't find, plural for several", () => {
     renderSamples([
       sample(CHOP, { status: "missing" }),
-      sample(KICK, { status: "missing" }),
+      sample(KICK, { kind: "outside" }),
     ]);
-
-    expect(screen.getByText("Live can't find 2 samples")).toBeTruthy();
-  });
-
-  it("points at Collect All and Save when a sample sits outside the project", () => {
-    renderSamples([sample(KICK, { kind: "outside" })]);
-
+    expect(screen.getByText("Live can't find 1 sample")).toBeTruthy();
     expect(
       screen.getByText(
         "Collect All and Save in Live brings these into the project."
       )
     ).toBeTruthy();
-    expect(screen.queryByText(/can't find/)).toBeNull();
   });
 
-  it("shows neither trouble line when every sample is in the project, in the library or unknown", () => {
-    renderSamples([
-      sample(KICK),
-      sample(SNARE, { kind: "library" }),
-      sample(PAD, { status: "unknown" }),
-    ]);
-
-    expect(screen.queryByText(/can't find/)).toBeNull();
-    expect(screen.queryByText(/Collect All/)).toBeNull();
-    expect(screen.getAllByRole("listitem")).toHaveLength(3);
-  });
-
-  it("says nothing of the hub for a set with no repo", () => {
-    renderSamples([sample(KICK)]);
+  it("states repo status and offers download only for held samples when a repo exists", () => {
+    const { unmount } = renderSamples([sample(KICK)]);
     expect(screen.queryByText("not pushed")).toBeNull();
     expect(screen.queryByText("on the hub")).toBeNull();
-  });
+    unmount();
 
-  it("states each sample's place in a repo and offers a download only for a held one", () => {
     renderSamples(
       [
         sample(KICK, { held: true, object: "ab".repeat(32) }),

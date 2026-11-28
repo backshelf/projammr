@@ -56,25 +56,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ProjectLabelsControl", () => {
-  it("fetches the project's labels once", () => {
-    getLabels.mockResolvedValue([]);
-    mount([]);
-
-    expect(getLabels.mock.calls[0]?.[0]).toBe(3);
-  });
-
-  it("lists the project's labels as pills", async () => {
-    getLabels.mockResolvedValue([label(1, "Vocal"), label(2, "Mix")]);
-    mount([]);
-    await settle();
-
-    expect(screen.getByRole("button", { name: "Vocal" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Mix" })).toBeTruthy();
-  });
-
-  it("pressing a pill hands its id up alongside what was already chosen", async () => {
+  it("fetches the project's labels and toggling a pill preserves existing selection", async () => {
     getLabels.mockResolvedValue([label(1, "Vocal"), label(2, "Mix")]);
     const onChange = mount([2]);
+    expect(getLabels).toHaveBeenCalledWith(3);
     await settle();
 
     fireEvent.click(screen.getByRole("button", { name: "Vocal" }));

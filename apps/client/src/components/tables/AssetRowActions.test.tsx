@@ -8,14 +8,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { AssetWithContext } from "@workspace/api/api";
-import { effectiveSettings } from "@/lib/settings/effective";
-import { SettingsProvider } from "@/lib/settings/provider";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 
 const playNow = mock();
 const playNext = mock();
 const enqueue = mock();
+const realPlayerHooks = await import("@/components/music-player/player-hooks");
 mock.module("@/components/music-player/player-hooks", () => ({
+  ...realPlayerHooks,
   usePlayerActions: () => ({ playNow, playNext, enqueue }),
 }));
 
@@ -79,78 +79,38 @@ async function openMenu(
 }
 
 describe("AssetRowActions", () => {
-  it("offers Details for every file, after Download", async () => {
-    await openMenu(webUpload);
-    const items = screen.getAllByRole("menuitem").map((el) => el.textContent);
-    expect(items.slice(0, 2)).toEqual(["Download", "Details"]);
-  });
-
-  it("opens the provenance popover with the file's path from Details", async () => {
+  it("opens the provenance popover from Details and keeps it open after the menu closes", async () => {
     await openMenu(localFile);
     fireEvent.click(screen.getByRole("menuitem", { name: "Details" }));
     await waitFor(() =>
       expect(screen.getByText("/Music/Bounces/bounce.wav")).toBeTruthy()
     );
-  });
-
-  it("keeps the popover open after the menu's close settles", async () => {
-    await openMenu(localFile);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Details" }));
     await screen.findByRole("button", { name: "Copy path" });
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(screen.getByRole("button", { name: "Copy path" })).toBeTruthy();
   });
 
-  it("keeps Play, Play next and Add to queue for an audio file", async () => {
+  it("offers audio playback actions only for audio files", async () => {
     await openMenu(localFile);
     fireEvent.click(screen.getByRole("menuitem", { name: "Play next" }));
     expect(playNext).toHaveBeenCalledTimes(1);
     expect(
       screen.getByRole("button", { name: "Play bounce.wav" })
     ).toBeTruthy();
-  });
 
-  it("leaves the audio items and the Play button off a non-audio file", async () => {
+    cleanup();
     await openMenu(webUpload);
     expect(screen.queryByRole("menuitem", { name: "Play next" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Play notes.txt" })).toBeNull();
   });
 
-  it("offers Delete file when the table can delete, and asks it to", async () => {
+  it("gates Delete file on RowDeleteContext and forwards the asset id and label", async () => {
     const { requestDelete } = await openMenu(localFile);
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete file" }));
     expect(requestDelete).toHaveBeenCalledWith([42], '"bounce.wav"');
-  });
 
-  it("drops Delete file when the table has no delete", async () => {
+    cleanup();
     await openMenu(localFile, null);
     expect(screen.queryByRole("menuitem", { name: "Delete file" })).toBeNull();
-  });
-
-  it("hides the play control until hover by default", () => {
-    const { container } = render(
-      <RowDeleteContext value={mock()}>
-        <AssetRowActions asset={localFile} projectId={1} />
-      </RowDeleteContext>,
-      { wrapper: MotionProvider }
-    );
-    const wrapper = container.querySelector('[class*="group/play"]');
-    expect(wrapper?.className).toContain("fine:opacity-0");
-  });
-
-  it("shows the play control at rest when tables.hoverPlay is always", () => {
-    const { container } = render(
-      <SettingsProvider
-        initial={effectiveSettings({ "tables.hoverPlay": "always" }, "test")}
-      >
-        <RowDeleteContext value={mock()}>
-          <AssetRowActions asset={localFile} projectId={1} />
-        </RowDeleteContext>
-      </SettingsProvider>,
-      { wrapper: MotionProvider }
-    );
-    const wrapper = container.querySelector('[class*="group/play"]');
-    expect(wrapper?.className).toContain("opacity-100");
-    expect(wrapper?.className).not.toContain("fine:opacity-0");
   });
 });

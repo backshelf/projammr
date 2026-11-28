@@ -20,7 +20,6 @@ mock.module("next/link", () => ({
       </a>
     );
   },
-  // Not a real hook, just a stub matching the shape `next/link` exports.
   useLinkStatus: () => ({ pending: false }),
 }));
 mock.module("next/navigation", () => ({
@@ -42,7 +41,7 @@ function renderBar(dockTabs?: DockTabId[]) {
   const policies = dockTabs
     ? { ...DEFAULT_POLICIES, shell: { ...DEFAULT_POLICIES.shell, dockTabs } }
     : DEFAULT_POLICIES;
-  render(
+  return render(
     <PoliciesProvider policies={policies}>
       <CommandPaletteProvider>
         <MotionProvider>
@@ -59,9 +58,8 @@ const tabNames = () =>
   );
 
 describe("TabBar", () => {
-  it("shows the song-first tabs in order, by default", () => {
-    renderBar();
-
+  it("renders default and custom dock tabs in policy order", () => {
+    const first = renderBar();
     expect(tabNames()).toEqual([
       "Home",
       "Collections",
@@ -69,18 +67,17 @@ describe("TabBar", () => {
       "Notes",
       "Search",
     ]);
-  });
+    first.unmount();
 
-  it("shows the policy's tabs in the policy's order, however few", () => {
-    renderBar(["search", "notes"]);
+    const second = renderBar(["search", "notes"]);
     expect(tabNames()).toEqual(["Search", "Notes"]);
+    second.unmount();
 
-    cleanup();
     renderBar(["tracks"]);
     expect(tabNames()).toEqual(["Tracks"]);
   });
 
-  it("marks only tabs with a long-press shortcut with a quiet visual and accessible hint", () => {
+  it("marks only tabs with a long-press shortcut with a visual and accessible hint", () => {
     renderBar();
 
     const notes = screen.getByRole("link", { name: "Notes" });

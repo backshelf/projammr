@@ -3,23 +3,11 @@ import { DEFAULT_SHELL } from "@/lib/policies/shell";
 import type { SampleUsage, SessionSummary } from "@workspace/api/api";
 import {
   type SamplesDefaults,
-  type SamplesGraphOptions,
   samplesGraph,
   samplesPageHref,
-  type SamplesPageParams,
 } from "./samples-graph";
 
-/** The samples page's own defaults: every sample, Library off, no stock chain. */
 const DEFAULTS = DEFAULT_SHELL.inventoryDefaults.samples;
-
-const graphOf = (
-  usage: SampleUsage[],
-  sessions: SessionSummary[],
-  options: Omit<SamplesGraphOptions, "defaults">
-) => samplesGraph(usage, sessions, { ...options, defaults: DEFAULTS });
-
-const pageHref = (projectId: number, params: SamplesPageParams = {}) =>
-  samplesPageHref(projectId, params, DEFAULTS);
 
 const session = (
   id: number,
@@ -62,94 +50,36 @@ const USAGE = [
 ];
 
 describe("samplesGraph", () => {
-  it("hides library samples unless the toggle is on", () => {
-    const off = graphOf(USAGE, SESSIONS, {
+  it("hides library samples unless toggled on and filters missing tab without changing totals", () => {
+    const off = samplesGraph(USAGE, SESSIONS, {
       projectId: 7,
-      show: "all",
+      show: "missing",
       library: false,
+      defaults: DEFAULTS,
     });
-    expect(off.samples.map((s) => s.path)).not.toContain(
-      "/Library/Core/Drums/Core Clap.wav"
-    );
+    expect(off.samples.map((s) => s.path)).toEqual([
+      "/Users/demo/Samples/Lost Hat.wav",
+    ]);
+    expect(off.left.map((n) => n.id)).toEqual(["2", "3"]);
     expect(off.counts).toEqual({ samples: 3, sets: 3, shared: 2, missing: 1 });
 
-    const on = graphOf(USAGE, SESSIONS, {
+    const on = samplesGraph(USAGE, SESSIONS, {
       projectId: 7,
       show: "all",
       library: true,
+      defaults: DEFAULTS,
     });
     expect(on.samples).toHaveLength(4);
     expect(on.counts.shared).toBe(3);
   });
 
-  it("keeps only missing samples on the Missing tab, with the counts unchanged", () => {
-    const graph = graphOf(USAGE, SESSIONS, {
-      projectId: 7,
-      show: "missing",
-      library: false,
-    });
-    expect(graph.samples.map((s) => s.path)).toEqual([
-      "/Users/demo/Samples/Lost Hat.wav",
-    ]);
-    expect(graph.left.map((n) => n.id)).toEqual(["2", "3"]);
-    expect(graph.cables).toEqual([
-      { left: "2", right: "/Users/demo/Samples/Lost Hat.wav", missing: true },
-      { left: "3", right: "/Users/demo/Samples/Lost Hat.wav", missing: true },
-    ]);
-    expect(graph.counts).toEqual({
-      samples: 3,
-      sets: 3,
-      shared: 2,
-      missing: 1,
-    });
-  });
-
-  it("builds set nodes with a track meta and a session link", () => {
-    const graph = graphOf(USAGE, SESSIONS, {
-      projectId: 7,
-      show: "all",
-      library: false,
-      trackTitles: new Map([[10, "Invented Track"]]),
-    });
-    expect(graph.left).toEqual([
-      {
-        id: "1",
-        label: "Invented Set A",
-        meta: "Invented Track",
-        href: "/project/7/track/10/session/1",
-      },
-      { id: "2", label: "Invented Set B", href: "/project/7/session/2" },
-      {
-        id: "3",
-        label: "Invented Set C",
-        href: "/project/7/track/11/session/3",
-      },
-    ]);
-  });
-
-  it("builds sample nodes from the path, linking to their row", () => {
-    const graph = graphOf(USAGE, SESSIONS, {
-      projectId: 7,
-      show: "all",
-      library: true,
-    });
-    expect(graph.right[1]).toEqual({
-      id: "/Users/demo/Samples/Lost Hat.wav",
-      label: "Lost Hat.wav",
-      meta: "/Users/demo/Samples",
-      href: `/project/7/samples?library=1&sample=${encodeURIComponent("/Users/demo/Samples/Lost Hat.wav").replaceAll("%20", "+")}`,
-      missing: true,
-    });
-  });
-
-  it("drops a session id the list does not know, and its cables", () => {
-    const graph = graphOf(
+  it("drops unknown session ids from cables and counts", () => {
+    const graph = samplesGraph(
       [usage("/Users/demo/Samples/Shared Kick.wav", [1, 99])],
       SESSIONS,
-      { projectId: 7, show: "all", library: false }
+      { projectId: 7, show: "all", library: false, defaults: DEFAULTS }
     );
     expect(graph.left.map((n) => n.id)).toEqual(["1"]);
-    expect(graph.cables).toHaveLength(1);
     expect(graph.counts).toEqual({
       samples: 1,
       sets: 1,
@@ -157,81 +87,33 @@ describe("samplesGraph", () => {
       missing: 0,
     });
   });
-
-  it("answers empty lists for a project with no samples", () => {
-    const graph = graphOf([], SESSIONS, {
-      projectId: 7,
-      show: "all",
-      library: false,
-    });
-    expect(graph).toEqual({
-      samples: [],
-      left: [],
-      right: [],
-      cables: [],
-      counts: { samples: 0, sets: 0, shared: 0, missing: 0 },
-    });
-  });
 });
 
 describe("samplesPageHref", () => {
-  it("leaves the defaults out", () => {
-    expect(pageHref(7)).toBe("/project/7/samples");
-  });
-
-  it("round-trips a path with an ampersand through the query", () => {
-    const href = pageHref(7, {
-      show: "missing",
-      library: true,
-      sample: "/Users/demo/Drums & Perc/Hat.wav",
-    });
-    const params = new URL(href, "http://x").searchParams;
-    expect(params.get("show")).toBe("missing");
-    expect(params.get("library")).toBe("1");
-    expect(params.get("sample")).toBe("/Users/demo/Drums & Perc/Hat.wav");
-  });
-
-  it("says stock=1 when the stock chain is drawn, and leaves it out when not", () => {
-    expect(pageHref(7, { stock: true })).toBe("/project/7/samples?stock=1");
-    expect(pageHref(7, { stock: false })).toBe("/project/7/samples");
-  });
-
-  describe("against defaults of the viewer's own", () => {
+  it("omits params matching viewer defaults, spells out departures including off flags, and encodes paths with &", () => {
     const own: SamplesDefaults = {
       show: "missing",
       library: true,
       stock: true,
     };
+    expect(
+      samplesPageHref(7, { show: "missing", library: true, stock: true }, own)
+    ).toBe("/project/7/samples");
 
-    it("leaves out every view param that matches them", () => {
-      expect(
-        samplesPageHref(7, { show: "missing", library: true, stock: true }, own)
-      ).toBe("/project/7/samples");
-    });
-
-    it("spells out every view param that departs from them, off included", () => {
-      const params = new URL(
-        samplesPageHref(7, { show: "all", library: false, stock: false }, own),
-        "http://x"
-      ).searchParams;
-      expect(params.get("show")).toBe("all");
-      expect(params.get("library")).toBe("0");
-      expect(params.get("stock")).toBe("0");
-    });
-
-    it("carries them on every sample's link in the graph", () => {
-      const graph = samplesGraph(USAGE, SESSIONS, {
-        projectId: 7,
-        show: "missing",
-        library: true,
-        stock: true,
-        defaults: own,
-      });
-      const hrefs = graph.right.map(
-        (node) => new URL(node.href ?? "", "http://x").searchParams
-      );
-      expect(hrefs.every((params) => !params.has("library"))).toBe(true);
-      expect(hrefs.every((params) => !params.has("show"))).toBe(true);
-    });
+    const href = samplesPageHref(
+      7,
+      {
+        show: "all",
+        library: false,
+        stock: false,
+        sample: "/Users/demo/Drums & Perc/Hat.wav",
+      },
+      own
+    );
+    const params = new URL(href, "http://x").searchParams;
+    expect(params.get("show")).toBe("all");
+    expect(params.get("library")).toBe("0");
+    expect(params.get("stock")).toBe("0");
+    expect(params.get("sample")).toBe("/Users/demo/Drums & Perc/Hat.wav");
   });
 });

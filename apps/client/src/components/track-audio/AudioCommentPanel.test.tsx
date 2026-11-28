@@ -107,31 +107,26 @@ function pressC() {
 const composer = () => screen.queryByPlaceholderText("Write a comment…");
 
 describe("the open popover", () => {
-  it("is a dialog named for the version it holds comments on", async () => {
+  it("opens as a named dialog on desktop and a bottom sheet on mobile", async () => {
     setViewportWidth(1024);
     renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: /comment/i }));
-
     expect(
       await screen.findByRole("dialog", { name: "Comments on v1" })
     ).toBeTruthy();
-  });
 
-  it("opens as a 55dvh bottom sheet on mobile while preserving pill copy", async () => {
+    cleanup();
     setViewportWidth(390);
     renderPage();
 
     const trigger = screen.getByRole("button", { name: "Comments on v1" });
-    expect(trigger.textContent).toBe("Comments");
-
     fireEvent.click(trigger);
 
     const dialog = await screen.findByRole("dialog", {
       name: "Comments on v1",
     });
     expect(dialog.getAttribute("data-side")).toBe("bottom");
-    expect(dialog.className).toContain("max-h-[55dvh]");
   });
 });
 
@@ -159,21 +154,17 @@ describe("the comment key", () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it("registers nothing when no audio version is selected", () => {
+  it("is a no-op without a selected audio version or entity provider", () => {
     hasSelected = false;
     renderPage();
-
     pressC();
-
     expect(composer()).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
-  });
 
-  it("is a no-op on a page without the entity provider", () => {
+    cleanup();
+    hasSelected = true;
     renderPage({ withProvider: false });
-
     pressC();
-
     expect(composer()).toBeNull();
   });
 });

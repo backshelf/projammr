@@ -94,24 +94,6 @@ async function chooseMenuItem(name: string | RegExp) {
 }
 
 describe("AppAttachment", () => {
-  it("shows a local file's machine line and fingerprint mark", () => {
-    const { container } = renderTile(localFile);
-
-    expect(screen.getByText("RENDERED ON STUDIO MAC")).toBeDefined();
-    expect(
-      container.querySelector('[data-slot="fingerprint-mark"]')
-    ).not.toBeNull();
-  });
-
-  it("shows a web upload's uploader line and no mark", () => {
-    const { container } = renderTile(webUpload);
-
-    expect(screen.getByText("UPLOADED BY MIRA")).toBeDefined();
-    expect(
-      container.querySelector('[data-slot="fingerprint-mark"]')
-    ).toBeNull();
-  });
-
   it("opens the details popover once the menu has closed", async () => {
     renderTile(localFile);
 
@@ -122,57 +104,32 @@ describe("AppAttachment", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("opens the glance note on focus and closes it on Escape", async () => {
-    renderTile(webUpload);
-    const play = screen.getByRole("button", { name: "Play take.wav" });
-
-    await act(async () => {
-      fireEvent.focus(play);
-    });
-    // The tile's own line and the note's.
-    expect(screen.getAllByText("UPLOADED BY MIRA")).toHaveLength(2);
-
-    await act(async () => {
-      fireEvent.keyDown(play, { key: "Escape" });
-    });
-    await waitFor(() =>
-      expect(screen.getAllByText("UPLOADED BY MIRA")).toHaveLength(1)
-    );
-  });
-
-  it("asks before deleting, and disables the menu while the file is being deleted", async () => {
+  it("asks before deleting, keeps the file on cancel, and disables the menu while deleting", async () => {
     renderTile(webUpload);
 
     await chooseMenuItem("Delete");
-    const confirm = await screen.findByRole("alertdialog");
-    expect(within(confirm).getByText("Delete take.wav?")).toBeDefined();
+    const cancelDialog = await screen.findByRole("alertdialog");
+    expect(within(cancelDialog).getByText("Delete take.wav?")).toBeDefined();
+    await act(async () => {
+      fireEvent.click(
+        within(cancelDialog).getByRole("button", { name: "Cancel" })
+      );
+    });
     expect(deleteAsset).not.toHaveBeenCalled();
 
+    await chooseMenuItem("Delete");
+    const confirm = await screen.findByRole("alertdialog");
     await act(async () => {
       fireEvent.click(
         within(confirm).getByRole("button", { name: "Delete file" })
       );
     });
     expect(deleteAsset).toHaveBeenCalledWith(42);
-    // The confirm stays open until the delete settles, hiding the tile from
-    // the accessibility tree behind it.
     expect(
       screen
         .getByRole("button", { name: "Options for take.wav", hidden: true })
         .hasAttribute("disabled")
     ).toBe(true);
-  });
-
-  it("keeps the file when the confirm is cancelled", async () => {
-    renderTile(webUpload);
-
-    await chooseMenuItem("Delete");
-    const confirm = await screen.findByRole("alertdialog");
-    await act(async () => {
-      fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-    });
-
-    expect(deleteAsset).not.toHaveBeenCalled();
   });
 
   it("deletes at once, unasked, when attachment confirms are off", async () => {

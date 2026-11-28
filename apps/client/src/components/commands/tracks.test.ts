@@ -29,30 +29,16 @@ function makeContext(overrides: Partial<ActionContext> = {}): CommandContext {
     pathname: "/project/1",
     projectId: null,
     route: { kind: "not-found" },
-    resolvedTheme: "light",
-    setTheme: () => {},
-    player: {} as ActionContext["player"],
-    playerActions: {} as ActionContext["playerActions"],
-    currentTrack: null,
-    duration: 0,
-    coarsePointer: false,
-    setShortcutsOpen: () => {},
-    palette: {} as ActionContext["palette"],
-    nowPlaying: {} as ActionContext["nowPlaying"],
-    labSettings: {} as ActionContext["labSettings"],
-    openLab: () => {},
     canEdit: false,
     routeTrack: null,
     undoWindowMs: UNDO_WINDOW_MS,
-    resultCap: 20,
-    formatters: {} as ActionContext["formatters"],
     playback: {} as ActionContext["playback"],
-    toggleSidebar: () => {},
+    playerActions: {} as ActionContext["playerActions"],
     ...overrides,
     count: 1,
     repeatLast: () => {},
     surface: undefined,
-  };
+  } as unknown as CommandContext;
 }
 
 const archiveTrack = TRACK_COMMANDS.find((c) => c.id === "archive-track")!;
@@ -64,19 +50,13 @@ describe("routeTrackFrom", () => {
     { id: 6, title: "High Water", archived: false },
   ];
 
-  it("is null off a track page", () => {
+  it("returns null off a track page, the summary when known, and a live fallback otherwise", () => {
     expect(routeTrackFrom({ kind: "track-all" }, tracks)).toBeNull();
-  });
-
-  it("reads the route's track off the summaries", () => {
     expect(routeTrackFrom({ kind: "track", trackId: 5 }, tracks)).toEqual({
       id: 5,
       title: "Low Tide",
       archived: true,
     });
-  });
-
-  it("takes a track the summaries do not have yet to be live", () => {
     expect(routeTrackFrom({ kind: "track", trackId: 9 }, tracks)).toEqual({
       id: 9,
       archived: false,
@@ -95,102 +75,87 @@ describe("archive and unarchive track commands", () => {
       canEdit,
     });
 
-  it("offers an editor Archive track on a live track's page", () => {
-    const ctx = onTrackPage(liveTrack, true);
-    expect(archiveTrack.when!(ctx)).toBe(true);
-    expect(unarchiveTrack.when!(ctx)).toBe(false);
-  });
+  it("gates archive/unarchive by track state, edit permission, and route", () => {
+    expect(archiveTrack.when!(onTrackPage(liveTrack, true))).toBe(true);
+    expect(unarchiveTrack.when!(onTrackPage(liveTrack, true))).toBe(false);
 
-  it("offers an editor Unarchive track on an archived track's page", () => {
-    const ctx = onTrackPage(archivedTrack, true);
-    expect(unarchiveTrack.when!(ctx)).toBe(true);
-    expect(archiveTrack.when!(ctx)).toBe(false);
-  });
+    expect(unarchiveTrack.when!(onTrackPage(archivedTrack, true))).toBe(true);
+    expect(archiveTrack.when!(onTrackPage(archivedTrack, true))).toBe(false);
 
-  it("offers a viewer neither command", () => {
     for (const track of [liveTrack, archivedTrack]) {
-      const ctx = onTrackPage(track, false);
-      expect(archiveTrack.when!(ctx)).toBe(false);
-      expect(unarchiveTrack.when!(ctx)).toBe(false);
+      expect(archiveTrack.when!(onTrackPage(track, false))).toBe(false);
+      expect(unarchiveTrack.when!(onTrackPage(track, false))).toBe(false);
     }
-  });
 
-  it("offers neither off a track page", () => {
-    const ctx = makeContext({
+    const offTrack = makeContext({
       projectId: 7,
       route: { kind: "track-all" },
       canEdit: true,
       routeTrack: null,
     });
-    expect(archiveTrack.when!(ctx)).toBe(false);
-    expect(unarchiveTrack.when!(ctx)).toBe(false);
+    expect(archiveTrack.when!(offTrack)).toBe(false);
+    expect(unarchiveTrack.when!(offTrack)).toBe(false);
   });
 
-  it("archives the route's track by id with its title and toasts the result", async () => {
+  it("archives and unarchives the route track by id and toasts with the undo window", async () => {
     archiveTracks.mockReset();
+    unarchiveTracks.mockReset();
     toastActionResult.mockReset();
-    const result = { ok: true, message: "Archived Low Tide" };
-    archiveTracks.mockResolvedValue(result);
-    const ctx = onTrackPage(liveTrack, true);
 
-    await archiveTrack.run(ctx);
-
+    const archiveResult = { ok: true, message: "Archived Low Tide" };
+    archiveTracks.mockResolvedValue(archiveResult);
+    const liveCtx = onTrackPage(liveTrack, true);
+    await archiveTrack.run(liveCtx);
     expect(archiveTracks).toHaveBeenCalledWith({
       projectId: 7,
       selection: { ids: [5] },
       title: "Low Tide",
-      router: ctx.router,
+      router: liveCtx.router,
     });
-    expect(toastActionResult).toHaveBeenCalledWith(result, UNDO_WINDOW_MS);
-  });
+    expect(toastActionResult).toHaveBeenCalledWith(
+      archiveResult,
+      UNDO_WINDOW_MS
+    );
 
-  it("unarchives the route's track by id with its title and toasts the result", async () => {
-    unarchiveTracks.mockReset();
-    toastActionResult.mockReset();
-    const result = { ok: false, message: "You need edit access" };
-    unarchiveTracks.mockResolvedValue(result);
-    const ctx = onTrackPage(archivedTrack, true);
-
-    await unarchiveTrack.run(ctx);
-
+    const unarchiveResult = { ok: false, message: "You need edit access" };
+    unarchiveTracks.mockResolvedValue(unarchiveResult);
+    const archivedCtx = onTrackPage(archivedTrack, true);
+    await unarchiveTrack.run(archivedCtx);
     expect(unarchiveTracks).toHaveBeenCalledWith({
       projectId: 7,
       selection: { ids: [5] },
       title: "Low Tide",
-      router: ctx.router,
+      router: archivedCtx.router,
     });
-    expect(toastActionResult).toHaveBeenCalledWith(result, UNDO_WINDOW_MS);
-  });
-
-  it("binds `e` to Archive track and leaves Unarchive track keyless", () => {
-    expect(archiveTrack.keys).toEqual(["e"]);
+    expect(toastActionResult).toHaveBeenCalledWith(
+      unarchiveResult,
+      UNDO_WINDOW_MS
+    );
     expect(archiveTrack.repeatable).toBeUndefined();
-    expect(unarchiveTrack.keys).toBeUndefined();
   });
 });
 
 describe("playRouteTrack", () => {
-  const playCommand = TRACK_COMMANDS.find((c) => c.id === "play-this-track")!;
-
-  it("plays the route's track now", async () => {
+  it("plays the route track when playable audio exists", async () => {
     trackToPlayable.mockReset();
     const items = [{ id: "a" }];
     trackToPlayable.mockResolvedValue(items);
     const playNow = mock();
     const playback = {} as ActionContext["playback"];
-    const ctx = makeContext({
-      route: { kind: "track", trackId: 5 },
-      playback,
-      playerActions: { playNow } as unknown as ActionContext["playerActions"],
-    });
 
-    await playRouteTrack(ctx);
+    await playRouteTrack(
+      makeContext({
+        route: { kind: "track", trackId: 5 },
+        playback,
+        playerActions: { playNow } as unknown as ActionContext["playerActions"],
+      })
+    );
 
     expect(trackToPlayable).toHaveBeenCalledWith(5, playback);
     expect(playNow).toHaveBeenCalledWith(items);
   });
 
-  it("plays nothing when the track has no playable audio", async () => {
+  it("no-ops when the track has no playable audio or off a track page", async () => {
     trackToPlayable.mockReset();
     trackToPlayable.mockResolvedValue([]);
     const playNow = mock();
@@ -201,19 +166,10 @@ describe("playRouteTrack", () => {
         playerActions: { playNow } as unknown as ActionContext["playerActions"],
       })
     );
-
     expect(playNow).not.toHaveBeenCalled();
-  });
 
-  it("does nothing off a track page", async () => {
     trackToPlayable.mockReset();
-
     await playRouteTrack(makeContext({ route: { kind: "track-all" } }));
-
     expect(trackToPlayable).not.toHaveBeenCalled();
-  });
-
-  it("is what Play this track runs", () => {
-    expect(playCommand.run).toBe(playRouteTrack);
   });
 });

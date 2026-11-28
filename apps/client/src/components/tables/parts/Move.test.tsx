@@ -154,27 +154,29 @@ const copyLinkItem = () =>
   screen.queryByRole("menuitem", { name: "Copy link" });
 
 describe("the Move part", () => {
-  it("renders no dialog until a row asks to move", () => {
+  it("keeps the dialog unmounted until chosen, then opens for the row and clears on close", async () => {
     renderGrid(undefined, undefined, { rowActions, moveToProject });
 
     openRowMenu(0);
-
     expect(moveItem()).not.toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
 
-  it("opens the dialog for a row once its chunk resolves", async () => {
-    renderGrid(undefined, undefined, { rowActions, moveToProject });
-
-    openRowMenu(0);
     fireEvent.click(moveItem()!);
+    const first = await screen.findByRole("dialog");
+    expect(first.textContent).toContain("Move One");
 
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("Move One");
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.click(
+      within(first).getAllByRole("button", { name: "Close" })[0]!
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    openRowMenu(1);
+    fireEvent.click(moveItem()!);
+    const second = await screen.findByRole("dialog");
+    expect(second.textContent).toContain("Move Two");
   });
 
-  it("says which priority level of the moved row fell back, from the server's report", async () => {
+  it("reports priority fallbacks from the server on a single-row move", async () => {
     withOtherProject();
     renderGrid(undefined, undefined, { rowActions, moveToProject });
 
@@ -191,38 +193,15 @@ describe("the Move part", () => {
     });
   });
 
-  it("clears the target on close, so the next Move opens for its own row", async () => {
-    renderGrid(undefined, undefined, { rowActions, moveToProject });
-
+  it("withholds Move without moveToProject or for viewers", () => {
+    const noConfig = renderGrid(undefined, undefined, { rowActions });
     openRowMenu(0);
-    fireEvent.click(moveItem()!);
-    const first = await screen.findByRole("dialog");
-
-    fireEvent.click(
-      within(first).getAllByRole("button", { name: "Close" })[0]!
-    );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-    openRowMenu(1);
-    fireEvent.click(moveItem()!);
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("Move Two");
-  });
-
-  it("offers no Move action on a table with no moveToProject", () => {
-    renderGrid(undefined, undefined, { rowActions });
-
-    openRowMenu(0);
-
     expect(copyLinkItem()).not.toBeNull();
     expect(moveItem()).toBeNull();
-  });
+    noConfig.unmount();
 
-  it("offers no Move action to a viewer", () => {
     renderGrid("viewer", undefined, { rowActions, moveToProject });
-
     openRowMenu(0);
-
     expect(copyLinkItem()).not.toBeNull();
     expect(moveItem()).toBeNull();
   });

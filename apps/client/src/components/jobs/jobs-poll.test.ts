@@ -6,7 +6,6 @@ import {
   createDrainWatch,
   createFinishWatch,
   DRAIN_TICK_MS,
-  elapsedLabel,
   fallbackDelay,
   FALLBACK_POLL_MS,
   IDLE_POLL_MS,
@@ -54,19 +53,13 @@ describe("applyEvent", () => {
 });
 
 describe("lingerUntil", () => {
-  it("is null for a row still moving", () => {
-    expect(lingerUntil(job(1, { status: "running" }))).toBeNull();
-    expect(lingerUntil(job(1, { status: "queued" }))).toBeNull();
-  });
-
-  it("is null for a failed row, which stays until cleared", () => {
-    expect(lingerUntil(job(1, { status: "failed" }))).toBeNull();
-  });
-
-  it("is four seconds past `finishedAt` for a done or cancelled row", () => {
+  it("lingers 4s past finishedAt for done/cancelled rows and returns null for active/failed rows", () => {
     const finishedAt = "2026-09-13T10:00:00.000Z";
     const at = new Date(finishedAt).getTime();
 
+    expect(lingerUntil(job(1, { status: "running" }))).toBeNull();
+    expect(lingerUntil(job(1, { status: "queued" }))).toBeNull();
+    expect(lingerUntil(job(1, { status: "failed" }))).toBeNull();
     expect(lingerUntil(job(1, { status: "done", finishedAt }))).toBe(at + 4000);
     expect(lingerUntil(job(1, { status: "cancelled", finishedAt }))).toBe(
       at + 4000
@@ -75,17 +68,11 @@ describe("lingerUntil", () => {
 });
 
 describe("fallbackDelay", () => {
-  it("reads quickly while something is queued or running", () => {
+  it("polls fast when active, slows when idle, and stops while the tab is hidden", () => {
     expect(fallbackDelay({ visible: true, active: true })).toBe(
       FALLBACK_POLL_MS
     );
-  });
-
-  it("slows to once a minute when idle", () => {
     expect(fallbackDelay({ visible: true, active: false })).toBe(IDLE_POLL_MS);
-  });
-
-  it("stops while the tab is hidden, busy or not", () => {
     expect(fallbackDelay({ visible: false, active: true })).toBeNull();
     expect(fallbackDelay({ visible: false, active: false })).toBeNull();
   });
@@ -119,54 +106,32 @@ describe("createDrainWatch", () => {
     "audio_backfill",
   ]);
 
-  it("does not fire before its first read", () => {
+  it("fires once when a watched kind drains while ignoring unwatched kinds", () => {
     const onDrain = mock();
-    createDrainWatch(ANALYSIS, onDrain);
-
+    const observe = createDrainWatch(ANALYSIS, onDrain);
     expect(onDrain).not.toHaveBeenCalled();
-  });
-
-  it("fires once when a watched kind goes from present to absent", () => {
-    const onDrain = mock();
-    const observe = createDrainWatch(ANALYSIS, onDrain);
-
-    observe([job(1, { kind: "audio_analysis" })]);
-    observe([job(1, { kind: "audio_analysis" })]);
-    expect(onDrain).not.toHaveBeenCalled();
-
-    observe([]);
-    observe([]);
-    expect(onDrain).toHaveBeenCalledTimes(1);
-  });
-
-  it("counts a first read that finds nothing, so a short job is not missed", () => {
-    const onDrain = mock();
-    const observe = createDrainWatch(ANALYSIS, onDrain);
-
-    observe([]);
-    observe([]);
-    expect(onDrain).toHaveBeenCalledTimes(1);
-  });
-
-  it("ignores kinds it is not watching", () => {
-    const onDrain = mock();
-    const observe = createDrainWatch(ANALYSIS, onDrain);
 
     observe([job(1, { kind: "audio_analysis" }), job(2, { kind: "convert" })]);
-    observe([job(2, { kind: "convert" })]);
-    expect(onDrain).toHaveBeenCalledTimes(1);
+    expect(onDrain).not.toHaveBeenCalled();
 
+    observe([job(2, { kind: "convert" })]);
     observe([]);
     expect(onDrain).toHaveBeenCalledTimes(1);
   });
 
-  it("only counts a kind that is actually running or queued", () => {
-    const onDrain = mock();
-    const observe = createDrainWatch(ANALYSIS, onDrain);
+  it("fires on an empty or lingering-only first read so short jobs are not missed", () => {
+    const onEmpty = mock();
+    const observeEmpty = createDrainWatch(ANALYSIS, onEmpty);
+    observeEmpty([]);
+    observeEmpty([]);
+    expect(onEmpty).toHaveBeenCalledTimes(1);
 
-    // A lingering `done` row of a watched kind is not "present" any more.
-    observe([job(1, { kind: "audio_analysis", status: "done" })]);
-    expect(onDrain).toHaveBeenCalledTimes(1);
+    const onDone = mock();
+    createDrainWatch(
+      ANALYSIS,
+      onDone
+    )([job(1, { kind: "audio_analysis", status: "done" })]);
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -176,18 +141,12 @@ describe("createFinishWatch", () => {
     "audio_backfill",
   ]);
 
-  it("does not fire on its first read, whatever it finds", () => {
+  it("fires as watched jobs finish (coalescing same-tick completions) without firing on initial reads", () => {
     const onFinish = mock();
     const observe = createFinishWatch(ANALYSIS, onFinish);
 
-    observe([]);
     observe([]);
     expect(onFinish).not.toHaveBeenCalled();
-  });
-
-  it("fires when one watched job finishes while another is still running", () => {
-    const onFinish = mock();
-    const observe = createFinishWatch(ANALYSIS, onFinish);
 
     observe([
       job(1, { kind: "audio_backfill" }),
@@ -199,65 +158,46 @@ describe("createFinishWatch", () => {
     ]);
     expect(onFinish).toHaveBeenCalledTimes(1);
 
-    observe([job(1, { kind: "audio_backfill" })]);
-    expect(onFinish).toHaveBeenCalledTimes(1);
-
     observe([]);
     expect(onFinish).toHaveBeenCalledTimes(2);
   });
 
-  it("fires once for an update in which several jobs finished", () => {
+  it("ignores queued->running transitions, arrivals, and unwatched kinds", () => {
     const onFinish = mock();
     const observe = createFinishWatch(ANALYSIS, onFinish);
 
     observe([
-      job(1, { kind: "audio_analysis" }),
-      job(2, { kind: "audio_analysis" }),
+      job(1, { kind: "audio_analysis", status: "queued" }),
+      job(3, { kind: "convert" }),
     ]);
-    observe([]);
-    expect(onFinish).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not fire when a job only moves from queued to running, or a new one arrives", () => {
-    const onFinish = mock();
-    const observe = createFinishWatch(ANALYSIS, onFinish);
-
-    observe([job(1, { kind: "audio_analysis", status: "queued" })]);
-    observe([job(1, { kind: "audio_analysis", status: "running" })]);
     observe([
       job(1, { kind: "audio_analysis", status: "running" }),
       job(2, { kind: "audio_analysis", status: "queued" }),
     ]);
     expect(onFinish).not.toHaveBeenCalled();
   });
-
-  it("ignores kinds it is not watching", () => {
-    const onFinish = mock();
-    const observe = createFinishWatch(ANALYSIS, onFinish);
-
-    observe([job(1, { kind: "convert" })]);
-    observe([]);
-    expect(onFinish).not.toHaveBeenCalled();
-  });
 });
 
 describe("trayIndicator", () => {
-  it("spins while anything runs, even with failures waiting", () => {
+  it("prioritizes running over failed, warns on failed, and stays hidden for queued/cancelled", () => {
     expect(
       trayIndicator({
         jobs: [job(1, { status: "running" }), job(2, { status: "failed" })],
         now: 0,
       })
     ).toBe("running");
-  });
-
-  it("never treats a cancelled row as running", () => {
     expect(
-      trayIndicator({ jobs: [job(1, { status: "cancelled" })], now: 0 })
+      trayIndicator({ jobs: [job(1, { status: "failed" })], now: 0 })
+    ).toBe("failed");
+    expect(
+      trayIndicator({
+        jobs: [job(1, { status: "queued" }), job(2, { status: "cancelled" })],
+        now: 0,
+      })
     ).toBe("hidden");
   });
 
-  it("ticks for the second right after a done row finishes, then moves on", () => {
+  it("ticks drained only for DRAIN_TICK_MS after a done row finishes", () => {
     const finishedAt = "2026-09-13T10:00:00.000Z";
     const at = new Date(finishedAt).getTime();
     const doneRow = [job(1, { status: "done", finishedAt })];
@@ -269,28 +209,5 @@ describe("trayIndicator", () => {
     expect(trayIndicator({ jobs: doneRow, now: at + DRAIN_TICK_MS })).toBe(
       "hidden"
     );
-  });
-
-  it("warns about failures once nothing is running or newly drained", () => {
-    expect(
-      trayIndicator({ jobs: [job(1, { status: "failed" })], now: 0 })
-    ).toBe("failed");
-  });
-
-  it("stays hidden for work that is only queued", () => {
-    expect(
-      trayIndicator({ jobs: [job(1, { status: "queued" })], now: 0 })
-    ).toBe("hidden");
-  });
-});
-
-describe("elapsedLabel", () => {
-  const start = new Date("2026-09-13T10:00:00Z");
-
-  it("reads seconds under a minute and whole minutes after", () => {
-    expect(elapsedLabel(start.toISOString(), start.getTime() + 42_000)).toBe(
-      "42s"
-    );
-    expect(elapsedLabel(start, start.getTime() + 185_000)).toBe("3m");
   });
 });

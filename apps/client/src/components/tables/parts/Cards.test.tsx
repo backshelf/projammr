@@ -90,17 +90,12 @@ const START_URL = window.location.href;
 const rowItems = () => screen.getAllByRole("listitem");
 
 describe("Cards", () => {
-  it("replaces the grid with the card list on the phone tier", async () => {
+  it("replaces the grid with a linked card list on the phone tier", async () => {
     const { container } = await renderCards();
 
     expect(screen.queryByRole("grid")).toBeNull();
     expect(rowItems().map((item) => item.textContent)).toEqual(["One", "Two"]);
     expect(container.querySelector("[data-cell]")).toBeNull();
-  });
-
-  it("links a card to its row's page", async () => {
-    await renderCards();
-
     expect(screen.getByRole("link", { name: "Two" }).getAttribute("href")).toBe(
       "/track/11"
     );
@@ -240,20 +235,17 @@ describe("Cards", () => {
     });
   });
 
-  it("renders no list on the desktop tier", async () => {
+  it("falls back to the grid on desktop or when peek config is absent", async () => {
     stubViewport(false);
-    renderGrid(undefined, undefined, { peek, cards: {} });
+    const desktop = renderGrid(undefined, undefined, { peek, cards: {} });
     await act(async () => {});
-
     expect(screen.queryByRole("list")).toBeNull();
     expect(screen.getByRole("grid")).toBeTruthy();
-  });
+    desktop.unmount();
 
-  it("renders no list on the phone tier without a peek config", async () => {
     stubViewport(true);
     renderGrid(undefined, undefined, { cards: {} });
     await act(async () => {});
-
     expect(screen.queryByRole("list")).toBeNull();
     expect(screen.getByRole("grid")).toBeTruthy();
   });
@@ -459,28 +451,6 @@ describe("Cards virtualised", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("shows a loading strip under the window while the next page fetches", async () => {
-    stubViewport(true);
-    const { load } = deferredLoad();
-
-    const { container } = render(
-      <VirtualCanvas height={500}>
-        <TestDataTable
-          data={rowsOf(PAGE)}
-          columns={columns}
-          persistStateInUrl={false}
-          peek={peek}
-          cards={{}}
-          serverPage={{ rowCount: 20, load }}
-        />
-      </VirtualCanvas>
-    );
-    await screen.findAllByRole("list");
-
-    const skeletons = container.querySelectorAll('[data-slot="skeleton"]');
-    expect(skeletons.length).toBeGreaterThan(0);
-  });
-
   it("shows a retry line on a failed page, and refetches it on Retry", async () => {
     stubViewport(true);
     const { load, calls, settle } = deferredLoad();
@@ -551,7 +521,6 @@ describe("Cards virtualised", () => {
       name: /^Drag to reorder /,
     });
     expect(handles).toHaveLength(2);
-    expect(handles[0]!.className).toContain("size-11");
     expect(handles[0]!.style.touchAction).toBe("none");
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));

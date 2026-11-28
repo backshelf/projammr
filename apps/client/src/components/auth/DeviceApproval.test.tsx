@@ -75,18 +75,15 @@ describe("DeviceApproval with a code from the link", () => {
     expect(approve).not.toHaveBeenCalled();
   });
 
-  it("goes straight to the approved state for a code already approved", async () => {
+  it("goes straight to the settled state for a code already approved or denied", async () => {
     lookUp.mockResolvedValue({ data: { ...pending, status: "approved" } });
-    render(<DeviceApproval initialCode="ABCD1234" />);
-
+    const { unmount } = render(<DeviceApproval initialCode="ABCD1234" />);
     expect(await settled()).toBe("dit is signed in. You can close this tab.");
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-  });
+    unmount();
 
-  it("goes straight to the denied state for a code already denied", async () => {
     lookUp.mockResolvedValue({ data: { ...pending, status: "denied" } });
     render(<DeviceApproval initialCode="ABCD1234" />);
-
     expect(await settled()).toContain("dit was not signed in");
   });
 
@@ -106,27 +103,21 @@ describe("DeviceApproval with a code from the link", () => {
     ).toBe(false);
   });
 
-  it.each([
-    ["approve", "Approve"],
-    ["deny", "Deny"],
-  ] as const)(
-    "returns to the code field with the expiry copy when %s finds the code expired",
-    async (which, name) => {
-      (which === "approve" ? approve : deny).mockResolvedValue({
-        error: { error: "expired_token", error_description: "raw" },
-      });
-      await arrive();
-      lookUp.mockResolvedValue({ error: { error: "expired_token" } });
+  it("returns to the code field when a decision finds the code expired", async () => {
+    approve.mockResolvedValue({
+      error: { error: "expired_token", error_description: "raw" },
+    });
+    await arrive();
+    lookUp.mockResolvedValue({ error: { error: "expired_token" } });
 
-      fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-      expect((await screen.findByRole("alert")).textContent).toContain(
-        "That code has expired"
-      );
-      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
-      expect(screen.getByLabelText("Code")).toBeTruthy();
-    }
-  );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "That code has expired"
+    );
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByLabelText("Code")).toBeTruthy();
+  });
 
   it("shows the real outcome when the code was already decided in another tab", async () => {
     approve.mockResolvedValue({
@@ -157,51 +148,36 @@ describe("DeviceApproval with a code from the link", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it.each([
-    ["approve", "Approve"],
-    ["deny", "Deny"],
-  ] as const)(
-    "says another account holds the code when %s is refused with access_denied",
-    async (which, name) => {
-      (which === "approve" ? approve : deny).mockResolvedValue({
-        error: { error: "access_denied" },
-      });
-      await arrive();
-      lookUp.mockResolvedValue({ error: { error: "access_denied" } });
+  it("says another account holds the code when a decision is refused with access_denied", async () => {
+    deny.mockResolvedValue({ error: { error: "access_denied" } });
+    await arrive();
+    lookUp.mockResolvedValue({ error: { error: "access_denied" } });
 
-      fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
 
-      expect((await screen.findByRole("alert")).textContent).toContain(
-        "different account"
-      );
-      expect(screen.getByLabelText("Code")).toBeTruthy();
-    }
-  );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "different account"
+    );
+    expect(screen.getByLabelText("Code")).toBeTruthy();
+  });
 
-  it("shows the server's reason when a retryable approve failure carries one", async () => {
+  it("surfaces the server's error_description or message on a failed decision", async () => {
     approve.mockResolvedValue({
       error: { status: 503, error_description: "Try again in a minute" },
     });
     await arrive();
-
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Try again in a minute"
     );
-  });
 
-  it("shows the server's message when a refusal has a message and a status", async () => {
     approve.mockResolvedValue({
       error: {
         status: 403,
         message: "Sign in to an account to authorize a device",
       },
     });
-    await arrive();
-
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Sign in to an account to authorize a device"
     );

@@ -108,9 +108,8 @@ describe("ImageControl", () => {
     expect(onChange).toHaveBeenCalledWith(9);
   });
 
-  it("keeps the setting and says the limit when the image is too big", async () => {
-    // The envelope `uploadBodyLimit` and the route's validator answer with.
-    uploadInstanceImage.mockResolvedValue({
+  it("keeps the setting and surfaces server validation errors for oversized or disallowed uploads", async () => {
+    uploadInstanceImage.mockResolvedValueOnce({
       error: "Invalid request",
       details: {
         issues: [{ code: "too_big", maximum: 2 * 1024 * 1024, path: ["file"] }],
@@ -127,22 +126,19 @@ describe("ImageControl", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "That image is over the 2 MB upload limit"
     );
-  });
 
-  it("shows the validator's reason for a refused type", async () => {
-    uploadInstanceImage.mockResolvedValue({
+    uploadInstanceImage.mockResolvedValueOnce({
       error: "Invalid request",
       details: {
         issues: [{ code: "custom", message: "That file type is not allowed" }],
       },
     });
-    mount(null);
-
     fireEvent.change(document.getElementById("logo")!, {
       target: { files: [new File(["gif"], "a.gif", { type: "image/gif" })] },
     });
     await settle();
 
+    expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe(
       "That file type is not allowed"
     );

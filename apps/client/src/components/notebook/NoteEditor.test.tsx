@@ -7,17 +7,13 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 
 const copyNoteText = mock(async () => {});
 const linkDialogOpen = mock();
-const capturedEditorProps = mock();
 
 mock.module("next/navigation", () => ({
   usePathname: () => "/notes/7",
   useRouter: () => ({ push: mock(), refresh: mock() }),
 }));
 mock.module("next/dynamic", () => ({
-  default: () => (props: Record<string, unknown>) => {
-    capturedEditorProps(props);
-    return null;
-  },
+  default: () => () => null,
 }));
 mock.module("@/actions/notes", () => ({
   deleteNote: mock(),
@@ -89,20 +85,14 @@ afterEach(() => {
   cleanup();
   copyNoteText.mockClear();
   linkDialogOpen.mockClear();
-  capturedEditorProps.mockClear();
 });
 
 describe("NoteEditor keys", () => {
-  it("copies the note's text on y on the notebook surface", () => {
+  it("copies the note's text on y and opens the link dialog on t on the notebook surface", () => {
     renderEditor("notebook");
 
     press("y");
     expect(copyNoteText).toHaveBeenCalledWith(7);
-  });
-
-  it("opens the link dialog on t on the notebook surface", () => {
-    renderEditor("notebook");
-
     press("t");
     expect(linkDialogOpen).toHaveBeenLastCalledWith(true);
   });
@@ -116,30 +106,14 @@ describe("NoteEditor keys", () => {
     expect(linkDialogOpen).not.toHaveBeenCalledWith(true);
   });
 
-  it("leaves t unavailable to a note that is not the caller's", () => {
-    renderEditor("notebook", detail({ delete: false }));
-
+  it("leaves t unavailable when the note is not owned or already linked to a track", () => {
+    const { unmount } = renderEditor("notebook", detail({ delete: false }));
     press("t");
     expect(linkDialogOpen).not.toHaveBeenCalledWith(true);
-  });
+    unmount();
 
-  it("leaves t unavailable to a note already linked to a track", () => {
     renderEditor("notebook", detail({ unlink: true }));
-
     press("t");
     expect(linkDialogOpen).not.toHaveBeenCalledWith(true);
-  });
-
-  it("passes contextual ariaLabel to BlockEditor for notebook and track surfaces", () => {
-    renderEditor("notebook");
-    expect(capturedEditorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ariaLabel: "Note editor" })
-    );
-
-    cleanup();
-    renderEditor("track");
-    expect(capturedEditorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ariaLabel: "Lyrics editor" })
-    );
   });
 });

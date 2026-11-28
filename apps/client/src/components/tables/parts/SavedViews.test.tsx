@@ -69,15 +69,7 @@ async function openViews() {
 }
 
 describe("SavedViews", () => {
-  it("lists the configured views in its menu", async () => {
-    await renderOwningUrl(viewsConfig());
-
-    await openViews();
-
-    expect(screen.getByText("Just Two")).toBeTruthy();
-  });
-
-  it("applies a view's query to the table when it is chosen", async () => {
+  it("lists configured views and applies a view's query when chosen", async () => {
     await renderOwningUrl(viewsConfig());
     expect(screen.getByText("One")).toBeTruthy();
 
@@ -179,48 +171,35 @@ describe("SavedViews", () => {
     expect(savedViews.onDelete).toHaveBeenCalledWith(7);
   });
 
-  it("marks the default view with a star and offers Clear default in its menu", async () => {
-    const savedViews = { ...viewsConfig(), defaultViewId: 7 };
-    await renderOwningUrl(savedViews, "editor");
-
+  it("toggles default view via Set as default and Clear default", async () => {
+    const withDefault = { ...viewsConfig(), defaultViewId: 7 };
+    const first = await renderOwningUrl(withDefault, "editor");
     await openViews();
-
     expect(screen.getByText("Default view")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: /more actions for just two/i })
     );
     await act(async () => {});
     expect(
-      screen.getByRole("menuitem", { name: "Clear default" })
-    ).toBeTruthy();
-    expect(
       screen.queryByRole("menuitem", { name: "Set as default" })
     ).toBeNull();
-
     fireEvent.click(screen.getByRole("menuitem", { name: "Clear default" }));
-    expect(savedViews.onClearDefault).toHaveBeenCalledWith(7);
-  });
+    expect(withDefault.onClearDefault).toHaveBeenCalledWith(7);
+    first.unmount();
 
-  it("offers Set as default on a view that is not the default", async () => {
-    const savedViews = viewsConfig();
-    await renderOwningUrl(savedViews, "editor");
-
+    const noDefault = viewsConfig();
+    await renderOwningUrl(noDefault, "editor");
     await openViews();
-
     expect(screen.queryByText("Default view")).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: /more actions for just two/i })
     );
     await act(async () => {});
-    expect(
-      screen.getByRole("menuitem", { name: "Set as default" })
-    ).toBeTruthy();
-
     fireEvent.click(screen.getByRole("menuitem", { name: "Set as default" }));
-    expect(savedViews.onSetDefault).toHaveBeenCalledWith(7);
+    expect(noDefault.onSetDefault).toHaveBeenCalledWith(7);
   });
 
-  it("shows share and delete on the caller's own view when they can edit", async () => {
+  it("shares an own view with the flipped flag for an editor", async () => {
     const savedViews = viewsConfig();
     await renderOwningUrl(savedViews, "editor");
 
@@ -229,69 +208,47 @@ describe("SavedViews", () => {
       screen.getByRole("button", { name: /more actions for just two/i })
     );
     await act(async () => {});
-
-    expect(screen.getByRole("menuitem", { name: "Share" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
-  });
-
-  it("marks another member's shared view and offers only the default actions to an editor", async () => {
-    await renderOwningUrl(viewsConfig([othersView]), "editor");
-
-    await openViews();
-
-    expect(screen.getByText(/shared by alex/i)).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("button", { name: /more actions for alex's view/i })
-    );
-    await act(async () => {});
-
-    expect(
-      screen.getByRole("menuitem", { name: "Set as default" })
-    ).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
-  });
-
-  it("lets an admin delete another member's shared view", async () => {
-    await renderOwningUrl(viewsConfig([othersView]), "admin");
-
-    await openViews();
-    fireEvent.click(
-      screen.getByRole("button", { name: /more actions for alex's view/i })
-    );
-    await act(async () => {});
-
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
-  });
-
-  it("shares a view through the flipped flag", async () => {
-    const savedViews = viewsConfig();
-    await renderOwningUrl(savedViews, "editor");
-
-    await openViews();
-    fireEvent.click(
-      screen.getByRole("button", { name: /more actions for just two/i })
-    );
-    await act(async () => {});
     fireEvent.click(screen.getByRole("menuitem", { name: "Share" }));
     await act(async () => {});
 
     expect(savedViews.onShare).toHaveBeenCalledWith(7, true);
   });
 
-  it("renders no menu without a savedViews config", async () => {
-    await renderOwningUrl(undefined);
+  it("marks another member's shared view and restricts delete to admins", async () => {
+    const editor = await renderOwningUrl(viewsConfig([othersView]), "editor");
+    await openViews();
+    expect(screen.getByText(/shared by alex/i)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: /more actions for alex's view/i })
+    );
+    await act(async () => {});
+    expect(
+      screen.getByRole("menuitem", { name: "Set as default" })
+    ).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+    editor.unmount();
 
-    expect(screen.queryByRole("button", { name: /views/i })).toBeNull();
+    await renderOwningUrl(viewsConfig([othersView]), "admin");
+    await openViews();
+    fireEvent.click(
+      screen.getByRole("button", { name: /more actions for alex's view/i })
+    );
+    await act(async () => {});
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
   });
 
-  it("renders no menu on a table that does not own the URL", () => {
+  it("hides the views menu without savedViews or when the table does not own the URL", async () => {
+    const none = await renderOwningUrl(undefined);
+    expect(screen.queryByRole("button", { name: /views/i })).toBeNull();
+    none.unmount();
+
     renderGrid(undefined, undefined, {
       persistStateInUrl: false,
       savedViews: viewsConfig(),
     });
-
     expect(screen.queryByRole("button", { name: /views/i })).toBeNull();
   });
 });

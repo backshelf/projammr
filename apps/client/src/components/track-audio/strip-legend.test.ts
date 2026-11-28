@@ -2,35 +2,20 @@ import { describe, expect, it } from "bun:test";
 import { DEFAULT_VISUALS } from "@/lib/policies/visuals";
 import { DEFAULT_STRIP_IDS, knownStrips, toggleStrip } from "./strip-legend";
 
-describe("knownStrips", () => {
-  it("defaults to empty under the default visuals policy", () => {
-    expect(DEFAULT_VISUALS.strips).toEqual([]);
-    expect(knownStrips(DEFAULT_VISUALS.strips)).toEqual([...DEFAULT_STRIP_IDS]);
-  });
-
-  it("keeps a chosen list as it is", () => {
+describe("strip-legend", () => {
+  it("drops retired strip ids and falls back to defaults when every stored id is retired", () => {
     expect(knownStrips(["change"])).toEqual(["change"]);
-  });
-
-  it("drops an id that no longer names a strip", () => {
     expect(knownStrips(["loudness", "reverb"])).toEqual(["loudness"]);
-  });
-
-  it("falls back to the defaults when every id names a retired strip", () => {
     expect(knownStrips(["sections", "pitch"])).toEqual([...DEFAULT_STRIP_IDS]);
   });
 
-  it("keeps a choice to hide every strip", () => {
+  it("preserves an explicit empty list rather than re-enabling strips", () => {
     expect(knownStrips([])).toEqual([]);
+    expect(knownStrips(DEFAULT_VISUALS.strips)).toEqual([...DEFAULT_STRIP_IDS]);
   });
-});
 
-describe("toggleStrip", () => {
-  it("adds an id that was not chosen", () => {
+  it("toggles strip membership without mutating other selections", () => {
     expect(toggleStrip(["loudness"], "change")).toEqual(["loudness", "change"]);
-  });
-
-  it("removes an id that was already chosen", () => {
     expect(toggleStrip(["loudness", "change"], "loudness")).toEqual(["change"]);
   });
 });

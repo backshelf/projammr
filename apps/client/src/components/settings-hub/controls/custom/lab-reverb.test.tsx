@@ -7,9 +7,6 @@ import { LabReverbControl } from "./lab-reverb";
 
 afterEach(cleanup);
 
-// The registry types `control` as the full `SettingControl` union; the
-// dispatcher (`controls/index.ts`) narrows it with the same cast, since the
-// definition's `schema` is what actually pairs a value with its control.
 const definition = SETTINGS["lab.reverb"] as unknown as Parameters<
   typeof LabReverbControl
 >[0]["definition"];
@@ -32,24 +29,11 @@ function renderControl(
 }
 
 describe("LabReverbControl", () => {
-  it("renders the rack default, marked as such", () => {
-    renderControl(RACK_DEFAULT);
-    expect(screen.getByText("Rack default")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("slider", { name: "Reverb amount" })
-        .getAttribute("aria-valuenow")
-    ).toBe(String(DEFAULT_LAB.rack.reverb.wet));
-  });
-
-  it("has no Reset button while the value is the rack default", () => {
-    renderControl(RACK_DEFAULT);
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
-  });
-
-  it("writes the whole object, with one field changed, on the first edit", () => {
+  it("writes the whole object on first edit from rack default and resets to RACK_DEFAULT", () => {
     const onChange = mock();
     renderControl(RACK_DEFAULT, onChange);
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+
     const wet = screen.getByRole("slider", { name: "Reverb amount" });
     wet.focus();
     wet.dispatchEvent(
@@ -59,6 +43,12 @@ describe("LabReverbControl", () => {
       ...DEFAULT_LAB.rack.reverb,
       wet: DEFAULT_LAB.rack.reverb.wet + 0.01,
     });
+    cleanup();
+
+    const onReset = mock();
+    renderControl({ ...DEFAULT_LAB.rack.reverb, on: true }, onReset);
+    screen.getByRole("button", { name: "Reset" }).click();
+    expect(onReset).toHaveBeenCalledWith(RACK_DEFAULT);
   });
 
   it("renders no enabled control and ignores clicks while disabled", () => {
@@ -74,12 +64,5 @@ describe("LabReverbControl", () => {
       expect(slider.getAttribute("aria-disabled") ?? "true").toBe("true");
     }
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it("writes the rack default, never null, from Reset", () => {
-    const onChange = mock();
-    renderControl({ ...DEFAULT_LAB.rack.reverb, on: true }, onChange);
-    screen.getByRole("button", { name: "Reset" }).click();
-    expect(onChange).toHaveBeenCalledWith(RACK_DEFAULT);
   });
 });

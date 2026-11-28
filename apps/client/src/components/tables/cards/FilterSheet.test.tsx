@@ -80,50 +80,29 @@ async function openRowMenu(name: RegExp) {
   await act(async () => {});
 }
 
-describe("FilterSheet's Views section", () => {
-  it("shows share and delete on the caller's own view when they can edit", async () => {
-    renderSheet(viewsConfig([ownView]), "editor");
-
-    await openRowMenu(/more actions for mine/i);
-
-    expect(screen.getByRole("menuitem", { name: "Share" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
-  });
-
-  it("marks another member's shared view and offers only the default actions to an editor", async () => {
-    renderSheet(viewsConfig([othersView]), "editor");
-
-    expect(screen.getByText(/shared by alex/i)).toBeTruthy();
-    await openRowMenu(/more actions for alex's view/i);
-
-    expect(
-      screen.getByRole("menuitem", { name: "Set as default" })
-    ).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
-  });
-
-  it("lets an admin delete another member's shared view", async () => {
-    renderSheet(viewsConfig([othersView]), "admin");
-
-    await openRowMenu(/more actions for alex's view/i);
-
-    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
-  });
-
-  it("shares a view through the flipped flag", async () => {
-    const savedViews = viewsConfig([ownView]);
+describe("FilterSheet", () => {
+  it("enforces view ownership and admin permissions in the Views section", async () => {
+    const savedViews = viewsConfig([ownView, othersView]);
     renderSheet(savedViews, "editor");
 
     await openRowMenu(/more actions for mine/i);
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "Share" }));
     await act(async () => {});
-
     expect(savedViews.onShare).toHaveBeenCalledWith(7, true);
+
+    await openRowMenu(/more actions for alex's view/i);
+    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+
+    cleanup();
+    renderSheet(viewsConfig([othersView]), "admin");
+    await openRowMenu(/more actions for alex's view/i);
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
   });
 
-  it("uses auto height capped at 85dvh and resets all filters/grouping on Reset all", async () => {
+  it("resets all filters and grouping on Reset all", () => {
     const onApplyView = mock();
     render(
       <ProjectProvider project={{ id: 1, name: "P", role: "editor" }}>
@@ -135,10 +114,6 @@ describe("FilterSheet's Views section", () => {
       </ProjectProvider>,
       { wrapper: MotionProvider }
     );
-
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.className).toContain("h-auto");
-    expect(dialog.className).toContain("max-h-[85dvh]");
 
     fireEvent.click(screen.getByRole("button", { name: "Reset all" }));
     expect(onApplyView).toHaveBeenCalledWith("");

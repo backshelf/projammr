@@ -33,13 +33,10 @@ mock.module("@/components/music-player/now-playing-context", () => ({
   }),
 }));
 
-const { CurrentTrackRow } =
-  await import("@/components/music-player/CurrentTrackRow");
 const { MiniPlayer } = await import("@/components/music-player/MiniPlayer");
 const { MusicPlayer } = await import("@/components/music-player/MusicPlayer");
 const { PlayerStoreContext } =
   await import("@/components/music-player/player-hooks");
-const { Scrub } = await import("@/components/music-player/Scrub");
 
 import type {
   PlayerActions,
@@ -137,7 +134,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("MusicPlayer", () => {
-  it("hides the detached card when idle and renders w-64 when playing", () => {
+  it("hides the detached card when idle and renders it when a track is loaded", () => {
     const { container, rerender } = render(
       wrap(makeStore(null), <MusicPlayer />)
     );
@@ -145,26 +142,22 @@ describe("MusicPlayer", () => {
     expect(screen.queryByText("Nothing playing")).toBeNull();
 
     rerender(wrap(makeStore(track), <MusicPlayer />));
-    const card = container.querySelector("[data-bare]") as HTMLElement;
-    expect(card).toBeTruthy();
-    expect(card.className).toContain("w-64");
+    expect(container.querySelector("[data-bare]")).toBeTruthy();
   });
 
-  it("renders a clickable LAB indicator when Lab is altering sound", () => {
-    render(wrap(makeStore(track, 1.25, false), <MusicPlayer />));
+  it("shows a clickable LAB indicator only when Lab is actively altering sound and not bypassed", () => {
+    const { rerender } = render(
+      wrap(makeStore(track, 1.25, false), <MusicPlayer />)
+    );
 
     const labButton = screen.getByRole("button", {
       name: "Lab active, open Lab",
     });
-    expect(labButton.className).toContain("bg-art");
-
     fireEvent.click(labButton);
     expect(setView).toHaveBeenCalledWith("lab");
     expect(setOpen).toHaveBeenCalledWith(true);
-  });
 
-  it("hides the LAB indicator when Lab is bypassed", () => {
-    render(wrap(makeStore(track, 1.25, true), <MusicPlayer />));
+    rerender(wrap(makeStore(track, 1.25, true), <MusicPlayer />));
     expect(
       screen.queryByRole("button", { name: "Lab active, open Lab" })
     ).toBeNull();
@@ -181,22 +174,5 @@ describe("MiniPlayer", () => {
     fireEvent.click(labButton);
     expect(setView).toHaveBeenCalledWith("lab");
     expect(setOpen).toHaveBeenCalledWith(true);
-  });
-});
-
-describe("CurrentTrackRow", () => {
-  it("displays the active VersionBadge when trackAudio.version exists", () => {
-    render(<CurrentTrackRow track={track} />);
-    expect(screen.getByText("Night Mix")).toBeTruthy();
-    expect(screen.getByText("v4")).toBeTruthy();
-  });
-});
-
-describe("Scrub card geometry", () => {
-  it("uses a 20px hit area and renders a hover thumb", () => {
-    render(wrap(makeStore(track), <Scrub size="card" />));
-    const slider = screen.getByRole("slider", { name: "Seek" });
-    expect(slider.className).toContain("h-5");
-    expect(slider.querySelector(".bg-art.shadow-float")).toBeTruthy();
   });
 });

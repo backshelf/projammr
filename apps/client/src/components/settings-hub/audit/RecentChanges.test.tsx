@@ -76,7 +76,7 @@ describe("RecentChanges", () => {
     expect(GET).not.toHaveBeenCalled();
   });
 
-  it("reads a write through its control, a lock change, and a removed account's change", async () => {
+  it("reads a write through its control, lock/unlock changes, a removed account, and an unknown key", async () => {
     GET.mockResolvedValue(
       ok([
         entry(1),
@@ -88,31 +88,39 @@ describe("RecentChanges", () => {
           lockedAfter: true,
         }),
         entry(3, {
+          key: "editor.rhymePrefix",
+          old: "\\",
+          new: "\\",
+          lockedBefore: true,
+          lockedAfter: false,
+        }),
+        entry(4, {
           key: "editor.synonymPrefix",
           old: null,
           new: "~~",
           lockedBefore: false,
           lockedAfter: true,
         }),
-        entry(4, { actor: null, old: "closed", new: null }),
-        entry(5, { key: "player.removed", old: 1, new: 2 }),
+        entry(5, { actor: null, old: "closed", new: null }),
+        entry(6, { key: "player.removed", old: 1, new: 2 }),
       ])
     );
 
-    open({ scope: "instance", id: "instance" });
+    open({ scope: "project", id: 7 });
 
-    await waitFor(() => expect(lines()).toHaveLength(5));
+    await waitFor(() => expect(lines()).toHaveLength(6));
     expect(GET.mock.calls[0]?.[0]).toBe("/api/settings/audit");
     expect(asked(0)).toEqual({
-      scope: "instance",
-      id: "instance",
+      scope: "project",
+      id: "7",
       limit: CHANGES_PAGE,
     });
-    const [write, lock, lockWithValue, removed, unknown] = lines();
+    const [write, lock, unlock, lockWithValue, removed, unknown] = lines();
     expect(write).toContain("Mira Chen · Registration · Open → to Invite only");
     expect(write).toContain("1 hour ago");
     expect(lock).toContain("Mira Chen · Rhyme prefix · locked");
     expect(lock).not.toContain("→");
+    expect(unlock).toContain("Rhyme prefix · unlocked");
     expect(lockWithValue).toContain(
       "Synonym prefix · locked · (not set) → to “~~”"
     );
@@ -120,31 +128,6 @@ describe("RecentChanges", () => {
       "a removed account · Registration · Invite only → to (not set)"
     );
     expect(unknown).toContain("player.removed · 1 → to 2");
-  });
-
-  it("reads an unlock", async () => {
-    GET.mockResolvedValue(
-      ok([
-        entry(1, {
-          key: "editor.rhymePrefix",
-          old: "\\",
-          new: "\\",
-          lockedBefore: true,
-          lockedAfter: false,
-        }),
-      ])
-    );
-
-    open({ scope: "project", id: 7 });
-
-    await waitFor(() =>
-      expect(lines()[0]).toContain("Rhyme prefix · unlocked")
-    );
-    expect(asked(0)).toEqual({
-      scope: "project",
-      id: "7",
-      limit: CHANGES_PAGE,
-    });
   });
 
   it("pages back through older changes by the last one shown, until there are no more", async () => {

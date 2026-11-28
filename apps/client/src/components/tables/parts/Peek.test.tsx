@@ -137,30 +137,30 @@ describe("Peek", () => {
     );
   });
 
-  it("renders nothing while no row has ever been opened", async () => {
-    await renderPeeked(null);
+  it("renders nothing while no row has opened or when peek config is absent", async () => {
+    const idle = await renderPeeked(null);
+    expect(screen.queryByTestId("peek-panel")).toBeNull();
+    expect(mounts.count).toBe(0);
+    idle.unmount();
 
+    await renderPeeked(3, { peek: undefined });
     expect(screen.queryByTestId("peek-panel")).toBeNull();
     expect(mounts.count).toBe(0);
   });
 
-  it("stops going back at the first row", async () => {
-    await renderPeeked(1);
+  it("clamps Previous at the first row and Next at the last loaded row", async () => {
+    const first = await renderPeeked(1);
     await screen.findByTestId("peek-panel");
-
     expect(isDisabled("Previous")).toBe(true);
     expect(isDisabled("Next")).toBe(false);
-  });
+    first.unmount();
 
-  it("stops going forward at the last loaded row", async () => {
     await renderPeeked(LOADED);
     await screen.findByTestId("peek-panel");
-
     expect(isDisabled("Next")).toBe(true);
     expect(isDisabled("Previous")).toBe(false);
 
     await click("Previous");
-
     expect(screen.getByTestId("peek-title").textContent).toBe(
       `Track ${LOADED - 1}`
     );
@@ -185,13 +185,6 @@ describe("Peek", () => {
     expect(screen.getByTestId("peek-panel")).toBe(panel);
     expect(screen.getByTestId("peek-title").textContent).toBe("Track 4");
     expect(mounts.count).toBe(1);
-  });
-
-  it("never renders the panel on a table without a peek config", async () => {
-    await renderPeeked(3, { peek: undefined });
-
-    expect(screen.queryByTestId("peek-panel")).toBeNull();
-    expect(mounts.count).toBe(0);
   });
 });
 

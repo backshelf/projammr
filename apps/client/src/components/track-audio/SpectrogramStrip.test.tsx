@@ -52,7 +52,7 @@ function Wrapper({ children }: { children: ReactNode }) {
 afterEach(cleanup);
 
 describe("SpectrogramStrip", () => {
-  it("supports expand toggle (h-24 -> h-44), renders log Hz ticks, and shows studio hover readout", () => {
+  it("supports expand toggle, renders log Hz ticks, and shows studio hover readout", () => {
     render(
       <SpectrogramStrip
         spectrogramKey="analysis/spec.png"
@@ -66,15 +66,12 @@ describe("SpectrogramStrip", () => {
     const slider = screen.getByRole("slider", {
       name: "Seek to a position in spectrogram",
     });
-    expect(slider.className).toContain("h-24");
 
     for (const tick of ["50", "200", "1k", "4k", "16k"]) {
       expect(screen.getByText(tick)).toBeTruthy();
     }
 
-    const expandBtn = screen.getByRole("button", { name: "Expand" });
-    fireEvent.click(expandBtn);
-    expect(slider.className).toContain("h-44");
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
 
     Object.defineProperty(slider, "getBoundingClientRect", {

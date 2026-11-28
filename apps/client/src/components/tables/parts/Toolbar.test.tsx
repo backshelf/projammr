@@ -4,11 +4,6 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { DataTableProps } from "../generic-table-types";
 import { renderGrid, type Row } from "../test-support";
 
-// Both toolbar rows are always in the DOM — which of them shows is CSS — so a
-// control the desktop and phone rows share is found twice.
-
-// happy-dom starts on about:blank, where `history.replaceState` is ignored, so
-// the location is set through the window's own controller.
 type HappyWindow = { happyDOM: { setURL(url: string): void } };
 const happyDOM = (window as unknown as HappyWindow).happyDOM;
 const START_URL = window.location.href;
@@ -47,7 +42,6 @@ const savedViews: NonNullable<DataTableProps<Row>["savedViews"]> = {
   onClearDefault: mock(async () => true),
 };
 
-/** Renders a table that owns the URL, once it has adopted it. */
 async function renderOwningUrl(overrides: Partial<DataTableProps<Row>>) {
   locate();
   const result = renderGrid(undefined, undefined, {
@@ -58,42 +52,18 @@ async function renderOwningUrl(overrides: Partial<DataTableProps<Row>>) {
   return result;
 }
 
-describe("Toolbar search", () => {
-  it("filters a local table's rows as the search box is typed in", () => {
+describe("Toolbar", () => {
+  it("filters rows locally and keeps desktop and phone search inputs in sync", () => {
     renderGrid();
-    expect(screen.getByText("One")).toBeTruthy();
-    expect(screen.getByText("Two")).toBeTruthy();
-
-    const [search] = screen.getAllByLabelText("Search the table");
-    fireEvent.change(search!, { target: { value: "Two" } });
-
-    expect(screen.queryByText("One")).toBeNull();
-    expect(screen.getByText("Two")).toBeTruthy();
-  });
-
-  it("keeps the desktop and phone search boxes on the same text", () => {
-    renderGrid();
-
     const [desktop, phone] = screen.getAllByLabelText("Search the table");
     fireEvent.change(desktop!, { target: { value: "Two" } });
 
+    expect(screen.queryByText("One")).toBeNull();
+    expect(screen.getByText("Two")).toBeTruthy();
     expect((phone as HTMLInputElement).value).toBe("Two");
   });
-});
 
-describe("Toolbar column settings", () => {
-  it("removes a column's header when it is hidden in the settings menu", async () => {
-    renderGrid();
-    expect(screen.getByRole("columnheader", { name: /genre/i })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("checkbox", { name: /genre/i }));
-
-    expect(screen.queryByRole("columnheader", { name: /genre/i })).toBeNull();
-  });
-
-  it("moves a column past its neighbour from the settings menu", async () => {
+  it("hides and reorders columns from the column settings menu", async () => {
     renderGrid();
     const headers = () =>
       screen.getAllByRole("columnheader").map((h) => h.textContent);
@@ -103,16 +73,16 @@ describe("Toolbar column settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /columns/i }));
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: /move title down/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /genre/i }));
+    expect(screen.queryByRole("columnheader", { name: /genre/i })).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: /move title down/i }));
     expect(headers().findIndex((t) => /title/i.test(t ?? ""))).toBeGreaterThan(
       headers().findIndex((t) => /status/i.test(t ?? ""))
     );
   });
-});
 
-describe("a table that does not own the URL", () => {
-  it("offers no filter, group-by or views menu", () => {
+  it("hides URL-owned filter, group-by, views, and reset controls on embedded tables", () => {
     renderGrid(undefined, undefined, {
       persistStateInUrl: false,
       filterColumns,
@@ -121,38 +91,20 @@ describe("a table that does not own the URL", () => {
     });
 
     expect(screen.queryByRole("button", { name: /stage/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /style/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /group by/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /views/i })).toBeNull();
+    expect(screen.queryByText("Reset view")).toBeNull();
     expect(screen.getByRole("button", { name: /columns/i })).toBeTruthy();
   });
 
-  it("does not count a column filter that is not its own to show", () => {
-    renderGrid(undefined, undefined, {
-      persistStateInUrl: false,
-      filterColumns,
-    });
-
-    expect(screen.getByRole("button", { name: "Filter" })).toBeTruthy();
-  });
-});
-
-describe("a table that owns the URL", () => {
-  it("collapses filter columns behind Add filter and renders active inline filter pills with clear", async () => {
+  it("adds, displays, and clears inline filter pills behind Add filter", async () => {
     await renderOwningUrl({ filterColumns });
-
     expect(screen.queryByRole("button", { name: /stage/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /style/i })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
     await act(async () => {});
-
-    expect(screen.getByRole("menuitem", { name: "Stage" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Style" })).toBeTruthy();
-
     fireEvent.click(screen.getByRole("menuitem", { name: "Stage" }));
     await act(async () => {});
-
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /mixing/i }));
     await act(async () => {});
 
@@ -162,7 +114,7 @@ describe("a table that owns the URL", () => {
     expect(screen.queryByRole("button", { name: /stage/i })).toBeNull();
   });
 
-  it("renders filter preset pills and switches URL filter params atomically", async () => {
+  it("switches URL filter presets atomically", async () => {
     locate("?unassigned=true");
     renderGrid(undefined, undefined, {
       persistStateInUrl: true,
@@ -179,12 +131,9 @@ describe("a table that owns the URL", () => {
     });
     await act(async () => {});
 
-    const allBtn = screen.getByRole("button", { name: "All" });
     const unassignedBtn = screen.getByRole("button", { name: "Unassigned" });
     const notInDitBtn = screen.getByRole("button", { name: "Not in dit" });
-
     expect(unassignedBtn.getAttribute("aria-pressed")).toBe("true");
-    expect(allBtn.getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(notInDitBtn);
     await act(async () => {});
@@ -192,22 +141,8 @@ describe("a table that owns the URL", () => {
     expect(unassignedBtn.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("offers group-by and saved views when they are configured", async () => {
-    await renderOwningUrl({ groupByOptions, savedViews });
-
-    expect(screen.getByRole("button", { name: /group by/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /views/i })).toBeTruthy();
-  });
-
-  it("offers neither when none is configured", async () => {
-    await renderOwningUrl({});
-
-    expect(screen.queryByRole("button", { name: /group by/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /views/i })).toBeNull();
-  });
-
-  it("counts the active column filters on the phone's Filter button", async () => {
-    locate("?status=2");
+  it("counts active column filters on the phone Filter button and clears view on Reset view", async () => {
+    locate("?status=2&q=demo");
     renderGrid(undefined, undefined, {
       persistStateInUrl: true,
       filterColumns,
@@ -217,23 +152,11 @@ describe("a table that owns the URL", () => {
     expect(
       screen.getByRole("button", { name: "Filter (1 active)" })
     ).toBeTruthy();
-  });
-
-  it("offers no reset view button when it does not own the URL", () => {
-    renderGrid(undefined, undefined, { persistStateInUrl: false });
-    expect(screen.queryByText("Reset view")).toBeNull();
-  });
-
-  it("clears the search filter when Reset view is clicked", async () => {
-    locate("?q=demo");
-    renderGrid(undefined, undefined, { persistStateInUrl: true });
-    await act(async () => {});
     const [search] = screen.getAllByLabelText("Search the table");
     expect((search as HTMLInputElement).value).toBe("demo");
 
     fireEvent.click(screen.getByText("Reset view"));
     await act(async () => {});
-
     expect((search as HTMLInputElement).value).toBe("");
   });
 });

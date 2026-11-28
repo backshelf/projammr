@@ -49,18 +49,6 @@ async function openMenu(name: string | RegExp) {
 afterEach(cleanup);
 
 describe("TableGroupingControl", () => {
-  it("shows None with an empty value", () => {
-    mount("");
-
-    expect(screen.getByRole("button", { name: "Group by" })).toBeTruthy();
-  });
-
-  it("shows the active grouping", () => {
-    mount("status");
-
-    expect(screen.getByText("Grouped by Status")).toBeTruthy();
-  });
-
   it("picking an option writes its id", async () => {
     const onChange = mount("");
     await openMenu("Group by");

@@ -103,9 +103,9 @@ const toggle = (label: string) =>
   });
 
 describe("CollapsibleGroup", () => {
-  it("shows what its owner holds, and hands the owner every toggle", async () => {
+  it("delegates collapse state to its owner and round-trips toggles", async () => {
     const onCollapsedChange = mock();
-    render(
+    const { unmount } = render(
       <Shell>
         <CollapsibleGroup
           label="Tracks"
@@ -117,18 +117,11 @@ describe("CollapsibleGroup", () => {
       </Shell>
     );
 
-    const expand = screen.getByRole("button", { name: "Expand Tracks" });
-    expect(expand).toBeTruthy();
-    expect(expand.className).toContain("size-6");
-
     await toggle("Tracks");
-
     expect(onCollapsedChange).toHaveBeenCalledWith(false);
-    // Controlled: nothing changes until the owner says so.
     expect(screen.getByRole("button", { name: "Expand Tracks" })).toBeTruthy();
-  });
+    unmount();
 
-  it("round-trips a collapse through the state its owner keeps", async () => {
     function Owner() {
       const [collapsed, setCollapsed] = useState(false);
       return (
@@ -179,24 +172,21 @@ describe("CollapsibleGroup", () => {
 });
 
 describe("SidebarSections", () => {
-  it("lists song-first sections with Studio collapsed by default", () => {
-    render(
+  it("orders, hides, and folds sections per policy and ignores unprovided sections", () => {
+    const { unmount } = render(
       <Shell>
         <SidebarSections sections={ALL} />
       </Shell>
     );
-
     expect(headings()).toEqual(["Collections", "Tracks", "Studio", "Notebook"]);
-    expect(screen.getByText("Personal")).toBeTruthy();
     expect(
       screen
         .getAllByRole("button", { name: /^Expand/ })
         .map((b) => b.getAttribute("aria-label"))
     ).toEqual(["Expand Studio"]);
-  });
+    unmount();
 
-  it("orders, hides and folds the sections as the policy says", () => {
-    render(
+    const { unmount: unmountCustom } = render(
       <Shell
         sidebarSections={[
           { id: "studio", shown: true, collapsed: true },
@@ -208,18 +198,15 @@ describe("SidebarSections", () => {
         <SidebarSections sections={ALL} />
       </Shell>
     );
-
     expect(headings()).toEqual(["Studio", "Tracks", "Notebook"]);
     expect(screen.getByRole("button", { name: "Expand Studio" })).toBeTruthy();
-  });
+    unmountCustom();
 
-  it("shows only the sections it was given, whatever the policy lists", () => {
     render(
       <Shell>
         <SidebarSections sections={{ notebook: ALL.notebook }} />
       </Shell>
     );
-
     expect(headings()).toEqual(["Notebook"]);
   });
 

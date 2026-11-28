@@ -40,34 +40,19 @@ const open = () => screen.queryByRole("status") !== null;
 afterEach(cleanup);
 
 describe("RestartNotice", () => {
-  it("says nothing while the server runs with every value", () => {
-    render(page({ [SESSION]: running(7, 7), [MCP]: running(true, true) }));
-
-    expect(open()).toBe(false);
-    expect(screen.queryByText(/wait/)).toBeNull();
-  });
-
-  it("names the one setting that differs from the running value", () => {
-    render(page({ [SESSION]: running(30, 7), [MCP]: running(true, true) }));
-
-    expect(open()).toBe(true);
-    expect(screen.getByRole("status").textContent).toBe(
-      "A setting waits for the server to restart: Stay signed in for. Until then it runs with the values it started with."
-    );
-  });
-
-  it("is one notice for every setting waiting, and goes once they match again", () => {
+  it("stays hidden while values match, lists every waiting setting in one notice, and clears when they match again", () => {
     const { rerender } = render(
-      page({ [SESSION]: running(30, 7), [MCP]: running(false, true) })
+      page({ [SESSION]: running(7, 7), [MCP]: running(true, true) })
     );
+    expect(open()).toBe(false);
 
+    rerender(page({ [SESSION]: running(30, 7), [MCP]: running(false, true) }));
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.getByRole("status").textContent).toContain(
       "2 settings wait for the server to restart: Stay signed in for, MCP server."
     );
 
     rerender(page({ [SESSION]: running(7, 7), [MCP]: running(true, true) }));
-
     expect(open()).toBe(false);
   });
 });

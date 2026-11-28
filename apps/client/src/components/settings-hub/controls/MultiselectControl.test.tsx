@@ -24,7 +24,7 @@ function mount(value: readonly string[]) {
 }
 
 describe("MultiselectControl", () => {
-  it("presses the chosen options and hands up a selection in the options' order", () => {
+  it("keeps options in canonical order when adding, and emits an empty list when clearing the last", () => {
     const onChange = mount([".mp3"]);
 
     expect(
@@ -32,15 +32,8 @@ describe("MultiselectControl", () => {
     ).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: ".wav" }));
-
-    expect(onChange.mock.calls).toEqual([[[".wav", ".mp3"]]]);
-  });
-
-  it("hands up an empty list when the last chosen option is cleared", () => {
-    const onChange = mount([".mp3"]);
-
     fireEvent.click(screen.getByRole("button", { name: ".mp3" }));
 
-    expect(onChange.mock.calls).toEqual([[[]]]);
+    expect(onChange.mock.calls).toEqual([[[".wav", ".mp3"]], [[]]]);
   });
 });

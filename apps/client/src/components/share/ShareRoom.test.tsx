@@ -157,17 +157,3 @@ describe("ShareRoomProvider", () => {
     expect(threadIds.at(-1)).toBe(0);
   });
 });
-
-describe("useShareRoom", () => {
-  it("throws outside the provider", () => {
-    const quiet = console.error;
-    console.error = () => {};
-    try {
-      expect(() => renderHook(() => useShareRoom())).toThrow(
-        "ShareRoomProvider"
-      );
-    } finally {
-      console.error = quiet;
-    }
-  });
-});

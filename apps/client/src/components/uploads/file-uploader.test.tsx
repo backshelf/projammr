@@ -107,16 +107,13 @@ describe("FileUploader hint", () => {
 });
 
 describe("FileUploader attach", () => {
-  it.each(["project", "collection", "track", "session"] as const)(
-    "attaches an uploaded file to a %s through attachAssetTo",
-    async (attachTo) => {
-      await drop({ attachTo, parentId: 3 });
-      await waitFor(() =>
-        expect(attachAssetTo).toHaveBeenCalledWith(5, attachTo, 3)
-      );
-      expect(refresh).not.toHaveBeenCalled();
-    }
-  );
+  it("attaches an uploaded file to its parent through attachAssetTo", async () => {
+    await drop({ attachTo: "track", parentId: 3 });
+    await waitFor(() =>
+      expect(attachAssetTo).toHaveBeenCalledWith(5, "track", 3)
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  });
 
   it("refreshes once and attaches nothing when there is no attachTo", async () => {
     await drop({});

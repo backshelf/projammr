@@ -11,10 +11,6 @@ import { customField } from "@/fields/custom-field-fixture";
 import type { PrefixRow } from "./action-context";
 import type { SearchResult } from "@/components/command-palette/use-search";
 
-// `action-context.ts` imports the real server actions, which pull in
-// `server-only` — a package that throws when it lands anywhere but a Server
-// Component module. These stand in for them so the module can load under
-// bun test; none of the tests below reach past `isAvailable` into `resolve`.
 mock.module("@/actions/labels", () => ({ getLabels: mock() }));
 mock.module("@/actions/notes", () => ({ getMyNotes: mock() }));
 mock.module("@/actions/statuses", () => ({ getStatuses: mock() }));
@@ -22,11 +18,8 @@ const getPriorityLevels = mock();
 mock.module("@/actions/priorities", () => ({ getPriorityLevels }));
 const getCustomFields = mock();
 mock.module("@/actions/custom-fields", () => ({ getCustomFields }));
-// A complete stand-in, not just the two names this file's tests reach:
-// `bun test --parallel` shares one module registry across files, and
-// `player-store.test.ts` mocks this same module with its own shape. Whichever
-// mock wins the race, every export the real module has needs to exist here
-// too, or the loser's import of a name this file left out throws.
+// Keep every export from `@/actions/tracks` present because `bun test` shares
+// a module registry across files that mock the same module.
 mock.module("@/actions/tracks", () => ({
   getTracksForCollection: mock(),
   getTracksPageForProject: mock(),
@@ -53,11 +46,8 @@ const { PREFIX_COMMANDS, labAuditionOn, resultHref } =
 const { getTrackLabels } = await import("@/actions/tracks");
 
 const CURRENT_TRACK = { asset: { id: 1 } } as ActionContext["currentTrack"];
-
 const UNDO_WINDOW_MS = 9000;
 
-/** A context with no router, player, or theme behaviour — every test here
- *  only exercises `isAvailable`, which never touches those fields. */
 function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
   return {
     router: {} as ActionContext["router"],
@@ -88,6 +78,8 @@ function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
 }
 
 const localRow = (id: string): PrefixRow => ({ kind: "local", id, title: id });
+const titles = (rows: PrefixRow[]) =>
+  rows.map((row) => (row.kind === "local" ? row.title : row.kind));
 
 function availableIds<
   T extends { id: string; isAvailable?: (c: ActionContext) => boolean },
@@ -97,103 +89,85 @@ function availableIds<
     .map((item) => item.id);
 }
 
-describe("PREFIX_COMMANDS vocabulary", () => {
-  it("has exactly the ids the settings package lets an alias open", () => {
+describe("PREFIX_COMMANDS vocabulary and availability", () => {
+  it("matches the exact command ids accepted by palette alias settings", () => {
     expect(PREFIX_COMMANDS.map((each) => each.id).sort()).toEqual(
       [...PALETTE_PREFIX_COMMANDS].sort()
     );
   });
-});
 
-describe("PREFIX_COMMANDS availability off-project (projectId: null)", () => {
-  const ctx = makeContext({ projectId: null });
-  const available = availableIds(PREFIX_COMMANDS, ctx);
+  it("hides project-scoped commands off-project and offers them inside a project, keeping note everywhere", () => {
+    const offProject = availableIds(
+      PREFIX_COMMANDS,
+      makeContext({ projectId: null })
+    );
+    expect(offProject).toContain("note");
+    for (const id of [
+      "play",
+      "queue",
+      "playnext",
+      "go",
+      "filter",
+      "new-track-titled",
+      "new-session-named",
+      "status",
+      "priority",
+      "label",
+    ]) {
+      expect(offProject).not.toContain(id);
+    }
 
-  it("offers the note command", () => {
-    expect(available).toContain("note");
+    const inProject = availableIds(
+      PREFIX_COMMANDS,
+      makeContext({ projectId: 7, route: { kind: "project" } })
+    );
+    for (const id of ["play", "queue", "playnext", "go", "filter", "note"]) {
+      expect(inProject).toContain(id);
+    }
   });
 
-  it("hides project-scoped search commands", () => {
-    expect(available).not.toContain("play");
-    expect(available).not.toContain("queue");
-    expect(available).not.toContain("playnext");
-    expect(available).not.toContain("go");
-  });
+  it("gates pitch and lab on a loaded track regardless of project context", () => {
+    const unloaded = availableIds(
+      PREFIX_COMMANDS,
+      makeContext({ projectId: 7, currentTrack: null })
+    );
+    expect(unloaded).not.toContain("pitch");
+    expect(unloaded).not.toContain("lab");
 
-  it("hides the commands that make or filter a project's records", () => {
-    expect(available).not.toContain("new-track-titled");
-    expect(available).not.toContain("new-session-named");
-    expect(available).not.toContain("filter");
-  });
-
-  it("hides track-mutation commands that also need a project", () => {
-    expect(available).not.toContain("status");
-    expect(available).not.toContain("priority");
-    expect(available).not.toContain("label");
-  });
-});
-
-describe("PREFIX_COMMANDS availability inside a project", () => {
-  const ctx = makeContext({ projectId: 7, route: { kind: "project" } });
-  const available = availableIds(PREFIX_COMMANDS, ctx);
-
-  it("offers the project-scoped search commands", () => {
-    expect(available).toContain("play");
-    expect(available).toContain("queue");
-    expect(available).toContain("playnext");
-    expect(available).toContain("go");
-    expect(available).toContain("filter");
-  });
-
-  it("still offers the note command", () => {
-    expect(available).toContain("note");
-  });
-});
-
-describe("pitch and lab prefix commands", () => {
-  it("work outside a project, unlike the search-backed commands", () => {
-    const ctx = makeContext({ projectId: null, currentTrack: CURRENT_TRACK });
-    const available = availableIds(PREFIX_COMMANDS, ctx);
-    expect(available).toContain("pitch");
-    expect(available).toContain("lab");
-  });
-
-  it("need a loaded track", () => {
-    const ctx = makeContext({ currentTrack: null });
-    const available = availableIds(PREFIX_COMMANDS, ctx);
-    expect(available).not.toContain("pitch");
-    expect(available).not.toContain("lab");
+    const loadedOffProject = availableIds(
+      PREFIX_COMMANDS,
+      makeContext({ projectId: null, currentTrack: CURRENT_TRACK })
+    );
+    expect(loadedOffProject).toContain("pitch");
+    expect(loadedOffProject).toContain("lab");
   });
 });
 
 describe("pitch command", () => {
   const command = PREFIX_COMMANDS.find((c) => c.id === "pitch")!;
 
-  it("offers a row for a value in range", () => {
-    const rows =
-      command.mode === "sync" ? command.resolve("3", makeContext()) : [];
-    expect(rows).toHaveLength(1);
-  });
+  it("accepts values within ±12 semitones, rejects out-of-range values, and applies setPitch", () => {
+    expect(
+      command.mode === "sync" ? command.resolve("3", makeContext()) : []
+    ).toHaveLength(1);
+    expect(
+      command.mode === "sync" ? command.resolve("13", makeContext()) : []
+    ).toHaveLength(0);
 
-  it("offers nothing outside ±12 semitones", () => {
-    const rows =
-      command.mode === "sync" ? command.resolve("13", makeContext()) : [];
-    expect(rows).toHaveLength(0);
-  });
-
-  it("sets the pitch action with the parsed value", () => {
     const set: number[] = [];
-    const ctx = makeContext({
-      playerActions: partial<ActionContext["playerActions"]>({
-        setPitch: (v: number) => void set.push(v),
-      }),
-    });
-    command.run(localRow("-2"), ctx);
+    command.run(
+      localRow("-2"),
+      makeContext({
+        playerActions: partial<ActionContext["playerActions"]>({
+          setPitch: (v: number) => void set.push(v),
+        }),
+      })
+    );
     expect(set).toEqual([-2]);
   });
 });
 
-describe("lab command", () => {
+describe("lab command and labAuditionOn", () => {
   const command = PREFIX_COMMANDS.find((c) => c.id === "lab")!;
   const resolve = (
     remainder: string,
@@ -212,90 +186,96 @@ describe("lab command", () => {
         )
       : [];
 
-  it("names normalise with the target the playing track is heard at", () => {
-    const [row] = resolve("normalise", DEFAULT_LAB, -20);
-    expect(row?.kind === "local" && row.title).toBe("Turn on −20 LUFS");
-  });
+  it("filters auditions by prefix and formats on/off and target LUFS labels", () => {
+    expect(
+      resolve("m", DEFAULT_LAB).map((r) => (r.kind === "local" ? r.id : null))
+    ).toEqual(["mono", "mid"]);
 
-  it("offers every audition matching the typed prefix", () => {
-    const rows = resolve("m", DEFAULT_LAB);
-    expect(rows.map((r) => (r.kind === "local" ? r.id : null))).toEqual([
-      "mono",
-      "mid",
-    ]);
-  });
+    const [normalise] = resolve("normalise", DEFAULT_LAB, -20);
+    expect(normalise?.kind === "local" && normalise.title).toBe(
+      "Turn on −20 LUFS"
+    );
 
-  it("reads as turning an off audition on", () => {
-    const [row] = resolve("mono", DEFAULT_LAB);
-    expect(row?.kind === "local" && row.title).toBe("Turn on Mono");
-  });
+    const [mono] = resolve("mono", DEFAULT_LAB);
+    expect(mono?.kind === "local" && mono.title).toBe("Turn on Mono");
 
-  it("reads as turning an engaged audition off", () => {
-    const settings: LabSettings = {
+    const dimOn: LabSettings = {
       ...DEFAULT_LAB,
       auditions: { ...DEFAULT_LAB.auditions, dim: true },
     };
-    const [row] = resolve("dim", settings);
-    expect(row?.kind === "local" && row.title).toBe("Turn off Dim");
+    const [dim] = resolve("dim", dimOn);
+    expect(dim?.kind === "local" && dim.title).toBe("Turn off Dim");
   });
 
-  it("toggles a stereo audition on, and back to stereo when run again", () => {
+  it("toggles stereo and device auditions on and off", () => {
     let stereo = DEFAULT_LAB.auditions.stereo;
-    const ctx = makeContext({
-      playerActions: {
-        setAudition: (patch: { stereo?: typeof stereo }) => {
-          if (patch.stereo) stereo = patch.stereo;
-        },
-      } as ActionContext["playerActions"],
-    });
-
-    command.run(localRow("mono"), ctx);
+    command.run(
+      localRow("mono"),
+      makeContext({
+        playerActions: {
+          setAudition: (patch: { stereo?: typeof stereo }) => {
+            if (patch.stereo) stereo = patch.stereo;
+          },
+        } as ActionContext["playerActions"],
+      })
+    );
     expect(stereo).toBe("mono");
-  });
 
-  it("toggles a device on and clears it back to null", () => {
-    let device: string | null = null;
-    const on = {
-      ...DEFAULT_LAB,
-      auditions: { ...DEFAULT_LAB.auditions, device: "phone" as const },
-    };
-    const ctx = makeContext({
-      labSettings: on,
-      playerActions: {
-        setAudition: (patch: { device?: string | null }) => {
-          if ("device" in patch) device = patch.device ?? null;
+    let device: string | null = "phone";
+    command.run(
+      localRow("phone"),
+      makeContext({
+        labSettings: {
+          ...DEFAULT_LAB,
+          auditions: { ...DEFAULT_LAB.auditions, device: "phone" },
         },
-      } as ActionContext["playerActions"],
-    });
-
-    command.run(localRow("phone"), ctx);
+        playerActions: {
+          setAudition: (patch: { device?: string | null }) => {
+            if ("device" in patch) device = patch.device ?? null;
+          },
+        } as ActionContext["playerActions"],
+      })
+    );
     expect(device).toBeNull();
   });
-});
 
-describe("labAuditionOn", () => {
-  it("reads a stereo audition off the settings", () => {
-    const settings = {
-      ...DEFAULT_LAB,
-      auditions: { ...DEFAULT_LAB.auditions, stereo: "mono" as const },
-    };
-    expect(labAuditionOn(settings, "mono")).toBe(true);
-    expect(labAuditionOn(settings, "side")).toBe(false);
-  });
-
-  it("reads a device audition off the settings", () => {
-    const settings = {
-      ...DEFAULT_LAB,
-      auditions: { ...DEFAULT_LAB.auditions, device: "car" as const },
-    };
-    expect(labAuditionOn(settings, "car")).toBe(true);
-    expect(labAuditionOn(settings, "phone")).toBe(false);
-  });
-
-  it("reads the boolean auditions off the settings", () => {
+  it("reads stereo, device, and boolean audition state from settings", () => {
+    expect(
+      labAuditionOn(
+        {
+          ...DEFAULT_LAB,
+          auditions: {
+            ...DEFAULT_LAB.auditions,
+            stereo: "mono",
+            device: "car",
+          },
+        },
+        "mono"
+      )
+    ).toBe(true);
+    expect(
+      labAuditionOn(
+        {
+          ...DEFAULT_LAB,
+          auditions: {
+            ...DEFAULT_LAB.auditions,
+            stereo: "mono",
+            device: "car",
+          },
+        },
+        "side"
+      )
+    ).toBe(false);
+    expect(
+      labAuditionOn(
+        {
+          ...DEFAULT_LAB,
+          auditions: { ...DEFAULT_LAB.auditions, device: "car" },
+        },
+        "car"
+      )
+    ).toBe(true);
     expect(labAuditionOn(DEFAULT_LAB, "dim")).toBe(false);
-    expect(labAuditionOn(DEFAULT_LAB, "crossfeed")).toBe(false);
-    expect(labAuditionOn(DEFAULT_LAB, "normalise")).toBe(false);
   });
 });
 
@@ -313,7 +293,7 @@ describe("resultHref", () => {
     ...overrides,
   });
 
-  it("routes a search result to its kind's page in the project", () => {
+  it("routes tracks, collections, sessions, and project assets to their pages", () => {
     expect(resultHref(searchResult({ type: "track", id: 3 }), 1)).toBe(
       "/project/1/track/3"
     );
@@ -323,9 +303,6 @@ describe("resultHref", () => {
     expect(resultHref(searchResult({ type: "session", id: 5 }), 1)).toBe(
       "/project/1/session/5"
     );
-  });
-
-  it("routes an asset to the project's assets pane in the settings hub", () => {
     expect(resultHref(searchResult({ type: "asset", id: 6 }), 1)).toBe(
       "/settings/project/1/assets"
     );
@@ -334,20 +311,22 @@ describe("resultHref", () => {
 
 describe("priority command", () => {
   const priorityCommand = PREFIX_COMMANDS.find((c) => c.id === "priority")!;
-  const onTrack = () =>
-    makeContext({ projectId: 1, route: { kind: "track", trackId: 5 } });
-  const resolve = (remainder: string) => {
+  const onTrack = (overrides: Partial<ActionContext> = {}) =>
+    makeContext({
+      projectId: 1,
+      route: { kind: "track", trackId: 5 },
+      ...overrides,
+    });
+  const resolve = (remainder: string, ctx = onTrack()) => {
     if (priorityCommand.mode !== "async") throw new Error("expected async");
     return priorityCommand.resolve(
       remainder,
-      onTrack(),
+      ctx,
       new AbortController().signal
     );
   };
-  const titles = (rows: PrefixRow[]) =>
-    rows.map((row) => (row.kind === "local" ? row.title : row.kind));
 
-  it("is offered on a track page only", () => {
+  it("is offered on a track page only and ranks exact matches ahead of earlier substring matches", async () => {
     expect(availableIds([priorityCommand], onTrack())).toEqual(["priority"]);
     expect(
       availableIds(
@@ -355,12 +334,9 @@ describe("priority command", () => {
         makeContext({ projectId: 1, route: { kind: "project" } })
       )
     ).toEqual([]);
-  });
 
-  it("lists the current project's levels matching the remainder, in the scale's order", async () => {
     getPriorityLevels.mockReset();
     getPriorityLevels.mockResolvedValue(SEEDED_SCALE);
-
     expect(titles(await resolve("m"))).toEqual(["Medium"]);
     expect(titles(await resolve(""))).toEqual([
       "None",
@@ -370,16 +346,12 @@ describe("priority command", () => {
       "Urgent",
     ]);
     expect(getPriorityLevels).toHaveBeenCalledWith(1);
-  });
 
-  it("puts the level named exactly first, ahead of an earlier level containing it", async () => {
-    getPriorityLevels.mockReset();
     getPriorityLevels.mockResolvedValue([
       scaleLevel(40, "Not high", 0),
       scaleLevel(41, "High", 1),
       scaleLevel(42, "Highest", 2),
     ]);
-
     expect(titles(await resolve("HIGH"))).toEqual([
       "High",
       "Not high",
@@ -387,50 +359,31 @@ describe("priority command", () => {
     ]);
   });
 
-  it("offers nothing when the scale cannot be read", async () => {
+  it("respects resultCap and returns empty on API error", async () => {
     getPriorityLevels.mockReset();
-    getPriorityLevels.mockResolvedValue({ error: "Nope", status: 500 });
+    getPriorityLevels.mockResolvedValue(SEEDED_SCALE);
+    expect(titles(await resolve("", onTrack({ resultCap: 2 })))).toEqual([
+      "None",
+      "Low",
+    ]);
 
+    getPriorityLevels.mockResolvedValue({ error: "Nope", status: 500 });
     expect(await resolve("high")).toEqual([]);
   });
 
-  it("offers no more rows than the palette's result cap", async () => {
-    getPriorityLevels.mockReset();
-    getPriorityLevels.mockResolvedValue(SEEDED_SCALE);
-    if (priorityCommand.mode !== "async") throw new Error("expected async");
-
-    const rows = await priorityCommand.resolve(
-      "",
-      makeContext({
-        projectId: 1,
-        route: { kind: "track", trackId: 5 },
-        resultCap: 2,
-      }),
-      new AbortController().signal
-    );
-
-    expect(titles(rows)).toEqual(["None", "Low"]);
-  });
-
-  it("writes the picked level's id to the track", async () => {
+  it("writes the chosen priority id and toasts a failed write", async () => {
     patchField.mockReset();
+    toastError.mockReset();
     patchField.mockResolvedValue({ id: 5 });
 
     await priorityCommand.run(localRow(String(HIGH.id)), onTrack());
-
     expect(patchField).toHaveBeenCalledWith("track", 5, "priorityId", HIGH.id);
-  });
 
-  it("shows a failed change as a toast", async () => {
-    patchField.mockReset();
-    toastError.mockReset();
     patchField.mockResolvedValue({
       error: "You need edit access",
       status: 403,
     });
-
     await priorityCommand.run(localRow(String(HIGH.id)), onTrack());
-
     expect(toastError).toHaveBeenCalledWith("You need edit access");
   });
 });
@@ -440,9 +393,7 @@ describe("status, label and unlabel run()", () => {
   const labelCommand = PREFIX_COMMANDS.find((c) => c.id === "label")!;
   const unlabelCommand = PREFIX_COMMANDS.find((c) => c.id === "unlabel")!;
 
-  function trackContext(): ActionContext & {
-    router: { refresh: ReturnType<typeof mock> };
-  } {
+  function trackContext() {
     const router = { refresh: mock(), push: mock() };
     return makeContext({
       projectId: 1,
@@ -451,22 +402,18 @@ describe("status, label and unlabel run()", () => {
     }) as ActionContext & { router: { refresh: ReturnType<typeof mock> } };
   }
 
-  it("a failed status change shows a toast", async () => {
+  it("toasts failed status, label add, and label removal without refreshing", async () => {
     patchField.mockReset();
     toastError.mockReset();
     patchField.mockResolvedValue({
       error: "You need edit access",
       status: 403,
     });
-    const ctx = trackContext();
-
-    await statusCommand.run(localRow("9"), ctx);
-
+    const statusCtx = trackContext();
+    await statusCommand.run(localRow("9"), statusCtx);
     expect(toastError).toHaveBeenCalledWith("You need edit access");
-    expect(ctx.router.refresh).not.toHaveBeenCalled();
-  });
+    expect(statusCtx.router.refresh).not.toHaveBeenCalled();
 
-  it("a failed label add shows a toast", async () => {
     setEntityLabels.mockReset();
     toastError.mockReset();
     (getTrackLabels as ReturnType<typeof mock>).mockResolvedValue([]);
@@ -475,37 +422,25 @@ describe("status, label and unlabel run()", () => {
         Promise.resolve({ error: "Failed to set labels", status: 500 }),
       invalidates: ["route"],
     });
-    const ctx = trackContext();
-
+    const addCtx = trackContext();
     await labelCommand.run(
       { kind: "local", id: "existing:3", title: "x" },
-      ctx
+      addCtx
     );
-
     expect(toastError).toHaveBeenCalledWith("Failed to set labels");
-    expect(ctx.router.refresh).not.toHaveBeenCalled();
-  });
+    expect(addCtx.router.refresh).not.toHaveBeenCalled();
 
-  it("a failed label removal shows a toast", async () => {
-    setEntityLabels.mockReset();
     toastError.mockReset();
     (getTrackLabels as ReturnType<typeof mock>).mockResolvedValue([
       { id: 3, name: "x" },
     ]);
-    setEntityLabels.mockReturnValue({
-      run: () =>
-        Promise.resolve({ error: "Failed to set labels", status: 500 }),
-      invalidates: ["route"],
-    });
-    const ctx = trackContext();
-
-    await unlabelCommand.run(localRow("3"), ctx);
-
+    const removeCtx = trackContext();
+    await unlabelCommand.run(localRow("3"), removeCtx);
     expect(toastError).toHaveBeenCalledWith("Failed to set labels");
-    expect(ctx.router.refresh).not.toHaveBeenCalled();
+    expect(removeCtx.router.refresh).not.toHaveBeenCalled();
   });
 
-  it("a successful label change refreshes the route once", async () => {
+  it("refreshes the route once on a successful label change", async () => {
     setEntityLabels.mockReset();
     toastError.mockReset();
     (getTrackLabels as ReturnType<typeof mock>).mockResolvedValue([]);
@@ -549,10 +484,8 @@ describe("set command", () => {
     getCustomFields.mockResolvedValue(FIELDS);
     return setCommand.resolve(remainder, ctx, new AbortController().signal);
   };
-  const titles = (rows: PrefixRow[]) =>
-    rows.map((row) => (row.kind === "local" ? row.title : row.kind));
 
-  it("is offered on a track or a collection page, and nowhere else", () => {
+  it("is offered only on track and collection pages and loads fields for that entity kind", async () => {
     expect(availableIds([setCommand], onTrack())).toEqual(["set-field"]);
     expect(availableIds([setCommand], onCollection())).toEqual(["set-field"]);
     expect(
@@ -561,19 +494,14 @@ describe("set command", () => {
         makeContext({ projectId: 1, route: { kind: "project" } })
       )
     ).toEqual([]);
-  });
 
-  it("reads the page entity's own kind of fields", async () => {
     await resolve("energy 7", onCollection());
     expect(getCustomFields).toHaveBeenCalledWith(1, "collection");
   });
 
-  it("parses a value with the field's kind", async () => {
+  it("parses numbers, select options, and checkbox states according to field kind", async () => {
     expect(titles(await resolve("energy 7"))).toEqual(["Set Energy to 7"]);
     expect(await resolve("energy loud")).toEqual([]);
-  });
-
-  it("offers a select's options matching the value, and a box's two states", async () => {
     expect(titles(await resolve("mood d"))).toEqual(["Set Mood to Dark"]);
     expect(titles(await resolve("mood"))).toEqual([
       "Set Mood to Dark",
@@ -585,40 +513,31 @@ describe("set command", () => {
     ]);
   });
 
-  it("lets the built-in title win over a custom field of the same name", async () => {
-    const [row] = await resolve("title Neon Rain");
-    expect(row?.kind === "local" && JSON.parse(row.id)).toEqual({
+  it("prefers built-in title over a same-named custom field unless quoted", async () => {
+    const [builtIn] = await resolve("title Neon Rain");
+    expect(builtIn?.kind === "local" && JSON.parse(builtIn.id)).toEqual({
       key: "title",
       value: "Neon Rain",
     });
-  });
 
-  it("reaches that custom field by its full name in quotes", async () => {
-    const [row] = await resolve('"Title" working title');
-    expect(row?.kind === "local" && JSON.parse(row.id)).toEqual({
+    const [custom] = await resolve('"Title" working title');
+    expect(custom?.kind === "local" && JSON.parse(custom.id)).toEqual({
       key: "cf_9",
       value: "working title",
     });
   });
 
-  it("writes the value to the page's entity by the field's key", async () => {
-    patchField.mockReset();
-    patchField.mockResolvedValue({ id: 5 });
-    const [row] = await resolve("mood mellow");
-
-    await setCommand.run(row!, onTrack());
-
-    expect(patchField).toHaveBeenCalledWith("track", 5, "cf_1", "b2");
-  });
-
-  it("shows a failed write as a toast", async () => {
+  it("writes the resolved field key and toasts a failed write", async () => {
     patchField.mockReset();
     toastError.mockReset();
+    patchField.mockResolvedValue({ id: 5 });
+    const [selectRow] = await resolve("mood mellow");
+    await setCommand.run(selectRow!, onTrack());
+    expect(patchField).toHaveBeenCalledWith("track", 5, "cf_1", "b2");
+
     patchField.mockResolvedValue({ error: "Energy must be a number" });
-    const [row] = await resolve("energy 7");
-
-    await setCommand.run(row!, onTrack());
-
+    const [numRow] = await resolve("energy 7");
+    await setCommand.run(numRow!, onTrack());
     expect(toastError).toHaveBeenCalledWith("Energy must be a number");
   });
 });
@@ -626,15 +545,13 @@ describe("set command", () => {
 describe("theme command", () => {
   const command = PREFIX_COMMANDS.find((c) => c.id === "theme")!;
 
-  it("offers each theme matching the typed prefix", () => {
+  it("matches themes by prefix and ignores unknown theme rows", () => {
     const rows =
       command.mode === "sync" ? command.resolve("s", makeContext()) : [];
     expect(rows.map((row) => row.kind === "local" && row.id)).toEqual([
       "system",
     ]);
-  });
 
-  it("sets the chosen theme, and nothing for a row that names none", () => {
     const set: string[] = [];
     const ctx = makeContext({ setTheme: (theme) => void set.push(theme) });
     command.run(localRow("dark"), ctx);

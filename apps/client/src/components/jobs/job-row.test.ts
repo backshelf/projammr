@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Job } from "@workspace/api/api";
 
-import { describeJobRow, groupFailures, jobsAnnouncement } from "./job-row";
+import { groupFailures, jobsAnnouncement } from "./job-row";
 
 const job = (overrides: Partial<Job> = {}) =>
   ({
@@ -19,82 +19,6 @@ const job = (overrides: Partial<Job> = {}) =>
     finishedAt: null,
     ...overrides,
   }) as Job;
-
-const THREE_STEPS = [
-  { key: "decode", label: "Decoding and measuring", weight: 80 },
-  { key: "analyse", label: "Detecting tempo, key and sections", weight: 15 },
-  { key: "store", label: "Saving", weight: 5 },
-];
-
-describe("describeJobRow", () => {
-  it("names the subject in the eyebrow when the server sent one", () => {
-    const row = describeJobRow(job({ subjectLabel: "v3 mix.wav" }), 0);
-
-    expect(row.eyebrow).toBe("Analysing audio · v3 mix.wav");
-  });
-
-  it("drops the subject from the eyebrow when the server sent none", () => {
-    const row = describeJobRow(job({ subjectLabel: null }), 0);
-
-    expect(row.eyebrow).toBe("Analysing audio");
-  });
-
-  it("titles the row with the current step and reads its place in a three-step ladder", () => {
-    const row = describeJobRow(job({ steps: THREE_STEPS, stepIndex: 1 }), 0);
-
-    expect(row.title).toBe("Detecting tempo, key and sections");
-    expect(row.stepLine).toBe("Step 2 of 3");
-  });
-
-  it("hides the step line for a one-step ladder", () => {
-    const row = describeJobRow(
-      job({
-        steps: [{ key: "run", label: "Converting", weight: 1 }],
-        stepIndex: 0,
-      }),
-      0
-    );
-
-    expect(row.stepLine).toBeNull();
-  });
-
-  it("falls back to the kind's label before a run has claimed the row", () => {
-    const row = describeJobRow(
-      job({ status: "queued", steps: [], stepIndex: null }),
-      0
-    );
-
-    expect(row.title).toBe("Analysing audio");
-  });
-
-  it("reads a queued row's place in the server's process-wide queue", () => {
-    const row = describeJobRow(job({ status: "queued", queuePosition: 3 }), 0);
-
-    expect(row.queueLine).toBe("Queued · #3");
-    expect(row.statusLine).toBeNull();
-  });
-
-  it("reads a running row's elapsed time from startedAt and now", () => {
-    const startedAt = "2026-09-13T10:00:00.000Z";
-    const row = describeJobRow(
-      job({ startedAt }),
-      new Date(startedAt).getTime() + 42_000
-    );
-
-    expect(row.statusLine).toBe("42s");
-  });
-
-  it("reads Done and Cancelled for finished rows", () => {
-    expect(describeJobRow(job({ status: "done" }), 0).statusLine).toBe("Done");
-    expect(describeJobRow(job({ status: "cancelled" }), 0).statusLine).toBe(
-      "Cancelled"
-    );
-  });
-
-  it("shows no status line for a failed row", () => {
-    expect(describeJobRow(job({ status: "failed" }), 0).statusLine).toBeNull();
-  });
-});
 
 describe("groupFailures", () => {
   const failed = (id: number, overrides: Partial<Job> = {}) =>
@@ -130,40 +54,31 @@ describe("groupFailures", () => {
 describe("jobsAnnouncement", () => {
   const map = (...jobs: Job[]) => new Map(jobs.map((j) => [j.id, j]));
 
-  it("names a job that was running and has failed", () => {
-    const said = jobsAnnouncement(
-      map(job({ subjectLabel: "v3 mix.wav" })),
-      map(job({ subjectLabel: "v3 mix.wav", status: "failed" }))
-    );
-
-    expect(said).toBe("Analysing audio · v3 mix.wav failed");
+  it("announces single and batch failures transitioning from active", () => {
+    expect(
+      jobsAnnouncement(
+        map(job({ subjectLabel: "v3 mix.wav" })),
+        map(job({ subjectLabel: "v3 mix.wav", status: "failed" }))
+      )
+    ).toBe("Analysing audio · v3 mix.wav failed");
+    expect(
+      jobsAnnouncement(
+        map(job({ id: 1 }), job({ id: 2, status: "queued" })),
+        map(job({ id: 1, status: "failed" }), job({ id: 2, status: "failed" }))
+      )
+    ).toBe("2 background jobs failed");
   });
 
-  it("counts several jobs that failed in one update", () => {
-    const said = jobsAnnouncement(
-      map(job({ id: 1 }), job({ id: 2, status: "queued" })),
-      map(job({ id: 1, status: "failed" }), job({ id: 2, status: "failed" }))
-    );
-
-    expect(said).toBe("2 background jobs failed");
-  });
-
-  it("says the queue finished once the last active job is done", () => {
-    const said = jobsAnnouncement(
-      map(job({ id: 1 })),
-      map(job({ id: 1, status: "done" }))
-    );
-
-    expect(said).toBe("Background jobs finished");
-  });
-
-  it("stays quiet while other jobs are still active", () => {
-    const said = jobsAnnouncement(
-      map(job({ id: 1 }), job({ id: 2, status: "queued" })),
-      map(job({ id: 1, status: "done" }), job({ id: 2 }))
-    );
-
-    expect(said).toBeNull();
+  it("announces queue completion only once the last active job finishes", () => {
+    expect(
+      jobsAnnouncement(
+        map(job({ id: 1 }), job({ id: 2, status: "queued" })),
+        map(job({ id: 1, status: "done" }), job({ id: 2 }))
+      )
+    ).toBeNull();
+    expect(
+      jobsAnnouncement(map(job({ id: 1 })), map(job({ id: 1, status: "done" })))
+    ).toBe("Background jobs finished");
   });
 
   it("stays quiet for jobs it never saw active, as on a project switch", () => {

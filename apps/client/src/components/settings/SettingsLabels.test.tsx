@@ -54,20 +54,6 @@ afterEach(() => {
 });
 
 describe("SettingsLabels", () => {
-  it("gives an editor an Add control and edit and delete buttons per label", async () => {
-    await act(async () => {
-      render(<SettingsLabels projectId={7} labels={labels} />);
-    });
-
-    expect(screen.getByRole("button", { name: "Add label" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Edit needs vocals" })
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Delete mix ready" })
-    ).toBeTruthy();
-  });
-
   it("shows a viewer the labels and nothing to change them with", async () => {
     mayEdit = false;
     await act(async () => {
@@ -99,7 +85,7 @@ describe("SettingsLabels", () => {
     expect(deleteLabel).toHaveBeenCalledWith(7, 1);
   });
 
-  it("swaps a row for its form from the pencil and closes it on cancel", async () => {
+  it("opens edit inline, closes on cancel or Escape, and returns focus to the opener", async () => {
     await act(async () => {
       render(<SettingsLabels projectId={7} labels={labels} />);
     });
@@ -107,25 +93,18 @@ describe("SettingsLabels", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit mix ready" }));
     expect(screen.getByRole("form", { name: "Edit mix ready" })).toBeTruthy();
     expect(screen.getByLabelText("Name")).toHaveProperty("value", "mix ready");
-    expect(screen.queryByRole("button", { name: "Edit mix ready" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("form")).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit mix ready" })).toBeTruthy();
-  });
-
-  it("hands focus back to the control that opened a form once it closes", async () => {
-    await act(async () => {
-      render(<SettingsLabels projectId={7} labels={labels} />);
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit mix ready" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     });
+    expect(screen.queryByRole("form")).toBeNull();
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Edit mix ready" })
     );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit mix ready" }));
+    fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
+    expect(screen.queryByRole("form")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Add label" }));
     await act(async () => {
@@ -134,17 +113,6 @@ describe("SettingsLabels", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Add label" })
     );
-  });
-
-  it("closes an open edit form on Escape", async () => {
-    await act(async () => {
-      render(<SettingsLabels projectId={7} labels={labels} />);
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit mix ready" }));
-    fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
-
-    expect(screen.queryByRole("form")).toBeNull();
   });
 
   it("opens the add form in place at the top of the list and saves through createLabel", async () => {

@@ -73,27 +73,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ProjectStatusControl", () => {
-  it("disables the select until the statuses arrive", () => {
-    getStatuses.mockResolvedValue([]);
-    mount(null);
+  it("disables the select until statuses arrive, then hands up the picked status id", async () => {
+    getStatuses.mockResolvedValue([status(1, "Mixing"), status(2, "Mastered")]);
+    const onChange = mount(null);
 
     expect(screen.getByRole("combobox").hasAttribute("disabled")).toBe(true);
-    expect(getStatuses.mock.calls[0]?.[0]).toBe(3);
-  });
-
-  it("lists the project's statuses once fetched", async () => {
-    getStatuses.mockResolvedValue([status(1, "Mixing"), status(2, "Mastered")]);
-    mount(null);
-    await settle();
-
-    fireEvent.click(screen.getByRole("combobox"));
-    expect(screen.getByRole("option", { name: "Mixing" })).toBeTruthy();
-    expect(screen.getByRole("option", { name: "Mastered" })).toBeTruthy();
-  });
-
-  it("selecting a status hands its id up", async () => {
-    getStatuses.mockResolvedValue([status(1, "Mixing")]);
-    const onChange = mount(null);
+    expect(getStatuses).toHaveBeenCalledWith(3);
     await settle();
 
     pick("Mixing");

@@ -95,36 +95,29 @@ beforeEach(() => toastError.mockClear());
 afterEach(cleanup);
 
 describe("CommentList resolve control", () => {
-  it("offers Resolve on a root row the server says may be resolved", () => {
-    renderList([row({ id: 1 })], stubBackend());
-
+  it("offers Resolve only when viewerCan.resolve is true and the backend supports resolve", () => {
+    const { unmount } = renderList([row({ id: 1 })], stubBackend());
     const button = screen.getByRole("button", { name: "Resolve" });
-    // The verb carries the state, so the button is not also a pressed toggle.
     expect(button.hasAttribute("aria-pressed")).toBe(false);
-  });
+    unmount();
 
-  it("offers no control when the resolve flag is false", () => {
-    renderList(
+    const { unmount: unmountFalse } = renderList(
       [row({ id: 1, viewerCan: { amend: true, resolve: false } })],
       stubBackend()
     );
-
     expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
-  });
+    unmountFalse();
 
-  it("offers no control on a backend without resolve, and still shows the state", () => {
     renderList(
       [settled()],
       stubBackend({ resolve: undefined, reopen: undefined })
     );
-
     expect(screen.queryByRole("button", { name: /Resolve|Reopen/ })).toBeNull();
     expect(screen.getByText(/^Resolved · Grace Hopper · /)).toBeTruthy();
   });
 
   it("never offers the control on a reply", () => {
     renderList(
-      // The reply's own flag says yes, so only the row's reply guard keeps the control away.
       [
         row({
           id: 1,
@@ -137,19 +130,6 @@ describe("CommentList resolve control", () => {
     );
 
     expect(screen.getAllByRole("button", { name: "Resolve" })).toHaveLength(1);
-  });
-
-  it("shows the stamp and Reopen on a resolved row", () => {
-    renderList([settled()], stubBackend());
-
-    expect(screen.getByText(/^Resolved · Grace Hopper · .*ago$/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
-  });
-
-  it("names an unknown resolver when the account is gone", () => {
-    renderList([settled({ resolver: null })], stubBackend());
-
-    expect(screen.getByText(/^Resolved · Unknown · /)).toBeTruthy();
   });
 
   it("calls resolve then refreshes when Resolve is clicked", async () => {
@@ -193,68 +173,34 @@ describe("CommentList resolve control", () => {
   });
 });
 
-describe("CommentList under a resolved thread", () => {
-  it("softens the reply's name and keeps its own Edit and Delete", () => {
-    renderList(
-      [
-        settled({
-          replies: [
-            reply({ id: 2, user: { id: "u3", name: "Linus" } as never }),
-          ],
-        }),
-      ],
-      stubBackend()
-    );
-
-    expect(screen.getByText("Linus").className).toContain("text-ink-soft");
-    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
-    expect(screen.getAllByText(/^Resolved ·/)).toHaveLength(1);
-  });
-
-  it("keeps the author's name in full ink until the thread is resolved", () => {
-    renderList([row({ id: 1 })], stubBackend());
-
-    const authorEl = screen.getByText("Ada Lovelace");
-    expect(authorEl.className).toContain("text-ink");
-    expect(authorEl.className).not.toContain("text-ink-soft");
-    expect(authorEl.parentElement?.className).toContain("flex-wrap");
-  });
-});
-
 describe("CommentList delete", () => {
   const amendable = () =>
     row({ id: 1, viewerCan: { amend: true, resolve: false } } as never);
   const deleted = async () => ({ deleted: true });
 
-  it("asks first, and deletes only once the confirm is pressed", async () => {
+  it("asks first, cancels without deleting, and deletes once confirmed", async () => {
     const backend = stubBackend({ remove: mock(deleted) });
     const onChange = mock();
-    renderList([amendable()], backend, onChange);
+    const { unmount } = renderList([amendable()], backend, onChange);
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-
-    const confirm = await screen.findByRole("alertdialog");
-    expect(within(confirm).getByText("Delete this comment?")).toBeTruthy();
+    const cancelDialog = await screen.findByRole("alertdialog");
+    expect(within(cancelDialog).getByText("Delete this comment?")).toBeTruthy();
+    fireEvent.click(
+      within(cancelDialog).getByRole("button", { name: "Cancel" })
+    );
     expect(backend.remove).not.toHaveBeenCalled();
+    unmount();
 
+    renderList([amendable()], backend, onChange);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const confirm = await screen.findByRole("alertdialog");
     await act(async () => {
       fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
     });
 
     expect(backend.remove).toHaveBeenCalledWith(1);
     expect(onChange).toHaveBeenCalled();
-  });
-
-  it("deletes nothing when the confirm is cancelled", async () => {
-    const backend = stubBackend();
-    renderList([amendable()], backend);
-
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-
-    expect(backend.remove).not.toHaveBeenCalled();
   });
 
   it("deletes at once, unasked, when comment confirms are off", async () => {

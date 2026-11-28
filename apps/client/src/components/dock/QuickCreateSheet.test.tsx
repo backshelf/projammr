@@ -21,37 +21,23 @@ const { QuickCreateSheet } = await import("./QuickCreateSheet");
 afterEach(cleanup);
 
 describe("QuickCreateSheet", () => {
-  it("lists New Track, New Collection, New Session, and New Note for project editors", () => {
-    render(<QuickCreateSheet projectId={4} canEdit />);
-
-    const links = screen.getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual([
-      "New Track",
-      "New Collection",
-      "New Session",
-      "New Note",
+  it("shows project creation links only to editors while keeping New Note for viewers", () => {
+    const { rerender } = render(<QuickCreateSheet projectId={4} canEdit />);
+    expect(
+      screen.getAllByRole("link").map((link) => ({
+        text: link.textContent,
+        href: link.getAttribute("href"),
+      }))
+    ).toEqual([
+      { text: "New Track", href: "/project/4/track/new" },
+      { text: "New Collection", href: "/project/4/collection/new" },
+      { text: "New Session", href: "/project/4/session/new" },
+      { text: "New Note", href: "/notes/new" },
     ]);
-    expect(
-      screen.getByRole("link", { name: "New Track" }).getAttribute("href")
-    ).toBe("/project/4/track/new");
-    expect(
-      screen.getByRole("link", { name: "New Collection" }).getAttribute("href")
-    ).toBe("/project/4/collection/new");
-    expect(
-      screen.getByRole("link", { name: "New Session" }).getAttribute("href")
-    ).toBe("/project/4/session/new");
-    expect(
-      screen.getByRole("link", { name: "New Note" }).getAttribute("href")
-    ).toBe("/notes/new");
-  });
 
-  it("gates project creations for viewers while keeping New Note", () => {
-    render(<QuickCreateSheet projectId={4} canEdit={false} />);
-
-    const links = screen.getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["New Note"]);
-    expect(screen.queryByRole("link", { name: "New Track" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "New Collection" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "New Session" })).toBeNull();
+    rerender(<QuickCreateSheet projectId={4} canEdit={false} />);
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(
+      ["New Note"]
+    );
   });
 });

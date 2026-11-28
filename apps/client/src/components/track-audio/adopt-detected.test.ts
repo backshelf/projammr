@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { adoptKeyPatches, adoptTempoPatch } from "./adopt-detected";
 
-describe("adoptKeyPatches", () => {
-  it("splits a detected key into a rootNote and a scale patch on the main session", () => {
+describe("adopt-detected", () => {
+  it("splits a detected key into rootNote/scale session patches and rejects missing modes", () => {
     expect(adoptKeyPatches(42, "F♯ minor")).toEqual([
       {
         entityType: "session",
@@ -17,15 +17,10 @@ describe("adoptKeyPatches", () => {
         value: "minor",
       },
     ]);
-  });
-
-  it("returns null for a key string with no recognisable mode", () => {
     expect(adoptKeyPatches(42, "F♯")).toBeNull();
   });
-});
 
-describe("adoptTempoPatch", () => {
-  it("writes the detected tempo as a string, matching the session's own field", () => {
+  it("writes the detected tempo as a string matching the session field", () => {
     expect(adoptTempoPatch(42, 128.4)).toEqual({
       entityType: "session",
       entityId: 42,

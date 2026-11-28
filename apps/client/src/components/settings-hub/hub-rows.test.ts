@@ -57,7 +57,7 @@ describe("HubRowsStore.landed", () => {
 });
 
 describe("HubRowsStore.attach", () => {
-  it("re-reads and repaints when its seed is older than a settled write", async () => {
+  it("re-reads and repaints on every restore of a seed outdated by a settled write", async () => {
     const queue = new SettingsWriteQueue(async () => ({}));
     const read = countingRead({ [KEY]: row(true) });
     // The page mounts with its server read, and the caller leaves it.
@@ -65,7 +65,7 @@ describe("HubRowsStore.attach", () => {
     new HubRowsStore(seed, null, read).attach(queue);
 
     // A change lands elsewhere, then Back restores the page's payload from
-    // the router cache, old read and all.
+    // the router cache, old read and all — including across repeated visits.
     await queue.write("user", "someone", { "editor.rhymePrefix": "!" });
     const restored = new HubRowsStore(seed, null, read);
     restored.attach(queue);
@@ -73,19 +73,7 @@ describe("HubRowsStore.attach", () => {
 
     expect(read.calls).toBe(1);
     expect(restored.row(KEY)).toEqual(row(true));
-  });
 
-  it("re-reads again on a second restore of the same outdated seed", async () => {
-    const queue = new SettingsWriteQueue(async () => ({}));
-    const read = countingRead({ [KEY]: row(true) });
-    const seed: HubRows = { [KEY]: row(false) };
-    new HubRowsStore(seed, null, read).attach(queue);
-    await queue.write("user", "someone", { "editor.rhymePrefix": "!" });
-
-    // Back, away, and Back again: the router cache hands back the same stale
-    // seed both times, so both mounts must re-read rather than show it.
-    new HubRowsStore(seed, null, read).attach(queue);
-    await settle();
     const again = new HubRowsStore(seed, null, read);
     again.attach(queue);
     await settle();
@@ -123,12 +111,6 @@ describe("HubRowsStore.attach", () => {
     await settle();
 
     expect(read.calls).toBe(0);
-  });
-
-  it("is a no-op without a queue, such as in a test with no SettingsProvider", () => {
-    const read = countingRead();
-    const store = new HubRowsStore({}, null, read);
-    expect(() => store.attach(null)).not.toThrow();
   });
 });
 

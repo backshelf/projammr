@@ -5,28 +5,16 @@ import {
   loudnessStripReference,
 } from "./loudness-strip";
 
-describe("loudnessStripFractions", () => {
-  it("maps the ruler's floor and ceiling to 0 and 1", () => {
-    expect(loudnessStripFractions([-28, 0], 2)).toEqual([0, 1]);
-  });
-
-  it("maps the midpoint to one half", () => {
-    expect(loudnessStripFractions([-14], 1)).toEqual([0.5]);
-  });
-
-  it("carries a bucket with no reading through as null", () => {
+describe("loudness-strip", () => {
+  it("maps floor/midpoint/ceiling to 0..1 and preserves null buckets", () => {
+    expect(loudnessStripFractions([-28, -14, 0], 3)).toEqual([0, 0.5, 1]);
     expect(loudnessStripFractions([null, null], 2)).toEqual([null, null]);
   });
-});
 
-describe("loudnessStripReference", () => {
-  it("sits at the half-way point for the default −14 LUFS reference", () => {
+  it("positions the reference line from the visuals policy target", () => {
     expect(loudnessStripReference(DEFAULT_VISUALS.loudnessReferenceLufs)).toBe(
       0.5
     );
-  });
-
-  it("follows the visuals policy's reference", () => {
     expect(loudnessStripReference(-7)).toBe(0.75);
   });
 });

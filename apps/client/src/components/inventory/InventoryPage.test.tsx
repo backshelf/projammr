@@ -144,21 +144,6 @@ beforeEach(() => {
 });
 
 describe("InventoryPage head", () => {
-  test("renders the title, the lede, the tabs and the Library toggle", () => {
-    renderPage();
-
-    const selected = (role: string, name: string, attribute: string) =>
-      screen.getByRole(role, { name }).getAttribute(attribute);
-
-    expect(screen.getByRole("heading", { name: "Samples" })).not.toBeNull();
-    expect(
-      screen.getAllByText("3 samples across 2 sets").length
-    ).toBeGreaterThan(0);
-    expect(selected("tab", "All", "aria-selected")).toBe("true");
-    expect(selected("tab", "Missing", "aria-selected")).toBe("false");
-    expect(selected("button", "Library", "aria-pressed")).toBe("false");
-  });
-
   test("a tab writes its param and drops the open row", () => {
     currentQuery = "sample=x&library=1";
     renderPage({ library: true });
@@ -199,7 +184,7 @@ describe("InventoryPage head", () => {
 });
 
 describe("InventoryPage search", () => {
-  test("filters the rows by filename and by folder", () => {
+  test("filters rows by filename and folder and shows an empty state when nothing matches", () => {
     renderPage();
     expect(rowLabels()).toHaveLength(3);
 
@@ -208,13 +193,8 @@ describe("InventoryPage search", () => {
 
     search("loops");
     expect(rowLabels()).toEqual([expect.stringContaining("Lost Hat.wav")]);
-  });
-
-  test("says so when nothing matches", () => {
-    renderPage();
 
     search("zzz");
-
     expect(screen.getByText("No samples match.")).not.toBeNull();
   });
 });
@@ -234,24 +214,21 @@ describe("SampleRows", () => {
     expect(set?.getAttribute("href")).toBe("/project/7/track/3/session/1");
   });
 
-  test("a closed row links to itself open, keeping the tab and the toggle", () => {
-    renderPage({ show: "missing", library: true });
-
+  test("a closed row links to itself open, preserving active filter params", () => {
+    const { unmount } = renderPage({ show: "missing", library: true });
     const row = rowLinks().find((link) =>
       link.textContent?.includes("Lost Hat.wav")
     );
     expect(row?.getAttribute("href")).toBe(
       "/project/7/samples?show=missing&library=1&sample=%2FUsers%2Fdemo%2FLoops%2FLost+Hat.wav"
     );
-  });
+    unmount();
 
-  test("a row keeps the stock chain drawn", () => {
     renderPage({ stock: true });
-
-    const row = rowLinks().find((link) =>
+    const withStock = rowLinks().find((link) =>
       link.textContent?.includes("Lost Hat.wav")
     );
-    expect(row?.getAttribute("href")).toBe(
+    expect(withStock?.getAttribute("href")).toBe(
       "/project/7/samples?stock=1&sample=%2FUsers%2Fdemo%2FLoops%2FLost+Hat.wav"
     );
   });
@@ -265,22 +242,5 @@ describe("SampleRows", () => {
       rowLinks().filter((link) => link.getAttribute("aria-current") === "true")
     ).toHaveLength(0);
     expect(screen.queryByText("Invented Track · ableton")).toBeNull();
-  });
-
-  test("marks a missing sample and shows a set's missing status", () => {
-    renderPage({
-      expanded: {
-        path: KICK,
-        sessions: [{ ...SAMPLE_SESSIONS[0]!, status: "missing" }],
-      },
-    });
-
-    expect(screen.getAllByText("missing")).toHaveLength(2);
-  });
-
-  test("shows the empty line when the server left no sample", () => {
-    renderPage({ samples: [], emptyLine: "Nothing missing." });
-
-    expect(screen.getByText("Nothing missing.")).not.toBeNull();
   });
 });

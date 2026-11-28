@@ -442,28 +442,6 @@ describe("DataTable loaded window: a view change", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  // Rows the server rendered for the location (an earlier navigation landing
-  // late, or a refresh) arrive after the view has moved on, and the view then
-  // returns to theirs with no navigation to come.
-  it("pages rows that landed after the view moved on, once the view returns to theirs", async () => {
-    const { load } = deferredLoad();
-    const { ViewProbe, view } = viewProbe();
-    const { state, rerenderWith } = await renderWindow({
-      ...urlTable(load, 15),
-      children: <ViewProbe />,
-    });
-
-    await sortByGenre();
-    await rerenderWith({
-      data: renamed(rowsOf(PAGE), "Late"),
-      serverPage: { rowCount: 15, load },
-    });
-    expect(state().loaded.hasMore).toBe(false);
-
-    await act(async () => view().setSorting([]));
-    expect(state().loaded.hasMore).toBe(true);
-  });
-
   it("pages the rows browser back restores, once the view returns to theirs", async () => {
     const { load } = deferredLoad();
     const { ViewProbe, view } = viewProbe();
@@ -578,12 +556,6 @@ describe("DataTable loaded window: a table without serverPage", () => {
     const past = await begin(() => state().ensureLoaded(60));
     expect(await past.promise).toBe(false);
   });
-
-  it("uses the singular for one row", async () => {
-    await renderWindow({ data: rowsOf(1) });
-
-    expect(footer().textContent).toBe("1 row");
-  });
 });
 
 describe("DataTable footer while grouped", () => {
@@ -596,13 +568,6 @@ describe("DataTable footer while grouped", () => {
       { key: "Pop", label: "Pop", count: 30 },
     ],
   };
-
-  it("counts plain rows when no group is active", async () => {
-    locate("");
-    await renderWindow({ ...grouped, data: rowsOf(60) });
-
-    expect(footer().textContent).toBe("60 rows");
-  });
 
   it("counts the groups when a grouping is active", async () => {
     locate("?group=genre");

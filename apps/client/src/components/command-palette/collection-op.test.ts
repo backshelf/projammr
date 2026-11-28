@@ -3,13 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { matchCollectionOpPrefix, planCollectionOp } from "./collection-op";
 
 describe("matchCollectionOpPrefix", () => {
-  it("recognises add anywhere", () => {
+  it("recognises add anywhere, and move only when scoped to a collection", () => {
     expect(matchCollectionOpPrefix("add low tide", { canMove: false })).toEqual(
       { verb: "add", remainder: "low tide" }
     );
-  });
-
-  it("only offers move when the page is scoped to a collection", () => {
     expect(matchCollectionOpPrefix("move low tide", { canMove: false })).toBe(
       null
     );
@@ -20,13 +17,13 @@ describe("matchCollectionOpPrefix", () => {
 });
 
 describe("planCollectionOp", () => {
-  it("adds straight to the target", () => {
+  it("adds directly to the target collection", () => {
     expect(
       planCollectionOp({ verb: "add", trackId: 7, trackTitle: "t" }, 3)
     ).toEqual([{ kind: "add", collectionId: 3, trackId: 7 }]);
   });
 
-  it("moves out of the source collection, never the target", () => {
+  it("moves by removing from source then adding to target", () => {
     expect(
       planCollectionOp(
         { verb: "move", trackId: 7, trackTitle: "t", fromCollectionId: 2 },
@@ -38,16 +35,13 @@ describe("planCollectionOp", () => {
     ]);
   });
 
-  it("does nothing when moving into the collection the track is already in", () => {
+  it("refuses a move into the same collection or without a source collection", () => {
     expect(
       planCollectionOp(
         { verb: "move", trackId: 7, trackTitle: "t", fromCollectionId: 3 },
         3
       )
     ).toBe(null);
-  });
-
-  it("refuses a move with no source", () => {
     expect(
       planCollectionOp({ verb: "move", trackId: 7, trackTitle: "t" }, 3)
     ).toBe(null);

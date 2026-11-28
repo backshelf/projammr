@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { TodayRender } from "./playable";
-import { formatVersionRange, groupTodayRenders } from "./render-groups";
+import { groupTodayRenders } from "./render-groups";
 
 const mkRender = (id: number, trackId: number, version: number) =>
   ({
@@ -10,14 +10,6 @@ const mkRender = (id: number, trackId: number, version: number) =>
     createdAt: "2026-11-28T00:00:00.000Z",
     asset: { name: `v${version}.wav` },
   }) as unknown as TodayRender;
-
-describe("formatVersionRange", () => {
-  it("formats single, contiguous, and non-contiguous versions", () => {
-    expect(formatVersionRange([2])).toBe("v2");
-    expect(formatVersionRange([4, 3])).toBe("v3–v4");
-    expect(formatVersionRange([1, 3, 5])).toBe("v1, v3, v5");
-  });
-});
 
 describe("groupTodayRenders", () => {
   it("groups repeated versions by track and keeps the newest version playable", () => {

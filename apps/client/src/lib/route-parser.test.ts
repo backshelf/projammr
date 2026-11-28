@@ -1,9 +1,42 @@
 import { describe, expect, it } from "bun:test";
+import { collectionRoutes } from "@/entities/collection/routes";
+import { projectRoutes } from "@/entities/project/routes";
+import { sessionRoutes } from "@/entities/session/routes";
+import { trackRoutes } from "@/entities/track/routes";
 import { parseRoute, routeSegments, type ParsedRoute } from "./route-parser";
+import type { RouteDeclaration } from "./route-pattern";
 
-const roundTrip = (path: string) => routeSegments(parseRoute(path.split("/")));
+const ALL_ROUTES: readonly RouteDeclaration[] = [
+  ...projectRoutes,
+  ...collectionRoutes,
+  ...trackRoutes,
+  ...sessionRoutes,
+];
 
-/** One route object of every kind `ParsedRoute` declares, project root included. */
+const VALID_PATHS = [
+  "track/12",
+  "collection/3/track/12",
+  "collection/3",
+  "collection/3/track/12/session/7",
+  "collection/3/session/7",
+  "track/12/session/7",
+  "session/7",
+  "track/new",
+  "collection/3/track/new",
+  "track/all",
+  "track/archived",
+  "collection/new",
+  "collection/all",
+  "session/new",
+  "collection/3/session/new",
+  "session/all",
+  "plugins",
+  "samples",
+  "repo/5",
+  "session/7/history",
+  "collection/3/track/12/session/7/history",
+];
+
 const ONE_OF_EVERY_KIND: readonly ParsedRoute[] = [
   { kind: "project" },
   { kind: "track", trackId: 12 },
@@ -22,7 +55,6 @@ const ONE_OF_EVERY_KIND: readonly ParsedRoute[] = [
   { kind: "repo", repoId: 5 },
 ];
 
-/** Segment lists no declaration matches: bad ids, wrong order, or a shape no route declares. */
 const MALFORMED_SEGMENTS: readonly string[][] = [
   ["track", "007"],
   ["track", "1e3"],
@@ -39,10 +71,8 @@ const MALFORMED_SEGMENTS: readonly string[][] = [
   ["collection", "2", "settings"],
   ["settings"],
   ["settings", "labels"],
-  ["settings", "garbage"],
   ["session", "7", "plugins"],
   ["samples", "extra"],
-  ["session", "7", "samples"],
   ["collection", "3", "track", "all"],
   ["repo"],
   ["repo", "0"],
@@ -50,40 +80,35 @@ const MALFORMED_SEGMENTS: readonly string[][] = [
   ["session", "7", "repo", "5"],
 ];
 
-describe("routeSegments", () => {
-  it.each([
-    "track/12",
-    "collection/3/track/12",
-    "collection/3",
-    "collection/3/track/12/session/7",
-    "session/7",
-    "track/new",
-    "collection/3/track/new",
-    "track/all",
-    "track/archived",
-    "collection/new",
-    "collection/all",
-    "session/new",
-    "session/all",
-    "plugins",
-    "samples",
-    "repo/5",
-    "session/7/history",
-    "collection/3/track/12/session/7/history",
-  ])("round-trips /%s", (path) => {
-    expect(roundTrip(path).join("/")).toBe(path);
+describe("route-parser", () => {
+  it("matches every valid URL shape uniquely and round-trips through routeSegments", () => {
+    for (const path of VALID_PATHS) {
+      const segments = path.split("/");
+      const matches = ALL_ROUTES.filter(
+        (route) => route.match(segments) !== null
+      );
+      expect(matches).toHaveLength(1);
+      expect(routeSegments(parseRoute(segments)).join("/")).toBe(path);
+    }
   });
 
-  it("parses a session's history with no parent track or collection", () => {
-    expect(parseRoute(["session", "7", "history"])).toEqual({
-      kind: "session-history",
-      sessionId: 7,
-      trackId: undefined,
-      collectionId: undefined,
-    });
+  it("round-trips every ParsedRoute kind in reverse and declares each kind once", () => {
+    const kinds = ALL_ROUTES.map((route) => route.kind);
+    expect(new Set(kinds).size).toBe(kinds.length);
+
+    for (const route of ONE_OF_EVERY_KIND) {
+      expect(parseRoute(routeSegments(route))).toEqual(route);
+    }
+    expect(routeSegments({ kind: "not-found" })).toEqual([]);
   });
 
-  it("parses a session's history with a parent track and collection", () => {
+  it("rejects non-canonical ids, wrong hierarchy orders, and undeclared shapes as not-found", () => {
+    for (const segments of MALFORMED_SEGMENTS) {
+      expect(parseRoute(segments)).toEqual({ kind: "not-found" });
+    }
+  });
+
+  it("preserves optional parent ids on session-history and distinguishes track/archived from track/:id", () => {
     expect(
       parseRoute(["collection", "3", "track", "12", "session", "7", "history"])
     ).toEqual({
@@ -92,32 +117,6 @@ describe("routeSegments", () => {
       trackId: 12,
       collectionId: 3,
     });
-  });
-
-  it("addresses the project root with no segments", () => {
-    expect(routeSegments({ kind: "project" })).toEqual([]);
-  });
-
-  it("has nothing to address for an unknown route", () => {
-    expect(routeSegments({ kind: "not-found" })).toEqual([]);
-  });
-
-  it("keeps the parent collection of a new session", () => {
-    const route: ParsedRoute = { kind: "session-new", collectionId: 3 };
-    expect(routeSegments(route)).toEqual(["collection", "3", "session", "new"]);
-  });
-});
-
-describe("parseRoute", () => {
-  it.each(MALFORMED_SEGMENTS)("parses %j as not-found", (...segments) => {
-    expect(parseRoute(segments)).toEqual({ kind: "not-found" });
-  });
-
-  it("new and all routes carry no id", () => {
-    expect(Object.keys(parseRoute(["track", "new"]))).toEqual(["kind"]);
-  });
-
-  it("reads track/archived as the archived list, never as a track id", () => {
     expect(parseRoute(["track", "archived"])).toEqual({
       kind: "track-archived",
     });
@@ -126,10 +125,5 @@ describe("parseRoute", () => {
       trackId: 12,
       collectionId: undefined,
     });
-  });
-
-  // Copied because `it.each` takes a mutable array.
-  it.each([...ONE_OF_EVERY_KIND])("round-trips %j in reverse", (route) => {
-    expect(parseRoute(routeSegments(route))).toEqual(route);
   });
 });

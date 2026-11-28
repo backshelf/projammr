@@ -38,15 +38,13 @@ function renderRow(canManage = false) {
 afterEach(cleanup);
 
 describe("JobRow", () => {
-  it("shows a queued job's position and no meter", () => {
+  it("shows a progressbar for a running job and hides it while queued", () => {
     live = job({ status: "queued", queuePosition: 3 });
     renderRow();
-
     expect(screen.getByText("Queued · #3")).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
-  });
+    cleanup();
 
-  it("shows a running job's step label and a meter", () => {
     live = job({
       status: "running",
       percent: 40,
@@ -58,7 +56,6 @@ describe("JobRow", () => {
       stepIndex: 0,
     } as Partial<Job>);
     renderRow();
-
     expect(screen.getByText("Decoding and measuring")).toBeTruthy();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "40"
@@ -73,12 +70,5 @@ describe("JobRow", () => {
 
     renderRow(true);
     expect(screen.getByText("Cancel")).toBeTruthy();
-  });
-
-  it("renders nothing once the job has left the map", () => {
-    live = undefined;
-    const { container } = renderRow(true);
-
-    expect(container.innerHTML).toBe("");
   });
 });

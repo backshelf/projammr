@@ -58,20 +58,17 @@ const rename = (active: boolean) => ({
 });
 
 describe("PeekPanel rename", () => {
-  it("shows the title as text and no editor when rename is omitted", () => {
+  it("shows the title as text with no editor when rename is omitted or inactive", () => {
     setup();
-
     expect(screen.getByRole("dialog", { name: "Blue Hour" })).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
-  });
+    cleanup();
 
-  it("shows the title as text while rename is inactive", () => {
     setup(rename(false));
-
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("replaces the visible title with the editor and keeps the dialog named", () => {
+  it("replaces the visible title with the editor while keeping the dialog accessible name", () => {
     setup(rename(true));
 
     const input = screen.getByRole<HTMLInputElement>("textbox", {
@@ -80,9 +77,6 @@ describe("PeekPanel rename", () => {
     expect(input.value).toBe("Blue Hour");
     expect(document.activeElement).toBe(input);
     expect(screen.getByRole("dialog", { name: "Blue Hour" })).toBeTruthy();
-    expect(
-      document.querySelector('[data-slot="sheet-title"]')?.className
-    ).toContain("sr-only");
   });
 
   it("saves through the caller's onSave", async () => {

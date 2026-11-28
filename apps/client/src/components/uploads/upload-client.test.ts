@@ -24,7 +24,7 @@ describe("tooBigMaximum", () => {
     ).toBe(41943040);
   });
 
-  it("is null for a validation failure of another kind", () => {
+  it("is null for non-too_big validation issues and non-issue failures", () => {
     expect(
       tooBigMaximum({
         error: "Invalid request",
@@ -37,9 +37,6 @@ describe("tooBigMaximum", () => {
         },
       })
     ).toBeNull();
-  });
-
-  it("is null for a failure that carries no issues", () => {
     expect(tooBigMaximum({ error: "Network error" })).toBeNull();
     expect(
       tooBigMaximum({

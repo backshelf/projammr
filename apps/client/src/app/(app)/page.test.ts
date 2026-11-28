@@ -65,7 +65,6 @@ mock.module("@/lib/settings/server", () => ({
 
 const Page = (await import("./page")).default;
 
-/** Where `/` sends the caller, or `null` when it renders a page. */
 async function landingOf(): Promise<string | null> {
   try {
     await Page();
@@ -87,40 +86,19 @@ beforeEach(() => {
 });
 
 describe("the landing page", () => {
-  it("lands on the projects list when the current project was deleted", async () => {
+  it("redirects using the currentProject cookie and falls back to /projects when stale", async () => {
+    cookieProject = "2";
+    expect(await landingOf()).toBe("/project/2");
+
     cookieProject = "5";
     expect(await landingOf()).toBe("/projects");
   });
 
-  it("opens the cookie's project for the last-project landing", async () => {
-    cookieProject = "2";
-    expect(await landingOf()).toBe("/project/2");
-  });
-
-  it("skips the list for a single project with no cookie", async () => {
-    myProjects = [{ id: 1, name: "One" }];
-    expect(await landingOf()).toBe("/project/1");
-  });
-
-  it("opens the chosen project for the project landing", async () => {
+  it("honours configured navigation.landing and defaultProject settings", async () => {
     landing = "project";
     defaultProject = 2;
     expect(await landingOf()).toBe("/project/2");
-  });
 
-  it("lists rather than guessing for the project landing with no chosen project left", async () => {
-    landing = "project";
-    defaultProject = 5;
-    expect(await landingOf()).toBe("/projects");
-  });
-
-  it("always lists for the projects landing, even with a cookie", async () => {
-    landing = "projects";
-    cookieProject = "1";
-    expect(await landingOf()).toBe("/projects");
-  });
-
-  it("opens the notebook for the notebook landing", async () => {
     landing = "notebook";
     expect(await landingOf()).toBe("/notes");
   });

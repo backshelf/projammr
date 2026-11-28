@@ -57,37 +57,19 @@ describe("ProjectForm", () => {
     expect(createProject).not.toHaveBeenCalled();
   });
 
-  it("shows 'Name this link' for a blank link name and blocks submit", async () => {
+  it("blocks submit for a blank link name or invalid link URL", async () => {
     await renderProjectForm();
 
     fireEvent.change(screen.getByLabelText("Name (required)"), {
       target: { value: "My Project" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add link" }));
-    fireEvent.change(screen.getByLabelText("URL"), {
-      target: { value: "https://example.com" },
-    });
-    await submit();
-
-    expect(screen.getByText("Name this link")).toBeTruthy();
-    expect(createProject).not.toHaveBeenCalled();
-  });
-
-  it("shows 'Enter a valid URL, including https://' for a bad link URL", async () => {
-    await renderProjectForm();
-
-    fireEvent.change(screen.getByLabelText("Name (required)"), {
-      target: { value: "My Project" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Website" },
-    });
     fireEvent.change(screen.getByLabelText("URL"), {
       target: { value: "not-a-url" },
     });
     await submit();
 
+    expect(screen.getByText("Name this link")).toBeTruthy();
     expect(
       screen.getByText("Enter a valid URL, including https://")
     ).toBeTruthy();

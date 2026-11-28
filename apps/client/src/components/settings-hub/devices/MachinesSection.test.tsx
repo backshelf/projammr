@@ -170,10 +170,17 @@ describe("MachinesSection with no machine", () => {
 });
 
 describe("MachinesSection's rows", () => {
-  it("shows each machine's platform, version and state in words", () => {
+  it("shows each machine's state, anchor, session/repo links, and scoped Never here folders", () => {
     mount(
       list([
-        machine(),
+        machine({
+          openSession: { id: 9, name: "science123", projectId: 3 },
+          pushedRepos: [
+            { id: 7, name: "Night Drive", projectId: 3 },
+            { id: 8, name: "Demos", projectId: 4 },
+          ],
+          neverHere: [{ id: 21, folder: "/Users/s/Bounces" }],
+        }),
         machine({
           id: LAPTOP,
           name: "Laptop",
@@ -184,53 +191,16 @@ describe("MachinesSection's rows", () => {
     );
 
     const studio = row("Studio Mac");
+    expect(studio.id).toBe(`machine-${STUDIO}`);
+    expect(studio.getAttribute("tabindex")).toBe("-1");
     expect(within(studio).getByText("macOS")).toBeTruthy();
     expect(within(studio).getByText("dit 0.10.0")).toBeTruthy();
     expect(within(studio).getByText("online")).toBeTruthy();
-    const laptop = row("Laptop");
-    expect(within(laptop).getByText("Last seen 3 hours ago")).toBeTruthy();
-    expect(within(laptop).queryByText("online")).toBeNull();
-  });
-
-  it("gives each row the anchor its #machine-<id> link names", () => {
-    mount(list([machine(), machine({ id: LAPTOP, name: "Laptop" })]));
-
-    expect(row("Studio Mac").id).toBe(`machine-${STUDIO}`);
-    expect(row("Laptop").id).toBe(`machine-${LAPTOP}`);
-    // Focusable by the script that lands on it, but not a tab stop of its own.
-    expect(row("Studio Mac").getAttribute("tabindex")).toBe("-1");
-  });
-
-  it("links the set open on the machine to its session page", () => {
-    mount(
-      list([
-        machine({ openSession: { id: 9, name: "science123", projectId: 3 } }),
-        machine({ id: LAPTOP, name: "Laptop" }),
-      ])
-    );
-
     expect(
-      within(row("Studio Mac"))
+      within(studio)
         .getByRole("link", { name: "science123" })
         .getAttribute("href")
     ).toBe("/project/3/session/9");
-    expect(within(row("Laptop")).queryByText(/^Open:/)).toBeNull();
-  });
-
-  it("links the repos a machine has pushed to their pages", () => {
-    mount(
-      list([
-        machine({
-          pushedRepos: [
-            { id: 7, name: "Night Drive", projectId: 3 },
-            { id: 8, name: "Demos", projectId: 4 },
-          ],
-        }),
-        machine({ id: LAPTOP, name: "Laptop" }),
-      ])
-    );
-
-    const studio = row("Studio Mac");
     expect(
       within(studio)
         .getByRole("link", { name: "Night Drive" })
@@ -239,23 +209,16 @@ describe("MachinesSection's rows", () => {
     expect(
       within(studio).getByRole("link", { name: "Demos" }).getAttribute("href")
     ).toBe("/project/4/repo/8");
-    expect(within(studio).getByRole("list", { name: "Pushed" })).toBeTruthy();
-    expect(within(row("Laptop")).queryByText("Pushed")).toBeNull();
-  });
-
-  it("lists a machine's Never here folders under it, and no other machine's", () => {
-    mount(
-      list([
-        machine({ neverHere: [{ id: 21, folder: "/Users/s/Bounces" }] }),
-        machine({ id: LAPTOP, name: "Laptop" }),
-      ])
-    );
-
-    const folders = within(row("Studio Mac")).getByRole("list", {
-      name: "Never here",
-    });
+    const folders = within(studio).getByRole("list", { name: "Never here" });
     expect(within(folders).getByText("/Users/s/Bounces")).toBeTruthy();
-    expect(within(row("Laptop")).queryByText("Never here")).toBeNull();
+
+    const laptop = row("Laptop");
+    expect(laptop.id).toBe(`machine-${LAPTOP}`);
+    expect(within(laptop).getByText("Last seen 3 hours ago")).toBeTruthy();
+    expect(within(laptop).queryByText("online")).toBeNull();
+    expect(within(laptop).queryByText(/^Open:/)).toBeNull();
+    expect(within(laptop).queryByText("Pushed")).toBeNull();
+    expect(within(laptop).queryByText("Never here")).toBeNull();
   });
 });
 
@@ -275,7 +238,7 @@ describe("MachinesSection's Not a bounce files", () => {
     },
   ];
 
-  it("lists them once, above the machines, a file the app cannot name by its fingerprint", () => {
+  it("lists them once, above the machines, falling back to fingerprint when unnamed", () => {
     mount(list([machine(), machine({ id: LAPTOP, name: "Laptop" })], files));
 
     const bounces = screen.getByRole("list", { name: "Not a bounce" });
@@ -284,17 +247,10 @@ describe("MachinesSection's Not a bounce files", () => {
     );
     expect(within(bounces).getByText("Night v3.wav")).toBeTruthy();
     expect(within(bounces).getByText("dit:200:def")).toBeTruthy();
-    // Above the machine rows in the page.
     expect(
       bounces.compareDocumentPosition(row("Studio Mac")) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
-  });
-
-  it("leaves the list out when there are none", () => {
-    mount(list([machine()]));
-
-    expect(screen.queryByText("Not a bounce")).toBeNull();
   });
 
   it("takes a file back by its own named button", async () => {

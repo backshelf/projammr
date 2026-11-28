@@ -54,19 +54,14 @@ describe("TableColumnsControl", () => {
     expect(screen.queryByRole("switch", { name: "" })).toBeNull();
   });
 
-  it("a toggle writes only the columns that differ from the table's default", () => {
-    const onChange = mount({ bpm: false });
-
+  it("writes only columns that differ from table defaults when hiding or showing", () => {
+    const onHide = mount({ bpm: false });
     fireEvent.click(screen.getByRole("switch", { name: "Title" }));
+    expect(onHide).toHaveBeenCalledWith({ title: false, bpm: false });
+    cleanup();
 
-    expect(onChange).toHaveBeenCalledWith({ title: false, bpm: false });
-  });
-
-  it("showing a hidden-by-default column writes it as shown", () => {
-    const onChange = mount({});
-
+    const onShow = mount({});
     fireEvent.click(screen.getByRole("switch", { name: "ISRC" }));
-
-    expect(onChange).toHaveBeenCalledWith({ isrc: true });
+    expect(onShow).toHaveBeenCalledWith({ isrc: true });
   });
 });

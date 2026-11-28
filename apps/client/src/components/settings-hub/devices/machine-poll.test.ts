@@ -70,7 +70,13 @@ describe("createMachinePoll", () => {
     expect(clock.reads).toBe(2);
   });
 
-  it("reads nothing while hidden, and at once when shown again", async () => {
+  it("reads nothing while hidden (including starting hidden), and reads at once when shown", async () => {
+    const hiddenStart = harness();
+    hiddenStart.poll.setVisible(false);
+    hiddenStart.poll.start();
+    hiddenStart.advance(MACHINE_POLL_MS * 2);
+    expect(hiddenStart.reads).toBe(0);
+
     const clock = harness();
     clock.poll.start();
     clock.poll.setVisible(false);
@@ -83,15 +89,6 @@ describe("createMachinePoll", () => {
     expect(clock.reads).toBe(1);
     await clock.answer(0, ["a"]);
     expect(clock.pending).toBe(1);
-  });
-
-  it("starts hidden without reading until shown", () => {
-    const clock = harness();
-    clock.poll.setVisible(false);
-    clock.poll.start();
-
-    clock.advance(MACHINE_POLL_MS * 2);
-    expect(clock.reads).toBe(0);
   });
 
   it("keeps one read out at a time, reading once more after one asked for meanwhile", async () => {

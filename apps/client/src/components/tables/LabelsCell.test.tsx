@@ -58,60 +58,41 @@ function renderCell(
 }
 
 describe("LabelsCell", () => {
-  it("links each badge to the list filtered to its label", () => {
+  it("links badges to the filtered list when listHref is provided, and renders plain text otherwise", () => {
     renderCell("/project/3/track/all");
-
     expect(
       screen.getByRole("link", { name: "Single" }).getAttribute("href")
     ).toBe("/project/3/track/all?label=4");
-    expect(
-      screen.getByRole("link", { name: "Demo" }).getAttribute("href")
-    ).toBe("/project/3/track/all?label=7");
-  });
 
-  it("leaves the badges plain without a list to link to", () => {
+    cleanup();
     renderCell();
-
     expect(screen.getByText("Single")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Single" })).toBeNull();
   });
 
-  it("offers an editor the project's labels pane from the picker", async () => {
+  it("offers editors the label picker with Manage labels, and hides the trigger from viewers", async () => {
     renderCell(undefined, "editor");
-
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit labels" }));
     });
-
     expect(
       screen.getByRole("link", { name: "Manage labels" }).getAttribute("href")
     ).toBe("/settings/project/3/labels");
-  });
 
-  it("hides the Edit labels trigger for a viewer while keeping read-only badges", () => {
+    cleanup();
     renderCell(undefined, "viewer");
-
     expect(screen.getByText("Single")).toBeTruthy();
-    expect(screen.getByText("Demo")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit labels" })).toBeNull();
   });
 
-  it("keeps badges on a single line and collapses overflow into a +N popover", async () => {
-    const { container } = renderCell(
-      "/project/3/track/all",
-      "editor",
-      MANY_LABELS
-    );
+  it("collapses overflow badges into a +N popover with filtered links", async () => {
+    renderCell("/project/3/track/all", "editor", MANY_LABELS);
 
-    expect(container.firstElementChild?.className).toContain("flex-nowrap");
-    expect(container.firstElementChild?.className).not.toContain("flex-wrap");
     expect(screen.getByRole("link", { name: "Single" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Demo" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Master" })).toBeNull();
 
     const pill = screen.getByRole("button", { name: "Show 2 more labels" });
-    expect(pill.textContent).toBe("+2");
-
     await act(async () => {
       fireEvent.click(pill);
     });

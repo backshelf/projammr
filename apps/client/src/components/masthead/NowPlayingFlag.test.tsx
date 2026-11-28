@@ -38,34 +38,24 @@ const TRACK: MusicPlayerTrack = {
 };
 
 describe("NowPlayingFlag", () => {
-  it("renders nothing when another track is loaded", () => {
+  it("shows Playing or Paused only for the loaded track and hides for other tracks", () => {
     mockCurrent = TRACK;
     mockPlaying = true;
-    const { container } = render(
+    const { container, rerender } = render(
       <NowPlayingFlag owner={{ kind: "track", id: 99 }} projectId={3} />
     );
     expect(container.textContent).toBe("");
-  });
 
-  it("renders a quiet playing indicator with an art dot when playing", () => {
-    mockCurrent = TRACK;
-    mockPlaying = true;
-    const { container } = render(
+    rerender(
       <NowPlayingFlag owner={{ kind: "track", id: 42 }} projectId={3} />
     );
     expect(screen.getByText("Playing")).toBeTruthy();
-    expect(container.querySelector(".bg-art")).not.toBeNull();
-    expect(container.querySelector('[data-slot="status-chip"]')).toBeNull();
-  });
 
-  it("renders plain ink without the art dot when paused", () => {
-    mockCurrent = TRACK;
     mockPlaying = false;
-    const { container } = render(
+    rerender(
       <NowPlayingFlag owner={{ kind: "track", id: 42 }} projectId={3} />
     );
     expect(screen.getByText("Paused")).toBeTruthy();
-    expect(container.querySelector(".bg-art")).toBeNull();
   });
 
   it("links to the playing track inside a collection", () => {

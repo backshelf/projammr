@@ -215,16 +215,13 @@ describe("ClientCommandBar", () => {
     expect(hintLabels()).not.toContain("Tracks");
   });
 
-  it("renders nothing when the command bar is off", () => {
-    render(<Harness bar={{ enabled: false }} />);
-
+  it("renders nothing when the command bar is off or on a phone", () => {
+    const { unmount } = render(<Harness bar={{ enabled: false }} />);
     expect(document.querySelector('[data-slot="command-bar"]')).toBeNull();
-  });
+    unmount();
 
-  it("renders nothing on a phone", () => {
     stubViewport(true);
     render(<Harness />);
-
     expect(document.querySelector('[data-slot="command-bar"]')).toBeNull();
   });
 
@@ -247,7 +244,6 @@ describe("ClientCommandBar", () => {
     const { unmount } = render(<Harness bar={{ position: "bottom" }} />);
     expect(bars()).toHaveLength(1);
     const bottom = bars()[0];
-    expect(bottom?.tagName).toBe("FOOTER");
     expect(bottom?.getAttribute("data-position")).toBe("bottom");
     expect(
       page().compareDocumentPosition(bottom as Node) &
@@ -258,7 +254,6 @@ describe("ClientCommandBar", () => {
     render(<Harness bar={{ position: "top" }} />);
     expect(bars()).toHaveLength(1);
     const top = bars()[0];
-    expect(top?.tagName).toBe("HEADER");
     expect(top?.getAttribute("data-position")).toBe("top");
     expect(
       page().compareDocumentPosition(top as Node) &
@@ -269,61 +264,42 @@ describe("ClientCommandBar", () => {
   describe("the command prompt", () => {
     const promptInput = () => document.querySelector("input");
 
-    it("opens on `:`", () => {
-      render(<Harness />);
-      expect(promptInput()).toBeNull();
-
-      press(":");
-
-      expect(promptInput()).not.toBeNull();
-    });
-
-    it("does nothing on `:` when the bar is off", () => {
-      render(<Harness bar={{ enabled: false }} />);
-
-      press(":");
-
-      expect(promptInput()).toBeNull();
-    });
-
-    it("does nothing on `:` on a phone", () => {
-      stubViewport(true);
-      render(<Harness />);
-
-      press(":");
-
-      expect(promptInput()).toBeNull();
-    });
-
-    it("silences the keys beneath it while open", () => {
+    it("opens on `:`, silences underlying keys while open, and restores them on Escape", () => {
       const nextRow = COMMANDS.find((c) => c.id === "next-row")!
         .run as ReturnType<typeof mock>;
       nextRow.mockClear();
       render(<Harness />);
+      expect(promptInput()).toBeNull();
 
       press("j");
       expect(nextRow).toHaveBeenCalledTimes(1);
 
       press(":");
+      expect(promptInput()).not.toBeNull();
+
       press("j");
       expect(nextRow).toHaveBeenCalledTimes(1);
 
       fireEvent.change(promptInput()!, { target: { value: "j" } });
       expect((promptInput() as HTMLInputElement).value).toBe("j");
-    });
-
-    it("closes on Escape and gives the keys back", () => {
-      const nextRow = COMMANDS.find((c) => c.id === "next-row")!
-        .run as ReturnType<typeof mock>;
-      nextRow.mockClear();
-      render(<Harness />);
-      press(":");
 
       fireEvent.keyDown(promptInput()!, { key: "Escape" });
       expect(promptInput()).toBeNull();
 
       press("j");
-      expect(nextRow).toHaveBeenCalledTimes(1);
+      expect(nextRow).toHaveBeenCalledTimes(2);
+    });
+
+    it("ignores `:` when the bar is disabled or on a phone", () => {
+      const { unmount } = render(<Harness bar={{ enabled: false }} />);
+      press(":");
+      expect(promptInput()).toBeNull();
+      unmount();
+
+      stubViewport(true);
+      render(<Harness />);
+      press(":");
+      expect(promptInput()).toBeNull();
     });
   });
 

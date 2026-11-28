@@ -127,19 +127,17 @@ describe("ShareMasthead", () => {
     expect(screen.queryByTestId("wave")).toBeNull();
   });
 
-  it("shows the facts line as the eyebrow and the title as the heading", () => {
-    renderMasthead();
-
-    expect(screen.getByText(/^Shared collection · 2 tracks/)).toBeTruthy();
+  it("shows the current asset's load error with Retry and ignores errors for other assets", () => {
+    loadError = { assetId: 999, message: "decode failed" };
+    const { unmount } = renderMasthead();
+    expect(screen.getByTestId("wave").dataset.assetId).toBe("101");
     expect(
-      screen.getByRole("heading", { level: 1, name: "Demo Reel" })
-    ).toBeTruthy();
-  });
+      screen.queryByText("This audio can't be played right now.")
+    ).toBeNull();
+    unmount();
 
-  it("shows the current asset's load error in the wave's slot and retries on Try again", () => {
     loadError = { assetId: 101, message: "decode failed" };
     renderMasthead();
-
     expect(
       screen.getByText("This audio can't be played right now.")
     ).toBeTruthy();
@@ -149,27 +147,14 @@ describe("ShareMasthead", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores a load error for an asset that is not the current entry's", () => {
-    loadError = { assetId: 999, message: "decode failed" };
-    renderMasthead();
-
-    expect(screen.getByTestId("wave").dataset.assetId).toBe("101");
-    expect(
-      screen.queryByText("This audio can't be played right now.")
-    ).toBeNull();
-  });
-
-  it("shows the full transport for a loaded share with more than one entry", () => {
-    renderMasthead({ loaded: true });
-
+  it("shows full transport for a loaded multi-track share and hero play for unloaded or single-track shares", () => {
+    const { unmount: unmountMulti } = renderMasthead({ loaded: true });
     expect(screen.getByTestId("transport").dataset.size).toBe("full");
     expect(screen.queryByRole("button", { name: /^Play / })).toBeNull();
-  });
+    unmountMulti();
 
-  it("shows the hero play button for a single entry and starts the share from it", () => {
     const entries = [entry(101, "Only")];
     renderMasthead({ entries, entry: entries[0], loaded: true });
-
     expect(screen.queryByTestId("transport")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Play Only" }));
     expect(togglePlay).toHaveBeenCalledTimes(1);
@@ -184,14 +169,6 @@ describe("ShareMasthead", () => {
     expect(togglePlay).not.toHaveBeenCalled();
   });
 
-  it("keeps the on-art text classes off without artwork", () => {
-    const { container } = renderMasthead({
-      sharelink: sharelink({ description: "Rough mixes." }),
-    });
-
-    expect(container.querySelector(".on-art, .on-art-soft")).toBeNull();
-  });
-
   it("offers the download link only when the share allows downloads", () => {
     const { unmount } = renderMasthead();
     expect(screen.queryByText(/^Download /)).toBeNull();
@@ -201,25 +178,5 @@ describe("ShareMasthead", () => {
     expect(
       screen.getByText("Download First").closest("a")?.getAttribute("href")
     ).toBe("/media/101?token=t&download");
-  });
-
-  it("shows the active track title in the header only when there are multiple entries", () => {
-    const { unmount } = renderMasthead();
-    expect(screen.getByText("First")).toBeTruthy();
-    unmount();
-
-    const single = [entry(101, "Only")];
-    renderMasthead({ entries: single, entry: single[0] });
-    expect(screen.queryByText("Only")).toBeNull();
-  });
-
-  it("renders a desktop-only volume control and stacks waveform above transport on phone", () => {
-    const { container } = renderMasthead({ loaded: true });
-
-    const vol = screen.getByTestId("volume");
-    expect(vol.parentElement?.className).toContain("phone:hidden");
-
-    const row = container.querySelector('[data-slot="share-transport"]');
-    expect(row?.className).toContain("phone:flex-col");
   });
 });

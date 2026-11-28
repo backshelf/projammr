@@ -20,7 +20,6 @@ import {
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
 
-/** A stand-in for what W7's commands do: run the handler a control registered. */
 const RUN_RENAME = defineCommands(ENTITY_SCOPE, [
   {
     id: "test-run-rename",
@@ -40,13 +39,16 @@ function press(key: string) {
   });
 }
 
-function Control({ name, fn }: { name: EntityKeyName; fn: () => void }) {
-  useEntityKey(name, fn);
-  return null;
-}
-
-function EnabledControl({ fn, enabled }: { fn: () => void; enabled: boolean }) {
-  useEntityKey("rename", fn, enabled);
+function Control({
+  name = "rename",
+  fn,
+  enabled = true,
+}: {
+  name?: EntityKeyName;
+  fn: () => void;
+  enabled?: boolean;
+}) {
+  useEntityKey(name, fn, enabled);
   return null;
 }
 
@@ -77,55 +79,53 @@ afterEach(() => {
 });
 
 describe("useEntityKey", () => {
-  it("is a no-op where no entity provider is mounted", () => {
+  it("is a no-op outside EntitySurfaceProvider", () => {
     const fn = mock();
     expect(() => renderHook(() => useEntityKey("rename", fn))).not.toThrow();
-    expect(fn).not.toHaveBeenCalled();
-  });
 
-  it("is a no-op inside a registry without the entity provider", () => {
-    const fn = mock();
     render(
       <CommandRegistry commands={RUN_RENAME} context={CONTEXT}>
-        <Control name="rename" fn={fn} />
+        <Control fn={fn} />
       </CommandRegistry>
     );
     press("z");
     expect(fn).not.toHaveBeenCalled();
   });
 
-  it("makes a mounted control's handler what the entity keys run", () => {
-    const fn = mock();
-    render(
+  it("registers, toggles, updates to the latest closure, and cleans up on unmount", () => {
+    const first = mock();
+    const second = mock();
+    const { rerender } = render(
       <TrackPage>
-        <Control name="rename" fn={fn} />
+        <Control fn={first} enabled={false} />
       </TrackPage>
     );
     press("z");
-    expect(fn).toHaveBeenCalledTimes(1);
-  });
+    expect(first).not.toHaveBeenCalled();
 
-  it("registers nothing while disabled, and registers once enabled", () => {
-    const fn = mock();
-    const page = (enabled: boolean) => (
+    rerender(
       <TrackPage>
-        <EnabledControl fn={fn} enabled={enabled} />
+        <Control fn={first} enabled />
       </TrackPage>
     );
-    const { rerender } = render(page(false));
     press("z");
-    expect(fn).not.toHaveBeenCalled();
+    expect(first).toHaveBeenCalledTimes(1);
 
-    rerender(page(true));
+    rerender(
+      <TrackPage>
+        <Control fn={second} enabled />
+      </TrackPage>
+    );
     press("z");
-    expect(fn).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
 
-    rerender(page(false));
+    rerender(<TrackPage />);
     press("z");
-    expect(fn).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
   });
 
-  it("lists a key as available the moment its handler registers or goes", () => {
+  it("reflects handler registration immediately in command availability", () => {
     function Listed() {
       const rename = useCommands().find(
         (command) => command.id === "rename-track"
@@ -136,7 +136,7 @@ describe("useEntityKey", () => {
     const page = (enabled: boolean) => (
       <TrackPage>
         <Listed />
-        <EnabledControl fn={mock()} enabled={enabled} />
+        <Control fn={mock()} enabled={enabled} />
       </TrackPage>
     );
     const { rerender } = render(page(false));
@@ -148,69 +148,39 @@ describe("useEntityKey", () => {
     rerender(page(false));
     expect(available()).toBe("false");
   });
-
-  it("runs the latest closure a control passed", () => {
-    const first = mock();
-    const second = mock();
-    const { rerender } = render(
-      <TrackPage>
-        <Control name="rename" fn={first} />
-      </TrackPage>
-    );
-    rerender(
-      <TrackPage>
-        <Control name="rename" fn={second} />
-      </TrackPage>
-    );
-    press("z");
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledTimes(1);
-  });
-
-  it("stops running a control's handler once it unmounts", () => {
-    const fn = mock();
-    const { rerender } = render(
-      <TrackPage>
-        <Control name="rename" fn={fn} />
-      </TrackPage>
-    );
-    rerender(<TrackPage />);
-    press("z");
-    expect(fn).not.toHaveBeenCalled();
-  });
 });
 
 describe("EntitySurfaceProvider", () => {
-  it("pushes the entity scope with the running order's hrefs while mounted", () => {
-    render(<TrackPage previousHref="/prev" nextHref="/next" />);
-    press("{");
-    press("}");
-    expect(push.mock.calls).toEqual([["/prev"], ["/next"]]);
-  });
-
-  it("leaves `{` and `}` dead when the page has no neighbours", () => {
-    render(<TrackPage />);
-    press("{");
-    press("}");
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it("withdraws the scope when the page unmounts", () => {
-    const page = (mounted: boolean) => (
+  it("navigates running-order neighbours while mounted, ignores missing ones, and withdraws on unmount", () => {
+    const page = (
+      mounted: boolean,
+      previousHref: string | null = "/prev",
+      nextHref: string | null = "/next"
+    ) => (
       <CommandRegistry commands={ENTITY_COMMANDS} context={CONTEXT}>
         {mounted && (
-          <EntitySurfaceProvider previousHref="/prev" nextHref="/next">
+          <EntitySurfaceProvider
+            previousHref={previousHref}
+            nextHref={nextHref}
+          >
             {null}
           </EntitySurfaceProvider>
         )}
       </CommandRegistry>
     );
-    const { rerender } = render(page(true));
+
+    const { rerender } = render(page(true, null, null));
     press("{");
-    expect(push).toHaveBeenCalledTimes(1);
+    press("}");
+    expect(push).not.toHaveBeenCalled();
+
+    rerender(page(true, "/prev", "/next"));
+    press("{");
+    press("}");
+    expect(push.mock.calls).toEqual([["/prev"], ["/next"]]);
 
     rerender(page(false));
     press("{");
-    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(2);
   });
 });

@@ -64,24 +64,19 @@ describe("DeleteConfirmsControl", () => {
     ).toBe("false");
   });
 
-  it("toggling one writes a record with all three kinds and that one false", () => {
-    const onChange = mount({});
-
+  it("toggling writes a complete record and preserves other kinds' stored states", () => {
+    const onChangeOff = mount({});
     fireEvent.click(screen.getByRole("switch", { name: "Collections" }));
-
-    expect(onChange).toHaveBeenCalledWith({
+    expect(onChangeOff).toHaveBeenCalledWith({
       project: true,
       collection: false,
       track: true,
     });
-  });
+    cleanup();
 
-  it("toggling one back on keeps the rest of the record as stored", () => {
-    const onChange = mount({ collection: false, track: false });
-
+    const onChangeOn = mount({ collection: false, track: false });
     fireEvent.click(screen.getByRole("switch", { name: "Collections" }));
-
-    expect(onChange).toHaveBeenCalledWith({
+    expect(onChangeOn).toHaveBeenCalledWith({
       project: true,
       collection: true,
       track: false,

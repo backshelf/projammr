@@ -32,61 +32,42 @@ afterEach(() => {
 });
 
 describe("ViewSwitcher", () => {
-  it("writes view=list explicitly rather than deleting the param", () => {
+  it("writes view=list and view=board explicitly on click even without a command registry", () => {
     render(<ViewSwitcher current="board" />);
     fireEvent.click(screen.getByText("List"));
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list");
-  });
 
-  it("writes view=board when switching the other way", () => {
+    cleanup();
     render(<ViewSwitcher current="list" />);
     fireEvent.click(screen.getByText("Board"));
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board");
   });
 
-  it("renders with no command registry above it", () => {
-    render(<ViewSwitcher current="list" />);
-    expect(screen.getByText("List")).toBeTruthy();
-    expect(screen.getByText("Board")).toBeTruthy();
-  });
-});
+  it("toggles between list and board on b, following prop updates, and stops on unmount", () => {
+    const registry = (children: ReactNode) => (
+      <CommandRegistry commands={VIEW_COMMANDS} context={{} as ActionContext}>
+        {children}
+      </CommandRegistry>
+    );
+    const pressB = () =>
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b" }));
+      });
 
-describe("ViewSwitcher's b key", () => {
-  const registry = (children: ReactNode) => (
-    <CommandRegistry commands={VIEW_COMMANDS} context={{} as ActionContext}>
-      {children}
-    </CommandRegistry>
-  );
-  const pressB = () =>
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "b" }));
-    });
-
-  it("switches to the board from the list, as clicking Board does", () => {
-    render(registry(<ViewSwitcher current="list" />));
+    const { rerender, unmount } = render(
+      registry(<ViewSwitcher current="list" />)
+    );
     pressB();
-    expect(router.push).toHaveBeenCalledTimes(1);
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board");
-  });
 
-  it("switches to the list from the board, as clicking List does", () => {
-    render(registry(<ViewSwitcher current="board" />));
-    pressB();
-    expect(router.push).toHaveBeenCalledTimes(1);
-    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list");
-  });
-
-  it("does nothing once the switcher has unmounted", () => {
-    const { unmount } = render(registry(<ViewSwitcher current="list" />));
-    unmount();
-    pressB();
-    expect(router.push).not.toHaveBeenCalled();
-  });
-
-  it("follows the view the page now shows", () => {
-    const { rerender } = render(registry(<ViewSwitcher current="list" />));
+    router.push.mockClear();
     rerender(registry(<ViewSwitcher current="board" />));
     pressB();
     expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list");
+
+    router.push.mockClear();
+    unmount();
+    pressB();
+    expect(router.push).not.toHaveBeenCalled();
   });
 });

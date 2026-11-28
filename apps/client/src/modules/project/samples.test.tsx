@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { render } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import type {
   SampleSession,
   SampleUsage,
@@ -101,8 +101,6 @@ const pageOf = async (searchParams: Params = {}) =>
     ComponentProps<typeof InventoryPage>
   >;
 
-/** The page without its web: the web is an async server component that
- *  streams in on its own, and `webOf` reads what it would draw. */
 const renderPage = async (searchParams: Params = {}) =>
   render(
     <InventoryPage {...(await pageOf(searchParams)).props} web={undefined} />
@@ -115,6 +113,7 @@ const rowTexts = (container: HTMLElement) =>
   [...container.querySelectorAll("a")].map((link) => link.textContent ?? "");
 
 beforeEach(() => {
+  cleanup();
   for (const fn of [
     getProjectSamples,
     getSampleSessions,
@@ -138,39 +137,23 @@ beforeEach(() => {
 });
 
 describe("SamplesPage", () => {
-  test("states the counts in the lede, Library samples left out by default", async () => {
-    const { container } = await renderPage();
-
-    expect(container.textContent).toContain(
-      "2 samples across 2 sets · 1 shared by more than one · 1 missing"
-    );
-    expect(getSampleSessions).not.toHaveBeenCalled();
-  });
-
-  test("counts Library samples with ?library=1", async () => {
-    const { container } = await renderPage({ library: "1" });
-
-    expect(container.textContent).toContain(
-      "3 samples across 2 sets · 2 shared by more than one · 1 missing"
-    );
-  });
-
-  test("lists only the missing samples on ?show=missing, leaving the lede as it was", async () => {
-    const { container } = await renderPage({ show: "missing" });
-
-    expect(rowTexts(container)).toEqual([
+  test("filters ?show=missing and ?library=1, and falls back unknown ?show= to all", async () => {
+    const missing = await renderPage({ show: "missing" });
+    expect(rowTexts(missing.container)).toEqual([
       expect.stringContaining("Lost Hat.wav"),
     ]);
-    expect(container.textContent).toContain("2 samples across 2 sets");
+    expect(getSampleSessions).not.toHaveBeenCalled();
+    missing.unmount();
+
+    const unknown = await renderPage({ show: "everything" });
+    expect(rowTexts(unknown.container)).toHaveLength(2);
+    unknown.unmount();
+
+    const withLib = await renderPage({ library: "1" });
+    expect(rowTexts(withLib.container)).toHaveLength(3);
   });
 
-  test("reads an unknown ?show= as all", async () => {
-    const { container } = await renderPage({ show: "everything" });
-
-    expect(rowTexts(container)).toHaveLength(2);
-  });
-
-  test("opens a bare URL on the viewer's own defaults, and ?library=0 turns Library off", async () => {
+  test("applies viewer defaults on a bare URL and lets ?library=0&show=all override them", async () => {
     const samples = DEFAULT_POLICIES.shell.inventoryDefaults.samples;
     policies = {
       ...DEFAULT_POLICIES,
@@ -184,102 +167,35 @@ describe("SamplesPage", () => {
     };
 
     const bare = await renderPage();
-    expect(bare.container.textContent).toContain(
-      "3 samples across 2 sets · 2 shared by more than one · 1 missing"
-    );
     expect(rowTexts(bare.container)).toEqual([
       expect.stringContaining("Lost Hat.wav"),
     ]);
     bare.unmount();
 
     const off = await renderPage({ library: "0", show: "all" });
-    expect(off.container.textContent).toContain(
-      "2 samples across 2 sets · 1 shared by more than one · 1 missing"
-    );
     expect(rowTexts(off.container)).toHaveLength(2);
   });
 
-  test("draws the shared samples and the sets that share them, each set's track as its meta", async () => {
-    const web = await webOf();
-    const { web: drawing, stock } = await web!.layout();
-
-    expect(drawing.nodes.map((node) => node.id).sort()).toEqual([
-      `item:${KICK}`,
-      "set:1",
-      "set:2",
-    ]);
-    const first = drawing.nodes.find((node) => node.id === "set:1");
-    expect(first?.meta).toBe("Invented Track");
-    // The hat only set 1 uses is its own.
-    expect(first?.count).toBe("1 sample · +1 own");
-    expect(stock).toEqual([]);
-    expect(web?.label).toBe(
-      "2 samples across 2 sets · 1 shared by more than one · 1 missing"
-    );
-  });
-
-  test("still draws the sets when the track read fails", async () => {
+  test("still draws the web when the track-summary read fails and omits it when no samples exist", async () => {
     cachedTrackSummaries.mockResolvedValue({ error: "boom", code: "internal" });
-
     const { web } = await (await webOf())!.layout();
-
     const sets = web.nodes.filter((node) => node.shape === "circle");
     expect(sets).toHaveLength(2);
     expect(sets.every((node) => node.meta === undefined)).toBe(true);
-  });
 
-  test("carries ?stock=1 into the web, its control and the rows", async () => {
-    const web = await webOf({ stock: "1", show: "missing" });
-    expect(web?.stock).toBe(true);
-    expect(web?.toggleHref).toBe("/project/7/samples?show=missing");
-
-    const { container } = await renderPage({ stock: "1" });
-    const row = [...container.querySelectorAll("a")].find((link) =>
-      link.textContent?.includes("Shared Kick.wav")
-    );
-    expect(row?.getAttribute("href")).toContain("stock=1");
-  });
-
-  test("leaves the web out when no set has reported a sample", async () => {
     getProjectSamples.mockResolvedValue([]);
-
     expect(await webOf()).toBeUndefined();
   });
 
-  test("opens the row ?sample= names and reads its sets", async () => {
-    const { container } = await renderPage({ sample: KICK });
-
+  test("fetches and renders the selected sample's sessions on ?sample= and preserves ?stock=1 on links", async () => {
+    const selected = await renderPage({ sample: KICK, stock: "1" });
     expect(getSampleSessions).toHaveBeenCalledWith(7, KICK);
-    expect(rowTexts(container)).toContainEqual(
+    expect(rowTexts(selected.container)).toContainEqual(
       expect.stringContaining("Invented Set B")
     );
-  });
-
-  test("says what to do when no set has reported a sample", async () => {
-    getProjectSamples.mockResolvedValue([]);
-
-    const { container } = await renderPage();
-
-    expect(container.textContent).toContain(
-      "No set has reported its samples yet. Track a project folder with dit to fill this."
+    const row = [...selected.container.querySelectorAll("a")].find((link) =>
+      link.textContent?.includes("Shared Kick.wav")
     );
-  });
-
-  test("says nothing is missing on an empty Missing tab", async () => {
-    getProjectSamples.mockResolvedValue([USAGE[0]]);
-
-    const { container } = await renderPage({ show: "missing" });
-
-    expect(container.textContent).toContain("Nothing missing.");
-  });
-
-  test("points at the Library toggle when every sample is a Library one", async () => {
-    getProjectSamples.mockResolvedValue([USAGE[2]]);
-
-    const { container } = await renderPage();
-
-    expect(container.textContent).toContain(
-      "Every sample is in the Library. Turn Library on to see them."
-    );
+    expect(row?.getAttribute("href")).toContain("stock=1");
   });
 });

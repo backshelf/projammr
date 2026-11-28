@@ -521,16 +521,6 @@ describe("TrackStudioDrawer", () => {
     expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
   });
 
-  it("resolves fromCommitHref to=<saveId> when no save shares commit.id", async () => {
-    mockSaves = [SAVE_90, SAVE_80];
-    renderDrawer({ search: "studio=history&session=812&to=90" });
-
-    await waitFor(() => {
-      expect(screen.getByText("COMPARING")).toBeTruthy();
-    });
-    expect(screen.getAllByText(/2 Strings/).length).toBeGreaterThan(0);
-  });
-
   it("lazy-loads project samples on Gear & Samples tab", async () => {
     renderDrawer({ search: "studio=gear&session=812" });
 

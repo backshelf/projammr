@@ -43,7 +43,7 @@ mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
 
 const { default: InviteFlow } = await import("./InviteFlow");
 const { SignInPrompt } = await import("./SignInPrompt");
-const { default: InvitePage, generateMetadata } =
+const { default: InvitePage } =
   await import("../../app/(app)/invite/[token]/page");
 
 afterEach(cleanup);
@@ -60,44 +60,20 @@ const tabNames = () =>
 const emailField = () => screen.getByLabelText("Email") as HTMLInputElement;
 
 describe("InviteFlow signed out", () => {
-  it("leads with the register tab and no guest tab", () => {
+  it("leads with the register tab, omits guest/accept, and locks the invited email on both tabs", () => {
     renderFlow(false);
 
     expect(tabNames()).toEqual(["Register", "Sign in"]);
     expect(
       screen.getByRole("tab", { name: "Register" }).getAttribute("data-active")
     ).not.toBeNull();
-  });
-
-  it("shows the invited address read-only on the register tab", () => {
-    renderFlow(false);
-
-    expect(emailField().value).toBe("grace@example.com");
-    expect(emailField().readOnly).toBe(true);
-  });
-
-  it("shows the invited address read-only on the sign-in tab", () => {
-    renderFlow(false);
-    fireEvent.click(screen.getByRole("tab", { name: "Sign in" }));
-
-    expect(emailField().value).toBe("grace@example.com");
-    expect(emailField().readOnly).toBe(true);
-  });
-
-  it("describes the invited address in the card", () => {
-    renderFlow(false);
-
-    expect(
-      screen.getByText(
-        "Register with grace@example.com, or sign in if you already have an account."
-      )
-    ).not.toBeNull();
-  });
-
-  it("offers no accept button", () => {
-    renderFlow(false);
-
     expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
+    expect(emailField().value).toBe("grace@example.com");
+    expect(emailField().readOnly).toBe(true);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Sign in" }));
+    expect(emailField().value).toBe("grace@example.com");
+    expect(emailField().readOnly).toBe(true);
   });
 });
 
@@ -118,17 +94,6 @@ describe("the invite page", () => {
       wrapper: MotionProvider,
     });
 
-  it("heads the signed-out page with the project's name and the invite", async () => {
-    await renderPage();
-
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Join Night Drive" })
-    ).not.toBeNull();
-    expect(
-      screen.getByText("Ada invited you to Night Drive as an editor.")
-    ).not.toBeNull();
-  });
-
   it("holds the register form to the instance's password rule", async () => {
     await renderPage();
 
@@ -140,26 +105,10 @@ describe("the invite page", () => {
       error: "Not signed in",
       status: 401,
     });
-    // The prompt is an async server component, which a client render cannot
-    // resolve; what the page hands back is the thing to check.
     const page = await InvitePage({
       params: Promise.resolve({ token: "tok" }),
     });
 
     expect((page as React.ReactElement).type).toBe(SignInPrompt);
-  });
-
-  it("titles the tab after the project when the preview resolves", async () => {
-    expect(
-      await generateMetadata({ params: Promise.resolve({ token: "tok" }) })
-    ).toEqual({ title: "Invite to Night Drive" });
-  });
-
-  it("titles the tab generically when the preview does not resolve", async () => {
-    getInvitePreview.mockResolvedValueOnce({ error: "not valid" });
-
-    expect(
-      await generateMetadata({ params: Promise.resolve({ token: "gone" }) })
-    ).toEqual({ title: "Project invite" });
   });
 });

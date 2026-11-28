@@ -87,17 +87,10 @@ describe("SettingsStatuses", () => {
     expect(names[2]).toContain("MIXING");
   });
 
-  it("gives an editor Add, a pencil per status, and a bin on the project's own", async () => {
+  it("has no delete button on a shared status", async () => {
     await renderPane();
 
-    expect(screen.getByRole("button", { name: "Add status" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Edit To Do" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete Mixing" })).toBeTruthy();
-  });
-
-  it("has no bin on a shared status", async () => {
-    await renderPane();
-
     expect(screen.queryByRole("button", { name: "Delete To Do" })).toBeNull();
   });
 
@@ -111,7 +104,7 @@ describe("SettingsStatuses", () => {
     expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
   });
 
-  it("asks before deleting a status, and deletes it once confirmed", async () => {
+  it("asks before deleting a status, keeps it on cancel, and deletes once confirmed", async () => {
     await renderPane();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete Mixing" }));
@@ -120,23 +113,18 @@ describe("SettingsStatuses", () => {
     expect(within(confirm).getByText("Delete “Mixing”?")).toBeTruthy();
     expect(deleteStatus).not.toHaveBeenCalled();
 
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(deleteStatus).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Mixing" }));
+    const reopened = await screen.findByRole("alertdialog");
     await act(async () => {
       fireEvent.click(
-        within(confirm).getByRole("button", { name: "Delete status" })
+        within(reopened).getByRole("button", { name: "Delete status" })
       );
     });
 
     expect(deleteStatus).toHaveBeenCalledWith(3);
-  });
-
-  it("keeps the status when the confirm is cancelled", async () => {
-    await renderPane();
-
-    fireEvent.click(screen.getByRole("button", { name: "Delete Mixing" }));
-    const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
-
-    expect(deleteStatus).not.toHaveBeenCalled();
   });
 
   it("deletes a status straight away when status confirms are off", async () => {
@@ -167,13 +155,19 @@ describe("SettingsStatuses", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("swaps a row for its form from the pencil and saves through updateStatus", async () => {
+  it("edits a status inline, closing on cancel/Escape without saving and saving through updateStatus", async () => {
     await renderPane();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Mixing" }));
-    expect(screen.getByRole("form", { name: "Edit Mixing" })).toBeTruthy();
-    expect(screen.getByLabelText("Name")).toHaveProperty("value", "Mixing");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: "Edit Mixing" }));
+    fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(updateStatus).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Mixing" }));
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Mixdown" },
     });
@@ -187,24 +181,15 @@ describe("SettingsStatuses", () => {
     expect(screen.queryByRole("form")).toBeNull();
   });
 
-  it("closes an open edit form on cancel and on Escape", async () => {
-    await renderPane();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit Mixing" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("form")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit Mixing" }));
-    fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
-    expect(screen.queryByRole("form")).toBeNull();
-    expect(updateStatus).not.toHaveBeenCalled();
-  });
-
-  it("opens the add form on Add and creates the status in this project", async () => {
+  it("validates empty name on Add and creates a status in this project", async () => {
     await renderPane();
 
     fireEvent.click(screen.getByRole("button", { name: "Add status" }));
-    expect(screen.getByRole("form", { name: "Add status" })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(screen.getByRole("alert").textContent).toBe("Name is required");
+    expect(createStatus).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Bounced" },
@@ -218,17 +203,5 @@ describe("SettingsStatuses", () => {
       projectId: 7,
     });
     expect(screen.queryByRole("form")).toBeNull();
-  });
-
-  it("keeps the add form open and says why when the name is empty", async () => {
-    await renderPane();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add status" }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    });
-
-    expect(screen.getByRole("alert").textContent).toBe("Name is required");
-    expect(createStatus).not.toHaveBeenCalled();
   });
 });

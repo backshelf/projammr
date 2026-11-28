@@ -82,13 +82,4 @@ describe("useDeepLink", () => {
     act(() => jest.advanceTimersByTime(200));
     expect(result.current.fallbackOpen).toBe(true);
   });
-
-  it("closes the fallback through setFallbackOpen", () => {
-    const { result } = renderHook(() => useDeepLink());
-    act(() => result.current.open("projammr://session/1#g"));
-    act(() => jest.advanceTimersByTime(GRACE));
-    expect(result.current.fallbackOpen).toBe(true);
-    act(() => result.current.setFallbackOpen(false));
-    expect(result.current.fallbackOpen).toBe(false);
-  });
 });

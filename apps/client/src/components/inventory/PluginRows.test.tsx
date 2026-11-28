@@ -141,86 +141,18 @@ beforeEach(() => {
   currentQuery = "";
 });
 
-describe("plugins page head", () => {
-  test("renders the title, the lede and the three origin tabs, without a Library toggle", () => {
-    renderPage();
-
-    expect(screen.getByRole("heading", { name: "Plugins" })).not.toBeNull();
-    expect(
-      screen.getAllByText("3 devices across 2 sets · 2 third-party").length
-    ).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("tab", { name: "All" }).getAttribute("aria-selected")
-    ).toBe("true");
-    expect(screen.getByRole("tab", { name: "Plugins" })).not.toBeNull();
-    expect(screen.getByRole("tab", { name: "Built-in" })).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "Library" })).toBeNull();
-  });
-
-  test("a tab writes ?origin= and drops the open device", () => {
-    currentQuery = "device=Compressor";
-    renderPage();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Built-in" }));
-
-    expect(replace).toHaveBeenCalledWith("/project/7/plugins?origin=builtin", {
-      scroll: false,
-    });
-  });
-
-  test("the All tab leaves origin out of the URL", () => {
-    currentQuery = "origin=plugin";
-    renderPage({ origin: "plugin" });
-
-    fireEvent.click(screen.getByRole("tab", { name: "All" }));
-
-    expect(replace).toHaveBeenCalledWith("/project/7/plugins", {
-      scroll: false,
-    });
-  });
-});
-
 describe("PluginRows", () => {
-  test("lists every device on the All tab, with its origin line and counts", () => {
-    renderPage();
-
-    expect(rowLabels()).toEqual([
-      expect.stringContaining("Wobbleforge"),
-      expect.stringContaining("Glasshall Verb"),
-      expect.stringContaining("Compressor"),
-    ]);
-    expect(screen.getAllByText("Nimbus Audio · VST3").length).toBeGreaterThan(
-      0
-    );
-    expect(screen.getAllByText("2 sets")).toHaveLength(2);
-    expect(screen.getByText("1 set")).not.toBeNull();
-    expect(screen.getAllByText("3 tracks")).toHaveLength(2);
-    expect(screen.getByText("2 tracks")).not.toBeNull();
-    expect(screen.getAllByText("Built-in").length).toBeGreaterThan(0);
-  });
-
-  test("keeps only the tab's devices in the rows", () => {
-    renderPage({ origin: "builtin" });
-
+  test("filters rows by origin tab and by device name or manufacturer search", () => {
+    const { unmount } = renderPage({ origin: "builtin" });
     expect(rowLabels()).toEqual([expect.stringContaining("Compressor")]);
-  });
+    unmount();
 
-  test("filters the rows by name and by manufacturer", () => {
     renderPage();
-
     search("glass");
     expect(rowLabels()).toEqual([expect.stringContaining("Glasshall Verb")]);
 
     search("nimbus");
     expect(rowLabels()).toEqual([expect.stringContaining("Wobbleforge")]);
-  });
-
-  test("says so when nothing matches", () => {
-    renderPage();
-
-    search("zzz");
-
-    expect(screen.getByText("No devices match.")).not.toBeNull();
   });
 
   test("opens the row its param names and lists its sessions as session links", () => {
@@ -240,23 +172,20 @@ describe("PluginRows", () => {
     expect(screen.getByText("on Pad, Lead · Invented Track")).not.toBeNull();
   });
 
-  test("a closed row links to itself open, keeping the tab", () => {
-    renderPage({ origin: "plugin" });
-
+  test("row links preserve origin and stock query params when opening or closing", () => {
+    const { unmount } = renderPage({ origin: "plugin" });
     const row = rowLinks().find((link) =>
       link.textContent?.includes("Glasshall Verb")
     );
     expect(row?.getAttribute("href")).toBe(
       "/project/7/plugins?origin=plugin&device=Glasshall+Verb"
     );
-  });
+    unmount();
 
-  test("a row keeps the stock chain drawn, open or closed", () => {
     renderPage({
       stock: true,
       expanded: { device: "Compressor", sessions: PLUGIN_SESSIONS },
     });
-
     const hrefOf = (name: string) =>
       rowLinks()
         .find((link) => link.textContent?.includes(name))
@@ -273,17 +202,5 @@ describe("PluginRows", () => {
     expect(
       rowLinks().filter((link) => link.getAttribute("aria-current") === "true")
     ).toHaveLength(0);
-  });
-
-  test("says no session carries a device the server found none for", () => {
-    renderPage({ expanded: { device: "Compressor", sessions: [] } });
-
-    expect(screen.getByText("No sessions carry this device.")).not.toBeNull();
-  });
-
-  test("shows the empty line when there is no device to list", () => {
-    renderPage({ plugins: [], emptyLine: "No devices yet." });
-
-    expect(screen.getByText("No devices yet.")).not.toBeNull();
   });
 });

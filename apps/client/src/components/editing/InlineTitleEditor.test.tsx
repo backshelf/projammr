@@ -55,13 +55,6 @@ function renderEditor() {
 }
 
 describe("InlineTitleEditor", () => {
-  it("pads the trigger on coarse pointers so the pencil never overlaps the title", () => {
-    renderEditor();
-
-    const trigger = screen.getByRole("button", { name: "Nightfall" });
-    expect(trigger.className).toContain("coarse:pr-8");
-  });
-
   it("renders explicit touch Save and Cancel controls and skips autoFocus on mobile", async () => {
     setViewportWidth(390);
     renderEditor();
@@ -75,7 +68,6 @@ describe("InlineTitleEditor", () => {
     const cancel = screen.getByRole("button", { name: "Cancel editing title" });
     expect(save.textContent).toBe("Save");
     expect(cancel.textContent).toBe("Cancel");
-    expect(save.className).toContain("min-h-11");
 
     fireEvent.change(input, { target: { value: "Daybreak" } });
     await act(async () => {

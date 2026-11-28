@@ -175,9 +175,15 @@ describe("ResetGroupButton", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Rhyme prefix"));
   });
 
-  it("clears the user's value under the instance's lock too, which lets a clearing write through", async () => {
+  it("clears the user's values under instance and project locks too", async () => {
     mount({
-      "editor.rhymePrefix": own("!!"),
+      "editor.rhymePrefix": {
+        ...own("!!"),
+        effective: "\\",
+        source: "project",
+        lockedBy: "project",
+        writable: { user: false, project: false },
+      },
       "editor.synonymPrefix": {
         ...own("~~"),
         effective: "~",
@@ -199,32 +205,6 @@ describe("ResetGroupButton", () => {
     );
 
     await confirmReset("2 settings");
-
-    expect(written().body).toEqual({
-      "editor.rhymePrefix": null,
-      "editor.synonymPrefix": null,
-    });
-  });
-
-  it("clears the user's value under a project's lock too, which refuses nothing at user scope", async () => {
-    mount({
-      "editor.rhymePrefix": {
-        ...own("!!"),
-        effective: "\\",
-        source: "project",
-        lockedBy: "project",
-        writable: { user: false, project: false },
-      },
-      "editor.synonymPrefix": inherited("~"),
-    });
-    PATCH.mockResolvedValue(
-      ok({
-        "editor.rhymePrefix": inherited("\\"),
-        "editor.synonymPrefix": inherited("~"),
-      })
-    );
-
-    await confirmReset();
 
     expect(written().body).toEqual({
       "editor.rhymePrefix": null,

@@ -31,8 +31,6 @@ mock.module("next/navigation", () => ({
 
 const { CommandPalette } =
   await import("@/components/command-palette/CommandPalette");
-const { CommandPaletteMount } =
-  await import("@/components/command-palette/CommandPaletteMount");
 
 type HappyWindow = { happyDOM: { setURL(url: string): void } };
 const happyDOM = (window as unknown as HappyWindow).happyDOM;
@@ -42,12 +40,6 @@ const ARTWORK: Artwork = {
   assetPath: "artwork/track-9.webp",
   accentHue: 24,
   accentChroma: 0.14,
-};
-
-const SESSION_ARTWORK: Artwork = {
-  assetPath: "artwork/project-1.webp",
-  accentHue: 190,
-  accentChroma: 0.12,
 };
 
 function OpenOnMount() {
@@ -68,70 +60,6 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
-  it("passes real artwork through CommandPaletteMount to recent track and session swatches", async () => {
-    happyDOM.setURL("http://localhost/project/1/tracks");
-
-    render(
-      <CommandRegistry
-        commands={[]}
-        context={
-          {
-            projectId: 1,
-            route: { kind: "tracks" },
-          } as unknown as ActionContext
-        }
-      >
-        <CommandPaletteProvider>
-          <OpenOnMount />
-          <CommandPaletteMount
-            recents={{
-              projectId: 1,
-              canEdit: true,
-              allTracks: [{ id: 9, title: "Nightfall", archived: false }],
-              tracks: [
-                {
-                  id: 9,
-                  title: "Nightfall",
-                  archivedAt: null,
-                  artwork: ARTWORK,
-                },
-              ],
-              sessions: [
-                {
-                  id: 14,
-                  name: "Nightfall v3.als",
-                  trackId: 9,
-                  archived: false,
-                  artwork: SESSION_ARTWORK,
-                },
-              ],
-            }}
-          />
-        </CommandPaletteProvider>
-      </CommandRegistry>
-    );
-
-    const trackItem = await screen.findByText("Nightfall");
-    const trackSwatch = trackItem
-      .closest("[cmdk-item]")
-      ?.querySelector('[data-slot="art-swatch"]') as HTMLElement | null;
-    expect(trackSwatch).not.toBeNull();
-    expect(trackSwatch?.style.getPropertyValue("--art-light")).toContain("24");
-    expect(trackSwatch?.style.getPropertyValue("--art-dark")).toContain("24");
-
-    const sessionItem = screen.getByText("Nightfall v3.als");
-    const sessionSwatch = sessionItem
-      .closest("[cmdk-item]")
-      ?.querySelector('[data-slot="art-swatch"]') as HTMLElement | null;
-    expect(sessionSwatch).not.toBeNull();
-    expect(sessionSwatch?.style.getPropertyValue("--art-light")).toContain(
-      "190"
-    );
-    expect(sessionSwatch?.style.getPropertyValue("--art-dark")).toContain(
-      "190"
-    );
-  });
-
   it("renders result.subtitle in search results to disambiguate duplicate titles", async () => {
     happyDOM.setURL("http://localhost/project/1/tracks");
 

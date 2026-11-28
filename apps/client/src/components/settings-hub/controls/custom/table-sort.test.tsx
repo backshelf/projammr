@@ -53,39 +53,21 @@ async function openMenu(name: string | RegExp) {
 afterEach(cleanup);
 
 describe("TableSortControl", () => {
-  it("shows None with an empty value, and no direction toggle", () => {
-    mount("");
-
-    expect(screen.getByRole("button", { name: "None" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Ascending" })).toBeNull();
-  });
-
-  it("shows the sorted column and its direction", () => {
-    mount("bpm.desc");
-
-    expect(screen.getByText("Sorted by BPM")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Descending" })).toBeTruthy();
-  });
-
-  it("picking a column writes it ascending by default", async () => {
+  it("omits unsortable columns and writes a picked column ascending by default", async () => {
     const onChange = mount("");
+    expect(screen.queryByRole("button", { name: "Ascending" })).toBeNull();
+
     await openMenu("None");
 
+    expect(screen.queryByRole("menuitem", { name: "Labels" })).toBeNull();
     fireEvent.click(await screen.findByRole("menuitem", { name: "BPM" }));
 
     expect(onChange).toHaveBeenCalledWith("bpm.asc");
   });
 
-  it("offers no column the table cannot sort by", async () => {
-    mount("");
-    await openMenu("None");
-
-    expect(await screen.findByRole("menuitem", { name: "BPM" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Labels" })).toBeNull();
-  });
-
-  it("the direction toggle flips asc to desc, keeping the column", () => {
+  it("shows the active sort and flips asc to desc while keeping the column", () => {
     const onChange = mount("bpm.asc");
+    expect(screen.getByText("Sorted by BPM")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Ascending" }));
 

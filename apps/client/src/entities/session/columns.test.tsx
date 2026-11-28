@@ -23,27 +23,16 @@ const renderOpenCell = (repoId: number | null) => {
   }) as HTMLButtonElement;
 };
 
-describe("session table Open in DAW", () => {
-  it("enables a row whose repo a machine tracks, pushed or not", () => {
+describe("session table columns", () => {
+  it("enables Open in DAW only for rows whose repo a machine tracks", () => {
     expect(renderOpenCell(3).getAttribute("aria-disabled")).toBeNull();
-  });
-
-  it("marks a row aria-disabled when no machine tracks its repo or it has none", () => {
+    cleanup();
     expect(renderOpenCell(4).getAttribute("aria-disabled")).toBe("true");
     cleanup();
     expect(renderOpenCell(null).getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("omits legacy scanner-only columns", () => {
-    const ids = sessionColumns(1, [], undefined, machines).map((c) => c.id);
-    expect(ids).not.toContain("machine");
-    expect(ids).not.toContain("localFilepath");
-    expect(ids).not.toContain("localFileUpdatedAt");
-    expect(ids).not.toContain("localFileCreatedAt");
-    expect(ids).toContain("inDit");
-  });
-
-  it("hides the Assign to a track button for viewers on unassigned sessions", () => {
+  it("hides Assign to a track for viewers and shows it for editors", () => {
     const column = sessionColumns(1, [], undefined, machines).find(
       (c) => c.id === "track"
     );
@@ -60,7 +49,6 @@ describe("session table Open in DAW", () => {
     expect(
       screen.queryByRole("button", { name: "Assign to a track" })
     ).toBeNull();
-    expect(screen.getByText("—")).toBeTruthy();
 
     cleanup();
     render(

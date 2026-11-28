@@ -44,28 +44,22 @@ describe("PaletteAliasesControl", () => {
     expect(labels).toContain("new track titled");
   });
 
-  it("refuses an alias with no command chosen, with no write", () => {
-    const onChange = mount({});
+  it("refuses an alias with no command chosen or a duplicate alias, with no write", () => {
+    const onChange = mount({ t: "theme" });
 
     fireEvent.change(screen.getByLabelText("New alias"), {
       target: { value: "s" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe(
       "That isn't a command this palette knows."
     );
-  });
-
-  it("refuses a duplicate alias with no write", () => {
-    const onChange = mount({ t: "theme" });
 
     fireEvent.change(screen.getByLabelText("New alias"), {
       target: { value: "t" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe(
       "That alias is already taken."

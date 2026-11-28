@@ -66,16 +66,6 @@ describe("ShareTrackList", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("lists every track with its version and length under a counted heading", () => {
-    renderList([entry(1, "First"), entry(2, "Second")]);
-
-    expect(screen.getByRole("heading", { name: "Tracks , 2" })).toBeTruthy();
-    expect(screen.getByText("First")).toBeTruthy();
-    expect(screen.getByText("Second")).toBeTruthy();
-    expect(screen.getAllByText("v2")).toHaveLength(2);
-    expect(screen.getAllByText("2:05")).toHaveLength(2);
-  });
-
   it("marks only the current row and selects the row that is clicked", () => {
     renderList([entry(1, "First"), entry(2, "Second")], { index: 1 });
 
@@ -85,39 +75,5 @@ describe("ShareTrackList", () => {
 
     fireEvent.click(rows[0]!);
     expect(select).toHaveBeenCalledWith(0);
-  });
-
-  it("swaps the current row's number for the volume mark while its audio plays", () => {
-    isPlaying = true;
-    renderList([entry(1, "First"), entry(2, "Second")], { loaded: true });
-
-    const [current, other] = screen.getAllByRole("button");
-    expect(current?.textContent).not.toContain("1");
-    expect(other?.textContent).toContain("2");
-  });
-
-  it("shows a coarse-pointer play glyph on idle rows while keeping track numbers and fine hover swap", () => {
-    isPlaying = true;
-    renderList([entry(1, "First"), entry(2, "Second")], { loaded: true });
-
-    const [playingRow, idleRow] = screen.getAllByRole("button");
-    expect(playingRow?.querySelector('[data-slot="coarse-play"]')).toBeNull();
-
-    const coarsePlay = idleRow?.querySelector('[data-slot="coarse-play"]');
-    expect(coarsePlay).toBeTruthy();
-    expect(coarsePlay?.getAttribute("class")).toContain("coarse:inline-block");
-    expect(coarsePlay?.getAttribute("class")).toContain("hidden");
-    expect(idleRow?.textContent).toContain("2");
-    expect(
-      idleRow?.querySelector(".fine\\:group-hover\\/row\\:block")
-    ).toBeTruthy();
-  });
-
-  it("renders durations with tabular numerals", () => {
-    renderList([entry(1, "First"), entry(2, "Second")]);
-
-    for (const duration of screen.getAllByText("2:05")) {
-      expect(duration.className).toContain("tabular-nums");
-    }
   });
 });

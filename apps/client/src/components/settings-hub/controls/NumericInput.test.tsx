@@ -20,16 +20,13 @@ function mount(value: number | null, empty?: string) {
 }
 
 describe("NumericInput", () => {
-  it("shows null as an empty field that says what empty means", () => {
-    const { field } = mount(null, "No cap");
+  it("shows null as an empty placeholder and hands on null when a nullable field is cleared", () => {
+    const { field: emptyField } = mount(null, "No cap");
+    expect(emptyField.value).toBe("");
+    expect(emptyField.placeholder).toBe("No cap");
+    cleanup();
 
-    expect(field.value).toBe("");
-    expect(field.placeholder).toBe("No cap");
-  });
-
-  it("hands on null when a field that may be empty is cleared", () => {
     const { field, onChange } = mount(5, "No cap");
-
     fireEvent.change(field, { target: { value: "7" } });
     fireEvent.change(field, { target: { value: "" } });
 

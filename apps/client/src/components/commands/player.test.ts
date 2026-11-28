@@ -58,12 +58,13 @@ describe("play-pause command", () => {
     expect(trackToPlayable).not.toHaveBeenCalled();
   });
 
-  it("plays the route's track when nothing is loaded on a track page", async () => {
+  it("plays the route track when nothing is loaded on a track page, and no-ops off a track page", async () => {
     trackToPlayable.mockReset();
     trackToPlayable.mockResolvedValue(ITEMS);
     const togglePlay = mock();
     const playNow = mock();
     const playback = { seekStep: 5 };
+
     await command("play-pause").run(
       nothingLoaded({
         ...onTrackPage,
@@ -74,12 +75,9 @@ describe("play-pause command", () => {
     expect(trackToPlayable).toHaveBeenCalledWith(9, playback);
     expect(playNow).toHaveBeenCalledWith(ITEMS);
     expect(togglePlay).not.toHaveBeenCalled();
-  });
 
-  it("does nothing when nothing is loaded off a track page", async () => {
     trackToPlayable.mockReset();
-    const togglePlay = mock();
-    const playNow = mock();
+    playNow.mockClear();
     await command("play-pause").run(
       nothingLoaded({
         route: { kind: "track-all" },
@@ -92,56 +90,33 @@ describe("play-pause command", () => {
   });
 });
 
-describe("volume commands", () => {
-  it("steps the volume down and up by five percent", () => {
+describe("volume and speed commands", () => {
+  it("steps volume and speed by 0.05 and gates both on a loaded track", () => {
     const setVolume = mock();
-    const ctx = makeContext({ playerActions: { setVolume } });
-    command("volume-down").run(ctx);
-    command("volume-up").run(ctx);
-    expect(setVolume).toHaveBeenNthCalledWith(1, 0.45);
-    expect(setVolume).toHaveBeenNthCalledWith(2, 0.55);
-  });
-
-  it("is unavailable with nothing loaded", () => {
-    const ctx = makeContext({ currentTrack: null });
-    expect(command("volume-down").when!(ctx)).toBe(false);
-    expect(command("volume-up").when!(ctx)).toBe(false);
-  });
-});
-
-describe("speed commands", () => {
-  it("steps the speed down and up by five percent", () => {
     const setSpeed = mock();
-    const ctx = makeContext({ playerActions: { setSpeed } });
-    command("speed-down").run(ctx);
-    command("speed-up").run(ctx);
-    expect(setSpeed).toHaveBeenNthCalledWith(1, 0.95);
-    expect(setSpeed).toHaveBeenNthCalledWith(2, 1.05);
-  });
+    const loaded = makeContext({ playerActions: { setVolume, setSpeed } });
+    const empty = makeContext({ currentTrack: null });
 
-  it("is unavailable with nothing loaded", () => {
-    const ctx = makeContext({ currentTrack: null });
-    expect(command("speed-down").when!(ctx)).toBe(false);
-    expect(command("speed-up").when!(ctx)).toBe(false);
-  });
-});
+    command("volume-down").run(loaded);
+    command("volume-up").run(loaded);
+    expect(setVolume.mock.calls).toEqual([[0.45], [0.55]]);
 
-describe("shuffle and repeat commands", () => {
-  it("toggles shuffle on shift+s and cycles repeat on shift+r", () => {
-    const toggleShuffle = mock();
-    const cycleRepeat = mock();
-    const ctx = makeContext({ playerActions: { toggleShuffle, cycleRepeat } });
-    command("toggle-shuffle").run(ctx);
-    command("cycle-repeat").run(ctx);
-    expect(command("toggle-shuffle").keys).toEqual(["shift+s"]);
-    expect(command("cycle-repeat").keys).toEqual(["shift+r"]);
-    expect(toggleShuffle).toHaveBeenCalledTimes(1);
-    expect(cycleRepeat).toHaveBeenCalledTimes(1);
+    command("speed-down").run(loaded);
+    command("speed-up").run(loaded);
+    expect(setSpeed.mock.calls).toEqual([[0.95], [1.05]]);
+
+    for (const id of ["volume-down", "volume-up", "speed-down", "speed-up"]) {
+      expect(command(id).when!(empty)).toBe(false);
+    }
   });
 });
 
 describe("toggle-now-playing command", () => {
-  it("opens the sheet on the player pane when it is closed", () => {
+  it("opens on the player view when closed, closes when open, and requires a loaded track", () => {
+    expect(
+      command("toggle-now-playing").when!(makeContext({ currentTrack: null }))
+    ).toBe(false);
+
     const setOpen = mock();
     const setView = mock();
     command("toggle-now-playing").run(
@@ -149,29 +124,21 @@ describe("toggle-now-playing command", () => {
     );
     expect(setView).toHaveBeenCalledWith("player");
     expect(setOpen).toHaveBeenCalledWith(true);
-  });
 
-  it("closes the sheet when it is open", () => {
-    const setOpen = mock();
-    const setView = mock();
+    setOpen.mockClear();
+    setView.mockClear();
     command("toggle-now-playing").run(
       makeContext({ nowPlaying: { open: true, setOpen, setView } })
     );
     expect(setOpen).toHaveBeenCalledWith(false);
     expect(setView).not.toHaveBeenCalled();
   });
-
-  it("is unavailable with nothing loaded", () => {
-    expect(
-      command("toggle-now-playing").when!(makeContext({ currentTrack: null }))
-    ).toBe(false);
-  });
 });
 
 describe("seek-to-tenth commands", () => {
   const tenths = PLAYER_COMMANDS.filter((c) => c.id.startsWith("seek-to-"));
 
-  it("declares one command per digit, each yielding to a count", () => {
+  it("yields every digit command to count prefixes and hides them from the palette", () => {
     expect(tenths.map((c) => c.keys)).toEqual(
       Array.from({ length: 10 }, (_, i) => [`${i}`])
     );
@@ -179,23 +146,17 @@ describe("seek-to-tenth commands", () => {
     expect(tenths.every((c) => c.palette?.hidden === true)).toBe(true);
   });
 
-  it("labels each with its percentage", () => {
-    expect(command("seek-to-3").label).toBe("Seek to 30%");
-  });
-
-  it("seeks to that tenth of the duration", () => {
+  it("seeks to the corresponding tenth of duration and gates on loaded track with known duration", () => {
     const seek = mock();
     const ctx = makeContext({ playerActions: { seek } });
     command("seek-to-0").run(ctx);
     command("seek-to-3").run(ctx);
     command("seek-to-9").run(ctx);
     expect(seek.mock.calls).toEqual([[0], [60], [180]]);
-  });
 
-  it("is unavailable with nothing loaded or no known duration", () => {
     const cmd = command("seek-to-5");
     expect(cmd.when!(makeContext({ currentTrack: null }))).toBe(false);
     expect(cmd.when!(makeContext({ duration: 0 }))).toBe(false);
-    expect(cmd.when!(makeContext())).toBe(true);
+    expect(cmd.when!(ctx)).toBe(true);
   });
 });

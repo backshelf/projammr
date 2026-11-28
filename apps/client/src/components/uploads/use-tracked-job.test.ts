@@ -52,7 +52,7 @@ describe("shouldFetchTrackedJob", () => {
     ).toBe(true);
   });
 
-  it("does not fetch once the job is already live", () => {
+  it("does not fetch when live, already resolved, or when nothing is tracked", () => {
     expect(
       shouldFetchTrackedJob({
         jobId: 7,
@@ -61,9 +61,6 @@ describe("shouldFetchTrackedJob", () => {
         loaded: true,
       })
     ).toBe(false);
-  });
-
-  it("does not fetch a job already resolved, even once it lingers out of the live map", () => {
     expect(
       shouldFetchTrackedJob({
         jobId: 7,
@@ -72,9 +69,6 @@ describe("shouldFetchTrackedJob", () => {
         loaded: true,
       })
     ).toBe(false);
-  });
-
-  it("does not fetch with nothing to follow", () => {
     expect(
       shouldFetchTrackedJob({
         jobId: undefined,

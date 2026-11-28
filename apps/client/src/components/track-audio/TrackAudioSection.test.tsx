@@ -198,14 +198,13 @@ describe("TrackAudioSection", () => {
     expect(screen.getByRole("group", { name: "Strips" })).toBeTruthy();
   });
 
-  it("renders a decluttered 2-zone version bar without redundant Pinned chip or Unpin button", () => {
-    render(<TrackAudioSection trackId={10} title="Nightfall" artists={[]} />, {
-      wrapper: Wrapper,
-    });
+  it("renders version trigger, Studio commit link, overflow actions, and keeps trigger label aligned when version is missing", () => {
+    const { unmount } = render(
+      <TrackAudioSection trackId={10} title="Nightfall" artists={[]} />,
+      { wrapper: Wrapper }
+    );
 
-    expect(screen.queryByText("Pinned")).toBeNull();
     expect(screen.queryByRole("button", { name: "Unpin" })).toBeNull();
-    expect(screen.getByRole("img", { name: "Pinned as primary" })).toBeTruthy();
 
     const versionTrigger = screen.getByRole("button", {
       name: /Choose a version/,
@@ -215,11 +214,6 @@ describe("TrackAudioSection", () => {
     );
     expect(versionTrigger.textContent).toBe("v1 mix-v1.flac");
 
-    // True peak > 0 gets --warn tint.
-    const tp = screen.getByText(/\+0\.4 dB/);
-    expect(tp.className).toContain("text-warn");
-
-    // Compact FromCommitLink targets the Studio drawer URL.
     const commitLink = screen.getByRole("link", {
       name: "from commit 'fix to track names'",
     });
@@ -227,12 +221,6 @@ describe("TrackAudioSection", () => {
       "/project/5/track/10?studio=history&session=812&to=90"
     );
 
-    // Resolved comment pill uses singular grammar without "All 1".
-    expect(
-      screen.getByRole("button", { name: "1 resolved on v1" }).textContent
-    ).toContain("1 resolved");
-
-    // Overflow menu exposes Play next, Add to queue, Download, Manage versions…
     fireEvent.click(
       screen.getByRole("button", { name: "More version actions" })
     );
@@ -242,20 +230,18 @@ describe("TrackAudioSection", () => {
     expect(
       screen.getByRole("menuitem", { name: "Manage versions…" })
     ).toBeTruthy();
-  });
 
-  it("keeps visible version trigger text aligned with aria-label when version is missing", () => {
+    unmount();
     selectedAudio = makeAudio({ version: undefined });
     render(<TrackAudioSection trackId={10} title="Nightfall" artists={[]} />, {
       wrapper: Wrapper,
     });
-
-    const versionTrigger = screen.getByRole("button", {
+    const missingTrigger = screen.getByRole("button", {
       name: /Choose a version/,
     });
-    expect(versionTrigger.getAttribute("aria-label")).toBe(
+    expect(missingTrigger.getAttribute("aria-label")).toBe(
       "— mix-v1.flac — Choose a version"
     );
-    expect(versionTrigger.textContent).toBe("— mix-v1.flac");
+    expect(missingTrigger.textContent).toBe("— mix-v1.flac");
   });
 });

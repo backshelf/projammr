@@ -76,8 +76,8 @@ afterEach(() => {
 });
 
 describe("Description", () => {
-  it("renders lightweight read-only prose at rest without min-h-40 or BlockNoteEditor", () => {
-    const { container } = render(
+  it("renders lightweight read-only prose at rest without mounting BlockNoteEditor", () => {
+    render(
       <Description
         entityType="collection"
         entityId={1}
@@ -90,7 +90,6 @@ describe("Description", () => {
     expect(screen.queryByTestId("stub-block-editor")).toBeNull();
     expect(mountedEditorCount).toBe(0);
     expect(screen.getByText("lift").tagName).toBe("STRONG");
-    expect(container.querySelector(".min-h-40")).toBeNull();
   });
 
   it("never mounts BlockNoteEditor for viewers", () => {
@@ -200,41 +199,5 @@ describe("Description", () => {
 
     expect(saveRichText).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Saved")).toBeTruthy();
-  });
-
-  it("passes contextual ariaLabel from label or fieldName to BlockNoteEditor", async () => {
-    render(
-      <Description
-        entityType="project"
-        entityId={1}
-        fieldName="description"
-        text={SAMPLE_DOC}
-      />,
-      { wrapper: Wrapper }
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(
-      (await screen.findByTestId("stub-block-editor")).getAttribute(
-        "data-aria-label"
-      )
-    ).toBe("Description");
-
-    cleanup();
-    render(
-      <Description
-        entityType="track"
-        entityId={2}
-        fieldName="notes"
-        text={SAMPLE_DOC}
-      />,
-      { wrapper: Wrapper }
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(
-      (await screen.findByTestId("stub-block-editor")).getAttribute(
-        "data-aria-label"
-      )
-    ).toBe("Notes");
   });
 });

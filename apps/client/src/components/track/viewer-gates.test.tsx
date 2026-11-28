@@ -122,17 +122,16 @@ describe("viewer role gates", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("renders ImageUploader as a static image with no Replace/Remove controls for viewers", () => {
-    wrap(
+  it("renders ImageUploader read-only with an image and empty without one for viewers", () => {
+    const { unmount } = wrap(
       "viewer",
       <ImageUploader kind="track" parentId={1} currentImage="img/cover.png" />
     );
     expect(screen.getByAltText("track image")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Remove image" })).toBeNull();
     expect(screen.queryByText("Replace")).toBeNull();
-  });
+    unmount();
 
-  it("hides empty ImageUploader for viewers", () => {
     const { container } = wrap(
       "viewer",
       <ImageUploader kind="track" parentId={1} currentImage={null} />

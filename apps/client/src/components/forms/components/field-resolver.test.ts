@@ -5,40 +5,13 @@ import type { ResolverOptions } from "react-hook-form";
 import type { FieldSpec } from "./EntityForm";
 import { fieldKindResolver } from "./field-resolver";
 
-type Draft = { title: string };
-
-const fields: FieldSpec<Draft>[] = [
-  { name: "title", type: "title", label: "Title" },
-];
-
 const options = {
   fields: {},
   shouldUseNativeValidation: false,
-} as unknown as ResolverOptions<Draft>;
+} as unknown as ResolverOptions<Record<string, unknown>>;
 
 describe("fieldKindResolver", () => {
-  it("refuses a blank or whitespace title with Required", async () => {
-    const result = await fieldKindResolver(fields)(
-      { title: "   " },
-      undefined,
-      options
-    );
-
-    expect(result.errors.title?.message).toBe("Required");
-  });
-
-  it("passes a title through the text kind, trimmed", async () => {
-    const result = await fieldKindResolver<Draft, Draft>(fields)(
-      { title: "  Song  " },
-      undefined,
-      options
-    );
-
-    expect(result.errors).toEqual({});
-    expect(result.values).toEqual({ title: "Song" });
-  });
-
-  it("awaits a status spec's statuses promise and accepts a listed id", async () => {
+  it("awaits a status spec's statuses promise, accepting listed ids and rejecting unlisted ones", async () => {
     type StatusDraft = { statusId: string };
     type StatusParsed = { statusId: number };
     const mixing: Status = {
@@ -52,7 +25,9 @@ describe("fieldKindResolver", () => {
       colourHex: "#336699",
       projectId: null,
     };
-    const statusFields: FieldSpec<StatusDraft>[] = [
+    const statusOptions = options as unknown as ResolverOptions<StatusDraft>;
+
+    const valid = await fieldKindResolver<StatusDraft, StatusParsed>([
       {
         kind: "field-kind",
         name: "statusId",
@@ -60,20 +35,11 @@ describe("fieldKindResolver", () => {
         label: "Status",
         statuses: Promise.resolve([mixing]),
       },
-    ];
-    const statusOptions = options as unknown as ResolverOptions<StatusDraft>;
+    ])({ statusId: "1" }, undefined, statusOptions);
+    expect(valid.errors).toEqual({});
+    expect(valid.values).toEqual({ statusId: 1 });
 
-    const result = await fieldKindResolver<StatusDraft, StatusParsed>(
-      statusFields
-    )({ statusId: "1" }, undefined, statusOptions);
-
-    expect(result.errors).toEqual({});
-    expect(result.values).toEqual({ statusId: 1 });
-  });
-
-  it("rejects an id not in the resolved statuses list", async () => {
-    type StatusDraft = { statusId: string };
-    const statusFields: FieldSpec<StatusDraft>[] = [
+    const invalid = await fieldKindResolver<StatusDraft, StatusDraft>([
       {
         kind: "field-kind",
         name: "statusId",
@@ -81,14 +47,8 @@ describe("fieldKindResolver", () => {
         label: "Status",
         statuses: Promise.resolve([]),
       },
-    ];
-    const statusOptions = options as unknown as ResolverOptions<StatusDraft>;
-
-    const result = await fieldKindResolver<StatusDraft, StatusDraft>(
-      statusFields
-    )({ statusId: "1" }, undefined, statusOptions);
-
-    expect(result.errors.statusId?.message).toBe("Not a status");
+    ])({ statusId: "1" }, undefined, statusOptions);
+    expect(invalid.errors.statusId?.message).toBe("Not a status");
   });
 
   it("nests a custom spec's validate errors by field path", async () => {

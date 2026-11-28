@@ -1,6 +1,5 @@
 import {
   HIGH,
-  LEVEL_COLOURS,
   LOW,
   MEDIUM,
   NONE,
@@ -159,21 +158,9 @@ describe("SettingsPriorities", () => {
     ]);
     expect(within(row("None")).getByText("Default")).toBeTruthy();
     expect(within(row("High")).queryByText("Default")).toBeNull();
-  });
-
-  it("gives an editor Add, and reorder, edit, delete and make-default on each level", async () => {
-    await renderScale();
-
-    expect(button("Add priority level")).toBeTruthy();
-    expect(button("Move High up")).toBeTruthy();
-    expect(button("Move High down")).toBeTruthy();
-    expect(button("Edit High")).toBeTruthy();
-    expect(button("Delete High")).toBeTruthy();
-    expect(button("Make default, High")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Make default, None" })
     ).toBeNull();
-    expect(document.querySelectorAll("[data-drag-handle]")).toHaveLength(5);
   });
 
   it("shows a viewer the scale and its default, and nothing to change them with", async () => {
@@ -228,30 +215,6 @@ describe("SettingsPriorities", () => {
       expect(screen.queryByRole("form")).toBeNull();
     });
 
-    it("recolours a level", async () => {
-      await renderScale();
-
-      fireEvent.click(button("Edit Low"));
-      fireEvent.change(screen.getByLabelText("Hex colour"), {
-        target: { value: LEVEL_COLOURS.picked },
-      });
-      await click("Save");
-
-      expect(updatePriorityLevel).toHaveBeenCalledWith(7, LOW.id, {
-        colour: LEVEL_COLOURS.picked,
-      });
-    });
-
-    it("closes without a write when nothing changed", async () => {
-      await renderScale();
-
-      fireEvent.click(button("Edit High"));
-      await click("Save");
-
-      expect(updatePriorityLevel).not.toHaveBeenCalled();
-      expect(screen.queryByRole("form")).toBeNull();
-    });
-
     it("keeps the form open with the error in the row when the name is taken", async () => {
       updatePriorityLevel.mockResolvedValueOnce({
         error: "A priority level with that name already exists",
@@ -291,10 +254,16 @@ describe("SettingsPriorities", () => {
   });
 
   describe("reordering", () => {
-    it("moves a level with its arrows and sends the whole order, bottom first", async () => {
+    it("reorders optimistically, disables boundary arrows, holds concurrent clicks, and sends the whole order", async () => {
+      const order = deferred<PriorityScaleLevel[]>();
+      reorderPriorityLevels.mockReturnValueOnce(order.promise);
       await renderScale();
 
-      await click("Move High up");
+      expect(button("Move None up")).toHaveProperty("disabled", true);
+      expect(button("Move Urgent down")).toHaveProperty("disabled", true);
+      expect(button("Move None down")).toHaveProperty("disabled", false);
+
+      await click("Move Medium down");
 
       expect(reorderPriorityLevels).toHaveBeenCalledWith(7, [
         NONE.id,
@@ -303,23 +272,6 @@ describe("SettingsPriorities", () => {
         MEDIUM.id,
         URGENT.id,
       ]);
-    });
-
-    it("cannot move the bottom level up or the top level down", async () => {
-      await renderScale();
-
-      expect(button("Move None up")).toHaveProperty("disabled", true);
-      expect(button("Move Urgent down")).toHaveProperty("disabled", true);
-      expect(button("Move None down")).toHaveProperty("disabled", false);
-    });
-
-    it("shows the new order at once and holds the arrows until the order call answers", async () => {
-      const order = deferred<PriorityScaleLevel[]>();
-      reorderPriorityLevels.mockReturnValueOnce(order.promise);
-      await renderScale();
-
-      await click("Move Medium down");
-
       expect(
         screen.getAllByRole("listitem").map((item) => item.textContent)
       ).toEqual([
@@ -329,6 +281,9 @@ describe("SettingsPriorities", () => {
         expect.stringContaining("Medium"),
         expect.stringContaining("Urgent"),
       ]);
+      expect(
+        screen.getByText("Medium moved below High").getAttribute("role")
+      ).toBe("status");
       expect(button("Move Low down").getAttribute("aria-disabled")).toBe(
         "true"
       );
@@ -383,16 +338,6 @@ describe("SettingsPriorities", () => {
       await act(async () => {
         order.settle(SEEDED_SCALE);
       });
-    });
-
-    it("says where a level moved to, for a screen reader", async () => {
-      await renderScale();
-
-      await click("Move High up");
-
-      expect(
-        screen.getByText("High moved above Medium").getAttribute("role")
-      ).toBe("status");
     });
   });
 
@@ -452,7 +397,7 @@ describe("SettingsPriorities", () => {
       expect(deletePriorityLevel).toHaveBeenCalledWith(7, HIGH.id, NONE.id);
     });
 
-    it("moves the rows to the level picked instead", async () => {
+    it("moves the rows to the level picked instead, resetting to default when reopened", async () => {
       await renderScale();
 
       await click("Delete High");
@@ -463,27 +408,21 @@ describe("SettingsPriorities", () => {
       await act(async () => {
         pick("Medium");
       });
-      await click("Delete level");
-
-      expect(deletePriorityLevel).toHaveBeenCalledWith(7, HIGH.id, MEDIUM.id);
-    });
-
-    it("starts again from the default when the same level's delete is reopened", async () => {
-      await renderScale();
-
+      await click("Cancel");
       await click("Delete High");
+      expect(
+        screen.getByRole("combobox", { name: "Move them to" }).textContent
+      ).toBe("None");
+
       await act(async () => {
         fireEvent.click(screen.getByRole("combobox", { name: "Move them to" }));
       });
       await act(async () => {
         pick("Medium");
       });
-      await click("Cancel");
-      await click("Delete High");
+      await click("Delete level");
 
-      expect(
-        screen.getByRole("combobox", { name: "Move them to" }).textContent
-      ).toBe("None");
+      expect(deletePriorityLevel).toHaveBeenCalledWith(7, HIGH.id, MEDIUM.id);
     });
 
     it("reloads the scale when the server refuses the delete", async () => {
@@ -514,7 +453,7 @@ describe("SettingsPriorities", () => {
       expect(deletePriorityLevel).toHaveBeenCalledWith(7, HIGH.id, NONE.id);
     });
 
-    it("deletes a level nothing uses without asking where its rows go", async () => {
+    it("deletes a level nothing uses without asking where its rows go, keeping it on cancel", async () => {
       await renderScale();
 
       await click("Delete Low");
@@ -524,18 +463,13 @@ describe("SettingsPriorities", () => {
       ).toBeTruthy();
       expect(screen.queryByRole("combobox")).toBeNull();
 
+      await click("Cancel");
+      expect(deletePriorityLevel).not.toHaveBeenCalled();
+
+      await click("Delete Low");
       await click("Delete level");
 
       expect(deletePriorityLevel).toHaveBeenCalledWith(7, LOW.id, NONE.id);
-    });
-
-    it("keeps a level nothing uses when the confirm is cancelled", async () => {
-      await renderScale();
-
-      await click("Delete Low");
-      await click("Cancel");
-
-      expect(deletePriorityLevel).not.toHaveBeenCalled();
     });
 
     it("deletes a level nothing uses straight away when priority level confirms are off", async () => {

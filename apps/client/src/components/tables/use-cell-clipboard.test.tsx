@@ -287,13 +287,15 @@ describe("useCellClipboard arrow-down past the loaded window", () => {
 });
 
 describe("useCellClipboard reveals the DOM as the selection moves", () => {
-  it("reveals and focuses the new cell after a plain arrow move", () => {
+  it("reveals and focuses the active cell after arrow moves and select-all", () => {
     const revealCell = mock();
     const moveCellSelection = mock();
+    const selectAllCells = mock();
     const movedTable = {
       ...table,
       getFocusedCell: () => ({ row: { id: "1" }, column: { id: "bpm" } }),
       moveCellSelection,
+      selectAllCells,
     };
 
     const { result } = renderHook(() =>
@@ -302,34 +304,15 @@ describe("useCellClipboard reveals the DOM as the selection moves", () => {
 
     act(() => {
       result.current.surface.move("right");
-    });
-
-    expect(moveCellSelection).toHaveBeenCalledWith("right");
-    expect(revealCell).toHaveBeenCalledWith("1", "bpm");
-  });
-
-  it("reveals the cell select-all lands the anchor on", () => {
-    const revealCell = mock();
-    const selectAllCells = mock();
-    const selectedTable = {
-      ...table,
-      getFocusedCell: () => ({ row: { id: "0" }, column: { id: "title" } }),
-      selectAllCells,
-    };
-
-    const { result } = renderHook(() =>
-      useCellClipboard(options({ table: selectedTable, revealCell }))
-    );
-
-    act(() => {
       result.current.surface.selectAll();
     });
 
+    expect(moveCellSelection).toHaveBeenCalledWith("right");
     expect(selectAllCells).toHaveBeenCalledTimes(1);
-    expect(revealCell).toHaveBeenCalledWith("0", "title");
+    expect(revealCell).toHaveBeenCalledWith("1", "bpm");
   });
 
-  it("scrolls to the moving edge on shift+ArrowDown, without stealing focus", () => {
+  it("scrolls to the moving edge on shift+ArrowDown/Up without stealing focus", () => {
     const revealCell = mock();
     const scrollToIndex = { current: mock() };
     const extendCellSelection = mock();
@@ -338,8 +321,8 @@ describe("useCellClipboard reveals the DOM as the selection moves", () => {
       extendCellSelection,
       getCellSelectionBounds: () => [
         {
-          minRowIndex: 0,
-          maxRowIndex: 3,
+          minRowIndex: 1,
+          maxRowIndex: 4,
           minColumnIndex: 0,
           maxColumnIndex: 0,
         },
@@ -354,35 +337,11 @@ describe("useCellClipboard reveals the DOM as the selection moves", () => {
 
     act(() => {
       result.current.surface.extend("down");
-    });
-
-    expect(extendCellSelection).toHaveBeenCalledWith("down");
-    expect(scrollToIndex.current).toHaveBeenCalledWith(3);
-    expect(revealCell).not.toHaveBeenCalled();
-  });
-
-  it("scrolls to the top edge on shift+ArrowUp", () => {
-    const scrollToIndex = { current: mock() };
-    const boundsTable = {
-      ...table,
-      getCellSelectionBounds: () => [
-        {
-          minRowIndex: 1,
-          maxRowIndex: 4,
-          minColumnIndex: 0,
-          maxColumnIndex: 0,
-        },
-      ],
-    };
-
-    const { result } = renderHook(() =>
-      useCellClipboard(options({ table: boundsTable, scrollToIndex }))
-    );
-
-    act(() => {
       result.current.surface.extend("up");
     });
 
-    expect(scrollToIndex.current).toHaveBeenCalledWith(1);
+    expect(scrollToIndex.current).toHaveBeenNthCalledWith(1, 4);
+    expect(scrollToIndex.current).toHaveBeenNthCalledWith(2, 1);
+    expect(revealCell).not.toHaveBeenCalled();
   });
 });

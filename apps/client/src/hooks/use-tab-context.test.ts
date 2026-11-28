@@ -3,7 +3,6 @@ import { describe, expect, it, mock } from "bun:test";
 const pathname = { value: "/" };
 const cookieProjectId = { value: null as number | null };
 
-/** `useParams`'s view of `pathname.value` under `/project/:id/...` — `useCurrentRoute` reads it, not `usePathname`. */
 const paramsFromPath = (
   path: string
 ): { projectId?: string; route?: string[] } => {
@@ -28,9 +27,6 @@ mock.module("react", () => ({
   useMemo: <T>(factory: () => T) => factory(),
 }));
 
-// `useMemo` is stubbed above, so the hook is a pure function of the
-// pathname and the provided project id, and can be called outside a
-// component — the same approach `use-current-route.test.ts` uses.
 const { useTabContext: tabContext } = await import("./use-tab-context");
 
 const contextAt = (path: string, cookieId: number | null = null) => {
@@ -40,44 +36,12 @@ const contextAt = (path: string, cookieId: number | null = null) => {
 };
 
 describe("useTabContext", () => {
-  it("parses the route under a project, ignoring the cookie", () => {
+  it("parses project routes ignoring the cookie, and overrides cookie on /settings/project/:id", () => {
     expect(contextAt("/project/7/collection/3", 99)).toEqual({
       projectId: 7,
       route: { kind: "collection", collectionId: 3 },
       pathname: "/project/7/collection/3",
     });
-  });
-
-  it("falls back to the currentProject cookie on /notes", () => {
-    expect(contextAt("/notes/12", 7)).toEqual({
-      projectId: 7,
-      route: null,
-      pathname: "/notes/12",
-    });
-  });
-
-  it("has a null project on /notes with no cookie", () => {
-    expect(contextAt("/notes")).toEqual({
-      projectId: null,
-      route: null,
-      pathname: "/notes",
-    });
-  });
-
-  it("falls back to the currentProject cookie in the settings hub", () => {
-    expect(contextAt("/settings/personal/editor", 7)).toEqual({
-      projectId: 7,
-      route: null,
-      pathname: "/settings/personal/editor",
-    });
-    expect(contextAt("/settings")).toEqual({
-      projectId: null,
-      route: null,
-      pathname: "/settings",
-    });
-  });
-
-  it("takes the project a hub's Project section names over the cookie", () => {
     expect(contextAt("/settings/project/12/labels", 7)).toEqual({
       projectId: 12,
       route: null,
@@ -85,9 +49,23 @@ describe("useTabContext", () => {
     });
   });
 
-  it("is null outside /project/:id, /notes and /settings", () => {
-    expect(contextAt("/profile")).toBeNull();
-    expect(contextAt("/")).toBeNull();
-    expect(contextAt("/project/new")).toBeNull();
+  it("falls back to the currentProject cookie on /notes and personal /settings", () => {
+    expect(contextAt("/notes/12", 7)).toEqual({
+      projectId: 7,
+      route: null,
+      pathname: "/notes/12",
+    });
+    expect(contextAt("/settings/personal/editor", 7)).toEqual({
+      projectId: 7,
+      route: null,
+      pathname: "/settings/personal/editor",
+    });
+    expect(contextAt("/notes", null)?.projectId).toBeNull();
+  });
+
+  it("returns null outside /project/:id, /notes, and /settings", () => {
+    expect(contextAt("/profile", 7)).toBeNull();
+    expect(contextAt("/", 7)).toBeNull();
+    expect(contextAt("/project/new", 7)).toBeNull();
   });
 });

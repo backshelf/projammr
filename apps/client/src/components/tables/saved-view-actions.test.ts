@@ -19,42 +19,30 @@ const OWNED = { ownerId: "me" };
 const OTHERS = { ownerId: "them" };
 
 describe("savedViewActions", () => {
-  it("offers share and delete on an own view when the caller can edit", () => {
+  it("enforces owner/editor/admin permissions across own and shared views", () => {
     expect(savedViewActions(OWNED, "me", canFor("editor"))).toEqual({
       share: true,
       delete: true,
     });
-  });
-
-  it("withholds both on an own view for a viewer, even though they own it", () => {
     expect(savedViewActions(OWNED, "me", canFor("viewer"))).toEqual({
       share: false,
       delete: false,
     });
-  });
-
-  it("offers only delete on another member's view for an admin", () => {
     expect(savedViewActions(OTHERS, "me", canFor("admin"))).toEqual({
       share: false,
       delete: true,
     });
-  });
-
-  it("offers neither on another member's view for an editor", () => {
     expect(savedViewActions(OTHERS, "me", canFor("editor"))).toEqual({
       share: false,
       delete: false,
     });
   });
 
-  it("withholds both, admin delete included, when the caller id is unreadable", () => {
+  it("fails closed when the caller id is empty or the role is null", () => {
     expect(savedViewActions(OWNED, "", canFor("admin"))).toEqual({
       share: false,
       delete: false,
     });
-  });
-
-  it("withholds both outside a project route, where the role is null", () => {
     expect(savedViewActions(OWNED, "me", null)).toEqual({
       share: false,
       delete: false,

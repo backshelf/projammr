@@ -55,8 +55,8 @@ const savedArtists = () =>
   patchEntityFields.mock.calls.map(([, , body]) => body.artists);
 
 describe("TrackArtists", () => {
-  it("links each artist to the tracks list filtered to that artist", () => {
-    renderArtists(["Ada Vale", "Juno Park"]);
+  it("links each artist read-only without vocabulary and renders nothing when uncredited", () => {
+    const { rerender, container } = renderArtists(["Ada Vale", "Juno Park"]);
 
     expect(
       screen.getByRole("link", { name: "Ada Vale" }).getAttribute("href")
@@ -66,10 +66,12 @@ describe("TrackArtists", () => {
     ).toBe("/project/3/track/all?artist=Juno+Park");
     // No vocabulary means no edit rights: the artists are links only.
     expect(screen.queryByRole("button")).toBeNull();
-  });
 
-  it("renders nothing for an uncredited track the viewer cannot edit", () => {
-    const { container } = renderArtists([]);
+    rerender(
+      <ProjectProvider project={{ id: 3, name: "Project", role: "editor" }}>
+        <TrackArtists trackId={9} artists={[]} />
+      </ProjectProvider>
+    );
     expect(container.textContent).toBe("");
   });
 

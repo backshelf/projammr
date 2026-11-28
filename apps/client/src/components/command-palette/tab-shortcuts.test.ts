@@ -11,14 +11,11 @@ const projectCtx: TabContext = {
 };
 
 describe("tabQuickJumps", () => {
-  it("surfaces Home and Notes long-press destinations for viewers, plus Collections and Tracks for editors", () => {
+  it("gates Collections and Tracks long-press jumps to editors while keeping Home and Notes for viewers", () => {
     const viewerJumps = tabQuickJumps(DEFAULT_SHELL.dockTabs, projectCtx);
     expect(viewerJumps.map((j) => j.id)).toEqual(["home", "notes"]);
     expect(viewerJumps[1]).toMatchObject({
-      id: "notes",
-      label: "New note",
       href: NEW_NOTE_HREF,
-      hint: "Hold Notes",
       commandId: "new-note",
     });
 
@@ -34,14 +31,10 @@ describe("tabQuickJumps", () => {
     ]);
   });
 
-  it("omits shortcuts for tabs absent from the configured dock policy", () => {
+  it("omits tabs absent from the dock policy and deduplicates repeated tab ids", () => {
     expect(tabQuickJumps(["tracks", "studio", "search"], projectCtx)).toEqual(
       []
     );
-  });
-
-  it("deduplicates repeated tab ids", () => {
-    const jumps = tabQuickJumps(["notes", "notes"], projectCtx);
-    expect(jumps).toHaveLength(1);
+    expect(tabQuickJumps(["notes", "notes"], projectCtx)).toHaveLength(1);
   });
 });

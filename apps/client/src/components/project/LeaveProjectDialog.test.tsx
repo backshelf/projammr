@@ -36,19 +36,14 @@ const confirm = () =>
   fireEvent.click(screen.getByRole("button", { name: "Leave project" }));
 
 describe("LeaveProjectDialog", () => {
-  it("names the project it is about to leave", () => {
-    renderDialog();
-
-    expect(
-      screen.getByRole("alertdialog", { name: "Leave Night Signals?" })
-    ).toBeDefined();
-  });
-
   it("leaves through the action, which redirects home on success", async () => {
     // A redirecting action never settles for its caller.
     leaveProject.mockReturnValue(new Promise(() => {}));
     renderDialog();
 
+    expect(
+      screen.getByRole("alertdialog", { name: "Leave Night Signals?" })
+    ).toBeDefined();
     confirm();
 
     await waitFor(() => expect(leaveProject).toHaveBeenCalledWith(7));

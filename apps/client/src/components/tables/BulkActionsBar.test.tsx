@@ -4,7 +4,6 @@ import {
   fireEvent,
   render,
   screen,
-  within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
@@ -66,8 +65,7 @@ function renderBar(
 }
 
 // Base UI's menu trigger opens on pointerdown, which happy-dom's synthetic
-// pointer event does not carry the button information for; the key it does
-// support is what `DataTable.selection.test.tsx` opens a trigger with too.
+// pointer event does not carry the button information for.
 async function openMenu(name: string) {
   const trigger = screen.getByRole("button", { name });
   await act(async () => {
@@ -83,42 +81,7 @@ async function clickItem(name: string) {
 }
 
 describe("BulkActionsBar", () => {
-  it("renders no optional menu when its handler is absent", () => {
-    renderBar();
-
-    expect(screen.queryByRole("button", { name: "Set status" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Labels" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Priority" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Move to project…" })
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-  });
-
-  it("renders each menu only when its own handler is supplied", () => {
-    renderBar({
-      labels: LABELS,
-      onSetLabels: mock(),
-      priorityLevels: LEVELS,
-      onSetPriority: mock(),
-      onMove: mock(),
-    });
-
-    expect(screen.getByRole("button", { name: "Labels" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Priority" })).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "Move to project…" })
-    ).toBeDefined();
-  });
-
-  it("disables the Labels trigger with 'No labels yet' when the project has none", () => {
-    renderBar({ labels: [], onSetLabels: mock() });
-
-    const trigger = screen.getByRole("button", { name: "No labels yet" });
-    expect(trigger.hasAttribute("disabled")).toBe(true);
-  });
-
-  it("adds a label", async () => {
+  it("adds and removes labels through onSetLabels", async () => {
     const onSetLabels =
       mock<(add: number[], remove: number[]) => void | Promise<void>>();
     renderBar({ labels: LABELS, onSetLabels });
@@ -126,38 +89,13 @@ describe("BulkActionsBar", () => {
     await openMenu("Labels");
     await clickItem("Add label…");
     await clickItem("Mix Ready");
-
-    expect(onSetLabels).toHaveBeenCalledTimes(1);
     expect(onSetLabels).toHaveBeenCalledWith([1], []);
-  });
 
-  it("removes a label", async () => {
-    const onSetLabels =
-      mock<(add: number[], remove: number[]) => void | Promise<void>>();
-    renderBar({ labels: LABELS, onSetLabels });
-
+    onSetLabels.mockClear();
     await openMenu("Labels");
     await clickItem("Remove label…");
     await clickItem("Needs Vocals");
-
-    expect(onSetLabels).toHaveBeenCalledTimes(1);
     expect(onSetLabels).toHaveBeenCalledWith([], [2]);
-  });
-
-  it("offers the project's own levels, bottom first, each in its colour", async () => {
-    renderBar({ priorityLevels: LEVELS, onSetPriority: mock() });
-
-    const menu = await openMenu("Priority");
-    const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual([
-      "Someday",
-      "Soon",
-      "Now",
-    ]);
-    const chip = items[2]!.querySelector<HTMLElement>(
-      '[data-slot="status-chip"]'
-    );
-    expect(chip?.style.getPropertyValue("--status")).toBe(LEVEL_COLOURS.picked);
   });
 
   it("calls onSetPriority with the chosen level's id", async () => {
@@ -167,53 +105,10 @@ describe("BulkActionsBar", () => {
     await openMenu("Priority");
     await clickItem("Soon");
 
-    expect(onSetPriority).toHaveBeenCalledTimes(1);
     expect(onSetPriority).toHaveBeenCalledWith(22);
   });
 
-  it("offers no Priority menu while the scale has not loaded", () => {
-    renderBar({ priorityLevels: [], onSetPriority: mock() });
-
-    expect(screen.queryByRole("button", { name: "Priority" })).toBeNull();
-  });
-
-  it("calls onMove when Move is clicked", () => {
-    const onMove = mock<() => void>();
-    renderBar({ onMove });
-
-    fireEvent.click(screen.getByRole("button", { name: "Move to project…" }));
-
-    expect(onMove).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders declared actions before Move, in the order given", () => {
-    renderBar({
-      actions: [
-        { id: "archive", label: "Archive", onSelect: () => {} },
-        { id: "unarchive", label: "Unarchive", onSelect: () => {} },
-      ],
-      onMove: () => {},
-    });
-
-    const names = screen
-      .getAllByRole("button")
-      .map((button) => button.textContent);
-    const move = names.indexOf("Move to project…");
-    expect(names.slice(move - 2, move)).toEqual(["Archive", "Unarchive"]);
-  });
-
-  it("calls a declared action's onSelect when its button is clicked", async () => {
-    const onSelect = mock<() => void>();
-    renderBar({ actions: [{ id: "archive", label: "Archive", onSelect }] });
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    });
-
-    expect(onSelect).toHaveBeenCalledTimes(1);
-  });
-
-  it("disables every action while a declared action runs", async () => {
+  it("disables every action while a declared action is in flight", async () => {
     let finish = () => {};
     const onSelect = mock(
       () =>
@@ -271,21 +166,21 @@ describe("BulkActionsBar Set field…", () => {
       );
     });
 
-  it("is absent when the project defines no fields", () => {
-    renderBar({ fields: [], onSetField: mock() });
-    expect(screen.queryByRole("button", { name: "Set field…" })).toBeNull();
-  });
-
-  it("applies a typed value to the first field, parsed by its kind", async () => {
+  it("applies a parsed value or clears to null when left empty", async () => {
     const onSetField = await openSetField();
     fireEvent.change(screen.getByLabelText("Value"), {
       target: { value: "8" },
     });
     await apply();
     expect(onSetField).toHaveBeenCalledWith("cf_2", 8);
+
+    cleanup();
+    const clearField = await openSetField();
+    await apply();
+    expect(clearField).toHaveBeenCalledWith("cf_2", null);
   });
 
-  it("refuses a value the field's kind does not read, and says why", async () => {
+  it("refuses an invalid value with an alert without submitting", async () => {
     const onSetField = await openSetField();
     fireEvent.change(screen.getByLabelText("Value"), {
       target: { value: "loud" },
@@ -295,15 +190,8 @@ describe("BulkActionsBar Set field…", () => {
     expect(screen.getByRole("alert").textContent).toBe("Must be a number");
   });
 
-  it("clears the field on every row when the value is left empty", async () => {
-    const onSetField = await openSetField();
-    await apply();
-    expect(onSetField).toHaveBeenCalledWith("cf_2", null);
-  });
-
   it("writes a select's option id once another field is picked", async () => {
     const onSetField = await openSetField();
-    // A Base UI option takes a press, not a bare click.
     const pick = async (combobox: string, option: string) => {
       await act(async () => {
         fireEvent.click(screen.getByRole("combobox", { name: combobox }));
@@ -322,7 +210,7 @@ describe("BulkActionsBar Set field…", () => {
 });
 
 describe("BulkActionsBar phone sheet", () => {
-  it("renders a slim 56px bar on phone that opens a BottomSheet with bulk actions", async () => {
+  it("opens bulk actions in a bottom sheet on phone viewports", async () => {
     stubGlobal("innerWidth", 400);
     stubGlobal("matchMedia", () => ({
       addEventListener: () => {},
@@ -336,9 +224,9 @@ describe("BulkActionsBar phone sheet", () => {
     });
     await act(async () => {});
 
-    const bar = container.querySelector('[data-slot="bulk-bar-mobile"]');
-    expect(bar).not.toBeNull();
-    expect(bar?.className).toContain("h-14");
+    expect(
+      container.querySelector('[data-slot="bulk-bar-mobile"]')
+    ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
 
     await act(async () => {

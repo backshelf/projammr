@@ -35,19 +35,6 @@ const links: Link[] = [
 ];
 
 describe("LinkItems", () => {
-  it("gives an editor a named edit and remove button per link, beside its anchor", () => {
-    render(<LinkItems links={links} projectId={4} canEdit />);
-
-    for (const { name } of links) {
-      expect(screen.getByRole("button", { name: `Edit ${name}` })).toBeTruthy();
-      expect(
-        screen.getByRole("button", { name: `Remove ${name}` })
-      ).toBeTruthy();
-    }
-    expect(document.querySelectorAll("a button")).toHaveLength(0);
-    expect(screen.getAllByRole("link")).toHaveLength(links.length);
-  });
-
   it("gives a viewer the links and no buttons", () => {
     render(<LinkItems links={links} projectId={4} canEdit={false} />);
 

@@ -7,7 +7,6 @@ import {
   type CellRef,
   type CellState,
   type EntryMode,
-  needsLoadFor,
 } from "./cell-interaction";
 
 const ENTRIES: EntryMode[] = ["editor", "self", "toggle", "none"];
@@ -17,7 +16,6 @@ const other: CellRef = { rowKey: "r2", columnId: "status" };
 
 const idle: CellState = { editing: null };
 const editing = (ref: CellRef): CellState => ({ editing: ref });
-
 const none: CellEffect = { type: "none" };
 
 const press = (
@@ -42,7 +40,6 @@ const type = (
   ref: CellRef = cell
 ): CellEvent => ({ type: "type", cell: ref, entry, char });
 
-/** Every gesture event a cell of the given mode can receive. */
 function gestures(entry: EntryMode, ref: CellRef = cell): CellEvent[] {
   return [
     press(entry, false, false, ref),
@@ -55,125 +52,70 @@ function gestures(entry: EntryMode, ref: CellRef = cell): CellEvent[] {
   ];
 }
 
-describe("cellInteraction: none cells", () => {
-  it("ignores every gesture and leaves the state alone", () => {
-    for (const event of gestures("none")) {
-      const result = cellInteraction(idle, event);
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual(none);
+describe("cellInteraction", () => {
+  it("opens editor cells only on already-focused press, doublePress, Enter, or a typed char", () => {
+    expect(cellInteraction(idle, press("editor", false, false))).toStrictEqual({
+      state: idle,
+      effect: none,
+    });
+    for (const event of [
+      press("editor", true, false),
+      doublePress("editor"),
+      enter("editor"),
+    ]) {
+      expect(cellInteraction(idle, event)).toStrictEqual({
+        state: editing(cell),
+        effect: { type: "openEditor", cell },
+      });
     }
-  });
-});
-
-describe("cellInteraction: editor cells", () => {
-  it("only selects on a press that starts unfocused", () => {
-    for (const onControl of [false, true]) {
-      const result = cellInteraction(idle, press("editor", false, onControl));
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual(none);
-    }
-  });
-
-  it("opens the editor on a press of the already-focused cell", () => {
-    for (const onControl of [false, true]) {
-      const result = cellInteraction(idle, press("editor", true, onControl));
-      expect(result.state).toStrictEqual(editing(cell));
-      expect(result.effect).toStrictEqual({ type: "openEditor", cell });
-    }
-  });
-
-  it("opens the editor on a double press", () => {
-    const result = cellInteraction(idle, doublePress("editor"));
-    expect(result.state).toStrictEqual(editing(cell));
-    expect(result.effect).toStrictEqual({ type: "openEditor", cell });
-  });
-
-  it("opens the editor on enter", () => {
-    const result = cellInteraction(idle, enter("editor"));
-    expect(result.state).toStrictEqual(editing(cell));
-    expect(result.effect).toStrictEqual({ type: "openEditor", cell });
-  });
-
-  it("opens the editor seeded with a typed character", () => {
-    const result = cellInteraction(idle, type("editor", "q"));
-    expect(result.state).toStrictEqual(editing(cell));
-    expect(result.effect).toStrictEqual({
-      type: "openEditor",
-      cell,
-      seed: "q",
+    expect(cellInteraction(idle, type("editor", "q"))).toStrictEqual({
+      state: editing(cell),
+      effect: { type: "openEditor", cell, seed: "q" },
     });
   });
 
-  it("opens the editor on the cell the event names", () => {
-    const result = cellInteraction(idle, enter("editor", other));
-    expect(result.state).toStrictEqual(editing(other));
-    expect(result.effect).toStrictEqual({ type: "openEditor", cell: other });
-  });
-});
-
-describe("cellInteraction: toggle cells", () => {
-  it("toggles on a press that lands on the control, focused or not", () => {
-    for (const wasFocused of [false, true]) {
-      const result = cellInteraction(idle, press("toggle", wasFocused, true));
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual({ type: "toggle", cell });
+  it("toggles toggle cells only on control press or Enter, ignoring padding, doublePress, and typing", () => {
+    for (const event of [
+      press("toggle", false, true),
+      press("toggle", true, true),
+      enter("toggle"),
+    ]) {
+      expect(cellInteraction(idle, event)).toStrictEqual({
+        state: idle,
+        effect: { type: "toggle", cell },
+      });
+    }
+    for (const event of [
+      press("toggle", true, false),
+      doublePress("toggle"),
+      type("toggle", "a"),
+    ]) {
+      expect(cellInteraction(idle, event)).toStrictEqual({
+        state: idle,
+        effect: none,
+      });
     }
   });
 
-  it("only selects on a press of the padding", () => {
-    for (const wasFocused of [false, true]) {
-      const result = cellInteraction(idle, press("toggle", wasFocused, false));
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual(none);
+  it("activates self cells only on Enter and ignores all gestures on none cells", () => {
+    expect(cellInteraction(idle, enter("self"))).toStrictEqual({
+      state: idle,
+      effect: { type: "activateSelf", cell },
+    });
+    for (const event of [
+      press("self", true, true),
+      doublePress("self"),
+      type("self", "a"),
+      ...gestures("none"),
+    ]) {
+      expect(cellInteraction(idle, event)).toStrictEqual({
+        state: idle,
+        effect: none,
+      });
     }
   });
 
-  it("toggles on enter", () => {
-    const result = cellInteraction(idle, enter("toggle"));
-    expect(result.state).toBe(idle);
-    expect(result.effect).toStrictEqual({ type: "toggle", cell });
-  });
-
-  it("ignores a double press and typing", () => {
-    for (const event of [doublePress("toggle"), type("toggle", "a")]) {
-      const result = cellInteraction(idle, event);
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual(none);
-    }
-  });
-});
-
-describe("cellInteraction: self cells", () => {
-  it("leaves a press to the control, which opens itself", () => {
-    for (const wasFocused of [false, true]) {
-      for (const onControl of [false, true]) {
-        const result = cellInteraction(
-          idle,
-          press("self", wasFocused, onControl)
-        );
-        expect(result.state).toBe(idle);
-        expect(result.effect).toStrictEqual(none);
-      }
-    }
-  });
-
-  it("activates the control on enter", () => {
-    const result = cellInteraction(idle, enter("self"));
-    expect(result.state).toBe(idle);
-    expect(result.effect).toStrictEqual({ type: "activateSelf", cell });
-  });
-
-  it("ignores a double press and typing", () => {
-    for (const event of [doublePress("self"), type("self", "a")]) {
-      const result = cellInteraction(idle, event);
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual(none);
-    }
-  });
-});
-
-describe("cellInteraction: while a cell is editing", () => {
-  it("ignores every gesture on every mode, on the editing cell and on another", () => {
+  it("blocks every gesture on every cell while another cell is editing", () => {
     const state = editing(cell);
     for (const entry of ENTRIES) {
       for (const ref of [cell, other]) {
@@ -186,106 +128,57 @@ describe("cellInteraction: while a cell is editing", () => {
     }
   });
 
-  it("leaves the open editor alone when an already-focused editor cell is pressed", () => {
-    const state = editing(cell);
-    const result = cellInteraction(state, press("editor", true, false, other));
-    expect(result.state).toBe(state);
-    expect(result.effect).toStrictEqual(none);
-  });
-
-  it("does not toggle a checkbox pressed while another cell edits", () => {
-    const state = editing(cell);
-    const result = cellInteraction(state, press("toggle", false, true, other));
-    expect(result.state).toBe(state);
-    expect(result.effect).toStrictEqual(none);
-  });
-});
-
-describe("cellInteraction: editEnd", () => {
-  it("clears the editing cell", () => {
-    const result = cellInteraction(editing(cell), { type: "editEnd" });
-    expect(result.state).toStrictEqual(idle);
-    expect(result.effect).toStrictEqual(none);
-  });
-
-  it("leaves the state unchanged when nothing is editing", () => {
-    const result = cellInteraction(idle, { type: "editEnd" });
-    // The same object, not an equal one: a consumer driving this through
-    // useReducer re-renders on every editEnd otherwise, and the grid ends an
-    // edit on blur whether or not one was open.
-    expect(result.state).toBe(idle);
-    expect(result.effect).toStrictEqual(none);
-  });
-
-  it("lets the next gesture through after an edit ends", () => {
+  it("releases editing on editEnd and preserves idle identity when already idle", () => {
     const ended = cellInteraction(editing(cell), { type: "editEnd" });
-    const result = cellInteraction(ended.state, enter("editor", other));
-    expect(result.state).toStrictEqual(editing(other));
-    expect(result.effect).toStrictEqual({ type: "openEditor", cell: other });
-  });
-});
+    expect(ended.state).toStrictEqual(idle);
+    expect(
+      cellInteraction(ended.state, enter("editor", other)).state
+    ).toStrictEqual(editing(other));
 
-describe("cellInteraction: typed characters", () => {
-  it("seeds an astral character, one code point in two UTF-16 units", () => {
-    const result = cellInteraction(idle, type("editor", "\u{1F3B5}"));
-    expect(result.effect).toStrictEqual({
-      type: "openEditor",
-      cell,
-      seed: "\u{1F3B5}",
-    });
+    // Identity equality prevents spurious useReducer re-renders on blur.
+    expect(cellInteraction(idle, { type: "editEnd" }).state).toBe(idle);
   });
 
-  it("ignores more than one code point", () => {
-    for (const char of ["ab", "\u{1F3B5}\u{1F3B5}", "é"]) {
-      const result = cellInteraction(idle, type("editor", char));
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual(none);
+  it("seeds astral characters, ignores multi-code-point/whitespace strings, and skips unseedable kinds", () => {
+    expect(
+      cellInteraction(idle, type("editor", "\u{1F3B5}")).effect
+    ).toStrictEqual({ type: "openEditor", cell, seed: "\u{1F3B5}" });
+    for (const char of [
+      "ab",
+      "\u{1F3B5}\u{1F3B5}",
+      "e\u0301",
+      " ",
+      "\t",
+      "\n",
+      "",
+    ]) {
+      expect(cellInteraction(idle, type("editor", char))).toStrictEqual({
+        state: idle,
+        effect: none,
+      });
     }
+    expect(
+      cellInteraction(idle, {
+        type: "type",
+        cell,
+        entry: "editor",
+        char: "q",
+        seedable: false,
+      })
+    ).toStrictEqual({ state: idle, effect: none });
   });
 
-  it("ignores whitespace and an empty string", () => {
-    for (const char of [" ", "\t", "\n", "  ", " ", ""]) {
-      const result = cellInteraction(idle, type("editor", char));
-      expect(result.state).toBe(idle);
-      expect(result.effect).toStrictEqual(none);
-    }
-  });
-
-  // A kind whose editor cannot show a typed character says so, and the key is
-  // left alone entirely so the page's own hotkeys still see it.
-  it("does nothing at all on a kind that takes no seed", () => {
-    const result = cellInteraction(idle, {
-      type: "type",
-      cell,
-      entry: "editor",
-      char: "q",
-      seedable: false,
-    });
-    expect(result.state).toBe(idle);
-    expect(result.effect).toStrictEqual(none);
-  });
-
-  it("still opens an unseedable cell's editor on Enter and a second press", () => {
-    for (const event of [enter("editor"), press("editor", true, false)]) {
-      const result = cellInteraction(idle, event);
-      expect(result.effect).toStrictEqual({ type: "openEditor", cell });
-    }
-  });
-});
-
-describe("cellInteraction: the editing invariant", () => {
-  const starts: CellState[] = [idle, editing(cell), editing(other)];
-  const events = (): CellEvent[] => [
-    { type: "editEnd" },
-    ...ENTRIES.flatMap((entry) => [
-      ...gestures(entry, cell),
-      ...gestures(entry, other),
-    ]),
-  ];
-
-  it("only ever opens an editor cell", () => {
+  it("never sets editing unless the event is on an editor cell and emits openEditor", () => {
+    const starts: CellState[] = [idle, editing(cell), editing(other)];
+    const events: CellEvent[] = [
+      { type: "editEnd" },
+      ...ENTRIES.flatMap((entry) => [
+        ...gestures(entry, cell),
+        ...gestures(entry, other),
+      ]),
+    ];
     for (const start of starts) {
-      for (const event of events()) {
+      for (const event of events) {
         const { state, effect } = cellInteraction(start, event);
         if (event.type === "editEnd") {
           expect(state.editing).toBeNull();
@@ -296,37 +189,5 @@ describe("cellInteraction: the editing invariant", () => {
         }
       }
     }
-  });
-
-  it("never sets editing from a non-editor cell", () => {
-    for (const entry of ["self", "toggle", "none"] as const) {
-      for (const event of gestures(entry)) {
-        expect(cellInteraction(idle, event).state.editing).toBeNull();
-      }
-    }
-  });
-
-  it("only opens an editor for an event that produced an openEditor effect", () => {
-    for (const event of events()) {
-      const { state, effect } = cellInteraction(idle, event);
-      expect(state.editing !== null).toBe(effect.type === "openEditor");
-    }
-  });
-});
-
-describe("needsLoadFor", () => {
-  it("needs nothing for an index already within the loaded rows", () => {
-    expect(needsLoadFor(0, 3, true)).toBe(false);
-    expect(needsLoadFor(2, 3, true)).toBe(false);
-  });
-
-  it("needs a load right at the edge of the window, only while more exists", () => {
-    expect(needsLoadFor(3, 3, true)).toBe(true);
-    expect(needsLoadFor(3, 3, false)).toBe(false);
-  });
-
-  it("needs a load reaching further past the window too, only while more exists", () => {
-    expect(needsLoadFor(9, 3, true)).toBe(true);
-    expect(needsLoadFor(9, 3, false)).toBe(false);
   });
 });

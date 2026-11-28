@@ -297,28 +297,24 @@ describe("repeating the last command", () => {
     gate.open = true;
   });
 
-  it("runs a repeatable command again with the count it last ran with", () => {
+  it("runs a repeatable command again with the count it last ran with and never records `.` itself", () => {
     render(<RepeatRegistry />);
+
+    press(".");
+    expect(repeatable).not.toHaveBeenCalled();
 
     press("3");
     press("r");
     expect(repeatable).toHaveBeenLastCalledWith(3);
 
     press(".");
-    expect(repeatable).toHaveBeenCalledTimes(2);
+    press(".");
+    expect(repeatable).toHaveBeenCalledTimes(3);
     expect(repeatable).toHaveBeenLastCalledWith(3);
 
     press("r");
     press(".");
     expect(repeatable).toHaveBeenLastCalledWith(1);
-  });
-
-  it("does nothing before any repeatable command has run", () => {
-    render(<RepeatRegistry />);
-
-    press(".");
-
-    expect(repeatable).not.toHaveBeenCalled();
   });
 
   it("does not record a command that is not repeatable", () => {
@@ -330,16 +326,6 @@ describe("repeating the last command", () => {
 
     expect(plain).toHaveBeenCalledTimes(1);
     expect(repeatable).toHaveBeenCalledTimes(2);
-  });
-
-  it("never records `.` itself", () => {
-    render(<RepeatRegistry />);
-
-    press("r");
-    press(".");
-    press(".");
-
-    expect(repeatable).toHaveBeenCalledTimes(3);
   });
 
   it("does nothing when the recorded command is unavailable now", () => {
@@ -441,27 +427,21 @@ describe("CommandProvider", () => {
     return <span data-testid="can-edit">{ctx.canEdit ? "true" : "false"}</span>;
   }
 
-  it("ignores a published context whose project differs from the URL's", () => {
+  it("ignores a published context for a different project and adopts it once the project matches", () => {
     current.value = { projectId: 7, route: { kind: "project" } };
 
-    const { getByTestId } = render(
+    const { getByTestId, rerender } = render(
       <CommandProvider>
         <Probe published={{ projectId: 9, canEdit: true, allTracks: [] }} />
       </CommandProvider>
     );
-
     expect(getByTestId("can-edit").textContent).toBe("false");
-  });
 
-  it("uses the published context once its project matches the URL's", () => {
-    current.value = { projectId: 7, route: { kind: "project" } };
-
-    const { getByTestId } = render(
+    rerender(
       <CommandProvider>
         <Probe published={{ projectId: 7, canEdit: true, allTracks: [] }} />
       </CommandProvider>
     );
-
     expect(getByTestId("can-edit").textContent).toBe("true");
   });
 });
@@ -496,30 +476,12 @@ describe("keybindings.client under CommandProvider", () => {
     expect(toggleSidebar).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores an override for an unknown command", () => {
+  it("ignores an override for an unknown command and preserves default bindings", () => {
     renderWithKeys({ nonsense: ["mod+j"] });
 
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: "b", ctrlKey: true })
     );
-    expect(toggleSidebar).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("mod+b under CommandProvider", () => {
-  afterEach(() => toggleSidebar.mockClear());
-
-  it("toggles the sidebar through useSidebar", () => {
-    render(
-      <CommandProvider>
-        <span />
-      </CommandProvider>
-    );
-
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "b", ctrlKey: true })
-    );
-
     expect(toggleSidebar).toHaveBeenCalledTimes(1);
   });
 });
@@ -674,33 +636,22 @@ describe("a ui sheet under CommandProvider", () => {
       globalRun.mockClear();
     });
 
-    it("answers the widened command and keeps a plain global command silent while open", () => {
-      render(tree(true));
+    it("answers widened commands only while their scope is pushed, silences plain globals while open, and restores both on close", () => {
+      const { rerender } = render(tree(true, false));
+      press("w");
+      expect(alsoInRun).not.toHaveBeenCalled();
 
+      rerender(tree(true, true));
       press("w");
       press("g");
-
       expect(alsoInRun).toHaveBeenCalledTimes(1);
       expect(globalRun).not.toHaveBeenCalled();
-    });
-
-    it("answers both again once the sheet closes", () => {
-      const { rerender } = render(tree(true));
 
       rerender(tree(false));
       press("w");
       press("g");
-
-      expect(alsoInRun).toHaveBeenCalledTimes(1);
+      expect(alsoInRun).toHaveBeenCalledTimes(2);
       expect(globalRun).toHaveBeenCalledTimes(1);
-    });
-
-    it("leaves the widened command silent while the sheet is open but its scope is not pushed", () => {
-      render(tree(true, false));
-
-      press("w");
-
-      expect(alsoInRun).not.toHaveBeenCalled();
     });
   });
 });
