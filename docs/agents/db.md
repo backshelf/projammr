@@ -426,7 +426,7 @@ as written so a rescan sees no change, and a blank one is null.
   cascade deletes the rows and the levels in one statement, and `RESTRICT` is checked after both.
 - **Seeding.** `createProject` (`entities/project/queries.ts`) calls `seedPriorityLevels(tx, projectId)` inside its
   transaction: `DEFAULT_PRIORITY_LEVELS` is None (the default, rank 0), Low, Medium, High, Urgent, on a five-step
-  ramp (PROJ-1273) from neutral grey through blue, gold and orange to red (`#6C7278`, `#0891C9`, `#D6B529`,
+  ramp from neutral grey through blue, gold and orange to red (`#6C7278`, `#0891C9`, `#D6B529`,
   `#F06B00`, `#D0183A`), each legible as the `StatusChip` 18%-fill/35%-border tint on both themes. The migration
   `20260926204628_priority-levels-backfill` first seeded every existing project in the old badge's greys
   (`#525252`, `#898989`, `#525252`, `#020202`, `#020202`) and pointed every row at its project's level of the old
@@ -1095,7 +1095,7 @@ trackId)` — every read-then-write across a track's other versions goes through
   is off); `getTrackAudioMeasure` (the one
   reader behind every entry in `entities/track-audio/measures.ts`'s registry: reads the named column, queues
   analysis when outstanding, same healing every lazy reader does); `getTrackAudioDiff(fromId, toId)`; `getTrackAudioDurations`;
-  `getCollectionRuntimeMs`/`getCollectionAudioSummary` (`loudness`: PROJ-13 aggregates of `lufs` across a
+  `getCollectionRuntimeMs`/`getCollectionAudioSummary` (`loudness`: aggregates of `lufs` across a
   collection's primary audios; `spectrum`: the `spectrumEnvelope` of their `ltas` curves; `tempo`: the same
   min/max/median/measured shape over `bpm`; `keys`: `{key, count}[]` over `musicalKey`, most common first; all four
   plus measured/total);

@@ -1,7 +1,7 @@
 # dit backfill spec: backfill, machines and retiring the scanner
 
 _Written 2026-10-22. Mode: plan. Brief: "pls plan the next dit epic? i think we're up to 5 now?" (epic 5 of
-the dit roadmap, PROJ-1359; the last epic of release 1)._
+the dit roadmap; the last epic of release 1)._
 
 ## Summary
 
@@ -139,7 +139,7 @@ dit app's arm64 dmg (`dit-macos-arm64.dmg`) signed with the stable self-signed i
 signs the update bundle with the updater's key and writes its `latest.json`, writes `SHA256SUMS` with
 build-provenance attestations, boots the stack from the new images in a smoke test, and only then tags the
 images `x.y` and `latest` and publishes the release. The dmg is not notarised. The first tag is cut once the
-repository is public (PROJ-880).
+repository is public.
 
 **Updates.** The app checks the latest GitHub release at launch and every six hours. A newer one shows as
 "Update to <version>" in the panel menu; choosing it downloads, verifies the update's signature, waits for
@@ -325,7 +325,7 @@ relaunches on the new version.
 - MCP: yes. `list_machines` gains app version and pushed repos; the sessions list gains `inDit` and its
   filter, so an MCP client can find what is outside dit. No backfill or rejection tools: both need the files
   on the machine.
-- Docs: yes, under PROJ-1364 (this run deletes the `scanner/*` pages, redirects their URLs, and repoints the
+- Docs: yes, in a separate docs pass (this run deletes the `scanner/*` pages, redirects their URLs, and repoints the
   ten links other pages had to them; it writes no dit docs pages). `dit/*`: installing from the release (the
   Gatekeeper right-click Open), updating, bringing in projects (roots, matching, tracks, backups, storage,
   pausing, the cli form), the machines pane and rejections; `guide/settings-and-profile` for Devices ›
@@ -378,9 +378,9 @@ relaunches on the new version.
 - Undoing a backfill, a dry run, continuous discovery of new project folders, old bounces as versions, and
   activity entries for a backfill — set aside.
 - Migrating anything from the scanner: its rejections, settings and review state are deleted.
-- Making the repository public (PROJ-880); the first release waits on it.
+- Making the repository public; the first release waits on it.
 - Grouping existing sessions into lineages, branches, clone and pull (epic 6).
-- The dit docs pages (PROJ-1364).
+- The dit docs pages.
 
 ## Handed to later epics
 
@@ -438,7 +438,7 @@ The folder list is one tab stop (`↑/↓` move, `Space` ticks on Find); `Tab` m
 | Demo through the repo API                                                    | now                                                  | the routes exist (`routes/repos.ts`, `routes/repo-history.ts`)                                                                                                                                                                 | ~260                               | kept, with commits and spans                            |
 | Release workflow                                                             | now                                                  | `ci.yml` needs `workflow_call` (`.github/workflows/ci.yml:3-7`); `e2e.yml` triggers on tags (`e2e.yml:13-14`); smoke exists (`apps/e2e/src/smoke.ts`)                                                                          | ~320 + ~110                        | kept                                                    |
 | Signed dmg                                                                   | now                                                  | `dit-app-package.yml` as `workflow_call`; spike on the runner's codesign                                                                                                                                                       | ~110                               | kept                                                    |
-| Updater, dmg link, attestations                                              | not without a miracle while private                  | the repository is private (`gh repo view`)                                                                                                                                                                                     | ~260 app + workflow                | kept: first tag waits for PROJ-880                      |
+| Updater, dmg link, attestations                                              | not without a miracle while private                  | the repository is private (`gh repo view`)                                                                                                                                                                                     | ~260 app + workflow                | kept: first tag waits for public repo                   |
 | `/dit/` page and redirects                                                   | big change                                           | the buttons live only on `/scanner/` (`apps/web/src/pages/scanner.astro:31,177`); no redirect mechanism (`apps/web/public/` has only `_headers`)                                                                               | ~85 + copy                         | kept: a new `/dit/` page                                |
 
 ## Decisions
@@ -447,8 +447,8 @@ The folder list is one tab stop (`↑/↓` move, `Space` ticks on Find); `Tab` m
 - The batch screen is a dit app window, not the panel — the panel is one 400px screen at a time and the batch
   lists hundreds of sets.
 - No Developer ID or notarisation, ever — people installing it deal with Gatekeeper.
-- The release workflow is all of PROJ-877 minus the scanner — images, the dmg, checksums and attestations,
-  smoke, publish after smoke.
+- The release workflow covers images, the dmg, checksums and attestations,
+  smoke, publish after smoke (no scanner).
 - Scanner devices are deleted, not converted — converted rows would be machines nothing beats.
 - Releases are signed with the stable self-signed identity in CI — updates keep the Keychain and permissions.
 - Everything with content, `Backup/` included — dedupe and the storage check are the brake.
@@ -462,7 +462,7 @@ The folder list is one tab stop (`↑/↓` move, `Space` ticks on Find); `Tab` m
 - `machine_id` is kept, soft delete and revoking the sign-in included — it is the hand-down that makes
   machines rows; it opens the hub line.
 - Rejections write through to the hub from the app and the cli — a rejection anywhere holds everywhere.
-- The updater and downloads are built now; the first tag waits for the repository to go public (PROJ-880).
+- The updater and downloads are built now; the first tag waits for the repository to go public.
 - Sessions take their DAW facts from their newest save — with the scanner gone nothing else writes them.
 - Old scanner assets keep their provenance line; Reveal goes — only the scanner answered it.
 - The download lives on a new `/dit/` page that replaces `/scanner/`.

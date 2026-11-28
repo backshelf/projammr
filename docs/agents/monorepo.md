@@ -122,7 +122,7 @@ every third-party package in the dit app's bundle are listed in the app's own no
   root ESLint config.
 - `knip.jsonc` (root) configures knip over every workspace: unused files, exports, types, duplicate exports and
   dependencies. Knip's plugins find most entries (Next, Astro, Playwright, the test files, anything a
-  `package.json` script runs); the config names the rest (the server's `server.ts`, backfills and scripts, the `.claude/` scripts and hooks, which run by path) and
+  `package.json` script runs); the config names the rest (the server's backfills and scripts, client service worker and Turbopack loaders, `apps/e2e` entry scripts, and `apps/dit-app`'s theme script) and
   lists each false positive with the reason beside it. An export used only in its own file is a finding: drop the
   `export`. An export only a tool reads (a drizzle `pgEnum` in `apps/server/src/db/schema/`) carries a
   `/** @public … */` tag instead.
@@ -253,10 +253,9 @@ harness).
   `build`'s outputs exclude `.next/dev/**` as well as `.next/cache/**`: Next writes the dev server's own
   cache there, and caching it made each `client#build` entry well over a gigabyte.
 - **Machine tools** beyond Bun and Docker: rustup and binaryen's `wasm-opt` for `packages/dsp`; bash 4 or
-  later and `flock` ahead of the system's on `PATH`, for `run-gates.sh`'s queue; `twg` logged in as the
-  Claude account (`jira.md`); and a TypeSafe key for `.claude/jev/` (`TYPESAFE_API_KEY` on macOS, where
-  Claude Code keeps no `~/.claude/.credentials.json`). `FFMPEG_PATH` in the server `.env` can name a Homebrew
-  `ffmpeg` in place of `apps/server/deps`.
+  later and `flock` ahead of the system's on `PATH`, for `run-gates.sh`'s queue; and a TypeSafe key for
+  `.claude/jev/` (`TYPESAFE_API_KEY` on macOS, where Claude Code keeps no `~/.claude/.credentials.json`).
+  `FFMPEG_PATH` in the server `.env` can name a Homebrew `ffmpeg` in place of `apps/server/deps`.
 
 ## Docker
 
@@ -395,10 +394,8 @@ workspace's crates monthly (`.github/dependabot.yml`).
 - `lint`: `bun run lint:ci` (root script `turbo lint -- --max-warnings 0`) — the shared config's
   `eslint-plugin-only-warn` downgrades every rule to a warning locally, so this is the only place a lint
   finding fails anything. `@workspace/dsp`'s lint script runs `cargo clippy -- -D warnings` first, so clippy
-  findings fail it too. A second step, `No Jira keys in source`, fails on any `PROJ-<n>` match from
-  `git grep` over `apps` and `packages` (tracked files only, so `node_modules` is never walked), excluding
-  `apps/server/src/db/migrations/`, which is squashed at the 1.0 baseline. A third step, `bun run version:check`,
-  fails when any workspace manifest or the Rust crate is not at the root `package.json`'s version.
+  findings fail it too. A second step, `bun run version:check`, fails when any workspace manifest or the Rust
+  crate is not at the root `package.json`'s version.
 - `format`: `bun run format` then `git diff --exit-code`. The gate is that running the real formatter changes
   nothing, rather than a separate `prettier --check` pass: `turbo format` only reaches workspaces that declare
   the script, so a check over a different file set would miss exactly the drift it is there to catch.
@@ -506,7 +503,7 @@ merge.
 - `next-devtools`: stdio, `npx -y next-devtools-mcp@latest`.
 
 Machine-specific servers (an IDE's MCP on a local port, a locally hosted Projammr MCP) belong in the user-level
-config, not here. Jira comes from the `atlassian` plugin, so its tools are `mcp__plugin_atlassian_atlassian__*`.
+config, not here.
 
 ## Local harness: `.claude/` (gitignored)
 

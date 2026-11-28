@@ -1,6 +1,6 @@
 // knip: unused files, exports, types, duplicate exports and dependencies across every
 // workspace. `bun run knip`; CI runs it in the typecheck-build job, after the steps that
-// generate the gitignored v1.d.ts and routeTree.gen.ts it resolves. Knip's own plugins find most
+// generate the gitignored v1.d.ts it resolves. Knip's own plugins find most
 // entries (Next, Astro, Playwright, the test files). This file names the rest, and
 // every false positive is listed with the reason it is one.
 {

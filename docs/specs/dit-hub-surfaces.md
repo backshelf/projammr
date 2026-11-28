@@ -1,6 +1,6 @@
 # dit hub surfaces and samples spec
 
-_Written 2026-10-19. Mode: plan. Brief: "plan out epic 3 (hub surfaces and samples, PROJ-1357). we'll run
+_Written 2026-10-19. Mode: plan. Brief: "plan out epic 3 (hub surfaces and samples). we'll run
 this as a /vibe session once we have a concrete plan. i believe the initial roadmap stuff should still be in
 the repo". Epic 3 of the dit roadmap (`.claude/plans/scanner-dit-roadmap.md`); the settled behaviour of dit as
 a whole is `.claude/specs/scanner-dit.md`, which this spec narrows to one epic._
@@ -265,7 +265,7 @@ after a failed one.
 - MCP: yes. `list_repos`, `list_commits` (with `since`), `get_commit` and `diff_commits`, so an AI client can
   answer "what changed in science this week" and "which repos pushed today". No writes: committing, restoring
   and the settings need the file or an admin.
-- Docs: yes, under PROJ-1364 (the docs task outside the epics). `guide/session-history` becomes the commit
+- Docs: yes, in a separate docs pass. `guide/session-history` becomes the commit
   log (ruler, folds, checkpoints, compare, downloads, restore, copy command, pruned state); `guide/sessions`
   for the History section, the Samples states and the rail's Repository row; a new `guide/repositories` for
   the repo page, the repositories table and Download repository; `admin/storage` for the Repositories figures
@@ -297,9 +297,9 @@ push-samples` and the two-phase push.
 - Commit permalinks (`?at=`) — not chosen; `?from=&to=` stays the only deep link into the page.
 - "Still arriving" on a commit — dropped at the crush: a commit on the hub is whole by construction
   (`apps/server/src/db/queries/commits.ts:400-402, 521-547`); the zip tooltip's count covers samples landing.
-- Time in the set per commit and per session — handed to epic 4 (PROJ-1358) whole: nothing records, stores or
+- Time in the set per commit and per session — handed to epic 4 whole: nothing records, stores or
   pushes segments, and epic 4's app is the producer.
-- Last push links to the machine; a machine's row lists its repos — handed to epic 5 (PROJ-1359): dit
+- Last push links to the machine; a machine's row lists its repos — handed to epic 5: dit
   machines are name strings on sessions, not rows, until epic 5 turns scanner devices into dit machines.
 - Download named as the file was named at that commit — set aside: dit sends a set's file name once, at
   adoption; `<session name>.als` stands.
@@ -335,16 +335,16 @@ push-samples` and the two-phase push.
 
 ## Handed to later epics
 
-Recorded here and on each epic's Jira description.
+Recorded here for the follow-on epics.
 
-- **Epic 4 (PROJ-1358):** time in the set, per commit ("2h 14m") and per session (the history masthead's hours
+- **Epic 4:** time in the set, per commit ("2h 14m") and per session (the history masthead's hours
   total); the hub table and push field for segments, and the readouts. The probe answer ("is a dit online on
   this user's machines") and the `projammr://dit/checkout/<commit id>` handler.
   A sample replaced in place records no save: dit hashes `Samples/` files when it records a save, and a save is
   recorded only when the set's XML changes, so overwriting a referenced sample without touching the set leaves
   the latest save naming the old bytes until the set is next saved. The epic 4 save watcher treats a change to a
   referenced file under `Samples/` as a reason to record a save.
-- **Epic 5 (PROJ-1359):** dit machines as rows: a machines pane under Settings → Devices listing each machine
+- **Epic 5:** dit machines as rows: a machines pane under Settings → Devices listing each machine
   with the repos it has pushed, and the repo page's "Last push from <machine>" linking to it.
 
 ## Layout
@@ -401,7 +401,7 @@ row that opens to its branches.
 | Samples tracked as objects in `.dit/`, references with kind per save                                                                                                                                  | big change            | `record_save` stores the set tree only (`packages/dit/crates/dit-core/src/repo/save.rs:80-110`); `Save` has no sample field (`:21-45`); no `Daw::sample_refs`; a sample is a Blob/Chunked leaf, kinds 1–5 suffice                              | Rust ~400 code / 450 tests; hub ~190 / 240 | kept                                                        |
 | Push-samples setting (column, `PATCH /repos/:id`, instance toggle, `dit config`, `dit status` cache)                                                                                                  | now                   | no column (`apps/server/src/db/schema/repos.ts:23-38`), no repo edit route (`routes/repos.ts:84-130`); toggle pattern `packages/settings/src/groups/instance-access.ts:78-81`; `dit remote set` is the cli template                            | ~+185 hub, ~+150 Rust                      | kept                                                        |
 | Push phase for samples after the commit POST                                                                                                                                                          | big change            | push runs objects then commit in one run (`packages/dit/crates/dit-core/src/remote/push.rs:569-614`); per-save object listing would repeat sample ids per save                                                                                 | Rust ~250 / 330                            | kept                                                        |
-| Hub skips samples it already holds, instance-wide                                                                                                                                                     | not without a miracle | `missingObjects` is per repo by design (`apps/server/src/db/queries/objects.ts:93-114`; PROJ-1345, security-boundary): a hash-only claim links, then serves, another project's bytes                                                           | —                                          | shrunk to a membership-scoped claim (now, ~+140)            |
+| Hub skips samples it already holds, instance-wide                                                                                                                                                     | not without a miracle | `missingObjects` is per repo by design (`apps/server/src/db/queries/objects.ts:93-114`; security-boundary): a hash-only claim links, then serves, another project's bytes                                                           | —                                          | shrunk to a membership-scoped claim (now, ~+140)            |
 | First pusher pays once; charge moves on delete                                                                                                                                                        | big change            | every project and pusher is charged today (`apps/server/src/db/queries/storage-usage.ts:233-255, 302-336`); the audit re-derives the same rule                                                                                                 | ~+300 + 150, flips 5 tests                 | kept, for every object                                      |
 | "Still arriving"                                                                                                                                                                                      | overhaul              | a commit exists only once every object is held (`apps/server/src/db/queries/commits.ts:400-402, 521-547`)                                                                                                                                      | —                                          | dropped                                                     |
 | Time in the set                                                                                                                                                                                       | overhaul              | no segments, table, route or producer anywhere (grep over dit crates, server, api, docs)                                                                                                                                                       | ~+480 with no producer                     | handed to epic 4                                            |
@@ -448,10 +448,10 @@ row that opens to its branches.
   privacy cost.
 - Machine names are plain text; machine rows go to epic 5 — epic 5 owns machine identity.
 - The retention line is kept and the setting stays in Background work — the key rename buys nothing.
-- Every item handed to a later epic is written in this spec, the plan and that epic's Jira description.
+- Every item handed to a later epic is written in this spec and the plan.
 
 ## Outcome
 
 Plan mode. The plan is `.omp/plans/dit-hub-surfaces.md`: sixteen steps in five lines (the log, repos,
 accounting and settings, dit, hub samples) with six contracts, to be built as a vibe session with a worktree
-per line. Hand-downs recorded on PROJ-1358 and PROJ-1359; PROJ-1357 points here.
+per line. Hand-downs recorded for epics 4 and 5.

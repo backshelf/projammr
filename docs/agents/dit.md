@@ -2113,10 +2113,33 @@ signs the bundled `dit`, the app's binary and the `.app`, inside out, with it, a
 import is the workflow's own and the secrets are not named `APPLE_CERTIFICATE*` because Tauri's import resolves only
 Apple-named identities. The certificate is not trusted (`find-identity -v` lists none) and `codesign` signs with it by
 name regardless. Every release carries the same identity, so an update keeps the Keychain item and the Screen
-Recording grant; a Mac's daily-driver build can import the same p12 (`apps/dit-app/CLAUDE.md` has the steps) and share
+Recording grant; a Mac's daily-driver build can import the same p12 and share
 them. Developer ID signing and notarisation are not set up, so the first open of a downloaded dmg needs Gatekeeper's
 Open Anyway. The update bundle has a second, separate signature: the minisign key made with
 `bunx tauri signer generate`, whose public half is committed in `tauri.release.conf.json` (see _Updates_).
+
+Daily-driver local signing setup (once on the maintainer's Mac, using `~/.projammr-secrets/dit-signing/`):
+
+```bash
+security import ~/.projammr-secrets/dit-signing/dit-signing.p12 -k ~/Library/Keychains/login.keychain-db \
+  -f pkcs12 -P "$(cat ~/.projammr-secrets/dit-signing/p12-password.txt)" -T /usr/bin/codesign
+cd apps/dit-app && APPLE_SIGNING_IDENTITY="app.projammr.dit" bun run package
+cp -R src-tauri/target/release/bundle/macos/dit.app /Applications/
+codesign -dvv /Applications/dit.app 2>&1 | grep Authority   # Authority=app.projammr.dit
+```
+
+**Plugins and the OS in the dev loop.** Most macOS integrations cannot be tested under `bun run dev`; copy a built
+`dit.app` into `/Applications` (quitting any running instance first):
+
+- **`projammr://` links** reach only a bundled app registered with LaunchServices (`tauri.dev.conf.json` empties
+  `plugins.deep-link`); test with `open projammr://session/<id>` or `open projammr://dit/checkout/<id>`.
+- **Notification "Add as version" action** is delivered to a bundled app only (under `tauri dev` macOS attributes the
+  notification to Terminal).
+- **Start at login** rejects under `.dev`; the LaunchAgent is `~/Library/LaunchAgents/app.projammr.dit.plist`.
+- **Screen Recording** is bound to the app's code identity (an ad hoc rebuild asks again); once asked, "Grant" opens
+  System Settings.
+- **Install the `dit` command** prompts for admin password and links `/usr/local/bin/dit`; refuses under `.dev`.
+- **`dit-art://` and asset protocol** work under `tauri dev`, needing a signed-in app.
 
 ## The wasm module
 

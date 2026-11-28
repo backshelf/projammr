@@ -49,12 +49,6 @@
       "skillPath": "skills/improve-ui/SKILL.md",
       "computedHash": "5bd7689c5508c6bd8166f796b3d1bd32255077447595b14b60fac9847dce63f1"
     },
-    "jira-expert": {
-      "source": "alirezarezvani/claude-skills",
-      "sourceType": "github",
-      "skillPath": "project-management/skills/jira-expert/SKILL.md",
-      "computedHash": "9028b1e4e17fbaf66d3f6234d366c3ab80d784a2086cf584089d7d54d710c009"
-    },
     "tailwind-design-system": {
       "source": "wshobson/agents",
       "sourceType": "github",

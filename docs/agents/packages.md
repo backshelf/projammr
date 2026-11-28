@@ -1204,12 +1204,12 @@ the session mixes to mono once for the front end and the pitch track.
   click trains: 120.0 and 89.9 BPM, offsets 10–20 ms early (the log-mel flux rises as a click enters the frame),
   confidence 0.22 and 0.30 (the autocorrelation lobes spread the mass). `None` for silence or under 2 s.
   `analyseTrackAudio` (`apps/server/src/db/queries/track-audios.ts`) settles the octave against the track's main
-  session tempo (`settleTempoOctave`) when it disagrees by roughly 2× or ½× (PROJ-834), which leaves the
+  session tempo (`settleTempoOctave`) when it disagrees by roughly 2× or ½×, which leaves the
   confidence alone. That confidence does not discriminate: over ~70 lags that are neither many nor independent,
   some lag always stands above the rest by chance, so noise and a steady pulse read alike whatever statistic is
-  taken over them. PROJ-840 carries the measurements and the two approaches that would separate them.
+  taken over them.
 - **`key.rs`** — the plan's Krumhansl–Kessler correlation over the whole-track chroma. Confidence is the
-  winner's margin over the best _non-relative_ runner-up (PROJ-834): a major tonic and its relative minor share
+  winner's margin over the best _non-relative_ runner-up: a major tonic and its relative minor share
   every note, so comparing against it kept the margin near zero for clearly tonal music; excluding it from the
   runner-up search raises the margin without changing which key wins. `None` for a chroma with no variation.
   `analyseTrackAudio` then settles major/minor against the track's main session (`settleKeyMode`) when the

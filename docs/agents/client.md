@@ -1,8 +1,7 @@
 # Reference: Next.js client app (`apps/client`)
 
 _Updated 2026-11-28._ Next.js 16.4, React 19.3, App Router, RSC-first. Read `node_modules/next/dist/docs/` before
-writing Next.js code. Design language: `DESIGN.md`. Work tracking is Jira project PROJ
-(`.claude/docs/jira.md`).
+writing Next.js code. Design language: `DESIGN.md`.
 
 ## Route tree (`src/app/`)
 
@@ -2332,7 +2331,7 @@ hidden, stream retried every 30 s), and pruning a `done`/`cancelled` row `LINGER
 controller is unit-tested with a `FakeEventSource` and a hand-driven fake clock, no DOM. `useJobs()` →
 `{ jobsById, loaded, canManage, cancel, retry, clearFailed, subscribe, setRole }` or `null` outside the shell;
 `useProjectJobs()` reads it in tray order (`orderJobs`: running, then queued by position, then lingering, then
-failed); `useJob(id)` reads one row live, for `PROJ-802`'s uploaders; `useJobsLoaded()` (`loaded` — whether the
+failed); `useJob(id)` reads one row live, for uploaders; `useJobsLoaded()` (`loaded` — whether the
 project's map has done its first real read, stream or fallback) is `use-tracked-job.ts`'s signal that the map has
 had its chance and a job still missing from it is worth a direct read instead. Clearing failed jobs is a delete the
 server sends no event for, so the provider drops those rows from the map itself (`stream.remove`) rather than
@@ -2490,8 +2489,8 @@ the engine reports `compareState` `ready` and the diff has settled; `swapCompare
 calls `compare.end("b")`, puts B in the queue's current slot (`player-queue.ts` `withCurrent`) and adopts it as
 the loaded source without `engine.load` (`adoptTrack`, the bookkeeping `loadCurrent` runs for a new source), so
 `TrackAudioSection`'s end handler selects B's version. A `compareState` `unavailable` keeps the comparison with
-its `reason` but stops holding the Lab. Any `loadCurrent` ends a comparison on A. **On a coarse pointer**
-(PROJ-838), `startCompare` reads `isCoarsePointer()` once and sets `CompareState.unmatched`, which the store
+its `reason` but stops holding the Lab. Any `loadCurrent` ends a comparison on A. **On a coarse pointer**,
+`startCompare` reads `isCoarsePointer()` once and sets `CompareState.unmatched`, which the store
 keeps for the comparison's life rather than re-reading the pointer mid-way; `compareEngine(state)` picks
 `engine.compare` over `engine.lab.compare` for every call `startCompare`, `routeCompare`, `swapCompare` and
 `endCompare` make, so an unmatched comparison never reaches the Lab. It skips `fetchDiff` and `compare.align`
@@ -2618,8 +2617,8 @@ sheet's own `PlayingLoudness` and an entity page's `LiveLoudnessScale`/`LiveSpec
 `requestAnalysis(onTouch)` itself is the one gate: it refuses on a coarse pointer (`(pointer: coarse)`, read
 fresh on every call) for whichever surface calls it, present or future, unless the playback policy's
 `analysisOnTouch` (false by default) says a touch device may route, so nothing that asks for analysis ever routes
-a phone through Web Audio on its own (PROJ-790). A/B comparison has its own gate rather than sharing this one —
-`startCompare` reads the pointer itself and picks `engine.compare` over the Lab (PROJ-838, above) — since a
+a phone through Web Audio on its own. A/B comparison has its own gate rather than sharing this one —
+`startCompare` reads the pointer itself and picks `engine.compare` over the Lab (above) — since a
 comparison needs a second source and a mute-based swap that `requestAnalysis`'s graph has no equivalent for.
 `PlayingLight`'s room breath never asks; it shows a
 live level only once something else has turned the graph on. `NowPlaying`'s `RoutedNotice` shows "Lab on ·
@@ -2691,7 +2690,7 @@ Download; right-click opens the menu; `data-active` keeps hover-revealed row con
 
 **The Lab view** (`components/lab/`): `LabView` renders while `view === "lab"`, toggled by an `IconButton` in
 `SecondaryRow` (headed by a sticky `Bypass` (`b`) + `Reset all` bar, dimming controls at 60% opacity when bypassed). Reads `useCompare()` itself and, while
-`compare?.unmatched` (a coarse pointer's touch comparison, PROJ-838), shows one line saying the Lab isn't
+`compare?.unmatched` (a coarse pointer's touch comparison), shows one line saying the Lab isn't
 available instead of its sections — every one of them needs the Lab, which an unmatched comparison never
 engages, so they are hidden rather than left inert. Otherwise, four sections, each a `LabSection`
 (a `RailLabel`-shaped `h3` over a hairline): `SpeedPitch` (mode `SegmentedPill`; the two `Slider`s, gated by
@@ -2770,7 +2769,7 @@ the star is an `IconButton size="touch"` beside the row, and choosing a version 
 hidden `role="status"` line per phase, then `ComparePhase` (a `Meter` and "Preparing comparison · v4 62%", or the
 unavailable reason; also shown in the Lab's TIME & PITCH block) until ready, then an `A · B` segmented pill
 (`swapCompare`) and, on a fine pointer, a "Match loudness" `TogglePill` (`setCompareMatched`; disabled unless both
-LUFS are known) — `comparing.unmatched` (PROJ-838) shows `unmatchedCompareLine(selected.lufs,
+LUFS are known) — `comparing.unmatched` shows `unmatchedCompareLine(selected.lufs,
 comparing.b.trackAudio?.lufs)` in its place instead, since there is nothing to match: "Levels not matched" alone,
 or with "· B is +1.4 LU" / "· A is +0.8 LU" naming whichever version is louder and by how much, when both carry a
 LUFS figure — and an × (`onEnd`: `TrackAudioSection` ends the comparison and selects B's version when B was
@@ -2870,7 +2869,7 @@ every track page and kept nowhere — then one `StripRow`
 (16px caption eyebrow above a `px-2`-aligned seek surface driven by `useTimelineScrub` (`touch-pan-y`), hover ghost + measurement readout, and keyboard seek via `music-player/scrub-math.ts`'s
 `clampPosition`/`keyboardSeek`) per chosen strip (`LoudnessStrip` `h-14 phone:h-12` with `-6`/ref/`-24` gridlines, gradient fill, `measures/clipping` top ticks, and LUFS delta hover; `SpectrogramStrip` `h-24 phone:h-20` / `h-44` expand rendering a DPR `<canvas>` via `spectrogram-lut.ts` (`[-68, -6]` dB, gamma `1.35`, transparent silence, OKLCH `--art` LUT, `0.75 * max + 0.25 * mean`), `100/1k/10k` grid, `50..16k` ticks, and `time · Hz (note) · dB` crosshair; `ChangeStrip` `h-9` with `vs vN` + alignment badge, noise gate `< 0.15`, `Jump:` hotspot chips, and `loudnessDelta` hover). On phones (`useIsMobile()`), `MeasureStack` replaces the multi-strip
 stack with a local `SegmentedPill` switcher (`Loudness | Spectrogram | Changes`, filtered to available strips and hidden
-when only one is available; `handlePhonePress` toggles back to `[]`) showing Waveform + 1 active strip without mutating `visuals.strips`. `MeasureStack` takes `live` (the player is on this version) and iterates `availableStrips`, updating each strip playhead via direct `playhead.style.transform` writes from `useProgressFrames` rather than `--playhead`. Each strip is a thin render layer over a pure value-to-geometry module tested standalone: `loudness-strip.ts`, `change-strip.ts`, `spectrogram-lut.ts`. `strip-curve.ts`'s `curveSegments`/`areaSegments` turn a fraction series into SVG path segments, one per contiguous run of known values, so a gap in the loudness curve breaks the line instead of drawing a false slope across it. `strip-bins.ts`'s `resampleMean` is the shared per-bar averaging `LoudnessStrip`/`ChangeStrip` use. `ChangeStrip` takes the change map, the summary and the geometry as props with no fetching inside, so PROJ-811's Lab compare draws through the same component.
+when only one is available; `handlePhonePress` toggles back to `[]`) showing Waveform + 1 active strip without mutating `visuals.strips`. `MeasureStack` takes `live` (the player is on this version) and iterates `availableStrips`, updating each strip playhead via direct `playhead.style.transform` writes from `useProgressFrames` rather than `--playhead`. Each strip is a thin render layer over a pure value-to-geometry module tested standalone: `loudness-strip.ts`, `change-strip.ts`, `spectrogram-lut.ts`. `strip-curve.ts`'s `curveSegments`/`areaSegments` turn a fraction series into SVG path segments, one per contiguous run of known values, so a gap in the loudness curve breaks the line instead of drawing a false slope across it. `strip-bins.ts`'s `resampleMean` is the shared per-bar averaging `LoudnessStrip`/`ChangeStrip` use. `ChangeStrip` takes the change map, the summary and the geometry as props with no fetching inside, so Lab compare draws through the same component.
 The server keeps analysers, columns and a measure route for sections, correlation, clipping, silence and
 pitch too; no client strip reads them, since the legend only ever offers the three above.
 `@workspace/session-diff/musical-key`'s `parseMusicalKey`/`circleOfFifthsPosition` back both the rail's Adopt action and

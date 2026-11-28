@@ -74,7 +74,7 @@ signed macOS dit package (`dit-app-package.yml`).
 | Job          | When           | What it runs                                                                                       |
 | ------------ | -------------- | -------------------------------------------------------------------------------------------------- |
 | `test-build` | PRs & releases | `bun run build`, `bun run test:ci` (every non-server suite), and the server suite on PostgreSQL 17 |
-| `lint`       | Releases       | `bun run lint:ci` (`--max-warnings 0`), no Jira keys in source, and `bun run version:check`        |
+| `lint`       | Releases       | `bun run lint:ci` (`--max-warnings 0`) and `bun run version:check`                                 |
 | `format`     | Releases       | `bun run format`, then fails if any file changed                                                   |
 | `typecheck`  | Releases       | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                   |
 | `audit`      | Releases       | `bun run audit`                                                                                    |

@@ -1,7 +1,7 @@
 # apps/web
 
 Projammr's public website: the marketing pages and the docs, built as a fully static site with Astro and Starlight
-and hosted on Cloudflare Pages, apart from the self-hosted stack. It pitches the finished product (open source under
+and hosted on GitHub Pages, apart from the self-hosted stack. It pitches the finished product (open source under
 AGPL-3.0, self-hostable, plus paid hosting) and documents the app, the API, self-hosting and contributing. The
 design world is the app's own (`DESIGN.md`); the page accent comes from the four covers the site borrows. Full
 reference: `docs/agents/web.md`.

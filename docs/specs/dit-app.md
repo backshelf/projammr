@@ -1,7 +1,7 @@
 # dit app spec: the menu bar app, panel, script and renders
 
 _Written 2026-10-21. Mode: plan. Brief: "Please plan out the next epic for the dit work" (epic 4 of the dit
-roadmap, PROJ-1358)._
+roadmap)._
 
 ## Summary
 
@@ -391,7 +391,7 @@ count and branch; the `♪` while a render waits; the progress arc while pushing
 - MCP: yes. `list_machines` (name, platform, last seen, online, open session); `timeInSet` on `list_commits`
   rows and `get_commit`; the session's total in its detail. No writes: committing, accepting a render and
   restoring need the file on the machine.
-- Docs: yes, under PROJ-1364. A `dit/*` section replacing `scanner/*`: install and sign in (the app, the
+- Docs: yes (separate docs pass). A `dit/*` section replacing `scanner/*`: install and sign in (the app, the
   device-flow approval, the Keychain, the permissions it asks for), the panel (the bar's title, the commit
   box, saves and chips, checkpoints, the skyline and the script and how to enable it in Live), adopting a
   project, renders (the watcher's roots and exclusions, the pair rule, the size limit, how a render becomes a
@@ -458,12 +458,12 @@ count and branch; the `♪` while a render waits; the progress arc while pushing
 
 ## Handed to later epics
 
-Recorded here and on each epic's Jira description.
+Recorded here for the follow-on epics.
 
-- **Epic 5 (PROJ-1359):** render rejections shared across a user's machines through the hub (this epic keeps
+- **Epic 5:** render rejections shared across a user's machines through the hub (this epic keeps
   them per machine); a `machine_id` on segments, saves and commits once scanner devices become dit machines
   (this epic keys them by machine name); the release workflow building and signing the app and the dmg.
-- **Epic 6 (PROJ-1360):** restoring a set that no repo on this machine has pushed (clone and pull); `dit fetch`
+- **Epic 6:** restoring a set that no repo on this machine has pushed (clone and pull); `dit fetch`
   proper over the lineage objects this epic pushes and serves.
 
 ## Layout

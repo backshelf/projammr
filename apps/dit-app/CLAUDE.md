@@ -59,79 +59,14 @@ window (dit)`.
 - `@tauri-apps/*` npm packages and the `tauri*` crates move together by hand, one minor at a time (Dependabot
   ignores both); `tauri build` refuses a minor mismatch.
 
-## Updates
+## Updates, dev identifier, OS dev loop, and signing
 
-`tauri-plugin-updater` is registered only when the config has `plugins.updater`, which `tauri.release.conf.json` alone
-carries (with `createUpdaterArtifacts`, which makes `tauri build` demand the signing key). A dev run or a local
-`bun run package` has no updater and needs no key. `src-tauri` tests run the plugin against a loopback `latest.json`
-with a key made in the test; the real key's private half is a release secret and is never in the repo.
-
-## Dev identifier
-
-`tauri dev` runs under `app.projammr.dit.dev` (`src-tauri/tauri.dev.conf.json`): its own config folder
-(`config.toml`, `repos.toml`, `app-state.json` and its own `dit.sock`) and no start-at-login, so it can run beside
-an installed build without taking its socket or repo list. It still shares the Keychain service `dit`
-(`src-tauri/src/remote.rs` calls `dit_core::remote::system_tokens()`).
-
-## Plugins and the OS in the dev loop
-
-Most of what `src-tauri` does with the Mac cannot be tried under `bun run dev`; run a built, installed app for these
-(`bun run package`, copy `dit.app` to `/Applications`, quit it from the panel menu first if another runs):
-
-- **`projammr://` links** reach only a bundled app that LaunchServices has seen, which means one in `/Applications`
-  (`CFBundleURLTypes` comes from `plugins.deep-link` in `tauri.conf.json`; the dev config empties it). Test one with
-  `open projammr://session/<id>` or `open projammr://dit/checkout/<id>`.
-- **The notification's "Add as version" action** is reported to a bundled app only: under `tauri dev` macOS attributes
-  the notification to Terminal and no action arrives. Whether the button shows may depend on the notification style in
-  System Settings, Notifications, dit (Alert or Banner): the PR's manual checks record what each does.
-- **Start at login** is never on under the `.dev` identifier (`set_setting autostart` rejects). The LaunchAgent is
-  `~/Library/LaunchAgents/app.projammr.dit.plist`; `launchctl list | grep dit` shows it after the next login.
-- **Screen Recording** is granted to the app's code identity (see the signing section): an ad hoc rebuild asks again.
-  macOS asks once; after that "Grant" in settings opens System Settings instead.
-- **Install the dit command** asks for an administrator password and links `/usr/local/bin/dit`; it refuses under the
-  `.dev` identifier. Tests never run it: only the command string it builds is tested.
-- **The artwork scheme** (`dit-art://`) and the asset protocol are the webview's: they work under `tauri dev`, but the
-  scheme needs a signed-in app (the token is read in Rust).
-
-## Signing
-
-A pull request's CI build is signed ad hoc (`signingIdentity "-"`), and an ad hoc build has a new code identity every
-time: the Keychain asks to let the app read dit's item again and the Screen Recording grant is lost. A release (the
-`release.yml` tag workflow, or `dit-app-package.yml` run with `release: true`) is signed with one self-signed identity
-named `app.projammr.dit` (a 10-year certificate with the code-signing usage), so every release has the same code
-identity and an update keeps both. `APPLE_SIGNING_IDENTITY` overrides the config's `"-"`; the workflow imports the
-identity into a temporary keychain from the secrets `DIT_SIGNING_P12` (base64 of the p12) and
-`DIT_SIGNING_P12_PASSWORD`, then asserts `Authority=app.projammr.dit` on the app and on the bundled `dit`. The secrets
-are never named `APPLE_CERTIFICATE*`: Tauri's own import takes only Apple-named identities. There is no
-notarisation, so the first open needs the Gatekeeper dance (the site's `/dit/` page says so). The p12, its password
-and the certificate are in `~/.projammr-secrets/dit-signing/` on the maintainer's Mac, and the update key in
-`~/.projammr-secrets/dit-updater/`.
-
-A build you run every day needs the same stable identity, and it can be the release's, so a local build and a
-released one share their Keychain and Screen Recording grants. Steps for you to run, once; nothing here does it for you:
-
-1. Import the p12 (the password is in `p12-password.txt` beside it):
-
-   ```bash
-   security import ~/.projammr-secrets/dit-signing/dit-signing.p12 -k ~/Library/Keychains/login.keychain-db \
-     -f pkcs12 -P "$(cat ~/.projammr-secrets/dit-signing/p12-password.txt)" -T /usr/bin/codesign
-   security find-identity -p codesigning        # lists "app.projammr.dit"
-   ```
-
-   The certificate is self-signed, so `find-identity -v` calls it not trusted; `codesign` signs with it by name all
-   the same, and no trust setting is needed.
-
-2. Build with it and install:
-
-   ```bash
-   cd apps/dit-app
-   APPLE_SIGNING_IDENTITY="app.projammr.dit" bun run package
-   cp -R src-tauri/target/release/bundle/macos/dit.app /Applications/
-   codesign -dvv /Applications/dit.app 2>&1 | grep Authority   # Authority=app.projammr.dit
-   ```
-
-3. Open the app, and answer the Keychain prompt with Always Allow, and grant Screen Recording once. Both survive
-   the next build signed by the same identity.
+- `tauri-plugin-updater` registers only when `tauri.release.conf.json` supplies `plugins.updater`; local dev and
+  `bun run package` need no signing key.
+- `tauri dev` runs under `app.projammr.dit.dev` (`tauri.dev.conf.json`, separate config/socket, no autostart,
+  shared `dit` Keychain service).
+- Deep links (`projammr://`), notification actions, autostart, Screen Recording grants, CLI install, and local
+  `app.projammr.dit` signing all require a bundled `/Applications/dit.app` — see `docs/agents/dit.md` ("The app").
 
 ## Gotchas
 

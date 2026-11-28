@@ -79,11 +79,6 @@ jobs:
       # only-warn turns every rule into a warning locally; lint:ci passes
       # --max-warnings 0 through turbo so any of them fails the job.
       - run: bun run lint:ci
-      # Jira keys stay out of source and docs. Migrations are excluded: they are
-      # squashed at the 1.0 baseline. `git grep` covers tracked files only, so
-      # it never walks node_modules.
-      - name: No Jira keys in source
-        run: "! git grep -nE 'PROJ-[0-9]+' -- apps packages ':!apps/server/src/db/migrations'"
       # Every workspace manifest and the Rust crate carry the root package.json's version.
       - run: bun run version:check
 
@@ -116,7 +111,7 @@ jobs:
       - name: Committed API enums match the generator
         run: git diff --exit-code packages/api/src/enums.ts
       # Here rather than in lint: knip resolves imports of the gitignored
-      # v1.d.ts and routeTree.gen.ts, which the step above generates.
+      # v1.d.ts that the step above generates.
       - run: bun run knip
 
   audit:
