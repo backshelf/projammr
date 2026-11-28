@@ -268,6 +268,16 @@ pub struct RememberedFile {
     pub folder: Option<String>,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmSettings {
+    pub provider: dit_core::llm::LlmProvider,
+    pub base_url: String,
+    pub model: String,
+    pub has_api_key: bool,
+    pub ready: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -289,6 +299,8 @@ pub struct Settings {
     pub home: String,
     /// The running app version.
     pub app_version: String,
+    /// Optional OpenAI-compatible LLM settings for generating commit messages.
+    pub llm: LlmSettings,
 }
 
 /// A set of the hub the render could be a version of instead: the session it is on the hub and the set's name.

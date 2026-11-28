@@ -15,6 +15,13 @@ import {
   CollapsibleTrigger,
 } from "@workspace/ui/components/collapsible";
 import { useFormat } from "@workspace/ui/components/format-provider";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select";
 import { Switch } from "@workspace/ui/components/switch";
 import {
   Tabs,
@@ -27,8 +34,11 @@ import { cn } from "@workspace/ui/lib/utils";
 import { call } from "../bridge";
 import { ErrorLine } from "../error-line";
 import type {
+  LlmProvider,
+  LlmSettings,
   SettingChange,
   Settings as SettingsValues,
+  SettingValues,
   Snapshot,
   WritableSettingKey,
 } from "../ipc";
@@ -49,12 +59,12 @@ import { useCommand } from "../use-command";
 function useSetting<K extends WritableSettingKey>(
   key: K
 ): {
-  set: (value: SettingsValues[K]) => Promise<boolean>;
+  set: (value: SettingValues[K]) => Promise<boolean>;
   error: string | null;
 } {
   const { run, error } = useCommand();
   const set = useCallback(
-    (value: SettingsValues[K]) =>
+    (value: SettingValues[K]) =>
       run(() => call("set_setting", { key, value } as SettingChange)),
     [run, key]
   );
@@ -108,6 +118,9 @@ export function Settings({
           <TabsTrigger value="live" className="flex-none px-2.5">
             Live
           </TabsTrigger>
+          <TabsTrigger value="ai" className="flex-none px-2.5">
+            AI
+          </TabsTrigger>
         </TabsList>
       </div>
 
@@ -156,6 +169,10 @@ export function Settings({
         <PermissionsSetting
           screenRecording={snapshot.permissions.screenRecording}
         />
+      </TabsContent>
+
+      <TabsContent value="ai" className="flex flex-col">
+        <LlmSettingsSection llm={settings.llm} />
       </TabsContent>
     </Tabs>
   );
@@ -748,5 +765,268 @@ function PermissionsSetting({
         </Button>
       )}
     </SettingRow>
+  );
+}
+
+const LLM_PROVIDER_ITEMS: { value: LlmProvider; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "openrouter", label: "OpenRouter" },
+  { value: "gemini", label: "Gemini" },
+  { value: "local", label: "Local (Ollama)" },
+  { value: "custom", label: "Custom OpenAI" },
+];
+
+const LLM_PROVIDER_DEFAULTS: Record<
+  Exclude<LlmProvider, "off">,
+  { baseUrl: string; model: string; requiresKey: boolean }
+> = {
+  openrouter: {
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "google/gemini-2.5-flash",
+    requiresKey: true,
+  },
+  gemini: {
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+    requiresKey: true,
+  },
+  local: {
+    baseUrl: "http://localhost:11434/v1",
+    model: "e.g. qwen2.5:7b",
+    requiresKey: false,
+  },
+  custom: {
+    baseUrl: "https://api.example.com/v1",
+    model: "e.g. gpt-4o-mini",
+    requiresKey: false,
+  },
+};
+
+function LlmSettingsSection({ llm }: { llm: LlmSettings }): JSX.Element {
+  const providerId = useId();
+  const modelId = useId();
+  const urlId = useId();
+  const keyId = useId();
+  const testId = useId();
+
+  const providerSetting = useSetting("llmProvider");
+  const modelSetting = useSetting("llmModel");
+  const urlSetting = useSetting("llmBaseUrl");
+  const keyCommand = useCommand();
+  const testCommand = useCommand();
+
+  const [modelDraft, setModelDraft] = useState<string | null>(null);
+  const [urlDraft, setUrlDraft] = useState<string | null>(null);
+  const [keyDraft, setKeyDraft] = useState("");
+  const [tested, setTested] = useState(false);
+
+  const modelValue = modelDraft ?? llm.model;
+  const urlValue = urlDraft ?? llm.baseUrl;
+  const preset =
+    llm.provider === "off" ? null : LLM_PROVIDER_DEFAULTS[llm.provider];
+
+  async function commitModel(): Promise<void> {
+    if (modelDraft === null) return;
+    const next = modelDraft.trim();
+    if (next === llm.model || (await modelSetting.set(next))) {
+      setModelDraft(null);
+      setTested(false);
+    }
+  }
+
+  async function commitUrl(): Promise<void> {
+    if (urlDraft === null) return;
+    const next = urlDraft.trim();
+    if (next === llm.baseUrl || (await urlSetting.set(next))) {
+      setUrlDraft(null);
+      setTested(false);
+    }
+  }
+
+  async function saveKey(): Promise<void> {
+    const next = keyDraft.trim();
+    if (next === "") return;
+    if (await keyCommand.run(() => call("set_llm_api_key", { key: next }))) {
+      setKeyDraft("");
+      setTested(false);
+    }
+  }
+
+  async function clearKey(): Promise<void> {
+    if (await keyCommand.run(() => call("set_llm_api_key", { key: null }))) {
+      setKeyDraft("");
+      setTested(false);
+    }
+  }
+
+  async function testConnection(): Promise<void> {
+    setTested(false);
+    if (await testCommand.run(() => call("test_llm"))) {
+      setTested(true);
+    }
+  }
+
+  return (
+    <>
+      <SettingRow
+        id={providerId}
+        label="Commit message AI"
+        labelFor={`${providerId}-select`}
+        description="On-demand commit messages written from your set diff via any OpenAI-compatible API."
+        error={providerSetting.error}
+        control={
+          <Select
+            items={LLM_PROVIDER_ITEMS}
+            value={llm.provider}
+            onValueChange={(next) => {
+              setModelDraft(null);
+              setUrlDraft(null);
+              setTested(false);
+              void providerSetting.set(next as LlmProvider);
+            }}
+          >
+            <SelectTrigger id={`${providerId}-select`} className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {LLM_PROVIDER_ITEMS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
+
+      {preset !== null && (
+        <>
+          <SettingRow
+            id={modelId}
+            label="Model"
+            labelFor={`${modelId}-input`}
+            description={
+              preset.requiresKey
+                ? `Leave blank to use ${preset.model}.`
+                : "The model ID your endpoint serves."
+            }
+            error={modelSetting.error}
+          >
+            <PanelInput
+              id={`${modelId}-input`}
+              value={modelValue}
+              placeholder={preset.model}
+              onChange={(event) => setModelDraft(event.target.value)}
+              onBlur={() => void commitModel()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void commitModel();
+              }}
+              spellCheck={false}
+            />
+          </SettingRow>
+
+          <SettingRow
+            id={urlId}
+            label="Endpoint URL"
+            labelFor={`${urlId}-input`}
+            description={
+              llm.provider === "custom"
+                ? "OpenAI-compatible base URL (dit appends /chat/completions)."
+                : `Leave blank to use ${preset.baseUrl}.`
+            }
+            error={urlSetting.error}
+          >
+            <PanelInput
+              id={`${urlId}-input`}
+              value={urlValue}
+              placeholder={preset.baseUrl}
+              onChange={(event) => setUrlDraft(event.target.value)}
+              onBlur={() => void commitUrl()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void commitUrl();
+              }}
+              spellCheck={false}
+            />
+          </SettingRow>
+
+          <SettingRow
+            id={keyId}
+            label="API key"
+            labelFor={`${keyId}-input`}
+            description={
+              preset.requiresKey
+                ? "Stored in macOS Keychain, never written to config.toml."
+                : "Optional for local servers. Stored in macOS Keychain when set."
+            }
+            facts={llm.hasApiKey ? "Stored in Keychain" : undefined}
+            error={keyCommand.error}
+          >
+            <div className="flex items-center gap-1.5">
+              <PanelInput
+                id={`${keyId}-input`}
+                type="password"
+                value={keyDraft}
+                placeholder={
+                  llm.hasApiKey
+                    ? "Enter a new key to replace"
+                    : preset.requiresKey
+                      ? "Paste API key"
+                      : "Optional"
+                }
+                onChange={(event) => setKeyDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void saveKey();
+                }}
+                spellCheck={false}
+                autoComplete="off"
+                className="flex-1"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={keyCommand.pending || keyDraft.trim() === ""}
+                onClick={() => void saveKey()}
+              >
+                Save
+              </Button>
+              {llm.hasApiKey && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={keyCommand.pending}
+                  onClick={() => void clearKey()}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          </SettingRow>
+
+          <SettingRow
+            id={testId}
+            label="Connection"
+            description="Send a short test prompt to verify the model and credentials."
+            facts={
+              tested ? (
+                <span role="status" className="text-art">
+                  Connected
+                </span>
+              ) : undefined
+            }
+            error={testCommand.error}
+            control={
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={testCommand.pending || !llm.ready}
+                onClick={() => void testConnection()}
+              >
+                {testCommand.pending ? "Testing\u2026" : "Test"}
+              </Button>
+            }
+          />
+        </>
+      )}
+    </>
   );
 }

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use dit_core::{Backup, Daw, DawError, LogState, SampleRef, ScriptKit, SetMeta, TitleHint, Tree};
 
 mod backups;
+mod diff_detail;
 mod gzip;
 mod mask;
 mod openset;
@@ -118,6 +119,10 @@ impl Daw for Ableton {
 
     fn script_enabled(&self, home: &Path) -> io::Result<Option<bool>> {
         openset::script_enabled(home)
+    }
+
+    fn describe_part_diff(&self, tag: Option<&str>, before: &[u8], after: &[u8]) -> Vec<String> {
+        diff_detail::describe(tag, before, after)
     }
 }
 

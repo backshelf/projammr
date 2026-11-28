@@ -23,7 +23,10 @@ function settingsOf(
 }
 
 function show(snapshot: Snapshot, initialTab: SettingsTab = "general"): void {
-  renderScreen(<Settings snapshot={snapshot} initialTab={initialTab} />, "settings");
+  renderScreen(
+    <Settings snapshot={snapshot} initialTab={initialTab} />,
+    "settings"
+  );
 }
 
 function sentSettings(calls: ReturnType<typeof mockApp>): unknown[] {
@@ -55,9 +58,7 @@ describe("Settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Devices on web" }));
     await waitFor(() =>
-      expect(argsOf(calls, "open_web")).toEqual([
-        { path: "/settings/devices" },
-      ])
+      expect(argsOf(calls, "open_web")).toEqual([{ path: "/settings/devices" }])
     );
   });
 
@@ -287,9 +288,7 @@ describe("Settings", () => {
         "bounces"
       );
 
-      fireEvent.click(
-        screen.getByRole("button", { name: "Remove ~/Library" })
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Remove ~/Library" }));
 
       await waitFor(() =>
         expect(sentSettings(calls)).toEqual([
@@ -385,9 +384,7 @@ describe("Settings", () => {
         })
       ).toBeTruthy();
 
-      fireEvent.click(
-        screen.getByRole("button", { name: "Manage on web" })
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Manage on web" }));
       await waitFor(() =>
         expect(argsOf(calls, "open_web")).toEqual([
           { path: "/settings/devices" },
@@ -446,7 +443,10 @@ describe("Settings", () => {
       const calls = mockApp(base);
       const path = "/Users/me/Music/Ableton/User Library/Remote Scripts/dit";
       show(
-        settingsOf({}, { script: { state: "connected", live: "12.4.6", path } }),
+        settingsOf(
+          {},
+          { script: { state: "connected", live: "12.4.6", path } }
+        ),
         "live"
       );
       expect(screen.getByText("Connected · Live 12.4.6")).toBeTruthy();
@@ -585,6 +585,66 @@ describe("Settings", () => {
       expect(
         screen.getByText(/macOS asks before dit reads a file in Desktop/)
       ).toBeTruthy();
+    });
+  });
+
+  describe("AI commit messages", () => {
+    test("saves model, endpoint URL, API key, and tests the connection", async () => {
+      const calls = mockApp(base);
+      show(
+        settingsOf({
+          llm: {
+            provider: "openrouter",
+            baseUrl: "",
+            model: "",
+            hasApiKey: true,
+            ready: true,
+          },
+        }),
+        "ai"
+      );
+
+      const modelField = screen.getByLabelText("Model");
+      fireEvent.change(modelField, {
+        target: { value: "deepseek/deepseek-chat" },
+      });
+      fireEvent.blur(modelField);
+      await waitFor(() =>
+        expect(sentSettings(calls)).toContainEqual({
+          key: "llmModel",
+          value: "deepseek/deepseek-chat",
+        })
+      );
+
+      const urlField = screen.getByLabelText("Endpoint URL");
+      fireEvent.change(urlField, {
+        target: { value: "https://openrouter.ai/api/v1" },
+      });
+      fireEvent.keyDown(urlField, { key: "Enter" });
+      await waitFor(() =>
+        expect(sentSettings(calls)).toContainEqual({
+          key: "llmBaseUrl",
+          value: "https://openrouter.ai/api/v1",
+        })
+      );
+
+      const keyField = screen.getByLabelText("API key");
+      fireEvent.change(keyField, { target: { value: "sk-or-test" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(argsOf(calls, "set_llm_api_key")).toContainEqual({
+          key: "sk-or-test",
+        })
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      await waitFor(() =>
+        expect(argsOf(calls, "set_llm_api_key")).toContainEqual({ key: null })
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Test" }));
+      expect(await screen.findByText("Connected")).toBeTruthy();
+      expect(argsOf(calls, "test_llm")).toHaveLength(1);
     });
   });
 });

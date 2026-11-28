@@ -440,10 +440,10 @@ disappears, and that is a change. One `Scalar` enum owns each field's meta readi
 the app's panel. `summary_clauses(&DiffSummary, before: Option<&SetMeta>, after: Option<&SetMeta>) -> Vec<Clause>`
 gives the parts in the order they read; a `Clause` is camelCase JSON `{ kind, text }` and `kind` (`ClauseKind`:
 `tracks`, `rename`, `devices`, `tempo`, `timeSignature`, `key`, `clips`, `scenes`, `samples`, `dawVersion`,
-`trackEdit`, `section`, `sampleBytes`, `more`; the first ten are the web's `DiffChipKind` names) says what the text is
+`section`, `sampleBytes`, `more`, `initial`; the first ten are the web's `DiffChipKind` names) says what the text is
 about, so a panel can switch off a kind without reading the words. `summary_line(&DiffSummary, before, after)` is the
-clauses joined with `, `, or `no changes`; `Repo::clauses(&Save, &Save)` is `Repo::diff` and `summary_clauses` with
-each save's meta.
+clauses joined with `, `, `Edited N tracks` (`Edited 1 track`) when only track contents changed with no structural
+clauses, or `no changes`; `Repo::clauses(&Save, &Save)` is `Repo::diff` and `summary_clauses` with each save's meta.
 
 The words are the web's save chips' (`diffSaves` in `packages/session-diff`, `structure.ts` and the facets), row by
 row: `+2 tracks` and `−1 track` (U+2212; the count is of the digest-added and -removed tracks); a track renamed is
@@ -452,12 +452,22 @@ rest `N device changes` (`1 device change`); `tempo 120 → 124` (a number, so `
 `124.50` reads `124.5`), `time sig 4/4 → 3/4` (not `time signature`), `key A Minor → C Minor` (root note and scale as
 one key, written as the set has them: the sharps spelling), `+2 scenes`, `Ableton Live 12.3 → Ableton Live 12.4`; a
 side with no value reads `—` (U+2014), and a value that went away is not worded; `+3 audio clips`, `−1 midi clip`;
-`+2 samples` (sample files the set references, by path). Where the web says nothing: `~Bass` for a track whose part
-digest changed with no rename or device clause to say so, `~Locators` for a changed Section, and `Replaced sample
-kick.wav` for each tracked sample under `Samples/` whose bytes differ though the set's tree does not (what a sample-only
-save is). The order is tracks, renames, devices, `~` tracks, `~` sections, tempo, time sig, key, scenes, DAW version,
-clips, sample files, replaced samples. Past five clauses the first five stay and the rest are one `and N more` (kind
-`more`).
+`+2 samples` (sample files the set references, by path). Where the web says nothing: `~Locators` for a changed Section,
+and `Replaced sample kick.wav` for each tracked sample under `Samples/` whose bytes differ though the set's tree does
+not (what a sample-only save is). Unexplained per-track edits are omitted from clauses so multi-track sessions do not
+fill the commit box with track names. The order is tracks, renames, devices, `~` sections, tempo, time sig, key,
+scenes, DAW version, clips, sample files, replaced samples. Past five clauses the first five stay and the rest are one
+`and N more` (kind `more`).
+
+**Detailed diffs and AI commit messages.** `Repo::describe_diff(&Save, &Save) -> DetailedDiff` combines set metadata
+(track hierarchy and groups, added/removed/renamed tracks, device deltas, scalars, clip deltas, samples) with per-part
+DAW inspection via `Daw::describe_part_diff(tag, before, after)` (`dit-daw-ableton/src/diff_detail.rs` parses masked
+part XML with blob leaves substituted by `blob:<object-id>` markers — no blob reads — reporting mixer volume/pan/mute/
+sends, stock device bypass and parameter tweaks, per-plugin blob edits, clip/MIDI note changes, and automation).
+`dit_core::llm` sends `DetailedDiff::to_prompt_text` to any OpenAI-compatible `/chat/completions` endpoint (presets:
+`openrouter`, `gemini`, `local`, `custom`, `off` in `UserConfig.llm`; API key stored in `TokenStore` under
+`llm-api-key`, never in `config.toml`), strips `<think>` blocks / fences / quotes, and powers both `dit commit --ai`
+and the dit app's on-demand Generate button.
 
 The metas add what the trees cannot, so with either meta missing there are no rename, device, clip or sample-file
 clauses and no scalars. Tracks are paired between metas by the DAW's track id (by exact name, then by auto-numbered
@@ -1847,11 +1857,12 @@ The player (`preview-player.ts`) is the retired scanner's render preview player,
 first, then `convertFileSrc` through `bridge.ts`, because the asset protocol serves only what the app has allowed.
 The panel pauses on window `blur` and releases the element when the band leaves.
 
-Settings (`screens/settings.tsx`) keeps a sticky `PanelHead` over three `@workspace/ui` line `Tabs` (`General`, `Bounces`, `Live`):
+Settings (`screens/settings.tsx`) keeps a sticky `PanelHead` over four `@workspace/ui` line `Tabs` (`General`, `Bounces`, `Live`, `AI`):
 
 - **`General`:** `InstanceStrip` (`host`, `v{Host.app_version}`, `"Devices on web"` → `/settings/devices`), `MachineNameSetting` (with a 2s transient `"Saved"` status), `AutostartSetting`, `ShortcutSetting`, and `CliSetting` (single-line `"Installed at …"`).
 - **`Bounces`:** `MaxUploadSetting` (inline `MB`), `FoldersSetting` (`watchRoots` preserved as empty `[]` in `core.rs` rather than snapping back to `[home]`, formatted via `src/settings/paths.ts` `shortenHome`, with an `emptyNotice`), `ExcludedSetting` with a collapsed `"N built-in exclusions"` disclosure (`Settings.builtInExcluded`), and a collapsed `IgnoredDisclosure` (`"Ignored bounces & folders (count)"` noting `"Not-a-bounce choices sync across devices."` and `"Manage on web"`, listing `rejectedFiles` via `humanizeFingerprint` and `neverHereFolders` with Forget buttons `forget_rejection` / `forget_never_here`).
 - **`Live`:** `ScriptSetting` (updated `not-installed` copy + `shortenHome` for `script.path` when `connected`/`installed`, `"Live wasn't found."` for `live-not-found`) and `PermissionsSetting` (`"Open System Settings"` `self-start` below full-width description).
+- **`AI`:** `LlmSettingsSection` — provider selector (`off`, `openrouter`, `gemini`, `local`, `custom`), model and endpoint URL overrides (`llmProvider`, `llmModel`, `llmBaseUrl`), Keychain-backed API key (`set_llm_api_key`), and connection test (`test_llm`).
 
 **The restore screen** (`screens/restore.tsx`). `screenOf` returns it whenever `Snapshot.pendingRestore` is set, ahead of
 navigation, an adopt offer and the open set; the sign-in and machine-name screens still come first. The heading reads

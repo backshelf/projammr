@@ -74,7 +74,9 @@ describe("the masthead", () => {
     expect(heading.className).toContain("text-subtitle");
     expect(heading.className).toContain("on-art");
 
-    fireEvent.click(screen.getByRole("button", { name: /Open song on the web/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Open song on the web/ })
+    );
     await waitFor(() =>
       expect(argsOf(calls, "open_web")).toEqual([
         { path: "/project/4/track/12" },
@@ -822,5 +824,78 @@ describe("the lines under the set", () => {
 
     expect(screen.getByText("Not signed in.")).toBeTruthy();
     expect(screen.queryByText(/nothing is pushed/)).toBeNull();
+  });
+});
+
+describe("AI commit message generation", () => {
+  test("hides the Generate button when AI is off", () => {
+    const snapshot = quiet();
+    mockApp(snapshot);
+    showSet(snapshot);
+
+    expect(screen.queryByRole("button", { name: /Generate/ })).toBeNull();
+  });
+
+  test("generates a commit message on demand and saves it as draft", async () => {
+    const snapshot = quiet({
+      settings: {
+        ...base.settings,
+        llm: {
+          provider: "openrouter",
+          baseUrl: "",
+          model: "deepseek/deepseek-chat",
+          hasApiKey: true,
+          ready: true,
+        },
+      },
+    });
+    const calls = mockApp(snapshot, (command) => {
+      if (command === "generate_commit_message") {
+        return "added glue compression to main chords synths";
+      }
+    });
+    showSet(snapshot);
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+    await waitFor(() =>
+      expect(message().value).toBe(
+        "added glue compression to main chords synths"
+      )
+    );
+    expect(argsOf(calls, "generate_commit_message")).toEqual([
+      { set: "/Users/me/Music/science Project/science123.als" },
+    ]);
+    expect(argsOf(calls, "set_draft")).toContainEqual({
+      set: "/Users/me/Music/science Project/science123.als",
+      message: "added glue compression to main chords synths",
+    });
+  });
+
+  test("shows an inline error when AI generation fails", async () => {
+    const snapshot = quiet({
+      settings: {
+        ...base.settings,
+        llm: {
+          provider: "local",
+          baseUrl: "",
+          model: "qwen2.5:7b",
+          hasApiKey: false,
+          ready: true,
+        },
+      },
+    });
+    mockApp(snapshot, (command) => {
+      if (command === "generate_commit_message") {
+        throw "Couldn't reach the LLM endpoint: connection refused";
+      }
+    });
+    showSet(snapshot);
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't reach the LLM endpoint: connection refused"
+    );
   });
 });

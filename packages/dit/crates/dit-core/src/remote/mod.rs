@@ -101,6 +101,9 @@ pub struct UserConfig {
     /// Folders the render watcher skips, beside the ones it never enters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded: Vec<String>,
+    /// Optional OpenAI-compatible LLM endpoint for generating commit messages from set diffs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm: Option<crate::llm::LlmConfig>,
 }
 
 const CONFIG_FILE: &str = "config.toml";

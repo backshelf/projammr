@@ -271,11 +271,13 @@ pub fn log(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<LogResult,
 }
 
 /// Records a save of the set, then commits its latest one. With no message the
-/// summary line of what changed since the branch head names the commit.
+/// summary line of what changed since the branch head names the commit (or an
+/// LLM generates it when `ai` is set).
 pub fn commit(
     cx: &mut Context,
     cwd: &Path,
     message: Option<&str>,
+    ai: bool,
     set: Option<&str>,
     no_push: bool,
 ) -> Result<CommitResult, CliError> {
@@ -287,11 +289,15 @@ pub fn commit(
         (Some((_, head_save)), Some((_, latest_save))) => compare(&repo, head_save, latest_save)?,
         _ => None,
     };
-    let message = match (message, &compared, &head_commit) {
-        (Some(message), _, _) => message.to_string(),
-        (None, Some((_, line)), _) => line.clone(),
-        (None, None, Some(_)) => "Unreadable save".to_string(),
-        (None, None, None) => dit_core::INITIAL_COMMIT.to_string(),
+    let message = if ai {
+        generate_ai_message(cx, &repo, &file, head_commit.as_ref(), latest.as_ref())?
+    } else {
+        match (message, &compared, &head_commit) {
+            (Some(message), _, _) => message.to_string(),
+            (None, Some((_, line)), _) => line.clone(),
+            (None, None, Some(_)) => "Unreadable save".to_string(),
+            (None, None, None) => dit_core::INITIAL_COMMIT.to_string(),
+        }
     };
     let diff = compared.map(|(diff, _)| diff);
     let id = repo.commit(
@@ -609,6 +615,44 @@ fn resolve_prefix(repo: &Repo, prefix: &str, scope: Scope) -> Result<(ObjectId, 
             Scope::Commits => format!("No commit `{prefix}`."),
         })),
     }
+}
+
+/// Generates a commit message from the detailed diff using the user's configured LLM.
+fn generate_ai_message(
+    cx: &Context,
+    repo: &Repo,
+    file: &WorkingFile,
+    head_commit: Option<&(Commit, Save)>,
+    latest: Option<&(ObjectId, Save)>,
+) -> Result<String, CliError> {
+    let Some((_, latest_save)) = latest else {
+        return Err(RepoError::NoSaves(file.set_id.clone()).into());
+    };
+    let Some((head_c, head_save)) = head_commit else {
+        return Ok(dit_core::INITIAL_COMMIT.to_string());
+    };
+    if head_save.same_state(latest_save) {
+        return Err(RepoError::NothingToCommit {
+            since: head_c.message.clone(),
+        }
+        .into());
+    }
+    let config_path = cx
+        .remote
+        .config_path()
+        .map_err(|e| CliError(e.to_string()))?;
+    let user_config =
+        dit_core::remote::UserConfig::load(&config_path).map_err(|e| CliError(e.to_string()))?;
+    let llm_config = user_config.llm.unwrap_or_default();
+    let api_key = cx
+        .remote
+        .tokens()
+        .ok()
+        .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()));
+    let detailed = repo.describe_diff(head_save, latest_save)?;
+    let stem = Path::new(&file.file).file_stem().and_then(|s| s.to_str());
+    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem)
+        .map_err(|e| CliError(e.to_string()))
 }
 
 /// The difference from `from` to `to` and the line that words it. `None` when either save holds its file whole

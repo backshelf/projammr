@@ -1145,6 +1145,7 @@ mod tests {
             never_here_folders: Vec::new(),
             home: "/Users/me".to_string(),
             app_version: "1.0.0".to_string(),
+            llm: crate::snapshot::LlmSettings::default(),
         }
     }
 

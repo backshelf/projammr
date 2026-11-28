@@ -27,6 +27,21 @@ pub trait TokenStore: Send + Sync {
     fn set(&self, instance: &Instance, token: &Token) -> Result<(), RemoteError>;
     /// Removes the instance's token; there being none is not an error.
     fn delete(&self, instance: &Instance) -> Result<(), RemoteError>;
+
+    /// Reads a named secret outside any Projammr instance (such as an LLM API key).
+    fn get_named(&self, _name: &str) -> Result<Option<Token>, RemoteError> {
+        Ok(None)
+    }
+
+    /// Stores a named secret outside any Projammr instance.
+    fn set_named(&self, _name: &str, _token: &Token) -> Result<(), RemoteError> {
+        Err(RemoteError::NoKeyring)
+    }
+
+    /// Removes a named secret; there being none is not an error.
+    fn delete_named(&self, _name: &str) -> Result<(), RemoteError> {
+        Ok(())
+    }
 }
 
 /// The platform's token store under the default `"dit"` keyring service: the login Keychain on macOS.

@@ -400,7 +400,14 @@
     ],
     "neverHereFolders": ["/Users/me/Music/Samples from friends"],
     "home": "/Users/me",
-    "appVersion": "1.0.0"
+    "appVersion": "1.0.0",
+    "llm": {
+      "provider": "off",
+      "baseUrl": "",
+      "model": "",
+      "hasApiKey": false,
+      "ready": false
+    }
   },
   "notices": [
     "Another of your machines is called Studio Mac. Pick another name."

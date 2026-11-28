@@ -17,6 +17,7 @@ pub(crate) mod palette;
 mod samples;
 mod structure;
 
+pub(crate) use devices::display_name as device_element_name;
 pub(crate) use structure::device_display_name;
 
 /// The open tags from the root down to, and including, the element an event

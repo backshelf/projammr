@@ -63,8 +63,11 @@ pub enum Command {
     /// Commit a set's latest save.
     Commit {
         /// The commit message; the summary of what changed when left out.
-        #[arg(short, long)]
+        #[arg(short, long, conflicts_with = "ai")]
         message: Option<String>,
+        /// Generate the commit message from the diff with your configured LLM.
+        #[arg(long, conflicts_with = "message")]
+        ai: bool,
         /// Keep the commit here: do not push it to the instance afterwards.
         #[arg(long)]
         no_push: bool,
@@ -337,11 +340,12 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
         ),
         Command::Commit {
             message,
+            ai,
             no_push,
             set,
         } => render(
             cli.json,
-            &commands::commit(cx, cwd, message.as_deref(), set.as_deref(), no_push)?,
+            &commands::commit(cx, cwd, message.as_deref(), ai, set.as_deref(), no_push)?,
             output::commit,
         ),
         Command::Push { set, project } => {

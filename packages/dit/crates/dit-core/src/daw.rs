@@ -106,6 +106,11 @@ pub trait Daw: Send + Sync {
     fn script_enabled(&self, _home: &Path) -> std::io::Result<Option<bool>> {
         Ok(None)
     }
+    /// Compact, human-readable details of what changed inside one Track or Section part, given its masked
+    /// document text before and after (each `Blob` leaf substituted with its `blob:<object-id>` marker).
+    fn describe_part_diff(&self, _tag: Option<&str>, _before: &[u8], _after: &[u8]) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Masks every Text leaf of `tree` in part and leaf order with one side list

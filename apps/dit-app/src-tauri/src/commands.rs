@@ -72,6 +72,21 @@ pub fn set_draft(core: Shared, set: String, message: String) {
     core.set_draft(set, message);
 }
 
+#[tauri::command(async)]
+pub fn generate_commit_message(core: Shared, set: String) -> Result<String, String> {
+    core.generate_commit_message(&set)
+}
+
+#[tauri::command(async)]
+pub fn set_llm_api_key(core: Shared, key: Option<String>) -> Answer {
+    core.set_llm_api_key(key.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn test_llm(core: Shared) -> Answer {
+    core.test_llm()
+}
+
 /// Sets one of the settings. The ones the config holds go through [`apply_setting`]; the shortcut, start at login
 /// and the machine's name each have a side effect of their own.
 #[tauri::command(async)]
@@ -89,6 +104,9 @@ pub fn set_setting(core: Shared, key: String, value: Value) -> Answer {
                 *config = apply_setting(config, &key, value)?;
                 Ok(())
             })?;
+            if key == "llmProvider" {
+                core.refresh_llm_key();
+            }
             Ok(core.render_setting_changed(&key)?)
         }
     }
@@ -112,6 +130,33 @@ fn apply_setting(config: &UserConfig, key: &str, value: Value) -> Result<UserCon
             config.watch_roots = roots;
         }
         "excluded" => config.excluded = typed(key, value, "a list of folders")?,
+        "llmProvider" => {
+            let provider: dit_core::llm::LlmProvider = typed(key, value, "a provider name")?;
+            let llm = config.llm.get_or_insert_with(Default::default);
+            if llm.provider != provider {
+                llm.provider = provider;
+                llm.base_url = None;
+                llm.model = None;
+            }
+        }
+        "llmBaseUrl" => {
+            let raw: String = typed(key, value, "an endpoint URL")?;
+            let trimmed = raw.trim();
+            if !trimmed.is_empty()
+                && !trimmed.starts_with("http://")
+                && !trimmed.starts_with("https://")
+            {
+                return Err("Endpoint URL must start with http:// or https://.".to_string());
+            }
+            let llm = config.llm.get_or_insert_with(Default::default);
+            llm.base_url = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        }
+        "llmModel" => {
+            let raw: String = typed(key, value, "a model name")?;
+            let trimmed = raw.trim();
+            let llm = config.llm.get_or_insert_with(Default::default);
+            llm.model = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        }
         other => return Err(format!("There is no setting called `{other}`.")),
     }
     Ok(config)
@@ -422,5 +467,39 @@ mod tests {
             validate_branch_name("a/b".to_string()).unwrap_err(),
             "`a/b` is not a usable branch name"
         );
+    }
+
+    #[test]
+    fn llm_settings_validate_urls_and_clear_overrides_when_switching_provider() {
+        let start = UserConfig::default();
+        let with_or = apply_setting(&start, "llmProvider", json!("openrouter")).unwrap();
+        let with_model =
+            apply_setting(&with_or, "llmModel", json!("deepseek/deepseek-chat")).unwrap();
+        let with_url = apply_setting(
+            &with_model,
+            "llmBaseUrl",
+            json!("https://openrouter.ai/api/v1"),
+        )
+        .unwrap();
+        assert_eq!(
+            with_url.llm.as_ref().unwrap().model.as_deref(),
+            Some("deepseek/deepseek-chat")
+        );
+        assert_eq!(
+            with_url.llm.as_ref().unwrap().base_url.as_deref(),
+            Some("https://openrouter.ai/api/v1")
+        );
+
+        // Switching provider clears stale model/base_url from the previous provider.
+        let switched = apply_setting(&with_url, "llmProvider", json!("local")).unwrap();
+        assert_eq!(
+            switched.llm.as_ref().unwrap().provider,
+            dit_core::llm::LlmProvider::Local
+        );
+        assert_eq!(switched.llm.as_ref().unwrap().model, None);
+        assert_eq!(switched.llm.as_ref().unwrap().base_url, None);
+
+        // Non-HTTP(S) endpoint URLs are refused.
+        assert!(apply_setting(&switched, "llmBaseUrl", json!("ftp://bad")).is_err());
     }
 }

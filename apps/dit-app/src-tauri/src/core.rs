@@ -34,7 +34,7 @@ use crate::reducer::{Reducer, ScriptFacts};
 use crate::remote::AppRemote;
 use crate::renders::Announced;
 use crate::restore::Home;
-use crate::snapshot::{Auth, AuthState, Pending, PendingRestore, Settings, Snapshot};
+use crate::snapshot::{Auth, AuthState, LlmSettings, Pending, PendingRestore, Settings, Snapshot};
 use crate::state::AppState;
 use crate::{art, cli_install, commit, login_item, media, panel, permissions, shortcut, tray};
 
@@ -189,12 +189,22 @@ pub struct Host {
     pub never_here_folders: Vec<String>,
     /// The running app version.
     pub app_version: String,
+    /// Whether an LLM API key is stored in the system keyring.
+    pub has_llm_api_key: bool,
 }
 
 /// The settings the config holds, along with host facts and home path.
 /// Empty `watch_roots` means watching the whole home folder; we preserve `[]` instead of substituting `home`
 /// so clearing explicit roots never snaps back to `[home]`.
 pub fn settings_of(config: &UserConfig, home: &Path, host: &Host) -> Settings {
+    let llm_config = config.llm.clone().unwrap_or_default();
+    let llm = LlmSettings {
+        provider: llm_config.provider,
+        base_url: llm_config.base_url.clone().unwrap_or_default(),
+        model: llm_config.model.clone().unwrap_or_default(),
+        has_api_key: host.has_llm_api_key,
+        ready: llm_config.is_ready(host.has_llm_api_key),
+    };
     Settings {
         shortcut: config.shortcut.clone(),
         shortcut_error: host.shortcut_error.clone(),
@@ -213,6 +223,7 @@ pub fn settings_of(config: &UserConfig, home: &Path, host: &Host) -> Settings {
         } else {
             host.app_version.clone()
         },
+        llm,
     }
 }
 
@@ -314,7 +325,64 @@ impl Core {
         // A run a quit or a crash left stopped shows in the menu as paused from the first snapshot.
         self.backfill.load();
         let hub = self.connect();
+        self.refresh_llm_key();
         self.start_daemon(hub);
+    }
+
+    /// Checks whether an LLM API key is held in the Keychain, only touching the Keychain when an LLM provider is
+    /// enabled so users who leave AI off never see an extra Keychain prompt.
+    pub fn refresh_llm_key(&self) {
+        let config = UserConfig::load(&self.paths.config).unwrap_or_default();
+        if !config.llm.as_ref().is_some_and(|llm| llm.is_enabled()) {
+            return;
+        }
+        let has_key = self
+            .remote
+            .tokens()
+            .ok()
+            .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()))
+            .is_some();
+        let settings = {
+            let mut host = lock(&self.host);
+            if host.has_llm_api_key == has_key {
+                return;
+            }
+            host.has_llm_api_key = has_key;
+            settings_of(&config, &self.home, &host)
+        };
+        self.with_reducer(|reducer| reducer.set_settings(settings));
+    }
+
+    /// Stores or clears the LLM API key in the Keychain and updates the snapshot's settings.
+    pub fn set_llm_api_key(&self, key: Option<&str>) -> Result<(), String> {
+        let tokens = self.remote.tokens().map_err(|e| e.to_string())?;
+        dit_core::llm::save_api_key(tokens.as_ref(), key)?;
+        let has_key = key.map(str::trim).is_some_and(|s| !s.is_empty());
+        let config = UserConfig::load(&self.paths.config).unwrap_or_default();
+        let settings = {
+            let mut host = lock(&self.host);
+            host.has_llm_api_key = has_key;
+            settings_of(&config, &self.home, &host)
+        };
+        self.with_reducer(|reducer| reducer.set_settings(settings));
+        Ok(())
+    }
+
+    /// Sends a minimal ping completion to check the configured LLM endpoint, model, and API key.
+    pub fn test_llm(&self) -> Result<(), String> {
+        let config = UserConfig::load(&self.paths.config).map_err(|e| e.to_string())?;
+        let llm_config = config.llm.unwrap_or_default();
+        let api_key = self
+            .remote
+            .tokens()
+            .ok()
+            .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()));
+        dit_core::llm::test_connection(&llm_config, api_key.as_ref()).map_err(|e| e.to_string())
+    }
+
+    /// Generates a commit message for the open set from its detailed diff using the configured LLM.
+    pub fn generate_commit_message(&self, set: &str) -> Result<String, String> {
+        commit::generate_message(&self.remote, &self.registry, set)
     }
 
     pub fn snapshot(&self) -> Snapshot {

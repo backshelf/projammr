@@ -5,6 +5,7 @@ import {
   artUrl,
   type Clause,
   type Commands,
+  type LlmProvider,
   type RenderState,
   type RestoreState,
   type SettingChange,
@@ -57,6 +58,9 @@ const _validSettings: Commands["set_setting"]["args"][] = [
   { key: "excluded", value: [] },
   { key: "autostart", value: true },
   { key: "machineName", value: "Studio" },
+  { key: "llmProvider", value: "openrouter" },
+  { key: "llmBaseUrl", value: "https://openrouter.ai/api/v1" },
+  { key: "llmModel", value: "google/gemini-2.5-flash" },
 ];
 void _validSettings;
 // @ts-expect-error cliInstalled is read-only
@@ -91,10 +95,10 @@ const CLAUSE_KINDS: Clause["kind"][] = [
   "scenes",
   "samples",
   "dawVersion",
-  "trackEdit",
   "section",
   "sampleBytes",
   "more",
+  "initial",
 ];
 const RENDER_STATES: RenderState[] = [
   "waiting",
@@ -116,6 +120,13 @@ const UPDATE_STATES: UpdateState["state"][] = [
   "available",
   "installing",
   "failed",
+];
+const LLM_PROVIDERS: LlmProvider[] = [
+  "off",
+  "openrouter",
+  "gemini",
+  "local",
+  "custom",
 ];
 const TRACK_KINDS: StructureTrack["kind"][] = [
   "audio",
@@ -200,6 +211,9 @@ describe("fixtures/snapshot.json", () => {
     for (const track of fixture.headMeta.structure.tracks) {
       expect(TRACK_KINDS).toContain(track.kind as StructureTrack["kind"]);
     }
+    expect(LLM_PROVIDERS).toContain(
+      fixture.settings.llm.provider as LlmProvider
+    );
   });
 
   test("pairs a head meta with a newer one the clauses and the changed tracks speak for", () => {

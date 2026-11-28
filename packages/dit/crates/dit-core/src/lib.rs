@@ -6,6 +6,8 @@ pub mod daw;
 pub mod diff;
 #[cfg(any(feature = "store", feature = "remote"))]
 pub mod fingerprint;
+#[cfg(feature = "remote")]
+pub mod llm;
 #[cfg(any(feature = "store", feature = "remote"))]
 pub mod machine;
 pub mod materialise;
@@ -22,8 +24,8 @@ pub mod tree;
 
 pub use daw::{Backup, Daw, DawError, Registry, RegistryError, mask_tree, unmask_tree};
 pub use diff::{
-    Clause, ClauseKind, DiffSummary, INITIAL_COMMIT, ScalarChange, diff_trees, initial_clauses,
-    summary_clauses, summary_line,
+    Clause, ClauseKind, DetailedDiff, DiffSummary, INITIAL_COMMIT, ScalarChange, SectionChange,
+    TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses, summary_line,
 };
 pub use materialise::{MaterialiseError, materialise_xml};
 pub use meta::{

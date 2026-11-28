@@ -24,30 +24,42 @@ impl Keychain {
             .map_err(keyring_error)
     }
 
-    fn entry(&self, instance: &Instance) -> Result<Entry, RemoteError> {
+    fn entry(&self, account: &str) -> Result<Entry, RemoteError> {
         self.store
-            .build(&self.service, instance.url(), None)
+            .build(&self.service, account, None)
             .map_err(keyring_error)
     }
 }
 
 impl TokenStore for Keychain {
     fn get(&self, instance: &Instance) -> Result<Option<Token>, RemoteError> {
-        match self.entry(instance)?.get_password() {
+        self.get_named(instance.url())
+    }
+
+    fn set(&self, instance: &Instance, token: &Token) -> Result<(), RemoteError> {
+        self.set_named(instance.url(), token)
+    }
+
+    fn delete(&self, instance: &Instance) -> Result<(), RemoteError> {
+        self.delete_named(instance.url())
+    }
+
+    fn get_named(&self, name: &str) -> Result<Option<Token>, RemoteError> {
+        match self.entry(name)?.get_password() {
             Ok(secret) => Ok(Some(Token::new(secret))),
             Err(Error::NoEntry) => Ok(None),
             Err(error) => Err(keyring_error(error)),
         }
     }
 
-    fn set(&self, instance: &Instance, token: &Token) -> Result<(), RemoteError> {
-        self.entry(instance)?
+    fn set_named(&self, name: &str, token: &Token) -> Result<(), RemoteError> {
+        self.entry(name)?
             .set_password(token.secret())
             .map_err(keyring_error)
     }
 
-    fn delete(&self, instance: &Instance) -> Result<(), RemoteError> {
-        match self.entry(instance)?.delete_credential() {
+    fn delete_named(&self, name: &str) -> Result<(), RemoteError> {
+        match self.entry(name)?.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
             Err(error) => Err(keyring_error(error)),
         }

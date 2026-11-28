@@ -141,10 +141,10 @@ export type Clause = {
     | "scenes"
     | "samples"
     | "dawVersion"
-    | "trackEdit"
     | "section"
     | "sampleBytes"
-    | "more";
+    | "more"
+    | "initial";
   text: string;
 };
 
@@ -238,6 +238,20 @@ export type Adopting = {
 
 export type Permissions = { screenRecording: boolean };
 
+export type LlmProvider = "off" | "openrouter" | "gemini" | "local" | "custom";
+
+export type LlmSettings = {
+  provider: LlmProvider;
+  /** Custom OpenAI-compatible base URL override; empty uses the provider preset. */
+  baseUrl: string;
+  /** Custom model identifier override; empty uses the provider preset. */
+  model: string;
+  /** Whether an API key is stored in the OS keyring; the key itself never reaches the webview. */
+  hasApiKey: boolean;
+  /** Whether the configured provider has everything required (URL, model, and key if required) to generate. */
+  ready: boolean;
+};
+
 export type Settings = {
   /** The accelerator that shows the panel, e.g. "Alt+Shift+D"; null when none is set. */
   shortcut: string | null;
@@ -263,6 +277,8 @@ export type Settings = {
   home: string;
   /** The running app version. */
   appVersion: string;
+  /** Optional OpenAI-compatible LLM settings for generating commit messages. */
+  llm: LlmSettings;
 };
 
 /** A file the person said "Not a bounce" to; the ledger remembers it by `fingerprint`. */
@@ -444,18 +460,27 @@ export type Snapshot = {
   backfill: BackfillStanding | null;
 };
 
-/** The settings the panel may write through `set_setting`; the rest of {@link Settings} are read-only host facts. */
-export type WritableSettingKey =
+/** The value type each writable `set_setting` key expects. */
+export type SettingValues = Pick<
+  Settings,
   | "shortcut"
   | "maxUploadMb"
   | "watchRoots"
   | "excluded"
   | "autostart"
-  | "machineName";
+  | "machineName"
+> & {
+  llmProvider: LlmProvider;
+  llmBaseUrl: string;
+  llmModel: string;
+};
+
+/** The settings the panel may write through `set_setting`; the rest of {@link Settings} are read-only host facts. */
+export type WritableSettingKey = keyof SettingValues;
 
 /** A typed `{ key, value }` pair for `set_setting`, tying each writable key to its own value type. */
 export type SettingChange = {
-  [K in WritableSettingKey]: { key: K; value: Settings[K] };
+  [K in WritableSettingKey]: { key: K; value: SettingValues[K] };
 }[WritableSettingKey];
 
 /** The commands the panel invokes, with their argument objects. Each answers `void` or rejects with a message. */
@@ -470,6 +495,12 @@ export type Commands = {
   track_folder: { args: { folder: string }; result: void };
   commit: { args: { set: string; message: string }; result: void };
   set_draft: { args: { set: string; message: string }; result: void };
+  /** Asks the configured LLM to summarize the changes waiting on `set` into a single-line commit message. */
+  generate_commit_message: { args: { set: string }; result: string };
+  /** Stores or clears (`key: null`) the LLM API key in the OS keyring. */
+  set_llm_api_key: { args: { key: string | null }; result: void };
+  /** Verifies the configured LLM endpoint, model, and API key with a minimal request. */
+  test_llm: { args: undefined; result: void };
   /** `track` is a {@link TrackChoice}'s `track`, or {@link NEW_TRACK}; it links the set's session to that track on the hub. */
   propose_track: { args: { set: string; track: string }; result: void };
   /** Adds the render as a version of its set's track; `session` (a {@link RenderSet}'s `sessionId`) adds it to that

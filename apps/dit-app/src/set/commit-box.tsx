@@ -1,7 +1,8 @@
 import { useId, useState, type JSX } from "react";
-import { IconCheck } from "@tabler/icons-react";
+import { IconCheck, IconSparkles } from "@tabler/icons-react";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
+import { Spinner } from "@workspace/ui/components/spinner";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 
@@ -9,8 +10,9 @@ import { call } from "../bridge";
 import { useCommitShortcut } from "../commit-shortcut";
 import { ErrorLine } from "../error-line";
 import { useFocusTarget } from "../focus-target";
-import type { Clause } from "../ipc";
-import { useCommand } from "../use-command";
+import type { Clause, LlmSettings } from "../ipc";
+import { useOptionalPanelActions } from "../panel-actions";
+import { describeFailure, useCommand } from "../use-command";
 import {
   following,
   isOn,
@@ -28,17 +30,18 @@ function startingBox(clauses: readonly Clause[], appDraft: string): Composer {
 
 /**
  * The commit box: the message in a textarea, the suggestion's clauses as chips that drop their words from it and put
- * them back, the line that says what a commit is for, the refusal when the commit is turned down, and the button
- * (`⌘↩` does the same). Key it by the set and its head commit: its draft belongs to the app (`set_draft` /
- * `Snapshot.draft`), so screen changes keep what was written and any commit (from the panel or the cli) clears it.
- * Until the person types, the text is the suggestion and follows it as saves arrive; once they have, the text is
- * theirs.
+ * them back, an optional on-demand AI generate button, the line that says what a commit is for, the refusal when the
+ * commit is turned down, and the button (`⌘↩` does the same). Key it by the set and its head commit: its draft
+ * belongs to the app (`set_draft` / `Snapshot.draft`), so screen changes keep what was written and any commit (from
+ * the panel or the cli) clears it. Until the person types, the text is the suggestion and follows it as saves arrive;
+ * once they have, the text is theirs.
  */
 export function CommitBox({
   set,
   clauses,
   appDraft,
   firstCommit,
+  llm,
 }: {
   /** The set file's path, which names the draft and the commit. */
   set: string;
@@ -46,11 +49,15 @@ export function CommitBox({
   /** The text the app holds for the set; empty when there is no draft. */
   appDraft: string;
   firstCommit: boolean;
+  llm: LlmSettings;
 }): JSX.Element {
   const helpId = useId();
   const errorId = useId();
   const focusTarget = useFocusTarget();
+  const actions = useOptionalPanelActions();
   const { run, pending, error } = useCommand();
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
   const [kept, setKept] = useState(() => startingBox(clauses, appDraft));
   const box = following(kept, clauses);
 
@@ -61,14 +68,35 @@ export function CommitBox({
   }
 
   async function commit(): Promise<void> {
-    if (pending) return;
+    if (pending || generating) return;
+    setGenError(null);
     await run(() => call("commit", { set, message: box.text }));
+  }
+
+  async function generate(): Promise<void> {
+    if (pending || generating) return;
+    if (!llm.ready) {
+      actions?.go("settings", "ai");
+      return;
+    }
+    setGenerating(true);
+    setGenError(null);
+    try {
+      const message = await call("generate_commit_message", { set });
+      change(typed(box, message));
+    } catch (reason) {
+      setGenError(describeFailure(reason));
+    } finally {
+      setGenerating(false);
+    }
   }
 
   useCommitShortcut(() => void commit());
 
+  const shownError = error ?? genError;
+  const showGenerate = !firstCommit && llm.provider !== "off";
   const describedBy =
-    [firstCommit ? helpId : null, error === null ? null : errorId]
+    [firstCommit ? helpId : null, shownError === null ? null : errorId]
       .filter((part): part is string => part !== null)
       .join(" ") || undefined;
 
@@ -78,7 +106,7 @@ export function CommitBox({
         ref={focusTarget}
         aria-label="Commit message"
         aria-describedby={describedBy}
-        aria-invalid={error !== null || undefined}
+        aria-invalid={shownError !== null || undefined}
         rows={2}
         value={box.text}
         placeholder={firstCommit ? "Initial commit" : "What changed"}
@@ -104,14 +132,39 @@ export function CommitBox({
           })}
         </ul>
       )}
-      <ErrorLine error={error} id={errorId} />
+      <ErrorLine error={shownError} id={errorId} />
       {firstCommit && (
         <p id={helpId} className="text-small text-pretty text-ink-soft">
           A commit names the set as it is now, so you can find it later.
         </p>
       )}
-      <div className="flex justify-end">
-        <Button size="lg" disabled={pending} onClick={() => void commit()}>
+      <div className="flex items-center justify-between gap-2">
+        {showGenerate ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending || generating}
+            onClick={() => void generate()}
+          >
+            {generating ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <IconSparkles aria-hidden className="size-3.5" />
+            )}
+            {generating
+              ? "Generating\u2026"
+              : llm.ready
+                ? "Generate"
+                : "Finish AI setup"}
+          </Button>
+        ) : (
+          <span />
+        )}
+        <Button
+          size="lg"
+          disabled={pending || generating}
+          onClick={() => void commit()}
+        >
           {pending ? "Committing\u2026" : "Commit"}
           <Kbd variant="bare" className="text-inherit opacity-70">
             {"\u2318\u21a9"}

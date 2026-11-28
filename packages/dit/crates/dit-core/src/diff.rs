@@ -237,8 +237,6 @@ pub enum ClauseKind {
     Samples,
     /// `12.4 → 12.5`.
     DawVersion,
-    /// `~Bass`: a track whose content changed in a way no other clause says.
-    TrackEdit,
     /// `~Locators`: a part of the set that is not a track.
     Section,
     /// `Replaced sample kick.wav`: the file under `Samples/` changed and the set did not.
@@ -360,8 +358,6 @@ const DEVICE_CLAUSES: usize = 3;
 struct TrackMoves {
     renames: Vec<Clause>,
     devices: Vec<Clause>,
-    /// How many tracks of each name in `after` a rename or device clause already speaks for.
-    explained: HashMap<String, usize>,
 }
 
 /// Counts occurrences of each device name on a track chain.
@@ -530,7 +526,6 @@ fn track_moves(before: &SetMeta, after: &SetMeta) -> TrackMoves {
             continue;
         };
         let earlier = &was.tracks[was_idx];
-        let mut track_explained = false;
         if earlier.name != track.name
             && !is_track_renumber(earlier, was_pos[was_idx], track, now_pos[now_idx])
         {
@@ -538,7 +533,6 @@ fn track_moves(before: &SetMeta, after: &SetMeta) -> TrackMoves {
                 ClauseKind::Rename,
                 format!("{} \u{2192} {}", earlier.name, track.name),
             ));
-            track_explained = true;
         }
         let mut had = device_counts(&earlier.devices);
         let mut added = Vec::new();
@@ -563,15 +557,11 @@ fn track_moves(before: &SetMeta, after: &SetMeta) -> TrackMoves {
             }
         }
         for text in added.into_iter().chain(removed) {
-            track_explained = true;
             if moves.devices.len() < DEVICE_CLAUSES {
                 moves.devices.push(Clause::new(ClauseKind::Devices, text));
             } else {
                 device_changes += 1;
             }
-        }
-        if track_explained {
-            *moves.explained.entry(track.name.clone()).or_insert(0) += 1;
         }
     }
     if device_changes > 0 {
@@ -619,15 +609,14 @@ fn sample_clauses(before: &SetMeta, after: &SetMeta) -> Vec<Clause> {
 }
 
 /// The parts of a suggested commit message, in the order they read: tracks added and removed, renames, devices
-/// gained and lost, tracks and parts whose content changed, then the set's tempo, time signature, key, scenes and
+/// gained and lost, non-track sections whose content changed, then the set's tempo, time signature, key, scenes and
 /// DAW version, its clip counts, the sample files it references, and the sample files whose bytes changed. The
 /// words are the web's save chips' (`diffSaves` in `packages/session-diff`) except where the web says nothing: a
-/// track edited in a way the metas do not show is `~name`, a replaced sample is `Replaced sample <file>`. Past five
-/// clauses the first five stay and the rest are one `and N more`.
+/// replaced sample is `Replaced sample <file>`. Per-track internal edits are omitted here so multi-track sessions
+/// never turn into a list of track names. Past five clauses the first five stay and the rest are one `and N more`.
 ///
 /// The metas add what the trees cannot: renames and devices (tracks are paired by the DAW's id, so a track renamed
-/// and edited at once is still one track) and clip and sample counts. Without both metas there are none of those,
-/// nor scalars, and a changed track is `~name`.
+/// and edited at once is still one track) and clip and sample counts.
 pub fn summary_clauses(
     diff: &DiffSummary,
     before: Option<&SetMeta>,
@@ -641,20 +630,11 @@ pub fn summary_clauses(
         }
     }
     let metas = before.zip(after);
-    let mut moves = metas.map_or_else(TrackMoves::default, |(before, after)| {
+    let moves = metas.map_or_else(TrackMoves::default, |(before, after)| {
         track_moves(before, after)
     });
     clauses.extend(moves.renames);
     clauses.extend(moves.devices);
-    for name in &diff.tracks_changed {
-        if let Some(count) = moves.explained.get_mut(name)
-            && *count > 0
-        {
-            *count -= 1;
-            continue;
-        }
-        clauses.push(Clause::new(ClauseKind::TrackEdit, format!("~{name}")));
-    }
     clauses.extend(
         diff.sections_changed
             .iter()
@@ -683,7 +663,8 @@ pub fn summary_clauses(
     clauses
 }
 
-/// [`summary_clauses`] as one line for a commit message: the clauses joined with `, `, or `no changes`.
+/// [`summary_clauses`] as one line for a commit message: the clauses joined with `, `, or `Edited N tracks` when
+/// only track contents changed with no structural clauses, or `no changes`.
 pub fn summary_line(
     diff: &DiffSummary,
     before: Option<&SetMeta>,
@@ -691,6 +672,11 @@ pub fn summary_line(
 ) -> String {
     let clauses = summary_clauses(diff, before, after);
     if clauses.is_empty() {
+        let count = diff.tracks_changed.len();
+        if count > 0 {
+            let plural = if count == 1 { "" } else { "s" };
+            return format!("Edited {count} track{plural}");
+        }
         return "no changes".to_owned();
     }
     clauses
@@ -700,13 +686,290 @@ pub fn summary_line(
         .join(", ")
 }
 
+/// Structured, LLM-friendly summary of everything that changed between two saves, combining metadata structure
+/// (track hierarchy, groups, devices, scalars, clips, samples) with per-part DAW internals.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DetailedDiff {
+    pub scalars: Vec<ScalarChange>,
+    pub tracks_added: Vec<TrackDetail>,
+    pub tracks_removed: Vec<TrackDetail>,
+    pub tracks_changed: Vec<TrackChange>,
+    pub sections_changed: Vec<SectionChange>,
+    pub clip_deltas: Option<(i64, i64)>,
+    pub samples_added: Vec<String>,
+    pub samples_removed: Vec<String>,
+    pub samples_replaced: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackDetail {
+    pub name: String,
+    pub kind: Option<TrackKind>,
+    pub group: Option<String>,
+    pub devices: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackChange {
+    pub name: String,
+    pub renamed_from: Option<String>,
+    pub kind: Option<TrackKind>,
+    pub group: Option<String>,
+    pub devices_added: Vec<String>,
+    pub devices_removed: Vec<String>,
+    pub details: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionChange {
+    pub tag: String,
+    pub details: Vec<String>,
+}
+
+const MAX_PROMPT_TRACKS_ADDED: usize = 12;
+const MAX_PROMPT_TRACKS_CHANGED: usize = 24;
+const MAX_PROMPT_DETAILS_PER_TRACK: usize = 6;
+const MAX_PROMPT_SAMPLES: usize = 10;
+
+fn kind_label(kind: Option<TrackKind>) -> &'static str {
+    match kind {
+        Some(TrackKind::Audio) => "audio",
+        Some(TrackKind::Midi) => "midi",
+        Some(TrackKind::Return) => "return",
+        Some(TrackKind::Group) => "group",
+        Some(TrackKind::Master) => "master",
+        Some(TrackKind::Other) | None => "track",
+    }
+}
+
+impl DetailedDiff {
+    pub fn is_empty(&self) -> bool {
+        self.scalars.is_empty()
+            && self.tracks_added.is_empty()
+            && self.tracks_removed.is_empty()
+            && self.tracks_changed.is_empty()
+            && self.sections_changed.is_empty()
+            && self.clip_deltas.is_none_or(|(a, m)| a == 0 && m == 0)
+            && self.samples_added.is_empty()
+            && self.samples_removed.is_empty()
+            && self.samples_replaced.is_empty()
+    }
+
+    /// Compact, plain-text description of the diff tailored for small and fast LLMs.
+    pub fn to_prompt_text(&self, set_name: Option<&str>) -> String {
+        let mut lines = Vec::new();
+        if let Some(name) = set_name.filter(|s| !s.trim().is_empty()) {
+            lines.push(format!("Set: {name}"));
+        }
+        for change in &self.scalars {
+            if let Some(to) = change.to.as_deref()
+                && let Some(scalar) = Scalar::named(&change.field)
+                && let Some(clause) = scalar.clause(change.from.as_deref(), to)
+            {
+                lines.push(clause.text);
+            }
+        }
+        if !self.tracks_added.is_empty() {
+            lines.push("Tracks added:".to_string());
+            for track in self.tracks_added.iter().take(MAX_PROMPT_TRACKS_ADDED) {
+                let mut line = format!("- [{}] {}", kind_label(track.kind), track.name);
+                if let Some(group) = &track.group {
+                    line.push_str(&format!(" (in group: {group})"));
+                }
+                if !track.devices.is_empty() {
+                    line.push_str(&format!(" [{}]", track.devices.join(", ")));
+                }
+                lines.push(line);
+            }
+            if self.tracks_added.len() > MAX_PROMPT_TRACKS_ADDED {
+                lines.push(format!(
+                    "- ... and {} more tracks added",
+                    self.tracks_added.len() - MAX_PROMPT_TRACKS_ADDED
+                ));
+            }
+        }
+        if !self.tracks_removed.is_empty() {
+            lines.push("Tracks removed:".to_string());
+            for track in self.tracks_removed.iter().take(MAX_PROMPT_TRACKS_ADDED) {
+                let mut line = format!("- [{}] {}", kind_label(track.kind), track.name);
+                if let Some(group) = &track.group {
+                    line.push_str(&format!(" (in group: {group})"));
+                }
+                lines.push(line);
+            }
+            if self.tracks_removed.len() > MAX_PROMPT_TRACKS_ADDED {
+                lines.push(format!(
+                    "- ... and {} more tracks removed",
+                    self.tracks_removed.len() - MAX_PROMPT_TRACKS_ADDED
+                ));
+            }
+        }
+        if !self.tracks_changed.is_empty() {
+            lines.push("Tracks changed:".to_string());
+            for track in self.tracks_changed.iter().take(MAX_PROMPT_TRACKS_CHANGED) {
+                let mut line = format!("- [{}] {}", kind_label(track.kind), track.name);
+                if let Some(old) = &track.renamed_from {
+                    line.push_str(&format!(" (renamed from {old})"));
+                }
+                if let Some(group) = &track.group {
+                    line.push_str(&format!(" (in group: {group})"));
+                }
+                let mut notes: Vec<String> = Vec::new();
+                for dev in &track.devices_added {
+                    notes.push(format!("+{dev}"));
+                }
+                for dev in &track.devices_removed {
+                    notes.push(format!("\u{2212}{dev}"));
+                }
+                for detail in track.details.iter().take(MAX_PROMPT_DETAILS_PER_TRACK) {
+                    notes.push(detail.clone());
+                }
+                if notes.is_empty() {
+                    notes.push("edited".to_string());
+                }
+                line.push_str(": ");
+                line.push_str(&notes.join("; "));
+                lines.push(line);
+            }
+            if self.tracks_changed.len() > MAX_PROMPT_TRACKS_CHANGED {
+                lines.push(format!(
+                    "- ... and {} more tracks changed",
+                    self.tracks_changed.len() - MAX_PROMPT_TRACKS_CHANGED
+                ));
+            }
+        }
+        for section in &self.sections_changed {
+            if section.details.is_empty() {
+                lines.push(format!("Section changed: {}", section.tag));
+            } else {
+                lines.push(format!(
+                    "Section {} changed: {}",
+                    section.tag,
+                    section
+                        .details
+                        .iter()
+                        .take(MAX_PROMPT_DETAILS_PER_TRACK)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ));
+            }
+        }
+        if let Some((audio, midi)) = self.clip_deltas {
+            let mut parts = Vec::new();
+            if audio != 0 {
+                parts.push(signed(audio, "audio clip"));
+            }
+            if midi != 0 {
+                parts.push(signed(midi, "midi clip"));
+            }
+            if !parts.is_empty() {
+                lines.push(format!("Clip counts: {}", parts.join(", ")));
+            }
+        }
+        if !self.samples_added.is_empty() {
+            let shown: Vec<&str> = self
+                .samples_added
+                .iter()
+                .take(MAX_PROMPT_SAMPLES)
+                .map(String::as_str)
+                .collect();
+            let extra = self.samples_added.len().saturating_sub(MAX_PROMPT_SAMPLES);
+            let suffix = if extra > 0 {
+                format!(" (+{extra} more)")
+            } else {
+                String::new()
+            };
+            lines.push(format!("Samples added: {}{suffix}", shown.join(", ")));
+        }
+        if !self.samples_removed.is_empty() {
+            let shown: Vec<&str> = self
+                .samples_removed
+                .iter()
+                .take(MAX_PROMPT_SAMPLES)
+                .map(String::as_str)
+                .collect();
+            let extra = self
+                .samples_removed
+                .len()
+                .saturating_sub(MAX_PROMPT_SAMPLES);
+            let suffix = if extra > 0 {
+                format!(" (+{extra} more)")
+            } else {
+                String::new()
+            };
+            lines.push(format!("Samples removed: {}{suffix}", shown.join(", ")));
+        }
+        if !self.samples_replaced.is_empty() {
+            lines.push(format!(
+                "Samples replaced: {}",
+                self.samples_replaced.join(", ")
+            ));
+        }
+        lines.join("\n")
+    }
+}
+
 #[cfg(feature = "store")]
 mod repo_diff {
+    use std::collections::{HashMap, HashSet};
     use std::path::Path;
 
-    use super::{Clause, DiffSummary, diff_trees, summary_clauses};
+    use super::{
+        Clause, DetailedDiff, DiffSummary, PartKey, SectionChange, TrackChange, TrackDetail,
+        device_counts, diff_trees, is_track_renumber, keyed, scalars, section_name,
+        summary_clauses, track_name, track_positions,
+    };
+    use crate::meta::{SetMeta, StructureTrack};
     use crate::repo::{Repo, RepoError, Save};
-    use crate::store::read_tree_object;
+    use crate::store::{ObjectRead, PartEntry, read_leaf, read_tree_object};
+    use crate::tree::LeafKind;
+
+    /// Joins a part's masked Text leaves into one XML buffer, substituting each Blob leaf with its
+    /// content-addressed `blob:<hex>` marker without reading blob bytes from disk.
+    fn part_diff_bytes(objects: &impl ObjectRead, part: &PartEntry) -> Result<Vec<u8>, RepoError> {
+        let mut out = Vec::new();
+        for leaf in &part.leaves {
+            match leaf.kind {
+                LeafKind::Text => {
+                    let bytes = read_leaf(objects, &leaf.object)?;
+                    out.extend_from_slice(&bytes);
+                }
+                LeafKind::Blob => {
+                    out.extend_from_slice(b"blob:");
+                    out.extend_from_slice(leaf.object.to_string().as_bytes());
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn find_track<'a>(
+        part: &PartEntry,
+        meta: Option<&'a SetMeta>,
+    ) -> Option<(usize, &'a StructureTrack)> {
+        let id = part.id.as_deref()?.parse::<i64>().ok()?;
+        let tracks = &meta?.structure.as_ref()?.tracks;
+        tracks
+            .iter()
+            .enumerate()
+            .find(|(_, track)| track.id == Some(id))
+    }
+
+    fn group_name(track: &StructureTrack, meta: Option<&SetMeta>) -> Option<String> {
+        let group_id = track.group_id?;
+        let tracks = &meta?.structure.as_ref()?.tracks;
+        tracks
+            .iter()
+            .find(|candidate| candidate.id == Some(group_id))
+            .map(|group| group.name.clone())
+    }
+
+    fn file_name_only(path: &str) -> String {
+        Path::new(path)
+            .file_name()
+            .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
+    }
 
     /// The file name of each tracked sample `later` holds other bytes for than `earlier`, once each, in `later`'s
     /// order. A sample `earlier` did not reference at all was added, not replaced; one it referenced untracked
@@ -758,6 +1021,189 @@ mod repo_diff {
                 a.meta.as_ref(),
                 b.meta.as_ref(),
             ))
+        }
+
+        /// Rich diff from save `a` to save `b`, combining set metadata with per-part DAW inspection on changed
+        /// tracks and sections.
+        pub fn describe_diff(&self, a: &Save, b: &Save) -> Result<DetailedDiff, RepoError> {
+            let (a_tree_id, _) = a.document().ok_or(RepoError::NoDocument)?;
+            let (b_tree_id, _) = b.document().ok_or(RepoError::NoDocument)?;
+            let a_tree = read_tree_object(self.store(), a_tree_id)?;
+            let b_tree = read_tree_object(self.store(), b_tree_id)?;
+            let a_parts = keyed(&a_tree);
+            let b_parts = keyed(&b_tree);
+            let a_by_key: HashMap<&PartKey, (&[u8; 32], &PartEntry)> = a_parts
+                .iter()
+                .map(|p| (&p.key, (&p.digest, p.part)))
+                .collect();
+            let b_keys: HashSet<&PartKey> = b_parts.iter().map(|p| &p.key).collect();
+
+            let a_meta = a.meta.as_ref();
+            let b_meta = b.meta.as_ref();
+            let a_positions = a_meta
+                .and_then(|m| m.structure.as_ref())
+                .map(|s| track_positions(&s.tracks));
+            let b_positions = b_meta
+                .and_then(|m| m.structure.as_ref())
+                .map(|s| track_positions(&s.tracks));
+
+            let mut out = DetailedDiff::default();
+            if let (Some(am), Some(bm)) = (a_meta, b_meta) {
+                out.scalars = scalars(am, bm);
+                if let (Some(was), Some(now)) = (
+                    am.structure.as_ref().and_then(|s| s.clips),
+                    bm.structure.as_ref().and_then(|s| s.clips),
+                ) {
+                    let da = now.audio - was.audio;
+                    let dm = now.midi - was.midi;
+                    if da != 0 || dm != 0 {
+                        out.clip_deltas = Some((da, dm));
+                    }
+                }
+                let was_samples: HashSet<&str> = am
+                    .sample_paths
+                    .iter()
+                    .flatten()
+                    .map(String::as_str)
+                    .collect();
+                let now_samples: HashSet<&str> = bm
+                    .sample_paths
+                    .iter()
+                    .flatten()
+                    .map(String::as_str)
+                    .collect();
+                for path in bm.sample_paths.iter().flatten() {
+                    if !was_samples.contains(path.as_str()) {
+                        out.samples_added.push(file_name_only(path));
+                    }
+                }
+                for path in am.sample_paths.iter().flatten() {
+                    if !now_samples.contains(path.as_str()) {
+                        out.samples_removed.push(file_name_only(path));
+                    }
+                }
+            }
+            out.samples_replaced = replaced_samples(a, b);
+
+            for entry in &b_parts {
+                let before = a_by_key.get(&entry.key);
+                let differs = before.is_none_or(|(digest, _)| *digest != &entry.digest);
+                if entry.key.track {
+                    match before {
+                        None => {
+                            let found = find_track(entry.part, b_meta).map(|(_, t)| t);
+                            out.tracks_added.push(TrackDetail {
+                                name: track_name(entry.part, b_meta),
+                                kind: found.map(|t| t.kind),
+                                group: found.and_then(|t| group_name(t, b_meta)),
+                                devices: found.map(|t| t.devices.clone()).unwrap_or_default(),
+                            });
+                        }
+                        Some((_, earlier_part)) if differs => {
+                            let earlier = find_track(earlier_part, a_meta);
+                            let current = find_track(entry.part, b_meta);
+                            let renamed_from = match (earlier, current) {
+                                (Some((ai, et)), Some((bi, ct)))
+                                    if et.name != ct.name
+                                        && !is_track_renumber(
+                                            et,
+                                            a_positions
+                                                .as_ref()
+                                                .and_then(|p| p.get(ai).copied())
+                                                .unwrap_or(0),
+                                            ct,
+                                            b_positions
+                                                .as_ref()
+                                                .and_then(|p| p.get(bi).copied())
+                                                .unwrap_or(0),
+                                        ) =>
+                                {
+                                    Some(et.name.clone())
+                                }
+                                _ => None,
+                            };
+                            let mut devices_added = Vec::new();
+                            let mut devices_removed = Vec::new();
+                            if let (Some((_, et)), Some((_, ct))) = (earlier, current) {
+                                let mut had = device_counts(&et.devices);
+                                for device in &ct.devices {
+                                    if let Some(count) = had.get_mut(device.as_str())
+                                        && *count > 0
+                                    {
+                                        *count -= 1;
+                                    } else {
+                                        devices_added.push(device.clone());
+                                    }
+                                }
+                                let mut has = device_counts(&ct.devices);
+                                for device in &et.devices {
+                                    if let Some(count) = has.get_mut(device.as_str())
+                                        && *count > 0
+                                    {
+                                        *count -= 1;
+                                    } else {
+                                        devices_removed.push(device.clone());
+                                    }
+                                }
+                            }
+                            let before_bytes = part_diff_bytes(self.store(), earlier_part)?;
+                            let after_bytes = part_diff_bytes(self.store(), entry.part)?;
+                            let details = self.daw().describe_part_diff(
+                                entry.part.tag.as_deref(),
+                                &before_bytes,
+                                &after_bytes,
+                            );
+                            out.tracks_changed.push(TrackChange {
+                                name: track_name(entry.part, b_meta),
+                                renamed_from,
+                                kind: current.map(|(_, t)| t.kind),
+                                group: current.and_then(|(_, t)| group_name(t, b_meta)),
+                                devices_added,
+                                devices_removed,
+                                details,
+                            });
+                        }
+                        Some(_) => {}
+                    }
+                } else if differs {
+                    let details = if let Some((_, earlier_part)) = before {
+                        let before_bytes = part_diff_bytes(self.store(), earlier_part)?;
+                        let after_bytes = part_diff_bytes(self.store(), entry.part)?;
+                        self.daw().describe_part_diff(
+                            entry.part.tag.as_deref(),
+                            &before_bytes,
+                            &after_bytes,
+                        )
+                    } else {
+                        Vec::new()
+                    };
+                    out.sections_changed.push(SectionChange {
+                        tag: section_name(entry.part),
+                        details,
+                    });
+                }
+            }
+            for entry in &a_parts {
+                if b_keys.contains(&entry.key) {
+                    continue;
+                }
+                if entry.key.track {
+                    let found = find_track(entry.part, a_meta).map(|(_, t)| t);
+                    out.tracks_removed.push(TrackDetail {
+                        name: track_name(entry.part, a_meta),
+                        kind: found.map(|t| t.kind),
+                        group: found.and_then(|t| group_name(t, a_meta)),
+                        devices: found.map(|t| t.devices.clone()).unwrap_or_default(),
+                    });
+                } else {
+                    out.sections_changed.push(SectionChange {
+                        tag: section_name(entry.part),
+                        details: Vec::new(),
+                    });
+                }
+            }
+
+            Ok(out)
         }
     }
 }
@@ -1028,21 +1474,20 @@ mod tests {
         };
         assert_eq!(
             summary_line(&many, None, None),
-            "+2 tracks, ~Bass, ~Locators, tempo 120 → 124"
+            "+2 tracks, ~Locators, tempo 120 → 124"
         );
     }
 
     #[test]
     fn five_items_are_named_in_full_and_more_fold_into_and_n_more() {
         let five = DiffSummary {
-            tracks_changed: strings(&["A", "B", "C", "D", "E"]),
+            sections_changed: strings(&["A", "B", "C", "D", "E"]),
             ..DiffSummary::default()
         };
         assert_eq!(summary_line(&five, None, None), "~A, ~B, ~C, ~D, ~E");
         let eight = DiffSummary {
             tracks_added: strings(&["N"]),
-            tracks_changed: strings(&["A", "B", "C", "D", "E", "F"]),
-            sections_changed: strings(&["S"]),
+            sections_changed: strings(&["A", "B", "C", "D", "E", "F", "G"]),
             ..DiffSummary::default()
         };
         assert_eq!(
@@ -1193,22 +1638,43 @@ mod tests {
         }
 
         #[test]
-        fn a_track_edited_with_nothing_the_metas_show_is_a_tilde_clause() {
+        fn track_edits_without_structural_changes_are_omitted_from_clauses_and_counted_in_summary_line()
+         {
             let both = set(vec![track(1, "Bass", &["Saturator"])]);
             let diff = DiffSummary {
                 tracks_changed: strings(&["Bass"]),
                 sections_changed: strings(&["Locators"]),
                 ..DiffSummary::default()
             };
-            assert_eq!(words(&diff, &both, &both), ["~Bass", "~Locators"]);
+            assert_eq!(words(&diff, &both, &both), ["~Locators"]);
             assert_eq!(
                 summary_clauses(&diff, None, None)
                     .iter()
                     .map(|c| c.kind)
                     .collect::<Vec<_>>(),
-                [ClauseKind::TrackEdit, ClauseKind::Section],
-                "with no metas there is nothing else to say"
+                [ClauseKind::Section],
             );
+
+            let one_track = DiffSummary {
+                tracks_changed: strings(&["1-Audio"]),
+                ..DiffSummary::default()
+            };
+            assert!(summary_clauses(&one_track, None, None).is_empty());
+            assert_eq!(summary_line(&one_track, None, None), "Edited 1 track");
+
+            let many_tracks = DiffSummary {
+                tracks_changed: strings(&[
+                    "1-Audio",
+                    "9-Pigments",
+                    "14-Kontakt 8",
+                    "15-Serum 2",
+                    "21-Piano V3",
+                    "22-Pad",
+                ]),
+                ..DiffSummary::default()
+            };
+            assert!(summary_clauses(&many_tracks, None, None).is_empty());
+            assert_eq!(summary_line(&many_tracks, None, None), "Edited 6 tracks");
         }
 
         #[test]
@@ -1341,7 +1807,7 @@ mod tests {
         fn clauses_past_five_fold_into_and_n_more_and_the_kinds_say_what_each_is() {
             let diff = DiffSummary {
                 tracks_added: strings(&["N"]),
-                tracks_changed: strings(&["A", "B", "C", "D", "E", "F"]),
+                sections_changed: strings(&["A", "B", "C", "D", "E", "F"]),
                 ..DiffSummary::default()
             };
             let clauses = summary_clauses(&diff, None, None);
@@ -1590,14 +2056,14 @@ mod tests {
         assert_eq!(line, "+EQ Eight on Audio, \u{2212}Reverb on Audio");
 
         // When one duplicate-named track gains a device and the other only edits XML,
-        // the second track still reports `~Audio` instead of being swallowed.
+        // the device change is reported without a `~Audio` track-name clause.
         let b_meta_one_dev = meta_with_tracks(vec![
             with_devices(Some(1), "Audio", &["EQ Eight", "EQ Eight"]),
             with_devices(Some(2), "Audio", &["Reverb", "Reverb"]),
         ]);
         let diff_one_dev = diff_trees(&a, Some(&a_meta), &b, Some(&b_meta_one_dev));
         let line_one_dev = summary_line(&diff_one_dev, Some(&a_meta), Some(&b_meta_one_dev));
-        assert_eq!(line_one_dev, "+EQ Eight on Audio, ~Audio");
+        assert_eq!(line_one_dev, "+EQ Eight on Audio");
     }
 
     #[test]

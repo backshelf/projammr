@@ -3,7 +3,7 @@ import { createContext, use } from "react";
 import type { BackfillStanding, UpdateState } from "./ipc";
 import type { Nav, Screen } from "./screen";
 
-export type SettingsTab = "general" | "bounces" | "live";
+export type SettingsTab = "general" | "bounces" | "live" | "ai";
 
 const BackfillContext = createContext<BackfillStanding | null>(null);
 export const BackfillProvider = BackfillContext.Provider;

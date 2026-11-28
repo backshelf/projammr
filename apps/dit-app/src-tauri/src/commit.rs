@@ -30,6 +30,72 @@ pub fn commit(
     Ok(repo.root().to_path_buf())
 }
 
+/// Generates a commit message for the changes waiting on `set` using the user's configured LLM.
+pub fn generate_message(
+    remote: &dyn RemoteSource,
+    registry: &Registry,
+    set: &str,
+) -> Result<String, String> {
+    let path = Path::new(set);
+    let repo = Repo::open(path, registry).map_err(|e| e.to_string())?;
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let relative = canonical
+        .strip_prefix(repo.root())
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .map_err(|_| format!("{set} is not inside a tracked repo."))?;
+    let (set_id, branch) = resolve_branch(&repo, &relative)
+        .ok_or_else(|| format!("{set} has no recorded saves yet."))?;
+    let log = repo.log(&set_id, &branch).map_err(|e| e.to_string())?;
+    let latest_id = log
+        .last()
+        .ok_or_else(|| "No saves to commit yet.".to_string())?;
+    let latest_save = repo.read_save(latest_id).map_err(|e| e.to_string())?;
+    let Some(head_id) = repo.read_ref(&set_id, &branch).map_err(|e| e.to_string())? else {
+        return Ok(dit_core::INITIAL_COMMIT.to_string());
+    };
+    let head_commit = repo.read_commit(&head_id).map_err(|e| e.to_string())?;
+    let head_save = repo
+        .read_save(&head_commit.save)
+        .map_err(|e| e.to_string())?;
+    if head_save.same_state(&latest_save) {
+        return Err(format!(
+            "Nothing to commit since '{}'.",
+            head_commit.message
+        ));
+    }
+    let config_path = remote.config_path().map_err(|e| e.to_string())?;
+    let user_config =
+        dit_core::remote::UserConfig::load(&config_path).map_err(|e| e.to_string())?;
+    let llm_config = user_config.llm.unwrap_or_default();
+    let api_key = remote
+        .tokens()
+        .ok()
+        .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()));
+    let detailed = repo
+        .describe_diff(&head_save, &latest_save)
+        .map_err(|e| e.to_string())?;
+    let stem = path.file_stem().and_then(|s| s.to_str());
+    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem)
+        .map_err(|e| e.to_string())
+}
+
+fn resolve_branch(repo: &Repo, relative: &str) -> Option<(String, String)> {
+    let sets = repo.sets().ok()?;
+    for (set_id, main_file) in &sets {
+        if main_file == relative {
+            return Some((set_id.clone(), "main".to_string()));
+        }
+        if let Ok(branches) = repo.branch_files(set_id) {
+            for (branch, branch_file) in branches {
+                if branch_file == relative {
+                    return Some((set_id.clone(), branch));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// The first push of the repo at `root`, which creates its hub repo in the project named `project`, as
 /// `dit push --project <name>` does: the project a person picked for a folder they just began tracking.
 pub fn push_to_project(

@@ -86,6 +86,29 @@ impl TokenStore for MemoryTokens {
         self.0.lock().unwrap().remove(instance.url());
         Ok(())
     }
+
+    fn get_named(&self, name: &str) -> Result<Option<Token>, RemoteError> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(&format!("named:{name}"))
+            .cloned()
+            .map(Token::new))
+    }
+
+    fn set_named(&self, name: &str, token: &Token) -> Result<(), RemoteError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(format!("named:{name}"), token.secret().to_string());
+        Ok(())
+    }
+
+    fn delete_named(&self, name: &str) -> Result<(), RemoteError> {
+        self.0.lock().unwrap().remove(&format!("named:{name}"));
+        Ok(())
+    }
 }
 
 /// A token store that fails the read, or the write, of the instance's token.

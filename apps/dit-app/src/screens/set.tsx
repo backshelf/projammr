@@ -76,6 +76,7 @@ export function SetScreen({
           clauses={snapshot.clauses}
           appDraft={snapshot.draft}
           firstCommit={snapshot.firstCommit}
+          llm={snapshot.settings.llm}
         />
       ) : (
         <NothingToCommit lastCommit={snapshot.lastCommit} />

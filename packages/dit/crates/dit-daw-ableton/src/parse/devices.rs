@@ -41,7 +41,7 @@ const DEVICE_DISPLAY_NAMES: [(&str, &str); 29] = [
 ];
 
 /// What the UI calls the built-in device written as `element`.
-pub(super) fn display_name(element: &str) -> String {
+pub(crate) fn display_name(element: &str) -> String {
     DEVICE_DISPLAY_NAMES
         .iter()
         .find(|(name, _)| *name == element)

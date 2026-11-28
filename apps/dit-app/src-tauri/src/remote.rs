@@ -66,11 +66,11 @@ struct Remembered {
 }
 
 impl Remembered {
-    fn remember(&self, instance: &Instance, secret: Option<String>) {
+    fn remember(&self, key: &str, secret: Option<String>) {
         self.secrets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(instance.url().to_string(), secret);
+            .insert(key.to_string(), secret);
     }
 }
 
@@ -87,7 +87,7 @@ impl TokenStore for Remembered {
         }
         let token = self.keychain.get(instance)?;
         self.remember(
-            instance,
+            instance.url(),
             token.as_ref().map(|token| token.secret().to_string()),
         );
         Ok(token)
@@ -95,13 +95,44 @@ impl TokenStore for Remembered {
 
     fn set(&self, instance: &Instance, token: &Token) -> Result<(), RemoteError> {
         self.keychain.set(instance, token)?;
-        self.remember(instance, Some(token.secret().to_string()));
+        self.remember(instance.url(), Some(token.secret().to_string()));
         Ok(())
     }
 
     fn delete(&self, instance: &Instance) -> Result<(), RemoteError> {
         self.keychain.delete(instance)?;
-        self.remember(instance, None);
+        self.remember(instance.url(), None);
+        Ok(())
+    }
+
+    fn get_named(&self, name: &str) -> Result<Option<Token>, RemoteError> {
+        let cache_key = format!("named:{name}");
+        let held = self
+            .secrets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&cache_key)
+            .cloned();
+        if let Some(secret) = held {
+            return Ok(secret.map(Token::new));
+        }
+        let token = self.keychain.get_named(name)?;
+        self.remember(
+            &cache_key,
+            token.as_ref().map(|token| token.secret().to_string()),
+        );
+        Ok(token)
+    }
+
+    fn set_named(&self, name: &str, token: &Token) -> Result<(), RemoteError> {
+        self.keychain.set_named(name, token)?;
+        self.remember(&format!("named:{name}"), Some(token.secret().to_string()));
+        Ok(())
+    }
+
+    fn delete_named(&self, name: &str) -> Result<(), RemoteError> {
+        self.keychain.delete_named(name)?;
+        self.remember(&format!("named:{name}"), None);
         Ok(())
     }
 }

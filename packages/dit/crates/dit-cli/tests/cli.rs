@@ -1647,3 +1647,52 @@ mod backfill {
         assert!(!fixture.dir.join(".dit").exists());
     }
 }
+
+#[test]
+fn commit_with_ai_uses_the_configured_openai_compatible_endpoint() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    let fixture = Fixture::new();
+    fixture.dit(&["init"]);
+    fixture.dit(&["commit", "--no-push", "-m", "first", EMPTY]);
+
+    // Fails clearly when AI is not configured.
+    fixture.set_tempo(EMPTY, "128");
+    let unconfigured = fixture.dit(&["commit", "--no-push", "--ai", EMPTY]);
+    assert!(!unconfigured.status.success());
+    assert!(
+        stderr(&unconfigured).contains("AI commit messages are turned off"),
+        "{}",
+        stderr(&unconfigured)
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = vec![0u8; 8192];
+        let n = stream.read(&mut buf).unwrap_or(0);
+        let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+        let body = r#"{"choices":[{"message":{"content":"bumped tempo to 128"}}]}"#;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(resp.as_bytes());
+        req
+    });
+
+    fixture.write_user_config(&format!(
+        "[llm]\nprovider = \"local\"\nbase_url = \"http://{addr}/v1\"\nmodel = \"test-local\"\n"
+    ));
+
+    let committed = fixture.dit(&["commit", "--no-push", "--ai", EMPTY]);
+    assert!(committed.status.success(), "{}", stderr(&committed));
+    let req = server.join().unwrap();
+    assert!(req.contains("tempo 120"), "{req}");
+
+    let log = fixture.json(&["log", EMPTY]);
+    assert_eq!(log["commits"][0]["message"], "bumped tempo to 128");
+}
