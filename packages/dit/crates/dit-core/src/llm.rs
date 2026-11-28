@@ -20,7 +20,7 @@ use crate::remote::{Token, TokenStore};
 pub const LLM_API_KEY_SECRET: &str = "llm-api-key";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 
 /// Presets for common OpenAI-compatible providers. Each variant owns its default endpoint URL, default model, and
@@ -125,6 +125,8 @@ pub enum LlmError {
     Api(String),
     #[error("The LLM returned an empty commit message.")]
     EmptyResponse,
+    #[error("The LLM ran out of tokens before finishing a commit message.")]
+    Truncated,
 }
 
 /// Reads the stored LLM API key from `tokens`, if any.
@@ -261,15 +263,15 @@ pub fn generate_commit_message(
     recent_commits: &[String],
 ) -> Result<String, LlmError> {
     let prompt = build_user_prompt(diff, set_name, recent_commits);
-    let raw = complete(config, api_key, SYSTEM_PROMPT, &prompt)?;
-    clean_response(&raw).ok_or(LlmError::EmptyResponse)
+    let completion = complete(config, api_key, SYSTEM_PROMPT, &prompt)?;
+    clean_response(&completion.content).ok_or_else(|| completion.empty_error())
 }
 
 /// Sends a minimal prompt to verify the configured endpoint, model, and API key work.
 pub fn test_connection(config: &LlmConfig, api_key: Option<&Token>) -> Result<(), LlmError> {
-    let raw = complete(config, api_key, "Reply with the single word ok.", "Ping")?;
-    if raw.trim().is_empty() {
-        return Err(LlmError::EmptyResponse);
+    let completion = complete(config, api_key, "Reply with the single word ok.", "Ping")?;
+    if completion.content.trim().is_empty() {
+        return Err(completion.empty_error());
     }
     Ok(())
 }
@@ -310,13 +312,18 @@ struct ChatMessage<'a> {
 }
 
 #[derive(Serialize)]
+struct ReasoningConfig {
+    effort: &'static str,
+}
+
+#[derive(Serialize)]
 struct ChatRequest<'a> {
     model: &'a str,
     messages: [ChatMessage<'a>; 2],
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    max_tokens: Option<u32>,
+    reasoning: Option<ReasoningConfig>,
 }
 
 #[derive(Deserialize)]
@@ -328,11 +335,27 @@ struct ChatResponse {
 #[derive(Deserialize)]
 struct ChatChoice {
     message: Option<ChatChoiceMessage>,
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct ChatChoiceMessage {
     content: Option<String>,
+}
+
+struct Completion {
+    content: String,
+    finish_reason: Option<String>,
+}
+
+impl Completion {
+    fn empty_error(&self) -> LlmError {
+        if self.finish_reason.as_deref() == Some("length") {
+            LlmError::Truncated
+        } else {
+            LlmError::EmptyResponse
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -375,12 +398,16 @@ fn extract_api_error(status: u16, body: &str) -> String {
     }
 }
 
+fn is_openrouter(provider: LlmProvider, url: &str) -> bool {
+    provider == LlmProvider::Openrouter || url.contains("openrouter.ai")
+}
+
 fn complete(
     config: &LlmConfig,
     api_key: Option<&Token>,
     system: &str,
     user: &str,
-) -> Result<String, LlmError> {
+) -> Result<Completion, LlmError> {
     if !config.is_enabled() {
         return Err(LlmError::NotConfigured);
     }
@@ -392,6 +419,11 @@ fn complete(
     }
 
     let agent = build_agent();
+    // Never pass a restrictive `max_tokens` cap: reasoning models (DeepSeek, GLM, Gemini 2.5, o-series)
+    // spend `max_tokens` on internal thinking first and return empty `content` with `finish_reason: "length"`.
+    // On OpenRouter, ask for low reasoning effort so thinking models stay fast without over-deliberating.
+    let reasoning =
+        is_openrouter(config.provider, &url).then_some(ReasoningConfig { effort: "low" });
     let full = ChatRequest {
         model: &model,
         messages: [
@@ -405,26 +437,22 @@ fn complete(
             },
         ],
         temperature: Some(0.2),
-        max_tokens: Some(512),
+        reasoning,
     };
     let (status, body) = send_chat(&agent, &url, config.provider, api_key, &full)?;
-    // Some reasoning endpoints (e.g. OpenAI o-series) reject `temperature` or `max_tokens` with HTTP 400;
-    // retry once with the minimal `{ model, messages }` payload.
-    let (status, body) = if status == 400
-        && (body.contains("max_tokens")
-            || body.contains("max_completion_tokens")
-            || body.contains("temperature"))
-    {
-        let minimal = ChatRequest {
-            model: &model,
-            messages: full.messages,
-            temperature: None,
-            max_tokens: None,
+    // Some endpoints reject `temperature` or `reasoning` with HTTP 400; retry once with `{ model, messages }`.
+    let (status, body) =
+        if status == 400 && (body.contains("temperature") || body.contains("reasoning")) {
+            let minimal = ChatRequest {
+                model: &model,
+                messages: full.messages,
+                temperature: None,
+                reasoning: None,
+            };
+            send_chat(&agent, &url, config.provider, api_key, &minimal)?
+        } else {
+            (status, body)
         };
-        send_chat(&agent, &url, config.provider, api_key, &minimal)?
-    } else {
-        (status, body)
-    };
 
     if status == 401 || status == 403 {
         return Err(LlmError::Auth(extract_api_error(status, &body)));
@@ -438,11 +466,25 @@ fn complete(
 
     let parsed: ChatResponse = serde_json::from_str(&body)
         .map_err(|e| LlmError::Api(format!("unexpected response JSON: {e}")))?;
-    parsed
-        .choices
-        .into_iter()
-        .find_map(|choice| choice.message.and_then(|msg| msg.content))
-        .ok_or(LlmError::EmptyResponse)
+    let mut saw_length = false;
+    for choice in parsed.choices {
+        if choice.finish_reason.as_deref() == Some("length") {
+            saw_length = true;
+        }
+        if let Some(content) = choice.message.and_then(|msg| msg.content)
+            && !content.trim().is_empty()
+        {
+            return Ok(Completion {
+                content,
+                finish_reason: choice.finish_reason,
+            });
+        }
+    }
+    if saw_length {
+        Err(LlmError::Truncated)
+    } else {
+        Err(LlmError::EmptyResponse)
+    }
 }
 
 fn send_chat(
@@ -459,7 +501,7 @@ fn send_chat(
     if let Some(key) = api_key {
         req = req.header("Authorization", &format!("Bearer {}", key.secret()));
     }
-    if provider == LlmProvider::Openrouter || url.contains("openrouter.ai") {
+    if is_openrouter(provider, url) {
         req = req
             .header("HTTP-Referer", "https://projammr.com")
             .header("X-Title", "dit");
@@ -821,5 +863,59 @@ mod tests {
         let err = test_connection(&config, Some(&Token::new("bad".into()))).unwrap_err();
         let _ = handle.join();
         assert!(matches!(err, LlmError::Auth(ref msg) if msg == "invalid key"));
+    }
+
+    #[test]
+    fn request_omits_max_tokens_so_reasoning_models_are_not_truncated() {
+        let reply = r#"{"choices":[{"finish_reason":"stop","message":{"content":"mix(drums): tightened snare compression"}}]}"#;
+        let (base_url, handle) = mock_server("200 OK", reply);
+        let config = LlmConfig {
+            provider: LlmProvider::Openrouter,
+            base_url: Some(base_url),
+            model: Some("deepseek/deepseek-chat".to_string()),
+        };
+        let diff = DetailedDiff {
+            tracks_changed: vec![TrackChange {
+                name: "Snare".to_string(),
+                renamed_from: None,
+                kind: Some(TrackKind::Audio),
+                group: Some("DRUMS".to_string()),
+                existing_devices: vec![],
+                devices_added: vec!["Compressor".to_string()],
+                devices_removed: vec![],
+                details: vec![],
+            }],
+            ..DetailedDiff::default()
+        };
+        let key = Token::new("sk-or-test".to_string());
+        let msg = generate_commit_message(&config, Some(&key), &diff, None, &[]).unwrap();
+        assert_eq!(msg, "mix(drums): tightened snare compression");
+
+        let received = handle.join().unwrap();
+        let (_, json_body) = received.split_once("\r\n\r\n").unwrap();
+        let payload: serde_json::Value = serde_json::from_str(json_body).unwrap();
+        assert!(
+            payload.get("max_tokens").is_none(),
+            "must not send a restrictive max_tokens cap that truncates reasoning models: {payload}"
+        );
+        assert_eq!(payload["reasoning"]["effort"], "low");
+    }
+
+    #[test]
+    fn truncated_reasoning_response_reports_token_limit_error() {
+        let reply = r#"{"choices":[{"finish_reason":"length","message":{"content":"","reasoning":"analyzing 52 tracks..."}}]}"#;
+        let (base_url, handle) = mock_server("200 OK", reply);
+        let config = LlmConfig {
+            provider: LlmProvider::Custom,
+            base_url: Some(base_url),
+            model: Some("glm-5.3".to_string()),
+        };
+        let err = generate_commit_message(&config, None, &DetailedDiff::default(), None, &[])
+            .unwrap_err();
+        let _ = handle.join();
+        assert!(
+            matches!(err, LlmError::Truncated),
+            "expected Truncated error when finish_reason is length, got: {err:?}"
+        );
     }
 }
