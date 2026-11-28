@@ -8,7 +8,7 @@
 # docker-compose.build.yml picks the target per service when building from
 # source (docker-compose.yml alone runs the published images).
 
-FROM oven/bun:1.4.2-slim@sha256:cb3bbbb08e13a4a2ff400f24c7a2a1d5efa83f6ef8544d52d95a519631e2fc61 AS base
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS base
 WORKDIR /app
 ENV BUN_INSTALL_CACHE_DIR=/bun-cache
 
@@ -117,7 +117,8 @@ RUN cd apps/server && bun run build
 FROM deps AS typegen
 COPY apps/server apps/server
 COPY packages/api packages/api
-COPY packages/dsp packages/dsp
+COPY packages/dsp/package.json packages/dsp/package.json
+COPY packages/dsp/src packages/dsp/src
 COPY --from=build-dsp /pkg packages/dsp/pkg
 COPY packages/dit/src packages/dit/src
 COPY packages/media packages/media
@@ -132,6 +133,7 @@ RUN cd apps/server && \
 
 # ---- Web build --------------------------------------------------------------
 FROM deps AS build-web
+ARG TARGETARCH
 
 # No build args: nothing about where the image is served is known here. The
 # browser only ever calls its own origin, the API's address is the container's
@@ -143,17 +145,26 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV GOMEMLIMIT=1400MiB \
     GOGC=50
 
-COPY packages/api packages/api
-COPY --from=typegen /app/packages/api/src/v1.d.ts packages/api/src/v1.d.ts
-COPY packages/dsp packages/dsp
-COPY --from=build-dsp /pkg packages/dsp/pkg
+# Copy rarely-changing shared packages before `packages/ui`, `apps/client`, and
+# generated artifacts (`v1.d.ts`, `dsp/pkg`) so source edits preserve earlier
+# layers. `packages/dsp` copies only its manifest and TS source (its Rust crate
+# stays in `build-dsp`).
+COPY packages/typescript-config packages/typescript-config
 COPY packages/security-headers packages/security-headers
 COPY packages/session-diff packages/session-diff
 COPY packages/settings packages/settings
-COPY packages/typescript-config packages/typescript-config
+COPY packages/dsp/package.json packages/dsp/package.json
+COPY packages/dsp/src packages/dsp/src
+COPY packages/api packages/api
 COPY packages/ui packages/ui
 COPY apps/client apps/client
-RUN cd apps/client && bun run build
+COPY --from=build-dsp /pkg packages/dsp/pkg
+COPY --from=typegen /app/packages/api/src/v1.d.ts packages/api/src/v1.d.ts
+# Persist `.next/cache` across rebuilds via BuildKit cache mount so both
+# Turbopack's filesystem cache and `tsconfig.build.json`'s incremental
+# `.tsbuildinfo` survive across image builds (and stay out of the layer).
+RUN --mount=type=cache,id=projammr-next-cache-${TARGETARCH},target=/app/apps/client/.next/cache,sharing=locked \
+    cd apps/client && bun run build
 
 # ---- Runtime dependencies ---------------------------------------------------
 # The server's production tree on its own: its manifest plus the manifest of
@@ -219,7 +230,8 @@ COPY --from=prod-deps --chown=bun:bun /app/apps/server/node_modules ./node_modul
 # module relative to its own source file. A package with dependencies of its
 # own needs its node_modules as well: the install is isolated, so its links
 # into the store (zod, for `@workspace/settings`) live only there.
-COPY --chown=bun:bun packages/dsp /app/packages/dsp
+COPY --chown=bun:bun packages/dsp/package.json /app/packages/dsp/package.json
+COPY --chown=bun:bun packages/dsp/src /app/packages/dsp/src
 COPY --from=build-dsp --chown=bun:bun /pkg /app/packages/dsp/pkg
 # `@workspace/dit` is the same: its source, and pkg/dit.wasm from `build-dit`.
 # Its Rust workspace and scripts stay out of the image.

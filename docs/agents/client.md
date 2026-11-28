@@ -1,6 +1,6 @@
 # Reference: Next.js client app (`apps/client`)
 
-_Updated 2026-11-28._ Next.js 16.4, React 19.3, App Router, RSC-first. Read `node_modules/next/dist/docs/` before
+_Updated 2026-11-29._ Next.js 16.4, React 19.3, App Router, RSC-first. Read `node_modules/next/dist/docs/` before
 writing Next.js code. Design language: `DESIGN.md`.
 
 ## Route tree (`src/app/`)
@@ -226,14 +226,18 @@ request body on it, uploads included (`proxyClientMaxBodySize` below). This bran
 and skips it entirely — an API or discovery request needs no redirect, and the API authorizes itself.
 `proxy.test.ts` checks the forward's target, query and matcher coverage with `next/experimental/testing/server`.
 
-`next.config.ts`: `output: "standalone"`, `outputFileTracingRoot` = repo root, `transpilePackages:
-["@workspace/ui"]`, `images.unoptimized: true` (the optimizer has no session cookie for `/media`),
+`next.config.ts`: `output: "standalone"`, `outputFileTracingRoot` = repo root, `outputFileTracingExcludes` dropping
+unused `sharp`/`@img` bindings from standalone traces (since `images.unoptimized: true` disables Next's image
+optimizer), `transpilePackages: ["@workspace/ui"]`, `turbopack.rules` gating `strip-relative-js-extension.cjs` with
+a content condition so pure constant/type files skip the JS loader, `typescript.tsconfigPath` pointing production
+builds to `tsconfig.build.json` (excluding test files and `.next/dev` with `incremental: true`),
+`images.unoptimized: true` (the optimizer has no session cookie for `/media`),
 `allowedDevOrigins` from `FALLBACK_API_URL`, `experimental.proxyClientMaxBodySize` = `MAX_UPLOAD_CEILING_MB` from
 `@workspace/settings/bounds` (the body buffer for every upload through `proxy.ts`'s forward; a fixed ceiling, not a
 build argument: the instance's upload limit is a server setting; the module imports nothing, since Next loads a
 config's imports with plain `require`, which cannot follow the settings package's `.js` specifiers),
 `experimental.useOffline` (holds and retries framework requests over a dead network, and gives `useOffline` from
-`next/offline` its value), `experimental.optimizePackageImports: ["@tabler/icons-react"]`, a `headers()` rule sending `securityHeaders({ scriptHashes })` from
+`next/offline` its value; `@tabler/icons-react` is optimized by Next.js by default), a `headers()` rule sending `securityHeaders({ scriptHashes })` from
 `@workspace/security-headers` (the set the API's `securityHeaders` middleware sends, with `script-src` allowing
 `THEME_SCRIPT` by the sha256 the config computes from it at load; `next.config.test.ts` checks it) on `/:path*` in
 every build but `next dev` (React's dev build evals,

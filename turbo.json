@@ -44,18 +44,24 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
-        ".env*"
+        ".env*",
+        "!**/*.test.{ts,tsx}",
+        "!**/test-support.{ts,tsx}"
       ],
       "outputs": [
         ".next/**",
         "!.next/cache/**",
-        "!.next/dev/**"
+        "!.next/dev/**",
+        "dist/**",
+        "public/dsp-processor.js"
       ]
     },
     "web#build": {
       "dependsOn": [],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!**/*.test.{ts,tsx}",
+        "!test/**",
         "$TURBO_ROOT$/packages/ui/package.json",
         "$TURBO_ROOT$/packages/ui/src/**",
         "!$TURBO_ROOT$/packages/ui/src/**/*.test.{ts,tsx}",

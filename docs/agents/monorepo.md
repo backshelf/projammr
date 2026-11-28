@@ -1,12 +1,12 @@
 # Reference: Monorepo root & conventions
 
-_Updated 2026-11-27._
+_Updated 2026-11-29._
 
 ## Layout
 
 ```
-projammr-monorepo/            Bun 1.4.3 workspace (`packageManager` pin), turbo ^2.11.10 (Docker builds on oven/bun:1.4.2-slim)
-├── apps/client               Next.js 16.4.0 frontend (`bun --bun next dev`)
+projammr-monorepo/            Bun 1.4.5 workspace (`packageManager` pin), turbo ^2.11.13 (Docker builds on oven/bun:1.4.5-slim)
+├── apps/client               Next.js 16.4.6 frontend (`bun --bun next dev`)
 ├── apps/server                Hono REST API, port 8080, mounted at /api
 ├── apps/dit-app               dit's menu bar app: Tauri 2 shell in `src-tauri/` (its own Cargo workspace), React panel in `src/` (Vite); `dit.md` "The app"
 ├── apps/web                   Astro 7 + Starlight static site: the marketing pages and the docs (`web.md`)
@@ -54,16 +54,16 @@ the `projammr_dsp` entry of `Cargo.lock`, the `[workspace.package]` version of `
 listing the files that differ), and `release <x.y.z | x.y.z-rc.N>` (`packages/release/src/release.ts`) bumps the root, syncs,
 dates the changelog's `## [Unreleased]` section, commits `chore(release): x.y.z` and tags `vx.y.z` without pushing
 (see `packages/release` in `packages.md`). Every workspace that declares `format` is reached by `turbo format`; a workspace without one is skipped
-silently. Root devDeps: knip ^6.44.2, prettier ^3.9.10, prettier-plugin-astro ^1.1.2, prettier-plugin-tailwindcss
-^0.8.1, turbo ^2.11.10, typescript ^7.1.0-dev.20261010.1.
+silently. Root devDeps: knip ^6.49.0, prettier ^3.10.1, prettier-plugin-astro ^1.1.2, prettier-plugin-tailwindcss
+^0.8.1, turbo ^2.11.13, typescript ^7.1.0-dev.20261128.1.
 
 ## turbo.json
 
 - `globalEnv`: 27-var allowlist turbo hashes into task caching (server + client runtime config — DATABASE_URL,
   BETTER_AUTH_SECRET/URL, NOTES_MASTER_KEY, INTERNAL_API_URL, MAX_UPLOAD_MB, FFMPEG_PATH, etc. — and the
   site's `WEB_PORT`).
-- `build`: dependsOn `^build` and `server#typegen`, inputs `["$TURBO_DEFAULT$", ".env*"]`, outputs
-  `[".next/**", "!.next/cache/**", "!.next/dev/**"]`.
+- `build`: dependsOn `^build` and `server#typegen`, inputs `["$TURBO_DEFAULT$", ".env*", "!**/*.test.{ts,tsx}", "!**/test-support.{ts,tsx}"]`, outputs
+  `[".next/**", "!.next/cache/**", "!.next/dev/**", "dist/**", "public/dsp-processor.js"]`.
 - `lint`/`format`/`typecheck`: dependsOn same-named upstream, no outputs.
 - `typegen`: outputs `["../../packages/api/src/v1.d.ts", "../../packages/api/src/enums.ts"]` (relative to
   `apps/server`, where the task runs). Inputs add `packages/settings`'s `package.json` and `src/**` (minus its tests)
@@ -133,7 +133,7 @@ Root `tsconfig.json` just extends `@workspace/typescript-config/base.json`:
 
 - `base.json`: strict, ES2022, NodeNext module/resolution, `noUncheckedIndexedAccess: true`, declaration+map,
   isolatedModules, skipLibCheck.
-- `nextjs.json`: + next plugin, ESNext/Bundler, jsx preserve, noEmit. `react-library.json`: jsx react-jsx.
+- `nextjs.json`: + next plugin, ESNext/Bundler, jsx preserve, noEmit, `declaration: false`, `declarationMap: false`. `react-library.json`: jsx react-jsx.
 - Every workspace is on typescript `^7` but `apps/web`, which pins a 7.1 nightly for its `.astro` content mapper
   (`docs/agents/web.md`'s **Typecheck**).
 - `apps/server` has two configs: `tsconfig.json` (editor and `src`-only settings; `bun run build` is two
@@ -144,11 +144,11 @@ Root `tsconfig.json` just extends `@workspace/typescript-config/base.json`:
   either way) and `tsconfig.typecheck.json` (`bun run typecheck` → `bun check -p tsconfig.typecheck.json`) — it
   does not extend the shared preset.
 - Every package's `tsconfig.json` includes its own test files, so `bun run typecheck` covers them and the
-  language server resolves them against the package rather than falling back up the tree. `apps/client` used
-  to `exclude` `**/*.test.ts(x)`, which left its 127 test files outside the client project: the editor
-  resolved them against the bare root `tsconfig.json` (`NodeNext`, no `@/*` paths) and reported imports as
-  unresolvable, while the gates type-checked none of them. Removing the exclude cost the clean `next build`
-  nothing measurable (9.29s against a 9.32s baseline), because no route imports a test file.
+  language server resolves them against the package rather than falling back up the tree. `apps/client` also
+  carries `tsconfig.build.json` (selected by `next.config.ts`'s `typescript.tsconfigPath` for production
+  builds): it extends `tsconfig.json`, excludes test files and `.next/dev` (matching `.dockerignore`), and
+  enables `incremental: true` so Next.js stores `.tsbuildinfo` under `.next/cache`, cutting `tsgo` time and
+  peak Go heap on both local and Docker builds without skipping production type checking.
 
 ## Testing
 
@@ -259,7 +259,7 @@ harness).
 
 ## Docker
 
-- `Dockerfile` (root; one build graph, two targets): `base` (`oven/bun:1.4.2-slim`, Debian trixie, pinned by
+- `Dockerfile` (root; one build graph, two targets): `base` (`oven/bun:1.4.5-slim`, Debian trixie, pinned by
   digest); `build-dsp` (`rust:1.97.1-slim-trixie`, pinned by digest, the same toolchain the crate's
   `rust-toolchain.toml` names, so `rustup toolchain install` in a layer of its own only adds the wasm32 target,
   clippy and rustfmt; `wasm-opt` from binaryen's `version_116` x86_64 tarball on amd64 and from trixie's `binaryen`
@@ -273,10 +273,13 @@ harness).
   (`bun run build` → `dist/server.js` + `dist/db/migrate.js`), `typegen` (runs `scripts/generate-api.ts` with
   throwaway `BETTER_AUTH_SECRET`/`NOTES_MASTER_KEY` values from `openssl rand -base64 32`, generated in that
   `RUN`, so the server's env module loads; `v1.d.ts` is gitignored,
-  so the image has to generate it) and `build-web` (copies `v1.d.ts` from `typegen`, then `bun --bun next build`,
+  so the image has to generate it) and `build-web` (copies shared packages in least-to-most-frequently-changed
+  order, copies `v1.d.ts` from `typegen` and `/pkg` from `build-dsp`, then runs `bun --bun next build` behind a
+  locked per-arch BuildKit cache mount on `/app/apps/client/.next/cache` so Turbopack's filesystem cache and
+  `tsconfig.build.json`'s incremental `.tsbuildinfo` persist across rebuilds and stay out of the layer;
   standalone output; no build ARGs, so one image serves any hostname: the API's address is the container's
-  `INTERNAL_API_URL` at start-up and the public origin and scheme come from each request). `typegen` and `build-web` copy `/pkg` from `build-dsp` into
-  `packages/dsp/pkg` after their source copy of the package → `prod-deps` (the server's manifests only,
+  `INTERNAL_API_URL` at start-up and the public origin and scheme come from each request). `typegen`, `build-web` and `api` copy only `packages/dsp/package.json` and `src` (keeping the Rust crate out of later stages) plus `/pkg` from `build-dsp` into
+  `packages/dsp/pkg` → `prod-deps` (the server's manifests only,
   `bun install --frozen-lockfile --omit=dev --omit=peer`: ~150 MB with no drizzle-kit, TypeScript or next; the
   server's postinstall builds the WordNet index here) → `api` and `web`.
 - `api`: `ffmpeg` is the static binary from `mwader/static-ffmpeg:8.1` (pinned by digest; a `static-ffmpeg` stage

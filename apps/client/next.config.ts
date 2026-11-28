@@ -18,6 +18,11 @@ const SECURITY_HEADERS = securityHeaders({
 });
 
 const stripRelativeJsExtension = {
+  // Only invoke the JS loader on files that actually contain a relative `.js`
+  // import specifier, skipping pure constant/type modules inside those packages.
+  condition: {
+    content: /\bfrom\s+["']\.\.?\/[^"'\n]+\.js["']/,
+  },
   loaders: [
     path.join(import.meta.dirname, "turbopack/strip-relative-js-extension.cjs"),
   ],
@@ -29,6 +34,17 @@ const nextConfig: NextConfig = {
   // whole monorepo's node_modules.
   output: "standalone",
   outputFileTracingRoot: path.join(import.meta.dirname, "../../"),
+  // `images.unoptimized: true` disables Next's image optimizer, so the web
+  // server never loads `sharp` at runtime; exclude the monorepo's `sharp` and
+  // native libvips bindings (installed for `apps/server` and `apps/web`) from
+  // standalone traces.
+  outputFileTracingExcludes: {
+    "*": [
+      "../../node_modules/.bun/sharp@*/**",
+      "../../node_modules/.bun/@img+sharp*/**",
+      "../../node_modules/.bun/@img+colour@*/**",
+    ],
+  },
 
   transpilePackages: ["@workspace/ui"],
 
@@ -54,6 +70,16 @@ const nextConfig: NextConfig = {
   },
   allowedDevOrigins: ["localhost", new URL(FALLBACK_API_URL).hostname],
 
+  typescript: {
+    // Production builds check app code alone (matching `.dockerignore`) and
+    // enable incremental `.tsbuildinfo` under `.next/cache`, while `bun check`
+    // and the editor continue to type-check test files via `tsconfig.json`.
+    tsconfigPath:
+      process.env.NODE_ENV === "production"
+        ? "tsconfig.build.json"
+        : "tsconfig.json",
+  },
+
   experimental: {
     // The largest upload any instance can be set to accept, which is what
     // the body buffer has to allow for. Next buffers a request body on every
@@ -68,7 +94,6 @@ const nextConfig: NextConfig = {
     // and retries it when the connection returns, instead of throwing, and
     // gives `useOffline` its value.
     useOffline: true,
-    optimizePackageImports: ["@tabler/icons-react"],
   },
 
   async headers() {
