@@ -74,8 +74,9 @@ pub fn generate_message(
     let detailed = repo
         .describe_diff(&head_save, &latest_save)
         .map_err(|e| e.to_string())?;
+    let recent = repo.recent_commit_messages(&set_id, &branch, 5);
     let stem = path.file_stem().and_then(|s| s.to_str());
-    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem)
+    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem, &recent)
         .map_err(|e| e.to_string())
 }
 

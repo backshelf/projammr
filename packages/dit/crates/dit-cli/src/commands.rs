@@ -650,8 +650,9 @@ fn generate_ai_message(
         .ok()
         .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()));
     let detailed = repo.describe_diff(head_save, latest_save)?;
+    let recent = repo.recent_commit_messages(&file.set_id, &file.branch, 5);
     let stem = Path::new(&file.file).file_stem().and_then(|s| s.to_str());
-    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem)
+    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem, &recent)
         .map_err(|e| CliError(e.to_string()))
 }
 

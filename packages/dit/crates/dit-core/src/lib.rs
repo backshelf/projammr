@@ -22,7 +22,9 @@ pub mod repos;
 pub mod store;
 pub mod tree;
 
-pub use daw::{Backup, Daw, DawError, Registry, RegistryError, mask_tree, unmask_tree};
+pub use daw::{
+    Backup, Daw, DawError, PartDiffContext, Registry, RegistryError, mask_tree, unmask_tree,
+};
 pub use diff::{
     Clause, ClauseKind, DetailedDiff, DiffSummary, INITIAL_COMMIT, ScalarChange, SectionChange,
     TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses, summary_line,

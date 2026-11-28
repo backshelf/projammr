@@ -101,6 +101,30 @@ finishing a drum arrangement, locking a vocal pass or bouncing a mix for feedbac
 If nothing has changed since your last commit (or only view-only saves landed), dit reports **Nothing to commit** and
 refuses an empty commit.
 
+### Conventional commits and AI messages
+
+dit uses a single-line conventional commit convention tailored for music production:
+
+```text
+<type>(<scope>): <description>
+<type>: <description>
+```
+
+- **Types (pick the single most dominant one):** `harmony` (chords, pads, key/scale), `rhythm` (drums, percussion,
+  groove), `write` (melodies, vocals, general parts/takes), `sound` (synth patches, instruments, sample swaps),
+  `mix` (volume, pan, sends, EQ, compression, FX, mix automation), `master` (main/master bus processing),
+  `structure` (arrangement, sections, tempo, time signature, scenes), and `chore` (renames, grouping, freezing,
+  routing, cleanup).
+- **Scope:** a single lowercase slug from the Ableton group name (with numbering stripped, e.g. `61 DRUMS` → `drums`),
+  a descriptive track name, or a song section on `structure` commits (`structure(chorus):`). Omit the scope on
+  `master`, when only default/generic names exist (`8-GROUP`, `1-Audio`), or when multiple unrelated groups changed.
+- **Description:** lowercase, past tense, no trailing period, under ~72 characters (for example
+  `mix(chords): added glue compression and eq tweaks to main synths` or `mix: added compressor to 15-serum 2`).
+
+To generate commit messages on demand from your set diff, configure any OpenAI-compatible provider in **Settings › AI**
+(OpenRouter, Gemini, local Ollama / LM Studio, or a custom endpoint — API keys stay in macOS Keychain, never in
+`config.toml`), then click **Generate** in the commit box or run `dit commit --ai` from the terminal.
+
 ### Automatic checkpoints
 
 Once a branch has at least one commit of your own, dit writes an automatic **checkpoint** commit (labelled

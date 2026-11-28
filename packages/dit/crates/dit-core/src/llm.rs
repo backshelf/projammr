@@ -144,43 +144,112 @@ pub fn save_api_key(tokens: &dyn TokenStore, key: Option<&str>) -> Result<(), St
     }
 }
 
-const SYSTEM_PROMPT: &str = "\
-You write concise, plain-English commit messages for DAW music project changes.
+/// The eight canonical conventional commit types for `dit`, in tie-break priority order.
+pub const CONVENTIONAL_TYPES: [&str; 8] = [
+    "harmony",
+    "rhythm",
+    "write",
+    "sound",
+    "mix",
+    "master",
+    "structure",
+    "chore",
+];
 
-Rules:
-- Output ONLY the commit message on one line. No quotes, no markdown, no bullets, no prefix like \"Commit message:\".
-- Keep it under 72 characters when possible.
-- Summarize musically: group related track changes by group or instrument role instead of listing every track name.
+const SYSTEM_PROMPT: &str = "\
+You write single-line Conventional Commit messages for Ableton Live / DAW music project diffs.
+
+Format:
+<type>(<scope>): <description>
+or, when scope should be omitted:
+<type>: <description>
+
+Types (pick the SINGLE most dominant type; no catch-alls like wip/session/update):
+1. harmony   - chords, progressions, voicings, pads, polyphonic harmonic edits, key/scale changes
+2. rhythm    - drums, percussion, groove, rhythmic bass patterns, timing/swing
+3. write     - melodies, vocals, songwriting, leads, general MIDI/audio parts or takes
+4. sound     - sound design, synth/instrument patches (Serum, Pigments, Kontakt, Simpler), sample swaps
+5. mix       - volume/pan/sends/mute, EQ, compression, reverb/delay, FX chains, mix automation
+6. master    - master/main bus processing and loudness (MainTrack/MasterTrack)
+7. structure - arrangement, song sections/locators, clip placement/length, tempo, time sig, scenes, track adds/removes
+8. chore     - housekeeping: track renames, grouping, freezing, routing, DAW version updates, cleanup
+
+Tie-break: if a diff spans multiple types, pick the highest-priority dominant change (musical creation > sound > mix > master > structure > chore).
+
+Scope rules:
+- One lowercase slug only (letters, digits, hyphens — e.g. drums, synths, bass, vox, chords, chorus). Never comma-separate scopes.
+- Derive scope from the Ableton group name with track numbers stripped (61 DRUMS -> drums, 8-SYNTHS -> synths, Main Chords -> chords).
+- If ungrouped and a single track has a clear musical name (Lead Vox, Sub Bass, Kick), use a short slug from it (vox, bass, kick).
+- For `structure`, you may use a song section locator name as scope (structure(chorus): ...).
+- OMIT scope completely (`type: description`) when:
+  * type is `master`
+  * the only names are generic/default (8-GROUP, 1-Audio, 2 MIDI, 15-Serum 2 with no meaningful group)
+  * two or more unrelated groups changed (mention them in the description instead)
+- Never write placeholder scopes like (none), (n/a), (general), (all), or (track).
+
+Description rules:
+- Output ONLY the single commit message line. No quotes, no markdown, no bullets, no prefix like \"Commit message:\".
+- Lowercase, past tense (added, tightened, tweaked, rebalanced), no trailing period, under 72 characters.
 - Only describe changes present in the diff. Never invent changes.
 
 Examples:
 Diff:
 Tracks changed:
-- [midi] 14-Serum 2 (in group: Main Chords): +Glue Compressor; tweaked EQ Eight (Band 1 Freq)
-- [midi] 15-Pigments (in group: Main Chords): +Glue Compressor
+- [midi] 14-Serum 2 (in group: SYNTHS > Main Chords): +Glue Compressor; tweaked EQ Eight (Band 1 Freq: 120 -> 180)
+- [midi] 15-Pigments (in group: SYNTHS > Main Chords): +Glue Compressor
 Message:
-added glue compression and eq tweaks to main chords synths
+mix(chords): added glue compression and eq tweaks to main synths
+
+Diff:
+Tracks changed:
+- [midi] 15-Serum 2 (in group: 8-GROUP): +Compressor
+Message:
+mix: added compressor to 15-serum 2
+
+Diff:
+Tracks changed:
+- [midi] Pad (in group: 12-SYNTHS) [chain: Pigments]: edited MIDI notes in \"Chorus Chords\" (+8 notes, polyphonic chords, C3-G4, in Chorus)
+Message:
+harmony(synths): expanded chorus chord voicings on pigments
 
 Diff:
 tempo 120 -> 126
 Tracks changed:
-- [audio] Kick (in group: DRUMS): volume -2.0 dB -> 0.0 dB
-- [audio] Snare (in group: DRUMS): volume -4.5 dB -> -2.5 dB; tweaked Reverb (DryWet)
+- [audio] Kick (in group: 61 DRUMS): volume -2.0 dB -> 0.0 dB
+- [audio] Snare (in group: 61 DRUMS): volume -4.5 dB -> -2.5 dB; increased send to A Reverb
 Message:
-bumped tempo to 126 and rebalanced drum levels
+mix(drums): rebalanced kick and snare levels and bumped tempo to 126
 
 Diff:
-Tracks added:
-- [audio] Lead Vox Double (in group: Vocals) [EQ Eight, Compressor]
 Tracks changed:
-- [audio] Lead Vox (in group: Vocals): edited automation
+- [midi] Bass (in group: BASS) [chain: Serum 2]: tweaked Serum 2
+Samples replaced: sub_808.wav
 Message:
-added vocal double track and refined lead vocal automation";
+sound(bass): tweaked serum 2 patch and swapped sub sample
+
+Diff:
+Section MainTrack changed: +Limiter; tweaked Limiter (Ceiling: 0 -> -0.3)
+Message:
+master: added limiter and trimmed ceiling to -0.3 dB";
 
 /// Builds the user prompt sent alongside [`SYSTEM_PROMPT`].
-pub fn build_user_prompt(diff: &DetailedDiff, set_name: Option<&str>) -> String {
+pub fn build_user_prompt(
+    diff: &DetailedDiff,
+    set_name: Option<&str>,
+    recent_commits: &[String],
+) -> String {
     let body = diff.to_prompt_text(set_name);
-    format!("Diff:\n{body}\n\nWrite the commit message:")
+    if recent_commits.is_empty() {
+        return format!("Diff:\n{body}\n\nWrite the commit message:");
+    }
+    let history = recent_commits
+        .iter()
+        .map(|msg| format!("- {msg}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "Recent commits (newest first):\n{history}\n\nDiff:\n{body}\n\nWrite the commit message:"
+    )
 }
 
 /// Generates a single-line commit message for `diff` using `config` and an optional `api_key`.
@@ -189,8 +258,9 @@ pub fn generate_commit_message(
     api_key: Option<&Token>,
     diff: &DetailedDiff,
     set_name: Option<&str>,
+    recent_commits: &[String],
 ) -> Result<String, LlmError> {
-    let prompt = build_user_prompt(diff, set_name);
+    let prompt = build_user_prompt(diff, set_name, recent_commits);
     let raw = complete(config, api_key, SYSTEM_PROMPT, &prompt)?;
     clean_response(&raw).ok_or(LlmError::EmptyResponse)
 }
@@ -459,7 +529,104 @@ pub fn clean_response(raw: &str) -> Option<String> {
     }
 
     let collapsed = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!collapsed.is_empty()).then_some(collapsed)
+    let without_period = collapsed.trim_end_matches('.').trim();
+    if without_period.is_empty() {
+        return None;
+    }
+    Some(normalize_conventional(without_period))
+}
+
+const PLACEHOLDER_SCOPES: [&str; 15] = [
+    "none", "n/a", "na", "null", "general", "all", "misc", "other", "unknown", "track", "tracks",
+    "song", "set", "main", "group",
+];
+
+/// Normalizes a `type(scope): desc` or `type: desc` line when `type` is one of [`CONVENTIONAL_TYPES`]:
+/// lowercases type & scope, strips DAW numbering prefixes or placeholder scopes (like `none`, `general`,
+/// `8-group`, or `master(master)`), and lowercases a capitalized first word while preserving acronyms (`EQ`).
+fn normalize_conventional(line: &str) -> String {
+    let Some((prefix, raw_desc)) = line.split_once(':') else {
+        return line.to_string();
+    };
+    let desc = normalize_description(raw_desc.trim());
+    if desc.is_empty() {
+        return line.to_string();
+    }
+    let prefix = prefix.trim();
+    let (raw_type, raw_scope) = match prefix.split_once('(') {
+        Some((t, rest)) => match rest.strip_suffix(')') {
+            Some(scope) => (t.trim(), Some(scope.trim())),
+            None => return line.to_string(),
+        },
+        None => (prefix, None),
+    };
+    let kind = raw_type.to_ascii_lowercase();
+    if !CONVENTIONAL_TYPES.contains(&kind.as_str()) {
+        return line.to_string();
+    }
+    let cleaned_scope = raw_scope.and_then(|s| clean_scope(&kind, s));
+    match cleaned_scope {
+        Some(scope) => format!("{kind}({scope}): {desc}"),
+        None => format!("{kind}: {desc}"),
+    }
+}
+
+fn clean_scope(kind: &str, raw: &str) -> Option<String> {
+    if kind == "master" || raw.contains(',') || raw.contains('/') {
+        return None;
+    }
+    let lowered = raw.trim().to_ascii_lowercase();
+    // Strip leading Ableton track numbers (e.g. "61 drums", "8-synths") or return letters ("a-reverb").
+    let stripped = strip_daw_prefix(&lowered);
+    let slug: String = stripped
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty()
+        || PLACEHOLDER_SCOPES.contains(&slug.as_str())
+        || slug == "audio"
+        || slug == "midi"
+    {
+        return None;
+    }
+    Some(slug)
+}
+
+fn strip_daw_prefix(s: &str) -> &str {
+    let digits = s.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits > 0 {
+        let rest = s[digits..].trim_start_matches(['-', ' ', '_']);
+        if !rest.is_empty() {
+            return rest;
+        }
+    }
+    let bytes = s.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_lowercase()
+        && matches!(bytes[1], b'-' | b' ')
+        && bytes[2].is_ascii_alphabetic()
+    {
+        return s[2..].trim_start();
+    }
+    s
+}
+
+/// Lowercases a single leading capitalized word (`Added` -> `added`) while leaving acronyms (`EQ`, `MIDI`) intact.
+fn normalize_description(desc: &str) -> String {
+    let mut chars = desc.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let second = chars.next();
+    if first.is_ascii_uppercase() && second.is_some_and(|c| c.is_ascii_lowercase()) {
+        let mut out = String::with_capacity(desc.len());
+        out.push(first.to_ascii_lowercase());
+        out.push_str(&desc[first.len_utf8()..]);
+        out
+    } else {
+        desc.to_string()
+    }
 }
 
 fn strip_think_blocks(raw: &str) -> String {
@@ -499,9 +666,35 @@ mod tests {
         let body = body.to_string();
         let handle = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut req = vec![0u8; 8192];
-            let n = stream.read(&mut req).unwrap_or(0);
-            let received = String::from_utf8_lossy(&req[..n]).into_owned();
+            let mut req_bytes = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let mut expected_total: Option<usize> = None;
+            loop {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                req_bytes.extend_from_slice(&chunk[..n]);
+                if expected_total.is_none()
+                    && let Some(pos) = req_bytes.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    let header_end = pos + 4;
+                    let headers = String::from_utf8_lossy(&req_bytes[..header_end]);
+                    let content_len = headers
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            k.eq_ignore_ascii_case("content-length")
+                                .then(|| v.trim().parse::<usize>().ok())?
+                        })
+                        .unwrap_or(0);
+                    expected_total = Some(header_end + content_len);
+                }
+                if expected_total.is_some_and(|total| req_bytes.len() >= total) {
+                    break;
+                }
+            }
+            let received = String::from_utf8_lossy(&req_bytes).into_owned();
             let resp = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
@@ -513,15 +706,35 @@ mod tests {
     }
 
     #[test]
-    fn clean_response_strips_thinking_fences_prefixes_and_quotes() {
+    fn clean_response_strips_thinking_fences_prefixes_quotes_and_normalizes_conventional_format() {
         assert_eq!(
             clean_response(
-                "<think>hmm lots of synths</think>\nCommit message: \"added glue compression to chords\"\nExtra line"
+                "<think>hmm lots of synths</think>\nCommit message: \"Mix(61 DRUMS): Added glue compression.\"\nExtra line"
             ),
-            Some("added glue compression to chords".to_string())
+            Some("mix(drums): added glue compression".to_string())
         );
         assert_eq!(
-            clean_response("```\n- tweaked drum bus levels\n```"),
+            clean_response("```\n- MIX(none): Tweaked 1-serum.\n```"),
+            Some("mix: tweaked 1-serum".to_string())
+        );
+        assert_eq!(
+            clean_response("mix(8-GROUP): added compressor to 15-serum 2"),
+            Some("mix: added compressor to 15-serum 2".to_string())
+        );
+        assert_eq!(
+            clean_response("master(master): Added limiter."),
+            Some("master: added limiter".to_string())
+        );
+        assert_eq!(
+            clean_response("mix(drums, bass): Rebalanced levels."),
+            Some("mix: rebalanced levels".to_string())
+        );
+        assert_eq!(
+            clean_response("mix(vox): EQ cuts on harsh mids"),
+            Some("mix(vox): EQ cuts on harsh mids".to_string())
+        );
+        assert_eq!(
+            clean_response("tweaked drum bus levels."),
             Some("tweaked drum bus levels".to_string())
         );
         assert_eq!(clean_response("<think>only thinking</think>   "), None);
@@ -558,7 +771,7 @@ mod tests {
 
     #[test]
     fn generate_commit_message_calls_openai_compatible_endpoint_and_cleans_reply() {
-        let reply = r#"{"choices":[{"message":{"content":"<think>check</think>\n\"added compression to main chords synths\""}}]}"#;
+        let reply = r#"{"choices":[{"message":{"content":"<think>check</think>\n\"mix(chords): added compression to main chords synths\""}}]}"#;
         let (base_url, handle) = mock_server("200 OK", reply);
         let config = LlmConfig {
             provider: LlmProvider::Custom,
@@ -571,6 +784,7 @@ mod tests {
                 renamed_from: None,
                 kind: Some(TrackKind::Midi),
                 group: Some("Main Chords".to_string()),
+                existing_devices: vec!["Serum 2".to_string()],
                 devices_added: vec!["Glue Compressor".to_string()],
                 devices_removed: vec![],
                 details: vec!["tweaked Serum 2".to_string()],
@@ -578,8 +792,10 @@ mod tests {
             ..DetailedDiff::default()
         };
         let key = Token::new("sk-test-123".to_string());
-        let msg = generate_commit_message(&config, Some(&key), &diff, Some("my song")).unwrap();
-        assert_eq!(msg, "added compression to main chords synths");
+        let recent = vec!["harmony(chords): sketched chorus progression".to_string()];
+        let msg =
+            generate_commit_message(&config, Some(&key), &diff, Some("my song"), &recent).unwrap();
+        assert_eq!(msg, "mix(chords): added compression to main chords synths");
 
         let received = handle.join().unwrap();
         assert!(received.starts_with("POST /v1/chat/completions HTTP/1.1"));
@@ -590,6 +806,7 @@ mod tests {
         );
         assert!(received.contains("Glue Compressor"));
         assert!(received.contains("Main Chords"));
+        assert!(received.contains("sketched chorus progression"));
     }
 
     #[test]

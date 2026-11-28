@@ -460,14 +460,18 @@ scenes, DAW version, clips, sample files, replaced samples. Past five clauses th
 `and N more` (kind `more`).
 
 **Detailed diffs and AI commit messages.** `Repo::describe_diff(&Save, &Save) -> DetailedDiff` combines set metadata
-(track hierarchy and groups, added/removed/renamed tracks, device deltas, scalars, clip deltas, samples) with per-part
-DAW inspection via `Daw::describe_part_diff(tag, before, after)` (`dit-daw-ableton/src/diff_detail.rs` parses masked
-part XML with blob leaves substituted by `blob:<object-id>` markers — no blob reads — reporting mixer volume/pan/mute/
-sends, stock device bypass and parameter tweaks, per-plugin blob edits, clip/MIDI note changes, and automation).
-`dit_core::llm` sends `DetailedDiff::to_prompt_text` to any OpenAI-compatible `/chat/completions` endpoint (presets:
-`openrouter`, `gemini`, `local`, `custom`, `off` in `UserConfig.llm`; API key stored in `TokenStore` under
-`llm-api-key`, never in `config.toml`), strips `<think>` blocks / fences / quotes, and powers both `dit commit --ai`
-and the dit app's on-demand Generate button.
+(full nested group ancestry, existing track chains, added/removed/renamed tracks, device deltas, scalars, clip deltas,
+samples) with per-part DAW inspection via `Daw::describe_part_diff(tag, before, after, &PartDiffContext)` and
+`Daw::extract_locators` (`dit-daw-ableton/src/diff_detail.rs` parses masked part XML with blob leaves substituted by
+`blob:<object-id>` markers — no blob reads — reporting mixer volume/pan/mute, sends named by return track, stock device
+bypass and parameter before → after values, per-plugin blob edits, clip/sample filenames, MIDI note shape — note delta,
+polyphonic chords vs monophonic line, pitch range — resolved automation target names, and arrangement locator sections).
+`dit_core::llm` sends `DetailedDiff::to_prompt_text` plus `Repo::recent_commit_messages` (last 5 user commits) to any
+OpenAI-compatible `/chat/completions` endpoint (presets: `openrouter`, `gemini`, `local`, `custom`, `off` in
+`UserConfig.llm`; API key stored in `TokenStore` under `llm-api-key`, never in `config.toml`), following the
+conventional commit spec in `docs/specs/dit-conventional-commits.md` (`type(scope): description` across `harmony`,
+`rhythm`, `write`, `sound`, `mix`, `master`, `structure`, `chore`), normalizing small-model quirks in `clean_response`
+for both `dit commit --ai` and the dit app's on-demand Generate button.
 
 The metas add what the trees cannot, so with either meta missing there are no rename, device, clip or sample-file
 clauses and no scalars. Tracks are paired between metas by the DAW's track id (by exact name, then by auto-numbered

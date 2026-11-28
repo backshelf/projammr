@@ -9,6 +9,16 @@ use crate::meta::{SampleRef, SetMeta};
 use crate::openset::{LogState, ScriptKit, TitleHint};
 use crate::tree::{LeafKind, Tree};
 
+/// Set-wide context passed into [`Daw::describe_part_diff`] so per-part diffs can resolve return send names
+/// and arrangement section locators.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartDiffContext {
+    /// Return track names in track order (`TrackSendHolder Id="0"` -> `return_names[0]`).
+    pub return_names: Vec<String>,
+    /// Arrangement locators as `(beat_time, name)`, sorted ascending by beat time.
+    pub locators: Vec<(f64, String)>,
+}
+
 /// A dated copy of a set the DAW keeps for itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Backup {
@@ -108,7 +118,18 @@ pub trait Daw: Send + Sync {
     }
     /// Compact, human-readable details of what changed inside one Track or Section part, given its masked
     /// document text before and after (each `Blob` leaf substituted with its `blob:<object-id>` marker).
-    fn describe_part_diff(&self, _tag: Option<&str>, _before: &[u8], _after: &[u8]) -> Vec<String> {
+    fn describe_part_diff(
+        &self,
+        _tag: Option<&str>,
+        _before: &[u8],
+        _after: &[u8],
+        _context: &PartDiffContext,
+    ) -> Vec<String> {
+        Vec::new()
+    }
+    /// Reads arrangement locators `(beat_time, name)` from non-track/non-section gap document bytes, sorted by
+    /// beat time. Returns empty when the DAW has none or does not extract them.
+    fn extract_locators(&self, _gap_text: &[u8]) -> Vec<(f64, String)> {
         Vec::new()
     }
 }

@@ -715,6 +715,8 @@ pub struct TrackChange {
     pub renamed_from: Option<String>,
     pub kind: Option<TrackKind>,
     pub group: Option<String>,
+    /// Existing devices on the track (for instrument/role context when no device was added or removed).
+    pub existing_devices: Vec<String>,
     pub devices_added: Vec<String>,
     pub devices_removed: Vec<String>,
     pub details: Vec<String>,
@@ -813,6 +815,18 @@ impl DetailedDiff {
                 }
                 if let Some(group) = &track.group {
                     line.push_str(&format!(" (in group: {group})"));
+                }
+                if !track.existing_devices.is_empty()
+                    && track.devices_added.is_empty()
+                    && track.devices_removed.is_empty()
+                {
+                    let shown: Vec<&str> = track
+                        .existing_devices
+                        .iter()
+                        .take(4)
+                        .map(String::as_str)
+                        .collect();
+                    line.push_str(&format!(" [chain: {}]", shown.join(", ")));
                 }
                 let mut notes: Vec<String> = Vec::new();
                 for dev in &track.devices_added {
@@ -920,10 +934,11 @@ mod repo_diff {
         device_counts, diff_trees, is_track_renumber, keyed, scalars, section_name,
         summary_clauses, track_name, track_positions,
     };
-    use crate::meta::{SetMeta, StructureTrack};
-    use crate::repo::{Repo, RepoError, Save};
+    use crate::daw::PartDiffContext;
+    use crate::meta::{SetMeta, StructureTrack, TrackKind};
+    use crate::repo::{CommitKind, Repo, RepoError, Save};
     use crate::store::{ObjectRead, PartEntry, read_leaf, read_tree_object};
-    use crate::tree::LeafKind;
+    use crate::tree::{LeafKind, PartKind};
 
     /// Joins a part's masked Text leaves into one XML buffer, substituting each Blob leaf with its
     /// content-addressed `blob:<hex>` marker without reading blob bytes from disk.
@@ -956,13 +971,27 @@ mod repo_diff {
             .find(|(_, track)| track.id == Some(id))
     }
 
+    /// Walks parent `group_id` links up to the top-level group (`SYNTHS > Main Chords`), guarding against cycles.
     fn group_name(track: &StructureTrack, meta: Option<&SetMeta>) -> Option<String> {
-        let group_id = track.group_id?;
         let tracks = &meta?.structure.as_ref()?.tracks;
-        tracks
-            .iter()
-            .find(|candidate| candidate.id == Some(group_id))
-            .map(|group| group.name.clone())
+        let mut chain = Vec::new();
+        let mut seen = HashSet::new();
+        let mut current = track.group_id;
+        while let Some(gid) = current {
+            if !seen.insert(gid) {
+                break;
+            }
+            let Some(group) = tracks.iter().find(|candidate| candidate.id == Some(gid)) else {
+                break;
+            };
+            chain.push(group.name.as_str());
+            current = group.group_id;
+        }
+        if chain.is_empty() {
+            return None;
+        }
+        chain.reverse();
+        Some(chain.join(" > "))
     }
 
     fn file_name_only(path: &str) -> String {
@@ -1023,6 +1052,33 @@ mod repo_diff {
             ))
         }
 
+        /// Up to `limit` newest-first user commit messages on `branch` (skipping automatic checkpoints), used to
+        /// give the LLM continuity and vocabulary from the song's history.
+        pub fn recent_commit_messages(
+            &self,
+            set_id: &str,
+            branch: &str,
+            limit: usize,
+        ) -> Vec<String> {
+            let mut out = Vec::new();
+            let Ok(mut next) = self.read_ref(set_id, branch) else {
+                return out;
+            };
+            while out.len() < limit {
+                let Some(id) = next else {
+                    break;
+                };
+                let Ok(commit) = self.read_commit(&id) else {
+                    break;
+                };
+                if commit.kind == CommitKind::User && !commit.message.trim().is_empty() {
+                    out.push(commit.message);
+                }
+                next = commit.parent;
+            }
+            out
+        }
+
         /// Rich diff from save `a` to save `b`, combining set metadata with per-part DAW inspection on changed
         /// tracks and sections.
         pub fn describe_diff(&self, a: &Save, b: &Save) -> Result<DetailedDiff, RepoError> {
@@ -1040,6 +1096,33 @@ mod repo_diff {
 
             let a_meta = a.meta.as_ref();
             let b_meta = b.meta.as_ref();
+            let return_names: Vec<String> = b_meta
+                .or(a_meta)
+                .and_then(|m| m.structure.as_ref())
+                .map(|s| {
+                    s.tracks
+                        .iter()
+                        .filter(|t| t.kind == TrackKind::Return)
+                        .map(|t| t.name.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut gap_bytes = Vec::new();
+            for part in &b_tree.parts {
+                if part.kind == PartKind::Gap {
+                    for leaf in &part.leaves {
+                        if leaf.kind == LeafKind::Text
+                            && let Ok(bytes) = read_leaf(self.store(), &leaf.object)
+                        {
+                            gap_bytes.extend_from_slice(&bytes);
+                        }
+                    }
+                }
+            }
+            let part_ctx = PartDiffContext {
+                return_names,
+                locators: self.daw().extract_locators(&gap_bytes),
+            };
             let a_positions = a_meta
                 .and_then(|m| m.structure.as_ref())
                 .map(|s| track_positions(&s.tracks));
@@ -1152,12 +1235,16 @@ mod repo_diff {
                                 entry.part.tag.as_deref(),
                                 &before_bytes,
                                 &after_bytes,
+                                &part_ctx,
                             );
                             out.tracks_changed.push(TrackChange {
                                 name: track_name(entry.part, b_meta),
                                 renamed_from,
                                 kind: current.map(|(_, t)| t.kind),
                                 group: current.and_then(|(_, t)| group_name(t, b_meta)),
+                                existing_devices: current
+                                    .map(|(_, t)| t.devices.clone())
+                                    .unwrap_or_default(),
                                 devices_added,
                                 devices_removed,
                                 details,
@@ -1173,6 +1260,7 @@ mod repo_diff {
                             entry.part.tag.as_deref(),
                             &before_bytes,
                             &after_bytes,
+                            &part_ctx,
                         )
                     } else {
                         Vec::new()

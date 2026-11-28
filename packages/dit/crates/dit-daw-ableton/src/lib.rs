@@ -3,7 +3,10 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use dit_core::{Backup, Daw, DawError, LogState, SampleRef, ScriptKit, SetMeta, TitleHint, Tree};
+use dit_core::{
+    Backup, Daw, DawError, LogState, PartDiffContext, SampleRef, ScriptKit, SetMeta, TitleHint,
+    Tree,
+};
 
 mod backups;
 mod diff_detail;
@@ -121,8 +124,18 @@ impl Daw for Ableton {
         openset::script_enabled(home)
     }
 
-    fn describe_part_diff(&self, tag: Option<&str>, before: &[u8], after: &[u8]) -> Vec<String> {
-        diff_detail::describe(tag, before, after)
+    fn describe_part_diff(
+        &self,
+        tag: Option<&str>,
+        before: &[u8],
+        after: &[u8],
+        context: &PartDiffContext,
+    ) -> Vec<String> {
+        diff_detail::describe(tag, before, after, context)
+    }
+
+    fn extract_locators(&self, gap_text: &[u8]) -> Vec<(f64, String)> {
+        diff_detail::extract_locators(gap_text)
     }
 }
 

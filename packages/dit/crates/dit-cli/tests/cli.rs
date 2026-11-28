@@ -1672,10 +1672,36 @@ fn commit_with_ai_uses_the_configured_openai_compatible_endpoint() {
     let addr = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = vec![0u8; 8192];
-        let n = stream.read(&mut buf).unwrap_or(0);
-        let req = String::from_utf8_lossy(&buf[..n]).into_owned();
-        let body = r#"{"choices":[{"message":{"content":"bumped tempo to 128"}}]}"#;
+        let mut req_bytes = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut expected_total: Option<usize> = None;
+        loop {
+            let n = stream.read(&mut chunk).unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            req_bytes.extend_from_slice(&chunk[..n]);
+            if expected_total.is_none()
+                && let Some(pos) = req_bytes.windows(4).position(|w| w == b"\r\n\r\n")
+            {
+                let header_end = pos + 4;
+                let headers = String::from_utf8_lossy(&req_bytes[..header_end]);
+                let content_len = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        k.eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse::<usize>().ok())?
+                    })
+                    .unwrap_or(0);
+                expected_total = Some(header_end + content_len);
+            }
+            if expected_total.is_some_and(|total| req_bytes.len() >= total) {
+                break;
+            }
+        }
+        let req = String::from_utf8_lossy(&req_bytes).into_owned();
+        let body = r#"{"choices":[{"message":{"content":"structure: bumped tempo to 128"}}]}"#;
         let resp = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -1694,5 +1720,8 @@ fn commit_with_ai_uses_the_configured_openai_compatible_endpoint() {
     assert!(req.contains("tempo 120"), "{req}");
 
     let log = fixture.json(&["log", EMPTY]);
-    assert_eq!(log["commits"][0]["message"], "bumped tempo to 128");
+    assert_eq!(
+        log["commits"][0]["message"],
+        "structure: bumped tempo to 128"
+    );
 }
