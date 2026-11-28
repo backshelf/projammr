@@ -52,7 +52,7 @@ const stress = (phone: string) => Number(phone.slice(-1)) || 0;
 
 const stripStress = (phones: Phones) => phones.map((p) => p.replace(/\d$/, ""));
 
-export const syllableCount = (phones: Phones) =>
+const syllableCount = (phones: Phones) =>
   phones.filter((p) => /\d$/.test(p)).length;
 
 /**
@@ -81,7 +81,7 @@ export const rhymeKey = (phones: Phones): string | null => {
 };
 
 /** The last vowel to the end, ignoring stress — the near-rhyme bucket. */
-export const tailKey = (phones: Phones): string | null => {
+const tailKey = (phones: Phones): string | null => {
   for (let i = phones.length - 1; i >= 0; i--) {
     if (isVowel(phones[i]!)) return stripStress(phones.slice(i)).join(" ");
   }
@@ -89,7 +89,7 @@ export const tailKey = (phones: Phones): string | null => {
 };
 
 /** The stressed vowel on its own: `time` → "AY", `love` → "AH". */
-export const assonanceKey = (phones: Phones): string | null => {
+const assonanceKey = (phones: Phones): string | null => {
   const i = nucleus(phones);
   return i < 0 ? null : phones[i]!.replace(/\d$/, "");
 };
@@ -191,9 +191,6 @@ const resolve = (p: Pronunciation, raw: string): Entry | null => {
   }
   return null;
 };
-
-export const lookup = (p: Pronunciation, raw: string): Phones[] | null =>
-  resolve(p, raw)?.variants ?? null;
 
 export const analyzeWord = (p: Pronunciation, raw: string): WordAnalysis => {
   const entry = resolve(p, raw);

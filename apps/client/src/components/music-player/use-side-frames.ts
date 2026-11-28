@@ -18,7 +18,7 @@ export type SideSubscribe<T> = (
  * (`routed`, gone from `analyser !== null` to its own snapshot field so a
  * reader never has to know what backs it).
  */
-export function isLive(active: boolean, routed: boolean): boolean {
+function isLive(active: boolean, routed: boolean): boolean {
   return active && routed;
 }
 

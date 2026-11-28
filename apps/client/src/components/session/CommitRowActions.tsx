@@ -19,21 +19,21 @@ import { useOpenDeepLink } from "@/components/deep-link/DeepLinkProvider";
 import { restoreHref } from "@/components/session/open-in-daw";
 
 /** What Restore says: it is disabled until a dit on this user's machines can answer that one is online. */
-export const RESTORE_UNAVAILABLE = "Needs dit on this computer.";
+const RESTORE_UNAVAILABLE = "Needs dit on this computer.";
 
 /** The command's tooltip: where the copied line is meant to run. */
 const COPY_HINT =
   "Run it in the project folder on a computer that has this repo.";
 
 /** Compare's tooltip: what the row is compared with. */
-export function commitCompareTip(commit: LogCommit): string {
+function commitCompareTip(commit: LogCommit): string {
   return commit.baselineSaveId != null
     ? `Compare with the commit before it on ${commit.branch}`
     : `Show what the first commit on ${commit.branch} holds`;
 }
 
 /** Download set's tooltip: the branch and machine the set comes from. */
-export function commitDownloadTip(commit: LogCommit): string {
+function commitDownloadTip(commit: LogCommit): string {
   const from = [commit.branch, commit.machineName]
     .filter((part) => part != null && part !== "")
     .join(" · ");

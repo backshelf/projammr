@@ -16,7 +16,7 @@ export type Recession = readonly [rest: number, receded: number];
 /** One masthead part's recession: how far the canvas scrolls before the part
  *  has fully receded, and the values it travels over that distance. Only
  *  light and transform recede — the art's blur is never scrolled. */
-export type MastheadRecession = {
+type MastheadRecession = {
   end: number;
   opacity: Recession;
   scale?: Recession;
@@ -25,7 +25,7 @@ export type MastheadRecession = {
 
 /** How far the canvas scrolls, in px, before each masthead part has fully
  *  receded. The art travels the longest; the crumbs are gone first. */
-export const MASTHEAD_SCROLL = {
+const MASTHEAD_SCROLL = {
   art: { end: 560, opacity: [1, 0.35], scale: [1.15, 1.08], y: [0, -48] },
   scrim: { end: 560, opacity: [1, 0.6] },
   crumbs: { end: 160, opacity: [1, 0], y: [0, -8] },
@@ -36,7 +36,7 @@ export const MASTHEAD_SCROLL = {
 export type MastheadPart = keyof typeof MASTHEAD_SCROLL;
 
 /** The same ranges on a phone, where the masthead is shorter. */
-export const MASTHEAD_SCROLL_PHONE = {
+const MASTHEAD_SCROLL_PHONE = {
   art: { end: 320, opacity: [1, 0.35], scale: [1.15, 1.08], y: [0, -32] },
   scrim: { end: 320, opacity: [1, 0.6] },
   crumbs: { end: 96, opacity: [1, 0], y: [0, -6] },
@@ -44,7 +44,7 @@ export const MASTHEAD_SCROLL_PHONE = {
 } as const satisfies Record<MastheadPart, MastheadRecession>;
 
 /** The table the masthead recedes by at this width. */
-export function mastheadScroll(
+function mastheadScroll(
   phone: boolean
 ): Record<MastheadPart, MastheadRecession> {
   return phone ? MASTHEAD_SCROLL_PHONE : MASTHEAD_SCROLL;

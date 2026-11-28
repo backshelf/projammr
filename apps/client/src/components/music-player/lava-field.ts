@@ -215,13 +215,13 @@ const LIGHTNESS_RANGE: Record<Theme, [number, number]> = {
 };
 const CHROMA_CAP = 0.2;
 
-export type ClampedColour = { L: number; C: number; h: number };
+type ClampedColour = { L: number; C: number; h: number };
 
 /**
  * Resolves a sampled cover colour to the lightness band that keeps it legible
  * under the sheet's scrim in a given theme.
  */
-export function blobColour(colour: PaletteColour, theme: Theme): ClampedColour {
+function blobColour(colour: PaletteColour, theme: Theme): ClampedColour {
   const [lo, hi] = LIGHTNESS_RANGE[theme];
   const L = Math.min(Math.max(colour.L, lo), hi);
   const C = Math.min(colour.C, CHROMA_CAP);

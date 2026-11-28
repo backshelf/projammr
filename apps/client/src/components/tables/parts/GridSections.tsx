@@ -43,7 +43,7 @@ const ROW_BORDER_HEIGHT = 1;
 /** The first-paint guess at a density factor (`useDensity`), matching
  *  `--table-row-h: round(calc(2.75rem * var(--density)), 1px)` plus the 1px
  *  row border so a table's scroll height is right before rows are measured. */
-export const estimatedItemHeight = (density: number) =>
+const estimatedItemHeight = (density: number) =>
   Math.round(BASE_ROW_HEIGHT * density) + ROW_BORDER_HEIGHT;
 
 /** One slot of the flattened list the virtualiser indexes: a group's header,

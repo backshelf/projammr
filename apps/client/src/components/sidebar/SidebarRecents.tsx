@@ -8,7 +8,6 @@ import { SidebarCollectionItem } from "@/components/sidebar/SidebarCollectionIte
 import {
   orderCollections,
   recentNotes,
-  recentSessions,
   recentTracks,
 } from "@/components/sidebar/sidebar-lists";
 import { distinctArtwork } from "@/lib/art";
@@ -31,14 +30,6 @@ export function SidebarRecentTracks({
   tracks: (RecentItem & { archivedAt: string | null })[];
 }) {
   const items = recentTracks(tracks, useShellPolicy());
-  return <RecentlyEdited items={items} {...list} />;
-}
-
-export function SidebarRecentSessions({
-  sessions,
-  ...list
-}: ListProps & { sessions: (RecentItem & { archived: boolean })[] }) {
-  const items = recentSessions(sessions, useShellPolicy());
   return <RecentlyEdited items={items} {...list} />;
 }
 

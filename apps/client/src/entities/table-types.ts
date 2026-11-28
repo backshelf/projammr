@@ -130,7 +130,7 @@ type EntityBoardQuery = {
  * a row becomes a card. The board is not part of the table, so none of it is a
  * hook and none of it reads the table's parts.
  */
-export type EntityBoardDefinition<K extends TableEntityKind> = {
+type EntityBoardDefinition<K extends TableEntityKind> = {
   fetchPage: (
     projectId: number,
     query: EntityBoardQuery,

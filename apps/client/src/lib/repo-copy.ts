@@ -9,7 +9,7 @@ export type PushMachine = NonNullable<Repo["lastPushMachine"]>;
  * The part of the last-push line before the machine: "Last push 2h ago", or
  * what a repo nothing reached says.
  */
-export function lastPushWhen(
+function lastPushWhen(
   repo: Pick<Repo, "lastPushAt">,
   format: Pick<Formatters, "relative">
 ): string {

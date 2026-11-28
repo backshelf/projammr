@@ -19,7 +19,7 @@ import type {
 export type { SettingControlProps } from "./types";
 
 /** The control for each kind a setting can declare, one line each, alphabetical. */
-export const SETTING_CONTROLS: {
+const SETTING_CONTROLS: {
   readonly [K in SettingControlKind]: SettingControlComponent<K>;
 } = {
   colour: ColourControl,
@@ -40,7 +40,7 @@ export const SETTING_CONTROLS: {
  * it is, so the lookup hands the component back taking any setting's props:
  * the definition's schema is what pairs its value with its control.
  */
-export const controlFor = (
+const controlFor = (
   definition: SettingDefinition
 ): ComponentType<SettingControlProps> =>
   SETTING_CONTROLS[

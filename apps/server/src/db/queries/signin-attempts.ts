@@ -30,7 +30,7 @@ export function lockAfter(failures: number, now: number): number | null {
  * address in the clear and one for an account that doesn't exist looks no
  * different from one that does.
  */
-export function emailHashOf(email: string): string {
+function emailHashOf(email: string): string {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 }
 

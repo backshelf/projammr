@@ -239,7 +239,7 @@ export type Suite = ReturnType<typeof setupSuite>;
  * on its teardown. Any other error propagates, after every account has had its
  * turn.
  */
-export async function deleteSuiteUsers(userIds: readonly string[]) {
+async function deleteSuiteUsers(userIds: readonly string[]) {
   let failure: unknown = null;
   for (const userId of userIds) {
     try {

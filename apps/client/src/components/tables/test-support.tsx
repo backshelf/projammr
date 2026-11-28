@@ -66,7 +66,7 @@ mock.module("@/components/copy-text/CopyTextProvider", () => ({
 
 /** A command context stub: the table's commands only read `ctx.surface`,
  *  which the registry attaches per scope push, so nothing else is needed. */
-export const STUB_CONTEXT = {} as ActionContext;
+const STUB_CONTEXT = {} as ActionContext;
 
 // Suites that render the table or its role provider take them from here: an
 // import of either from a suite's own header could evaluate before the mocks.

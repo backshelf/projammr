@@ -217,7 +217,7 @@ type Success = {
  * reference lists the operation by. The description keeps the whole text,
  * unless that one sentence is all there is.
  */
-export function summarise(description: string): {
+function summarise(description: string): {
   summary: string;
   description?: string;
 } {

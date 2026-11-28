@@ -3,8 +3,7 @@ import type { Machine, MachinePresence } from "@workspace/api/api";
 /** The machine that can act on a session or a commit: named for the copy, nothing more. */
 export type DitHolder = { name: string };
 
-export const OPEN_IN_DAW_UNAVAILABLE =
-  "Needs dit on the computer that has this set.";
+const OPEN_IN_DAW_UNAVAILABLE = "Needs dit on the computer that has this set.";
 
 /**
  * The caller's online machine that tracks the session's repo. Presence lists
@@ -31,7 +30,7 @@ export function holderOfRepo(
 }
 
 /** The address an enabled Open in DAW sends; the app finds the set itself. */
-export function openInDawHref(sessionId: number): string {
+function openInDawHref(sessionId: number): string {
   return `projammr://session/${sessionId}`;
 }
 

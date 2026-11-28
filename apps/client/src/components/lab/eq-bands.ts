@@ -39,7 +39,7 @@ export function freeBandIndex(bands: readonly EqBand[]): number | null {
 }
 
 /** "120 Hz", or "2.5 kHz" from a thousand up. */
-export function hzFigure(hz: number): string {
+function hzFigure(hz: number): string {
   return hz >= 1000
     ? `${Number((hz / 1000).toFixed(hz >= 10000 ? 1 : 2))} kHz`
     : `${Math.round(hz)} Hz`;

@@ -23,16 +23,6 @@ export async function getProjectRepos(
   return toActionResult(res, "Failed to read the project's repositories");
 }
 
-export async function getTrackRepos(
-  trackId: number
-): Promise<Repo[] | ActionError> {
-  const res = await serverApi.GET("/api/tracks/{id}/repos", {
-    params: { path: { id: String(trackId) } },
-  });
-
-  return toActionResult(res, "Failed to read the track's repositories");
-}
-
 export async function setRepoPushSamples(
   repoId: number,
   pushSamples: boolean

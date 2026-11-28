@@ -39,7 +39,7 @@ const VARIANT_CACHE_CONTROL = "private, max-age=31536000, immutable";
  * they can be cached immutably for a year; original files keep a shorter
  * private cache window.
  */
-export function staticCacheControl(width: VariantWidth | undefined): string {
+function staticCacheControl(width: VariantWidth | undefined): string {
   return width !== undefined ? VARIANT_CACHE_CONTROL : CACHE_CONTROL;
 }
 

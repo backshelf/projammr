@@ -91,11 +91,7 @@ function Row({
  * Where a file came from. A file with a local path lists its path, machine, dates and
  * fingerprint mark; a web upload has only its uploader and upload date.
  */
-export function AssetProvenance({
-  asset,
-}: {
-  asset: ProvenanceAsset;
-}): ReactElement {
+function AssetProvenance({ asset }: { asset: ProvenanceAsset }): ReactElement {
   const format = useFormat();
   const optionalDateTime = (value: string | null) =>
     value ? format.dateTime(value) : null;

@@ -14,7 +14,7 @@ import { compareHref, type LogSave } from "@workspace/ui/lib/commit-log";
  * content was dropped by retention and never returns; the message names the
  * instance's retention days, which every member is told with the session.
  */
-export function unavailableReason(
+function unavailableReason(
   contentState: LogSave["contentState"],
   retentionDays: number
 ): string | null {
@@ -26,14 +26,14 @@ export function unavailableReason(
 }
 
 /** Compare's tooltip: what the row is compared with. */
-export function saveCompareTip(save: LogSave): string {
+function saveCompareTip(save: LogSave): string {
   return save.previousId != null
     ? "Compare with the save before it"
     : "Show what this save holds";
 }
 
 /** Download set's tooltip: the machine the save was made on, when it is known. */
-export function saveDownloadTip(save: LogSave): string {
+function saveDownloadTip(save: LogSave): string {
   return save.machineName
     ? `Download the set saved on ${save.machineName}`
     : "Download the set of this save";

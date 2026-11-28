@@ -60,7 +60,7 @@ export function AdminStorageSection({
 }
 
 /** "Samples stored once · shared by 3 projects · 1.2 GB saved". */
-export function sharingLine(
+function sharingLine(
   sharing: AdminStorage["sharing"],
   format: Pick<Formatters, "bytes">
 ): string {

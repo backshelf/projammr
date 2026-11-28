@@ -38,7 +38,7 @@ type ArtworkChain = (string | null | undefined)[];
  * An `image` column holds the same key its `images` row is stored under, so the
  * match is a plain equality the `image_path` index can answer.
  */
-export async function resolveArtworkChains(
+async function resolveArtworkChains(
   chains: ArtworkChain[]
 ): Promise<(Artwork | null)[]> {
   const keys = [...new Set(chains.flat().filter((p) => p != null))];

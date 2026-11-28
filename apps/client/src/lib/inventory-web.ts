@@ -92,10 +92,10 @@ const NOVERLAP_ITERATIONS = 60;
 /** An item's rarity: 1 for an item one set uses, about 0.13 for one 190 sets
  *  use. It is both the edge's brightness and its pull in the layout, so a set
  *  settles beside the rare gear it shares rather than the common gear. */
-export const rarityOf = (sets: number) => 1 / Math.log2(1 + sets);
+const rarityOf = (sets: number) => 1 / Math.log2(1 + sets);
 
 /** One to three pixels: a device a set uses on many tracks draws heavier. */
-export const thicknessOf = (uses: number | undefined) =>
+const thicknessOf = (uses: number | undefined) =>
   uses === undefined ? 1 : Math.min(3, 1 + Math.log2(Math.max(1, uses)));
 
 type Pair = { set: string; item: string; uses?: number };

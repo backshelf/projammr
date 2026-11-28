@@ -6,7 +6,7 @@ export type GroupedRender = {
   versionLabel: string;
 };
 
-export function formatVersionRange(versions: readonly number[]): string {
+function formatVersionRange(versions: readonly number[]): string {
   if (versions.length === 0) return "";
   if (versions.length === 1) return `v${versions[0]}`;
   const sorted = [...new Set(versions)].sort((a, b) => a - b);

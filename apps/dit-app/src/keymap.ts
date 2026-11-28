@@ -6,13 +6,13 @@ import {
   type Keymap,
 } from "@workspace/ui/lib/keymap";
 
-export type PanelCommand = "commit" | "back" | "settings";
+type PanelCommand = "commit" | "back" | "settings";
 
 /**
  * The panel's keys. All three fire while a field has focus: the commit box is a field, Esc must leave a text input
  * as well as a button, and settings is a shortcut to reach from anywhere.
  */
-export const PANEL_BINDINGS: readonly Binding<PanelCommand>[] = [
+const PANEL_BINDINGS: readonly Binding<PanelCommand>[] = [
   {
     id: "commit",
     keys: ["mod+Enter"],
@@ -39,7 +39,7 @@ export const PANEL_BINDINGS: readonly Binding<PanelCommand>[] = [
 /** What each key does; a command with no handler is inert. */
 export type PanelKeyHandlers = Partial<Record<PanelCommand, () => void>>;
 
-export function createPanelKeymap(
+function createPanelKeymap(
   onRun: (command: PanelCommand) => void
 ): Keymap<PanelCommand> {
   return createKeymap({ bindings: PANEL_BINDINGS, onRun });

@@ -6,7 +6,7 @@ import {
   type Keymap,
 } from "@workspace/ui/lib/keymap";
 
-export type BackfillCommand = "choose" | "primary" | "back" | "close";
+type BackfillCommand = "choose" | "primary" | "back" | "close";
 
 /** Which of the window's keys answer right now; each is as if unbound while its answer is false. */
 export type BackfillKeyScope = {
@@ -64,7 +64,7 @@ function backfillBindings(
   ];
 }
 
-export function createBackfillKeymap(
+function createBackfillKeymap(
   scope: BackfillKeyScope,
   onRun: (command: BackfillCommand) => void
 ): Keymap<BackfillCommand> {
