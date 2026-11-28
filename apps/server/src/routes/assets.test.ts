@@ -739,7 +739,7 @@ type AssetsPage = {
 };
 
 describe("paged project listing", () => {
-  it("pages a project's files and reports the total", async () => {
+  it("pages a project's files, clamps oversized pageSize, handles pages past the end, and rejects page 0", async () => {
     requireProject();
     const prefix = "paging-set";
     const ids: number[] = [];
@@ -752,55 +752,54 @@ describe("paged project listing", () => {
       ids.push(asset.id);
     }
 
-    const first = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?pageSize=2&q=${prefix}`
-    );
-    expect(first.status).toBe(200);
-    const firstPage = (await first.json()) as AssetsPage;
-    expect(firstPage.page).toBe(1);
-    expect(firstPage.pageSize).toBe(2);
-    expect(firstPage.rowCount).toBe(3);
+    const firstPage = (await (
+      await request(
+        "viewer",
+        `/assets/project/${suite.projectId}?pageSize=2&q=${prefix}`
+      )
+    ).json()) as AssetsPage;
+    expect(firstPage).toMatchObject({ page: 1, pageSize: 2, rowCount: 3 });
     expect(firstPage.rows.map((r) => r.id)).toEqual(ids.slice(0, 2));
 
-    const second = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?page=2&pageSize=2&q=${prefix}`
-    );
-    const secondPage = (await second.json()) as AssetsPage;
+    const secondPage = (await (
+      await request(
+        "viewer",
+        `/assets/project/${suite.projectId}?page=2&pageSize=2&q=${prefix}`
+      )
+    ).json()) as AssetsPage;
     expect(secondPage.rows.map((r) => r.id)).toEqual(ids.slice(2));
+
+    const pastEnd = (await (
+      await request(
+        "viewer",
+        `/assets/project/${suite.projectId}?page=9999&pageSize=25&q=${prefix}`
+      )
+    ).json()) as AssetsPage;
+    expect(pastEnd.rows).toEqual([]);
+    expect(pastEnd.rowCount).toBe(3);
+
+    const clamped = (await (
+      await request("viewer", `/assets/project/${suite.projectId}?pageSize=500`)
+    ).json()) as AssetsPage;
+    expect(clamped.pageSize).toBe(MAX_PAGE_SIZE);
+    expect(
+      (await request("viewer", `/assets/project/${suite.projectId}?page=0`))
+        .status
+    ).toBe(400);
   });
 
-  it("filters by name and counts the matches", async () => {
+  it("filters by name (escaping LIKE wildcards) and sorts only by whitelisted keys", async () => {
     requireProject();
-    await uploadTypedAsset(
-      "filter-mix-alpha.bin",
+    const small = await uploadTypedAsset(
+      "sort-set-small.bin",
       "application/octet-stream",
       new Uint8Array(4)
     );
-    await uploadTypedAsset(
-      "filter-MIX-beta.bin",
+    const big = await uploadTypedAsset(
+      "sort-set-big.bin",
       "application/octet-stream",
-      new Uint8Array(4)
+      new Uint8Array(40)
     );
-    await uploadTypedAsset(
-      "filter-other.bin",
-      "application/octet-stream",
-      new Uint8Array(4)
-    );
-
-    const res = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?q=filter-mix`
-    );
-    expect(res.status).toBe(200);
-    const page = (await res.json()) as AssetsPage;
-    expect(page.rowCount).toBe(2);
-    expect(page.rows.every((r) => r.name.toLowerCase().includes("mix"))).toBe(
-      true
-    );
-
-    // A literal `_` in the term must not act as a single-character wildcard.
     const underscore = await uploadTypedAsset(
       "escape_target.bin",
       "application/octet-stream",
@@ -811,77 +810,30 @@ describe("paged project listing", () => {
       "application/octet-stream",
       new Uint8Array(4)
     );
-    const escaped = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?q=escape_target`
-    );
-    const escapedPage = (await escaped.json()) as AssetsPage;
+
+    const escapedPage = (await (
+      await request(
+        "viewer",
+        `/assets/project/${suite.projectId}?q=escape_target`
+      )
+    ).json()) as AssetsPage;
     expect(escapedPage.rows.map((r) => r.id)).toEqual([underscore.id]);
-  });
 
-  it("sorts by a whitelisted key and ignores any other", async () => {
-    requireProject();
-    const prefix = "sort-set";
-    const small = await uploadTypedAsset(
-      `${prefix}-small.bin`,
-      "application/octet-stream",
-      new Uint8Array(4)
-    );
-    const big = await uploadTypedAsset(
-      `${prefix}-big.bin`,
-      "application/octet-stream",
-      new Uint8Array(40)
-    );
-
-    const bySize = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?q=${prefix}&sort=size.desc`
-    );
-    expect(bySize.status).toBe(200);
-    const bySizePage = (await bySize.json()) as AssetsPage;
+    const bySizePage = (await (
+      await request(
+        "viewer",
+        `/assets/project/${suite.projectId}?q=sort-set&sort=size.desc`
+      )
+    ).json()) as AssetsPage;
     expect(bySizePage.rows.map((r) => r.id)).toEqual([big.id, small.id]);
 
-    // `nonsense` is outside the whitelist: `parseSort` returns null and the
-    // order falls back to today's default (id ascending), not a 400.
-    const bogus = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?q=${prefix}&sort=nonsense.asc`
-    );
-    expect(bogus.status).toBe(200);
-    const bogusPage = (await bogus.json()) as AssetsPage;
+    const bogusPage = (await (
+      await request(
+        "viewer",
+        `/assets/project/${suite.projectId}?q=sort-set&sort=nonsense.asc`
+      )
+    ).json()) as AssetsPage;
     expect(bogusPage.rows.map((r) => r.id)).toEqual([small.id, big.id]);
-  });
-
-  it("clamps a pageSize over the maximum instead of rejecting it", async () => {
-    requireProject();
-    const tooLarge = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?pageSize=500`
-    );
-    expect(tooLarge.status).toBe(200);
-    const tooLargePage = (await tooLarge.json()) as AssetsPage;
-    expect(tooLargePage.pageSize).toBe(MAX_PAGE_SIZE);
-
-    const zeroPage = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?page=0`
-    );
-    expect(zeroPage.status).toBe(400);
-  });
-
-  it("a page past the end is empty", async () => {
-    requireProject();
-    const whole = await request("viewer", `/assets/project/${suite.projectId}`);
-    const wholePage = (await whole.json()) as AssetsPage;
-
-    const res = await request(
-      "viewer",
-      `/assets/project/${suite.projectId}?page=9999&pageSize=25`
-    );
-    expect(res.status).toBe(200);
-    const page = (await res.json()) as AssetsPage;
-    expect(page.rows).toEqual([]);
-    expect(page.rowCount).toBe(wholePage.rowCount);
   });
 });
 
@@ -896,38 +848,36 @@ describe("bulk delete", () => {
     (await db.select({ id: assets.id }).from(assets).where(eq(assets.id, id)))
       .length === 1;
 
-  it("deletes several files and reports the count", async () => {
+  it("deletes files and stored bytes, deduplicates/skips missing ids, and enforces 1..500 bounds", async () => {
     requireProject();
-    const doomed = [
-      await uploadAsset("bulk-doomed-a.jpeg"),
-      await uploadAsset("bulk-doomed-b.jpeg"),
-    ];
+    const doomedA = await uploadAsset("bulk-doomed-a.jpeg");
+    const doomedB = await uploadAsset("bulk-doomed-b.jpeg");
     const spared = await uploadAsset("bulk-spared.jpeg");
 
-    // A 200 is also what says `/bulk` is registered ahead of `/:id`: the id
-    // validator of that route would refuse `bulk` with a 400.
     const res = await bulkDelete({
       projectId: suite.projectId,
-      ids: doomed.map((asset) => asset.id),
+      ids: [doomedA.id, doomedA.id, doomedB.id, 2_000_000_000],
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: 2 });
 
-    for (const asset of doomed) expect(await assetExists(asset.id)).toBe(false);
+    for (const asset of [doomedA, doomedB]) {
+      expect(await assetExists(asset.id)).toBe(false);
+      expect(existsSync(onDiskPath(asset.assetPath))).toBe(false);
+    }
     expect(await assetExists(spared.id)).toBe(true);
-  });
 
-  it("counts a repeated id once and skips one that names no file", async () => {
-    requireProject();
-    const asset = await uploadAsset("bulk-repeated.jpeg");
-
-    const res = await bulkDelete({
-      projectId: suite.projectId,
-      ids: [asset.id, asset.id, 2_000_000_000],
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: 1 });
-    expect(await assetExists(asset.id)).toBe(false);
+    expect(
+      (await bulkDelete({ projectId: suite.projectId, ids: [] })).status
+    ).toBe(400);
+    expect(
+      (
+        await bulkDelete({
+          projectId: suite.projectId,
+          ids: Array.from({ length: 501 }, (_, i) => i + 1),
+        })
+      ).status
+    ).toBe(400);
   });
 
   /**
@@ -959,35 +909,12 @@ describe("bulk delete", () => {
     expect(await assetExists(foreign.id)).toBe(true);
     expect(existsSync(onDiskPath(foreign.assetPath))).toBe(true);
 
-    // Naming the other project instead does not help: the caller is not a
-    // member of it, so the gate answers 404 before the handler runs.
     const named = await bulkDelete({
       projectId: other.id,
       ids: [foreign.id],
     });
     expect(named.status).toBe(404);
     expect(await assetExists(foreign.id)).toBe(true);
-  });
-
-  it("removes the stored files of what it deleted", async () => {
-    requireProject();
-    const doomed = [
-      await uploadAsset("bulk-unlinked-a.jpeg"),
-      await uploadAsset("bulk-unlinked-b.jpeg"),
-    ];
-    for (const asset of doomed) {
-      expect(existsSync(onDiskPath(asset.assetPath))).toBe(true);
-    }
-
-    const res = await bulkDelete({
-      projectId: suite.projectId,
-      ids: doomed.map((asset) => asset.id),
-    });
-    expect(res.status).toBe(200);
-
-    for (const asset of doomed) {
-      expect(existsSync(onDiskPath(asset.assetPath))).toBe(false);
-    }
   });
 
   it("removes the spectrogram of a track audio it cascades away", async () => {
@@ -1014,9 +941,6 @@ describe("bulk delete", () => {
       ids: [asset.id],
     });
     expect(res.status).toBe(200);
-
-    // The key is read before the delete cascades the track-audio row away:
-    // once that row is gone nothing names the PNG any more.
     expect(existsSync(onDiskPath(row!.spectrogramKey!))).toBe(false);
   });
 
@@ -1026,8 +950,6 @@ describe("bulk delete", () => {
    */
   it("takes every deleted file's bytes off the project and each uploader", async () => {
     requireProject();
-    // An analysis still running would move the project counter under the
-    // measurement below.
     await settleProjectJobs(suite.projectId);
 
     const sized = async (name: string, cookie?: string) =>
@@ -1072,22 +994,7 @@ describe("bulk delete", () => {
       { viewer: 403, editor: 200 },
       { projectId: suite.projectId, ids: [asset.id] }
     );
-
-    // The editor's allowed call is the one that removed it.
     expect(await assetExists(asset.id)).toBe(false);
-  });
-
-  it("refuses an empty id list and one past the cap", async () => {
-    requireProject();
-
-    const empty = await bulkDelete({ projectId: suite.projectId, ids: [] });
-    expect(empty.status).toBe(400);
-
-    const tooMany = await bulkDelete({
-      projectId: suite.projectId,
-      ids: Array.from({ length: 501 }, (_, i) => i + 1),
-    });
-    expect(tooMany.status).toBe(400);
   });
 });
 
@@ -1271,138 +1178,75 @@ describe("duplicate audio", () => {
   /** Room for a held transaction and the lock waits behind it, under load. */
   const RACE_TIMEOUT = 15_000;
 
-  it("groups a wav and an mp3 of one bounce and keeps the lossless one", async () => {
+  it("picks kept file by size/lossless policy and breaks ties by path order", async () => {
     requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Night Drive.wav");
-    const mp3 = await scanned(folder, "night drive.mp3", 1.5);
+    // Equal size: keeps lossless wav over lossy mp3.
+    const f1 = bounceFolder();
+    const wav1 = await scanned(f1, "Night Drive.wav");
+    const mp31 = await scanned(f1, "night drive.mp3", 1.5);
+    expect(groupWith(await duplicates(), wav1.id)?.kept.id).toBe(wav1.id);
+    expect(
+      groupWith(await duplicates(), wav1.id)?.remove.map((f) => f.id)
+    ).toEqual([mp31.id]);
 
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.kept.id).toBe(wav.id);
-    expect(group?.remove.map((file) => file.id)).toEqual([mp3.id]);
-    expect(group?.skipped).toEqual([]);
-  });
-
-  it("keeps the largest file whatever its format", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Big Master.wav");
-    const mp3 = await scanned(folder, "Big Master.mp3");
+    // Larger lossy beats smaller lossless by default, reversed under lossless policy.
+    const f2 = bounceFolder();
+    const wav2 = await scanned(f2, "Big Master.wav");
+    const mp32 = await scanned(f2, "Big Master.mp3");
     await db
       .update(assets)
       .set({ size: 1_000_000 })
-      .where(eq(assets.id, mp3.id));
+      .where(eq(assets.id, mp32.id));
+    expect(groupWith(await duplicates(), mp32.id)?.kept.id).toBe(mp32.id);
+    const losslessGroups = await withProjectPolicyForTest(
+      suite.projectId,
+      { audio: { duplicateKeep: "lossless" } },
+      duplicates
+    );
+    expect(groupWith(losslessGroups, wav2.id)?.kept.id).toBe(wav2.id);
 
-    const group = groupWith(await duplicates(), mp3.id);
-    expect(group?.kept.id).toBe(mp3.id);
-    expect(group?.remove.map((file) => file.id)).toEqual([wav.id]);
-  });
-
-  it("keeps the file whose path sorts first when size and format tie, whichever was uploaded first", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Tie Master.wav");
-    const flac = await scanned(folder, "Tie Master.flac");
+    // Equal size & format tier: path sorts first wins.
+    const f3 = bounceFolder();
+    const wav3 = await scanned(f3, "Tie Master.wav");
+    const flac3 = await scanned(f3, "Tie Master.flac");
     await db
       .update(assets)
       .set({ size: 4_000 })
-      .where(inArray(assets.id, [wav.id, flac.id]));
-
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.kept.id).toBe(flac.id);
-    expect(group?.remove.map((file) => file.id)).toEqual([wav.id]);
+      .where(inArray(assets.id, [wav3.id, flac3.id]));
+    expect(groupWith(await duplicates(), wav3.id)?.kept.id).toBe(flac3.id);
   });
 
-  it("keeps the lossless file over a larger lossy one where the project keeps lossless", async () => {
+  it("chains bounces within the project window and splits repeat multi-format exports", async () => {
     requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Lossless Master.wav");
-    const mp3 = await scanned(folder, "Lossless Master.mp3");
-    await db
-      .update(assets)
-      .set({ size: 1_000_000 })
-      .where(eq(assets.id, mp3.id));
-
-    const group = groupWith(
-      await withProjectPolicyForTest(
-        suite.projectId,
-        { audio: { duplicateKeep: "lossless" } },
-        duplicates
-      ),
-      wav.id
+    const f1 = bounceFolder();
+    const slowWav = await scanned(f1, "Slow Export.wav");
+    const slowMp3 = await scanned(f1, "Slow Export.mp3", 5);
+    expect(groupWith(await duplicates(), slowWav.id)).toBeUndefined();
+    const widened = await withProjectPolicyForTest(
+      suite.projectId,
+      { audio: { sameBounceWindowMinutes: 10 } },
+      duplicates
     );
-    expect(group?.kept.id).toBe(wav.id);
-    expect(group?.remove.map((file) => file.id)).toEqual([mp3.id]);
-  });
+    expect(groupWith(widened, slowWav.id)?.remove.map((f) => f.id)).toEqual([
+      slowMp3.id,
+    ]);
 
-  it("groups exports as far apart as the project's same-bounce window allows", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Slow Export.wav");
-    const mp3 = await scanned(folder, "Slow Export.mp3", 5);
+    const f2 = bounceFolder();
+    const cWav = await scanned(f2, "Chain.wav");
+    const cFlac = await scanned(f2, "Chain.flac", 2);
+    const cMp3 = await scanned(f2, "Chain.mp3", 4);
+    expect(groupWith(await duplicates(), cWav.id)?.kept.id).toBe(cFlac.id);
+    expect(
+      groupWith(await duplicates(), cWav.id)
+        ?.remove.map((f) => f.id)
+        .sort()
+    ).toEqual([cWav.id, cMp3.id].sort());
 
-    expect(groupWith(await duplicates(), wav.id)).toBeUndefined();
-
-    const widened = groupWith(
-      await withProjectPolicyForTest(
-        suite.projectId,
-        { audio: { sameBounceWindowMinutes: 10 } },
-        duplicates
-      ),
-      wav.id
-    );
-    expect(widened?.remove.map((file) => file.id)).toEqual([mp3.id]);
-  });
-
-  it("chains exports within two minutes of each other into one bounce", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Chain.wav");
-    const flac = await scanned(folder, "Chain.flac", 2);
-    const mp3 = await scanned(folder, "Chain.mp3", 4);
-
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.kept.id).toBe(flac.id);
-    expect(group?.remove.map((file) => file.id).sort()).toEqual(
-      [wav.id, mp3.id].sort()
-    );
-  });
-
-  it("does not group exports ten minutes apart", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Later Take.wav");
-    await scanned(folder, "Later Take.mp3", 10);
-
-    expect(groupWith(await duplicates(), wav.id)).toBeUndefined();
-  });
-
-  it("does not group exports from different machines", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Two Rigs.wav", 0, "Studio Mac");
-    await scanned(folder, "Two Rigs.mp3", 0, "Laptop");
-
-    expect(groupWith(await duplicates(), wav.id)).toBeUndefined();
-  });
-
-  it("does not group one file exported again, however soon after", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const first = await scanned(folder, "Remix.wav");
-    await scanned(folder, "Remix.wav", 1.5);
-
-    expect(groupWith(await duplicates(), first.id)).toBeUndefined();
-  });
-
-  it("splits both formats exported twice into two bounces", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav1 = await scanned(folder, "Twice.wav");
-    const mp31 = await scanned(folder, "Twice.mp3", 0.5);
-    const wav2 = await scanned(folder, "Twice.wav", 1.5);
-    const mp32 = await scanned(folder, "Twice.mp3", 2);
-
+    const f3 = bounceFolder();
+    const wav1 = await scanned(f3, "Twice.wav");
+    const mp31 = await scanned(f3, "Twice.mp3", 0.5);
+    const wav2 = await scanned(f3, "Twice.wav", 1.5);
+    const mp32 = await scanned(f3, "Twice.mp3", 2);
     const groups = await duplicates();
     expect(groupWith(groups, wav1.id)?.remove.map((f) => f.id)).toEqual([
       mp31.id,
@@ -1412,121 +1256,122 @@ describe("duplicate audio", () => {
     ]);
   });
 
-  it("does not group web uploads, which carry no local path", async () => {
+  it("does not group exports from different machines, same-format re-exports, or web uploads", async () => {
     requireProject();
-    const wav = await uploadAsset("Web Upload.wav");
+    const f1 = bounceFolder();
+    const rig = await scanned(f1, "Two Rigs.wav", 0, "Studio Mac");
+    await scanned(f1, "Two Rigs.mp3", 0, "Laptop");
+    const f2 = bounceFolder();
+    const sameExt = await scanned(f2, "Remix.wav");
+    await scanned(f2, "Remix.wav", 1.5);
+    const web = await uploadAsset("Web Upload.wav");
     await uploadAsset("Web Upload.mp3");
 
-    expect(groupWith(await duplicates(), wav.id)).toBeUndefined();
+    const groups = await duplicates();
+    expect(groupWith(groups, rig.id)).toBeUndefined();
+    expect(groupWith(groups, sameExt.id)).toBeUndefined();
+    expect(groupWith(groups, web.id)).toBeUndefined();
   });
 
-  it("skips a copy attached to a session the kept file is not on as in use", async () => {
+  it("skips copies in use by a session, a track version, or comments", async () => {
     requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Attached.wav");
-    const mp3 = await scanned(folder, "Attached.mp3");
-    await attachToSession(mp3.id);
+    const f1 = bounceFolder();
+    const sWav = await scanned(f1, "Attached.wav");
+    const sMp3 = await scanned(f1, "Attached.mp3");
+    await attachToSession(sMp3.id);
 
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.remove).toEqual([]);
-    expect(group?.skipped).toEqual([
-      expect.objectContaining({ id: mp3.id, reason: "in-use" }),
-    ]);
-  });
+    const f2 = bounceFolder();
+    const vWav = await scanned(f2, "Versioned.wav");
+    const vMp3 = await scanned(f2, "Versioned.mp3");
+    await addVersions(
+      await mkTrack("Dupes Versioned Track"),
+      [vMp3.id],
+      vMp3.id
+    );
 
-  it("skips a copy that is a version of a track the kept file is not", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Versioned.wav");
-    const mp3 = await scanned(folder, "Versioned.mp3");
-    const trackId = await mkTrack("Dupes Versioned Track");
-    await addVersions(trackId, [mp3.id], mp3.id);
-
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.skipped).toEqual([
-      expect.objectContaining({ id: mp3.id, reason: "in-use" }),
-    ]);
-  });
-
-  it("skips a copy whose version has comments", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Commented.wav");
-    const mp3 = await scanned(folder, "Commented.mp3");
-    const trackId = await mkTrack("Dupes Commented Track");
-    const versions = await addVersions(trackId, [wav.id, mp3.id], wav.id);
-    const mp3Version = versions.find((row) => row.assetId === mp3.id)!;
-
-    const comment = await request("owner", "/comments", {
+    const f3 = bounceFolder();
+    const cWav = await scanned(f3, "Commented.wav");
+    const cMp3 = await scanned(f3, "Commented.mp3");
+    const cTrack = await mkTrack("Dupes Commented Track");
+    const cVersions = await addVersions(cTrack, [cWav.id, cMp3.id], cWav.id);
+    const cMp3Ver = cVersions.find((r) => r.assetId === cMp3.id)!;
+    await request("owner", "/comments", {
       method: "POST",
       body: JSON.stringify({
         targetType: "track_audio",
-        targetId: mp3Version.id,
+        targetId: cMp3Ver.id,
         content: "the low end is muddy here",
       }),
     });
-    expect(comment.status).toBe(201);
 
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.remove).toEqual([]);
-    expect(group?.skipped).toEqual([
-      expect.objectContaining({ id: mp3.id, reason: "commented" }),
+    const groups = await duplicates();
+    expect(groupWith(groups, sWav.id)?.skipped).toEqual([
+      expect.objectContaining({ id: sMp3.id, reason: "in-use" }),
+    ]);
+    expect(groupWith(groups, vWav.id)?.skipped).toEqual([
+      expect.objectContaining({ id: vMp3.id, reason: "in-use" }),
+    ]);
+    expect(groupWith(groups, cWav.id)?.skipped).toEqual([
+      expect.objectContaining({ id: cMp3.id, reason: "commented" }),
     ]);
   });
 
-  it("skips a copy whose version a snapshot share pins as shared", async () => {
+  it("skips copies pinned by an active snapshot share and removes copies whose share was revoked", async () => {
     requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Pinned.wav");
-    const mp3 = await scanned(folder, "Pinned.mp3");
-    const trackId = await mkTrack("Dupes Pinned Track");
-    const versions = await addVersions(trackId, [wav.id, mp3.id], wav.id);
-    const mp3Version = versions.find((row) => row.assetId === mp3.id)!;
-    const [share] = await db
+    const f1 = bounceFolder();
+    const activeWav = await scanned(f1, "Pinned.wav");
+    const activeMp3 = await scanned(f1, "Pinned.mp3");
+    const activeTrack = await mkTrack("Dupes Pinned Track");
+    const activeVers = await addVersions(
+      activeTrack,
+      [activeWav.id, activeMp3.id],
+      activeWav.id
+    );
+    const [activeShare] = await db
       .insert(sharelinks)
       .values({
         token: `dupes-pinned-${Date.now()}`,
         entityType: "track",
-        entityId: trackId,
+        entityId: activeTrack,
         shareType: "snapshot",
       })
       .returning({ id: sharelinks.id });
-    await db
-      .insert(sharelinkSnapshotTrackAudios)
-      .values({ sharelinkId: share!.id, trackAudioId: mp3Version.id });
+    await db.insert(sharelinkSnapshotTrackAudios).values({
+      sharelinkId: activeShare!.id,
+      trackAudioId: activeVers.find((r) => r.assetId === activeMp3.id)!.id,
+    });
 
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.remove).toEqual([]);
-    expect(group?.skipped).toEqual([
-      expect.objectContaining({ id: mp3.id, reason: "shared" }),
-    ]);
-  });
-
-  it("removes a copy pinned only by a snapshot share that was turned off", async () => {
-    requireProject();
-    const folder = bounceFolder();
-    const wav = await scanned(folder, "Revoked Pin.wav");
-    const mp3 = await scanned(folder, "Revoked Pin.mp3");
-    const trackId = await mkTrack("Dupes Revoked Pin Track");
-    const versions = await addVersions(trackId, [wav.id, mp3.id], wav.id);
-    const mp3Version = versions.find((row) => row.assetId === mp3.id)!;
-    const [share] = await db
+    const f2 = bounceFolder();
+    const revWav = await scanned(f2, "Revoked Pin.wav");
+    const revMp3 = await scanned(f2, "Revoked Pin.mp3");
+    const revTrack = await mkTrack("Dupes Revoked Pin Track");
+    const revVers = await addVersions(
+      revTrack,
+      [revWav.id, revMp3.id],
+      revWav.id
+    );
+    const [revShare] = await db
       .insert(sharelinks)
       .values({
         token: `dupes-revoked-pin-${Date.now()}`,
         entityType: "track",
-        entityId: trackId,
+        entityId: revTrack,
         shareType: "snapshot",
         revokedAt: new Date(),
       })
       .returning({ id: sharelinks.id });
-    await db
-      .insert(sharelinkSnapshotTrackAudios)
-      .values({ sharelinkId: share!.id, trackAudioId: mp3Version.id });
+    await db.insert(sharelinkSnapshotTrackAudios).values({
+      sharelinkId: revShare!.id,
+      trackAudioId: revVers.find((r) => r.assetId === revMp3.id)!.id,
+    });
 
-    const group = groupWith(await duplicates(), wav.id);
-    expect(group?.skipped).toEqual([]);
-    expect(group?.remove).toEqual([expect.objectContaining({ id: mp3.id })]);
+    const groups = await duplicates();
+    expect(groupWith(groups, activeWav.id)?.skipped).toEqual([
+      expect.objectContaining({ id: activeMp3.id, reason: "shared" }),
+    ]);
+    expect(groupWith(groups, revWav.id)?.remove).toEqual([
+      expect.objectContaining({ id: revMp3.id }),
+    ]);
   });
 
   it("judges every copy when the pairs span several statements", async () => {

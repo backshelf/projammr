@@ -74,6 +74,20 @@ describe("repos", () => {
       expect((await again.json()).id).toBe(repo.id);
     });
 
+    it("settles concurrent creates of one name on a single repo", async () => {
+      requireProject();
+      const path = `/projects/${suite.projectId}/repos`;
+      const results = await Promise.all(
+        [1, 2, 3].map(() => post(path, { name: "Concurrent repo" }))
+      );
+
+      expect(results.map((res) => res.status).sort()).toEqual([200, 200, 201]);
+      const ids = await Promise.all(
+        results.map(async (res) => (await res.json()).id)
+      );
+      expect(new Set(ids).size).toBe(1);
+    });
+
     it("refuses a viewer, hides the project from a stranger and rejects an empty name", async () => {
       requireProject();
       await expectAccess(

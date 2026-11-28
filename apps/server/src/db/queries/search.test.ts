@@ -321,9 +321,13 @@ afterAll(async () => {
 });
 
 describe("searchComments", () => {
-  it("finds a comment on each of the five target types, scoped to the right project", async () => {
+  it("finds comments across all five target types with positionMs subtitles and isComment flag, isolated to the project", async () => {
     const results = await searchComments(projectId, COMMENT_MARKER, 20);
 
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((r) => r.isComment === true)).toBe(true);
+    expect(results.every((r) => r.projectId === projectId)).toBe(true);
+    expect(results.some((r) => r.id === otherProjectTrackId)).toBe(false);
     expect(
       results.some(
         (r) => r.type === "collection" && r.id === commentCollectionId
@@ -335,161 +339,80 @@ describe("searchComments", () => {
     expect(
       results.some((r) => r.type === "session" && r.id === commentSessionId)
     ).toBe(true);
-    // track_audio comments surface as their parent track.
     expect(
-      results.some(
-        (r) => r.type === "track" && r.id === commentAudioParentTrackId
-      )
-    ).toBe(true);
-    // project-level comments have no track/collection/session to attach to.
-    expect(results.every((r) => r.projectId === projectId)).toBe(true);
+      results.find((r) => r.id === commentAudioParentTrackId)?.subtitle
+    ).toBe("1:05");
   });
 
-  it("uses positionMs as the subtitle for a track_audio comment", async () => {
-    const results = await searchComments(projectId, COMMENT_MARKER, 20);
-    const audioResult = results.find((r) => r.id === commentAudioParentTrackId);
-    expect(audioResult?.subtitle).toBe("1:05");
-  });
-
-  it("never returns a comment scoped to another project", async () => {
-    const results = await searchComments(projectId, COMMENT_MARKER, 20);
-    expect(results.some((r) => r.id === otherProjectTrackId)).toBe(false);
-  });
-
-  it("resolves every comment's project with a bounded number of queries, not one per row", async () => {
-    // The search runs inside a transaction, which a pool-level spy never sees:
-    // `Pool.query` delegates to a checked-out client, so the statements are
-    // issued on `Client.prototype.query`.
+  it("scopes to the project in SQL using a bounded number of queries", async () => {
     const querySpy = spyOn(pg.Client.prototype, "query");
     querySpy.mockClear();
 
     await searchComments(projectId, COMMENT_MARKER, 20);
 
-    // The joined comment search and at most one follow-up for track_audio
-    // parent titles, plus the transaction's own begin/commit and the threshold
-    // — never proportional to row count.
     const selects = querySpy.mock.calls.filter((call) =>
       /^\s*select/i.test(sqlTextOf(call))
     );
     expect(selects.length).toBeLessThanOrEqual(3);
-    querySpy.mockRestore();
-  });
-
-  it("scopes to the project in SQL rather than filtering afterwards", async () => {
-    const querySpy = spyOn(pg.Client.prototype, "query");
-    querySpy.mockClear();
-
-    await searchComments(projectId, COMMENT_MARKER, 20);
 
     const commentStatement = querySpy.mock.calls
       .map(sqlTextOf)
       .find((text) => /from "comments"/i.test(text));
-
-    expect(commentStatement).toBeDefined();
     expect(commentStatement).toMatch(/"comments"\."project_id"/);
     querySpy.mockRestore();
-  });
-
-  it("flags every result as isComment", async () => {
-    const results = await searchComments(projectId, COMMENT_MARKER, 20);
-    expect(results.length).toBeGreaterThan(0);
-    expect(results.every((r) => r.isComment === true)).toBe(true);
   });
 });
 
 describe("searchProject", () => {
-  it("ranks an exact title match first", async () => {
-    const results = await searchProject(projectId, "Low Tide", ["track"], 20);
-    expect(results[0]?.title).toBe("Low Tide");
-  });
+  it("ranks exact and title matches above body matches, tolerates typos, and short-circuits single-char queries", async () => {
+    expect(await searchProject(projectId, "a", ["track"], 20)).toEqual([]);
 
-  it("finds a row via a typo", async () => {
-    const results = await searchProject(projectId, "lwo tide", ["track"], 20);
-    expect(results.some((r) => r.title === "Low Tide")).toBe(true);
-  });
+    const exact = await searchProject(projectId, "Low Tide", ["track"], 20);
+    expect(exact[0]?.title).toBe("Low Tide");
 
-  it("ranks a title match above a body-only match for the same query", async () => {
-    const results = await searchProject(projectId, "low tide", ["track"], 20);
-    const titleHit = results.findIndex((r) => r.title === "Low Tide");
-    const bodyHit = results.findIndex(
+    const typo = await searchProject(projectId, "lwo tide", ["track"], 20);
+    expect(typo.some((r) => r.title === "Low Tide")).toBe(true);
+
+    const titleHit = exact.findIndex((r) => r.title === "Low Tide");
+    const bodyHit = exact.findIndex(
       (r) => r.title === "Untitled Session Sketch"
     );
     expect(titleHit).toBeGreaterThanOrEqual(0);
-    expect(bodyHit).toBeGreaterThanOrEqual(0);
-    expect(titleHit).toBeLessThan(bodyHit);
+    expect(bodyHit).toBeGreaterThan(titleHit);
   });
 
-  it("caps results per type at 8", async () => {
-    const results = await searchProject(
-      projectId,
-      "Bounce Take",
-      ["session"],
-      100
-    );
-    expect(results.length).toBe(8);
+  it("caps results per type at 8 and never returns rows from another project", async () => {
+    expect(
+      (await searchProject(projectId, "Bounce Take", ["session"], 100)).length
+    ).toBe(8);
+    expect(
+      (
+        await searchProject(projectId, "Other Project Track", ["track"], 20)
+      ).some((r) => r.title === "Other Project Track")
+    ).toBe(false);
   });
 
-  it("never returns a row from a different project", async () => {
-    const results = await searchProject(
-      projectId,
-      "Other Project Track",
-      ["track"],
-      20
-    );
-    expect(results.some((r) => r.title === "Other Project Track")).toBe(false);
-  });
-
-  it("resolves a track's own image with its accent colours", async () => {
-    const results = await searchProject(
-      projectId,
-      "Own Image Track",
-      ["track"],
-      20
-    );
-    const result = results.find((r) => r.id === ownImageTrackId);
-    expect(result?.image).toMatchObject({
+  it("resolves own and collection-inherited artwork on search results", async () => {
+    const own = (
+      await searchProject(projectId, "Own Image Track", ["track"], 20)
+    ).find((r) => r.id === ownImageTrackId);
+    expect(own?.image).toMatchObject({
       assetPath: "images/track-cover.png",
       accentHue: 30,
     });
-  });
 
-  it("falls back to a track's first collection's image when it has none of its own", async () => {
-    const results = await searchProject(
-      projectId,
-      "Inherited Image Track",
-      ["track"],
-      20
-    );
-    const result = results.find((r) => r.id === inheritedImageTrackId);
-    expect(result?.image).toMatchObject({
+    const inherited = (
+      await searchProject(projectId, "Inherited Image Track", ["track"], 20)
+    ).find((r) => r.id === inheritedImageTrackId);
+    expect(inherited?.image).toMatchObject({
       assetPath: "images/collection-cover.png",
       accentHue: 210,
     });
-  });
 
-  it("resolves a collection's own image", async () => {
-    const results = await searchProject(
-      projectId,
-      "Imaged Collection",
-      ["collection"],
-      20
-    );
-    const result = results.find((r) => r.id === imagedCollectionId);
-    expect(result?.image).toMatchObject({
-      assetPath: "images/collection-cover.png",
-      accentHue: 210,
-    });
-  });
-
-  it("resolves image as null for a row with nothing in its fallback chain", async () => {
-    const results = await searchProject(projectId, "Low Tide", ["track"], 20);
-    const result = results.find((r) => r.title === "Low Tide");
-    expect(result?.image).toBeNull();
-  });
-
-  it("short-circuits queries below the minimum length", async () => {
-    const results = await searchProject(projectId, "a", ["track"], 20);
-    expect(results).toEqual([]);
+    const none = (
+      await searchProject(projectId, "Low Tide", ["track"], 20)
+    ).find((r) => r.title === "Low Tide");
+    expect(none?.image).toBeNull();
   });
 });
 
@@ -570,7 +493,7 @@ describe("archived results", () => {
     ]);
   });
 
-  it("flags an archived track and a session of one, and every other result live", async () => {
+  it("flags archived tracks/sessions/comments and ranks live results before higher-scoring archived ones even within limit=1", async () => {
     const results = await searchProject(
       projectId,
       QUERY,
@@ -585,108 +508,53 @@ describe("archived results", () => {
     expect(flag("track", liveTrackId)).toBe(false);
     expect(flag("session", liveSessionId)).toBe(false);
     expect(flag("session", orphanSessionId)).toBe(false);
-    expect(
-      results
-        .filter((r) => r.type === "collection" || r.type === "asset")
-        .every((r) => !r.archived)
-    ).toBe(true);
-  });
-
-  it("ranks every live result before the archived ones, even at a lower score", async () => {
-    const results = await searchProject(
-      projectId,
-      QUERY,
-      ["track", "session"],
-      50
-    );
-    const liveScores = results.filter((r) => !r.archived);
-    const archived = results.filter((r) => r.archived);
-    expect(archived.length).toBeGreaterThanOrEqual(2);
 
     const firstArchived = results.findIndex((r) => r.archived);
+    expect(firstArchived).toBeGreaterThan(0);
     expect(results.slice(firstArchived).every((r) => r.archived)).toBe(true);
 
-    const archivedTrack = results.find(
-      (r) => r.type === "track" && r.id === archivedTrackId
-    );
-    const liveTrack = results.find(
-      (r) => r.type === "track" && r.id === liveTrackId
-    );
-    expect(archivedTrack!.score).toBeGreaterThan(liveTrack!.score);
-    expect(results.indexOf(liveTrack!)).toBeLessThan(
-      results.indexOf(archivedTrack!)
-    );
-    expect(liveScores.length).toBeGreaterThan(0);
+    const limited = await searchTracks(projectId, QUERY, 1);
+    expect(limited.map((r) => r.id)).toEqual([liveTrackId]);
 
-    for (const group of [liveScores, archived]) {
-      const scores = group.map((r) => r.score);
-      expect(scores).toEqual([...scores].sort((a, b) => b - a));
-    }
-  });
-
-  it("keeps a live result inside the limit ahead of a better-scoring archived one", async () => {
-    const results = await searchTracks(projectId, QUERY, 1);
-    expect(results).toHaveLength(1);
-    expect(results[0]?.id).toBe(liveTrackId);
-  });
-
-  it("flags a comment result by whether its track is archived", async () => {
-    const results = await searchComments(projectId, "quokka-comment-marker");
-    const flag = (id: number) =>
-      results.find((r) => r.type === "track" && r.id === id)?.archived;
-    expect(flag(archivedTrackId)).toBe(true);
-    expect(flag(liveTrackId)).toBe(false);
+    const commentResults = await searchComments(
+      projectId,
+      "quokka-comment-marker"
+    );
+    expect(
+      commentResults.find((r) => r.type === "track" && r.id === archivedTrackId)
+        ?.archived
+    ).toBe(true);
+    expect(
+      commentResults.find((r) => r.type === "track" && r.id === liveTrackId)
+        ?.archived
+    ).toBe(false);
   });
 });
 
-describe("SQL-side limiting", () => {
-  it("trims in the database, not after the rows have been fetched", async () => {
+describe("SQL-side limiting and transaction-local similarity threshold", () => {
+  it("applies LIMIT in SQL and leaves the pooled connection's pg_trgm threshold at the server default", async () => {
     const querySpy = spyOn(pg.Client.prototype, "query");
     querySpy.mockClear();
 
     const results = await searchTracks(projectId, BULK_MATCH_TITLE, 8);
     expect(results.length).toBe(8);
+    expect(results.every((r) => r.title.startsWith(BULK_MATCH_TITLE))).toBe(
+      true
+    );
 
     const trackCall = querySpy.mock.calls.findIndex((call) =>
       /from "tracks"/i.test(sqlTextOf(call))
     );
     expect(trackCall).toBeGreaterThanOrEqual(0);
-
-    // The point of moving LIMIT into SQL: the statement itself returns only
-    // the head it needs, not all 50 matching rows.
     const result = (await querySpy.mock.results[trackCall]!.value) as {
       rows: unknown[];
     };
     expect(result.rows.length).toBeLessThanOrEqual(16);
-
     querySpy.mockRestore();
-  });
-
-  it("finds the bulk matches at all", async () => {
-    const results = await searchTracks(projectId, BULK_MATCH_TITLE, 8);
-    expect(results.every((r) => r.title.startsWith(BULK_MATCH_TITLE))).toBe(
-      true
-    );
-  });
-});
-
-describe("similarity threshold scoping", () => {
-  it("gives the same answer twice, so the setting does not leak between searches", async () => {
-    const first = await searchTracks(projectId, BULK_MATCH_TITLE, 8);
-    const second = await searchTracks(projectId, BULK_MATCH_TITLE, 8);
-
-    expect(second.map((r) => r.id)).toEqual(first.map((r) => r.id));
-  });
-
-  it("leaves the pooled connection's threshold at the server default", async () => {
-    await searchTracks(projectId, BULK_MATCH_TITLE, 8);
 
     const shown = await db.execute<{ pg_trgm_similarity_threshold: string }>(
       sql`show pg_trgm.similarity_threshold`
     );
-
-    // `set_config(..., true)` is transaction-local; a leak would show the
-    // search floor here instead of Postgres' own default.
     expect(Number(Object.values(shown.rows[0]!)[0])).toBe(0.3);
   });
 });

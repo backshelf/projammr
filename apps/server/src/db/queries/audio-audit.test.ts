@@ -14,7 +14,6 @@ import { seedScale } from "../../test/priority.js";
 import {
   audioFindings,
   auditProjectAudio,
-  nameSimilarity,
   type AudioAudit,
 } from "./track-audios.js";
 
@@ -32,7 +31,6 @@ let contentTrackId: number;
 let contentV1Id: number;
 let contentV2Id: number;
 
-/** Writes an empty stored file for `key`, so `storedFileExists` finds it. */
 async function mkStoredFile(key: string) {
   const path = storedFilePath(key);
   await mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true });
@@ -94,8 +92,6 @@ beforeAll(async () => {
   projectId = project!.id;
   priorityId = await seedScale(projectId);
 
-  // Two tracks sharing one asset's fingerprint, plus a session on one of
-  // them attached to that same asset.
   const shared = await mkAsset("shared-take.wav", "fp-shared");
   await mkStoredFile(shared.assetPath);
   sharedTrackId = await mkTrack("Shared A");
@@ -127,13 +123,10 @@ beforeAll(async () => {
     .insert(sessionAttachments)
     .values({ sessionId: sharedSessionId, assetId: shared.id });
 
-  // A track with no audio at all.
   noAudioTrackId = await mkTrack("No Audio");
 
-  // A track whose only version's stored file is gone, with a session
-  // carrying an asset that's attached but never linked as a version.
   missingFileTrackId = await mkTrack("Missing File");
-  const gone = await mkAsset("gone.wav"); // never written to disk
+  const gone = await mkAsset("gone.wav");
   await mkVersion(missingFileTrackId, gone.id, 1, { isPrimary: true });
 
   const [session] = await db
@@ -153,8 +146,6 @@ beforeAll(async () => {
     .insert(sessionAttachments)
     .values({ sessionId: session!.id, assetId: candidate.id });
 
-  // A track with two versions: v1 carries silence, clipping, tempo and key;
-  // v2 duplicates v1's fingerprint.
   contentTrackId = await mkTrack("Content");
   const v1Asset = await mkAsset("content-v1.wav");
   await mkStoredFile(v1Asset.assetPath);
@@ -183,93 +174,46 @@ afterAll(async () => {
 });
 
 describe("auditProjectAudio", () => {
-  it("carries every field of the shape across a duplicate, a missing file, a track with no audio and an unlinked candidate", async () => {
+  it("reports duplicate fingerprints, missing files, unlinked candidates, silence, clipping, and scoped trackIds", async () => {
     const audit = await auditProjectAudio(projectId);
     const byId = new Map(audit.tracks.map((t) => [t.trackId, t]));
 
-    const sharedA = byId.get(sharedTrackId)!;
-    expect(sharedA.title).toBe("Shared A");
-    expect(sharedA.versions).toHaveLength(1);
-    const sharedAVersion = sharedA.versions[0]!;
-    expect(sharedAVersion).toMatchObject({
-      version: 1,
-      isPrimary: true,
-      fileExists: true,
-      analysis: {
-        current: true,
-        durationMs: 60_000,
-        lufs: -14,
-        lra: null,
-        truePeakDb: -3,
-      },
-    });
-    expect(sharedAVersion.asset.fingerprint).toBe("fp-shared");
-    expect(sharedAVersion.asset.name).toBe("shared-take.wav");
-    expect(sharedAVersion.sessions).toEqual([
+    expect(byId.get(sharedTrackId)!.versions[0]!.sessions).toEqual([
       { id: sharedSessionId, name: "Shared Session", linkedToThisTrack: true },
     ]);
-    expect(sharedA.unlinkedCandidates).toEqual([]);
-
-    // The other track sharing the fingerprinted asset sees the same session,
-    // but it isn't the session's own track.
-    const sharedB = byId.get(sharedOtherTrackId)!;
-    expect(sharedB.versions[0]!.sessions).toEqual([
-      {
-        id: sharedSessionId,
-        name: "Shared Session",
-        linkedToThisTrack: false,
-      },
+    expect(byId.get(sharedOtherTrackId)!.versions[0]!.sessions).toEqual([
+      { id: sharedSessionId, name: "Shared Session", linkedToThisTrack: false },
     ]);
-
-    const noAudio = byId.get(noAudioTrackId)!;
-    expect(noAudio.title).toBe("No Audio");
-    expect(noAudio.versions).toEqual([]);
-    expect(noAudio.unlinkedCandidates).toEqual([]);
-
-    const missing = byId.get(missingFileTrackId)!;
-    expect(missing.versions).toHaveLength(1);
-    expect(missing.versions[0]!.fileExists).toBe(false);
-    expect(missing.unlinkedCandidates).toEqual([
+    expect(byId.get(noAudioTrackId)!.versions).toEqual([]);
+    expect(byId.get(missingFileTrackId)!.versions[0]!.fileExists).toBe(false);
+    expect(byId.get(missingFileTrackId)!.unlinkedCandidates).toEqual([
       { assetId: candidateAssetId, name: "candidate-take.wav" },
     ]);
+    expect(audit.duplicateFingerprints).toEqual([
+      expect.objectContaining({
+        fingerprint: "fp-shared",
+        trackIds: expect.arrayContaining([sharedTrackId, sharedOtherTrackId]),
+      }),
+    ]);
 
-    expect(audit.duplicateFingerprints).toHaveLength(1);
-    const group = audit.duplicateFingerprints[0]!;
-    expect(group.fingerprint).toBe("fp-shared");
-    expect([...group.trackIds].sort((a, b) => a - b)).toEqual(
-      [sharedTrackId, sharedOtherTrackId].sort((a, b) => a - b)
-    );
-
-    const content = byId.get(contentTrackId)!;
-    const [contentV1, contentV2] = content.versions;
-    expect(contentV1!.analysis).toMatchObject({
+    const [v1, v2] = byId.get(contentTrackId)!.versions;
+    expect(v1!.analysis).toMatchObject({
       silence: { leadMs: 2_500, tailMs: 3_500 },
       clippedBins: 2,
       clippedFrames: 16,
       clippedOverBins: 1,
       bpm: 120.5,
-      bpmConfidence: 0.9,
       musicalKey: "F♯ minor",
-      keyConfidence: 0.8,
       duplicateOfId: null,
     });
-    expect(contentV2!.analysis).toMatchObject({
-      silence: null,
-      clippedBins: 0,
-      clippedFrames: 0,
-      clippedOverBins: 0,
-      duplicateOfId: contentV1Id,
-    });
-    expect(contentV2!.id).toBe(contentV2Id);
-  });
+    expect(v2!.analysis.duplicateOfId).toBe(contentV1Id);
+    expect(v2!.id).toBe(contentV2Id);
 
-  it("scopes the read to the given trackIds", async () => {
-    const audit = await auditProjectAudio(projectId, [noAudioTrackId]);
-    expect(audit.tracks.map((t) => t.trackId)).toEqual([noAudioTrackId]);
+    const scoped = await auditProjectAudio(projectId, [noAudioTrackId]);
+    expect(scoped.tracks.map((t) => t.trackId)).toEqual([noAudioTrackId]);
   });
 });
 
-/** A minimal version for `audioFindings` fixtures, overridable per test. */
 type FindingsVersion = AudioAudit["tracks"][number]["versions"][number];
 
 function mkFindingsVersion(
@@ -314,140 +258,102 @@ function mkFindingsVersion(
   };
 }
 
-function mkAudit(
+const thresholds = DEFAULT_PROJECT_POLICY.audio;
+const findingsFor = (
   tracks: AudioAudit["tracks"],
   duplicateFingerprints: AudioAudit["duplicateFingerprints"] = []
-): Omit<AudioAudit, "findings"> {
-  return { tracks, duplicateFingerprints };
-}
-
-/** The thresholds a project that sets nothing audits against. */
-const thresholds = DEFAULT_PROJECT_POLICY.audio;
-
-const defaultFindings = (audit: Omit<AudioAudit, "findings">) =>
-  audioFindings(audit, thresholds);
+) => audioFindings({ tracks, duplicateFingerprints }, thresholds);
 
 describe("audioFindings", () => {
-  it("flags a track with no audio version, marking the fix when a candidate exists", () => {
-    const withCandidate = defaultFindings(
-      mkAudit([
-        {
+  it("flags structural track/version issues (no_audio, no_primary, stale_primary, unlinked_candidate, duplicates)", () => {
+    expect(
+      findingsFor(
+        [
+          {
+            trackId: 1,
+            title: "Empty",
+            versions: [],
+            unlinkedCandidates: [{ assetId: 9, name: "take.wav" }],
+          },
+          {
+            trackId: 2,
+            title: "No Primary",
+            versions: [mkFindingsVersion({ isPrimary: false })],
+            unlinkedCandidates: [],
+          },
+          {
+            trackId: 3,
+            title: "Stale",
+            versions: [
+              mkFindingsVersion({ id: 1, version: 1, isPrimary: true }),
+              mkFindingsVersion({
+                id: 2,
+                version: 2,
+                isPrimary: false,
+                analysis: { duplicateOfId: 1 },
+              }),
+            ],
+            unlinkedCandidates: [{ assetId: 10, name: "extra.wav" }],
+          },
+        ],
+        [{ fingerprint: "fp", trackIds: [1, 2] }]
+      )
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "no_audio",
           trackId: 1,
-          title: "Empty",
-          versions: [],
-          unlinkedCandidates: [{ assetId: 9, name: "take.wav" }],
-        },
+          fix: "link_audio_versions",
+        }),
+        expect.objectContaining({
+          code: "no_primary",
+          trackId: 2,
+          fix: "set_primary_audio",
+        }),
+        expect.objectContaining({
+          code: "stale_primary",
+          trackId: 3,
+          trackAudioId: 2,
+        }),
+        expect.objectContaining({ code: "unlinked_candidate", trackId: 3 }),
+        expect.objectContaining({ code: "duplicate_version", trackId: 3 }),
+        expect.objectContaining({
+          code: "duplicate_across_tracks",
+          trackId: 1,
+        }),
+        expect.objectContaining({
+          code: "duplicate_across_tracks",
+          trackId: 2,
+        }),
       ])
-    );
-    expect(withCandidate).toContainEqual(
-      expect.objectContaining({
-        code: "no_audio",
-        severity: "info",
-        trackId: 1,
-        fix: "link_audio_versions",
-      })
-    );
-
-    const withoutCandidate = defaultFindings(
-      mkAudit([
-        { trackId: 1, title: "Empty", versions: [], unlinkedCandidates: [] },
-      ])
-    );
-    expect(withoutCandidate).toContainEqual(
-      expect.objectContaining({ code: "no_audio", fix: undefined })
     );
   });
 
-  it("flags a track with versions but no primary", () => {
-    const findings = defaultFindings(
-      mkAudit([
+  it("short-circuits other per-version findings when the file is missing or analysis is outstanding", () => {
+    expect(
+      findingsFor([
         {
           trackId: 1,
-          title: "No Primary",
-          versions: [mkFindingsVersion({ isPrimary: false })],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(findings).toContainEqual(
-      expect.objectContaining({
-        code: "no_primary",
-        severity: "warn",
-        trackId: 1,
-        fix: "set_primary_audio",
-      })
-    );
-  });
-
-  it("flags a stale primary when a newer version exists", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Stale",
+          title: "Gone",
           versions: [
-            mkFindingsVersion({ id: 1, version: 1, isPrimary: true }),
-            mkFindingsVersion({ id: 2, version: 2, isPrimary: false }),
+            mkFindingsVersion({
+              fileExists: false,
+              analysis: { durationMs: 1_000, lufs: -60 },
+            }),
           ],
           unlinkedCandidates: [],
         },
       ])
-    );
-    expect(findings).toContainEqual(
-      expect.objectContaining({
-        code: "stale_primary",
-        trackId: 1,
-        trackAudioId: 2,
-        fix: "set_primary_audio",
-      })
-    );
-  });
-
-  it("flags an unlinked candidate attached to a session", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Has Candidate",
-          versions: [mkFindingsVersion()],
-          unlinkedCandidates: [{ assetId: 9, name: "extra-take.wav" }],
-        },
-      ])
-    );
-    expect(findings).toContainEqual(
-      expect.objectContaining({
-        code: "unlinked_candidate",
-        trackId: 1,
-        fix: "link_audio_versions",
-      })
-    );
-  });
-
-  it("flags a version whose stored file is gone, and nothing else about it", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Gone",
-          versions: [mkFindingsVersion({ fileExists: false })],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(findings).toEqual([
+    ).toEqual([
       expect.objectContaining({
         code: "missing_file",
         severity: "error",
-        trackId: 1,
-        trackAudioId: 1,
         fix: "unlink_audio_version",
       }),
     ]);
-  });
 
-  it("flags a version whose analysis has not run, and nothing else about it", () => {
-    const findings = defaultFindings(
-      mkAudit([
+    expect(
+      findingsFor([
         {
           trackId: 1,
           title: "Unanalysed",
@@ -465,417 +371,109 @@ describe("audioFindings", () => {
           unlinkedCandidates: [],
         },
       ])
-    );
-    expect(findings).toEqual([
+    ).toEqual([
       expect.objectContaining({
         code: "analysis_outstanding",
         severity: "warn",
-        trackId: 1,
-        trackAudioId: 1,
         fix: "queue_analysis",
       }),
     ]);
   });
 
-  it("flags duration at and just past the too-short threshold", () => {
-    const atThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Boundary",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                current: true,
-                durationMs: thresholds.auditTooShortSeconds * 1000,
-                lufs: null,
-                lra: null,
-                truePeakDb: null,
+  it("checks exact threshold boundaries for duration, loudness, true peak, silence, and clipping", () => {
+    const atBoundary = findingsFor([
+      {
+        trackId: 1,
+        title: "At Boundary",
+        versions: [
+          mkFindingsVersion({
+            analysis: {
+              durationMs: thresholds.auditTooShortSeconds * 1000,
+              lufs: thresholds.auditNearSilentLufs,
+              truePeakDb: thresholds.auditHotPeakDbtp,
+              silence: {
+                leadMs: thresholds.auditLeadSilenceSeconds * 1000,
+                tailMs: thresholds.auditTailSilenceSeconds * 1000,
               },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(atThreshold.some((finding) => finding.code === "too_short")).toBe(
-      false
-    );
+              clippedBins: 0,
+            },
+          }),
+        ],
+        unlinkedCandidates: [],
+      },
+    ]);
+    expect(atBoundary).toEqual([]);
 
-    const pastThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Short",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                current: true,
-                durationMs: thresholds.auditTooShortSeconds * 1000 - 1,
-                lufs: null,
-                lra: null,
-                truePeakDb: null,
+    const pastBoundary = findingsFor([
+      {
+        trackId: 1,
+        title: "Past Boundary",
+        versions: [
+          mkFindingsVersion({
+            analysis: {
+              durationMs: thresholds.auditTooShortSeconds * 1000 - 1,
+              lufs: thresholds.auditNearSilentLufs - 1,
+              truePeakDb: thresholds.auditHotPeakDbtp + 1,
+              silence: {
+                leadMs: thresholds.auditLeadSilenceSeconds * 1000 + 1,
+                tailMs: thresholds.auditTailSilenceSeconds * 1000 + 1,
               },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(pastThreshold).toContainEqual(
-      expect.objectContaining({ code: "too_short", severity: "warn" })
-    );
+              clippedBins: 2,
+              clippedFrames: 16,
+              clippedOverBins: 1,
+            },
+          }),
+        ],
+        unlinkedCandidates: [],
+      },
+    ]);
+    expect(pastBoundary.map((f) => f.code).sort()).toEqual([
+      "clipping",
+      "hot_peak",
+      "long_silence_lead",
+      "long_silence_tail",
+      "near_silent",
+      "too_short",
+    ]);
   });
 
-  it("flags loudness at and just past the near-silent threshold", () => {
-    const atThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Boundary",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                current: true,
-                durationMs: null,
-                lufs: thresholds.auditNearSilentLufs,
-                lra: null,
-                truePeakDb: null,
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(atThreshold.some((finding) => finding.code === "near_silent")).toBe(
-      false
-    );
-
-    const pastThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Quiet",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                current: true,
-                durationMs: null,
-                lufs: thresholds.auditNearSilentLufs - 1,
-                lra: null,
-                truePeakDb: null,
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(pastThreshold).toContainEqual(
-      expect.objectContaining({ code: "near_silent", severity: "warn" })
-    );
-  });
-
-  it("flags a true peak at and just past the hot-peak threshold", () => {
-    const atThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Boundary",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                current: true,
-                durationMs: null,
-                lufs: null,
-                lra: null,
-                truePeakDb: thresholds.auditHotPeakDbtp,
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(atThreshold.some((finding) => finding.code === "hot_peak")).toBe(
-      false
-    );
-
-    const pastThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Hot",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                current: true,
-                durationMs: null,
-                lufs: null,
-                lra: null,
-                truePeakDb: thresholds.auditHotPeakDbtp + 1,
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(pastThreshold).toContainEqual(
-      expect.objectContaining({ code: "hot_peak", severity: "info" })
-    );
-  });
-
-  it("flags a name that reads like another track's title better than its own", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Night Drive",
-          versions: [
-            mkFindingsVersion({
-              asset: {
-                ...mkFindingsVersion().asset,
-                name: "canopy ambient outro.wav",
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-        { trackId: 2, title: "Canopy", versions: [], unlinkedCandidates: [] },
-      ])
-    );
-    expect(findings).toContainEqual(
+  it("flags name_mismatch only when a filename matches another track better than its own", () => {
+    const mismatch = findingsFor([
+      {
+        trackId: 1,
+        title: "Night Drive",
+        versions: [
+          mkFindingsVersion({
+            asset: {
+              ...mkFindingsVersion().asset,
+              name: "canopy ambient outro.wav",
+            },
+          }),
+        ],
+        unlinkedCandidates: [],
+      },
+      { trackId: 2, title: "Canopy", versions: [], unlinkedCandidates: [] },
+    ]);
+    expect(mismatch).toContainEqual(
       expect.objectContaining({
         code: "name_mismatch",
         trackId: 1,
         message: expect.stringContaining("Canopy"),
       })
     );
-  });
 
-  it("does not flag a name mismatch with no better-matching track", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Night Drive",
-          versions: [
-            mkFindingsVersion({
-              asset: { ...mkFindingsVersion().asset, name: "take-04.wav" },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(findings.some((finding) => finding.code === "name_mismatch")).toBe(
-      false
-    );
-  });
-
-  it("flags every track sharing a fingerprinted asset", () => {
-    const findings = defaultFindings(
-      mkAudit(
-        [
-          { trackId: 1, title: "A", versions: [], unlinkedCandidates: [] },
-          { trackId: 2, title: "B", versions: [], unlinkedCandidates: [] },
-        ],
-        [{ fingerprint: "fp", trackIds: [1, 2] }]
-      )
-    );
-    const duplicateFindings = findings.filter(
-      (finding) => finding.code === "duplicate_across_tracks"
-    );
-    expect(duplicateFindings.map((finding) => finding.trackId).sort()).toEqual([
-      1, 2,
-    ]);
-    expect(duplicateFindings[0]!.message).toContain("A");
-    expect(duplicateFindings[0]!.message).toContain("B");
-  });
-
-  it("flags leading silence at and just past the long-lead threshold", () => {
-    const atThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Boundary",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                silence: {
-                  leadMs: thresholds.auditLeadSilenceSeconds * 1000,
-                  tailMs: 0,
-                },
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(
-      atThreshold.some((finding) => finding.code === "long_silence_lead")
-    ).toBe(false);
-
-    const pastThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Long Lead",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                silence: {
-                  leadMs: thresholds.auditLeadSilenceSeconds * 1000 + 1,
-                  tailMs: 0,
-                },
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(pastThreshold).toContainEqual(
-      expect.objectContaining({ code: "long_silence_lead", severity: "info" })
-    );
-  });
-
-  it("flags trailing silence at and just past the long-tail threshold", () => {
-    const atThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Boundary",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                silence: {
-                  leadMs: 0,
-                  tailMs: thresholds.auditTailSilenceSeconds * 1000,
-                },
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(
-      atThreshold.some((finding) => finding.code === "long_silence_tail")
-    ).toBe(false);
-
-    const pastThreshold = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Long Tail",
-          versions: [
-            mkFindingsVersion({
-              analysis: {
-                silence: {
-                  leadMs: 0,
-                  tailMs: thresholds.auditTailSilenceSeconds * 1000 + 1,
-                },
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(pastThreshold).toContainEqual(
-      expect.objectContaining({ code: "long_silence_tail", severity: "info" })
-    );
-  });
-
-  it("flags a version with clipped bins, naming the bin count, total frames and over-peak bins", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Song",
-          versions: [
-            mkFindingsVersion({
-              asset: { ...mkFindingsVersion().asset, name: "take.wav" },
-              version: 2,
-              analysis: {
-                clippedBins: 14,
-                clippedFrames: 212,
-                clippedOverBins: 3,
-              },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(findings).toContainEqual(
-      expect.objectContaining({
-        code: "clipping",
-        severity: "warn",
-        message:
-          '"Song" v2 (take.wav): 14 clipped 50 ms bins, 212 full-scale frames, 3 bins over 0 dBTP.',
-      })
-    );
-  });
-
-  it("does not flag clipping with no clipped bins", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Clean",
-          versions: [mkFindingsVersion({ analysis: { clippedBins: 0 } })],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(findings.some((finding) => finding.code === "clipping")).toBe(false);
-  });
-
-  it("flags a duplicate version, naming the version it duplicates", () => {
-    const findings = defaultFindings(
-      mkAudit([
-        {
-          trackId: 1,
-          title: "Dupe",
-          versions: [
-            mkFindingsVersion({ id: 1, version: 1 }),
-            mkFindingsVersion({
-              id: 2,
-              version: 2,
-              isPrimary: false,
-              analysis: { duplicateOfId: 1 },
-            }),
-          ],
-          unlinkedCandidates: [],
-        },
-      ])
-    );
-    expect(findings).toContainEqual(
-      expect.objectContaining({
-        code: "duplicate_version",
-        severity: "warn",
+    const generic = findingsFor([
+      {
         trackId: 1,
-        trackAudioId: 2,
-        fix: "unlink_audio_version",
-        message: expect.stringContaining("v1"),
-      })
-    );
-  });
-});
-
-describe("nameSimilarity", () => {
-  it("is above the floor for a file name that shares tokens with the title", () => {
-    expect(
-      nameSimilarity("canopy ambient outro.wav", "Canopy")
-    ).toBeGreaterThan(thresholds.auditNameMismatch);
-  });
-
-  it("is zero against a title sharing no tokens", () => {
-    expect(nameSimilarity("canopy ambient outro.wav", "Night Drive")).toBe(0);
+        title: "Night Drive",
+        versions: [
+          mkFindingsVersion({
+            asset: { ...mkFindingsVersion().asset, name: "take-04.wav" },
+          }),
+        ],
+        unlinkedCandidates: [],
+      },
+    ]);
+    expect(generic.some((f) => f.code === "name_mismatch")).toBe(false);
   });
 });

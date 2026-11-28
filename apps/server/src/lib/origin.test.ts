@@ -8,33 +8,24 @@ function req(headers: Record<string, string>) {
 }
 
 describe("sameOrigin", () => {
-  it("returns the origin when it matches the host addressed", () => {
+  it("matches when origin host and port match the request host regardless of scheme", () => {
     expect(
       sameOrigin(
         req({ origin: "http://localhost:8080", host: "localhost:8080" })
       )
     ).toBe("http://localhost:8080");
-  });
-
-  it("matches on host alone, so the scheme need not agree", () => {
     expect(
       sameOrigin(req({ origin: "https://api.test", host: "api.test" }))
     ).toBe("https://api.test");
   });
 
-  it("rejects an origin pointing at another host", () => {
+  it("rejects foreign hosts, mismatched ports, and missing or unparseable headers", () => {
     expect(
       sameOrigin(req({ origin: "https://evil.test", host: "localhost:8080" }))
     ).toBeNull();
-  });
-
-  it("rejects a host that drops the port the origin names", () => {
     expect(
       sameOrigin(req({ origin: "http://localhost:8080", host: "localhost" }))
     ).toBeNull();
-  });
-
-  it("returns null when either header is missing or unparseable", () => {
     expect(sameOrigin(req({ host: "localhost:8080" }))).toBeNull();
     expect(sameOrigin(req({ origin: "not a url" }))).toBeNull();
     expect(sameOrigin(undefined)).toBeNull();

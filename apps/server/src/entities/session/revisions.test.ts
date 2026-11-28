@@ -14,11 +14,6 @@ import { setupSuite } from "../../test/fixtures.js";
 import { seedScale } from "../../test/priority.js";
 import { updateSession } from "./queries.js";
 
-/**
- * Every test needs a project to hang its sessions off; `afterAll` drops the
- * seeded projects and the cascade takes the sessions and their saves
- * with them.
- */
 const seededProjects: number[] = [];
 
 const kick: SessionSample = {
@@ -76,117 +71,48 @@ afterAll(async () => {
   }
 });
 
-describe("updateSession", () => {
-  it("records one save when the patch carries a new localFileUpdatedAt", async () => {
+describe("updateSession save recording", () => {
+  it("records deduplicated saves on new localFileUpdatedAt and tags DAW/sample patches as scan vs app", async () => {
     const projectId = await seedProject();
     const sessionId = await seedSession(projectId);
 
-    await updateSession(sessionId, { localFileUpdatedAt: new Date() });
-
-    expect(await savesFor(sessionId)).toHaveLength(1);
-  });
-
-  it("records no additional save when the patch repeats the same localFileUpdatedAt", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
-    const localFileUpdatedAt = new Date();
-
-    await updateSession(sessionId, { localFileUpdatedAt });
-    expect(await savesFor(sessionId)).toHaveLength(1);
-
-    await updateSession(sessionId, { localFileUpdatedAt });
-
-    expect(await savesFor(sessionId)).toHaveLength(1);
-  });
-
-  it("marks a patch carrying DAW fields as a scan", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
-
-    await updateSession(sessionId, {
-      localFileUpdatedAt: new Date(),
-      tempo: "128",
-    });
-
-    const [save] = await savesFor(sessionId);
-    expect(save?.source).toBe("scan");
-  });
-
-  it("marks a patch carrying only the file time as an in-app save", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
-
-    await updateSession(sessionId, { localFileUpdatedAt: new Date() });
-
-    const [save] = await savesFor(sessionId);
-    expect(save?.source).toBe("app");
-  });
-
-  it("records no save when the patch carries no localFileUpdatedAt", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
-
+    // No localFileUpdatedAt -> no save.
     await updateSession(sessionId, { name: unique("Renamed") });
-
     expect(await savesFor(sessionId)).toHaveLength(0);
-  });
 
-  it("copies the sample rows' paths, in position order, into a new save's meta", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
+    // Time-only -> app save, deduplicated on repeat.
+    const t1 = new Date();
+    await updateSession(sessionId, { localFileUpdatedAt: t1 });
+    await updateSession(sessionId, { localFileUpdatedAt: t1 });
+    const afterT1 = await savesFor(sessionId);
+    expect(afterT1).toHaveLength(1);
+    expect(afterT1[0]?.source).toBe("app");
 
+    // DAW fields or samples -> scan save with ordered samplePaths snapshot.
+    const t2 = new Date(t1.getTime() + 60_000);
     await updateSession(sessionId, {
-      localFileUpdatedAt: new Date(),
+      localFileUpdatedAt: t2,
+      tempo: "128",
       samples: [snare, kick],
     });
-
-    const [save] = await savesFor(sessionId);
-    expect(save?.meta?.samplePaths).toEqual([snare.path, kick.path]);
-  });
-
-  it("copies the existing rows' paths when the patch carries no samples", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
-    await updateSession(sessionId, { samples: [kick] });
-
-    await updateSession(sessionId, { localFileUpdatedAt: new Date() });
-
-    const [save] = await savesFor(sessionId);
-    expect(save?.meta?.samplePaths).toEqual([kick.path]);
-    expect(save?.source).toBe("app");
-  });
-
-  it("deletes the rows on null samples and records an empty path list", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
-    await updateSession(sessionId, { samples: [kick] });
-
-    await updateSession(sessionId, {
-      localFileUpdatedAt: new Date(),
-      samples: null,
+    const afterT2 = await savesFor(sessionId);
+    expect(afterT2).toHaveLength(2);
+    expect(afterT2[1]).toMatchObject({
+      source: "scan",
+      meta: expect.objectContaining({ samplePaths: [snare.path, kick.path] }),
     });
 
+    // Clearing samples with null removes rows and records empty path list.
+    const t3 = new Date(t2.getTime() + 60_000);
+    await updateSession(sessionId, { localFileUpdatedAt: t3, samples: null });
     expect(
       (await samplesForSessions([sessionId])).get(sessionId)
     ).toBeUndefined();
-    const [save] = await savesFor(sessionId);
-    expect(save?.meta?.samplePaths).toEqual([]);
+    const afterT3 = await savesFor(sessionId);
+    expect(afterT3[2]?.meta?.samplePaths).toEqual([]);
   });
 
-  it("marks a patch carrying samples as a scan", async () => {
-    const projectId = await seedProject();
-    const sessionId = await seedSession(projectId);
-
-    await updateSession(sessionId, {
-      localFileUpdatedAt: new Date(),
-      samples: [kick],
-    });
-
-    const [save] = await savesFor(sessionId);
-    expect(save?.source).toBe("scan");
-  });
-
-  it("leaves no row update, sample rows or save when a write inside the patch fails", async () => {
+  it("rolls back row, samples, and save atomically when a write inside updateSession fails", async () => {
     const projectId = await seedProject();
     const name = unique("Untouched");
     const sessionId = await seedSession(projectId, { name });
@@ -196,7 +122,6 @@ describe("updateSession", () => {
       updateSession(sessionId, {
         name: unique("Renamed"),
         localFileUpdatedAt: new Date(),
-        // Postgres refuses a NUL byte in text, after the row update ran.
         samples: [{ ...snare, path: "/samples/\u0000.wav" }],
       })
     ).rejects.toThrow();
@@ -213,11 +138,10 @@ describe("updateSession", () => {
   });
 });
 
-describe("session save routes", () => {
+describe("session save and heatmap routes", () => {
   const suite = setupSuite("Session Saves Routes");
   const { requireProject, request, mkSession, mkTrack, mkCollection } = suite;
 
-  /** Records one save against a session, by the path the session was made with. */
   async function observe(localFilepath: string, at: number) {
     const [session] = await db
       .select({ id: sessions.id })
@@ -239,7 +163,6 @@ describe("session save routes", () => {
     expect(stored).toBe(1);
   }
 
-  /** The save count the heatmap reports for `day` under the given filters. */
   async function heatmapCount(query: string, day: string) {
     const from = Date.UTC(2026, 3, 1);
     const to = Date.UTC(2026, 3, 30);
@@ -252,118 +175,83 @@ describe("session save routes", () => {
     return days.find((d) => d.day === day)?.saves ?? 0;
   }
 
-  it("lets a viewer read a session's saves and refuses an outsider", async () => {
+  it("gates session saves on project membership and rejects unknown time zones with 400", async () => {
     requireProject();
     const session = await mkSession({ localFilepath: unique("/mix/b.als") });
 
-    const viewerRes = await request("viewer", `/sessions/${session.id}/saves`);
-    expect(viewerRes.status).toBe(200);
-    expect(await viewerRes.json()).toEqual([]);
-
-    const outsiderRes = await request(
-      "outsider",
-      `/sessions/${session.id}/saves`
-    );
-    expect(outsiderRes.status).toBe(404);
+    expect(
+      (await request("viewer", `/sessions/${session.id}/saves`)).status
+    ).toBe(200);
+    expect(
+      (await request("outsider", `/sessions/${session.id}/saves`)).status
+    ).toBe(404);
+    expect(
+      (
+        await request(
+          "viewer",
+          `/projects/${suite.projectId}/heatmap?from=0&to=1&tz=Not/AZone`
+        )
+      ).status
+    ).toBe(400);
   });
 
-  it("buckets a 23:30 UTC save into the next day under Australia/Sydney but the same day under UTC", async () => {
+  it("buckets saves by requested timezone and aggregates across projects on /me/heatmap", async () => {
     requireProject();
-
     const localFilepath = unique("/mix/heatmap.als");
     await mkSession({ name: "Heatmap Session", localFilepath });
 
-    const saveAt = Date.UTC(2026, 0, 15, 23, 30, 0);
-    await observe(localFilepath, saveAt);
+    await observe(localFilepath, Date.UTC(2026, 0, 15, 23, 30, 0));
 
     const from = Date.UTC(2026, 0, 15, 0, 0, 0);
     const to = Date.UTC(2026, 0, 17, 0, 0, 0);
 
-    const utcRes = await request(
-      "viewer",
-      `/projects/${suite.projectId}/heatmap?from=${from}&to=${to}&tz=UTC`
-    );
-    expect(utcRes.status).toBe(200);
-    const utcDays = (await utcRes.json()) as {
-      day: string;
-      saves: number;
-    }[];
+    const utcDays = (await (
+      await request(
+        "viewer",
+        `/projects/${suite.projectId}/heatmap?from=${from}&to=${to}&tz=UTC`
+      )
+    ).json()) as { day: string; saves: number }[];
     expect(utcDays.find((d) => d.day === "2026-01-15")?.saves).toBe(1);
     expect(utcDays.find((d) => d.day === "2026-01-16")).toBeUndefined();
 
-    const sydneyRes = await request(
-      "viewer",
-      `/projects/${suite.projectId}/heatmap?from=${from}&to=${to}&tz=Australia/Sydney`
-    );
-    expect(sydneyRes.status).toBe(200);
-    const sydneyDays = (await sydneyRes.json()) as {
-      day: string;
-      saves: number;
-    }[];
+    const sydneyDays = (await (
+      await request(
+        "viewer",
+        `/projects/${suite.projectId}/heatmap?from=${from}&to=${to}&tz=Australia/Sydney`
+      )
+    ).json()) as { day: string; saves: number }[];
     expect(sydneyDays.find((d) => d.day === "2026-01-16")?.saves).toBe(1);
     expect(sydneyDays.find((d) => d.day === "2026-01-15")).toBeUndefined();
-  });
 
-  it("counts a member's projects on the cross-project heatmap", async () => {
-    requireProject();
-
-    const localFilepath = unique("/mix/me.als");
-    await mkSession({ name: "Me Heatmap", localFilepath });
-
-    const saveAt = Date.UTC(2026, 2, 3, 10, 0, 0);
-    await observe(localFilepath, saveAt);
-
-    const from = Date.UTC(2026, 2, 1, 0, 0, 0);
-    const to = Date.UTC(2026, 2, 5, 0, 0, 0);
-    const res = await request(
-      "viewer",
-      `/me/heatmap?from=${from}&to=${to}&tz=UTC`
-    );
-
-    expect(res.status).toBe(200);
-    const days = (await res.json()) as {
-      day: string;
-      saves: number;
-      projects: number;
-    }[];
-    expect(days.find((d) => d.day === "2026-03-03")).toMatchObject({
+    const meDays = (await (
+      await request("viewer", `/me/heatmap?from=${from}&to=${to}&tz=UTC`)
+    ).json()) as { day: string; saves: number; projects: number }[];
+    expect(meDays.find((d) => d.day === "2026-01-15")).toMatchObject({
       saves: 1,
       projects: 1,
     });
   });
 
-  it("narrows to sessions on tracks in one collection", async () => {
+  it("narrows project heatmap by collection, label, daw, and combined AND filters", async () => {
     requireProject();
-
-    const inCollection = unique("/mix/in-coll.als");
-    const outside = unique("/mix/out-coll.als");
-    const trackId = await mkTrack(unique("Collected"));
+    const trackId = await mkTrack(unique("Filtered"));
     const collectionId = await mkCollection(unique("A Collection"));
     await db.insert(collectionTracks).values({ collectionId, trackId });
 
-    await mkSession({ name: "In", localFilepath: inCollection, trackId });
-    await mkSession({ name: "Out", localFilepath: outside });
-
-    const at = Date.UTC(2026, 3, 10, 12, 0, 0);
-    await observe(inCollection, at);
-    await observe(outside, at);
-
-    expect(await heatmapCount("", "2026-04-10")).toBe(2);
-    expect(
-      await heatmapCount(`collectionId=${collectionId}`, "2026-04-10")
-    ).toBe(1);
-  });
-
-  it("narrows to sessions carrying one label", async () => {
-    requireProject();
-
-    const labelled = unique("/mix/labelled.als");
-    const plain = unique("/mix/plain.als");
-    const session = await mkSession({
-      name: "Tagged",
-      localFilepath: labelled,
+    const matchPath = unique("/mix/match.als");
+    const otherDawPath = unique("/mix/other.logicx");
+    const matched = await mkSession({
+      name: "Match",
+      localFilepath: matchPath,
+      trackId,
+      daw: "ableton",
     });
-    await mkSession({ name: "Untagged", localFilepath: plain });
+    await mkSession({
+      name: "Other DAW",
+      localFilepath: otherDawPath,
+      trackId,
+      daw: "logic-pro",
+    });
 
     const [label] = await db
       .insert(labels)
@@ -372,68 +260,20 @@ describe("session save routes", () => {
     await db.insert(entityLabels).values({
       labelId: label!.id,
       entityType: "session",
-      entityId: session.id,
-    });
-
-    const at = Date.UTC(2026, 3, 11, 12, 0, 0);
-    await observe(labelled, at);
-    await observe(plain, at);
-
-    expect(await heatmapCount("", "2026-04-11")).toBe(2);
-    expect(await heatmapCount(`labelId=${label!.id}`, "2026-04-11")).toBe(1);
-  });
-
-  it("narrows to one DAW", async () => {
-    requireProject();
-
-    const ableton = unique("/mix/live.als");
-    const logic = unique("/mix/logic.logicx");
-    await mkSession({ name: "Live", localFilepath: ableton, daw: "ableton" });
-    await mkSession({ name: "Logic", localFilepath: logic, daw: "logic-pro" });
-
-    const at = Date.UTC(2026, 3, 12, 12, 0, 0);
-    await observe(ableton, at);
-    await observe(logic, at);
-
-    expect(await heatmapCount("", "2026-04-12")).toBe(2);
-    expect(await heatmapCount("daw=logic-pro", "2026-04-12")).toBe(1);
-  });
-
-  it("combines filters rather than widening on each one", async () => {
-    requireProject();
-
-    const both = unique("/mix/both.als");
-    const trackOnly = unique("/mix/track-only.als");
-    const trackId = await mkTrack(unique("Filtered"));
-    await mkSession({
-      name: "Both",
-      localFilepath: both,
-      trackId,
-      daw: "ableton",
-    });
-    await mkSession({
-      name: "Track only",
-      localFilepath: trackOnly,
-      trackId,
-      daw: "logic-pro",
+      entityId: matched.id,
     });
 
     const at = Date.UTC(2026, 3, 13, 12, 0, 0);
-    await observe(both, at);
-    await observe(trackOnly, at);
+    await observe(matchPath, at);
+    await observe(otherDawPath, at);
 
-    expect(await heatmapCount(`trackId=${trackId}`, "2026-04-13")).toBe(2);
+    expect(
+      await heatmapCount(`collectionId=${collectionId}`, "2026-04-13")
+    ).toBe(2);
+    expect(await heatmapCount(`labelId=${label!.id}`, "2026-04-13")).toBe(1);
+    expect(await heatmapCount("daw=logic-pro", "2026-04-13")).toBe(1);
     expect(
       await heatmapCount(`trackId=${trackId}&daw=ableton`, "2026-04-13")
     ).toBe(1);
-  });
-
-  it("rejects an unknown time zone with 400", async () => {
-    requireProject();
-    const res = await request(
-      "viewer",
-      `/projects/${suite.projectId}/heatmap?from=0&to=1&tz=Not/AZone`
-    );
-    expect(res.status).toBe(400);
   });
 });

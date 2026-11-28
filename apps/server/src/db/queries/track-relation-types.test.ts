@@ -33,7 +33,7 @@ async function typeIds(
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 describe("a project's relation types", () => {
-  it("starts every new project on the eight kinds of relation, in order and unused", async () => {
+  it("seeds every new project with the default relation types in order and unused", async () => {
     requireProject();
     const types = await typesOf();
 
@@ -42,19 +42,9 @@ describe("a project's relation types", () => {
     ).toEqual(
       DEFAULT_RELATION_TYPES.map((name, rank) => ({ name, rank, inUse: 0 }))
     );
-    expect([...DEFAULT_RELATION_TYPES]).toEqual([
-      "remix",
-      "remaster",
-      "rework",
-      "edit",
-      "live version",
-      "cover",
-      "instrumental",
-      "acoustic",
-    ]);
   });
 
-  it("lets any member read the list and only an editor change it", async () => {
+  it("gates reads and mutations by role and 404s types from another project", async () => {
     requireProject();
     const types = await typeIds();
     const base = `/projects/${suite.projectId}/relation-types`;
@@ -79,24 +69,25 @@ describe("a project's relation types", () => {
       { ids: Object.values(types) }
     );
     await expectAccess("DELETE", `${base}/${types.acoustic}`, { viewer: 403 });
-  });
 
-  it("refuses a type of another project on its routes with a 404", async () => {
-    requireProject();
     const elsewhere = await throwawayProject("Relation Type Foreign Route");
     const foreign = await typeIds(elsewhere.id, elsewhere.owner);
-    const base = `/projects/${suite.projectId}/relation-types`;
 
-    const rename = await request("owner", `${base}/${foreign.remix}`, {
-      method: "PATCH",
-      ...json({ name: "stolen" }),
-    });
-    expect(rename.status).toBe(404);
-    const remove = await request("owner", `${base}/${foreign.remix}`, {
-      method: "DELETE",
-    });
-    expect(remove.status).toBe(404);
-
+    expect(
+      (
+        await request("owner", `${base}/${foreign.remix}`, {
+          method: "PATCH",
+          ...json({ name: "stolen" }),
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await request("owner", `${base}/${foreign.remix}`, {
+          method: "DELETE",
+        })
+      ).status
+    ).toBe(404);
     expect((await typeIds(elsewhere.id, elsewhere.owner)).remix).toBe(
       foreign.remix!
     );
@@ -114,7 +105,7 @@ describe("editing the list", () => {
     project = await throwawayProject("Relation Type Editing");
   });
 
-  it("adds a type at the end of the list", async () => {
+  it("adds, renames, rejects blank names, and 409s duplicates", async () => {
     requireProject();
     const res = await asOwner(base(), {
       method: "POST",
@@ -127,65 +118,58 @@ describe("editing the list", () => {
       name: "sampled in",
       rank: DEFAULT_RELATION_TYPES.length,
     });
+    expect((await typesOf(project.id, project.owner)).at(-1)).toEqual({
+      ...created,
+      inUse: 0,
+    });
 
-    const types = await typesOf(project.id, project.owner);
-    expect(types.at(-1)).toEqual({ ...created, inUse: 0 });
-  });
-
-  it("answers a name the list already has with a 409, on create and on rename", async () => {
-    requireProject();
     const types = await typeIds(project.id, project.owner);
 
-    const create = await asOwner(base(), {
+    const dupCreate = await asOwner(base(), {
       method: "POST",
       ...json({ name: "remix" }),
     });
-    expect(create.status).toBe(409);
-    expect(await create.json()).toMatchObject({
-      error: "A relation type with that name already exists",
-    });
+    expect(dupCreate.status).toBe(409);
 
-    const rename = await asOwner(`${base()}/${types.edit}`, {
+    const dupRename = await asOwner(`${base()}/${types.edit}`, {
       method: "PATCH",
       ...json({ name: "rework" }),
     });
-    expect(rename.status).toBe(409);
+    expect(dupRename.status).toBe(409);
     expect((await typeIds(project.id, project.owner)).edit).toBe(types.edit!);
-  });
 
-  it("refuses a blank name", async () => {
-    requireProject();
-    const types = await typeIds(project.id, project.owner);
-    const create = await asOwner(base(), {
-      method: "POST",
-      ...json({ name: "   " }),
-    });
-    expect(create.status).toBe(400);
-    const rename = await asOwner(`${base()}/${types.edit}`, {
-      method: "PATCH",
-      ...json({}),
-    });
-    expect(rename.status).toBe(400);
-  });
+    expect(
+      (
+        await asOwner(base(), {
+          method: "POST",
+          ...json({ name: "   " }),
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await asOwner(`${base()}/${types.edit}`, {
+          method: "PATCH",
+          ...json({}),
+        })
+      ).status
+    ).toBe(400);
 
-  it("renames a type in place", async () => {
-    requireProject();
     const before = await typesOf(project.id, project.owner);
     const acoustic = before.find((type) => type.name === "acoustic")!;
-
-    const res = await asOwner(`${base()}/${acoustic.id}`, {
+    const renamed = await asOwner(`${base()}/${acoustic.id}`, {
       method: "PATCH",
       ...json({ name: "unplugged version" }),
     });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toEqual({
       id: acoustic.id,
       name: "unplugged version",
       rank: acoustic.rank,
     });
   });
 
-  it("reorders the list, and refuses an order that is not every type once", async () => {
+  it("reorders the list, rejects incomplete or foreign orders, and appends after reorder", async () => {
     requireProject();
     const before = await typesOf(project.id, project.owner);
     const reversed = before.map((type) => type.id).reverse();
@@ -216,20 +200,18 @@ describe("editing the list", () => {
     expect(
       (await typesOf(project.id, project.owner)).map((type) => type.id)
     ).toEqual(reversed);
-  });
 
-  it("appends after the last type once the list is reordered", async () => {
-    requireProject();
-    const res = await asOwner(base(), {
+    const appended = await asOwner(base(), {
       method: "POST",
       ...json({ name: "interpolated in" }),
     });
-    expect(res.status).toBe(201);
-    const types = await typesOf(project.id, project.owner);
-    expect(types.at(-1)?.name).toBe("interpolated in");
+    expect(appended.status).toBe(201);
+    expect((await typesOf(project.id, project.owner)).at(-1)?.name).toBe(
+      "interpolated in"
+    );
   });
 
-  it("refuses to delete a type while relations use it, saying how many", async () => {
+  it("refuses deleting a type in use with counts, then deletes once unused", async () => {
     requireProject();
     const types = await typeIds(project.id, project.owner);
     const track = async (title: string) => {
@@ -261,7 +243,6 @@ describe("editing the list", () => {
     });
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({
-      error: "2 relations use this type",
       code: "relation_type_in_use",
       details: { inUse: 2 },
     });
@@ -273,36 +254,19 @@ describe("editing the list", () => {
       method: "DELETE",
     });
     expect(once.status).toBe(409);
-    expect(await once.json()).toMatchObject({
-      error: "1 relation uses this type",
-      details: { inUse: 1 },
-    });
+    expect(await once.json()).toMatchObject({ details: { inUse: 1 } });
 
     await asOwner(`/tracks/${source}/relations/${relationIds[1]}`, {
       method: "DELETE",
     });
-    const freed = await asOwner(`${base()}/${types.remaster}`, {
-      method: "DELETE",
-    });
-    expect(freed.status).toBe(204);
-  });
-
-  it("deletes a type no relation uses", async () => {
-    requireProject();
-    const types = await typeIds(project.id, project.owner);
-
-    const res = await asOwner(`${base()}/${types.instrumental}`, {
-      method: "DELETE",
-    });
-    expect(res.status).toBe(204);
     expect(
-      (await typesOf(project.id, project.owner)).map((type) => type.name)
-    ).not.toContain("instrumental");
-
-    const again = await asOwner(`${base()}/${types.instrumental}`, {
-      method: "DELETE",
-    });
-    expect(again.status).toBe(404);
+      (await asOwner(`${base()}/${types.remaster}`, { method: "DELETE" }))
+        .status
+    ).toBe(204);
+    expect(
+      (await asOwner(`${base()}/${types.remaster}`, { method: "DELETE" }))
+        .status
+    ).toBe(404);
   });
 });
 

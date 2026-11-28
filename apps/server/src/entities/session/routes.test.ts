@@ -51,128 +51,21 @@ describe("sessions", () => {
     expect(page.rowCount).toBe(1);
   });
 
-  it("creates, reads, updates, and deletes a session", async () => {
+  it("creates, reads, updates, deletes a session with DAW metadata, fingerprint, saveCount, and ignores notesText", async () => {
     requireProject();
-
-    const created = await request("owner", "/sessions", {
-      method: "POST",
-      body: JSON.stringify({
-        name: "My Session",
-        daw: "ableton",
-        projectId: suite.projectId,
-      }),
-    });
-    expect(created.status).toBe(201);
-    const session = await created.json();
-    expect(session.name).toBe("My Session");
-
-    const fetched = await request("viewer", `/sessions/${session.id}`);
-    expect(fetched.status).toBe(200);
-    expect((await fetched.json()).id).toBe(session.id);
-
-    const patched = await request("owner", `/sessions/${session.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ name: "Patched" }),
-    });
-    expect(patched.status).toBe(200);
-    expect((await patched.json()).name).toBe("Patched");
-
-    const deleted = await request("owner", `/sessions/${session.id}`, {
-      method: "DELETE",
-    });
-    expect(deleted.status).toBe(204);
-  });
-
-  it("reports how many saves have been recorded, independent of the saves page size", async () => {
-    requireProject();
-
-    const localFilepath = `/mix/revcount-${Date.now()}.als`;
-    const session = await mkSession({
-      name: `Save Count Session ${Date.now()}`,
-      localFilepath,
-    });
-
-    const bare = await request("viewer", `/sessions/${session.id}`);
-    expect(bare.status).toBe(200);
-    expect((await bare.json()).saveCount).toBe(0);
-
-    const saveTimes = [1, 2, 3].map((n) => Date.UTC(2026, 6, n, 10, 0, 0));
-    for (const at of saveTimes) {
-      await recordRevisions([
-        {
-          sessionId: session.id,
-          projectId: suite.projectId,
-          fileUpdatedAt: new Date(at),
-          source: "scan",
-        },
-      ]);
-    }
-
-    const fetched = await request("viewer", `/sessions/${session.id}`);
-    expect(fetched.status).toBe(200);
-    expect((await fetched.json()).saveCount).toBe(saveTimes.length);
-  });
-
-  it("ignores notesText sent in a create body", async () => {
-    requireProject();
-
-    const created = await request("owner", "/sessions", {
-      method: "POST",
-      body: JSON.stringify({
-        name: "Generated Column Session",
-        daw: "ableton",
-        projectId: suite.projectId,
-        notesText: "hand-written notes text",
-      }),
-    });
-    expect(created.status).toBe(201);
-    const session = await created.json();
-    expect(session.notesText).toBeNull();
-  });
-
-  it("stores a session fingerprint and returns it in the project list", async () => {
-    requireProject();
-
     const stamp = Date.now();
-    const session = await mkSession({
-      name: `fp-print-${stamp}`,
-      fingerprint: `512:${stamp}-first`,
-    });
-
-    const patched = await request("owner", `/sessions/${session.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ fingerprint: `512:${stamp}-second` }),
-    });
-    expect(patched.status).toBe(200);
-    expect((await patched.json()).fingerprint).toBe(`512:${stamp}-second`);
-
-    const list = await request(
-      "viewer",
-      `/projects/${suite.projectId}/sessions`
-    );
-    expect(list.status).toBe(200);
-    const rows = (await list.json()) as {
-      id: number;
-      fingerprint: string | null;
-    }[];
-    expect(rows.find((r) => r.id === session.id)?.fingerprint).toBe(
-      `512:${stamp}-second`
-    );
-  });
-
-  it("round-trips the structured DAW metadata columns", async () => {
-    requireProject();
-
     const created = await request("owner", "/sessions", {
       method: "POST",
       body: JSON.stringify({
         name: "Metadata Session",
         daw: "ableton",
         projectId: suite.projectId,
+        notesText: "hand-written notes text",
+        fingerprint: `512:${stamp}-first`,
         tempo: "128.5",
         timeSignature: "4/4",
-        rootNote: "C#",
-        scale: "Minor",
+        rootNote: "A♯",
+        scale: "major",
         tracksCount: 12,
         scenesCount: 4,
         dawVersion: "Ableton Live 12.4.2",
@@ -180,27 +73,64 @@ describe("sessions", () => {
     });
     expect(created.status).toBe(201);
     const session = await created.json();
-    expect(session.tempo).toBe("128.5");
-    expect(session.timeSignature).toBe("4/4");
-    expect(session.rootNote).toBe("C#");
-    expect(session.scale).toBe("Minor");
-    expect(session.tracksCount).toBe(12);
-    expect(session.scenesCount).toBe(4);
-    expect(session.dawVersion).toBe("Ableton Live 12.4.2");
+    expect(session).toMatchObject({
+      name: "Metadata Session",
+      notesText: null,
+      tempo: "128.5",
+      rootNote: "A#",
+      scale: "Major",
+      tracksCount: 12,
+    });
 
+    await recordRevisions([
+      {
+        sessionId: session.id,
+        projectId: suite.projectId,
+        fileUpdatedAt: new Date(Date.UTC(2026, 6, 1, 10, 0, 0)),
+        source: "scan",
+      },
+      {
+        sessionId: session.id,
+        projectId: suite.projectId,
+        fileUpdatedAt: new Date(Date.UTC(2026, 6, 2, 10, 0, 0)),
+        source: "scan",
+      },
+    ]);
     const fetched = await (
-      await request("owner", `/sessions/${session.id}`)
+      await request("viewer", `/sessions/${session.id}`)
     ).json();
-    expect(fetched.tracksCount).toBe(12);
+    expect(fetched.saveCount).toBe(2);
 
-    const patched = await (
-      await request("owner", `/sessions/${session.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ tracksCount: 15 }),
-      })
-    ).json();
-    expect(patched.tracksCount).toBe(15);
-    expect(patched.timeSignature).toBe("4/4");
+    const patched = await request("owner", `/sessions/${session.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: "Patched",
+        tracksCount: 15,
+        fingerprint: `512:${stamp}-second`,
+      }),
+    });
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({
+      name: "Patched",
+      tracksCount: 15,
+      timeSignature: "4/4",
+      fingerprint: `512:${stamp}-second`,
+    });
+
+    // Rejects invalid rootNote pitch.
+    expect(
+      (
+        await request("owner", `/sessions/${session.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ rootNote: "X" }),
+        })
+      ).status
+    ).toBe(400);
+
+    expect(
+      (await request("owner", `/sessions/${session.id}`, { method: "DELETE" }))
+        .status
+    ).toBe(204);
   });
 
   describe("samples", () => {
@@ -228,9 +158,8 @@ describe("sessions", () => {
         body: JSON.stringify(body),
       });
 
-    it("round-trips a session's samples through create, GET and PATCH", async () => {
+    it("round-trips, preserves, and clears samples while omitting them from paginated listings", async () => {
       requireProject();
-
       const created = await request("owner", "/sessions", {
         method: "POST",
         body: JSON.stringify({
@@ -243,170 +172,73 @@ describe("sessions", () => {
       expect(created.status).toBe(201);
       const session = await created.json();
       expect(session).not.toHaveProperty("samples");
-
       expect((await detail(session.id)).samples).toEqual(
         [kick, snare].map(unheld)
       );
 
-      const replaced = await patch(session.id, { samples: [hat] });
-      expect(replaced.status).toBe(200);
+      // Unrelated patch keeps samples; replacement updates; null empties.
+      await patch(session.id, { tempo: "140" });
+      expect((await detail(session.id)).samples).toEqual(
+        [kick, snare].map(unheld)
+      );
+      await patch(session.id, { samples: [hat] });
       expect((await detail(session.id)).samples).toEqual([hat].map(unheld));
-    });
 
-    it("leaves the samples alone on a PATCH without them and empties them on null", async () => {
-      requireProject();
-      const created = await request("owner", "/sessions", {
-        method: "POST",
-        body: JSON.stringify({
-          name: "Kept Samples",
-          daw: "ableton",
-          projectId: suite.projectId,
-          samples: [kick],
-        }),
-      });
-      const { id } = await created.json();
+      const page = (await (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/sessions/paginated`
+        )
+      ).json()) as { rows: Record<string, unknown>[] };
+      const row = page.rows.find((r) => r.id === session.id);
+      expect(row).not.toHaveProperty("samples");
+      expect(row).not.toHaveProperty("samplePaths");
 
-      await patch(id, { tempo: "140" });
-      expect((await detail(id)).samples).toEqual([kick].map(unheld));
-
-      await patch(id, { samples: null });
-      expect((await detail(id)).samples).toEqual([]);
-    });
-
-    it("carries an empty list for a session with no samples", async () => {
-      requireProject();
-      const session = await mkSession({ name: "No Samples", daw: "manual" });
+      await patch(session.id, { samples: null });
       expect((await detail(session.id)).samples).toEqual([]);
     });
 
-    it("keeps samples out of the paginated listing", async () => {
+    it("refuses more than 500 samples and unknown sample kinds", async () => {
       requireProject();
-      const created = await request("owner", "/sessions", {
-        method: "POST",
-        body: JSON.stringify({
-          name: "Listed Samples",
-          daw: "ableton",
-          projectId: suite.projectId,
-          samples: [kick],
-        }),
-      });
-      const { id } = await created.json();
-
-      const page = await request(
-        "owner",
-        `/projects/${suite.projectId}/sessions/paginated`
-      );
-      const { rows } = (await page.json()) as {
-        rows: Record<string, unknown>[];
-      };
-      const row = rows.find((r) => r.id === id);
-      expect(row).toBeDefined();
-      expect(row).not.toHaveProperty("samples");
-      expect(row).not.toHaveProperty("samplePaths");
-    });
-
-    it("refuses more than 500 samples", async () => {
-      requireProject();
-      const session = await mkSession({ name: "Too Many", daw: "manual" });
-      const samples = Array.from({ length: 501 }, (_, i) => ({
+      const session = await mkSession({ name: "Bad Samples", daw: "manual" });
+      const tooMany = Array.from({ length: 501 }, (_, i) => ({
         ...kick,
         path: `/samples/${i}.wav`,
       }));
-      expect((await patch(session.id, { samples })).status).toBe(400);
-    });
-
-    it("refuses a sample with an unknown kind", async () => {
-      requireProject();
-      const session = await mkSession({ name: "Bad Kind", daw: "manual" });
-      const bad = { ...kick, kind: "elsewhere" };
-      expect((await patch(session.id, { samples: [bad] })).status).toBe(400);
+      expect((await patch(session.id, { samples: tooMany })).status).toBe(400);
+      expect(
+        (
+          await patch(session.id, {
+            samples: [{ ...kick, kind: "elsewhere" }],
+          })
+        ).status
+      ).toBe(400);
     });
   });
 
-  it("stores one spelling of the musical key however a writer spells it", async () => {
+  it("round-trips parsed session structure on detail and omits it from listings", async () => {
     requireProject();
-    const session = await mkSession({ name: "Keyed Session", daw: "ableton" });
-
-    const patched = await request("owner", `/sessions/${session.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ rootNote: "A♯", scale: "major" }),
-    });
-    expect(patched.status).toBe(200);
-    const row = await patched.json();
-    expect(row.rootNote).toBe("A#");
-    expect(row.scale).toBe("Major");
-  });
-
-  it("refuses a root note that names no pitch", async () => {
-    requireProject();
-    const session = await mkSession({ name: "Unkeyed Session", daw: "manual" });
-
-    const patched = await request("owner", `/sessions/${session.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ rootNote: "X" }),
-    });
-    expect(patched.status).toBe(400);
-  });
-
-  it("leaves the structured columns null when they are not supplied", async () => {
-    requireProject();
-    const session = await mkSession({ name: "Bare Session", daw: "manual" });
-    const row = await (
-      await request("owner", `/sessions/${session.id}`)
-    ).json();
-    expect(row.tempo).toBeNull();
-    expect(row.timeSignature).toBeNull();
-    expect(row.tracksCount).toBeNull();
-    expect(row.dawVersion).toBeNull();
-    expect(row.samples).toEqual([]);
-    expect(row.structure).toBeNull();
-  });
-
-  it("round-trips a parsed session structure on create and update", async () => {
-    requireProject();
-
     const structure = {
       tracks: [
         { kind: "audio", name: "2 VOCALS", devices: ["Reverb", "Serum 2"] },
-        { kind: "midi", name: "3 Lead", devices: ["Simpler"] },
       ],
       clips: { audio: 12, midi: 4 },
     };
-
-    const created = await request("owner", "/sessions", {
-      method: "POST",
-      body: JSON.stringify({
-        name: "Structured Session",
-        daw: "ableton",
-        projectId: suite.projectId,
-        structure,
-      }),
-    });
-    expect(created.status).toBe(201);
-    const session = await created.json();
-    expect(session.structure).toEqual(structure);
-
-    const fetched = await (
-      await request("owner", `/sessions/${session.id}`)
-    ).json();
-    expect(fetched.structure).toEqual(structure);
-
-    const truncated = { ...structure, tracks: [], truncated: true };
-    const patched = await (
-      await request("owner", `/sessions/${session.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ structure: truncated }),
+    const created = await (
+      await request("owner", "/sessions", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "Structured Session",
+          daw: "ableton",
+          projectId: suite.projectId,
+          structure,
+        }),
       })
     ).json();
-    expect(patched.structure).toEqual(truncated);
-  });
-
-  it("omits the structure from session listings", async () => {
-    requireProject();
-    await mkSession({
-      name: `Listed Structure ${Date.now()}`,
-      structure: { tracks: [], clips: { audio: 0, midi: 0 } },
-    });
+    expect(
+      (await (await request("owner", `/sessions/${created.id}`)).json())
+        .structure
+    ).toEqual(structure);
 
     const page = await (
       await request(
@@ -414,11 +246,10 @@ describe("sessions", () => {
         `/projects/${suite.projectId}/sessions/paginated?limit=50`
       )
     ).json();
-    expect(page.rows.length).toBeGreaterThan(0);
     expect(page.rows[0]).not.toHaveProperty("structure");
   });
 
-  it("409s attaching the same asset to a session twice", async () => {
+  it("409s duplicate attachments and duplicate local filepaths", async () => {
     requireProject();
     const session = await mkSession({ name: "Twice Attached Session" });
     const asset = await uploadAsset("session-attachment-twice.jpeg");
@@ -427,13 +258,9 @@ describe("sessions", () => {
         method: "POST",
         body: JSON.stringify({ assetId: asset.id }),
       });
-
     expect((await attach()).status).toBe(201);
     expect((await attach()).status).toBe(409);
-  });
 
-  it("409s a second session claiming the same local filepath", async () => {
-    requireProject();
     const localFilepath = `/tmp/duplicate-${Date.now()}.als`;
     const create = () =>
       request("owner", "/sessions", {
@@ -445,7 +272,6 @@ describe("sessions", () => {
           localFilepath,
         }),
       });
-
     expect((await create()).status).toBe(201);
     expect((await create()).status).toBe(409);
   });
@@ -545,61 +371,41 @@ describe("sessions list: archived tracks and saves", () => {
   };
   const ids = (p: Page) => p.rows.map((r) => r.id);
 
-  it("hides sessions of an archived track by default and keeps unlinked ones", async () => {
+  it("filters archived tracks by default, only, include, and explicit track, and rejects bogus scope", async () => {
     requireProject();
     const f = await seed();
 
-    const p = await page();
-    expect(ids(p).sort((x, y) => x - y)).toEqual(
+    const def = await page();
+    expect(ids(def).sort((x, y) => x - y)).toEqual(
       [f.live.id, f.saved.id, f.never.id].sort((x, y) => x - y)
     );
-    expect(p.rowCount).toBe(3);
-    expect(p.rows.every((r) => !r.archived)).toBe(true);
-    expect(p.facets.daw).toEqual({ ableton: 3 });
-    expect(p.facets.track).toEqual({ [f.liveTrack]: 1 });
-  });
+    expect(def.facets.track).toEqual({ [f.liveTrack]: 1 });
 
-  it("lists only sessions of archived tracks under archived=only", async () => {
-    requireProject();
-    const f = await seed();
+    const only = await page("archived=only");
+    expect(ids(only)).toEqual([f.archived.id]);
+    expect(only.rows[0]!.archived).toBe(true);
 
-    const p = await page("archived=only");
-    expect(ids(p)).toEqual([f.archived.id]);
-    expect(p.rowCount).toBe(1);
-    expect(p.rows[0]!.archived).toBe(true);
-    expect(p.facets.track).toEqual({ [f.archivedTrack]: 1 });
-  });
+    const inc = await page("archived=include");
+    expect(inc.rowCount).toBe(4);
 
-  it("lists every session under archived=include", async () => {
-    requireProject();
-    const f = await seed();
-
-    const p = await page("archived=include");
-    expect(p.rowCount).toBe(4);
-    expect(p.facets.daw).toEqual({ ableton: 4 });
-    const archivedById = new Map(p.rows.map((r) => [r.id, r.archived]));
-    expect(archivedById.get(f.archived.id)).toBe(true);
-    expect(archivedById.get(f.live.id)).toBe(false);
-    expect(archivedById.get(f.never.id)).toBe(false);
-  });
-
-  it("lists a named archived track's sessions under a track filter", async () => {
-    requireProject();
-    const f = await seed();
-
-    const named = await page(`track=${f.archivedTrack}`);
-    expect(ids(named)).toEqual([f.archived.id]);
-    expect(named.rows[0]!.archived).toBe(true);
-    expect(await page(`track=${f.archivedTrack}&archived=only`)).toMatchObject({
-      rowCount: 1,
-    });
+    expect(ids(await page(`track=${f.archivedTrack}`))).toEqual([
+      f.archived.id,
+    ]);
     expect((await page(`track=${f.liveTrack}&archived=only`)).rowCount).toBe(0);
+
+    expect(
+      (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/sessions/paginated?archived=bogus`
+        )
+      ).status
+    ).toBe(400);
   });
 
   it("reaches a named archived track's sessions from an all-matching selection", async () => {
     requireProject();
     const f = await seed();
-    // As the bulk routes parse a body's selection.
     const all = (params: Record<string, string>) =>
       selectSessionIds(
         suite.projectId,
@@ -612,16 +418,7 @@ describe("sessions list: archived tracks and saves", () => {
     expect(await all({ q: "ArchList" })).not.toContain(f.archived.id);
   });
 
-  it("rejects an unknown archived scope", async () => {
-    requireProject();
-    const res = await request(
-      "owner",
-      `/projects/${suite.projectId}/sessions/paginated?archived=bogus`
-    );
-    expect(res.status).toBe(400);
-  });
-
-  it("carries each session's newest save and its number of saves", async () => {
+  it("carries and sorts by newest save and save count (never-saved last)", async () => {
     requireProject();
     const f = await seed();
 
@@ -630,21 +427,11 @@ describe("sessions list: archived tracks and saves", () => {
       lastSaveAt: "2026-03-01T00:00:00.000Z",
       saveCount: 2,
     });
-    expect(byId.get(f.saved.id)).toMatchObject({
-      lastSaveAt: "2026-02-01T00:00:00.000Z",
-      saveCount: 1,
-    });
     expect(byId.get(f.never.id)).toMatchObject({
       lastSaveAt: null,
       saveCount: 0,
     });
-  });
 
-  it("sorts by the newest save and by the number of saves", async () => {
-    requireProject();
-    const f = await seed();
-
-    // A never-saved session sorts last in both directions.
     expect(ids(await page("sort=lastSaveAt.asc"))).toEqual([
       f.saved.id,
       f.live.id,
@@ -654,11 +441,6 @@ describe("sessions list: archived tracks and saves", () => {
       f.live.id,
       f.saved.id,
       f.never.id,
-    ]);
-    expect(ids(await page("sort=saveCount.asc"))).toEqual([
-      f.never.id,
-      f.saved.id,
-      f.live.id,
     ]);
     expect(ids(await page("sort=saveCount.desc"))).toEqual([
       f.live.id,

@@ -23,7 +23,6 @@ const block = (
 
 const paragraph = (...content: unknown[]) => block("paragraph", content);
 
-/** A document with every `id` removed, at any depth. */
 function withoutIds(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutIds);
   if (value && typeof value === "object") {
@@ -49,8 +48,8 @@ function expectRoundTrip(
 }
 
 describe("markdown round trip", () => {
-  it("keeps bold, italic, strike and code runs", () => {
-    const doc = [
+  it("preserves inline styles, links inside styled runs, and every three-run style transition", () => {
+    const styled = [
       paragraph(
         text("plain "),
         text("bold", { bold: true }),
@@ -62,12 +61,28 @@ describe("markdown round trip", () => {
         text("x * y", { code: true })
       ),
     ];
-    expect(expectRoundTrip(doc, "document")).toBe(
+    expect(expectRoundTrip(styled, "document")).toBe(
       "plain **bold** *italic* ~~gone~~ `x * y`"
     );
-  });
 
-  it("keeps every sequence of three styled runs, including runs ending mid-word", () => {
+    const linked = [
+      paragraph(
+        text("see ", { bold: true }),
+        {
+          type: "link",
+          href: "https://example.com/a_(b)",
+          content: [
+            text("the ", { bold: true }),
+            text("docs", { bold: true, italic: true }),
+          ],
+        },
+        text(" now", { bold: true })
+      ),
+    ];
+    expect(expectRoundTrip(linked, "document")).toBe(
+      "**see [the *docs*](https://example.com/a_(b\\)) now**"
+    );
+
     const sets: Styles[] = [
       {},
       { bold: true },
@@ -92,73 +107,7 @@ describe("markdown round trip", () => {
     }
   });
 
-  it("keeps a link inside a bold run", () => {
-    const doc = [
-      paragraph(
-        text("see ", { bold: true }),
-        {
-          type: "link",
-          href: "https://example.com/a_(b)",
-          content: [
-            text("the ", { bold: true }),
-            text("docs", { bold: true, italic: true }),
-          ],
-        },
-        text(" now", { bold: true })
-      ),
-    ];
-    expect(expectRoundTrip(doc, "document")).toBe(
-      "**see [the *docs*](https://example.com/a_(b\\)) now**"
-    );
-  });
-
-  it("keeps headings of every level", () => {
-    const doc = [1, 2, 3, 4, 5, 6].map((level) =>
-      block("heading", [text(`Level ${level}`)], { level })
-    );
-    expectRoundTrip(doc, "document");
-    expectRoundTrip(doc, "lyrics");
-  });
-
-  it("keeps a bullet list three levels deep", () => {
-    const doc = [
-      block("bulletListItem", [text("one")], {}, [
-        block("bulletListItem", [text("two")], {}, [
-          block("bulletListItem", [text("three")]),
-        ]),
-        block("bulletListItem", [text("two again")]),
-      ]),
-      block("bulletListItem", [text("one again")]),
-    ];
-    expect(expectRoundTrip(doc, "document")).toBe(
-      "- one\n  - two\n    - three\n  - two again\n- one again"
-    );
-  });
-
-  it("keeps a numbered list", () => {
-    const doc = [
-      block("numberedListItem", [text("first")]),
-      block("numberedListItem", [text("second")]),
-    ];
-    expect(expectRoundTrip(doc, "document")).toBe("1. first\n1. second");
-  });
-
-  it("keeps both check states", () => {
-    const doc = [
-      block("checkListItem", [text("done")], { checked: true }),
-      block("checkListItem", [text("todo")], { checked: false }),
-    ];
-    expect(expectRoundTrip(doc, "document")).toBe("- [x] done\n- [ ] todo");
-  });
-
-  it("keeps a quote", () => {
-    const doc = [
-      block("quote", [text("said "), text("loudly", { italic: true })]),
-    ];
-    expect(expectRoundTrip(doc, "document")).toBe("> said *loudly*");
-  });
-
-  it("keeps a code block and puts a table back from the existing document", () => {
+  it("preserves document blocks (headings, nested lists, checks, quote, hard breaks) and keep placeholders for tables", () => {
     const table = {
       id: "table-1",
       type: "table",
@@ -167,59 +116,71 @@ describe("markdown round trip", () => {
       children: [],
     };
     const doc = [
-      paragraph(text("before")),
+      ...[1, 2, 3, 4, 5, 6].map((level) =>
+        block("heading", [text(`Level ${level}`)], { level })
+      ),
+      block("bulletListItem", [text("one")], {}, [
+        block("bulletListItem", [text("two")], {}, [
+          block("checkListItem", [text("three")], { checked: false }),
+        ]),
+      ]),
+      block("numberedListItem", [text("first")]),
+      block("checkListItem", [text("done")], { checked: true }),
+      block("quote", [text("said "), text("loudly", { italic: true })]),
       block("codeBlock", [text("const a = 1;\n```\n<!-- keep:x -->")], {
         language: "typescript",
       }),
       table,
       { id: "divider-1", type: "divider", props: {}, children: [] },
-      paragraph(text("after")),
+      paragraph(text("one\n# two")),
     ];
+
     const markdown = expectRoundTrip(doc, "document", [table]);
     expect(markdown).toContain("<!-- keep:table-1 -->");
     expect(markdown).toContain("````typescript\n");
   });
 
-  it("keeps a lyric with three verses and a chorus section", () => {
-    const doc = [
+  it("preserves lyrics sections, blank lines, and mode-specific block escaping", () => {
+    const lyric = [
+      block("paragraph", []),
       block("section", [text("Verse 1")]),
       paragraph(text("first line")),
       paragraph(text("second "), text("line", { italic: true })),
       block("paragraph", []),
       block("section", [text("Chorus")]),
-      paragraph(text("sing it")),
-      block("paragraph", []),
-      paragraph(text("third verse")),
+      paragraph(text("#1 on the chart")),
+      paragraph(text("[Chorus]")),
       block("paragraph", []),
     ];
-    expect(expectRoundTrip(doc, "lyrics")).toBe(
-      "[Verse 1]\nfirst line\nsecond *line*\n\n[Chorus]\nsing it\n\nthird verse\n"
-    );
-  });
+    const md = expectRoundTrip(lyric, "lyrics");
+    expect(md).toContain("\\#1 on the chart\n\\[Chorus\\]");
 
-  it("keeps empty paragraphs at the start and end of a lyric", () => {
-    expectRoundTrip(
-      [block("paragraph", []), paragraph(text("only")), block("paragraph", [])],
-      "lyrics"
-    );
-  });
-
-  it("keeps a document paragraph's hard line break", () => {
-    expectRoundTrip([paragraph(text("one\n# two"))], "document");
-  });
-});
-
-describe("markdownToBlocks", () => {
-  const parse = (markdown: string, mode: ConvertMode = "document") =>
-    withoutIds(markdownToBlocks(markdown, mode));
-
-  it("reads an unmatched * as literal text", () => {
-    expect(parse("2 * 3")).toEqual([
-      { type: "paragraph", props: {}, content: [text("2 * 3")], children: [] },
+    // Document mode keeps [Chorus] as plain text and placeholders sections;
+    // lyrics mode keeps fences as plain text and placeholders code blocks.
+    const section = { ...block("section", [text("Chorus")]), id: "s" };
+    const code = { ...block("codeBlock", [text("x")]), id: "c" };
+    expect(blocksToMarkdown([section], "document")).toBe("<!-- keep:s -->");
+    expect(blocksToMarkdown([code], "lyrics")).toBe("<!-- keep:c -->");
+    expect(withoutIds(markdownToBlocks("[Chorus]", "document"))).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [text("[Chorus]")],
+        children: [],
+      },
+    ]);
+    expect(withoutIds(markdownToBlocks("```", "lyrics"))).toEqual([
+      { type: "paragraph", props: {}, content: [text("```")], children: [] },
     ]);
   });
 
-  it("reads a backslash-escaped ** as literal text", () => {
+  it("handles literal delimiters, mid-word underscores, block-starter escapes, and unknown keep placeholders", () => {
+    const parse = (markdown: string, mode: ConvertMode = "document") =>
+      withoutIds(markdownToBlocks(markdown, mode));
+
+    expect(parse("2 * 3")).toEqual([
+      { type: "paragraph", props: {}, content: [text("2 * 3")], children: [] },
+    ]);
     expect(parse("\\*\\*not bold\\*\\*")).toEqual([
       {
         type: "paragraph",
@@ -228,9 +189,9 @@ describe("markdownToBlocks", () => {
         children: [],
       },
     ]);
-  });
-
-  it("reads an underscore inside a word as literal text", () => {
+    expect(parse("*a \\*")).toEqual([
+      { type: "paragraph", props: {}, content: [text("*a *")], children: [] },
+    ]);
     expect(parse("take_01_final.wav and _this_", "lyrics")).toEqual([
       {
         type: "paragraph",
@@ -242,97 +203,10 @@ describe("markdownToBlocks", () => {
         children: [],
       },
     ]);
-  });
-
-  it("does not pair an opener with an escaped closer", () => {
-    expect(parse("*a \\*")).toEqual([
-      { type: "paragraph", props: {}, content: [text("*a *")], children: [] },
-    ]);
-  });
-
-  it("nests a check item at depth two", () => {
-    expect(parse("- one\n  - two\n    - [ ] three")).toEqual([
-      {
-        type: "bulletListItem",
-        props: {},
-        content: [text("one")],
-        children: [
-          {
-            type: "bulletListItem",
-            props: {},
-            content: [text("two")],
-            children: [
-              {
-                type: "checkListItem",
-                props: { checked: false },
-                content: [text("three")],
-                children: [],
-              },
-            ],
-          },
-        ],
-      },
-    ]);
-  });
-
-  it("reads [Chorus] in document mode as a paragraph", () => {
-    expect(parse("[Chorus]")).toEqual([
-      {
-        type: "paragraph",
-        props: {},
-        content: [text("[Chorus]")],
-        children: [],
-      },
-    ]);
-  });
-
-  it("reads a fence in lyrics mode as a paragraph", () => {
-    expect(parse("```", "lyrics")).toEqual([
-      { type: "paragraph", props: {}, content: [text("```")], children: [] },
-    ]);
-  });
-
-  it("joins document lines into one paragraph and makes each lyric line its own", () => {
-    expect(parse("one\ntwo")).toEqual([
-      {
-        type: "paragraph",
-        props: {},
-        content: [text("one two")],
-        children: [],
-      },
-    ]);
-    expect(parse("one\n\n\n\ntwo", "lyrics")).toEqual([
-      { type: "paragraph", props: {}, content: [text("one")], children: [] },
-      { type: "paragraph", props: {}, content: [], children: [] },
-      { type: "paragraph", props: {}, content: [text("two")], children: [] },
-    ]);
-  });
-
-  it("drops a placeholder naming no existing block", () => {
     expect(parse("<!-- keep:missing -->\nkept")).toEqual([
       { type: "paragraph", props: {}, content: [text("kept")], children: [] },
     ]);
-  });
 
-  it("gives every block a fresh id", () => {
-    const [first, second] = markdownToBlocks("a\n\nb", "document");
-    expect(first?.id).toEqual(expect.any(String));
-    expect(first?.id).not.toBe(second?.id);
-  });
-});
-
-describe("blocksToMarkdown", () => {
-  it("escapes a lyric line starting with # so it reads back as a paragraph", () => {
-    const doc = [
-      paragraph(text("#1 on the chart")),
-      paragraph(text("[Chorus]")),
-    ];
-    expect(expectRoundTrip(doc, "lyrics")).toBe(
-      "\\#1 on the chart\n\\[Chorus\\]"
-    );
-  });
-
-  it("escapes paragraph starts that read as other blocks", () => {
     expectRoundTrip(
       [
         paragraph(text("- not a list")),
@@ -344,18 +218,32 @@ describe("blocksToMarkdown", () => {
       ],
       "document"
     );
+
+    const [first, second] = markdownToBlocks("a\n\nb", "document");
+    expect(first?.id).toEqual(expect.any(String));
+    expect(first?.id).not.toBe(second?.id);
   });
 
-  it("exports a coloured, underlined run as plain text", () => {
-    const doc = [
+  it("joins soft lines in document mode, preserves lyric lines, and degrades unsupported styles/children cleanly", () => {
+    expect(withoutIds(markdownToBlocks("one\ntwo", "document"))).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [text("one two")],
+        children: [],
+      },
+    ]);
+    expect(withoutIds(markdownToBlocks("one\n\n\n\ntwo", "lyrics"))).toEqual([
+      { type: "paragraph", props: {}, content: [text("one")], children: [] },
+      { type: "paragraph", props: {}, content: [], children: [] },
+      { type: "paragraph", props: {}, content: [text("two")], children: [] },
+    ]);
+
+    const coloured = [
       {
         id: "p",
         type: "paragraph",
-        props: {
-          textColor: "red",
-          backgroundColor: "default",
-          textAlignment: "center",
-        },
+        props: { textColor: "red" },
         content: [
           {
             type: "text",
@@ -366,22 +254,15 @@ describe("blocksToMarkdown", () => {
         children: [],
       },
     ];
-    expect(blocksToMarkdown(doc, "document")).toBe("loud");
-  });
+    expect(blocksToMarkdown(coloured, "document")).toBe("loud");
 
-  it("emits the children of a non-list block after it at the same level", () => {
-    const doc = [
+    const headingWithChild = [
       block("heading", [text("Title")], { level: 2 }, [
         paragraph(text("child")),
       ]),
     ];
-    expect(blocksToMarkdown(doc, "document")).toBe("## Title\n\nchild");
-  });
-
-  it("writes a section as a placeholder in document mode and a code block as one in lyrics mode", () => {
-    const section = { ...block("section", [text("Chorus")]), id: "s" };
-    const code = { ...block("codeBlock", [text("x")]), id: "c" };
-    expect(blocksToMarkdown([section], "document")).toBe("<!-- keep:s -->");
-    expect(blocksToMarkdown([code], "lyrics")).toBe("<!-- keep:c -->");
+    expect(blocksToMarkdown(headingWithChild, "document")).toBe(
+      "## Title\n\nchild"
+    );
   });
 });

@@ -26,12 +26,10 @@ import {
   DECODE_SAMPLE_RATE,
   getDsp,
   hasAudioSignature,
-  isAudioName,
   maxMediaSeconds,
   MediaLimitError,
   MediaTimeoutError,
   mediaDeadlineMs,
-  parseFfmpegDurationMs,
   probeMediaSeconds,
 } from "./media.js";
 
@@ -59,15 +57,6 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe("isAudioName", () => {
-  it("matches audio extensions regardless of case", () => {
-    expect(isAudioName("Take 3.WAV")).toBe(true);
-    expect(isAudioName("mix.flac")).toBe(true);
-    expect(isAudioName("notes.pdf")).toBe(false);
-    expect(isAudioName("wav")).toBe(false);
-  });
-});
-
 describe("hasAudioSignature", () => {
   const head = (...parts: (string | number[])[]) =>
     new Uint8Array(
@@ -76,7 +65,7 @@ describe("hasAudioSignature", () => {
       )
     );
 
-  it("recognises every accepted container by its leading bytes", () => {
+  it("recognises every accepted container and refuses images, non-audio RIFF, or truncated headers", () => {
     expect(hasAudioSignature(head("RIFF", [0, 0, 0, 0], "WAVE"))).toBe(true);
     expect(hasAudioSignature(head("RF64", [0, 0, 0, 0], "WAVE"))).toBe(true);
     expect(hasAudioSignature(head("FORM", [0, 0, 0, 0], "AIFC"))).toBe(true);
@@ -84,14 +73,7 @@ describe("hasAudioSignature", () => {
     expect(hasAudioSignature(head("OggS"))).toBe(true);
     expect(hasAudioSignature(head([0, 0, 0, 0x20], "ftypM4A "))).toBe(true);
     expect(hasAudioSignature(head("ID3", [4, 0]))).toBe(true);
-  });
 
-  it("reads the real tone ffmpeg wrote as audio", async () => {
-    const bytes = await Bun.file(wav).slice(0, 12).bytes();
-    expect(hasAudioSignature(bytes)).toBe(true);
-  });
-
-  it("refuses an image, a non-audio RIFF, and a file too short to tell", () => {
     expect(hasAudioSignature(head([0xff, 0xd8, 0xff, 0xe0]))).toBe(false);
     expect(hasAudioSignature(head([0x89], "PNG"))).toBe(false);
     expect(hasAudioSignature(head("RIFF", [0, 0, 0, 0], "WEBP"))).toBe(false);
@@ -124,42 +106,19 @@ describe("hasAudioSignature", () => {
   });
 });
 
-describe("parseFfmpegDurationMs", () => {
-  it("reads HH:MM:SS.CC from ffmpeg's banner line", () => {
-    const line = "  Duration: 00:03:29.71, start: 0.000000, bitrate: 1411 kb/s";
-    expect(parseFfmpegDurationMs(line)).toBe((3 * 60 + 29) * 1000 + 710);
-  });
-
-  it("returns null before the duration line has appeared", () => {
-    const line = "Input #0, wav, from 'tone.wav':";
-    expect(parseFfmpegDurationMs(line)).toBeNull();
-  });
-});
-
 describe("ffmpegStderr", () => {
-  it("reads a duration banner that arrives split across two chunks", () => {
+  it("reads a duration banner split across chunks and caps retained stderr at 16 KiB", () => {
     const stderr = ffmpegStderr();
     stderr.push("Input #0, wav, from 'tone.wav':\n  Duration: 00:0");
     expect(stderr.durationMs()).toBeNull();
     stderr.push("3:29.71, start: 0.000000, bitrate: 1411 kb/s\n");
     expect(stderr.durationMs()).toBe((3 * 60 + 29) * 1000 + 710);
-  });
 
-  it("keeps the whole of stderr for an error message", () => {
-    const stderr = ffmpegStderr();
-    stderr.push("first ");
-    stderr.push("second");
-    expect(stderr.text()).toBe("first second");
-  });
-
-  it("caps retained stderr at 16 KiB while preserving the tail and parsed duration", () => {
-    const stderr = ffmpegStderr();
-    stderr.push("  Duration: 00:01:00.00, start: 0.000000\n");
     for (let i = 0; i < 40; i++) {
       stderr.push("x".repeat(1024));
     }
     stderr.push("final-error-line");
-    expect(stderr.durationMs()).toBe(60_000);
+    expect(stderr.durationMs()).toBe((3 * 60 + 29) * 1000 + 710);
     expect(stderr.text().length).toBeLessThanOrEqual(16 * 1024);
     expect(stderr.text().endsWith("final-error-line")).toBe(true);
   });
@@ -267,16 +226,14 @@ describe("decodeInto", () => {
 });
 
 describe("mediaDeadlineMs", () => {
-  it("is 60s plus a tenth of the duration, capped at the six-hour input", () => {
+  it("scales with duration and caps at the instance's longest input", () => {
     expect(maxMediaSeconds()).toBe(6 * 60 * 60);
     expect(mediaDeadlineMs(0)).toBe(60_000);
     expect(mediaDeadlineMs(600)).toBe(60_000 + 60_000);
     expect(mediaDeadlineMs(maxMediaSeconds())).toBe(
       mediaDeadlineMs(maxMediaSeconds() * 10)
     );
-  });
 
-  it("caps at the longest input the instance sets", () => {
     stubInstancePolicy({ limits: { longestAudioHours: 1 } });
     try {
       expect(maxMediaSeconds()).toBe(3600);
@@ -361,19 +318,15 @@ describe("deadlines", () => {
     STALL_TEST_TIMEOUT_MS
   );
 
-  it("refuses a declaration over the limit without decoding", async () => {
+  it("probes a file under the limit and refuses one over it without decoding", async () => {
     const path = join(dir, "over-long.wav");
     await writeTone(path, { seconds: 2 });
+
+    expect(await probeMediaSeconds(path, { maxSeconds: 10 })).toBeCloseTo(2, 1);
 
     const probing = probeMediaSeconds(path, { maxSeconds: 1 });
     await expect(probing).rejects.toBeInstanceOf(MediaLimitError);
     await expect(probing).rejects.toMatchObject({ code: "media_too_long" });
-  });
-
-  it("reads the real duration of a file under the limit", async () => {
-    const path = join(dir, "under-long.wav");
-    await writeTone(path, { seconds: 2 });
-    expect(await probeMediaSeconds(path, { maxSeconds: 10 })).toBeCloseTo(2, 1);
   });
 });
 

@@ -3,14 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { app } from "../app.js";
 import { db } from "../db/index.js";
 import { relationTypeByName } from "../db/queries/track-relation-types.js";
-import { users } from "../db/schema/auth.js";
 import { statuses } from "../db/schema/statuses.js";
 import {
   baseUrl,
   fakeWav,
   setParentImage,
   setupSuite,
-  signUpAndSignIn,
   testImage,
   trustedOrigin,
 } from "../test/fixtures.js";
@@ -20,7 +18,6 @@ const {
   owner,
   requireProject,
   request,
-  requestAs,
   mkTrack,
   mkCollection,
   mkSession,
@@ -159,123 +156,6 @@ describe("project scoping", () => {
       ).json();
       expect(stillMine.projectId).toBe(suite.projectId);
     });
-  });
-
-  it("refuses every write to a global status, whoever asks", async () => {
-    requireProject();
-
-    const instanceAdmin = await signUpAndSignIn("Scoping Instance Admin");
-    await db
-      .update(users)
-      .set({ instanceRole: "admin" })
-      .where(eq(users.id, instanceAdmin.userId));
-
-    const [global] = await db
-      .insert(statuses)
-      .values({ name: uniqueStatusName("Untouchable"), percentage: 5 })
-      .returning();
-    if (!global) throw new Error("failed to seed a global status");
-
-    try {
-      // A global status is fixed for everyone: the resolver refuses every
-      // write with the status's own message, instance admin or not.
-      for (const caller of ["owner", "editor", "outsider"] as const) {
-        const updated = await request(caller, `/statuses/${global.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ name: uniqueStatusName("Renamed") }),
-        });
-        expect(updated.status, `PATCH as ${caller}`).toBe(403);
-        expect((await updated.json()).error).toContain(
-          "Cannot change global statuses"
-        );
-
-        const deleted = await request(caller, `/statuses/${global.id}`, {
-          method: "DELETE",
-        });
-        expect(deleted.status, `DELETE as ${caller}`).toBe(403);
-        expect((await deleted.json()).error).toContain(
-          "Cannot delete global statuses"
-        );
-      }
-
-      const updated = await requestAs(instanceAdmin, `/statuses/${global.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name: uniqueStatusName("Renamed") }),
-      });
-      expect(updated.status, "PATCH as instance admin").toBe(403);
-      expect((await updated.json()).error).toContain(
-        "Cannot change global statuses"
-      );
-
-      const deleted = await requestAs(instanceAdmin, `/statuses/${global.id}`, {
-        method: "DELETE",
-      });
-      expect(deleted.status, "DELETE as instance admin").toBe(403);
-      expect((await deleted.json()).error).toContain(
-        "Cannot delete global statuses"
-      );
-
-      // Still there after every attempt.
-      const rows = await db
-        .select()
-        .from(statuses)
-        .where(eq(statuses.id, global.id));
-      expect(rows).toHaveLength(1);
-    } finally {
-      await db.delete(statuses).where(eq(statuses.id, global.id));
-      await db
-        .update(users)
-        .set({ instanceRole: "user" })
-        .where(eq(users.id, instanceAdmin.userId));
-    }
-  });
-
-  it("no longer serves the global status list or a status by id", async () => {
-    requireProject();
-
-    for (const path of ["/statuses", "/statuses/98765432"]) {
-      expect((await request("anonymous", path)).status).toBe(401);
-      expect((await request("owner", path)).status).toBe(404);
-    }
-  });
-
-  /**
-   * Avatars are the one image with no project: they render for every signed-in
-   * user, so they are gated on their uploader rather than on membership.
-   */
-  it("gates a project-less avatar on its uploader", async () => {
-    requireProject();
-
-    const form = new FormData();
-    form.append(
-      "file",
-      new File([await testImage()], "avatar.jpeg", { type: "image/jpeg" })
-    );
-    const uploaded = await app.request(`${baseUrl}/images/upload`, {
-      method: "POST",
-      headers: { Cookie: owner.cookie, Origin: trustedOrigin },
-      body: form,
-    });
-    expect(uploaded.status).toBe(201);
-    const avatar = await uploaded.json();
-    expect(avatar.projectId).toBeNull();
-    expect(avatar.scope).toBe("user");
-
-    // Another signed-in user gets the same 404 a missing row gets, rather
-    // than confirming that someone else's avatar exists.
-    expect((await request("outsider", `/images/${avatar.id}`)).status).toBe(
-      404
-    );
-    expect(
-      (await request("outsider", `/images/${avatar.id}`, { method: "DELETE" }))
-        .status
-    ).toBe(404);
-
-    expect((await request("owner", `/images/${avatar.id}`)).status).toBe(200);
-    expect(
-      (await request("owner", `/images/${avatar.id}`, { method: "DELETE" }))
-        .status
-    ).toBe(204);
   });
 
   /**

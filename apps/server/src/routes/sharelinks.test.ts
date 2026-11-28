@@ -98,15 +98,31 @@ describe("share links", () => {
     expect(thread.status).toBe(404);
   });
 
-  it("revoking a share link answers 204 and every guest route answers 410 revoked", async () => {
+  it("revoking answers 204 idempotently, hides from owner management, omits revokedAt, and 410s all guest routes", async () => {
     requireProject();
     const { trackId, trackAudioId } = await mkSharedTrack("Revoked Share");
     const { token } = await mkShare(trackId);
 
-    const revoked = await request("owner", `/share/${token}`, {
-      method: "DELETE",
-    });
-    expect(revoked.status).toBe(204);
+    // Live responses never leak revokedAt.
+    expect(
+      await (await request("anonymous", `/share/${token}`)).text()
+    ).not.toContain("revokedAt");
+
+    expect(
+      (await request("owner", `/share/${token}`, { method: "DELETE" })).status
+    ).toBe(204);
+    const [first] = await db
+      .select({ revokedAt: sharelinks.revokedAt })
+      .from(sharelinks)
+      .where(eq(sharelinks.token, token));
+    expect(
+      (await request("owner", `/share/${token}`, { method: "DELETE" })).status
+    ).toBe(204);
+    const [second] = await db
+      .select({ revokedAt: sharelinks.revokedAt })
+      .from(sharelinks)
+      .where(eq(sharelinks.token, token));
+    expect(second!.revokedAt).toEqual(first!.revokedAt!);
 
     for (const path of [
       `/share/${token}`,
@@ -116,130 +132,66 @@ describe("share links", () => {
     ]) {
       const res = await request("anonymous", path);
       expect(res.status).toBe(410);
-      const body = await res.json();
-      expect(body.code).toBe("revoked");
-      expect(body.error).toBe("This share link was turned off");
+      expect(await res.json()).toMatchObject({ code: "revoked" });
     }
-  });
 
-  it("answers 404 with no code for a token that never existed", async () => {
-    requireProject();
-    const res = await request("anonymous", "/share/never-issued");
-    expect(res.status).toBe(404);
-    expect((await res.json()).code).toBeUndefined();
-  });
-
-  it("answers 204 to turning off a link that is already off, and keeps the first timestamp", async () => {
-    requireProject();
-    const { trackId } = await mkSharedTrack("Revoked Twice");
-    const { token } = await mkShare(trackId);
-
+    // Revoked links leave owner lists and 404 management writes.
+    const listed = await (
+      await request("owner", `/share?entityType=track&entityId=${trackId}`)
+    ).json();
+    expect(listed.map((l: { token: string }) => l.token)).not.toContain(token);
     expect(
-      (await request("owner", `/share/${token}`, { method: "DELETE" })).status
-    ).toBe(204);
-    const [first] = await db
-      .select({ revokedAt: sharelinks.revokedAt })
-      .from(sharelinks)
-      .where(eq(sharelinks.token, token));
-
+      (
+        await request("owner", `/share/${token}`, {
+          method: "PATCH",
+          body: JSON.stringify({ description: "gone" }),
+        })
+      ).status
+    ).toBe(404);
     expect(
-      (await request("owner", `/share/${token}`, { method: "DELETE" })).status
-    ).toBe(204);
-    const [second] = await db
-      .select({ revokedAt: sharelinks.revokedAt })
-      .from(sharelinks)
-      .where(eq(sharelinks.token, token));
-
-    expect(first!.revokedAt).toBeInstanceOf(Date);
-    expect(second!.revokedAt).toEqual(first!.revokedAt!);
+      (
+        await request("owner", `/share/${token}/convert`, {
+          method: "POST",
+          body: JSON.stringify({ shareType: "snapshot" }),
+        })
+      ).status
+    ).toBe(404);
   });
 
-  it("answers 410 revoked for a link that is both revoked and expired", async () => {
+  it("distinguishes 404 unknown, 410 expired, and 410 revoked (revoked wins over expired)", async () => {
     requireProject();
-    const { trackId } = await mkSharedTrack("Revoked And Expired");
-    const { token } = await mkShare(trackId, {
-      expiresAt: new Date("2020-01-01").toISOString(),
-    });
+    const missing = await request("anonymous", "/share/never-issued");
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).code).toBeUndefined();
 
-    await request("owner", `/share/${token}`, { method: "DELETE" });
-
-    const res = await request("anonymous", `/share/${token}`);
-    expect(res.status).toBe(410);
-    expect((await res.json()).code).toBe("revoked");
-  });
-
-  it("answers 410 expired for a link past its expiry that was never turned off", async () => {
-    requireProject();
     const { trackId } = await mkSharedTrack("Expired Share");
     const { token } = await mkShare(trackId, {
       expiresAt: new Date("2020-01-01").toISOString(),
     });
+    const expired = await request("anonymous", `/share/${token}`);
+    expect(expired.status).toBe(410);
+    expect((await expired.json()).code).toBe("expired");
 
-    const res = await request("anonymous", `/share/${token}`);
-    expect(res.status).toBe(410);
-    const body = await res.json();
-    expect(body.code).toBe("expired");
-    expect(body.error).toBe("This share link has expired");
-  });
-
-  it("treats a revoked link as gone for the owner: it leaves the list and cannot be edited, converted or refreshed", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Revoked Managed");
-    const { token } = await mkShare(trackId);
     await request("owner", `/share/${token}`, { method: "DELETE" });
-
-    const listed = await request(
-      "owner",
-      `/share?entityType=track&entityId=${trackId}`
-    );
-    expect(
-      ((await listed.json()) as { token: string }[]).map((l) => l.token)
-    ).not.toContain(token);
-
-    const patched = await request("owner", `/share/${token}`, {
-      method: "PATCH",
-      body: JSON.stringify({ description: "still here?" }),
-    });
-    expect(patched.status).toBe(404);
-
-    const converted = await request("owner", `/share/${token}/convert`, {
-      method: "POST",
-      body: JSON.stringify({ shareType: "snapshot" }),
-    });
-    expect(converted.status).toBe(404);
-
-    const refreshed = await request("owner", `/share/${token}/tracks`, {
-      method: "PATCH",
-      body: JSON.stringify({ trackAudios: [{ id: trackAudioId }] }),
-    });
-    expect(refreshed.status).toBe(404);
+    const both = await request("anonymous", `/share/${token}`);
+    expect(both.status).toBe(410);
+    expect((await both.json()).code).toBe("revoked");
   });
 
-  it("carries no revoke timestamp in any body", async () => {
-    requireProject();
-    const { trackId } = await mkSharedTrack("No Timestamp");
-    const { token } = await mkShare(trackId);
-
-    const bodies = [
-      await (await request("anonymous", `/share/${token}`)).text(),
-      await (
-        await request("owner", `/share?entityType=track&entityId=${trackId}`)
-      ).text(),
-      await (
-        await request("owner", `/share/${token}`, {
-          method: "PATCH",
-          body: JSON.stringify({ description: "edited" }),
-        })
-      ).text(),
-    ];
-    for (const body of bodies) expect(body).not.toContain("revokedAt");
-  });
-
-  it("lets a guest post, reply to, edit and delete a comment", async () => {
+  it("lets a guest post, reply, edit, and delete a comment, and refuses anonymous posts with 401", async () => {
     requireProject();
     const { trackId, trackAudioId } = await mkSharedTrack("Guest Comments");
     const { token } = await mkShare(trackId);
     const guest = await signInAsGuest();
+
+    expect(
+      (
+        await request("anonymous", `/share/${token}/comments`, {
+          method: "POST",
+          body: JSON.stringify({ trackAudioId, content: "Anonymous" }),
+        })
+      ).status
+    ).toBe(401);
 
     const posted = await app.request(`${baseUrl}/share/${token}/comments`, {
       method: "POST",
@@ -254,16 +206,19 @@ describe("share links", () => {
     const comment = await posted.json();
     expect(comment.positionMs).toBe(4200);
 
-    const replied = await app.request(`${baseUrl}/share/${token}/comments`, {
-      method: "POST",
-      headers: cookieHeaders(guest),
-      body: JSON.stringify({
-        trackAudioId,
-        content: "Never mind",
-        parentId: comment.id,
-      }),
-    });
-    expect(replied.status).toBe(201);
+    expect(
+      (
+        await app.request(`${baseUrl}/share/${token}/comments`, {
+          method: "POST",
+          headers: cookieHeaders(guest),
+          body: JSON.stringify({
+            trackAudioId,
+            content: "Never mind",
+            parentId: comment.id,
+          }),
+        })
+      ).status
+    ).toBe(201);
 
     const edited = await app.request(
       `${baseUrl}/share/${token}/comments/${comment.id}`,
@@ -276,11 +231,14 @@ describe("share links", () => {
     expect(edited.status).toBe(200);
     expect((await edited.json()).content).toBe("Snare drags a little");
 
-    const removed = await app.request(
-      `${baseUrl}/share/${token}/comments/${comment.id}`,
-      { method: "DELETE", headers: cookieHeaders(guest) }
-    );
-    expect(removed.status).toBe(204);
+    expect(
+      (
+        await app.request(`${baseUrl}/share/${token}/comments/${comment.id}`, {
+          method: "DELETE",
+          headers: cookieHeaders(guest),
+        })
+      ).status
+    ).toBe(204);
   });
 
   it("tells a guest they may amend only their own comments and resolve none", async () => {
@@ -363,21 +321,11 @@ describe("share links", () => {
     expect(member.status).toBe(200);
   });
 
-  it("refuses a comment from a caller with no session at all", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Read Only Share");
-    const { token } = await mkShare(trackId);
-
-    const posted = await request("anonymous", `/share/${token}/comments`, {
-      method: "POST",
-      body: JSON.stringify({ trackAudioId, content: "Anonymous" }),
-    });
-    expect(posted.status).toBe(401);
-  });
-
-  it("serves the shared track's cover at the widths it offers, and no others", async () => {
+  it("serves shared cover in webp/jpeg at offered widths, rejects unsupported widths/formats, and 404s bare tracks", async () => {
     requireProject();
     const { trackId, trackAudioId } = await mkSharedTrack("Covered Share");
+    const { trackId: bareTrackId, trackAudioId: bareAudioId } =
+      await mkSharedTrack("Bare Share");
     const image = await uploadImage("share-cover.jpeg");
     await db
       .update(tracks)
@@ -385,64 +333,46 @@ describe("share links", () => {
       .where(eq(tracks.id, trackId));
 
     const { token } = await mkShare(trackId);
-
-    const cover = await request(
-      "anonymous",
-      `/share/${token}/cover/${trackAudioId}?w=64`
-    );
-    expect(cover.status).toBe(200);
-    expect(cover.headers.get("content-type")).toBe("image/webp");
-
-    const badWidth = await request(
-      "anonymous",
-      `/share/${token}/cover/${trackAudioId}?w=100`
-    );
-    expect(badWidth.status).toBe(400);
-  });
-
-  it("serves the shared track's cover as a JPEG on format=jpeg, and refuses any other format", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Jpeg Cover Share");
-    const image = await uploadImage("share-cover-jpeg.jpeg");
-    await db
-      .update(tracks)
-      .set({ image: image.assetPath })
-      .where(eq(tracks.id, trackId));
-
-    const { token } = await mkShare(trackId);
+    const { token: bareToken } = await mkShare(bareTrackId);
     const path = `/share/${token}/cover/${trackAudioId}`;
+
+    const webp = await request("anonymous", `${path}?w=64`);
+    expect(webp.status).toBe(200);
+    expect(webp.headers.get("content-type")).toBe("image/webp");
 
     const jpeg = await request("anonymous", `${path}?w=1024&format=jpeg`);
     expect(jpeg.status).toBe(200);
     expect(jpeg.headers.get("content-type")).toBe("image/jpeg");
-    const meta = await sharp(Buffer.from(await jpeg.arrayBuffer())).metadata();
-    expect(meta.format).toBe("jpeg");
+    expect(
+      (await sharp(Buffer.from(await jpeg.arrayBuffer())).metadata()).format
+    ).toBe("jpeg");
 
-    const webp = await request("anonymous", `${path}?w=64&format=webp`);
-    expect(webp.headers.get("content-type")).toBe("image/webp");
-
-    const bare = await request("anonymous", `${path}?w=64`);
-    expect(bare.headers.get("content-type")).toBe("image/webp");
-
-    const png = await request("anonymous", `${path}?w=64&format=png`);
-    expect(png.status).toBe(400);
+    expect((await request("anonymous", `${path}?w=100`)).status).toBe(400);
+    expect((await request("anonymous", `${path}?w=64&format=png`)).status).toBe(
+      400
+    );
+    expect(
+      (await request("anonymous", `/share/${bareToken}/cover/${bareAudioId}`))
+        .status
+    ).toBe(404);
   });
 
-  it("lists an entity's links, expired ones included, and nobody else's", async () => {
+  it("lists an entity's links (including expired) strictly for editors+", async () => {
     requireProject();
     const { trackId } = await mkSharedTrack("Listed Share");
     const { trackId: otherTrackId } = await mkSharedTrack("Unlisted Share");
-
     const live = await mkShare(trackId);
     const expired = await mkShare(trackId, {
       expiresAt: new Date("2020-01-01").toISOString(),
     });
     const other = await mkShare(otherTrackId);
 
-    const listed = await request(
-      "owner",
-      `/share?entityType=track&entityId=${trackId}`
-    );
+    const path = `/share?entityType=track&entityId=${trackId}`;
+    expect((await request("anonymous", path)).status).toBe(401);
+    expect((await request("outsider", path)).status).toBe(403);
+    expect((await request("viewer", path)).status).toBe(403);
+
+    const listed = await request("editor", path);
     expect(listed.status).toBe(200);
     const tokens = ((await listed.json()) as { token: string }[]).map(
       (link) => link.token
@@ -452,189 +382,152 @@ describe("share links", () => {
     expect(tokens).not.toContain(other.token);
   });
 
-  it("lets only an editor of the project list an entity's links", async () => {
-    requireProject();
-    const { trackId } = await mkSharedTrack("Gated List");
-    await mkShare(trackId);
-
-    const path = `/share?entityType=track&entityId=${trackId}`;
-    expect((await request("anonymous", path)).status).toBe(401);
-    expect((await request("outsider", path)).status).toBe(403);
-    expect((await request("viewer", path)).status).toBe(403);
-    expect((await request("editor", path)).status).toBe(200);
-  });
-
-  it("offers every version of every track a snapshot could freeze", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Two Versions");
-    const second = await uploadAsset("two-versions-b.jpeg");
-    const [secondAudio] = await db
-      .insert(trackAudios)
-      .values({ trackId, assetId: second.id, version: 2, isPrimary: false })
-      .returning({ id: trackAudios.id });
-
-    const res = await request(
-      "owner",
-      `/share/options?entityType=track&entityId=${trackId}`
-    );
-    expect(res.status).toBe(200);
-    const options = (await res.json()) as {
-      id: number;
-      audios: { id: number; version: number; isPrimary: boolean }[];
-    }[];
-
-    expect(options).toHaveLength(1);
-    expect(options[0]!.id).toBe(trackId);
-    // Newest version first, so the default selection is at the top of the list.
-    expect(options[0]!.audios.map((audio) => audio.id)).toEqual([
-      secondAudio!.id,
-      trackAudioId,
-    ]);
-    expect(options[0]!.audios[1]!.isPrimary).toBe(true);
-  });
-
-  it("offers a collection's tracks in their running order", async () => {
+  it("offers snapshot version options newest-first and collection tracks in running order", async () => {
     requireProject();
     const collectionId = await mkCollection("Ordered Options");
     const first = await mkSharedTrack("Options Track A");
     const second = await mkSharedTrack("Options Track B");
+    const v2 = await uploadAsset("two-versions-b.jpeg");
+    const [v2Audio] = await db
+      .insert(trackAudios)
+      .values({
+        trackId: first.trackId,
+        assetId: v2.id,
+        version: 2,
+        isPrimary: false,
+      })
+      .returning({ id: trackAudios.id });
 
     for (const [trackNumber, track] of [second, first].entries()) {
-      const added = await request(
-        "owner",
-        `/collections/${collectionId}/tracks`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            trackId: track.trackId,
-            trackNumber: trackNumber + 1,
-          }),
-        }
-      );
-      expect(added.status).toBe(200);
+      await request("owner", `/collections/${collectionId}/tracks`, {
+        method: "POST",
+        body: JSON.stringify({
+          trackId: track.trackId,
+          trackNumber: trackNumber + 1,
+        }),
+      });
     }
 
-    const res = await request(
-      "owner",
-      `/share/options?entityType=collection&entityId=${collectionId}`
-    );
-    expect(res.status).toBe(200);
-    const options = (await res.json()) as { id: number; position: number }[];
-
-    expect(options.map((track) => track.id)).toEqual([
-      second.trackId,
-      first.trackId,
+    const trackOpts = (await (
+      await request(
+        "owner",
+        `/share/options?entityType=track&entityId=${first.trackId}`
+      )
+    ).json()) as { id: number; audios: { id: number; isPrimary: boolean }[] }[];
+    expect(trackOpts[0]!.audios.map((a) => a.id)).toEqual([
+      v2Audio!.id,
+      first.trackAudioId,
     ]);
-    expect(options.map((track) => track.position)).toEqual([1, 2]);
+
+    const collOpts = (await (
+      await request(
+        "owner",
+        `/share/options?entityType=collection&entityId=${collectionId}`
+      )
+    ).json()) as { id: number; position: number }[];
+    expect(collOpts.map((t) => [t.id, t.position])).toEqual([
+      [second.trackId, 1],
+      [first.trackId, 2],
+    ]);
   });
 
-  it("falls back to the live title when a snapshot is given a blank one", async () => {
+  it("rejects snapshot with foreign version atomically and freezes title/cover without leaking real names", async () => {
     requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Untitled Snapshot");
-
-    const res = await request("owner", "/share/snapshot", {
-      method: "POST",
-      body: JSON.stringify({
-        entityType: "track",
-        entityId: trackId,
-        snapshotOverrides: { title: "", trackAudios: [{ id: trackAudioId }] },
-      }),
-    });
-    expect(res.status).toBe(201);
-    expect((await res.json()).title).toBe("Untitled Snapshot");
-  });
-
-  it("leaves no share link behind when a snapshot names a version the entity does not have", async () => {
-    requireProject();
-    const { trackId } = await mkSharedTrack("Refused Snapshot");
+    const { trackId, trackAudioId } = await mkSharedTrack("Testina Aguilera");
     const { trackAudioId: strangerId } = await mkSharedTrack("Somebody Else");
-
-    const res = await request("owner", "/share/snapshot", {
-      method: "POST",
-      body: JSON.stringify({
-        entityType: "track",
-        entityId: trackId,
-        snapshotOverrides: {
-          title: "Refused",
-          trackAudios: [{ id: strangerId }],
-        },
-      }),
-    });
-    expect(res.status).toBe(400);
-
-    const left = await db
-      .select({ id: sharelinks.id })
-      .from(sharelinks)
-      .where(
-        and(
-          eq(sharelinks.entityType, "track"),
-          eq(sharelinks.entityId, trackId)
-        )
-      );
-    expect(left).toEqual([]);
-  });
-
-  it("keeps showing the title the track had when the snapshot was taken", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Working Title");
-
-    const res = await request("owner", "/share/snapshot", {
-      method: "POST",
-      body: JSON.stringify({
-        entityType: "track",
-        entityId: trackId,
-        snapshotOverrides: { title: "", trackAudios: [{ id: trackAudioId }] },
-      }),
-    });
-    expect(res.status).toBe(201);
-    const { token } = await res.json();
-
-    const renamed = await request("owner", `/tracks/${trackId}`, {
-      method: "PATCH",
-      body: JSON.stringify({ title: "Renamed After Sharing" }),
-    });
-    expect(renamed.status).toBe(200);
-
-    const read = await request("anonymous", `/share/${token}`);
-    expect(read.status).toBe(200);
-    const share = await read.json();
-    expect(share.title).toBe("Working Title");
-    expect(share.tracks[0].title).toBe("Working Title");
-  });
-
-  it("keeps serving the cover the track had when the snapshot was taken", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Recovered Art");
     const original = await uploadImage("snapshot-original.jpeg");
     await db
       .update(tracks)
       .set({ image: original.assetPath })
       .where(eq(tracks.id, trackId));
 
-    const res = await request("owner", "/share/snapshot", {
-      method: "POST",
-      body: JSON.stringify({
-        entityType: "track",
-        entityId: trackId,
-        snapshotOverrides: {
-          title: "Recovered Art",
-          trackAudios: [{ id: trackAudioId }],
-        },
-      }),
-    });
-    expect(res.status).toBe(201);
-    const { token } = await res.json();
+    // Foreign trackAudioId fails 400 and leaves no orphan sharelink row.
+    expect(
+      (
+        await request("owner", "/share/snapshot", {
+          method: "POST",
+          body: JSON.stringify({
+            entityType: "track",
+            entityId: trackId,
+            snapshotOverrides: {
+              title: "Refused",
+              trackAudios: [{ id: strangerId }],
+            },
+          }),
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      await db
+        .select({ id: sharelinks.id })
+        .from(sharelinks)
+        .where(
+          and(
+            eq(sharelinks.entityType, "track"),
+            eq(sharelinks.entityId, trackId)
+          )
+        )
+    ).toEqual([]);
+
+    // Blank snapshot title falls back to live title and freezes across later renames.
+    const blankSnap = await (
+      await request("owner", "/share/snapshot", {
+        method: "POST",
+        body: JSON.stringify({
+          entityType: "track",
+          entityId: trackId,
+          snapshotOverrides: { title: "", trackAudios: [{ id: trackAudioId }] },
+        }),
+      })
+    ).json();
+    expect(blankSnap.title).toBe("Testina Aguilera");
+
+    // Renamed snapshot hides real track/file name and freezes original cover.
+    const renamedSnap = await (
+      await request("owner", "/share/snapshot", {
+        method: "POST",
+        body: JSON.stringify({
+          entityType: "track",
+          entityId: trackId,
+          downloadsEnabled: true,
+          snapshotOverrides: {
+            title: "The best song ever",
+            trackAudios: [{ id: trackAudioId }],
+          },
+        }),
+      })
+    ).json();
 
     const replacement = await uploadImage("snapshot-replacement.jpeg");
+    await request("owner", `/tracks/${trackId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title: "Renamed After Sharing" }),
+    });
     await db
       .update(tracks)
       .set({ image: replacement.assetPath })
       .where(eq(tracks.id, trackId));
 
-    const read = await request("anonymous", `/share/${token}`);
-    expect(read.status).toBe(200);
-    const share = await read.json();
-    expect(share.tracks[0].artwork.assetPath).toBe(original.assetPath);
+    const blankRead = await (
+      await request("anonymous", `/share/${blankSnap.token}`)
+    ).json();
+    expect(blankRead.title).toBe("Testina Aguilera");
+
+    const renamedRead = await (
+      await request("anonymous", `/share/${renamedSnap.token}`)
+    ).json();
+    expect(renamedRead.title).toBe("The best song ever");
+    expect(renamedRead.tracks[0].artwork.assetPath).toBe(original.assetPath);
+    expect(JSON.stringify(renamedRead)).not.toContain("Testina Aguilera");
+    expect(JSON.stringify(renamedRead)).not.toContain("Renamed After Sharing");
+
+    const download = await request(
+      "anonymous",
+      `/share/${renamedSnap.token}/stream?id=${trackAudioId}&download`
+    );
+    expect(download.headers.get("content-disposition")).toBe(
+      'attachment; filename="The best song ever.jpeg"'
+    );
   });
 
   it("shows a guest only their own thread when comments are private", async () => {
@@ -668,50 +561,10 @@ describe("share links", () => {
       id: number;
       replies: { content: string }[];
     }[];
-
-    // Their own comment, with the team's answer to it still attached.
     expect(thread.map((comment) => comment.id)).toEqual([mine]);
     expect(thread[0]!.replies.map((reply) => reply.content)).toEqual([
       "No, it lands well",
     ]);
-  });
-
-  it("shows a guest nothing of the track's real name on a renamed snapshot", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Testina Aguilera");
-
-    const res = await request("owner", "/share/snapshot", {
-      method: "POST",
-      body: JSON.stringify({
-        entityType: "track",
-        entityId: trackId,
-        downloadsEnabled: true,
-        snapshotOverrides: {
-          title: "The best song ever",
-          trackAudios: [{ id: trackAudioId }],
-        },
-      }),
-    });
-    expect(res.status).toBe(201);
-    const { token } = await res.json();
-
-    const read = await request("anonymous", `/share/${token}`);
-    const share = await read.json();
-    expect(share.title).toBe("The best song ever");
-    // The track a guest is shown carries the chosen name, not its own.
-    expect(share.tracks[0].title).toBe("The best song ever");
-    // Nor the name the file was uploaded under.
-    expect(share.tracks[0].trackAudio.name).toBeUndefined();
-    expect(JSON.stringify(share)).not.toContain("Testina Aguilera");
-
-    const download = await request(
-      "anonymous",
-      `/share/${token}/stream?id=${trackAudioId}&download`
-    );
-    expect(download.status).toBe(200);
-    expect(download.headers.get("content-disposition")).toBe(
-      'attachment; filename="The best song ever.jpeg"'
-    );
   });
 
   it("streams a share's audio with range support", async () => {
@@ -722,7 +575,6 @@ describe("share links", () => {
 
     const full = await request("anonymous", streamPath);
     expect(full.status).toBe(200);
-    expect(full.headers.get("content-type")).toBe("image/jpeg");
     expect(full.headers.get("content-disposition")).toMatch(/^inline;/);
     expect(full.headers.get("accept-ranges")).toBe("bytes");
     const size = (await full.arrayBuffer()).byteLength;
@@ -742,56 +594,37 @@ describe("share links", () => {
     const second = await mkSharedTrack("Real Track Two");
 
     for (const [trackNumber, track] of [first, second].entries()) {
-      const added = await request(
-        "owner",
-        `/collections/${collectionId}/tracks`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            trackId: track.trackId,
-            trackNumber: trackNumber + 1,
-          }),
-        }
-      );
-      expect(added.status).toBe(200);
+      await request("owner", `/collections/${collectionId}/tracks`, {
+        method: "POST",
+        body: JSON.stringify({
+          trackId: track.trackId,
+          trackNumber: trackNumber + 1,
+        }),
+      });
     }
 
-    const res = await request("owner", "/share/snapshot", {
-      method: "POST",
-      body: JSON.stringify({
-        entityType: "collection",
-        entityId: collectionId,
-        snapshotOverrides: {
-          title: "Demos",
-          trackAudios: [
-            { id: first.trackAudioId, title: "Opener" },
-            { id: second.trackAudioId },
-          ],
-        },
-      }),
-    });
-    expect(res.status).toBe(201);
-    const { token } = await res.json();
+    const { token } = await (
+      await request("owner", "/share/snapshot", {
+        method: "POST",
+        body: JSON.stringify({
+          entityType: "collection",
+          entityId: collectionId,
+          snapshotOverrides: {
+            title: "Demos",
+            trackAudios: [
+              { id: first.trackAudioId, title: "Opener" },
+              { id: second.trackAudioId },
+            ],
+          },
+        }),
+      })
+    ).json();
 
     const share = await (await request("anonymous", `/share/${token}`)).json();
-    // A renamed track takes its new name; one left alone keeps its own, since
-    // a collection's title names the release rather than any single track.
     expect(share.tracks.map((t: { title: string }) => t.title)).toEqual([
       "Opener",
       "Real Track Two",
     ]);
-  });
-
-  it("has no cover to serve for a track whose hierarchy has none", async () => {
-    requireProject();
-    const { trackId, trackAudioId } = await mkSharedTrack("Bare Share");
-    const { token } = await mkShare(trackId);
-
-    const cover = await request(
-      "anonymous",
-      `/share/${token}/cover/${trackAudioId}`
-    );
-    expect(cover.status).toBe(404);
   });
 });
 

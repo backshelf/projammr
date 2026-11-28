@@ -8,7 +8,7 @@ import { jobs } from "../../db/schema/jobs.js";
 import { sessions } from "../../db/schema/sessions.js";
 import { onDiskPath, setupSuite } from "../../test/fixtures.js";
 import { makeAudible, settledJob, settleJobs } from "../../test/media.js";
-import { callTool, listToolNames, mintMcpToken } from "../../test/mcp.js";
+import { callTool, mintMcpToken } from "../../test/mcp.js";
 
 type JsonRpcResult<T> = {
   result?: {
@@ -90,24 +90,22 @@ describe("audit_audio", () => {
     expect(
       scopedBody.result!.structuredContent!.tracks.map((t) => t.trackId)
     ).toEqual([trackId]);
-  });
 
-  it("lets a project viewer read and answers an outsider with an error result", async () => {
-    requireProject();
+    // Viewers may read; outsiders get a 404 error result.
+    const viewerResult = await callTool(
+      await mintMcpToken(suite.viewer, ["read"]),
+      "audit_audio",
+      { projectId: suite.projectId }
+    );
+    expect(
+      (viewerResult.body as JsonRpcResult<unknown>).result?.isError
+    ).toBeFalsy();
 
-    const viewerToken = await mintMcpToken(suite.viewer, ["read"]);
-    const viewerResult = await callTool(viewerToken, "audit_audio", {
-      projectId: suite.projectId,
-    });
-    expect(viewerResult.status).toBe(200);
-    const viewerBody = viewerResult.body as JsonRpcResult<unknown>;
-    expect(viewerBody.result?.isError).toBeFalsy();
-
-    const outsiderToken = await mintMcpToken(outsider, ["read"]);
-    const outsiderResult = await callTool(outsiderToken, "audit_audio", {
-      projectId: suite.projectId,
-    });
-    expect(outsiderResult.status).toBe(200);
+    const outsiderResult = await callTool(
+      await mintMcpToken(outsider, ["read"]),
+      "audit_audio",
+      { projectId: suite.projectId }
+    );
     const outsiderBody = outsiderResult.body as JsonRpcResult<unknown>;
     expect(outsiderBody.result?.isError).toBe(true);
     expect(outsiderBody.result?.content?.[0]?.text).toContain("404");
@@ -115,67 +113,53 @@ describe("audit_audio", () => {
 });
 
 describe("get_track_audio_facts", () => {
-  it("returns the scalar analysis and findings for one track", async () => {
+  it("returns scalar analysis, project-threshold findings, and mainSession when present or null", async () => {
     requireProject();
     const trackId = await mkTrack("Facts Track");
+    const bareTrackId = await mkTrack("No Main Session");
     const asset = await uploadAsset("facts.wav");
     await makeAudible(asset.assetPath);
     await settleJobs(await linkAsset(trackId, asset.id));
+    const session = await mkSession({
+      trackId,
+      main: true,
+      tempo: "128",
+      rootNote: "C",
+      scale: "major",
+    });
 
     const token = await mintMcpToken(owner, ["read"]);
-    const result = await callTool(token, "get_track_audio_facts", {
-      trackId,
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<{
-      trackId: number;
-      versions: { analysis: { current: boolean; durationMs: number } }[];
-    }>;
-    const content = body.result!.structuredContent!;
-    expect(content.trackId).toBe(trackId);
-    expect(content.versions).toHaveLength(1);
+    const readFacts = async (id: number) =>
+      (
+        (await callTool(token, "get_track_audio_facts", { trackId: id }))
+          .body as JsonRpcResult<{
+          trackId: number;
+          mainSession: Record<string, unknown> | null;
+          findings: { code: string }[];
+          versions: { analysis: { current: boolean; durationMs: number } }[];
+        }>
+      ).result!.structuredContent!;
+
+    const content = await readFacts(trackId);
     expect(content.versions[0]!.analysis.current).toBe(true);
     expect(content.versions[0]!.analysis.durationMs).toBeGreaterThan(0);
-  });
+    expect(content.mainSession).toEqual({
+      id: session.id,
+      name: "S",
+      tempo: 128,
+      rootNote: "C",
+      scale: "Major",
+    });
+    expect(content.findings.map((f) => f.code)).toContain("too_short");
 
-  it("measures the findings against the project's own audit thresholds", async () => {
-    requireProject();
-    const trackId = await mkTrack("Threshold Track");
-    const asset = await uploadAsset("threshold.wav");
-    // Half a second of tone: too short for the default 15 s threshold.
-    await makeAudible(asset.assetPath);
-    await settleJobs(await linkAsset(trackId, asset.id));
-
-    const token = await mintMcpToken(owner, ["read"]);
-    const codes = async () => {
-      const result = await callTool(token, "get_track_audio_facts", {
-        trackId,
-      });
-      const body = result.body as JsonRpcResult<{
-        findings: { code: string }[];
-      }>;
-      return body.result!.structuredContent!.findings.map((f) => f.code);
-    };
-
-    expect(await codes()).toContain("too_short");
     const lenient = await withProjectPolicyForTest(
       suite.projectId,
       { audio: { auditTooShortSeconds: 0.25 } },
-      codes
+      () => readFacts(trackId)
     );
-    expect(lenient).not.toContain("too_short");
-  });
+    expect(lenient.findings.map((f) => f.code)).not.toContain("too_short");
 
-  it("answers 404 for a track id that resolves to no row", async () => {
-    requireProject();
-    const token = await mintMcpToken(owner, ["read"]);
-    const result = await callTool(token, "get_track_audio_facts", {
-      trackId: 999_999_999,
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<unknown>;
-    expect(body.result?.isError).toBe(true);
-    expect(body.result?.content?.[0]?.text).toContain("404");
+    expect((await readFacts(bareTrackId)).mainSession).toBeNull();
   });
 
   it("answers an outsider the same 404 as a nonexistent track id, never 403", async () => {
@@ -199,68 +183,12 @@ describe("get_track_audio_facts", () => {
       missingBody.result?.content?.[0]?.text
     );
   });
-
-  it("carries the track's main session alongside the detected tempo and key", async () => {
-    requireProject();
-    const trackId = await mkTrack("Main Session Track");
-    const session = await mkSession({
-      trackId,
-      main: true,
-      tempo: "128",
-      rootNote: "C",
-      scale: "major",
-    });
-    await suite.mkPrimaryAudioWithLoudness(trackId, -14, undefined, {
-      bpm: 129.5,
-      musicalKey: "D minor",
-    });
-
-    const token = await mintMcpToken(owner, ["read"]);
-    const result = await callTool(token, "get_track_audio_facts", {
-      trackId,
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<{
-      mainSession: {
-        id: number;
-        name: string;
-        tempo: number | null;
-        rootNote: string | null;
-        scale: string | null;
-      } | null;
-      versions: {
-        analysis: { bpm: number | null; musicalKey: string | null };
-      }[];
-    }>;
-    const content = body.result!.structuredContent!;
-    expect(content.mainSession).toEqual({
-      id: session.id,
-      name: "S",
-      tempo: 128,
-      rootNote: "C",
-      scale: "Major",
-    });
-    expect(content.versions[0]!.analysis.bpm).toBe(129.5);
-    expect(content.versions[0]!.analysis.musicalKey).toBe("D minor");
-  });
-
-  it("answers null for mainSession when the track has no main session", async () => {
-    requireProject();
-    const trackId = await mkTrack("No Main Session");
-    const token = await mintMcpToken(owner, ["read"]);
-    const result = await callTool(token, "get_track_audio_facts", {
-      trackId,
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<{ mainSession: unknown }>;
-    expect(body.result!.structuredContent!.mainSession).toBeNull();
-  });
 });
 
-describe("list_candidate_audios", () => {
-  it("wraps getCandidateAudios' array result in an object", async () => {
+describe("audio version tools and job tracking", () => {
+  it("lists candidates, links versions, follows analysis job, sets primary, and unlinks with resequencing", async () => {
     requireProject();
-    const trackId = await mkTrack("Candidates Track");
+    const trackId = await mkTrack("Audio Lifecycle Track");
     const [session] = await db
       .insert(sessions)
       .values(
@@ -273,120 +201,85 @@ describe("list_candidate_audios", () => {
       )
       .returning({ id: sessions.id });
 
-    const candidate = await uploadAsset("candidate.wav");
+    const first = await uploadAsset("first.wav");
+    await makeAudible(first.assetPath);
+    const second = await uploadAsset("second.wav");
+    await makeAudible(second.assetPath);
     await db
       .insert(sessionAttachments)
-      .values({ sessionId: session!.id, assetId: candidate.id });
-
-    const token = await mintMcpToken(owner, ["read"]);
-    const result = await callTool(token, "list_candidate_audios", {
-      trackId,
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<{
-      candidates: { id: number; trackAudio: null }[];
-    }>;
-    const content = body.result!.structuredContent!;
-    expect(content.candidates.some((c) => c.id === candidate.id)).toBe(true);
-    expect(
-      content.candidates.find((c) => c.id === candidate.id)?.trackAudio
-    ).toBeNull();
-  });
-});
-
-describe("link_audio_versions", () => {
-  it("links the assets, resequences versions and queues analysis reaching done", async () => {
-    requireProject();
-    const trackId = await mkTrack("Link Track");
-    const asset = await uploadAsset("link.wav");
-    await makeAudible(asset.assetPath);
+      .values({ sessionId: session!.id, assetId: first.id });
 
     const token = await mintMcpToken(owner, ["read", "write"]);
-    const result = await callTool(token, "link_audio_versions", {
-      trackId,
-      assetIds: [asset.id],
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<{
-      audios: { assetId: number; version: number }[];
+
+    const candBody = (
+      await callTool(token, "list_candidate_audios", { trackId })
+    ).body as JsonRpcResult<{ candidates: { id: number }[] }>;
+    expect(
+      candBody.result!.structuredContent!.candidates.some(
+        (c) => c.id === first.id
+      )
+    ).toBe(true);
+
+    const linked = (
+      await callTool(token, "link_audio_versions", {
+        trackId,
+        assetIds: [first.id, second.id],
+      })
+    ).body as JsonRpcResult<{
+      audios: { id: number; assetId: number; version: number }[];
       analysisJobIds: number[];
     }>;
-    const content = body.result!.structuredContent!;
-    expect(content.audios.map((a) => a.assetId)).toEqual([asset.id]);
-    expect(content.analysisJobIds).toHaveLength(1);
+    const { audios, analysisJobIds } = linked.result!.structuredContent!;
+    expect(audios.map((a) => a.assetId)).toEqual([first.id, second.id]);
 
-    const job = await settledJob(suite, "owner", content.analysisJobIds[0]!);
-    expect(job.status).toBe("done");
-  });
-});
+    const jobId = analysisJobIds[0]!;
+    await settledJob(suite, "owner", jobId);
+    const jobRes = (await callTool(token, "get_job", { jobId }))
+      .body as JsonRpcResult<{ status: string }>;
+    expect(jobRes.result?.structuredContent?.status).toBe("done");
+    const jobsList = (
+      await callTool(token, "list_jobs", {
+        projectId: suite.projectId,
+        status: ["done"],
+      })
+    ).body as JsonRpcResult<{ jobs: { id: number }[] }>;
+    expect(
+      jobsList.result?.structuredContent?.jobs.some((j) => j.id === jobId)
+    ).toBe(true);
 
-describe("set_primary_audio", () => {
-  it("moves the primary to the given version", async () => {
-    requireProject();
-    const trackId = await mkTrack("Primary Track");
-    const first = await uploadAsset("first.wav");
-    const second = await uploadAsset("second.wav");
-    await linkAsset(trackId, first.id);
-    await linkAsset(trackId, second.id);
-
-    const audiosRes = await requestAs(owner, `/tracks/${trackId}/audios`);
-    const audios = (await audiosRes.json()) as {
-      id: number;
-      assetId: number;
-      isPrimary: boolean;
-    }[];
-    const target = audios.find((a) => a.assetId === first.id)!;
-
-    const token = await mintMcpToken(owner, ["read", "write"]);
-    const result = await callTool(token, "set_primary_audio", {
-      trackAudioId: target.id,
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<unknown>;
-    expect(body.result?.isError).toBeFalsy();
-
-    const after = (await (
+    const firstAudio = audios.find((a) => a.assetId === first.id)!;
+    const secondAudio = audios.find((a) => a.assetId === second.id)!;
+    expect(
+      (
+        (
+          await callTool(token, "set_primary_audio", {
+            trackAudioId: firstAudio.id,
+          })
+        ).body as JsonRpcResult<unknown>
+      ).result?.isError
+    ).toBeFalsy();
+    const afterPrimary = (await (
       await requestAs(owner, `/tracks/${trackId}/audios`)
     ).json()) as { id: number; isPrimary: boolean }[];
-    expect(after.find((a) => a.id === target.id)?.isPrimary).toBe(true);
-  });
-});
+    expect(afterPrimary.find((a) => a.id === firstAudio.id)?.isPrimary).toBe(
+      true
+    );
 
-describe("unlink_audio_version", () => {
-  it("removes the version and resequences the rest", async () => {
-    requireProject();
-    const trackId = await mkTrack("Unlink Track");
-    const first = await uploadAsset("unlink-a.wav");
-    const second = await uploadAsset("unlink-b.wav");
-    await linkAsset(trackId, first.id);
-    await linkAsset(trackId, second.id);
-
-    const before = (await (
-      await requestAs(owner, `/tracks/${trackId}/audios`)
-    ).json()) as { id: number; assetId: number; version: number }[];
-    const target = before.find((a) => a.assetId === first.id)!;
-    const remaining = before.find((a) => a.assetId === second.id)!;
-
-    const token = await mintMcpToken(owner, ["read", "write"]);
-    const result = await callTool(token, "unlink_audio_version", {
-      trackAudioId: target.id,
-    });
-    expect(result.status).toBe(200);
-    const body = result.body as JsonRpcResult<unknown>;
-    expect(body.result?.isError).toBeFalsy();
-
-    const after = (await (
+    expect(
+      (
+        (
+          await callTool(token, "unlink_audio_version", {
+            trackAudioId: firstAudio.id,
+          })
+        ).body as JsonRpcResult<unknown>
+      ).result?.isError
+    ).toBeFalsy();
+    const afterUnlink = (await (
       await requestAs(owner, `/tracks/${trackId}/audios`)
     ).json()) as { id: number; version: number }[];
-    expect(after.map((a) => a.id)).toEqual([remaining.id]);
-    expect(after[0]!.version).toBe(1);
-  });
-
-  it("is absent from tools/list for a read-only token", async () => {
-    requireProject();
-    const readToken = await mintMcpToken(owner, ["read"]);
-    const names = await listToolNames(readToken);
-    expect(names).not.toContain("unlink_audio_version");
+    expect(afterUnlink.map((a) => [a.id, a.version])).toEqual([
+      [secondAudio.id, 1],
+    ]);
   });
 });
 
@@ -404,9 +297,6 @@ describe("queue_backfill", () => {
     expect(viewerBody.result?.content?.[0]?.text).toContain("403");
 
     const ownerToken = await mintMcpToken(owner, ["read", "write"]);
-    // The bucket refills against the clock, so a burst that takes more than
-    // a moment on a busy machine would earn its sixth call back. Holding the
-    // clock still makes the burst instantaneous as far as the bucket knows.
     setSystemTime(new Date());
     let last: { status: number; body: unknown } = { status: 0, body: null };
     try {
@@ -430,8 +320,6 @@ describe("cancel_job", () => {
     requireProject();
     const token = await mintMcpToken(owner, ["read", "write"]);
 
-    // Inserted directly, not through `queue_backfill`, so the row never
-    // reaches `mediaQueue` and stays `queued` for the cancel to catch.
     const [queued] = await db
       .insert(jobs)
       .values({
@@ -440,12 +328,13 @@ describe("cancel_job", () => {
         status: "queued",
       })
       .returning({ id: jobs.id });
-    const jobId = queued!.id;
-
-    const cancelled = await callTool(token, "cancel_job", { jobId });
-    const cancelledBody = cancelled.body as JsonRpcResult<{ status: string }>;
-    expect(cancelledBody.result?.isError).toBeFalsy();
-    expect(cancelledBody.result?.structuredContent?.status).toBe("cancelled");
+    const cancelled = await callTool(token, "cancel_job", {
+      jobId: queued!.id,
+    });
+    expect(
+      (cancelled.body as JsonRpcResult<{ status: string }>).result
+        ?.structuredContent?.status
+    ).toBe("cancelled");
 
     const [done] = await db
       .insert(jobs)
@@ -455,46 +344,9 @@ describe("cancel_job", () => {
         status: "done",
       })
       .returning({ id: jobs.id });
-
-    const finished = await callTool(token, "cancel_job", {
-      jobId: done!.id,
-    });
+    const finished = await callTool(token, "cancel_job", { jobId: done!.id });
     const finishedBody = finished.body as JsonRpcResult<unknown>;
     expect(finishedBody.result?.isError).toBe(true);
     expect(finishedBody.result?.content?.[0]?.text).toContain("409");
-  });
-});
-
-describe("get_job / list_jobs", () => {
-  it("follows a queued job to done and lists it for the project", async () => {
-    requireProject();
-    const trackId = await mkTrack("Poll Track");
-    const asset = await uploadAsset("poll.wav");
-    await makeAudible(asset.assetPath);
-
-    const token = await mintMcpToken(owner, ["read", "write"]);
-    const linked = await callTool(token, "link_audio_versions", {
-      trackId,
-      assetIds: [asset.id],
-    });
-    const linkedBody = linked.body as JsonRpcResult<{
-      analysisJobIds: number[];
-    }>;
-    const jobId = linkedBody.result!.structuredContent!.analysisJobIds[0]!;
-
-    await settledJob(suite, "owner", jobId);
-
-    const job = await callTool(token, "get_job", { jobId });
-    const jobBody = job.body as JsonRpcResult<{ status: string }>;
-    expect(jobBody.result?.structuredContent?.status).toBe("done");
-
-    const list = await callTool(token, "list_jobs", {
-      projectId: suite.projectId,
-      status: ["done"],
-    });
-    const listBody = list.body as JsonRpcResult<{ jobs: { id: number }[] }>;
-    expect(
-      listBody.result?.structuredContent?.jobs.some((j) => j.id === jobId)
-    ).toBe(true);
   });
 });

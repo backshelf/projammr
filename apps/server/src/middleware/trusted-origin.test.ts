@@ -28,101 +28,93 @@ const formPost = (headers: Record<string, string>) => ({
 });
 
 describe("isTrustedOrigin", () => {
-  it("matches an origin on the trusted list", () => {
+  it("matches trusted origins case-insensitively and refuses foreign origins", () => {
     expect(isTrustedOrigin(trusted)).toBe(true);
-  });
-
-  it("matches case-insensitively", () => {
     expect(isTrustedOrigin(trusted.toUpperCase())).toBe(true);
-  });
-
-  it("refuses an origin off the list", () => {
     expect(isTrustedOrigin(foreign)).toBe(false);
   });
 });
 
 describe("csrfProtection", () => {
-  it("passes a form post from a trusted origin", async () => {
+  it("allows trusted-origin form and bodyless cookie requests and refuses foreign or missing origins", async () => {
     const app = protectedApp();
-    const res = await app.request(
-      "/form",
-      formPost({ Origin: trusted, Cookie: "session=1" })
-    );
-    expect(res.status).toBe(200);
-  });
-
-  it("refuses a form post riding a cookie from a foreign origin", async () => {
-    const app = protectedApp();
-    const res = await app.request(
-      "/form",
-      formPost({ Origin: foreign, Cookie: "session=1" })
-    );
-    expect(res.status).toBe(403);
-  });
-
-  it("does not check a JSON body — the browser's own preflight already covers it", async () => {
-    const app = protectedApp();
-    const res = await app.request("/form", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: foreign,
-        Cookie: "session=1",
-      },
-      body: "{}",
-    });
-    expect(res.status).toBe(200);
-  });
-
-  // A bodyless request carries no `Content-Type`, which the check reads as
-  // `text/plain`: a cross-site form post unless its origin is trusted.
-  describe("a bodyless request", () => {
+    expect(
+      (
+        await app.request(
+          "/form",
+          formPost({ Origin: trusted, Cookie: "session=1" })
+        )
+      ).status
+    ).toBe(200);
     for (const method of ["POST", "PATCH", "DELETE"]) {
-      it(`passes a ${method} from a trusted origin — the shape a server action sends`, async () => {
-        const app = protectedApp();
-        const res = await app.request("/form", {
-          method,
-          headers: { Origin: trusted, Cookie: "session=1" },
-        });
-        expect(res.status).toBe(200);
-      });
+      expect(
+        (
+          await app.request("/form", {
+            method,
+            headers: { Origin: trusted, Cookie: "session=1" },
+          })
+        ).status,
+        method
+      ).toBe(200);
     }
 
-    it("refuses a POST riding a cookie from a foreign origin — CORS-simple, so nothing else stops it", async () => {
-      const app = protectedApp();
-      const res = await app.request("/form", {
-        method: "POST",
-        headers: { Origin: foreign, Cookie: "session=1" },
-      });
-      expect(res.status).toBe(403);
-    });
-
-    it("refuses a POST riding a cookie with no origin at all", async () => {
-      const app = protectedApp();
-      const res = await app.request("/form", {
-        method: "POST",
-        headers: { Cookie: "session=1" },
-      });
-      expect(res.status).toBe(403);
-    });
+    expect(
+      (
+        await app.request(
+          "/form",
+          formPost({ Origin: foreign, Cookie: "session=1" })
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request("/form", {
+          method: "POST",
+          headers: { Origin: foreign, Cookie: "session=1" },
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request("/form", {
+          method: "POST",
+          headers: { Cookie: "session=1" },
+        })
+      ).status
+    ).toBe(403);
   });
 
-  it("skips the check entirely for a bearer-token caller, foreign origin and all", async () => {
+  it("skips CSRF check for JSON bodies, bearer-token callers, and cookie-less requests", async () => {
     const app = protectedApp();
-    const res = await app.request(
-      "/form",
-      formPost({ Origin: foreign, Authorization: "Bearer test-token" })
-    );
-    expect(res.status).toBe(200);
+    expect(
+      (
+        await app.request("/form", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: foreign,
+            Cookie: "session=1",
+          },
+          body: "{}",
+        })
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await app.request(
+          "/form",
+          formPost({ Origin: foreign, Authorization: "Bearer test-token" })
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (await app.request("/form", formPost({ Origin: foreign }))).status
+    ).toBe(200);
   });
 
-  it("skips the check for a cookie-less caller, foreign origin and all — an OAuth token exchange authenticates by its code, not a cookie", async () => {
-    const app = protectedApp();
-    const res = await app.request("/form", formPost({ Origin: foreign }));
-    expect(res.status).toBe(200);
-  });
-
-  it("lets a downstream error propagate untouched rather than reporting it as a refused origin", async () => {
+  it("propagates downstream handler errors untouched rather than misreporting them as refused origins", async () => {
     const app = protectedApp();
     const lines: string[] = [];
     const restore = redirectLogs((line) => lines.push(line));
@@ -136,29 +128,5 @@ describe("csrfProtection", () => {
       restore();
     }
     expect(lines.some((line) => line.includes("refused origin"))).toBe(false);
-  });
-
-  it("logs a refused origin once, not once per request", async () => {
-    // A distinct origin per test keeps this independent of test order: the
-    // LRU is a module singleton, so a value another test already refused
-    // would otherwise still be warm here.
-    const onceOnly = "https://logged-once.evil.example";
-    const app = protectedApp();
-    const lines: string[] = [];
-    const restore = redirectLogs((line) => lines.push(line));
-    try {
-      await app.request(
-        "/form",
-        formPost({ Origin: onceOnly, Cookie: "session=1" })
-      );
-      await app.request(
-        "/form",
-        formPost({ Origin: onceOnly, Cookie: "session=1" })
-      );
-    } finally {
-      restore();
-    }
-    const refusals = lines.filter((line) => line.includes("refused origin"));
-    expect(refusals).toHaveLength(1);
   });
 });

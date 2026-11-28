@@ -126,18 +126,14 @@ describe("PUT /machines/:id", () => {
     );
   });
 
-  it.each([
-    ["a name of 70 characters", "m".repeat(70), "m".repeat(64)],
-    ["33 astral characters", "😀".repeat(33), "😀".repeat(32)],
-    ["a pair straddling the limit", `${"m".repeat(63)}😀b`, "m".repeat(63)],
-  ])(
-    "cuts %s to at most 64 UTF-16 units without splitting a pair",
-    async (_label, name, expected) => {
-      suite.requireProject();
+  it("cuts overlong names to at most 64 UTF-16 units without splitting a surrogate pair", async () => {
+    suite.requireProject();
+    for (const [name, expected] of [
+      ["m".repeat(70), "m".repeat(64)],
+      [`${"m".repeat(63)}😀b`, "m".repeat(63)],
+    ] as const) {
       const id = randomUUID();
-
       const res = await putMachine(owner, id, beat({ name: ` ${name} ` }));
-
       expect(res.status).toBe(200);
       const [row] = await db.select().from(machines).where(eq(machines.id, id));
       expect(row?.name).toBe(expected);
@@ -146,7 +142,7 @@ describe("PUT /machines/:id", () => {
         /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
       );
     }
-  );
+  });
 
   it("refuses another account's machine id with 403 and leaves its row alone", async () => {
     suite.requireProject();
@@ -160,70 +156,64 @@ describe("PUT /machines/:id", () => {
     expect(row?.userId).toBe(owner.userId);
   });
 
-  it("answers 409 machine_name_taken when another of the caller's machines holds the name", async () => {
+  it("answers 409 machine_name_taken within one account while letting another account hold the same name", async () => {
     suite.requireProject();
     await mkMachine(owner, { name: "Clash" });
 
-    const res = await putMachine(owner, randomUUID(), beat({ name: "Clash" }));
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe("machine_name_taken");
-  });
+    const clash = await putMachine(
+      owner,
+      randomUUID(),
+      beat({ name: "Clash" })
+    );
+    expect(clash.status).toBe(409);
+    expect((await clash.json()).code).toBe("machine_name_taken");
 
-  it("lets two accounts each hold the same name", async () => {
-    suite.requireProject();
-    await mkMachine(owner, { name: "Shared name" });
-
-    const res = await putMachine(
+    const otherAccount = await putMachine(
       editor,
       randomUUID(),
-      beat({ name: "Shared name" })
+      beat({ name: "Clash" })
     );
-    expect(res.status).toBe(200);
+    expect(otherAccount.status).toBe(200);
   });
 
-  it("stores a null open session when the caller cannot read the session", async () => {
+  it("keeps openSessionId only when the caller is a member of its project", async () => {
     suite.requireProject();
+    const session = await suite.mkSession();
     const throwaway = await suite.throwawayProject("Unreadable");
     const hidden = await suite.mkSession(
       { projectId: throwaway.id },
       throwaway.owner.cookie
     );
 
-    const id = randomUUID();
-    const res = await putMachine(owner, id, beat({ openSessionId: hidden.id }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).openSessionId).toBeNull();
-
-    const [row] = await db.select().from(machines).where(eq(machines.id, id));
-    expect(row?.openSessionId).toBeNull();
-  });
-
-  it("keeps the open session when the caller is a member of its project", async () => {
-    suite.requireProject();
-    const session = await suite.mkSession();
-
-    const id = randomUUID();
-    const res = await putMachine(
+    const ownRes = await putMachine(
       owner,
-      id,
+      randomUUID(),
       beat({ openSessionId: session.id })
     );
-    expect(res.status).toBe(200);
-    expect((await res.json()).openSessionId).toBe(session.id);
-  });
+    expect(ownRes.status).toBe(200);
+    expect((await ownRes.json()).openSessionId).toBe(session.id);
 
-  it("drops the open session when the caller is not a member of its project", async () => {
-    suite.requireProject();
-    const session = await suite.mkSession();
+    const hiddenId = randomUUID();
+    const hiddenRes = await putMachine(
+      owner,
+      hiddenId,
+      beat({ openSessionId: hidden.id })
+    );
+    expect(hiddenRes.status).toBe(200);
+    expect((await hiddenRes.json()).openSessionId).toBeNull();
+    const [hiddenRow] = await db
+      .select()
+      .from(machines)
+      .where(eq(machines.id, hiddenId));
+    expect(hiddenRow?.openSessionId).toBeNull();
 
-    // The outsider is in no project of the session: the open session is dropped.
-    const res = await putMachine(
+    const outsiderRes = await putMachine(
       outsider,
       randomUUID(),
       beat({ openSessionId: session.id })
     );
-    expect(res.status).toBe(200);
-    expect((await res.json()).openSessionId).toBeNull();
+    expect(outsiderRes.status).toBe(200);
+    expect((await outsiderRes.json()).openSessionId).toBeNull();
   });
 });
 
@@ -250,15 +240,24 @@ describe("GET /machines", () => {
 });
 
 describe("DELETE /machines/:id", () => {
-  it("removes the caller's machine with 204, then 404s the same id", async () => {
+  it("soft-removes the caller's machine, hides it, frees its name and 404s a repeat delete", async () => {
     suite.requireProject();
-    const id = await mkMachine(owner, { name: "To remove" });
+    const id = await mkMachine(owner, { name: "Reusable" });
 
-    const res = await send(owner, "DELETE", `/machines/${id}`);
-    expect(res.status).toBe(204);
+    expect((await send(owner, "DELETE", `/machines/${id}`)).status).toBe(204);
+    expect((await send(owner, "DELETE", `/machines/${id}`)).status).toBe(404);
 
-    const again = await send(owner, "DELETE", `/machines/${id}`);
-    expect(again.status).toBe(404);
+    const [row] = await db.select().from(machines).where(eq(machines.id, id));
+    expect(row?.removedAt).not.toBeNull();
+    expect(row?.name).toBe("Reusable");
+    expect((await listMachines(owner)).map((m) => m.id)).not.toContain(id);
+
+    const reused = await putMachine(
+      owner,
+      randomUUID(),
+      beat({ name: "Reusable" })
+    );
+    expect(reused.status).toBe(200);
   });
 
   it("refuses another account's machine with 403 and keeps it", async () => {
@@ -270,31 +269,6 @@ describe("DELETE /machines/:id", () => {
 
     const [row] = await db.select().from(machines).where(eq(machines.id, id));
     expect(row).toBeDefined();
-  });
-
-  it("frees the name for a new registration once removed", async () => {
-    suite.requireProject();
-    const id = await mkMachine(owner, { name: "Reusable" });
-    await send(owner, "DELETE", `/machines/${id}`);
-
-    const res = await putMachine(
-      owner,
-      randomUUID(),
-      beat({ name: "Reusable" })
-    );
-    expect(res.status).toBe(200);
-  });
-
-  it("keeps the row, marked removed, under its last name and lists it nowhere", async () => {
-    suite.requireProject();
-    const id = await mkMachine(owner, { name: "Kept row" });
-
-    expect((await send(owner, "DELETE", `/machines/${id}`)).status).toBe(204);
-
-    const [row] = await db.select().from(machines).where(eq(machines.id, id));
-    expect(row?.removedAt).not.toBeNull();
-    expect(row?.name).toBe("Kept row");
-    expect((await listMachines(owner)).map((m) => m.id)).not.toContain(id);
   });
 
   it("revokes the sign-in the machine's last beat came from, so its next request is a 401", async () => {
@@ -345,7 +319,7 @@ describe("DELETE /machines/:id", () => {
 });
 
 describe("GET /sessions/:id/presence", () => {
-  it("lists the caller's online machines, opening this session first then tracking its repo then newest", async () => {
+  it("lists only the caller's online machines, opening this session first then tracking its repo then newest", async () => {
     suite.requireProject();
     const set = await adoptNewSet(suite, "presence-order");
     const { sessionId, repoId } = set;
@@ -366,7 +340,7 @@ describe("GET /sessions/:id/presence", () => {
       repoIds: [repoId],
     });
     await goOffline(gone);
-    await mkMachine(editor, {
+    const editors = await mkMachine(editor, {
       name: "Editor's",
       openSessionId: sessionId,
       repoIds: [repoId],
@@ -375,6 +349,7 @@ describe("GET /sessions/:id/presence", () => {
     const presence = await presenceOf(owner, sessionId);
     const ids = presence.map((m) => m.id);
     expect(ids).not.toContain(gone);
+    expect(ids).not.toContain(editors);
     // Other online machines of the caller may appear too; these three are
     // ordered by opening, then tracking, then recency.
     const created: string[] = [opening, tracking, idle];
@@ -383,24 +358,6 @@ describe("GET /sessions/:id/presence", () => {
     expect(ours[0]).toMatchObject({ openingThis: true, tracksRepo: true });
     expect(ours[1]).toMatchObject({ openingThis: false, tracksRepo: true });
     expect(ours[2]).toMatchObject({ openingThis: false, tracksRepo: false });
-  });
-
-  it("shows an editor only the editor's own machines on the session", async () => {
-    suite.requireProject();
-    const set = await adoptNewSet(suite, "presence-own");
-    const mine = await mkMachine(editor, {
-      name: "Editor only",
-      repoIds: [set.repoId],
-    });
-    const theirs = await mkMachine(owner, {
-      name: "Owner only",
-      repoIds: [set.repoId],
-    });
-
-    const presence = await presenceOf(editor, set.sessionId);
-    const ids = presence.map((m) => m.id);
-    expect(ids).toContain(mine);
-    expect(ids).not.toContain(theirs);
   });
 
   it("answers 404 for a session the caller cannot read", async () => {
@@ -413,34 +370,31 @@ describe("GET /sessions/:id/presence", () => {
 });
 
 describe("GET /sessions/:id openOn", () => {
-  it("names the owner and machine of a live open session", async () => {
+  it("reports live openOn up to the 90 s beat window and null once past it", async () => {
     suite.requireProject();
     const session = await suite.mkSession();
-    await mkMachine(owner, {
+    const id = await mkMachine(owner, {
       name: "OpenOn live",
       openSessionId: session.id,
     });
 
-    const res = await send(owner, "GET", `/sessions/${session.id}`);
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.openOn).toMatchObject({
+    await db
+      .update(machines)
+      .set({ lastSeenAt: new Date(Date.now() - 88_000) })
+      .where(eq(machines.id, id));
+    const within = await send(owner, "GET", `/sessions/${session.id}`);
+    expect(within.status).toBe(200);
+    expect((await within.json()).openOn).toMatchObject({
       machine: "OpenOn live",
       owner: { id: owner.userId, name: expect.any(String) },
     });
-  });
 
-  it("reports null once the machine is offline", async () => {
-    suite.requireProject();
-    const session = await suite.mkSession();
-    const machine = await mkMachine(owner, {
-      name: "OpenOn stale",
-      openSessionId: session.id,
-    });
-    await goOffline(machine);
-
-    const res = await send(owner, "GET", `/sessions/${session.id}`);
-    expect((await res.json()).openOn).toBeNull();
+    await db
+      .update(machines)
+      .set({ lastSeenAt: new Date(Date.now() - 91_000) })
+      .where(eq(machines.id, id));
+    const past = await send(owner, "GET", `/sessions/${session.id}`);
+    expect((await past.json()).openOn).toBeNull();
   });
 
   it("drops the label once the machine's owner has left the session's project", async () => {

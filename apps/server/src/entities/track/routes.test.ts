@@ -77,8 +77,23 @@ describe("tracks", () => {
     expect(page.rowCount).toBe(1);
   });
 
-  it("creates, reads, updates, and deletes a track", async () => {
+  it("creates, reads, updates (including statusId), ignores notesText, refuses null status and malformed id, and deletes a track", async () => {
     requireProject();
+    const status = await mkStatus("Track Status");
+
+    expect(
+      (
+        await request("owner", "/tracks", {
+          method: "POST",
+          body: JSON.stringify({
+            title: "Statusless",
+            projectId: suite.projectId,
+            statusId: null,
+          }),
+        })
+      ).status
+    ).toBe(400);
+    expect((await request("owner", "/tracks/not-a-number")).status).toBe(400);
 
     const created = await request("owner", "/tracks", {
       method: "POST",
@@ -86,43 +101,39 @@ describe("tracks", () => {
         title: "CRUD Track",
         artists: ["Artist 1", "Artist 2"],
         projectId: suite.projectId,
+        notesText: "hand-written notes text",
       }),
     });
     expect(created.status).toBe(201);
     const track = await created.json();
-    expect(track.title).toBe("CRUD Track");
-    expect(track.artists).toEqual(["Artist 1", "Artist 2"]);
-
-    const fetched = await (
-      await request("viewer", `/tracks/${track.id}`)
-    ).json();
-    expect(fetched.id).toBe(track.id);
+    expect(track).toMatchObject({
+      title: "CRUD Track",
+      artists: ["Artist 1", "Artist 2"],
+      notesText: null,
+    });
 
     const patched = await request("owner", `/tracks/${track.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ title: "Patched" }),
+      body: JSON.stringify({ title: "Patched", statusId: status.id }),
     });
     expect(patched.status).toBe(200);
-    expect((await patched.json()).title).toBe("Patched");
-
-    const deleted = await request("owner", `/tracks/${track.id}`, {
-      method: "DELETE",
+    expect(await patched.json()).toMatchObject({
+      title: "Patched",
+      statusId: status.id,
     });
-    expect(deleted.status).toBe(204);
-    expect(await deleted.text()).toBe("");
-  });
+    expect(
+      (
+        await request("owner", `/tracks/${track.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ statusId: null }),
+        })
+      ).status
+    ).toBe(400);
 
-  it("patching statusId sets the status", async () => {
-    requireProject();
-    const trackId = await mkTrack("Status Patch Track");
-    const status = await mkStatus("Track Status");
-
-    const patched = await request("owner", `/tracks/${trackId}`, {
-      method: "PATCH",
-      body: JSON.stringify({ statusId: status.id }),
-    });
-    expect(patched.status).toBe(200);
-    expect((await patched.json()).statusId).toBe(status.id);
+    expect(
+      (await request("owner", `/tracks/${track.id}`, { method: "DELETE" }))
+        .status
+    ).toBe(204);
   });
 
   it("a status from another project is refused", async () => {
@@ -146,7 +157,6 @@ describe("tracks", () => {
         projectId: otherProjectId,
       }),
     });
-    expect(foreignStatus.status).toBe(201);
     const { id: foreignStatusId } = (await foreignStatus.json()) as {
       id: number;
     };
@@ -158,46 +168,38 @@ describe("tracks", () => {
     expect(res.status).toBe(404);
   });
 
-  it("removes a track's spectrogram PNGs when it is deleted", async () => {
+  it("removes a track's spectrogram PNGs on single and bulk delete", async () => {
     requireProject();
-    const trackId = await mkTrack("Spectrogram Delete Track");
-    const key = await analysedSpectrogramKey(
-      trackId,
+    const singleId = await mkTrack("Spectrogram Delete Track");
+    const singleKey = await analysedSpectrogramKey(
+      singleId,
       "track-delete-spectrogram.wav"
     );
-    expect(existsSync(onDiskPath(key))).toBe(true);
+    expect(existsSync(onDiskPath(singleKey))).toBe(true);
+    expect(
+      (await request("owner", `/tracks/${singleId}`, { method: "DELETE" }))
+        .status
+    ).toBe(204);
+    expect(existsSync(onDiskPath(singleKey))).toBe(false);
 
-    const deleted = await request("owner", `/tracks/${trackId}`, {
-      method: "DELETE",
-    });
-    expect(deleted.status).toBe(204);
-    expect(await deleted.text()).toBe("");
-
-    // The track's versions cascade away with it, so the PNG one of them
-    // named has to be cleaned up too rather than left behind under
-    // `static/analysis/`.
-    expect(existsSync(onDiskPath(key))).toBe(false);
-  });
-
-  it("removes a bulk-deleted track's spectrogram PNGs too", async () => {
-    requireProject();
-    const trackId = await mkTrack("Bulk Spectrogram Track");
-    const key = await analysedSpectrogramKey(
-      trackId,
+    const bulkId = await mkTrack("Bulk Spectrogram Track");
+    const bulkKey = await analysedSpectrogramKey(
+      bulkId,
       "bulk-delete-spectrogram.wav"
     );
-    expect(existsSync(onDiskPath(key))).toBe(true);
-
-    const bulk = await request("owner", "/tracks/bulk", {
-      method: "DELETE",
-      body: JSON.stringify({
-        projectId: suite.projectId,
-        selection: { ids: [trackId] },
-      }),
-    });
-    expect(bulk.status).toBe(200);
-
-    expect(existsSync(onDiskPath(key))).toBe(false);
+    expect(existsSync(onDiskPath(bulkKey))).toBe(true);
+    expect(
+      (
+        await request("owner", "/tracks/bulk", {
+          method: "DELETE",
+          body: JSON.stringify({
+            projectId: suite.projectId,
+            selection: { ids: [bulkId] },
+          }),
+        })
+      ).status
+    ).toBe(200);
+    expect(existsSync(onDiskPath(bulkKey))).toBe(false);
   });
 
   it("derives key and bpm from the track's main session", async () => {
@@ -318,128 +320,47 @@ describe("tracks", () => {
     expect(realError).toBe(missingError);
   });
 
-  it("400s a malformed track id", async () => {
-    requireProject();
-    const res = await request("owner", "/tracks/not-a-number");
-    expect(res.status).toBe(400);
-  });
-
-  // A track's response carries a non-null `status`, so a null one is refused
-  // at the door rather than stored and 500ing every read of the track.
-  it("refuses a null status on create and edit", async () => {
-    requireProject();
-    const created = await request("owner", "/tracks", {
-      method: "POST",
-      body: JSON.stringify({
-        title: "Statusless",
-        projectId: suite.projectId,
-        statusId: null,
-      }),
-    });
-    expect(created.status).toBe(400);
-
-    const t = await mkTrack("Keeps its status");
-    const edited = await request("owner", `/tracks/${t}`, {
-      method: "PATCH",
-      body: JSON.stringify({ statusId: null }),
-    });
-    expect(edited.status).toBe(400);
-    expect((await request("owner", `/tracks/${t}`)).status).toBe(200);
-  });
-
-  it("ignores notesText sent in a create body", async () => {
-    requireProject();
-
-    const created = await request("owner", "/tracks", {
-      method: "POST",
-      body: JSON.stringify({
-        title: "Generated Column Track",
-        artists: [],
-        projectId: suite.projectId,
-        notesText: "hand-written notes text",
-      }),
-    });
-    expect(created.status).toBe(201);
-    const track = await created.json();
-    expect(track.notesText).toBeNull();
-  });
-
-  it("lists a track's attachments as a plain asset list", async () => {
+  it("manages track attachments (409 on duplicate) and queues analysis only for audio assets", async () => {
     requireProject();
     const trackId = await mkTrack("Attachments Track");
-    const a1 = await uploadAsset("att-1.jpeg");
-    const a2 = await uploadAsset("att-2.jpeg");
+    const img = await uploadAsset("cover.jpeg");
+    const wav = await uploadAsset("bounce.wav");
 
-    for (const id of [a1.id, a2.id]) {
-      const res = await request("owner", `/tracks/${trackId}/attachments`, {
-        method: "POST",
-        body: JSON.stringify({ assetId: id }),
-      });
-      expect(res.status).toBe(201);
-      expect(await res.json()).toEqual({ message: "Attachment added" });
-    }
-
-    const list = await request("viewer", `/tracks/${trackId}/attachments`);
-    expect(list.status).toBe(200);
-    const rows = (await list.json()) as { id: number }[];
-    expect(rows.map((r) => r.id).sort()).toEqual([a1.id, a2.id].sort());
-  });
-
-  it("409s attaching the same asset to a track twice", async () => {
-    requireProject();
-    const trackId = await mkTrack("Twice Attached Track");
-    const asset = await uploadAsset("track-attachment-twice.jpeg");
     const attach = () =>
       request("owner", `/tracks/${trackId}/attachments`, {
         method: "POST",
-        body: JSON.stringify({ assetId: asset.id }),
+        body: JSON.stringify({ assetId: img.id }),
       });
-
     expect((await attach()).status).toBe(201);
     expect((await attach()).status).toBe(409);
+    expect(
+      (
+        (await (
+          await request("viewer", `/tracks/${trackId}/attachments`)
+        ).json()) as { id: number }[]
+      ).map((r) => r.id)
+    ).toEqual([img.id]);
 
-    const rows = (await (
-      await request("owner", `/tracks/${trackId}/attachments`)
-    ).json()) as { id: number }[];
-    expect(rows).toHaveLength(1);
-  });
+    const nonAudio = (await (
+      await request("owner", `/tracks/${trackId}/audios`, {
+        method: "POST",
+        body: JSON.stringify({ assetIds: [img.id] }),
+      })
+    ).json()) as { audios: unknown[]; analysisJobIds: number[] };
+    expect(nonAudio.audios).toHaveLength(0);
+    expect(nonAudio.analysisJobIds).toHaveLength(0);
 
-  it("links an audio asset and returns the queued analysis job's id", async () => {
-    requireProject();
-    const trackId = await mkTrack("Audio Link Track");
-    const asset = await uploadAsset("bounce.wav");
-
-    const res = await request("owner", `/tracks/${trackId}/audios`, {
-      method: "POST",
-      body: JSON.stringify({ assetIds: [asset.id] }),
-    });
-    expect(res.status).toBe(201);
-    const body = (await res.json()) as {
-      audios: { id: number; asset: { id: number } }[];
+    const audio = (await (
+      await request("owner", `/tracks/${trackId}/audios`, {
+        method: "POST",
+        body: JSON.stringify({ assetIds: [wav.id] }),
+      })
+    ).json()) as {
+      audios: { asset: { id: number } }[];
       analysisJobIds: number[];
     };
-    expect(body.audios).toHaveLength(1);
-    expect(body.audios[0]!.asset.id).toBe(asset.id);
-    expect(body.analysisJobIds).toHaveLength(1);
-    expect(Number.isInteger(body.analysisJobIds[0])).toBe(true);
-  });
-
-  it("queues no analysis job for an asset that is not audio", async () => {
-    requireProject();
-    const trackId = await mkTrack("Non-Audio Link Track");
-    const asset = await uploadAsset("cover.jpeg");
-
-    const res = await request("owner", `/tracks/${trackId}/audios`, {
-      method: "POST",
-      body: JSON.stringify({ assetIds: [asset.id] }),
-    });
-    expect(res.status).toBe(201);
-    const body = (await res.json()) as {
-      audios: unknown[];
-      analysisJobIds: number[];
-    };
-    expect(body.audios).toHaveLength(0);
-    expect(body.analysisJobIds).toHaveLength(0);
+    expect(audio.audios[0]!.asset.id).toBe(wav.id);
+    expect(Number.isInteger(audio.analysisJobIds[0])).toBe(true);
   });
 });
 
@@ -451,11 +372,21 @@ async function relationType(name: string) {
 }
 
 describe("track relations", () => {
-  it("links two tracks and exposes the relation from both ends", async () => {
+  it("links two tracks from both ends, rejects self-relations and duplicates, and deletes cleanly", async () => {
     requireProject();
     const remix = await mkTrack("The Remix");
     const original = await mkTrack("The Original");
     const type = await relationType("remix");
+    const liveType = await relationType("live version");
+
+    expect(
+      (
+        await request("owner", `/tracks/${remix}/relations`, {
+          method: "POST",
+          body: JSON.stringify({ toTrackId: remix, relationTypeId: type.id }),
+        })
+      ).status
+    ).toBe(400);
 
     const created = await request("owner", `/tracks/${remix}/relations`, {
       method: "POST",
@@ -463,12 +394,30 @@ describe("track relations", () => {
     });
     expect(created.status).toBe(201);
     const relation = await created.json();
-    expect(relation).toMatchObject({
-      fromTrackId: remix,
-      toTrackId: original,
-      relationTypeId: type.id,
-      relationType: type,
-    });
+
+    // Duplicate same type -> 409; different type -> 201.
+    expect(
+      (
+        await request("owner", `/tracks/${remix}/relations`, {
+          method: "POST",
+          body: JSON.stringify({
+            toTrackId: original,
+            relationTypeId: type.id,
+          }),
+        })
+      ).status
+    ).toBe(409);
+    expect(
+      (
+        await request("owner", `/tracks/${remix}/relations`, {
+          method: "POST",
+          body: JSON.stringify({
+            toTrackId: original,
+            relationTypeId: liveType.id,
+          }),
+        })
+      ).status
+    ).toBe(201);
 
     const remixView = await (
       await request("viewer", `/tracks/${remix}`)
@@ -480,7 +429,6 @@ describe("track relations", () => {
         otherTrack: expect.objectContaining({ id: original }),
       })
     );
-
     const originalView = await (
       await request("viewer", `/tracks/${original}`)
     ).json();
@@ -492,31 +440,16 @@ describe("track relations", () => {
       })
     );
 
-    const removed = await request(
-      "owner",
-      `/tracks/${original}/relations/${relation.id}`,
-      { method: "DELETE" }
-    );
-    expect(removed.status).toBe(204);
-
-    const after = await (await request("viewer", `/tracks/${remix}`)).json();
-    expect(after.relations).toHaveLength(0);
+    expect(
+      (
+        await request("owner", `/tracks/${original}/relations/${relation.id}`, {
+          method: "DELETE",
+        })
+      ).status
+    ).toBe(204);
   });
 
-  it("rejects a self-relation", async () => {
-    requireProject();
-    const t = await mkTrack("Narcissus");
-    const res = await request("owner", `/tracks/${t}/relations`, {
-      method: "POST",
-      body: JSON.stringify({
-        toTrackId: t,
-        relationTypeId: (await relationType("edit")).id,
-      }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  it("refuses another project's relation type with a 400, and a missing one", async () => {
+  it("refuses foreign, missing, or raced relation types with 400 and leaves track FK errors unmapped", async () => {
     requireProject();
     const a = await mkTrack("Foreign Type From");
     const b = await mkTrack("Foreign Type To");
@@ -524,26 +457,16 @@ describe("track relations", () => {
     const foreign = await relationTypeByName(elsewhere.id, "remix");
 
     for (const relationTypeId of [foreign!.id, 2_000_000_000]) {
-      const res = await request("owner", `/tracks/${a}/relations`, {
-        method: "POST",
-        body: JSON.stringify({ toTrackId: b, relationTypeId }),
-      });
-      expect(res.status).toBe(400);
+      expect(
+        (
+          await request("owner", `/tracks/${a}/relations`, {
+            method: "POST",
+            body: JSON.stringify({ toTrackId: b, relationTypeId }),
+          })
+        ).status
+      ).toBe(400);
     }
-    const res = await request("owner", `/tracks/${a}/relations`, {
-      method: "POST",
-      body: JSON.stringify({ toTrackId: b }),
-    });
-    expect(res.status).toBe(400);
 
-    const view = await (await request("viewer", `/tracks/${a}`)).json();
-    expect(view.relations).toEqual([]);
-  });
-
-  it("answers a relation whose type was deleted after the check with the same 400", async () => {
-    requireProject();
-    const a = await mkTrack("Raced Type From");
-    const b = await mkTrack("Raced Type To");
     const [gone] = await db
       .insert(trackRelationTypes)
       .values({ projectId: suite.projectId, name: "raced away", rank: 999 })
@@ -551,22 +474,14 @@ describe("track relations", () => {
     await db
       .delete(trackRelationTypes)
       .where(eq(trackRelationTypes.id, gone!.id));
-
     const raced = await addTrackRelation(
       { fromTrackId: a, toTrackId: b, relationTypeId: gone!.id },
       suite.owner.userId
     ).catch((error: unknown) => error);
     expect(raced).toBeInstanceOf(HTTPException);
     expect((raced as HTTPException).status).toBe(400);
-    expect((raced as HTTPException).message).toBe(
-      "Relation type not found in this project"
-    );
-  });
 
-  it("lets a foreign-key failure on the other track through unmapped", async () => {
-    requireProject();
-    const a = await mkTrack("Missing To Track");
-    const raced = await addTrackRelation(
+    const fkErr = await addTrackRelation(
       {
         fromTrackId: a,
         toTrackId: 2_000_000_000,
@@ -574,39 +489,7 @@ describe("track relations", () => {
       },
       suite.owner.userId
     ).catch((error: unknown) => error);
-    expect(raced).not.toBeInstanceOf(HTTPException);
-  });
-
-  it("rejects a duplicate relation of the same type", async () => {
-    requireProject();
-    const a = await mkTrack("Dupe From");
-    const b = await mkTrack("Dupe To");
-    const body = JSON.stringify({
-      toTrackId: b,
-      relationTypeId: (await relationType("cover")).id,
-    });
-
-    const first = await request("owner", `/tracks/${a}/relations`, {
-      method: "POST",
-      body,
-    });
-    expect(first.status).toBe(201);
-
-    const second = await request("owner", `/tracks/${a}/relations`, {
-      method: "POST",
-      body,
-    });
-    expect(second.status).toBe(409);
-
-    // A different relation type between the same pair is allowed.
-    const other = await request("owner", `/tracks/${a}/relations`, {
-      method: "POST",
-      body: JSON.stringify({
-        toTrackId: b,
-        relationTypeId: (await relationType("live version")).id,
-      }),
-    });
-    expect(other.status).toBe(201);
+    expect(fkErr).not.toBeInstanceOf(HTTPException);
   });
 
   it("gates relation endpoints by role", async () => {

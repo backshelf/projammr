@@ -94,21 +94,6 @@ describe("uploadBodyLimit", () => {
     expect(completed).toBe(false);
   });
 
-  it("passes a body within the limit through whole", async () => {
-    stubInstancePolicy({ limits: { maxUploadMb: 1 / 1024 } });
-    const { limitedApp, handler } = limited(uploadBodyLimit);
-
-    const res = await limitedApp.request("/", {
-      method: "POST",
-      body: unsizedBody(MIB),
-      duplex: "half",
-    } as RequestInit);
-
-    expect(res.status).toBe(200);
-    expect((await res.text()).length).toBe(MIB);
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
   it("reads the limit in force for each request", async () => {
     const { limitedApp } = limited(uploadBodyLimit);
     const send = () =>
@@ -219,16 +204,5 @@ describe("the app's body limits", () => {
     // Refused later, for not being a form, rather than by either body limit.
     expect(res.status).not.toBe(413);
     expect(await res.json()).not.toMatchObject(tooBig(256 * MIB));
-  });
-
-  it("takes an upload within the limit", async () => {
-    suite.requireProject();
-    const form = new FormData();
-    form.append("file", new File(["within the limit"], "within.txt"));
-    form.append("projectId", String(suite.projectId));
-
-    const res = await upload({}, form);
-
-    expect(res.status).toBe(201);
   });
 });

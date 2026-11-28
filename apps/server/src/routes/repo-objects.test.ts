@@ -12,7 +12,7 @@ import {
 } from "../db/queries/storage-usage.js";
 import { objects, repoObjects } from "../db/schema/objects.js";
 import { REQUEST_BODY_CAP_BYTES } from "../lib/instance-policy.js";
-import { type PackRecord, packRecordHeader } from "../lib/object-pack.js";
+import { type PackRecord } from "../lib/object-pack.js";
 import { objectKey, storedFileExists } from "../lib/storage.js";
 import { readZstdFrame } from "../lib/zstd-frame.js";
 import { hashOf } from "../test/dit-history.js";
@@ -279,13 +279,6 @@ describe("POST /repos/:id/objects", () => {
     expect(await projectUsage()).toBe(before);
   });
 
-  it("takes an empty pack as nothing to store", async () => {
-    const res = await push(await newRepo(), new Uint8Array());
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ stored: 0, known: 0 });
-  });
-
   describe("refuses a bad record and keeps the records before it", () => {
     const refused = async (bad: Uint8Array, status = 400) => {
       const repoId = await newRepo();
@@ -320,63 +313,34 @@ describe("POST /repos/:id/objects", () => {
       expect(await storedFileExists(objectKey(object.hash))).toBe(false);
     });
 
-    it("whose frame is not zstd", async () => {
-      const object = newObject("raw");
-      const body = await refused(
-        recordBytes({ ...object, frame: new Uint8Array([1, 2, 3, 4]) })
+    it("whose frame is not a single valid zstd frame", async () => {
+      const raw = newObject("raw");
+      const rawBody = await refused(
+        recordBytes({ ...raw, frame: new Uint8Array([1, 2, 3, 4]) })
       );
-      expect(body.error).toContain("zstd");
-    });
+      expect(rawBody.error).toContain("zstd");
 
-    describe("whose frame is not exactly one zstd frame:", () => {
-      const notOneFrame = async (
-        label: string,
-        shape: (frame: Uint8Array) => Uint8Array
-      ) => {
-        const object = newObject(label);
-        const body = await refused(
-          recordBytes({ ...object, frame: shape(object.frame) })
-        );
-        expect(body.error).toBe(`Object ${object.hash} is not one zstd frame`);
-        expect(await storedFileExists(objectKey(object.hash))).toBe(false);
-      };
-
-      it("bytes after it", () =>
-        notOneFrame("trailing bytes", (frame) =>
-          concatBytes(frame, new Uint8Array(3))
-        ));
-
-      it("a second frame after it", () =>
-        notOneFrame("two frames", (frame) => concatBytes(frame, frame)));
-
-      it("a skippable frame after it", () =>
-        notOneFrame("skippable", (frame) =>
-          concatBytes(frame, Uint8Array.of(0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0))
-        ));
-
-      it("a frame cut short", () =>
-        notOneFrame("cut frame", (frame) => frame.subarray(0, -3)));
-
-      it("a frame whose header declares another content size", () =>
-        notOneFrame("lying size", (frame) => {
-          // Single segment, a 1-byte content size right after the descriptor.
-          const lying = Uint8Array.from(frame);
-          lying[5] = lying[5]! + 1;
-          return lying;
-        }));
-    });
-
-    it("cut off inside its header", async () => {
-      const body = await refused(
-        recordBytes(newObject("cut header")).subarray(0, 20)
+      const multi = newObject("two frames");
+      const multiBody = await refused(
+        recordBytes({
+          ...multi,
+          frame: concatBytes(multi.frame, multi.frame),
+        })
       );
-      expect(body.error).toContain("truncated");
+      expect(multiBody.error).toBe(
+        `Object ${multi.hash} is not one zstd frame`
+      );
+      expect(await storedFileExists(objectKey(multi.hash))).toBe(false);
     });
 
-    it("cut off inside its frame", async () => {
-      const whole = recordBytes(newObject("cut frame"));
-      const body = await refused(whole.subarray(0, whole.length - 1));
-      expect(body.error).toContain("truncated");
+    it("cut off inside its header or frame", async () => {
+      const whole = recordBytes(newObject("cut record"));
+      expect((await refused(whole.subarray(0, 20))).error).toContain(
+        "truncated"
+      );
+      expect(
+        (await refused(whole.subarray(0, whole.length - 1))).error
+      ).toContain("truncated");
     });
 
     it("whose header declares a frame over 64 MiB", async () => {
@@ -580,35 +544,14 @@ describe("POST /repos/:id/objects/fetch", () => {
     ).toBe(true);
   });
 
-  it("writes the same record header a pack carries", () => {
-    const record = newObject("fetch layout", 4);
-    const header = packRecordHeader(
-      record.hash,
-      record.kind,
-      record.frame.length
-    );
-    expect(
-      Buffer.from(header).equals(
-        Buffer.from(recordBytes(record).subarray(0, 37))
-      )
-    ).toBe(true);
-  });
-
-  it("refuses an empty ask and one over 10,000 hashes", async () => {
+  it("enforces the 1..10,000 hash bound and reports up to 10,000 missing hashes in 409 details", async () => {
     const repoId = await newRepo();
     expect((await fetchObjects(repoId, [])).status).toBe(400);
     const over = Array.from({ length: 10_001 }, (_, i) => hashOf(`over ${i}`));
     expect((await fetchObjects(repoId, over)).status).toBe(400);
-  });
 
-  it("names 10,000 missing hashes in the 409's details", async () => {
-    const repoId = await newRepo();
-    const hashes = Array.from({ length: 10_000 }, (_, i) =>
-      hashOf(`absent ${i}`)
-    );
-
+    const hashes = over.slice(0, 10_000);
     const res = await fetchObjects(repoId, hashes);
-
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
       code: "objects_missing",

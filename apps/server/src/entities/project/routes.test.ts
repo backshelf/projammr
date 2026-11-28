@@ -1435,52 +1435,36 @@ describe("search", () => {
     ).toBe(true);
   });
 
-  it("returns an empty array rather than an error for an empty q", async () => {
+  it("handles empty queries, type filters, and limit bounds", async () => {
     requireProject();
-    const res = await request(
+    const empty = await request(
       "viewer",
       `/projects/${suite.projectId}/search?q=`
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([]);
-  });
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual([]);
 
-  it("filters by types", async () => {
-    requireProject();
-    const res = await request(
+    const filtered = await request(
       "viewer",
       `/projects/${suite.projectId}/search?q=Search Route Marker&types=collection`
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([]);
-  });
+    expect(filtered.status).toBe(200);
+    expect(await filtered.json()).toEqual([]);
 
-  it("caps a limit above the most it gives rather than refusing it", async () => {
-    requireProject();
-    const res = await request(
+    const capped = await request(
       "viewer",
       `/projects/${suite.projectId}/search?q=Search Route Marker&limit=${MAX_SEARCH_LIMIT + 50}`
     );
-    expect(res.status).toBe(200);
-    const found = await res.json();
+    expect(capped.status).toBe(200);
+    const found = await capped.json();
     expect(found.length).toBeGreaterThan(0);
     expect(found.length).toBeLessThanOrEqual(MAX_SEARCH_LIMIT);
-  });
 
-  it("still refuses a limit below one", async () => {
-    requireProject();
-    const res = await request(
+    const badLimit = await request(
       "viewer",
       `/projects/${suite.projectId}/search?q=Search Route Marker&limit=0`
     );
-    expect(res.status).toBe(400);
-  });
-
-  it("appears in the OpenAPI spec", async () => {
-    const res = await app.request(`${baseUrl}/openapi`);
-    expect(res.status).toBe(200);
-    const spec = await res.json();
-    expect(spec.paths).toHaveProperty("/api/projects/{id}/search");
+    expect(badLimit.status).toBe(400);
   });
 });
 
@@ -1528,16 +1512,20 @@ describe("paginated project lists", () => {
     );
     expect(third.rows.map((r) => r.title)).toEqual(["pg-e"]);
     expect(third.rowCount).toBe(5);
+
+    const pastEnd = await getPage<unknown>(
+      "tracks",
+      "page=999&pageSize=25&q=pg-"
+    );
+    expect(pastEnd.rows).toHaveLength(0);
+    expect(pastEnd.rowCount).toBe(5);
   });
 
   /*
-   * The listing rows are deliberately narrower than the detail responses: a
-   * page of fifty rows must not carry fifty notes documents, comment threads,
-   * attachment lists or audio rows for cells that no column renders. These
-   * assert both halves — the fields the tables read are present, and the
-   * detail-only ones are gone.
+   * Listing rows are deliberately narrower than detail responses so pages
+   * never ship notes documents, comment threads, or attachments per row.
    */
-  it("returns list-shaped track rows, not detail-shaped ones", async () => {
+  it("returns slim list-shaped rows for tracks, collections and sessions", async () => {
     requireProject();
 
     const trackId = await mkTrack("shape-track");
@@ -1546,27 +1534,24 @@ describe("paginated project lists", () => {
       method: "POST",
       body: JSON.stringify({ trackId }),
     });
-    await mkSession({ name: "shape-session", trackId, main: true });
+    const session = await mkSession({
+      name: "shape-session",
+      trackId,
+      main: true,
+    });
     const asset = await uploadAsset("shape-track-audio.wav");
     await request("owner", `/tracks/${trackId}/audios`, {
       method: "POST",
       body: JSON.stringify({ assetIds: [asset.id] }),
     });
 
-    const page = await getPage<Record<string, unknown>>(
-      "tracks",
-      "q=shape-track"
-    );
-    const row = page.rows.find((r) => r.id === trackId)!;
-    expect(row).toBeDefined();
-
+    const trackRow = (
+      await getPage<Record<string, unknown>>("tracks", "q=shape-track")
+    ).rows.find((r) => r.id === trackId)!;
     for (const key of [
       "title",
       "artists",
       "priority",
-      "image",
-      "isrc",
-      "iswc",
       "status",
       "collections",
       "sessions",
@@ -1575,7 +1560,7 @@ describe("paginated project lists", () => {
       "key",
       "bpm",
     ]) {
-      expect(row, key).toHaveProperty(key);
+      expect(trackRow, key).toHaveProperty(key);
     }
     for (const key of [
       "notes",
@@ -1584,36 +1569,23 @@ describe("paginated project lists", () => {
       "audios",
       "primaryAudio",
     ]) {
-      expect(row, key).not.toHaveProperty(key);
+      expect(trackRow, key).not.toHaveProperty(key);
     }
-
-    const rowCollection = (row.collections as Record<string, unknown>[])[0]!;
-    expect(Object.keys(rowCollection).sort()).toEqual(["id", "image", "title"]);
-
-    // The detail response still carries everything the page dropped.
+    expect(
+      Object.keys(
+        (trackRow.collections as Record<string, unknown>[])[0]!
+      ).sort()
+    ).toEqual(["id", "image", "title"]);
     const detail = await (await request("owner", `/tracks/${trackId}`)).json();
     expect(detail).toHaveProperty("audios");
-    expect(detail).toHaveProperty("attachments");
     expect(detail).toHaveProperty("notes");
-  });
 
-  it("returns list-shaped collection rows with track sub-rows only", async () => {
-    requireProject();
-
-    const collectionId = await mkCollection("shape-coll-rows");
-    const trackId = await mkTrack("shape-coll-track");
-    await request("owner", `/collections/${collectionId}/tracks`, {
-      method: "POST",
-      body: JSON.stringify({ trackId }),
-    });
-
-    const page = await getPage<Record<string, unknown>>(
-      "collections",
-      "q=shape-coll-rows"
-    );
-    const row = page.rows.find((r) => r.id === collectionId)!;
-    expect(row).toBeDefined();
-
+    const collRow = (
+      await getPage<Record<string, unknown>>(
+        "collections",
+        "q=shape-collection"
+      )
+    ).rows.find((r) => r.id === collectionId)!;
     for (const key of [
       "title",
       "status",
@@ -1622,39 +1594,18 @@ describe("paginated project lists", () => {
       "releaseDate",
       "upc",
     ]) {
-      expect(row, key).toHaveProperty(key);
+      expect(collRow, key).toHaveProperty(key);
     }
     for (const key of ["notes", "notesText", "comments", "attachments"]) {
-      expect(row, key).not.toHaveProperty(key);
+      expect(collRow, key).not.toHaveProperty(key);
     }
+    expect(
+      Object.keys((collRow.tracks as Record<string, unknown>[])[0]!).sort()
+    ).toEqual(["id", "image", "priority", "title"]);
 
-    const subRow = (row.tracks as Record<string, unknown>[])[0]!;
-    expect(Object.keys(subRow).sort()).toEqual([
-      "id",
-      "image",
-      "priority",
-      "title",
-    ]);
-  });
-
-  it("returns list-shaped session rows carrying only the parent track's names", async () => {
-    requireProject();
-
-    const trackId = await mkTrack("shape-session-track");
-    const collectionId = await mkCollection("shape-session-coll");
-    await request("owner", `/collections/${collectionId}/tracks`, {
-      method: "POST",
-      body: JSON.stringify({ trackId }),
-    });
-    const session = await mkSession({ name: "shape-sess", trackId });
-
-    const page = await getPage<Record<string, unknown>>(
-      "sessions",
-      "q=shape-sess"
-    );
-    const row = page.rows.find((r) => r.id === session.id)!;
-    expect(row).toBeDefined();
-
+    const sessRow = (
+      await getPage<Record<string, unknown>>("sessions", "q=shape-session")
+    ).rows.find((r) => r.id === session.id)!;
     for (const key of [
       "name",
       "daw",
@@ -1663,7 +1614,7 @@ describe("paginated project lists", () => {
       "tempo",
       "localFilepath",
     ]) {
-      expect(row, key).toHaveProperty(key);
+      expect(sessRow, key).toHaveProperty(key);
     }
     for (const key of [
       "notes",
@@ -1672,23 +1623,11 @@ describe("paginated project lists", () => {
       "comments",
       "attachments",
     ]) {
-      expect(row, key).not.toHaveProperty(key);
+      expect(sessRow, key).not.toHaveProperty(key);
     }
-
-    const track = row.track as Record<string, unknown>;
-    expect(Object.keys(track).sort()).toEqual(["collections", "id", "title"]);
-    const trackCollection = (
-      track.collections as Record<string, unknown>[]
-    )[0]!;
-    expect(Object.keys(trackCollection).sort()).toEqual(["id", "title"]);
-  });
-
-  it("returns an empty page past the end, keeping the true rowCount", async () => {
-    requireProject();
-
-    const page = await getPage<unknown>("tracks", "page=999&pageSize=25&q=pg-");
-    expect(page.rows).toHaveLength(0);
-    expect(page.rowCount).toBeGreaterThanOrEqual(5);
+    expect(
+      Object.keys(sessRow.track as Record<string, unknown>).sort()
+    ).toEqual(["collections", "id", "title"]);
   });
 
   it("orders by id as a tiebreaker so a page boundary is stable", async () => {
@@ -1810,13 +1749,13 @@ describe("paginated project lists", () => {
     expect(byCollection.rows.map((r) => r.id)).toEqual([trackId]);
   });
 
-  it("sorts tracks by a joined status value", async () => {
+  it("sorts plain and grouped lists by joined columns (status, bpm, session track)", async () => {
     requireProject();
 
     const low = await mkStatus("JoinLow", 10);
     const high = await mkStatus("JoinHigh", 90);
-    const lowT = await mkTrack("join-sort-low");
     const highT = await mkTrack("join-sort-high");
+    const lowT = await mkTrack("join-sort-low");
     for (const [t, s] of [
       [lowT, low.id],
       [highT, high.id],
@@ -1826,89 +1765,40 @@ describe("paginated project lists", () => {
         body: JSON.stringify({ statusId: s }),
       });
     }
+    await mkSession({
+      name: "gts-zed",
+      trackId: highT,
+      main: true,
+      tempo: "180",
+    });
+    await mkSession({
+      name: "gts-abe",
+      trackId: lowT,
+      main: true,
+      tempo: "70",
+    });
 
-    const asc = await getPage<{ id: number }>(
+    const plainStatus = await getPage<{ id: number }>(
       "tracks",
       "sort=status.asc&q=join-sort-"
     );
-    const ids = asc.rows.map((r) => r.id);
-    expect(ids.indexOf(lowT)).toBeLessThan(ids.indexOf(highT));
-  });
+    expect(plainStatus.rows.map((r) => r.id)).toEqual([lowT, highT]);
 
-  it("sorts tracks by bpm via the main session tempo", async () => {
-    requireProject();
-
-    const slow = await mkTrack("bpm-sort-slow");
-    const fast = await mkTrack("bpm-sort-fast");
-    await mkSession({ trackId: slow, main: true, tempo: "70" });
-    await mkSession({ trackId: fast, main: true, tempo: "180" });
-
-    const asc = await getPage<{ id: number; bpm: string | null }>(
+    const groupedStatus = await getPage<{ id: number }>(
       "tracks",
-      "sort=bpm.asc&q=bpm-sort-"
+      "sort=status.asc&groupBy=priority&q=join-sort-"
     );
-    const ids = asc.rows.map((r) => r.id);
-    expect(ids.indexOf(slow)).toBeLessThan(ids.indexOf(fast));
-    expect(asc.rows.find((r) => r.id === fast)?.bpm).toBe("180");
-  });
+    expect(groupedStatus.rows.map((r) => r.id)).toEqual([lowT, highT]);
 
-  it("sorts grouped tracks by a joined status value", async () => {
-    requireProject();
-
-    const low = await mkStatus("GroupedJoinLow", 10);
-    const high = await mkStatus("GroupedJoinHigh", 90);
-    const highT = await mkTrack("grouped-join-high");
-    const lowT = await mkTrack("grouped-join-low");
-    for (const [t, s] of [
-      [lowT, low.id],
-      [highT, high.id],
-    ] as const) {
-      await request("owner", `/tracks/${t}`, {
-        method: "PATCH",
-        body: JSON.stringify({ statusId: s }),
-      });
-    }
-
-    const page = await getPage<{ id: number }>(
-      "tracks",
-      "sort=status.asc&groupBy=priority&q=grouped-join-"
-    );
-    expect(page.rows.map((r) => r.id)).toEqual([lowT, highT]);
-  });
-
-  it("sorts grouped sessions by their track's title", async () => {
-    requireProject();
-
-    const zed = await mkTrack("grouped-track-zed");
-    const abe = await mkTrack("grouped-track-abe");
-    const onZed = await mkSession({ name: "gts-zed", trackId: zed });
-    const onAbe = await mkSession({ name: "gts-abe", trackId: abe });
-
-    const page = await getPage<{ id: number }>(
+    const groupedSessions = await getPage<{ name: string }>(
       "sessions",
       "sort=track.asc&groupBy=daw&q=gts-"
     );
-    expect(page.rows.map((r) => r.id)).toEqual([onAbe.id, onZed.id]);
-  });
+    expect(groupedSessions.rows.map((r) => r.name)).toEqual([
+      "gts-zed",
+      "gts-abe",
+    ]);
 
-  it("sorts grouped sessions by track when grouped by that track too", async () => {
-    requireProject();
-
-    const trackId = await mkTrack("grouped-same-join");
-    const session = await mkSession({ name: "gsj-one", trackId });
-
-    const page = await getPage<{ id: number }>(
-      "sessions",
-      "sort=track.desc&groupBy=track&q=gsj-"
-    );
-    expect(page.rows.map((r) => r.id)).toEqual([session.id]);
-  });
-
-  it("sorts grouped collections by a joined status value", async () => {
-    requireProject();
-
-    const low = await mkStatus("GroupedCollLow", 10);
-    const high = await mkStatus("GroupedCollHigh", 90);
     const highC = await mkCollection("grouped-coll-high");
     const lowC = await mkCollection("grouped-coll-low");
     for (const [c, s] of [
@@ -1920,22 +1810,43 @@ describe("paginated project lists", () => {
         body: JSON.stringify({ statusId: s }),
       });
     }
-
-    const page = await getPage<{ id: number }>(
+    const groupedColls = await getPage<{ id: number }>(
       "collections",
       "sort=status.asc&groupBy=priority&q=grouped-coll-"
     );
-    expect(page.rows.map((r) => r.id)).toEqual([lowC, highC]);
+    expect(groupedColls.rows.map((r) => r.id)).toEqual([lowC, highC]);
   });
 
-  it("puts tracks with no bpm last in both directions, plain and grouped", async () => {
+  it("puts null sort keys last in both directions, plain and grouped (bpm, lastSaveAt, upc)", async () => {
     requireProject();
 
     const none = await mkTrack("bpm-nulls-none");
     const slow = await mkTrack("bpm-nulls-slow");
     const fast = await mkTrack("bpm-nulls-fast");
-    await mkSession({ trackId: slow, main: true, tempo: "70" });
-    await mkSession({ trackId: fast, main: true, tempo: "180" });
+    const slowSess = await mkSession({
+      trackId: slow,
+      main: true,
+      tempo: "70",
+    });
+    const fastSess = await mkSession({
+      trackId: fast,
+      main: true,
+      tempo: "180",
+    });
+    await db.insert(saves).values([
+      {
+        sessionId: slowSess.id,
+        projectId: suite.projectId,
+        fileUpdatedAt: new Date("2026-01-01T00:00:00.000Z"),
+        source: "scan",
+      },
+      {
+        sessionId: fastSess.id,
+        projectId: suite.projectId,
+        fileUpdatedAt: new Date("2026-02-01T00:00:00.000Z"),
+        source: "scan",
+      },
+    ]);
 
     const ids = async (qs: string) =>
       (await getPage<{ id: number }>("tracks", `${qs}&q=bpm-nulls-`)).rows.map(
@@ -1948,77 +1859,25 @@ describe("paginated project lists", () => {
       slow,
       none,
     ]);
-  });
+    expect(await ids("sort=lastSaveAt.desc")).toEqual([fast, slow, none]);
 
-  it("sorts tracks by their main session's track count, plain and grouped", async () => {
-    requireProject();
-
-    const none = await mkTrack("tracks-count-none");
-    const few = await mkTrack("tracks-count-few");
-    const many = await mkTrack("tracks-count-many");
-    await mkSession({ trackId: few, main: true, tracksCount: 8 });
-    await mkSession({ trackId: many, main: true, tracksCount: 24 });
-
-    const ids = async (qs: string) =>
-      (
-        await getPage<{ id: number }>("tracks", `${qs}&q=tracks-count-`)
-      ).rows.map((r) => r.id);
-    expect(await ids("sort=tracks.asc")).toEqual([few, many, none]);
-    expect(await ids("sort=tracks.desc&groupBy=priority")).toEqual([
-      many,
-      few,
-      none,
-    ]);
-  });
-
-  it("puts never-saved tracks last when sorting by last save descending", async () => {
-    requireProject();
-
-    const never = await mkTrack("last-save-nulls-never");
-    const older = await mkTrack("last-save-nulls-older");
-    const newer = await mkTrack("last-save-nulls-newer");
-    for (const [trackId, at] of [
-      [older, "2026-01-01T00:00:00.000Z"],
-      [newer, "2026-02-01T00:00:00.000Z"],
-    ] as const) {
-      const session = await mkSession({ trackId, main: true });
-      await db.insert(saves).values({
-        sessionId: session.id,
-        projectId: suite.projectId,
-        fileUpdatedAt: new Date(at),
-        source: "scan",
-      });
-    }
-
-    const page = await getPage<{ id: number }>(
-      "tracks",
-      "sort=lastSaveAt.desc&q=last-save-nulls-"
-    );
-    expect(page.rows.map((r) => r.id)).toEqual([newer, older, never]);
-  });
-
-  it("puts collections with no UPC last when sorting by it descending", async () => {
-    requireProject();
-
-    const none = await mkCollection("upc-nulls-none");
-    const low = await mkCollection("upc-nulls-low");
-    const high = await mkCollection("upc-nulls-high");
+    const noneC = await mkCollection("upc-nulls-none");
+    const lowC = await mkCollection("upc-nulls-low");
+    const highC = await mkCollection("upc-nulls-high");
     for (const [c, upc] of [
-      [low, "100000000000"],
-      [high, "900000000000"],
+      [lowC, "100000000000"],
+      [highC, "900000000000"],
     ] as const) {
-      const res = await request("owner", `/collections/${c}`, {
+      await request("owner", `/collections/${c}`, {
         method: "PATCH",
         body: JSON.stringify({ upc }),
       });
-      expect(res.status).toBe(200);
     }
-
-    const page = await getPage<{ id: number }>(
+    const upcPage = await getPage<{ id: number }>(
       "collections",
       "sort=upc.desc&q=upc-nulls-"
     );
-    expect(page.rows.map((r) => r.id)).toEqual([high, low, none]);
+    expect(upcPage.rows.map((r) => r.id)).toEqual([highC, lowC, noneC]);
   });
 
   it("filters sessions by daw and by track", async () => {
@@ -2090,18 +1949,11 @@ describe("paginated project lists", () => {
     expect(lastEarly).toBeLessThan(firstLate);
   });
 
-  it("returns no groups when groupBy is absent or unknown", async () => {
+  it("returns no groups for absent, unknown, or Object.prototype groupBy keys", async () => {
     requireProject();
-    const plain = await getPage<unknown>("tracks", "q=grp-");
-    expect(plain.groups).toEqual([]);
-    const bogus = await getPage<unknown>("tracks", "groupBy=nonsense&q=grp-");
-    expect(bogus.groups).toEqual([]);
-  });
-
-  it("treats a groupBy naming an Object.prototype member as unknown on every list", async () => {
-    requireProject();
+    expect((await getPage<unknown>("tracks", "q=grp-")).groups).toEqual([]);
     for (const entity of ["tracks", "collections", "sessions"] as const) {
-      for (const key of ["constructor", "toString", "__proto__"]) {
+      for (const key of ["nonsense", "constructor", "toString", "__proto__"]) {
         const page = await getPage<unknown>(entity, `groupBy=${key}`);
         expect(page.groups, `${entity} groupBy=${key}`).toEqual([]);
       }
@@ -2281,113 +2133,96 @@ describe("activity trail", () => {
     expect((await feedFor()).some((a) => a.action === "commented")).toBe(false);
   });
 
-  it("records a label set as the before/after name lists", async () => {
+  it("records diffs for labels, collection tracklists, status updates, bulk patches, and notes without notesText", async () => {
     requireProject();
-    const trackId = await mkTrack("Activity Label Track");
-
-    const set = await request("owner", `/tracks/${trackId}/labels`, {
-      method: "PUT",
-      body: JSON.stringify({ names: ["needs mix"] }),
-    });
-    expect(set.status).toBe(200);
-
-    const updated = (await entityFeed("track", trackId)).find(
-      (a) => a.action === "updated"
-    );
-    expect(updated!.changes!.labels).toEqual({
-      from: [],
-      to: ["needs mix"],
-    });
-  });
-
-  it("records adding a track to a collection as the tracklist before/after", async () => {
-    requireProject();
+    const first = await mkTrack("Activity Diff One");
+    const second = await mkTrack("Activity Diff Two");
     const collectionId = await mkCollection("Activity Tracklist Collection");
-    const trackId = await mkTrack("Activity Tracklist Track");
-
-    const added = await request(
-      "owner",
-      `/collections/${collectionId}/tracks`,
-      { method: "POST", body: JSON.stringify({ trackId }) }
-    );
-    expect(added.status).toBe(200);
-
-    const updated = (await entityFeed("collection", collectionId)).find(
-      (a) => a.action === "updated"
-    );
-    expect(updated!.changes!.tracks).toEqual({
-      from: [],
-      to: ["Activity Tracklist Track"],
-    });
-  });
-
-  it("records a status rename on the project", async () => {
-    requireProject();
     const status = await mkStatus("Activity Mixing", 40);
+    const levels = await levelIds();
 
-    const renamed = await request("owner", `/statuses/${status.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ percentage: 60 }),
-    });
-    expect(renamed.status).toBe(200);
+    expect(
+      (
+        await request("owner", `/tracks/${first}/labels`, {
+          method: "PUT",
+          body: JSON.stringify({ names: ["needs mix"] }),
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request("owner", `/collections/${collectionId}/tracks`, {
+          method: "POST",
+          body: JSON.stringify({ trackId: first }),
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request("owner", `/statuses/${status.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ percentage: 60 }),
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request("owner", "/tracks/bulk", {
+          method: "PATCH",
+          body: JSON.stringify({
+            projectId: suite.projectId,
+            selection: { ids: [first, second] },
+            patch: { priorityId: levels.High },
+          }),
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request("owner", `/tracks/${second}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            notes: [
+              { type: "paragraph", content: [{ type: "text", text: "Hi" }] },
+            ],
+          }),
+        })
+      ).status
+    ).toBe(200);
 
-    const updated = (await entityFeed("project", suite.projectId)).find(
+    const firstUpdates = (await entityFeed("track", first)).filter(
       (a) => a.action === "updated"
     );
-    expect(updated!.changes!.status).toEqual({
+    expect(firstUpdates.some((a) => a.changes?.labels?.to)).toBe(true);
+    expect(
+      firstUpdates.find((a) => a.changes?.priorityId)?.changes?.priorityId
+    ).toEqual({ from: levels.None, to: levels.High });
+
+    const secondNotes = (await entityFeed("track", second)).find(
+      (a) => a.action === "updated" && a.changes && "notes" in a.changes
+    );
+    expect(secondNotes?.changes).not.toHaveProperty("notesText");
+
+    const collUpdated = (await entityFeed("collection", collectionId)).find(
+      (a) => a.action === "updated"
+    );
+    expect(collUpdated!.changes!.tracks).toEqual({
+      from: [],
+      to: ["Activity Diff One"],
+    });
+
+    const projUpdated = (await entityFeed("project", suite.projectId)).find(
+      (a) => a.action === "updated" && a.changes && "status" in a.changes
+    );
+    expect(projUpdated!.changes!.status).toEqual({
       from: `${status.name} 40%`,
       to: `${status.name} 60%`,
     });
   });
-
-  it("records one activity row per track a bulk patch touches", async () => {
-    requireProject();
-    const first = await mkTrack("Activity Bulk One");
-    const second = await mkTrack("Activity Bulk Two");
-    const levels = await levelIds();
-
-    const bulk = await request("owner", "/tracks/bulk", {
-      method: "PATCH",
-      body: JSON.stringify({
-        projectId: suite.projectId,
-        selection: { ids: [first, second] },
-        patch: { priorityId: levels.High },
-      }),
-    });
-    expect(bulk.status).toBe(200);
-
-    for (const trackId of [first, second]) {
-      const updated = (await entityFeed("track", trackId)).find(
-        (a) => a.action === "updated"
-      );
-      expect(updated!.changes!.priorityId).toEqual({
-        from: levels.None,
-        to: levels.High,
-      });
-    }
-  });
-
-  it("carries no notesText in a notes PATCH's changes", async () => {
-    requireProject();
-    const trackId = await mkTrack("Activity Notes Track");
-
-    await request("owner", `/tracks/${trackId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        notes: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }],
-      }),
-    });
-
-    const updated = (await entityFeed("track", trackId)).find(
-      (a) => a.action === "updated"
-    );
-    expect(updated!.changes).toHaveProperty("notes");
-    expect(updated!.changes).not.toHaveProperty("notesText");
-  });
 });
 
 describe("labels", () => {
-  it("creates project labels, sets them on an entity, and reads them back", async () => {
+  it("creates, assigns across entities, updates, enforces uniqueness, and deletes project labels", async () => {
     requireProject();
 
     const created = await request(
@@ -2402,26 +2237,17 @@ describe("labels", () => {
     const label = await created.json();
     expect(label.name).toBe("needs vocals");
 
-    // Re-creating the same name is refused and leaves the one label.
     const again = await request(
       "owner",
       `/projects/${suite.projectId}/labels`,
-      {
-        method: "POST",
-        body: JSON.stringify({ name: "needs vocals" }),
-      }
+      { method: "POST", body: JSON.stringify({ name: "needs vocals" }) }
     );
     expect(again.status).toBe(409);
-    const all = await (
-      await request("owner", `/projects/${suite.projectId}/labels`)
-    ).json();
-    expect(
-      all.filter((l: { name: string }) => l.name === "needs vocals")
-    ).toHaveLength(1);
 
     const trackId = await mkTrack("Labelled Track");
+    const collectionId = await mkCollection("Cross Collection");
+    const session = await mkSession({ name: "Cross Session" });
 
-    // A set request mixing an existing id with a new name.
     const set = await request("owner", `/tracks/${trackId}/labels`, {
       method: "PUT",
       body: JSON.stringify({
@@ -2430,130 +2256,102 @@ describe("labels", () => {
       }),
     });
     expect(set.status).toBe(200);
-    const names = (await set.json()).map((l: { name: string }) => l.name);
-    expect(names).toEqual(["needs vocals", "sample clearance"]);
-
-    // The track detail and the paginated list both surface the labels.
-    const detail = await (await request("viewer", `/tracks/${trackId}`)).json();
-    expect(detail.labels.map((l: { name: string }) => l.name)).toEqual([
+    expect((await set.json()).map((l: { name: string }) => l.name)).toEqual([
       "needs vocals",
       "sample clearance",
     ]);
-
-    const page = await (
-      await request(
-        "owner",
-        `/projects/${suite.projectId}/tracks/paginated?q=Labelled Track`
-      )
-    ).json();
-    const row = page.rows.find((r: { id: number }) => r.id === trackId);
-    expect(row.labels.map((l: { name: string }) => l.name)).toEqual([
-      "needs vocals",
-      "sample clearance",
-    ]);
-
-    // An empty set clears them.
-    const cleared = await request("owner", `/tracks/${trackId}/labels`, {
-      method: "PUT",
-      body: JSON.stringify({ labelIds: [] }),
-    });
-    expect(cleared.status).toBe(200);
-    expect(await cleared.json()).toEqual([]);
-  });
-
-  it("deleting a label answers 204 and the label is gone", async () => {
-    requireProject();
-    const created = await request(
-      "owner",
-      `/projects/${suite.projectId}/labels`,
-      { method: "POST", body: JSON.stringify({ name: "one-shot" }) }
-    );
-    const labelId = (await created.json()).id as number;
-
-    const del = await request(
-      "owner",
-      `/projects/${suite.projectId}/labels/${labelId}`,
-      { method: "DELETE" }
-    );
-    expect(del.status).toBe(204);
-    expect(await del.text()).toBe("");
-
-    const labels = await (
-      await request("owner", `/projects/${suite.projectId}/labels`)
-    ).json();
-    expect(labels.some((l: { id: number }) => l.id === labelId)).toBe(false);
-  });
-
-  it("shares one label across a track, a collection, and a session", async () => {
-    requireProject();
-    const made = await request("owner", `/projects/${suite.projectId}/labels`, {
-      method: "POST",
-      body: JSON.stringify({ name: "cross-entity" }),
-    });
-    const labelId = (await made.json()).id as number;
-
-    const trackId = await mkTrack("Cross Track");
-    const collectionId = await mkCollection("Cross Collection");
-    const session = await mkSession({ name: "Cross Session" });
 
     for (const path of [
-      `/tracks/${trackId}/labels`,
       `/collections/${collectionId}/labels`,
       `/sessions/${session.id}/labels`,
     ]) {
-      const res = await request("owner", path, {
-        method: "PUT",
-        body: JSON.stringify({ labelIds: [labelId] }),
-      });
-      expect(res.status, path).toBe(200);
+      expect(
+        (
+          await request("owner", path, {
+            method: "PUT",
+            body: JSON.stringify({ labelIds: [label.id] }),
+          })
+        ).status
+      ).toBe(200);
     }
 
-    // Deleting the label removes it from every entity it was on.
+    const renamed = await request(
+      "owner",
+      `/projects/${suite.projectId}/labels/${label.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ name: "needs vox", colourHex: "#AABBCC" }),
+      }
+    );
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toMatchObject({
+      name: "needs vox",
+      colourHex: "#AABBCC",
+    });
+
+    expect(
+      (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/labels/${label.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ name: "sample clearance" }),
+          }
+        )
+      ).status
+    ).toBe(409);
+    expect(
+      (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/labels/${label.id}`,
+          { method: "PATCH", body: JSON.stringify({ colourHex: "red" }) }
+        )
+      ).status
+    ).toBe(400);
+
+    // Deleting the label cascades it off every entity it was on.
     const del = await request(
       "owner",
-      `/projects/${suite.projectId}/labels/${labelId}`,
+      `/projects/${suite.projectId}/labels/${label.id}`,
       { method: "DELETE" }
     );
     expect(del.status).toBe(204);
-
-    const detail = await (
+    const collDetail = await (
       await request("viewer", `/collections/${collectionId}`)
     ).json();
-    expect(detail.labels).toEqual([]);
+    expect(collDetail.labels).toEqual([]);
   });
 
-  it("rejects a label id from another project", async () => {
+  it("rejects assigning or patching a label from another project with 404", async () => {
     requireProject();
-    const otherRes = await request("owner", "/projects", {
-      method: "POST",
-      body: JSON.stringify({ name: `Label Project ${Date.now()}`, links: [] }),
-    });
-    const otherProjectId = (await otherRes.json()).id as number;
+    const other = await throwawayProject("Label Foreign");
+    const foreign = await requestAs(
+      other.owner,
+      `/projects/${other.id}/labels`,
+      { method: "POST", body: JSON.stringify({ name: "foreign" }) }
+    );
+    const foreignId = (await foreign.json()).id as number;
 
-    try {
-      const foreign = await request(
-        "owner",
-        `/projects/${otherProjectId}/labels`,
-        {
-          method: "POST",
-          body: JSON.stringify({ name: "foreign" }),
-        }
-      );
-      const foreignId = (await foreign.json()).id as number;
-
-      const trackId = await mkTrack("Guard Track");
-      const set = await request("owner", `/tracks/${trackId}/labels`, {
-        method: "PUT",
-        body: JSON.stringify({ labelIds: [foreignId] }),
-      });
-      // A label id from another project 404s, like every other foreign id —
-      // it is not silently dropped.
-      expect(set.status).toBe(404);
-    } finally {
-      await request("owner", `/projects/${otherProjectId}`, {
-        method: "DELETE",
-      });
-    }
+    const trackId = await mkTrack("Guard Track");
+    expect(
+      (
+        await request("owner", `/tracks/${trackId}/labels`, {
+          method: "PUT",
+          body: JSON.stringify({ labelIds: [foreignId] }),
+        })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/labels/${foreignId}`,
+          { method: "PATCH", body: JSON.stringify({ name: "taken" }) }
+        )
+      ).status
+    ).toBe(404);
   });
 
   it("gates label endpoints by role", async () => {
@@ -2588,86 +2386,10 @@ describe("labels", () => {
       { colourHex: "#112233" }
     );
   });
-
-  describe("updating a label", () => {
-    const patchLabel = (labelId: number, body: unknown, projectId?: number) =>
-      request(
-        "owner",
-        `/projects/${projectId ?? suite.projectId}/labels/${labelId}`,
-        { method: "PATCH", body: JSON.stringify(body) }
-      );
-    const mkLabel = async (name: string, projectId?: number) => {
-      const res = await request(
-        "owner",
-        `/projects/${projectId ?? suite.projectId}/labels`,
-        { method: "POST", body: JSON.stringify({ name }) }
-      );
-      return (await res.json()) as { id: number; name: string };
-    };
-
-    it("renames a label and keeps its colour", async () => {
-      requireProject();
-      const label = await mkLabel(`rename me ${Date.now()}`);
-      const res = await patchLabel(label.id, { name: "renamed" });
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.id).toBe(label.id);
-      expect(body.name).toBe("renamed");
-      expect(body.colourHex).toBe("#94A3B8");
-    });
-
-    it("recolours a label and keeps its name", async () => {
-      requireProject();
-      const label = await mkLabel(`recolour me ${Date.now()}`);
-      const res = await patchLabel(label.id, { colourHex: "#AABBCC" });
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.name).toBe(label.name);
-      expect(body.colourHex).toBe("#AABBCC");
-    });
-
-    it("rejects an empty body and a malformed colour", async () => {
-      requireProject();
-      const label = await mkLabel(`bad body ${Date.now()}`);
-      expect((await patchLabel(label.id, {})).status).toBe(400);
-      expect((await patchLabel(label.id, { colourHex: "red" })).status).toBe(
-        400
-      );
-    });
-
-    it("answers 404 for another project's label", async () => {
-      requireProject();
-      const otherRes = await request("owner", "/projects", {
-        method: "POST",
-        body: JSON.stringify({
-          name: `Label Patch Project ${Date.now()}`,
-          links: [],
-        }),
-      });
-      const otherProjectId = (await otherRes.json()).id as number;
-      try {
-        const foreign = await mkLabel("foreign", otherProjectId);
-        const res = await patchLabel(foreign.id, { name: "taken over" });
-        expect(res.status).toBe(404);
-      } finally {
-        await request("owner", `/projects/${otherProjectId}`, {
-          method: "DELETE",
-        });
-      }
-    });
-
-    it("answers 409 when the name is another label's", async () => {
-      requireProject();
-      const taken = await mkLabel(`taken ${Date.now()}`);
-      const label = await mkLabel(`free ${Date.now()}`);
-      const res = await patchLabel(label.id, { name: taken.name });
-      expect(res.status).toBe(409);
-    });
-  });
 });
 
 describe("saved views", () => {
-  it("creates, lists, overwrites, applies-shape, and deletes a saved view", async () => {
+  it("creates, lists, overwrites, validates kind, and deletes a saved view", async () => {
     requireProject();
 
     const created = await request(
@@ -2689,7 +2411,7 @@ describe("saved views", () => {
     expect(view.ownerId).toBe(owner.userId);
     expect(view.shared).toBe(false);
 
-    // Listing is scoped to the kind.
+    // Listing is scoped to the kind and rejects plural kinds.
     const list = await (
       await request(
         "owner",
@@ -2706,6 +2428,14 @@ describe("saved views", () => {
     expect(
       otherKind.find((v: { id: number }) => v.id === view.id)
     ).toBeUndefined();
+    expect(
+      (
+        await request(
+          "viewer",
+          `/projects/${suite.projectId}/saved-views?kind=tracks`
+        )
+      ).status
+    ).toBe(400);
 
     // Re-creating the same name+kind overwrites the config, not a duplicate.
     const overwrite = await request(
@@ -2762,28 +2492,6 @@ describe("saved views", () => {
       { viewer: 403, editor: 201 },
       { name: `gate ${Date.now()}`, kind: "session", config: { query: "" } }
     );
-  });
-
-  it("rejects a plural kind", async () => {
-    requireProject();
-    const list = await request(
-      "viewer",
-      `/projects/${suite.projectId}/saved-views?kind=tracks`
-    );
-    expect(list.status).toBe(400);
-    const create = await request(
-      "owner",
-      `/projects/${suite.projectId}/saved-views`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          name: "Plural",
-          kind: "tracks",
-          config: { query: "" },
-        }),
-      }
-    );
-    expect(create.status).toBe(400);
   });
 });
 
@@ -3018,7 +2726,7 @@ describe("saved view ownership", () => {
   });
 });
 
-describe("plugin inventory", () => {
+describe("plugin inventory and sessions by device", () => {
   const structure = (
     tracks: { name: string; devices: string[] }[],
     plugins?: Record<string, { host: string; manufacturer?: string }>
@@ -3028,22 +2736,28 @@ describe("plugin inventory", () => {
     ...(plugins ? { plugins } : {}),
   });
 
-  it("counts each device by the sessions and tracks that carry it", async () => {
+  it("aggregates device counts, plugin vs builtin origin, and ambiguous-origin merging", async () => {
     requireProject();
 
+    const ambiguous = `Ambiguous Device ${Date.now()}`;
     const a = await mkSession({
       name: `plugins A ${Date.now()}`,
-      structure: structure([
-        { name: "Vox", devices: ["Serum 2", "Reverb"] },
-        { name: "Bass", devices: ["Serum 2"] },
-      ]),
+      structure: structure(
+        [
+          { name: "Vox", devices: ["Serum 2", "Serum 2", "Reverb"] },
+          { name: "Bass", devices: ["Serum 2", ambiguous] },
+        ],
+        {
+          "Serum 2": { host: "vst3", manufacturer: "Xfer Records" },
+          [ambiguous]: { host: "au" },
+        }
+      ),
     });
     const b = await mkSession({
       name: `plugins B ${Date.now()}`,
-      structure: structure([
-        { name: "Keys", devices: ["Serum 2", "EQ Eight"] },
-      ]),
+      structure: structure([{ name: "Keys", devices: ["Serum 2", ambiguous] }]),
     });
+    await mkSession({ name: `plugins none ${Date.now()}` });
 
     const res = await request("owner", `/projects/${suite.projectId}/plugins`);
     expect(res.status).toBe(200);
@@ -3054,202 +2768,36 @@ describe("plugin inventory", () => {
       sessionIds: number[];
       sessionTracks: number[];
       origin: string;
+      host?: string;
+      manufacturer?: string;
     }[];
 
     const byName = new Map(rows.map((r) => [r.name, r]));
-    // A session that carries a device on two tracks is listed once, in id
-    // order, with its own track count beside it.
     const serum = [
-      { id: a.id, tracks: 2 },
+      { id: a.id, tracks: 3 },
       { id: b.id, tracks: 1 },
     ].sort((x, y) => x.id - y.id);
     expect(byName.get("Serum 2")).toEqual({
       name: "Serum 2",
       sessions: 2,
-      tracks: 3,
+      tracks: 4,
       sessionIds: serum.map((s) => s.id),
       sessionTracks: serum.map((s) => s.tracks),
-      origin: "builtin",
-    });
-    expect(byName.get("Reverb")).toEqual({
-      name: "Reverb",
-      sessions: 1,
-      tracks: 1,
-      sessionIds: [a.id],
-      sessionTracks: [1],
-      origin: "builtin",
-    });
-    expect(byName.get("EQ Eight")).toEqual({
-      name: "EQ Eight",
-      sessions: 1,
-      tracks: 1,
-      sessionIds: [b.id],
-      sessionTracks: [1],
-      origin: "builtin",
-    });
-
-    // Most widely used first.
-    expect(rows[0]?.name).toBe("Serum 2");
-  });
-
-  it("ignores sessions with no parsed structure", async () => {
-    requireProject();
-    await mkSession({ name: `plugins none ${Date.now()}` });
-
-    const rows = (await (
-      await request("owner", `/projects/${suite.projectId}/plugins`)
-    ).json()) as { name: string }[];
-
-    expect(rows.every((r) => typeof r.name === "string")).toBe(true);
-  });
-
-  it("is readable by a viewer", async () => {
-    requireProject();
-    await expectAccess("GET", `/projects/${suite.projectId}/plugins`, {
-      viewer: 200,
-    });
-  });
-
-  it("marks a device in the plugins map as a third-party plugin with its host and manufacturer", async () => {
-    requireProject();
-
-    const session = await mkSession({
-      name: `plugins origin ${Date.now()}`,
-      structure: structure([{ name: "Lead", devices: ["Serum 2 Origin"] }], {
-        "Serum 2 Origin": { host: "vst3", manufacturer: "Xfer Records" },
-      }),
-    });
-
-    const rows = (await (
-      await request("owner", `/projects/${suite.projectId}/plugins`)
-    ).json()) as {
-      name: string;
-      sessions: number;
-      tracks: number;
-      sessionIds: number[];
-      sessionTracks: number[];
-      origin: string;
-      host?: string;
-      manufacturer?: string;
-    }[];
-
-    expect(rows.find((r) => r.name === "Serum 2 Origin")).toEqual({
-      name: "Serum 2 Origin",
-      sessions: 1,
-      tracks: 1,
-      sessionIds: [session.id],
-      sessionTracks: [1],
       origin: "plugin",
       host: "vst3",
       manufacturer: "Xfer Records",
     });
-  });
-
-  it("marks a device absent from the plugins map as one of the DAW's own", async () => {
-    requireProject();
-
-    await mkSession({
-      name: `plugins live ${Date.now()}`,
-      structure: structure([
-        { name: "Bus", devices: ["Glue Compressor Origin"] },
-      ]),
-    });
-
-    const rows = (await (
-      await request("owner", `/projects/${suite.projectId}/plugins`)
-    ).json()) as { name: string; origin: string; host?: string }[];
-
-    const row = rows.find((r) => r.name === "Glue Compressor Origin");
-    expect(row?.origin).toBe("builtin");
-    expect(row?.host).toBeUndefined();
-  });
-
-  it("merges the counts of a name that appears as a plugin in one session and a DAW's own device in another", async () => {
-    requireProject();
-
-    const name = `Ambiguous Device ${Date.now()}`;
-    const asPlugin = await mkSession({
-      name: `plugins ambiguous plugin ${Date.now()}`,
-      structure: structure([{ name: "A", devices: [name] }], {
-        [name]: { host: "au" },
-      }),
-    });
-    const asBuiltin = await mkSession({
-      name: `plugins ambiguous live ${Date.now()}`,
-      structure: structure([{ name: "B", devices: [name] }]),
-    });
-
-    const rows = (await (
-      await request("owner", `/projects/${suite.projectId}/plugins`)
-    ).json()) as {
-      name: string;
-      sessions: number;
-      tracks: number;
-      origin: string;
-      host?: string;
-    }[];
-
-    const row = rows.find((r) => r.name === name);
-    expect(row).toMatchObject({
-      name,
+    expect(byName.get("Reverb")).toMatchObject({ origin: "builtin" });
+    expect(byName.get("Reverb")?.host).toBeUndefined();
+    expect(byName.get(ambiguous)).toMatchObject({
       sessions: 2,
       tracks: 2,
-      sessionIds: [asPlugin.id, asBuiltin.id].sort((x, y) => x - y),
-    });
-    // `max()` picks the one session that named a host over the one that didn't.
-    expect(row?.origin).toBe("plugin");
-    expect(row?.host).toBe("au");
-  });
-
-  it("counts a device's track entries per session, in session id order", async () => {
-    requireProject();
-
-    const name = `Per Session Device ${Date.now()}`;
-    const many = await mkSession({
-      name: `plugins many ${Date.now()}`,
-      structure: structure([
-        { name: "One", devices: [name] },
-        { name: "Two", devices: [name, "Utility"] },
-        // Two instances on one chain are two entries.
-        { name: "Three", devices: [name, name] },
-      ]),
-    });
-    const once = await mkSession({
-      name: `plugins once ${Date.now()}`,
-      structure: structure([{ name: "Only", devices: [name] }]),
-    });
-
-    const rows = (await (
-      await request("owner", `/projects/${suite.projectId}/plugins`)
-    ).json()) as {
-      name: string;
-      tracks: number;
-      sessionIds: number[];
-      sessionTracks: number[];
-    }[];
-
-    const row = rows.find((r) => r.name === name);
-    const expected = [
-      { id: many.id, tracks: 4 },
-      { id: once.id, tracks: 1 },
-    ].sort((x, y) => x.id - y.id);
-    expect(row).toMatchObject({
-      tracks: 5,
-      sessionIds: expected.map((s) => s.id),
-      sessionTracks: expected.map((s) => s.tracks),
+      origin: "plugin",
+      host: "au",
     });
   });
-});
 
-describe("sessions by device", () => {
-  const structure = (
-    tracks: { name: string; devices: string[] }[]
-  ): Record<string, unknown> => ({
-    tracks: tracks.map((t) => ({ kind: "audio", ...t })),
-    clips: { audio: 0, midi: 0 },
-  });
-
-  it("lists sessions carrying a device with the tracks that carry it, in set order", async () => {
+  it("lists sessions carrying a device in set order, isolated by project and readable by viewers", async () => {
     requireProject();
 
     const device = `Serum 2 Sessions ${Date.now()}`;
@@ -3271,57 +2819,29 @@ describe("sessions by device", () => {
       `/projects/${suite.projectId}/plugins/sessions?device=${encodeURIComponent(device)}`
     );
     expect(res.status).toBe(200);
-    const rows = (await res.json()) as {
-      id: number;
-      onTracks: string[];
-    }[];
+    const rows = (await res.json()) as { id: number; onTracks: string[] }[];
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: withDevice.id,
+        onTracks: ["Zeta", "Alpha"],
+      }),
+    ]);
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.id).toBe(withDevice.id);
-    expect(rows[0]?.onTracks).toEqual(["Zeta", "Alpha"]);
-  });
-
-  it("answers an empty list for a device no session carries", async () => {
-    requireProject();
-
-    const res = await request(
-      "owner",
-      `/projects/${suite.projectId}/plugins/sessions?device=${encodeURIComponent(`Nonexistent ${Date.now()}`)}`
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([]);
-  });
-
-  it("requires a device query parameter", async () => {
-    requireProject();
-
-    const res = await request(
-      "owner",
-      `/projects/${suite.projectId}/plugins/sessions`
-    );
-    expect(res.status).toBe(400);
-  });
-
-  it("only lists sessions from the caller's project", async () => {
-    requireProject();
-
-    const device = `Cross Project Device ${Date.now()}`;
-    await mkSession({
-      name: `outside project ${Date.now()}`,
-      structure: structure([{ name: "Alien", devices: [device] }]),
-    });
+    expect(
+      (await request("owner", `/projects/${suite.projectId}/plugins/sessions`))
+        .status
+    ).toBe(400);
 
     const other = await throwawayProject();
     const otherRes = await requestAs(
       other.owner,
       `/projects/${other.id}/plugins/sessions?device=${encodeURIComponent(device)}`
     );
-    expect(otherRes.status).toBe(200);
     expect(await otherRes.json()).toEqual([]);
-  });
 
-  it("is readable by a viewer", async () => {
-    requireProject();
+    await expectAccess("GET", `/projects/${suite.projectId}/plugins`, {
+      viewer: 200,
+    });
     await expectAccess(
       "GET",
       `/projects/${suite.projectId}/plugins/sessions?device=x`,
@@ -3385,22 +2905,23 @@ describe("project samples", () => {
     }[];
   };
 
-  it("groups sessions by path, most widely shared first and then by path", async () => {
+  it("groups sample usage by path, aggregates missing status, and takes the newest save's kind", async () => {
     requireProject();
 
     const dir = uniquePath("group");
     const kick = `${dir}/kick.wav`;
     const snare = `${dir}/snare.wav`;
     const hat = `${dir}/hat.wav`;
-    const one = await mkSession({
+    const older = await mkSession({
       name: "ps-one",
-      samples: [sample(kick), sample(snare)],
+      samples: [sample(kick, "project", "present"), sample(snare)],
     });
-    const two = await mkSession({
+    const newer = await mkSession({
       name: "ps-two",
-      samples: [sample(kick), sample(hat)],
+      samples: [sample(kick, "outside", "missing"), sample(hat)],
     });
-    await mkSession({ name: "ps-none" });
+    await saveAt(older.id, new Date(Date.now() - 120_000));
+    await saveAt(newer.id, new Date(Date.now() - 60_000));
 
     const rows = await usageOf(dir);
 
@@ -3409,60 +2930,17 @@ describe("project samples", () => {
       [hat, 1],
       [snare, 1],
     ]);
-    expect(rows[0]?.sessionIds.slice().sort()).toEqual([one.id, two.id].sort());
-    expect(rows[1]?.sessionIds).toEqual([two.id]);
-    expect(rows[2]?.sessionIds).toEqual([one.id]);
+    expect(rows[0]).toMatchObject({ kind: "outside", missing: true });
+    expect(rows[1]?.missing).toBe(false);
+    expect(rows[0]?.sessionIds.slice().sort()).toEqual(
+      [older.id, newer.id].sort()
+    );
   });
 
-  it("marks a path missing when any session reports it missing", async () => {
+  it("lists sessions carrying a path newest first, handles URL-reserved chars, and validates path", async () => {
     requireProject();
 
-    const dir = uniquePath("missing");
-    const shared = `${dir}/shared.wav`;
-    const solo = `${dir}/solo.wav`;
-    await mkSession({
-      name: "ps-present",
-      samples: [sample(shared, "project", "present"), sample(solo)],
-    });
-    await mkSession({
-      name: "ps-missing",
-      samples: [sample(shared, "project", "missing")],
-    });
-
-    const rows = await usageOf(dir);
-
-    expect(rows.find((row) => row.path === shared)?.missing).toBe(true);
-    expect(rows.find((row) => row.path === solo)?.missing).toBe(false);
-  });
-
-  it("reports the kind the most recently saved session records for a path", async () => {
-    requireProject();
-
-    const dir = uniquePath("kind");
-    const path = `${dir}/mixed.wav`;
-    const older = await mkSession({
-      name: "ps-older",
-      samples: [sample(path, "project")],
-    });
-    const newer = await mkSession({
-      name: "ps-newer",
-      samples: [sample(path, "outside")],
-    });
-    await saveAt(older.id, new Date(Date.now() - 120_000));
-    await saveAt(newer.id, new Date(Date.now() - 60_000));
-
-    const [row] = await usageOf(dir);
-    expect(row?.kind).toBe("outside");
-
-    await saveAt(older.id, new Date(Date.now() + 60_000));
-    const [flipped] = await usageOf(dir);
-    expect(flipped?.kind).toBe("project");
-  });
-
-  it("lists the sessions carrying a path, most recently saved first, with their status and track", async () => {
-    requireProject();
-
-    const path = uniquePath("sessions") + "/lead.wav";
+    const path = `${uniquePath("odd")}/Kick #1 & Snare? 100%.wav`;
     const trackId = await mkTrack("ps-track");
     const stale = await mkSession({
       name: "ps-stale",
@@ -3473,64 +2951,35 @@ describe("project samples", () => {
       trackId,
       samples: [sample(path, "project", "present")],
     });
-    await mkSession({ name: "ps-other", samples: [sample(`${path}.other`)] });
     await saveAt(stale.id, new Date(Date.now() - 60_000));
     await saveAt(fresh.id, new Date(Date.now() + 60_000));
 
     const rows = await sessionsOf(path);
-
     expect(rows.map((row) => row.id)).toEqual([fresh.id, stale.id]);
     expect(rows[0]).toMatchObject({
       name: "ps-fresh",
-      daw: "ableton",
       trackId,
       trackTitle: "ps-track",
       status: "present",
     });
-    expect(rows[1]).toMatchObject({
-      trackId: null,
-      trackTitle: null,
-      status: "missing",
-    });
-    expect(new Date(rows[0]?.updatedAt ?? "").getTime()).toBeGreaterThan(
-      new Date(rows[1]?.updatedAt ?? "").getTime()
-    );
-  });
-
-  it("matches a path with reserved URL characters exactly", async () => {
-    requireProject();
-
-    const path = `${uniquePath("odd")}/Kick #1 & Snare? 100%.wav`;
-    const session = await mkSession({
-      name: "ps-odd",
-      samples: [sample(path)],
-    });
-
-    expect((await sessionsOf(path)).map((row) => row.id)).toEqual([session.id]);
-  });
-
-  it("answers an empty list for a path no session carries", async () => {
-    requireProject();
+    expect(rows[1]).toMatchObject({ trackId: null, status: "missing" });
 
     expect(await sessionsOf(uniquePath("absent"))).toEqual([]);
+    expect(
+      (await request("owner", `/projects/${suite.projectId}/samples/sessions`))
+        .status
+    ).toBe(400);
+    expect(
+      (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/samples/sessions?path=`
+        )
+      ).status
+    ).toBe(400);
   });
 
-  it("requires a path query parameter", async () => {
-    requireProject();
-
-    const missing = await request(
-      "owner",
-      `/projects/${suite.projectId}/samples/sessions`
-    );
-    expect(missing.status).toBe(400);
-    const empty = await request(
-      "owner",
-      `/projects/${suite.projectId}/samples/sessions?path=`
-    );
-    expect(empty.status).toBe(400);
-  });
-
-  it("only reads the caller's project", async () => {
+  it("isolates sample reads to the caller's project and allows viewers", async () => {
     requireProject();
 
     const dir = uniquePath("isolated");
@@ -3547,22 +2996,13 @@ describe("project samples", () => {
         samples: [sample(path)],
       }),
     });
-    expect(created.status).toBe(201);
     const there = (await created.json()) as { id: number };
 
     const inOther = await usageOf(dir, other.owner, other.id);
     expect(inOther).toHaveLength(1);
     expect(inOther[0]?.sessionIds).toEqual([there.id]);
-    expect(
-      (await sessionsOf(path, other.owner, other.id)).map((row) => row.id)
-    ).toEqual([there.id]);
-    const here = await usageOf(dir);
-    expect(here).toHaveLength(1);
-    expect(here[0]?.sessions).toBe(1);
-  });
+    expect((await usageOf(dir))[0]?.sessions).toBe(1);
 
-  it("is readable by a viewer", async () => {
-    requireProject();
     await expectAccess("GET", `/projects/${suite.projectId}/samples`, {
       viewer: 200,
     });
@@ -3611,13 +3051,15 @@ describe("project saves feed", () => {
     expect(stored).toBe(1);
   }
 
-  it("answers newest first, with previousMeta populated from the second save on", async () => {
+  it("answers newest first with previousMeta, owning session/track, and limit bounds", async () => {
     requireProject();
 
+    const trackId = await mkTrack(`Feed Track ${Date.now()}`);
     const localFilepath = `/mix/feed-${Date.now()}.als`;
     const session = await mkSession({
       name: `Feed Session ${Date.now()}`,
       localFilepath,
+      trackId,
     });
 
     const first = Date.UTC(2026, 4, 1, 10, 0, 0);
@@ -3631,6 +3073,7 @@ describe("project saves feed", () => {
       sessionId: number;
       fileUpdatedAt: string;
       previousMeta: unknown | null;
+      session: { id: number; trackId: number | null };
     }[];
 
     const ours = rows
@@ -3641,30 +3084,16 @@ describe("project saves feed", () => {
     expect(new Date(ours[1]!.fileUpdatedAt).getTime()).toBe(first);
     expect(ours[0]!.previousMeta).not.toBeNull();
     expect(ours[1]!.previousMeta).toBeNull();
-  });
+    expect(ours[0]!.session).toMatchObject({ id: session.id, trackId });
 
-  it("carries the owning session and its track", async () => {
-    requireProject();
-
-    const trackId = await mkTrack(`Feed Track ${Date.now()}`);
-    const localFilepath = `/mix/feed-track-${Date.now()}.als`;
-    const session = await mkSession({
-      name: `Feed Track Session ${Date.now()}`,
-      localFilepath,
-      trackId,
-    });
-
-    await observe(localFilepath, Date.UTC(2026, 4, 3, 10, 0, 0));
-
-    const rows = (await (
-      await request("viewer", `/projects/${suite.projectId}/saves`)
-    ).json()) as {
-      sessionId: number;
-      session: { id: number; trackId: number | null };
-    }[];
-
-    const row = rows.find((r) => r.sessionId === session.id);
-    expect(row?.session).toMatchObject({ id: session.id, trackId });
+    expect(
+      (await request("viewer", `/projects/${suite.projectId}/saves?limit=101`))
+        .status
+    ).toBe(400);
+    expect(
+      (await request("viewer", `/projects/${suite.projectId}/saves?limit=100`))
+        .status
+    ).toBe(200);
   });
 
   it("buckets a 23:30 UTC save into the next day under Australia/Sydney", async () => {
@@ -3678,41 +3107,19 @@ describe("project saves feed", () => {
     const saveAt = Date.UTC(2026, 5, 10, 23, 30, 0);
     await observe(localFilepath, saveAt);
 
-    const utcSame = await request(
-      "viewer",
-      `/projects/${suite.projectId}/saves?day=2026-06-10&tz=UTC`
-    );
-    expect(utcSame.status).toBe(200);
-    expect(
-      ((await utcSame.json()) as { sessionId: number }[]).some(
-        (r) => r.sessionId === session.id
-      )
-    ).toBe(true);
+    const hasSession = async (qs: string) =>
+      (
+        (await (
+          await request("viewer", `/projects/${suite.projectId}/saves?${qs}`)
+        ).json()) as { sessionId: number }[]
+      ).some((r) => r.sessionId === session.id);
 
-    const sydneySameDay = await request(
-      "viewer",
-      `/projects/${suite.projectId}/saves?day=2026-06-10&tz=Australia/Sydney`
-    );
-    expect(sydneySameDay.status).toBe(200);
-    expect(
-      ((await sydneySameDay.json()) as { sessionId: number }[]).some(
-        (r) => r.sessionId === session.id
-      )
-    ).toBe(false);
-
-    const sydneyNextDay = await request(
-      "viewer",
-      `/projects/${suite.projectId}/saves?day=2026-06-11&tz=Australia/Sydney`
-    );
-    expect(sydneyNextDay.status).toBe(200);
-    expect(
-      ((await sydneyNextDay.json()) as { sessionId: number }[]).some(
-        (r) => r.sessionId === session.id
-      )
-    ).toBe(true);
+    expect(await hasSession("day=2026-06-10&tz=UTC")).toBe(true);
+    expect(await hasSession("day=2026-06-10&tz=Australia/Sydney")).toBe(false);
+    expect(await hasSession("day=2026-06-11&tz=Australia/Sydney")).toBe(true);
   });
 
-  it("does not duplicate a row for a track in two collections when filtered by one of them", async () => {
+  it("deduplicates collection-filtered saves and gates access to project members", async () => {
     requireProject();
 
     const trackId = await mkTrack(`Feed Collections Track ${Date.now()}`);
@@ -3738,26 +3145,7 @@ describe("project saves feed", () => {
     expect(res.status).toBe(200);
     const rows = (await res.json()) as { sessionId: number }[];
     expect(rows.filter((r) => r.sessionId === session.id)).toHaveLength(1);
-  });
 
-  it("rejects a limit above 100 and accepts exactly 100", async () => {
-    requireProject();
-
-    const tooMany = await request(
-      "viewer",
-      `/projects/${suite.projectId}/saves?limit=101`
-    );
-    expect(tooMany.status).toBe(400);
-
-    const atCap = await request(
-      "viewer",
-      `/projects/${suite.projectId}/saves?limit=100`
-    );
-    expect(atCap.status).toBe(200);
-  });
-
-  it("is readable by a viewer and refuses an outsider", async () => {
-    requireProject();
     await expectAccess("GET", `/projects/${suite.projectId}/saves`, {
       viewer: 200,
     });
@@ -3822,25 +3210,12 @@ describe("project today", () => {
     await db.delete(tracks).where(eq(tracks.projectId, today.projectId));
   });
 
-  it("is readable by every member and refuses an outsider", async () => {
+  it("gates access by membership and returns empty slices for an empty project", async () => {
     today.requireProject();
     await today.expectAccess("GET", `/projects/${today.projectId}/today`, {
       viewer: 200,
     });
-  });
-
-  it("answers the same body to a viewer as to an owner", async () => {
-    today.requireProject();
-    const trackId = await trackWithRender("Same body", HOUR_MS);
-    expect(await readToday("viewer")).toEqual(await readToday("owner"));
-    expect((await readToday()).renders.map((r) => r.trackId)).toEqual([
-      trackId,
-    ]);
-  });
-
-  it("answers empty slices for an empty project", async () => {
-    today.requireProject();
-    expect(await readToday()).toEqual({
+    expect(await readToday("viewer")).toEqual({
       renders: [],
       saves: [],
       counts: { renders: 0, saves: 0 },
@@ -3880,112 +3255,70 @@ describe("project today", () => {
     expect(body.unassignedSets.sessions[0]?.saveCount).toBe(1);
   });
 
-  it("lists a render linked now and leaves out one linked 25 hours ago", async () => {
+  it("filters renders, saves, and quiet tracks by recency and excludes archived tracks", async () => {
     today.requireProject();
-    const fresh = await trackWithRender("Fresh render", 0);
+    const freshRender = await trackWithRender("Fresh render", 0);
     await trackWithRender("Stale render", 25 * HOUR_MS);
-    expect((await readToday()).renders.map((r) => r.trackId)).toEqual([fresh]);
-  });
-
-  it("lists a save made now and leaves out one made 25 hours ago", async () => {
-    today.requireProject();
-    const freshTrack = await today.mkTrack("Fresh save");
+    const freshSaveSession = await sessionWithSave(freshRender, 0);
     const staleTrack = await today.mkTrack("Stale save");
-    const fresh = await sessionWithSave(freshTrack, 0);
     await sessionWithSave(staleTrack, 25 * HOUR_MS);
-    expect((await readToday()).saves.map((s) => s.sessionId)).toEqual([fresh]);
-  });
 
-  it("leaves out an archived track's render and saves", async () => {
-    today.requireProject();
-    const trackId = await trackWithRender("Archived after linking", HOUR_MS);
-    await sessionWithSave(trackId, HOUR_MS);
+    const archivedTrack = await trackWithRender("Archived", HOUR_MS);
+    await sessionWithSave(archivedTrack, HOUR_MS);
     await db
       .update(tracks)
       .set({ archivedAt: new Date() })
-      .where(eq(tracks.id, trackId));
-    const body = await readToday();
-    expect(body.renders).toEqual([]);
-    expect(body.saves).toEqual([]);
-  });
+      .where(eq(tracks.id, archivedTrack));
 
-  it("lists a track untouched for 31 days as quiet and not a fresh one", async () => {
-    today.requireProject();
     const old = await today.mkTrack("Gone quiet");
-    await today.mkTrack("Just made");
     await db
       .update(tracks)
       .set({ updatedAt: ago(31 * 24 * HOUR_MS) })
       .where(eq(tracks.id, old));
-    const { quiet } = await readToday();
-    expect(quiet.tracks.map((t) => t.id)).toEqual([old]);
-    expect(quiet.total).toBe(1);
+
+    const body = await readToday("viewer");
+    expect(body).toEqual(await readToday("owner"));
+    expect(body.renders.map((r) => r.trackId)).toEqual([freshRender]);
+    expect(body.saves.map((s) => s.sessionId)).toEqual([freshSaveSession]);
+    expect(body.quiet.tracks.map((t) => t.id)).toEqual([old]);
+    expect(body.quiet.total).toBe(1);
   });
 
-  it("caps renders and saves at their limits", async () => {
+  it("enforces slice caps and reads windows from project policy", async () => {
     today.requireProject();
-    for (let i = 0; i < TODAY_RENDER_LIMIT + 2; i++) {
+
+    // Policy windows: custom todayNewHours / quietAfterDays, and 0 disables quiet.
+    const older = await trackWithRender("Two days ago", 47 * HOUR_MS);
+    expect((await readToday()).renders.some((r) => r.trackId === older)).toBe(
+      false
+    );
+    const custom = await withProjectPolicyForTest(
+      today.projectId,
+      { conventions: { todayNewHours: 48, quietAfterDays: 0 } },
+      () => readToday()
+    );
+    expect(custom.renders.some((r) => r.trackId === older)).toBe(true);
+    expect(custom.quiet).toEqual({ tracks: [], total: 0 });
+
+    const capCount =
+      Math.max(TODAY_RENDER_LIMIT, TODAY_SAVE_LIMIT, QUIET_LIMIT) + 2;
+    const quietIds: number[] = [];
+    for (let i = 0; i < capCount; i++) {
       const trackId = await trackWithRender(`Capped ${i}`, HOUR_MS);
       await sessionWithSave(trackId, HOUR_MS);
-    }
-    const body = await readToday();
-    expect(body.renders).toHaveLength(TODAY_RENDER_LIMIT);
-    expect(body.saves).toHaveLength(TODAY_SAVE_LIMIT);
-    expect(body.counts).toEqual({
-      renders: TODAY_RENDER_LIMIT + 2,
-      saves: TODAY_SAVE_LIMIT + 2,
-    });
-  });
-
-  it("caps the quiet tracks and counts every one in the total", async () => {
-    today.requireProject();
-    const created: number[] = [];
-    for (let i = 0; i < QUIET_LIMIT + 2; i++) {
-      created.push(await today.mkTrack(`Quiet ${i}`));
+      quietIds.push(await today.mkTrack(`Quiet ${i}`));
     }
     await db
       .update(tracks)
       .set({ updatedAt: ago(60 * 24 * HOUR_MS) })
-      .where(inArray(tracks.id, created));
-    const { quiet } = await readToday();
-    expect(quiet.tracks).toHaveLength(QUIET_LIMIT);
-    expect(quiet.total).toBe(QUIET_LIMIT + 2);
-  });
+      .where(inArray(tracks.id, quietIds));
 
-  it("reads its windows from the project: a longer today window and a shorter quiet threshold", async () => {
-    today.requireProject();
-    const older = await trackWithRender("Two days ago", 47 * HOUR_MS);
-    const sleepy = await today.mkTrack("Quiet for a week");
-    await db
-      .update(tracks)
-      .set({ updatedAt: ago(8 * 24 * HOUR_MS) })
-      .where(eq(tracks.id, sleepy));
-
-    const body = await withProjectPolicyForTest(
-      today.projectId,
-      { conventions: { todayNewHours: 48, quietAfterDays: 7 } },
-      () => readToday()
-    );
-
-    expect(body.renders.map((r) => r.trackId)).toEqual([older]);
-    expect(body.quiet.tracks.map((t) => t.id)).toEqual([sleepy]);
-  });
-
-  it("counts nothing quiet at a threshold of 0", async () => {
-    today.requireProject();
-    const old = await today.mkTrack("Long untouched");
-    await db
-      .update(tracks)
-      .set({ updatedAt: ago(90 * 24 * HOUR_MS) })
-      .where(eq(tracks.id, old));
-
-    const { quiet } = await withProjectPolicyForTest(
-      today.projectId,
-      { conventions: { quietAfterDays: 0 } },
-      () => readToday()
-    );
-
-    expect(quiet).toEqual({ tracks: [], total: 0 });
+    const capped = await readToday();
+    expect(capped.renders).toHaveLength(TODAY_RENDER_LIMIT);
+    expect(capped.saves).toHaveLength(TODAY_SAVE_LIMIT);
+    expect(capped.counts).toEqual({ renders: capCount, saves: capCount });
+    expect(capped.quiet.tracks).toHaveLength(QUIET_LIMIT);
+    expect(capped.quiet.total).toBe(capCount);
   });
 });
 

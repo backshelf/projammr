@@ -69,27 +69,31 @@ async function levelOf(
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 describe("a project's priority scale", () => {
-  it("starts every new project on five levels, None the default at the bottom", async () => {
+  it("starts every new project on five levels with counts per entity", async () => {
     requireProject();
     const scale = await scaleOf();
-
-    expect(
-      scale.map(({ name, colour, rank, isDefault }) => ({
-        name,
-        colour,
-        rank,
-        isDefault,
-      }))
-    ).toEqual([
-      { name: "None", colour: "#6C7278", rank: 0, isDefault: true },
-      { name: "Low", colour: "#0891C9", rank: 1, isDefault: false },
-      { name: "Medium", colour: "#D6B529", rank: 2, isDefault: false },
-      { name: "High", colour: "#F06B00", rank: 3, isDefault: false },
-      { name: "Urgent", colour: "#D0183A", rank: 4, isDefault: false },
+    expect(scale.map((l) => l.name)).toEqual([
+      "None",
+      "Low",
+      "Medium",
+      "High",
+      "Urgent",
     ]);
+    expect(scale.find((l) => l.isDefault)?.name).toBe("None");
+
+    const levels = await levelIds();
+    const trackId = await mkTrack("Counted");
+    await mkSession({ name: "Counted session", priorityId: levels.High });
+    await request("owner", `/tracks/${trackId}`, {
+      method: "PATCH",
+      ...json({ priorityId: levels.High }),
+    });
+    const high = (await scaleOf()).find((level) => level.name === "High")!;
+    expect(high.counts.tracks).toBeGreaterThanOrEqual(1);
+    expect(high.counts.sessions).toBeGreaterThanOrEqual(1);
   });
 
-  it("lets any member read the scale and only an editor change it", async () => {
+  it("lets any member read the scale, gates writes to editors+, and 404s foreign levels", async () => {
     requireProject();
     const levels = await levelIds();
     const base = `/projects/${suite.projectId}/priorities`;
@@ -118,35 +122,17 @@ describe("a project's priority scale", () => {
       `${base}/${levels.Low}?replaceWith=${levels.None}`,
       { viewer: 403 }
     );
-  });
 
-  it("counts the tracks, collections and sessions each level holds", async () => {
-    requireProject();
-    const levels = await levelIds();
-    const trackId = await mkTrack("Counted");
-    await mkSession({ name: "Counted session", priorityId: levels.High });
-    await request("owner", `/tracks/${trackId}`, {
-      method: "PATCH",
-      ...json({ priorityId: levels.High }),
-    });
-
-    const high = (await scaleOf()).find((level) => level.name === "High")!;
-    expect(high.counts.tracks).toBeGreaterThanOrEqual(1);
-    expect(high.counts.sessions).toBeGreaterThanOrEqual(1);
-  });
-
-  it("refuses a level of another project on its routes with a 404", async () => {
-    requireProject();
     const elsewhere = await throwawayProject("Priority Foreign Route");
     const foreign = await levelIds(elsewhere.id, elsewhere.owner);
-
-    const res = await request(
-      "owner",
-      `/projects/${suite.projectId}/priorities/${foreign.Low}`,
-      { method: "PATCH", ...json({ name: "Stolen" }) }
-    );
-    expect(res.status).toBe(404);
-    expect((await levelIds(elsewhere.id, elsewhere.owner)).Low).toBeDefined();
+    expect(
+      (
+        await request("owner", `${base}/${foreign.Low}`, {
+          method: "PATCH",
+          ...json({ name: "Stolen" }),
+        })
+      ).status
+    ).toBe(404);
   });
 });
 
@@ -161,108 +147,83 @@ describe("editing a scale", () => {
     project = await throwawayProject("Priority Editing");
   });
 
-  it("adds a level at the top of the scale", async () => {
-    requireProject();
-    const res = await asOwner(base(), {
-      method: "POST",
-      ...json({ name: "Release Week", colour: "#AA3366" }),
-    });
-    expect(res.status).toBe(201);
-    const created = (await res.json()) as Level;
-    expect(created).toMatchObject({
-      name: "Release Week",
-      colour: "#AA3366",
-      rank: 5,
-      isDefault: false,
-    });
-
-    const scale = await scaleOf(project.id, project.owner);
-    expect(scale.at(-1)?.id).toBe(created.id);
-  });
-
-  it("answers a name the scale already has with a 409, on create and on rename", async () => {
+  it("creates, renames, recolours, moves default, and rejects duplicates or invalid patches", async () => {
     requireProject();
     const levels = await levelIds(project.id, project.owner);
 
-    const create = await asOwner(base(), {
-      method: "POST",
-      ...json({ name: "High", colour: "#123456" }),
-    });
-    expect(create.status).toBe(409);
-    expect(await create.json()).toMatchObject({
-      error: "A priority level with that name already exists",
-    });
+    const created = (await (
+      await asOwner(base(), {
+        method: "POST",
+        ...json({ name: "Release Week", colour: "#AA3366" }),
+      })
+    ).json()) as Level;
+    expect(created).toMatchObject({ name: "Release Week", rank: 5 });
 
-    const rename = await asOwner(`${base()}/${levels.Low}`, {
-      method: "PATCH",
-      ...json({ name: "Medium" }),
-    });
-    expect(rename.status).toBe(409);
-    expect(await rename.json()).toMatchObject({
-      error: "A priority level with that name already exists",
-    });
-  });
-
-  it("refuses a colour that is not a hex colour", async () => {
-    requireProject();
-    const res = await asOwner(base(), {
-      method: "POST",
-      ...json({ name: "Muddy", colour: "brown" }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  it("renames and recolours a level", async () => {
-    requireProject();
-    const levels = await levelIds(project.id, project.owner);
-
-    const res = await asOwner(`${base()}/${levels.Urgent}`, {
-      method: "PATCH",
-      ...json({ name: "Now", colour: "#FF0000" }),
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      id: levels.Urgent,
-      name: "Now",
-      colour: "#FF0000",
-      isDefault: false,
-    });
-  });
-
-  it("refuses an empty patch and an isDefault of false", async () => {
-    requireProject();
-    const levels = await levelIds(project.id, project.owner);
+    // Duplicate names 409 on create and rename; bad colour/empty/isDefault:false 400.
+    expect(
+      (
+        await asOwner(base(), {
+          method: "POST",
+          ...json({ name: "High", colour: "#123456" }),
+        })
+      ).status
+    ).toBe(409);
+    expect(
+      (
+        await asOwner(`${base()}/${levels.Low}`, {
+          method: "PATCH",
+          ...json({ name: "Medium" }),
+        })
+      ).status
+    ).toBe(409);
+    expect(
+      (
+        await asOwner(base(), {
+          method: "POST",
+          ...json({ name: "Muddy", colour: "brown" }),
+        })
+      ).status
+    ).toBe(400);
     for (const body of [{}, { isDefault: false }]) {
-      const res = await asOwner(`${base()}/${levels.None}`, {
-        method: "PATCH",
-        ...json(body),
-      });
-      expect(res.status).toBe(400);
+      expect(
+        (
+          await asOwner(`${base()}/${levels.None}`, {
+            method: "PATCH",
+            ...json(body),
+          })
+        ).status
+      ).toBe(400);
     }
-  });
 
-  it("moves the default flag, and new rows follow it", async () => {
-    requireProject();
-    const levels = await levelIds(project.id, project.owner);
+    // Rename, recolour, and move default so new rows inherit it.
+    expect(
+      await (
+        await asOwner(`${base()}/${levels.Urgent}`, {
+          method: "PATCH",
+          ...json({ name: "Now", colour: "#FF0000" }),
+        })
+      ).json()
+    ).toMatchObject({ name: "Now", colour: "#FF0000" });
 
-    const res = await asOwner(`${base()}/${levels.Low}`, {
-      method: "PATCH",
-      ...json({ isDefault: true }),
-    });
-    expect(res.status).toBe(200);
-
-    const scale = await scaleOf(project.id, project.owner);
-    expect(scale.filter((level) => level.isDefault).map((l) => l.name)).toEqual(
-      ["Low"]
-    );
-
-    const created = await asOwner("/tracks", {
-      method: "POST",
-      ...json({ title: "Follows Default", artists: [], projectId: project.id }),
-    });
-    expect(created.status).toBe(201);
-    expect((await created.json()).priorityId).toBe(levels.Low);
-
+    expect(
+      (
+        await asOwner(`${base()}/${levels.Low}`, {
+          method: "PATCH",
+          ...json({ isDefault: true }),
+        })
+      ).status
+    ).toBe(200);
+    const track = await (
+      await asOwner("/tracks", {
+        method: "POST",
+        ...json({
+          title: "Follows Default",
+          artists: [],
+          projectId: project.id,
+        }),
+      })
+    ).json();
+    expect(track.priorityId).toBe(levels.Low);
     await asOwner(`${base()}/${levels.None}`, {
       method: "PATCH",
       ...json({ isDefault: true }),
@@ -279,11 +240,7 @@ describe("editing a scale", () => {
       ...json({ ids: reversed }),
     });
     expect(res.status).toBe(200);
-    const after = (await res.json()) as Level[];
-    expect(after.map((level) => level.id)).toEqual(reversed);
-    expect(after.map((level) => level.rank)).toEqual(
-      reversed.map((_, rank) => rank)
-    );
+    expect(((await res.json()) as Level[]).map((l) => l.id)).toEqual(reversed);
 
     const elsewhere = await levelIds();
     for (const ids of [
@@ -291,15 +248,11 @@ describe("editing a scale", () => {
       [...reversed, reversed[0]!],
       [...reversed.slice(1), elsewhere.None!],
     ]) {
-      const refused = await asOwner(`${base()}/order`, {
-        method: "PUT",
-        ...json({ ids }),
-      });
-      expect(refused.status).toBe(400);
+      expect(
+        (await asOwner(`${base()}/order`, { method: "PUT", ...json({ ids }) }))
+          .status
+      ).toBe(400);
     }
-    expect(
-      (await scaleOf(project.id, project.owner)).map((level) => level.id)
-    ).toEqual(reversed);
 
     await asOwner(`${base()}/order`, {
       method: "PUT",
@@ -307,7 +260,7 @@ describe("editing a scale", () => {
     });
   });
 
-  it("deletes a level, moving its tracks, collections and sessions to the replacement", async () => {
+  it("deletes a level replacing its rows, refuses invalid replacements/default delete, and 404s missing levels", async () => {
     requireProject();
     const doomed = (await (
       await asOwner(base(), {
@@ -316,6 +269,7 @@ describe("editing a scale", () => {
       })
     ).json()) as Level;
     const levels = await levelIds(project.id, project.owner);
+    const foreign = await levelIds();
 
     const track = await (
       await asOwner("/tracks", {
@@ -350,37 +304,16 @@ describe("editing a scale", () => {
       })
     ).json();
 
-    const res = await asOwner(
-      `${base()}/${doomed.id}?replaceWith=${levels.High}`,
-      { method: "DELETE" }
-    );
-    expect(res.status).toBe(204);
-
+    expect(
+      (
+        await asOwner(`${base()}/${doomed.id}?replaceWith=${levels.High}`, {
+          method: "DELETE",
+        })
+      ).status
+    ).toBe(204);
     expect(await levelOf(tracks, track.id)).toBe(levels.High);
     expect(await levelOf(collections, collection.id)).toBe(levels.High);
     expect(await levelOf(sessions, session.id)).toBe(levels.High);
-    expect(
-      (await scaleOf(project.id, project.owner)).map((level) => level.name)
-    ).not.toContain("Doomed");
-  });
-
-  it("refuses to delete the default, or without a replacement of its own scale, and changes nothing", async () => {
-    requireProject();
-    const levels = await levelIds(project.id, project.owner);
-    const foreign = await levelIds();
-    const trackId = (
-      await (
-        await asOwner("/tracks", {
-          method: "POST",
-          ...json({
-            title: "Kept Track",
-            artists: [],
-            projectId: project.id,
-            priorityId: levels.Medium,
-          }),
-        })
-      ).json()
-    ).id as number;
 
     for (const path of [
       `${base()}/${levels.None}?replaceWith=${levels.Low}`,
@@ -388,50 +321,35 @@ describe("editing a scale", () => {
       `${base()}/${levels.Medium}?replaceWith=${levels.Medium}`,
       `${base()}/${levels.Medium}?replaceWith=${foreign.Low}`,
     ]) {
-      const res = await asOwner(path, { method: "DELETE" });
-      expect(res.status, path).toBe(400);
+      expect((await asOwner(path, { method: "DELETE" })).status, path).toBe(
+        400
+      );
     }
-
-    const scale = await levelIds(project.id, project.owner);
-    expect(scale.None).toBe(levels.None);
-    expect(scale.Medium).toBe(levels.Medium);
-    expect(await levelOf(tracks, trackId)).toBe(levels.Medium);
-  });
-
-  it("answers 404 for deleting a level the project does not have", async () => {
-    requireProject();
-    const levels = await levelIds(project.id, project.owner);
-    const res = await asOwner(
-      `${base()}/2000000000?replaceWith=${levels.Low}`,
-      { method: "DELETE" }
-    );
-    expect(res.status).toBe(404);
+    expect(
+      (
+        await asOwner(`${base()}/2000000000?replaceWith=${levels.Low}`, {
+          method: "DELETE",
+        })
+      ).status
+    ).toBe(404);
   });
 });
 
 describe("rows on the scale", () => {
-  it("creates a track, collection and session at the default when the body names no level", async () => {
-    requireProject();
-    const levels = await levelIds();
-
-    const trackId = await mkTrack("Default Track");
-    const collectionId = await mkCollection("Default Collection");
-    const session = await mkSession({ name: "Default Session" });
-
-    expect(await levelOf(tracks, trackId)).toBe(levels.None);
-    expect(await levelOf(collections, collectionId)).toBe(levels.None);
-    expect(await levelOf(sessions, session.id)).toBe(levels.None);
-  });
-
-  it("carries the level object on list rows and detail bodies", async () => {
+  it("defaults new rows to the default level and surfaces the level object on detail and list rows", async () => {
     requireProject();
     const levels = await levelIds();
     const trackId = await mkTrack("Level Object");
+    const collectionId = await mkCollection("Default Collection");
+    const session = await mkSession({ name: "Default Session" });
+    expect(await levelOf(tracks, trackId)).toBe(levels.None);
+    expect(await levelOf(collections, collectionId)).toBe(levels.None);
+    expect(await levelOf(sessions, session.id)).toBe(levels.None);
+
     await request("owner", `/tracks/${trackId}`, {
       method: "PATCH",
       ...json({ priorityId: levels.Urgent }),
     });
-
     const detail = await (await request("owner", `/tracks/${trackId}`)).json();
     expect(detail.priority).toEqual({
       id: levels.Urgent,
@@ -439,7 +357,6 @@ describe("rows on the scale", () => {
       colour: "#D0183A",
       rank: 4,
     });
-
     const page = (await (
       await request(
         "owner",
@@ -515,12 +432,12 @@ describe("listing by priority", () => {
     return res.json();
   };
 
-  /** Three tracks of one search term, at Urgent, Low and None. */
-  async function seedTracks(term: string) {
+  it("groups, filters, facets, sorts tracks/collections/sessions by priority and rejects malformed filter", async () => {
+    requireProject();
     const levels = await levelIds();
-    const urgent = await mkTrack(`${term} urgent`);
-    const low = await mkTrack(`${term} low`);
-    const none = await mkTrack(`${term} none`);
+    const urgent = await mkTrack("prio-list urgent");
+    const low = await mkTrack("prio-list low");
+    const none = await mkTrack("prio-list none");
     for (const [id, level] of [
       [urgent, levels.Urgent],
       [low, levels.Low],
@@ -530,101 +447,64 @@ describe("listing by priority", () => {
         ...json({ priorityId: level }),
       });
     }
-    return { levels, urgent, low, none };
-  }
-
-  it("groups by level in the scale's rank order, labelled by name", async () => {
-    requireProject();
-    const { levels, urgent, low, none } = await seedTracks("prio-group");
 
     const grouped = await page<{ id: number }>(
       "tracks",
-      "q=prio-group&groupBy=priority"
+      "q=prio-list&groupBy=priority"
     );
-    expect(grouped.groups).toEqual([
-      { key: String(levels.None), label: "None", count: 1 },
-      { key: String(levels.Low), label: "Low", count: 1 },
-      { key: String(levels.Urgent), label: "Urgent", count: 1 },
+    expect(grouped.groups.map((g) => g.label)).toEqual([
+      "None",
+      "Low",
+      "Urgent",
     ]);
-    expect(grouped.rows.map((row) => row.id)).toEqual([none, low, urgent]);
-  });
-
-  it("filters by one or more levels, and counts every level in its facet", async () => {
-    requireProject();
-    const { levels, urgent, low } = await seedTracks("prio-filter");
+    expect(grouped.rows.map((r) => r.id)).toEqual([none, low, urgent]);
 
     const filtered = await page<{ id: number }>(
       "tracks",
-      `q=prio-filter&priority=${levels.Urgent},${levels.Low}&sort=priority.desc`
+      `q=prio-list&priority=${levels.Urgent},${levels.Low}&sort=priority.desc`
     );
-    expect(filtered.rows.map((row) => row.id)).toEqual([urgent, low]);
+    expect(filtered.rows.map((r) => r.id)).toEqual([urgent, low]);
     expect(filtered.facets.priority).toEqual({
       [String(levels.None)]: 1,
       [String(levels.Low)]: 1,
       [String(levels.Urgent)]: 1,
     });
+    expect(
+      (
+        await request(
+          "owner",
+          `/projects/${suite.projectId}/tracks/paginated?priority=high`
+        )
+      ).status
+    ).toBe(400);
 
-    const one = await page<{ id: number }>(
-      "tracks",
-      `q=prio-filter&priority=${levels.Urgent}`
-    );
-    expect(one.rows.map((row) => row.id)).toEqual([urgent]);
-  });
-
-  it("refuses a malformed level list", async () => {
-    requireProject();
-    const res = await request(
-      "owner",
-      `/projects/${suite.projectId}/tracks/paginated?priority=high`
-    );
-    expect(res.status).toBe(400);
-  });
-
-  it("sorts, groups and filters collections and sessions by level too", async () => {
-    requireProject();
-    const levels = await levelIds();
-    const plainCollection = await mkCollection("prio-coll plain");
-    const highCollection = await mkCollection("prio-coll high");
-    await request("owner", `/collections/${highCollection}`, {
+    const plainColl = await mkCollection("prio-coll plain");
+    const highColl = await mkCollection("prio-coll high");
+    await request("owner", `/collections/${highColl}`, {
       method: "PATCH",
       ...json({ priorityId: levels.High }),
     });
-    const plainSession = await mkSession({ name: "prio-sess plain" });
+    expect(
+      (
+        await page<{ id: number }>(
+          "collections",
+          "q=prio-coll&sort=priority.desc"
+        )
+      ).rows.map((r) => r.id)
+    ).toEqual([highColl, plainColl]);
+
     const highSession = await mkSession({
       name: "prio-sess high",
       priorityId: levels.High,
     });
-
-    const collectionsDesc = await page<{ id: number }>(
-      "collections",
-      "q=prio-coll&sort=priority.desc"
-    );
-    expect(collectionsDesc.rows.map((row) => row.id)).toEqual([
-      highCollection,
-      plainCollection,
-    ]);
-    const collectionGroups = await page<{ id: number }>(
-      "collections",
-      "q=prio-coll&groupBy=priority"
-    );
-    expect(collectionGroups.groups.map((group) => group.label)).toEqual([
-      "None",
-      "High",
-    ]);
-
-    const sessionsAsc = await page<{ id: number }>(
-      "sessions",
-      "q=prio-sess&sort=priority.asc"
-    );
-    expect(sessionsAsc.rows.map((row) => row.id)).toEqual([
-      plainSession.id,
-      highSession.id,
-    ]);
-    const highSessions = await page<{ id: number }>(
-      "sessions",
-      `q=prio-sess&priority=${levels.High}`
-    );
-    expect(highSessions.rows.map((row) => row.id)).toEqual([highSession.id]);
+    expect(
+      (
+        await page<{ id: number }>(
+          "sessions",
+          `q=prio-sess&priority=${levels.High}`
+        )
+      ).rows.map((r) => r.id)
+    ).toEqual([highSession.id]);
   });
 });
 

@@ -792,21 +792,15 @@ describe("overallPercent", () => {
     { key: "b", label: "B", weight: 3 },
   ];
 
-  it("adds the finished steps' weight to the current step's share", () => {
+  it("weighs completed and current steps, clamps out-of-range fractions, and handles zero weight", () => {
     expect(overallPercent(ladder, 0, 0)).toBe(0);
     expect(overallPercent(ladder, 0, 1)).toBe(25);
     expect(overallPercent(ladder, 1, 0.5)).toBe(62.5);
     expect(overallPercent(ladder, 1, 1)).toBe(100);
-  });
-
-  it("reads zero for a ladder with nothing to weigh", () => {
-    expect(overallPercent([], 0, 0.5)).toBe(0);
-    expect(overallPercent([{ key: "a", label: "A", weight: 0 }], 0, 1)).toBe(0);
-  });
-
-  it("clamps a fraction outside 0..1", () => {
     expect(overallPercent(ladder, 1, 1.5)).toBe(100);
     expect(overallPercent(ladder, 1, -1)).toBe(25);
+    expect(overallPercent([], 0, 0.5)).toBe(0);
+    expect(overallPercent([{ key: "a", label: "A", weight: 0 }], 0, 1)).toBe(0);
   });
 });
 

@@ -3,67 +3,54 @@ import { SESSION_ACTIVITY_IGNORED_FIELDS } from "../../entities/session/queries.
 import { diffFields } from "./activity.js";
 
 describe("diffFields", () => {
-  it("reports only the fields that changed", () => {
+  it("reports changed, filled, cleared, and moved jsonb fields while ignoring equal values, timestamps, id, and absent keys", () => {
+    const sameLinks = [{ name: "Drive", url: "https://drive.test" }];
+    const nextLinks = [{ name: "Drive", url: "https://drive.test/v2" }];
+
     expect(
       diffFields(
-        { title: "Before", artists: ["A"] },
-        { title: "After", artists: ["A"] }
+        {
+          id: 1,
+          createdAt: "2026-01-01",
+          updatedAt: "2026-01-01",
+          title: "Before",
+          artists: ["A"],
+          bpm: "120",
+          untouched: "gone-from-after",
+          links: sameLinks,
+        },
+        {
+          id: 2,
+          createdAt: "2026-02-02",
+          updatedAt: "2026-02-02",
+          title: "After",
+          artists: ["A"],
+          bpm: null,
+          key: "C",
+          links: nextLinks,
+        }
+      )
+    ).toEqual({
+      title: { from: "Before", to: "After" },
+      bpm: { from: "120", to: null },
+      key: { from: null, to: "C" },
+      links: { from: sameLinks, to: nextLinks },
+    });
+
+    expect(diffFields({ links: sameLinks }, { links: [...sameLinks] })).toEqual(
+      {}
+    );
+  });
+
+  it("ignores generated notesText and session machine-written fields", () => {
+    // `notesText` derives from `notes`, and recording it would leak the note body.
+    expect(
+      diffFields(
+        { title: "Before", notes: [{ type: "paragraph" }], notesText: "old" },
+        { title: "After", notes: [{ type: "paragraph" }], notesText: "new" }
       )
     ).toEqual({ title: { from: "Before", to: "After" } });
-  });
 
-  it("ignores the timestamps and the id", () => {
-    expect(
-      diffFields(
-        { id: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01", title: "T" },
-        { id: 2, createdAt: "2026-02-02", updatedAt: "2026-02-02", title: "T" }
-      )
-    ).toEqual({});
-  });
-
-  it("reports a field being filled in", () => {
-    expect(diffFields({ bpm: null }, { bpm: "120" })).toEqual({
-      bpm: { from: null, to: "120" },
-    });
-  });
-
-  it("reports a field being cleared", () => {
-    expect(diffFields({ bpm: "120" }, { bpm: null })).toEqual({
-      bpm: { from: "120", to: null },
-    });
-  });
-
-  it("writes undefined out as null", () => {
-    expect(diffFields({}, { bpm: "120" })).toEqual({
-      bpm: { from: null, to: "120" },
-    });
-  });
-
-  it("leaves a jsonb column alone when it is deep-equal", () => {
-    expect(
-      diffFields(
-        { links: [{ name: "Drive", url: "https://drive.test" }] },
-        { links: [{ name: "Drive", url: "https://drive.test" }] }
-      )
-    ).toEqual({});
-  });
-
-  it("reports a jsonb column whose contents moved", () => {
-    const from = [{ name: "Drive", url: "https://drive.test" }];
-    const to = [{ name: "Drive", url: "https://drive.test/v2" }];
-
-    expect(diffFields({ links: from }, { links: to })).toEqual({
-      links: { from, to },
-    });
-  });
-
-  it("says nothing about a field the new row does not carry", () => {
-    // The diff walks `after`, so a patch that returns a narrower row reports
-    // no change rather than claiming every absent column was cleared.
-    expect(diffFields({ title: "T", bpm: "120" }, { title: "T" })).toEqual({});
-  });
-
-  it("ignores a session's machine-written fields alongside a real change", () => {
     expect(
       diffFields(
         {
@@ -79,20 +66,7 @@ describe("diffFields", () => {
         SESSION_ACTIVITY_IGNORED_FIELDS
       )
     ).toEqual({ tempo: { from: 120, to: 128 } });
-  });
 
-  it("ignores the generated notesText alongside a real change", () => {
-    // `notesText` derives from `notes`, and the feed already hides `notes`
-    // itself; recording `notesText` too would print the note's whole body.
-    expect(
-      diffFields(
-        { title: "Before", notes: [{ type: "paragraph" }], notesText: "old" },
-        { title: "After", notes: [{ type: "paragraph" }], notesText: "new" }
-      )
-    ).toEqual({ title: { from: "Before", to: "After" } });
-  });
-
-  it("reports no change when only a session's machine-written fields moved", () => {
     expect(
       diffFields(
         {

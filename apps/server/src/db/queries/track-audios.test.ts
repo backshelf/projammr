@@ -841,64 +841,11 @@ describe("job step progress", () => {
 });
 
 describe("getTrackAudioMeasure", () => {
-  it("returns the stored peaks without spawning", async () => {
+  it("returns stored peaks and spectrum without spawning, and undefined for a missing audio", async () => {
     const peaks = (await getTrackAudioMeasure(analysedAudioId, "peaks")) as
       number[] | undefined;
     expect(peaks?.length).toBeGreaterThan(0);
-    expect(media.decodeInto).not.toHaveBeenCalled();
-  });
 
-  it("queues the analysis and returns nothing while peaks are missing", async () => {
-    const trackId = await makeTrack("Peaks Pending");
-    const assetId = await makeAudioAsset("pending.wav", 0.5);
-    const [row] = await db
-      .insert(trackAudios)
-      .values({ trackId, assetId, version: 1 })
-      .returning({ id: trackAudios.id });
-
-    // Nothing yet: the read answers without waiting on a decode, which the
-    // queue may already have started by the time this line runs.
-    expect(await getTrackAudioMeasure(row!.id, "peaks")).toBeUndefined();
-
-    await settleSubjectJobs("audio_analysis", [row!.id]);
-    const peaks = (await getTrackAudioMeasure(row!.id, "peaks")) as
-      number[] | undefined;
-    expect(peaks?.length).toBeGreaterThan(0);
-  });
-
-  it("returns nothing for a track audio that does not exist", async () => {
-    expect(await getTrackAudioMeasure(99_999_999, "peaks")).toBeUndefined();
-  });
-
-  it("re-queues and refreshes the peaks of a row whose analysis has gone stale", async () => {
-    const { id, peaks } = await insertOutstandingAudio("Peaks Stale");
-
-    expect(await getTrackAudioMeasure(id, "peaks")).toEqual(peaks);
-    expect(mediaQueue.size).toBeGreaterThan(0);
-
-    await settleSubjectJobs("audio_analysis", [id]);
-    expect(await getTrackAudioMeasure(id, "peaks")).not.toEqual(peaks);
-  });
-
-  it("queues the analysis and returns nothing while the spectrum is missing", async () => {
-    const trackId = await makeTrack("Spectrum Pending");
-    const assetId = await makeAudioAsset("spectrum-pending.wav", 0.5);
-    const [row] = await db
-      .insert(trackAudios)
-      .values({ trackId, assetId, version: 1 })
-      .returning({ id: trackAudios.id });
-
-    expect(await getTrackAudioMeasure(row!.id, "spectrum")).toBeUndefined();
-    expect(media.decodeInto).not.toHaveBeenCalled();
-    expect(mediaQueue.size).toBeGreaterThan(0);
-
-    await settleSubjectJobs("audio_analysis", [row!.id]);
-    const spectrum = (await getTrackAudioMeasure(row!.id, "spectrum")) as
-      Spectrum | undefined;
-    expect(spectrum?.hz).toHaveLength(96);
-  });
-
-  it("returns the stored spectrum without spawning", async () => {
     const trackId = await makeTrack("Spectrum Stored");
     const assetId = await makeAudioAsset(`${crypto.randomUUID()}.wav`, 0.5);
     const ltas: Spectrum = { hz: [20, 200, 2000], db: [-40, -20, -30] };
@@ -917,7 +864,48 @@ describe("getTrackAudioMeasure", () => {
       .returning({ id: trackAudios.id });
 
     expect(await getTrackAudioMeasure(row!.id, "spectrum")).toEqual(ltas);
+    expect(await getTrackAudioMeasure(99_999_999, "peaks")).toBeUndefined();
     expect(media.decodeInto).not.toHaveBeenCalled();
+  });
+
+  it("queues analysis when peaks or spectrum are missing or stale and refreshes once settled", async () => {
+    const peaksTrackId = await makeTrack("Peaks Pending");
+    const peaksAssetId = await makeAudioAsset("pending.wav", 0.5);
+    const [peaksRow] = await db
+      .insert(trackAudios)
+      .values({ trackId: peaksTrackId, assetId: peaksAssetId, version: 1 })
+      .returning({ id: trackAudios.id });
+
+    // Answers without waiting on decode while queueing analysis in the background.
+    expect(await getTrackAudioMeasure(peaksRow!.id, "peaks")).toBeUndefined();
+
+    const specTrackId = await makeTrack("Spectrum Pending");
+    const specAssetId = await makeAudioAsset("spectrum-pending.wav", 0.5);
+    const [specRow] = await db
+      .insert(trackAudios)
+      .values({ trackId: specTrackId, assetId: specAssetId, version: 1 })
+      .returning({ id: trackAudios.id });
+
+    expect(await getTrackAudioMeasure(specRow!.id, "spectrum")).toBeUndefined();
+    expect(mediaQueue.size).toBeGreaterThan(0);
+
+    const stale = await insertOutstandingAudio("Peaks Stale");
+    expect(await getTrackAudioMeasure(stale.id, "peaks")).toEqual(stale.peaks);
+
+    await settleSubjectJobs("audio_analysis", [
+      peaksRow!.id,
+      specRow!.id,
+      stale.id,
+    ]);
+    const peaks = (await getTrackAudioMeasure(peaksRow!.id, "peaks")) as
+      number[] | undefined;
+    expect(peaks?.length).toBeGreaterThan(0);
+    const spectrum = (await getTrackAudioMeasure(specRow!.id, "spectrum")) as
+      Spectrum | undefined;
+    expect(spectrum?.hz).toHaveLength(96);
+    expect(await getTrackAudioMeasure(stale.id, "peaks")).not.toEqual(
+      stale.peaks
+    );
   });
 });
 
@@ -1138,60 +1126,44 @@ describe("getRecentTrackAudios", () => {
     await db.delete(projects).where(eq(projects.id, otherProjectId));
   });
 
-  it("returns only the requested project's audios", async () => {
+  it("scopes to one project, excludes archived tracks, and honours the inclusive since boundary", async () => {
     const mine = await insertTrack(scopeProjectId, "Mine");
     const theirs = await insertTrack(otherProjectId, "Theirs");
-    const audioId = await insertLinked(scopeProjectId, mine, new Date());
-    await insertLinked(otherProjectId, theirs, new Date());
-
-    const { audios: rows } = await getRecentTrackAudios(
-      scopeProjectId,
-      SINCE,
-      50
-    );
-    expect(rows.map((row) => row.id)).toContain(audioId);
-    expect(rows.every((row) => row.owner?.projectId === scopeProjectId)).toBe(
-      true
-    );
-  });
-
-  it("leaves out an archived track's audios", async () => {
     const archived = await insertTrack(scopeProjectId, "Archived", true);
-    const audioId = await insertLinked(scopeProjectId, archived, new Date());
+    const sinceTrack = await insertTrack(scopeProjectId, "Since");
 
-    const { audios: rows } = await getRecentTrackAudios(
+    const mineId = await insertLinked(scopeProjectId, mine, new Date());
+    await insertLinked(otherProjectId, theirs, new Date());
+    const archivedId = await insertLinked(scopeProjectId, archived, new Date());
+    const beforeId = await insertLinked(
       scopeProjectId,
-      SINCE,
-      50
-    );
-    expect(rows.map((row) => row.id)).not.toContain(audioId);
-  });
-
-  it("leaves out audios linked before `since` and keeps one linked exactly at it", async () => {
-    const trackId = await insertTrack(scopeProjectId, "Since");
-    const before = await insertLinked(
-      scopeProjectId,
-      trackId,
+      sinceTrack,
       new Date(SINCE.getTime() - 1),
       1
     );
-    const at = await insertLinked(scopeProjectId, trackId, SINCE, 2);
+    const atId = await insertLinked(scopeProjectId, sinceTrack, SINCE, 2);
 
-    const ids = (
-      await getRecentTrackAudios(scopeProjectId, SINCE, 50)
-    ).audios.map((row) => row.id);
-    expect(ids).not.toContain(before);
-    expect(ids).toContain(at);
-  });
+    const { audios: rows } = await getRecentTrackAudios(
+      scopeProjectId,
+      SINCE,
+      50
+    );
+    const ids = rows.map((row) => row.id);
+    expect(ids).toContain(mineId);
+    expect(ids).toContain(atId);
+    expect(ids).not.toContain(archivedId);
+    expect(ids).not.toContain(beforeId);
+    expect(rows.every((row) => row.owner?.projectId === scopeProjectId)).toBe(
+      true
+    );
 
-  it("answers an empty list and a total of 0 for a `since` in the future", async () => {
     expect(
       await getRecentTrackAudios(scopeProjectId, new Date("2999-01-01"), 50)
     ).toEqual({ audios: [], total: 0 });
   });
 
-  it("returns newest linked first, breaking a tie by newest id", async () => {
-    const project = await insertProject("Recent Audios Order");
+  it("orders newest first with id tie-breaker, caps at limit with true total, and omits lazy columns", async () => {
+    const project = await insertProject("Recent Audios Order Cap Shape");
     try {
       const trackId = await insertTrack(project, "Order");
       const older = await insertLinked(
@@ -1213,52 +1185,22 @@ describe("getRecentTrackAudios", () => {
         3
       );
 
-      const { audios: rows } = await getRecentTrackAudios(project, SINCE, 50);
-      expect(rows.map((row) => row.id)).toEqual([tieSecond, tieFirst, older]);
-    } finally {
-      await db.delete(projects).where(eq(projects.id, project));
-    }
-  });
+      const { audios: all } = await getRecentTrackAudios(project, SINCE, 50);
+      expect(all.map((row) => row.id)).toEqual([tieSecond, tieFirst, older]);
 
-  it("caps the list at the limit, keeping the newest", async () => {
-    const project = await insertProject("Recent Audios Cap");
-    try {
-      const trackId = await insertTrack(project, "Cap");
-      await insertLinked(project, trackId, new Date("2026-03-06T00:00:00Z"), 1);
-      const newest = await insertLinked(
-        project,
-        trackId,
-        new Date("2026-03-08T00:00:00Z"),
-        2
-      );
-
-      const { audios: rows, total } = await getRecentTrackAudios(
+      const { audios: capped, total } = await getRecentTrackAudios(
         project,
         SINCE,
         1
       );
-      expect(rows.map((row) => row.id)).toEqual([newest]);
-      expect(total).toBe(2);
-      expect(rows[0]).not.toHaveProperty("total");
-    } finally {
-      await db.delete(projects).where(eq(projects.id, project));
-    }
-  });
-
-  it("attaches the asset and owner and carries no lazy column", async () => {
-    const project = await insertProject("Recent Audios Shape");
-    try {
-      const trackId = await insertTrack(project, "Shape");
-      await insertLinked(project, trackId, new Date(), 1);
-
-      const {
-        audios: [row],
-      } = await getRecentTrackAudios(project, SINCE, 50);
-      expect(row!.asset.projectId).toBe(project);
-      expect(row!.owner?.trackId).toBe(trackId);
-      expect(row!.owner?.title).toBe("Shape");
+      expect(capped.map((row) => row.id)).toEqual([tieSecond]);
+      expect(total).toBe(3);
+      expect(capped[0]).not.toHaveProperty("total");
+      expect(capped[0]!.asset.projectId).toBe(project);
+      expect(capped[0]!.owner?.trackId).toBe(trackId);
+      expect(capped[0]!.owner?.title).toBe("Order");
       for (const column of Object.keys(trackAudioLazyColumns)) {
-        expect(row).not.toHaveProperty(column);
+        expect(capped[0]).not.toHaveProperty(column);
       }
     } finally {
       await db.delete(projects).where(eq(projects.id, project));

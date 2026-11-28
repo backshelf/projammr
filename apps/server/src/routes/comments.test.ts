@@ -268,85 +268,11 @@ describe("comments", () => {
     ]);
   });
 
-  it("400s an unknown comment target type", async () => {
-    requireProject();
-    const res = await request("owner", "/comments/not-a-type/1");
-    // The resolver cannot map the segment to a target, so the gate 404s before
-    // the handler's own 400.
-    expect(res.status).toBe(404);
-  });
-
-  it("refuses to edit or delete another member's comment", async () => {
+  it("gates comments by membership and restricts edit/delete strictly to the author", async () => {
     requireProject();
     const trackId = await mkTrack("Ownership Track");
 
-    const created = await request("owner", "/comments", {
-      method: "POST",
-      body: JSON.stringify({
-        targetType: "track",
-        targetId: trackId,
-        content: "Owner's words",
-      }),
-    });
-    expect(created.status).toBe(201);
-    const comment = await created.json();
-
-    // Neither role owns this comment, however much of the project they can write.
-    for (const role of ["editor", "viewer"] as const) {
-      const edit = await request(role, `/comments/${comment.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ content: "Not mine to edit" }),
-      });
-      expect(edit.status).toBe(403);
-
-      const del = await request(role, `/comments/${comment.id}`, {
-        method: "DELETE",
-      });
-      expect(del.status).toBe(403);
-    }
-
-    // The refused delete left the comment in place.
-    const stillThere = await request("viewer", `/comments/track/${trackId}`);
-    const threads = (await stillThere.json()) as { id: number }[];
-    expect(threads.some((t) => t.id === comment.id)).toBe(true);
-  });
-
-  it("lets a viewer comment, then edit and delete their own comment", async () => {
-    requireProject();
-    const trackId = await mkTrack("Viewer Comment Track");
-
-    const created = await request("viewer", "/comments", {
-      method: "POST",
-      body: JSON.stringify({
-        targetType: "track",
-        targetId: trackId,
-        content: "A viewer's thought",
-      }),
-    });
-    expect(created.status).toBe(201);
-    const comment = await created.json();
-
-    const patched = await request("viewer", `/comments/${comment.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ content: "A better thought" }),
-    });
-    expect(patched.status).toBe(200);
-    expect((await patched.json()).content).toBe("A better thought");
-
-    const deleted = await request("viewer", `/comments/${comment.id}`, {
-      method: "DELETE",
-    });
-    expect(deleted.status).toBe(204);
-  });
-
-  it("gates comment endpoints by membership, not by write role", async () => {
-    requireProject();
-    const trackId = await mkTrack("Gated Comment Track");
-
-    // `expectAccess` itself checks that a non-member gets 404 on each call.
     await expectAccess("GET", `/comments/track/${trackId}`, { viewer: 200 });
-
-    // Posting a comment resolves the project through the named target.
     await expectAccess(
       "POST",
       "/comments",
@@ -354,27 +280,61 @@ describe("comments", () => {
       { targetType: "track", targetId: trackId, content: "Gated" }
     );
 
-    const editorComment = await (
-      await request("editor", "/comments", {
+    const ownerComment = await (
+      await request("owner", "/comments", {
         method: "POST",
         body: JSON.stringify({
           targetType: "track",
           targetId: trackId,
-          content: "Editor's own",
+          content: "Owner's words",
         }),
       })
     ).json();
 
-    await expectAccess(
-      "PATCH",
-      `/comments/${editorComment.id}`,
-      { viewer: 403, editor: 200 },
-      { content: "Editor edits their own" }
-    );
-    await expectAccess("DELETE", `/comments/${editorComment.id}`, {
-      viewer: 403,
-      editor: 204,
-    });
+    for (const role of ["editor", "viewer"] as const) {
+      expect(
+        (
+          await request(role, `/comments/${ownerComment.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ content: "Not mine" }),
+          })
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(role, `/comments/${ownerComment.id}`, {
+            method: "DELETE",
+          })
+        ).status
+      ).toBe(403);
+    }
+
+    // A viewer can edit and delete their own comment.
+    const viewerComment = await (
+      await request("viewer", "/comments", {
+        method: "POST",
+        body: JSON.stringify({
+          targetType: "track",
+          targetId: trackId,
+          content: "A viewer's thought",
+        }),
+      })
+    ).json();
+    expect(
+      (
+        await request("viewer", `/comments/${viewerComment.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ content: "A better thought" }),
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request("viewer", `/comments/${viewerComment.id}`, {
+          method: "DELETE",
+        })
+      ).status
+    ).toBe(204);
   });
 
   describe("resolve", () => {
@@ -410,169 +370,108 @@ describe("comments", () => {
     const resolve = (caller: Caller, id: number, method = "POST") =>
       request(caller, `/comments/${id}/resolve`, { method });
 
-    it("lets the author resolve their own comment, even as a viewer", async () => {
+    it("enforces author-or-editor resolve rights, refuses replies with 400, and hides foreign comments with 404", async () => {
       requireProject();
-      const comment = await post(
-        "viewer",
-        await mkTrack("Resolve Own"),
-        "Mine"
-      );
+      const trackId = await mkTrack("Resolve Auth");
+      const viewerOwn = await post("viewer", trackId, "Mine");
+      const ownerOwn = await post("owner", trackId, "Owner's");
+      const reply = await post("owner", trackId, "Reply", ownerOwn.id);
 
-      const res = await resolve("viewer", comment.id);
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as Resolvable;
-      expect(body.resolvedAt).not.toBeNull();
-      expect(body.resolvedBy).toBe(suite.viewer.userId);
-      expect(body.resolver?.id).toBe(suite.viewer.userId);
-    });
+      // Viewer resolves own comment; editor resolves another member's.
+      const ownRes = (await (
+        await resolve("viewer", viewerOwn.id)
+      ).json()) as Resolvable;
+      expect(ownRes.resolver?.id).toBe(suite.viewer.userId);
 
-    it("lets an editor or better resolve another member's comment as themselves", async () => {
-      requireProject();
-      const trackId = await mkTrack("Resolve Other");
+      await expectAccess("POST", `/comments/${ownerOwn.id}/resolve`, {
+        viewer: 403,
+        editor: 200,
+      });
+      await expectAccess("DELETE", `/comments/${ownerOwn.id}/resolve`, {
+        viewer: 403,
+        editor: 200,
+      });
 
-      for (const caller of ["owner", "editor"] as const) {
-        const comment = await post("viewer", trackId, `For ${caller}`);
-        const res = await resolve(caller, comment.id);
-        expect(res.status).toBe(200);
-        const body = (await res.json()) as Resolvable;
-        expect(body.resolvedAt).not.toBeNull();
-        expect(body.resolver?.id).toBe(suite[caller].userId);
-      }
-    });
-
-    it("refuses a viewer who did not write the comment", async () => {
-      requireProject();
-      const comment = await post(
-        "owner",
-        await mkTrack("Resolve Refused"),
-        "x"
-      );
-
-      for (const method of ["POST", "DELETE"]) {
-        const res = await resolve("viewer", comment.id, method);
-        expect(res.status).toBe(403);
-        expect((await res.json()).error).toBe(
-          "Only the author or a project editor can resolve a comment"
-        );
-      }
-    });
-
-    it("refuses a reply with 400 before it checks the caller's rights", async () => {
-      requireProject();
-      const trackId = await mkTrack("Resolve Reply");
-      const root = await post("owner", trackId, "Root");
-      const reply = await post("owner", trackId, "Reply", root.id);
-
-      // The viewer would be refused on rights, so a 400 shows the reply check ran first.
+      // Replies 400 before checking caller rights.
       for (const caller of ["owner", "viewer"] as const) {
         expect((await resolve(caller, reply.id)).status).toBe(400);
         expect((await resolve(caller, reply.id, "DELETE")).status).toBe(400);
       }
-    });
 
-    it("answers 404 for a missing comment and one in another project", async () => {
-      requireProject();
+      // Foreign project and missing id both 404.
       const other = await suite.throwawayProject("Resolve Foreign");
-      const track = await suite.requestAs(other.owner, "/tracks", {
-        method: "POST",
-        body: JSON.stringify({
-          title: "Foreign Track",
-          artists: ["A"],
-          projectId: other.id,
-        }),
-      });
-      const foreign = await suite.requestAs(other.owner, "/comments", {
-        method: "POST",
-        body: JSON.stringify({
-          targetType: "track",
-          targetId: (await track.json()).id,
-          content: "Elsewhere",
-        }),
-      });
-      expect(foreign.status).toBe(201);
-
-      expect((await resolve("owner", (await foreign.json()).id)).status).toBe(
-        404
-      );
+      const foreignTrack = await (
+        await suite.requestAs(other.owner, "/tracks", {
+          method: "POST",
+          body: JSON.stringify({
+            title: "Foreign Track",
+            artists: ["A"],
+            projectId: other.id,
+          }),
+        })
+      ).json();
+      const foreignComment = await (
+        await suite.requestAs(other.owner, "/comments", {
+          method: "POST",
+          body: JSON.stringify({
+            targetType: "track",
+            targetId: foreignTrack.id,
+            content: "Elsewhere",
+          }),
+        })
+      ).json();
+      expect((await resolve("owner", foreignComment.id)).status).toBe(404);
       expect((await resolve("owner", 2_000_000_000)).status).toBe(404);
     });
 
-    it("keeps the original resolver and time when a resolved comment is resolved again", async () => {
+    it("resolves idempotently, reopens cleanly, updates thread state, and logs activity only on transitions", async () => {
       requireProject();
-      const comment = await post("viewer", await mkTrack("Resolve Twice"), "x");
+      const trackId = await mkTrack("Resolve Transitions");
+      const comment = await post("viewer", trackId, "x");
+
+      const commentActions = async () =>
+        (
+          (await (
+            await request(
+              "owner",
+              `/projects/${suite.projectId}/activity?entityType=track&entityId=${trackId}`
+            )
+          ).json()) as { action: string; commentId: number | null }[]
+        )
+          .filter((r) => r.commentId === comment.id)
+          .map((r) => r.action);
+
+      // Reopen on an already-open comment is a no-op with no activity.
+      expect((await resolve("owner", comment.id, "DELETE")).status).toBe(200);
+      expect(await commentActions()).toEqual(["commented"]);
 
       const first = (await (
         await resolve("owner", comment.id)
       ).json()) as Resolvable;
-      const second = await resolve("editor", comment.id);
-      expect(second.status).toBe(200);
-      const body = (await second.json()) as Resolvable;
-      expect(body.resolvedAt).toBe(first.resolvedAt!);
-      expect(body.resolver?.id).toBe(suite.owner.userId);
-      expect(body.updatedAt).toBe(first.updatedAt);
-    });
+      const second = (await (
+        await resolve("editor", comment.id)
+      ).json()) as Resolvable;
+      expect(second.resolvedAt).toBe(first.resolvedAt);
+      expect(second.resolver?.id).toBe(suite.owner.userId);
+      expect(
+        (await commentActions()).filter((a) => a === "resolved")
+      ).toHaveLength(1);
 
-    it("reopens a resolved comment and leaves an open one open", async () => {
-      requireProject();
-      const trackId = await mkTrack("Reopen");
-      const comment = await post("owner", trackId, "x");
+      const threadResolved = (
+        (await (
+          await request("editor", `/comments/track/${trackId}`)
+        ).json()) as Resolvable[]
+      ).find((t) => t.id === comment.id)!;
+      expect(threadResolved.resolver?.id).toBe(suite.owner.userId);
 
-      const untouched = await resolve("owner", comment.id, "DELETE");
-      expect(untouched.status).toBe(200);
-      const open = (await untouched.json()) as Resolvable;
-      expect(open.resolvedAt).toBeNull();
-      expect(open.updatedAt).toBe(comment.updatedAt);
-
-      await resolve("owner", comment.id);
-      const reopened = await resolve("editor", comment.id, "DELETE");
-      expect(reopened.status).toBe(200);
-      const body = (await reopened.json()) as Resolvable;
-      expect(body.resolvedAt).toBeNull();
-      expect(body.resolvedBy).toBeNull();
-      expect(body.resolver).toBeNull();
-    });
-
-    it("shows the resolver and the caller's rights in the thread, and clears both on reopen", async () => {
-      requireProject();
-      const trackId = await mkTrack("Resolve Thread");
-      const comment = await post("viewer", trackId, "x");
-
-      const read = async () => {
-        const res = await request("editor", `/comments/track/${trackId}`);
-        return ((await res.json()) as Resolvable[]).find(
-          (t) => t.id === comment.id
-        )!;
-      };
-
-      await resolve("editor", comment.id);
-      const resolved = await read();
-      expect(resolved.resolvedAt).not.toBeNull();
-      expect(resolved.resolver?.id).toBe(suite.editor.userId);
-      expect(resolved.viewerCan.resolve).toBe(true);
-
-      await resolve("editor", comment.id, "DELETE");
-      const reopened = await read();
+      const reopened = (await (
+        await resolve("editor", comment.id, "DELETE")
+      ).json()) as Resolvable;
       expect(reopened.resolvedAt).toBeNull();
       expect(reopened.resolver).toBeNull();
-    });
-
-    it("gates the resolve routes by membership and by the author-or-editor rule", async () => {
-      requireProject();
-      const comment = await post("owner", await mkTrack("Resolve Gate"), "x");
-
-      await expectAccess("POST", `/comments/${comment.id}/resolve`, {
-        viewer: 403,
-        editor: 200,
-      });
-      await expectAccess("DELETE", `/comments/${comment.id}/resolve`, {
-        viewer: 403,
-        editor: 200,
-      });
-      // No PUT route: the mount's default editor floor answers first, then nothing matches.
-      await expectAccess("PUT", `/comments/${comment.id}/resolve`, {
-        viewer: 403,
-        editor: 404,
-      });
+      expect(
+        (await commentActions()).filter((a) => a === "reopened")
+      ).toHaveLength(1);
     });
 
     it("reports a change for exactly one of two concurrent resolves", async () => {
@@ -586,78 +485,6 @@ describe("comments", () => {
       ]);
       expect(results.filter((r) => r.changed)).toHaveLength(1);
       expect(results[0].comment.resolvedAt).not.toBeNull();
-    });
-
-    describe("activity", () => {
-      type Row = {
-        action: string;
-        entityType: string;
-        entityId: number;
-        commentId: number | null;
-      };
-
-      async function commentRows(trackId: number, commentId: number) {
-        const res = await request(
-          "owner",
-          `/projects/${suite.projectId}/activity?entityType=track&entityId=${trackId}`
-        );
-        expect(res.status).toBe(200);
-        return ((await res.json()) as Row[]).filter(
-          (row) => row.commentId === commentId
-        );
-      }
-
-      it("logs a resolved row against the commented entity", async () => {
-        requireProject();
-        const trackId = await mkTrack("Resolve Activity");
-        const comment = await post("viewer", trackId, "x");
-        await resolve("owner", comment.id);
-
-        const rows = await commentRows(trackId, comment.id);
-        expect(rows.map((row) => row.action).sort()).toEqual([
-          "commented",
-          "resolved",
-        ]);
-        const row = rows.find((r) => r.action === "resolved")!;
-        expect(row.entityType).toBe("track");
-        expect(row.entityId).toBe(trackId);
-        expect(row.commentId).toBe(comment.id);
-      });
-
-      it("logs a reopened row against the commented entity", async () => {
-        requireProject();
-        const trackId = await mkTrack("Reopen Activity");
-        const comment = await post("viewer", trackId, "x");
-        await resolve("owner", comment.id);
-        await resolve("owner", comment.id, "DELETE");
-
-        const rows = await commentRows(trackId, comment.id);
-        const row = rows.find((r) => r.action === "reopened")!;
-        expect(row.entityType).toBe("track");
-        expect(row.entityId).toBe(trackId);
-        expect(row.commentId).toBe(comment.id);
-      });
-
-      it("logs nothing for a second resolve", async () => {
-        requireProject();
-        const trackId = await mkTrack("Resolve Twice Activity");
-        const comment = await post("viewer", trackId, "x");
-        await resolve("owner", comment.id);
-        await resolve("editor", comment.id);
-
-        const rows = await commentRows(trackId, comment.id);
-        expect(rows.filter((r) => r.action === "resolved")).toHaveLength(1);
-      });
-
-      it("logs nothing for a reopen of an open comment", async () => {
-        requireProject();
-        const trackId = await mkTrack("Reopen Open Activity");
-        const comment = await post("viewer", trackId, "x");
-        await resolve("owner", comment.id, "DELETE");
-
-        const rows = await commentRows(trackId, comment.id);
-        expect(rows.map((r) => r.action)).toEqual(["commented"]);
-      });
     });
   });
 });

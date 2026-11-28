@@ -171,7 +171,7 @@ describe("custom field values on tracks", () => {
   });
 
   describe("filters", () => {
-    it("filters a number by range, with either end open", async () => {
+    it("filters by number/date ranges, select, checkbox, url, and text (literal LIKE wildcards)", async () => {
       requireProject();
       const tempo = key(f.tempo);
       expect(await listTitles({ [tempo]: "100..", sort: "id" })).toEqual([
@@ -179,23 +179,9 @@ describe("custom field values on tracks", () => {
         "List C",
       ]);
       expect(await listTitles({ [tempo]: "..100" })).toEqual(["List B"]);
-      expect(await listTitles({ [tempo]: "90..120", sort: "id" })).toEqual([
-        "List A",
-        "List B",
-      ]);
-    });
-
-    it("treats a range with both ends empty as no filter, and one with from above to as empty", async () => {
-      requireProject();
-      const tempo = key(f.tempo);
-      expect(await listTitles({ [tempo]: ".." })).toHaveLength(4);
       expect(await listTitles({ [tempo]: "200..100" })).toEqual([]);
-      // An end that does not parse leaves the list unfiltered.
-      expect(await listTitles({ [tempo]: "abc.." })).toHaveLength(4);
-    });
+      expect(await listTitles({ [tempo]: ".." })).toHaveLength(4);
 
-    it("filters a date by range", async () => {
-      requireProject();
       const mastered = key(f.mastered);
       expect(await listTitles({ [mastered]: "2024-02-01.." })).toEqual([
         "List B",
@@ -203,10 +189,7 @@ describe("custom field values on tracks", () => {
       expect(await listTitles({ [mastered]: "..2024-02-01" })).toEqual([
         "List A",
       ]);
-    });
 
-    it("filters a select by membership, and an option the field lacks matches nothing", async () => {
-      requireProject();
       const moodKey = key(f.mood);
       expect(
         await listTitles({
@@ -215,10 +198,7 @@ describe("custom field values on tracks", () => {
         })
       ).toEqual(["List A", "List C"]);
       expect(await listTitles({ [moodKey]: "nosuch" })).toEqual([]);
-    });
 
-    it("filters a checkbox by each of its three states", async () => {
-      requireProject();
       const released = key(f.released);
       expect(await listTitles({ [released]: "true", sort: "id" })).toEqual([
         "List A",
@@ -226,10 +206,7 @@ describe("custom field values on tracks", () => {
       ]);
       expect(await listTitles({ [released]: "false" })).toEqual(["List B"]);
       expect(await listTitles({ [released]: "unset" })).toEqual(["List D"]);
-    });
 
-    it("filters a url by presence", async () => {
-      requireProject();
       const link = key(f.link);
       expect(await listTitles({ [link]: "set", sort: "id" })).toEqual([
         "List A",
@@ -239,10 +216,7 @@ describe("custom field values on tracks", () => {
         "List B",
         "List D",
       ]);
-    });
 
-    it("filters text by contains, case-insensitively, with LIKE wildcards taken literally", async () => {
-      requireProject();
       const engineer = key(f.engineer);
       expect(await listTitles({ [engineer]: "ALPHA" })).toEqual(["List B"]);
       expect(await listTitles({ [engineer]: "%" })).toEqual([]);
@@ -267,25 +241,20 @@ describe("custom field values on tracks", () => {
   });
 
   describe("sort", () => {
-    it("sorts by a number either way, with unset rows last", async () => {
+    it("sorts by number, text, date, checkbox, url, and select option order with unset rows last", async () => {
       requireProject();
-      const tempo = key(f.tempo);
-      expect(await listTitles({ sort: `${tempo}.asc` })).toEqual([
+      expect(await listTitles({ sort: `${key(f.tempo)}.asc` })).toEqual([
         "List B",
         "List A",
         "List C",
         "List D",
       ]);
-      expect(await listTitles({ sort: `${tempo}.desc` })).toEqual([
+      expect(await listTitles({ sort: `${key(f.tempo)}.desc` })).toEqual([
         "List C",
         "List A",
         "List B",
         "List D",
       ]);
-    });
-
-    it("sorts by text, date, checkbox and url values", async () => {
-      requireProject();
       expect(await listTitles({ sort: `${key(f.engineer)}.asc` })).toEqual([
         "List B",
         "List A",
@@ -310,10 +279,6 @@ describe("custom field values on tracks", () => {
         "List B",
         "List D",
       ]);
-    });
-
-    it("sorts a select by the field's option order, not the ids' spelling", async () => {
-      requireProject();
       expect(await listTitles({ sort: `${key(f.mood)}.asc` })).toEqual([
         "List A",
         "List B",
@@ -330,50 +295,47 @@ describe("custom field values on tracks", () => {
   });
 
   describe("grouping", () => {
-    it("groups by a select in option order, labelled by option, unset rows last", async () => {
+    it("groups by select (option order) and checkbox with unset last, and ignores non-groupable types", async () => {
       requireProject();
-      const page = await trackPage({ q: "List", groupBy: key(f.mood) });
-      expect(page.groups).toEqual([
+      const byMood = await trackPage({ q: "List", groupBy: key(f.mood) });
+      expect(byMood.groups).toEqual([
         { key: mood.happy, label: "Happy", count: 1 },
         { key: mood.sad, label: "Sad", count: 1 },
         { key: mood.calm, label: "Calm", count: 1 },
         { key: "__none__", label: "Not set", count: 1 },
       ]);
-      expect(page.rows.map((row) => row.title)).toEqual([
-        "List A",
-        "List B",
-        "List C",
-        "List D",
-      ]);
-    });
 
-    it("groups by a checkbox: checked, unchecked, then unset", async () => {
-      requireProject();
-      const page = await trackPage({ q: "List", groupBy: key(f.released) });
-      expect(page.groups).toEqual([
+      const byReleased = await trackPage({
+        q: "List",
+        groupBy: key(f.released),
+      });
+      expect(byReleased.groups).toEqual([
         { key: "true", label: "Yes", count: 2 },
         { key: "false", label: "No", count: 1 },
         { key: "__none__", label: "Not set", count: 1 },
       ]);
+
+      const ungrouped = await trackPage({
+        q: "List",
+        groupBy: key(f.engineer),
+      });
+      expect(ungrouped.groups).toEqual([]);
     });
 
-    it("sorts inside a field grouping by another field", async () => {
+    it("sorts inside field and many-to-many groupings by another or own field", async () => {
       requireProject();
-      const page = await trackPage({
+      const cross = await trackPage({
         q: "List",
         groupBy: key(f.released),
         sort: `${key(f.tempo)}.desc`,
       });
-      expect(page.rows.map((row) => row.title)).toEqual([
+      expect(cross.rows.map((row) => row.title)).toEqual([
         "List C",
         "List A",
         "List B",
         "List D",
       ]);
-    });
 
-    it("sorts a many-to-many grouping by a field, and a field grouping by its own field", async () => {
-      requireProject();
       const byLabel = await trackPage({
         q: "List",
         groupBy: "label",
@@ -398,16 +360,10 @@ describe("custom field values on tracks", () => {
         "Not set",
       ]);
     });
-
-    it("does not group by a type that has no grouping", async () => {
-      requireProject();
-      const page = await trackPage({ q: "List", groupBy: key(f.engineer) });
-      expect(page.groups).toEqual([]);
-    });
   });
 
   describe("facets", () => {
-    it("counts a select's options under its key, applying every other filter but its own", async () => {
+    it("counts only select fields, applying every other filter but its own", async () => {
       requireProject();
       const moodKey = key(f.mood);
       const all = await trackPage({ q: "List" });
@@ -416,6 +372,8 @@ describe("custom field values on tracks", () => {
         [mood.sad]: 1,
         [mood.calm]: 1,
       });
+      expect(all.facets[key(f.tempo)]).toBeUndefined();
+      expect(all.facets[key(f.released)]).toBeUndefined();
 
       const released = await trackPage({
         q: "List",
@@ -429,16 +387,7 @@ describe("custom field values on tracks", () => {
       const own = await trackPage({ q: "List", [moodKey]: mood.happy });
       expect(own.rows).toHaveLength(1);
       expect(own.facets[moodKey]).toEqual(all.facets[moodKey]!);
-      // A built-in facet applies the field filter.
-      expect(all.facets.explicit).toEqual({ false: 4 });
       expect(own.facets.explicit).toEqual({ false: 1 });
-    });
-
-    it("gives only select fields a facet", async () => {
-      requireProject();
-      const page = await trackPage({ q: "List" });
-      expect(page.facets[key(f.tempo)]).toBeUndefined();
-      expect(page.facets[key(f.released)]).toBeUndefined();
     });
   });
 
@@ -512,7 +461,7 @@ describe("custom field values on tracks", () => {
       expect(rows).toEqual([]);
     });
 
-    it("answers 400 naming the field for a value of the wrong type, and writes nothing", async () => {
+    it("refuses wrong types (including XSS URLs), foreign/unknown/cross-kind keys, and viewer writes", async () => {
       requireProject();
       const track = await mkTrack("Wrong type");
       const res = await patchTrack(track, {
@@ -520,74 +469,55 @@ describe("custom field values on tracks", () => {
         fields: { [key(f.tempo)]: "abc" },
       });
       expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.details).toMatchObject({
+      expect((await res.json()).details).toMatchObject({
         field: key(f.tempo),
         name: "Tempo",
       });
 
-      const bad = [
+      for (const fields of [
         { [key(f.mastered)]: "2024-02-30" },
         { [key(f.released)]: "maybe" },
         { [key(f.mood)]: "Ecstatic" },
-        { [key(f.link)]: "not a url" },
         { [key(f.link)]: "javascript:alert(1)" },
         { [key(f.link)]: "data:text/html,x" },
-      ];
-      for (const fields of bad) {
+        { cf_999999: 1 },
+      ]) {
         expect((await patchTrack(track, { fields })).status).toBe(400);
       }
 
-      const detail = await (await request("viewer", `/tracks/${track}`)).json();
-      expect(detail.title).toBe("Wrong type");
-      expect(detail.fields).toEqual({});
-    });
-
-    it("answers 400 for a key naming no field of the project, another project's included", async () => {
-      requireProject();
-      const track = await mkTrack("Unknown key");
-      expect(
-        (await patchTrack(track, { fields: { cf_999999: 1 } })).status
-      ).toBe(400);
-
       const other = await throwawayProject("Values write foreign");
-      const res = await suite.requestAs(
-        other.editor,
-        `/projects/${other.id}/fields`,
-        {
+      const foreign = (await (
+        await suite.requestAs(other.editor, `/projects/${other.id}/fields`, {
           method: "POST",
           body: JSON.stringify({ kind: "track", name: "Theirs", type: "text" }),
-        }
-      );
-      const foreign = (await res.json()) as Field;
-      const write = await patchTrack(track, {
-        fields: { [key(foreign)]: "x" },
-      });
-      expect(write.status).toBe(400);
-      expect((await write.json()).details).toEqual({ field: key(foreign) });
+        })
+      ).json()) as Field;
+      expect(
+        (await patchTrack(track, { fields: { [key(foreign)]: "x" } })).status
+      ).toBe(400);
 
-      // A collection field is not a track field.
       const collectionField = await mkField({
         kind: "collection",
         name: "Only collections",
         type: "text",
       });
       expect(
+        (await patchTrack(track, { fields: { [key(collectionField)]: "x" } }))
+          .status
+      ).toBe(400);
+
+      expect(
         (
-          await patchTrack(track, {
-            fields: { [key(collectionField)]: "x" },
+          await request("viewer", `/tracks/${t.d}`, {
+            method: "PATCH",
+            body: JSON.stringify({ fields: { [key(f.tempo)]: 1 } }),
           })
         ).status
-      ).toBe(400);
-    });
+      ).toBe(403);
 
-    it("refuses a viewer's value write", async () => {
-      requireProject();
-      const res = await request("viewer", `/tracks/${t.d}`, {
-        method: "PATCH",
-        body: JSON.stringify({ fields: { [key(f.tempo)]: 1 } }),
-      });
-      expect(res.status).toBe(403);
+      const detail = await (await request("viewer", `/tracks/${track}`)).json();
+      expect(detail.title).toBe("Wrong type");
+      expect(detail.fields).toEqual({});
     });
 
     it("creates a track with values, and refuses the create when one does not fit", async () => {

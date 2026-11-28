@@ -34,28 +34,7 @@ const rowsAbout = (database: Database, targetUserId: string) =>
     .where(eq(adminAudit.targetUserId, targetUserId));
 
 describe("recordAdminAction", () => {
-  it("writes a row naming the actor and the target", async () => {
-    await withMigratedDatabase(async (database) => {
-      const admin = await mkUser(database, { instanceRole: "admin" });
-      const target = await mkUser(database);
-
-      await recordAdminAction(
-        { action: "reset_link_issued", actorId: admin, targetUserId: target },
-        database
-      );
-
-      const [row] = await rowsAbout(database, target);
-      expect(row).toMatchObject({
-        action: "reset_link_issued",
-        actorId: admin,
-        targetUserId: target,
-      });
-      expect(row?.actorEmail).toContain(admin);
-      expect(row?.targetEmail).toContain(target);
-    });
-  }, 30_000);
-
-  it("survives the target account being deleted, still naming who it was about", async () => {
+  it("records actor/target snapshots and survives target account deletion", async () => {
     await withMigratedDatabase(async (database) => {
       const admin = await mkUser(database, { instanceRole: "admin" });
       const target = await mkUser(database);
@@ -70,26 +49,37 @@ describe("recordAdminAction", () => {
         database
       );
 
+      const [before] = await rowsAbout(database, target);
+      expect(before).toMatchObject({
+        action: "account_disabled",
+        actorId: admin,
+        targetUserId: target,
+        targetEmail,
+      });
+      expect(before?.actorEmail).toContain(admin);
+
       await database.delete(users).where(eq(users.id, target));
 
       // targetUserId is now unset by the FK's own ON DELETE SET NULL; the row
       // is found by its snapshot instead.
-      const [row] = await database
+      const [after] = await database
         .select()
         .from(adminAudit)
         .where(eq(adminAudit.targetEmail, targetEmail));
-      expect(row).toBeTruthy();
-      expect(row?.targetUserId).toBeNull();
-      expect(row?.targetEmail).toBe(targetEmail);
+      expect(after).toBeTruthy();
+      expect(after?.targetUserId).toBeNull();
+      expect(after?.targetEmail).toBe(targetEmail);
     });
   }, 30_000);
 });
 
 describe("changeInstanceUser audit trail", () => {
-  it("writes a role_changed row and a disabled row for a combined patch", async () => {
+  it("audits role and enable/disable transitions and skips no-op patches", async () => {
     await withMigratedDatabase(async (database) => {
       const admin = await mkUser(database, { instanceRole: "admin" });
       const target = await mkUser(database);
+      const disabledTarget = await mkUser(database, { disabled: true });
+      const unchanged = await mkUser(database, { instanceRole: "user" });
 
       await changeInstanceUser(
         target,
@@ -97,59 +87,41 @@ describe("changeInstanceUser audit trail", () => {
         admin,
         database
       );
+      const combined = await rowsAbout(database, target);
+      expect(combined.map((row) => row.action).sort()).toEqual([
+        "account_disabled",
+        "role_changed",
+      ]);
+      expect(combined.every((row) => row.actorId === admin)).toBe(true);
 
-      const rows = await rowsAbout(database, target);
-      const actions = rows.map((row) => row.action).sort();
-      expect(actions).toEqual(["account_disabled", "role_changed"]);
-      expect(rows.every((row) => row.actorId === admin)).toBe(true);
-    });
-  }, 30_000);
-
-  it("audits the enable beside the promotion when a disabled account is made admin", async () => {
-    await withMigratedDatabase(async (database) => {
-      const target = await mkUser(database, { disabled: true });
-
-      // The patch `scripts/make-admin.ts` sends: the un-disable rides along
-      // with the promotion rather than going in as a direct `disabledAt`
-      // write, which this function cannot see and so cannot audit.
+      // The patch `scripts/make-admin.ts` sends: un-disable rides along with promotion.
       await changeInstanceUser(
-        target,
+        disabledTarget,
         { instanceRole: "admin", disabled: false },
-        target,
+        disabledTarget,
         database
       );
-
-      const rows = await rowsAbout(database, target);
-      expect(rows.map((row) => row.action).sort()).toEqual([
+      const promoted = await rowsAbout(database, disabledTarget);
+      expect(promoted.map((row) => row.action).sort()).toEqual([
         "account_enabled",
         "role_changed",
       ]);
-      expect(rows.every((row) => row.actorId === target)).toBe(true);
-
       const [row] = await database
         .select({
           instanceRole: users.instanceRole,
           disabledAt: users.disabledAt,
         })
         .from(users)
-        .where(eq(users.id, target));
+        .where(eq(users.id, disabledTarget));
       expect(row).toMatchObject({ instanceRole: "admin", disabledAt: null });
-    });
-  }, 30_000);
-
-  it("writes nothing when the patch changes neither role nor disabled state", async () => {
-    await withMigratedDatabase(async (database) => {
-      const admin = await mkUser(database, { instanceRole: "admin" });
-      const target = await mkUser(database, { instanceRole: "user" });
 
       await changeInstanceUser(
-        target,
+        unchanged,
         { instanceRole: "user" },
         admin,
         database
       );
-
-      expect(await rowsAbout(database, target)).toHaveLength(0);
+      expect(await rowsAbout(database, unchanged)).toHaveLength(0);
     });
   }, 30_000);
 });

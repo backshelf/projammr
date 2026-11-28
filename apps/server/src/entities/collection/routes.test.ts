@@ -36,9 +36,10 @@ describe("collections", () => {
     expect(page.rowCount).toBe(1);
   });
 
-  it("creates, reads, updates a collection and manages its tracks", async () => {
+  it("creates, reads, updates, deletes a collection and manages its tracks and status", async () => {
     requireProject();
     const collectionId = await mkCollection("CRUD Collection");
+    const status = await mkStatus("Collection Status", 40);
 
     const fetched = await request("viewer", `/collections/${collectionId}`);
     expect(fetched.status).toBe(200);
@@ -46,13 +47,20 @@ describe("collections", () => {
 
     const patched = await request("owner", `/collections/${collectionId}`, {
       method: "PATCH",
-      body: JSON.stringify({ title: "Patched Collection" }),
+      body: JSON.stringify({
+        title: "Patched Collection",
+        statusId: status.id,
+      }),
     });
     expect(patched.status).toBe(200);
-    expect((await patched.json()).title).toBe("Patched Collection");
+    expect(await patched.json()).toMatchObject({
+      title: "Patched Collection",
+      statusId: status.id,
+    });
 
     const trackA = await mkTrack("Coll A");
     const trackB = await mkTrack("Coll B");
+    const trackC = await mkTrack("Never Added Track");
     for (const [trackId, trackNumber] of [
       [trackA, 1],
       [trackB, 2],
@@ -68,12 +76,12 @@ describe("collections", () => {
       expect(res.status).toBe(200);
     }
 
-    const tracks = await request(
+    const listedTracks = await request(
       "viewer",
       `/collections/${collectionId}/tracks`
     );
-    expect(tracks.status).toBe(200);
-    expect(await tracks.json()).toHaveLength(2);
+    expect(listedTracks.status).toBe(200);
+    expect(await listedTracks.json()).toHaveLength(2);
 
     const totals = await request(
       "viewer",
@@ -84,51 +92,46 @@ describe("collections", () => {
     expect(totalsBody.totalStatus).toBeTypeOf("number");
     expect(totalsBody.runtimeMs).toBeTypeOf("number");
     expect(totalsBody.runtimeComplete).toBeTypeOf("boolean");
-    // Neither track has a primary audio yet, so there is nothing to measure.
     expect(totalsBody.loudness).toBeNull();
     expect(totalsBody.spectrum).toBeNull();
 
-    const removed = await request(
-      "owner",
-      `/collections/${collectionId}/tracks/${trackB}`,
-      { method: "DELETE" }
-    );
-    expect(removed.status).toBe(204);
-    const after = await (
-      await request("owner", `/collections/${collectionId}/tracks`)
-    ).json();
-    expect(after).toHaveLength(1);
-  });
+    expect(
+      (
+        await request(
+          "owner",
+          `/collections/${collectionId}/tracks/${trackC}`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(404);
 
-  it("deleting a collection answers 204 with no body", async () => {
-    requireProject();
-    const collectionId = await mkCollection("Doomed Collection");
+    expect(
+      (
+        await request(
+          "owner",
+          `/collections/${collectionId}/tracks/${trackB}`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(204);
+    expect(
+      await (
+        await request("owner", `/collections/${collectionId}/tracks`)
+      ).json()
+    ).toHaveLength(1);
 
     const deleted = await request("owner", `/collections/${collectionId}`, {
       method: "DELETE",
     });
     expect(deleted.status).toBe(204);
     expect(await deleted.text()).toBe("");
-
     expect(
       (await request("owner", `/collections/${collectionId}`)).status
     ).toBe(404);
+    expect((await request("owner", "/collections/99999999")).status).toBe(404);
   });
 
-  it("patching statusId sets the status", async () => {
-    requireProject();
-    const collectionId = await mkCollection("Status Patch Collection");
-    const status = await mkStatus("Collection Status", 40);
-
-    const patched = await request("owner", `/collections/${collectionId}`, {
-      method: "PATCH",
-      body: JSON.stringify({ statusId: status.id }),
-    });
-    expect(patched.status).toBe(200);
-    expect((await patched.json()).statusId).toBe(status.id);
-  });
-
-  it("a status from another project is refused", async () => {
+  it("refuses a status from another project", async () => {
     requireProject();
     const collectionId = await mkCollection("Foreign Status Collection");
 
@@ -161,7 +164,7 @@ describe("collections", () => {
     expect(res.status).toBe(404);
   });
 
-  it("derives notesText from the notes document, ignoring a sent value", async () => {
+  it("derives notesText from notes and 409s attaching the same asset twice", async () => {
     requireProject();
 
     const created = await request("owner", "/collections", {
@@ -179,16 +182,28 @@ describe("collections", () => {
       }),
     });
     expect(created.status).toBe(201);
-    const collection = await created.json();
+    const collection = (await created.json()) as {
+      id: number;
+      notesText: string;
+    };
     expect(collection.notesText).toBe("liner notes");
+
+    const asset = await uploadAsset("collection-attachment-twice.jpeg");
+    const attach = () =>
+      request("owner", `/collections/${collection.id}/attachments`, {
+        method: "POST",
+        body: JSON.stringify({ assetId: asset.id }),
+      });
+    expect((await attach()).status).toBe(201);
+    expect((await attach()).status).toBe(409);
   });
 
-  it("reports the loudness spread of a collection's primary audios", async () => {
+  it("reports loudness spread, power-domain averaged spectrum, tempo spread, and detected keys", async () => {
     requireProject();
-    const collectionId = await mkCollection("Loudness Collection");
-    const t1 = await mkTrack("Loud 1");
-    const t2 = await mkTrack("Loud 2");
-    const t3 = await mkTrack("Loud 3");
+    const collectionId = await mkCollection("Measured Collection");
+    const t1 = await mkTrack("Measure 1");
+    const t2 = await mkTrack("Measure 2");
+    const t3 = await mkTrack("Measure 3");
 
     for (const [trackId, trackNumber] of [
       [t1, 3],
@@ -201,13 +216,25 @@ describe("collections", () => {
       });
     }
 
-    await mkPrimaryAudioWithLoudness(t1, -20);
-    await mkPrimaryAudioWithLoudness(t2, -10);
+    const hz = [20, 200, 2000];
+    await mkPrimaryAudioWithLoudness(
+      t1,
+      -20,
+      { hz, db: [-20, -20, -20] },
+      { bpm: 90, musicalKey: "C major" }
+    );
+    await mkPrimaryAudioWithLoudness(
+      t2,
+      -10,
+      { hz, db: [0, 0, 0] },
+      { bpm: 128, musicalKey: "C major" }
+    );
     await mkPrimaryAudioWithLoudness(t3, -16);
 
     const res = await request("viewer", `/collections/${collectionId}/status`);
     expect(res.status).toBe(200);
-    const { loudness } = await res.json();
+    const { loudness, spectrum, tempo, keys } = await res.json();
+
     expect(loudness).toEqual({
       min: -20,
       max: -10,
@@ -215,90 +242,31 @@ describe("collections", () => {
       measured: 3,
       total: 3,
       tracks: [
-        { id: t3, title: "Loud 3", lufs: -16 },
-        { id: t2, title: "Loud 2", lufs: -10 },
-        { id: t1, title: "Loud 1", lufs: -20 },
+        { id: t3, title: "Measure 3", lufs: -16 },
+        { id: t2, title: "Measure 2", lufs: -10 },
+        { id: t1, title: "Measure 1", lufs: -20 },
       ],
     });
-  });
-
-  it("averages the measured spectra of a collection's primary audios", async () => {
-    requireProject();
-    const collectionId = await mkCollection("Spectrum Collection");
-    const quiet = await mkTrack("Spectrum Quiet");
-    const loud = await mkTrack("Spectrum Loud");
-
-    for (const [trackId, trackNumber] of [
-      [quiet, 1],
-      [loud, 2],
-    ] as const) {
-      await request("owner", `/collections/${collectionId}/tracks`, {
-        method: "POST",
-        body: JSON.stringify({ trackId, trackNumber }),
-      });
-    }
-
-    const hz = [20, 200, 2000];
-    await mkPrimaryAudioWithLoudness(quiet, -20, { hz, db: [-20, -20, -20] });
-    await mkPrimaryAudioWithLoudness(loud, -10, { hz, db: [0, 0, 0] });
-
-    const res = await request("viewer", `/collections/${collectionId}/status`);
-    expect(res.status).toBe(200);
-    const { spectrum } = await res.json();
-
     expect(spectrum.hz).toEqual(hz);
     // The mean is taken in the power domain, so 0 dB and −20 dB average −3.
     expect(spectrum.mean[0]).toBeCloseTo(-3, 1);
     expect(spectrum.min[0]).toBe(-20);
     expect(spectrum.max[0]).toBe(0);
     expect(spectrum.measured).toBe(2);
-    expect(spectrum.total).toBe(2);
-  });
-
-  it("reports the tempo spread and every track's detected key", async () => {
-    requireProject();
-    const collectionId = await mkCollection("Tempo Key Collection");
-    const slow = await mkTrack("Tempo Slow");
-    const fast = await mkTrack("Tempo Fast");
-    const unmeasured = await mkTrack("Tempo Unmeasured");
-
-    for (const [trackId, trackNumber] of [
-      [slow, 1],
-      [fast, 2],
-      [unmeasured, 3],
-    ] as const) {
-      await request("owner", `/collections/${collectionId}/tracks`, {
-        method: "POST",
-        body: JSON.stringify({ trackId, trackNumber }),
-      });
-    }
-
-    await mkPrimaryAudioWithLoudness(slow, -14, undefined, {
-      bpm: 90,
-      musicalKey: "C major",
-    });
-    await mkPrimaryAudioWithLoudness(fast, -14, undefined, {
-      bpm: 128,
-      musicalKey: "C major",
-    });
-
-    const res = await request("viewer", `/collections/${collectionId}/status`);
-    expect(res.status).toBe(200);
-    const { tempo, keys } = await res.json();
-
+    expect(spectrum.total).toBe(3);
     expect(tempo).toEqual({
       min: 90,
       max: 128,
       median: 109,
       measured: 2,
       tracks: [
-        { id: slow, title: "Tempo Slow", bpm: 90 },
-        { id: fast, title: "Tempo Fast", bpm: 128 },
+        { id: t2, title: "Measure 2", bpm: 128 },
+        { id: t1, title: "Measure 1", bpm: 90 },
       ],
     });
     expect(keys).toEqual([
-      { id: slow, title: "Tempo Slow", key: "C major" },
-      { id: fast, title: "Tempo Fast", key: "C major" },
+      { id: t2, title: "Measure 2", key: "C major" },
+      { id: t1, title: "Measure 1", key: "C major" },
     ]);
   });
 
@@ -467,39 +435,6 @@ describe("collections", () => {
       }
     );
   });
-
-  it("404s a collection that does not exist", async () => {
-    requireProject();
-    const res = await request("owner", "/collections/99999999");
-    expect(res.status).toBe(404);
-  });
-
-  it("409s attaching the same asset to a collection twice", async () => {
-    requireProject();
-    const collectionId = await mkCollection("Twice Attached Collection");
-    const asset = await uploadAsset("collection-attachment-twice.jpeg");
-    const attach = () =>
-      request("owner", `/collections/${collectionId}/attachments`, {
-        method: "POST",
-        body: JSON.stringify({ assetId: asset.id }),
-      });
-
-    expect((await attach()).status).toBe(201);
-    expect((await attach()).status).toBe(409);
-  });
-
-  it("404s removing a track the collection does not hold", async () => {
-    requireProject();
-    const collectionId = await mkCollection("Unheld Track Collection");
-    const trackId = await mkTrack("Never Added Track");
-
-    const res = await request(
-      "owner",
-      `/collections/${collectionId}/tracks/${trackId}`,
-      { method: "DELETE" }
-    );
-    expect(res.status).toBe(404);
-  });
 });
 
 describe("collection create under the project's defaults", () => {
@@ -516,7 +451,7 @@ describe("collection create under the project's defaults", () => {
     };
   }
 
-  it("fills an omitted status and the labels from the project's defaults", async () => {
+  it("fills omitted status and labels from defaults, respects explicit null, and falls back if default is gone", async () => {
     requireProject();
     const status = await mkStatus("Default Collection Status");
     const labelRes = await request(
@@ -526,38 +461,27 @@ describe("collection create under the project's defaults", () => {
     );
     const label = (await labelRes.json()) as { id: number };
 
-    const collection = await withProjectPolicyForTest(
+    const defaulted = await withProjectPolicyForTest(
       suite.projectId,
       { defaults: { collectionStatusId: status.id, labelIds: [label.id] } },
       () => createCollection({ title: "Defaulted Collection" })
     );
+    expect(defaulted.statusId).toBe(status.id);
+    expect(defaulted.labels.map((l) => l.id)).toEqual([label.id]);
 
-    expect(collection.statusId).toBe(status.id);
-    expect(collection.labels.map((l) => l.id)).toEqual([label.id]);
-  });
-
-  it("keeps a status the body names, null included", async () => {
-    requireProject();
-    const status = await mkStatus("Unused Collection Default");
-
-    const collection = await withProjectPolicyForTest(
+    const statusless = await withProjectPolicyForTest(
       suite.projectId,
       { defaults: { collectionStatusId: status.id } },
       () => createCollection({ title: "Statusless Collection", statusId: null })
     );
-
     // The detail leaves a null status out rather than sending null.
-    expect(collection.statusId).toBeUndefined();
-  });
+    expect(statusless.statusId).toBeUndefined();
 
-  it("falls to the column default when the default status is gone", async () => {
-    requireProject();
-    const collection = await withProjectPolicyForTest(
+    const fallback = await withProjectPolicyForTest(
       suite.projectId,
       { defaults: { collectionStatusId: 2_000_000_000 } },
       () => createCollection({ title: "Missing Default Collection" })
     );
-
-    expect(collection.statusId).toBe(1);
+    expect(fallback.statusId).toBe(1);
   });
 });

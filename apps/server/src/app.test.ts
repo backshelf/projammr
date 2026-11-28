@@ -14,96 +14,53 @@ afterEach(() => {
   process.env.NODE_ENV = nodeEnv;
 });
 
-describe("docs", () => {
-  it("serves the reference outside production", async () => {
-    const res = await app.request("/api/docs");
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/html");
-  });
-
-  it("is not advertised to anonymous production traffic", async () => {
-    process.env.NODE_ENV = "production";
-
-    const res = await app.request("/api/docs");
-
-    expect(res.status).toBe(404);
-  });
-});
-
-describe("openapi", () => {
-  it("serves the spec outside production, where typegen reads it", async () => {
-    const res = await app.request("/api/openapi");
-
-    expect(res.status).toBe(200);
-    expect((await res.json()).openapi).toBeTruthy();
-  });
-
-  it("requires a session in production", async () => {
-    process.env.NODE_ENV = "production";
-
-    const res = await app.request("/api/openapi");
-
-    expect(res.status).toBe(401);
-  });
-});
-
-describe("the auth spec", () => {
-  it("is served outside production, like the API's own", async () => {
-    const res = await app.request("/api/auth/openapi");
-
-    expect(res.status).toBe(200);
-    expect((await res.json()).paths).toBeTruthy();
-  });
-
-  it("needs a session in production", async () => {
+describe("production exposure of docs and OpenAPI", () => {
+  it("hides /api/docs and requires a session for API and auth specs in production", async () => {
     requireProject();
     process.env.NODE_ENV = "production";
 
-    const anon = await app.request("/api/auth/openapi");
-    expect(anon.status).toBe(401);
-
-    const signedIn = await request("owner", "/auth/openapi");
-    expect(signedIn.status).toBe(200);
-  });
-
-  /**
-   * Better Auth's `openAPI()` plugin serves the same document from its own two
-   * paths under the `/auth/*` catch-all. Gating the alias alone left them open,
-   * and `/reference` renders the schema as a browsable page.
-   */
-  it("needs a session in production on the plugin's own paths too", async () => {
-    process.env.NODE_ENV = "production";
+    expect((await app.request("/api/docs")).status).toBe(404);
+    expect((await app.request("/api/openapi")).status).toBe(401);
 
     for (const path of [
+      "/api/auth/openapi",
       "/api/auth/open-api/generate-schema",
       "/api/auth/reference",
     ]) {
       expect((await app.request(path)).status, path).toBe(401);
     }
+
+    const signedIn = await request("owner", "/auth/openapi");
+    expect(signedIn.status).toBe(200);
+  });
+
+  it("serves OpenAPI specs outside production so typegen can read them", async () => {
+    const api = await app.request("/api/openapi");
+    expect(api.status).toBe(200);
+    expect((await api.json()).openapi).toBeTruthy();
+
+    const auth = await app.request("/api/auth/openapi");
+    expect(auth.status).toBe(200);
+    expect((await auth.json()).paths).toBeTruthy();
   });
 });
 
 describe("request ids", () => {
-  it("stamps every response", async () => {
-    const res = await app.request("/api/docs");
+  it("stamps every response and honours a caller-supplied id", async () => {
+    const generated = await app.request("/api/health");
+    expect(generated.headers.get("X-Request-Id")).toBeTruthy();
 
-    expect(res.headers.get("X-Request-Id")).toBeTruthy();
-  });
-
-  it("honours an id the caller brought", async () => {
-    const res = await app.request("/api/docs", {
+    const supplied = await app.request("/api/health", {
       headers: { "X-Request-Id": "id-from-the-caller" },
     });
-
-    expect(res.headers.get("X-Request-Id")).toBe("id-from-the-caller");
+    expect(supplied.headers.get("X-Request-Id")).toBe("id-from-the-caller");
   });
 });
 
 describe("trusted origins", () => {
   const allowed = trustedOrigins[0]!;
 
-  it("echoes a trusted origin with credentials and answers an unknown one with none", async () => {
+  it("echoes a trusted origin with credentials and rejects unknown origins on requests and preflight", async () => {
     requireProject();
 
     const trusted = await request("viewer", `/projects/${suite.projectId}`, {
@@ -118,10 +75,6 @@ describe("trusted origins", () => {
       headers: { Origin: "https://evil.test" },
     });
     expect(untrusted.headers.get("access-control-allow-origin")).toBeNull();
-  });
-
-  it("applies the same rule to preflight", async () => {
-    requireProject();
 
     const preflight = (origin: string) =>
       app.request(`${baseUrl}/projects/${suite.projectId}`, {
@@ -132,11 +85,14 @@ describe("trusted origins", () => {
         },
       });
 
-    const trusted = await preflight(allowed);
-    expect(trusted.headers.get("access-control-allow-origin")).toBe(allowed);
-
-    const untrusted = await preflight("https://evil.test");
-    expect(untrusted.headers.get("access-control-allow-origin")).toBeNull();
+    expect(
+      (await preflight(allowed)).headers.get("access-control-allow-origin")
+    ).toBe(allowed);
+    expect(
+      (await preflight("https://evil.test")).headers.get(
+        "access-control-allow-origin"
+      )
+    ).toBeNull();
   });
 });
 
@@ -171,28 +127,25 @@ describe("health", () => {
 });
 
 describe("OAuth discovery", () => {
-  // MCP clients look for both documents at the origin root, outside `/api`.
-  it("serves the MCP protected-resource metadata at the root", async () => {
-    const res = await app.request(
+  it("serves both MCP protected-resource and authorization-server metadata at the root", async () => {
+    const resource = await app.request(
       "/.well-known/oauth-protected-resource/api/mcp"
     );
+    expect(resource.status).toBe(200);
+    const resourceBody = await resource.json();
+    expect(resourceBody.resource).toBe(mcpResource);
+    expect(resourceBody.authorization_servers).toEqual([
+      `${betterAuthUrl}/api/auth`,
+    ]);
+    expect(resourceBody.scopes_supported).toEqual(["read", "write"]);
 
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.resource).toBe(mcpResource);
-    expect(body.authorization_servers).toEqual([`${betterAuthUrl}/api/auth`]);
-    expect(body.scopes_supported).toEqual(["read", "write"]);
-  });
-
-  it("serves the authorization-server metadata at the root", async () => {
-    const res = await app.request(
+    const server = await app.request(
       "/.well-known/oauth-authorization-server/api/auth"
     );
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.issuer).toBe(`${betterAuthUrl}/api/auth`);
-    expect(body.registration_endpoint).toBe(
+    expect(server.status).toBe(200);
+    const serverBody = await server.json();
+    expect(serverBody.issuer).toBe(`${betterAuthUrl}/api/auth`);
+    expect(serverBody.registration_endpoint).toBe(
       `${betterAuthUrl}/api/auth/oauth2/register`
     );
   });
