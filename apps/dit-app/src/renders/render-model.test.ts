@@ -155,10 +155,7 @@ describe("factsOf", () => {
 
 describe("reasonsOf", () => {
   test("lists the non-timing kinds in order without repeating save distance", () => {
-    expect(reasonsOf(card())).toEqual([
-      "named like the set",
-      "in its folder",
-    ]);
+    expect(reasonsOf(card())).toEqual(["named like the set", "in its folder"]);
   });
 
   test("lists only the kinds that held", () => {

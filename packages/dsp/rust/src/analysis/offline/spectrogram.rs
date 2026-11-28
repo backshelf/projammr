@@ -192,7 +192,8 @@ impl Spectrogram {
         for b in 0..SPECTROGRAM_BANDS {
             let mean = self.sum[b] / hops;
             let agg = 0.65 * self.max[b] + 0.35 * mean;
-            let db = (10.0 * agg.max(1e-12).log10()).clamp(SPECTROGRAM_FLOOR_DB, SPECTROGRAM_CEIL_DB);
+            let db =
+                (10.0 * agg.max(1e-12).log10()).clamp(SPECTROGRAM_FLOOR_DB, SPECTROGRAM_CEIL_DB);
             self.bytes
                 .push(((db - SPECTROGRAM_FLOOR_DB) / span * 255.0).round() as u8);
             self.sum[b] = 0.0;

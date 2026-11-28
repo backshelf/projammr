@@ -348,6 +348,8 @@ describe("Find", () => {
     fireEvent.change(screen.getByLabelText("Filter folders"), {
       target: { value: "does-not-exist" },
     });
-    expect(screen.getByText("No folder matches “does-not-exist”.")).toBeTruthy();
+    expect(
+      screen.getByText("No folder matches “does-not-exist”.")
+    ).toBeTruthy();
   });
 });

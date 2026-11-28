@@ -275,9 +275,7 @@ describe("Check", () => {
     const calls = mockBackfillApp(view);
     renderWindow(view);
 
-    expect(
-      screen.getByText("Uses the matched session’s track.")
-    ).toBeTruthy();
+    expect(screen.getByText("Uses the matched session’s track.")).toBeTruthy();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Apply to all folders" })

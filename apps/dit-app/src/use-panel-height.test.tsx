@@ -74,9 +74,18 @@ describe("usePanelHeight", () => {
     render(<Box height={height} />);
 
     // Burst of three observer notifications within one frame -> only one rAF scheduled.
-    observerCallback!([] as unknown as ResizeObserverEntry[], {} as ResizeObserver);
-    observerCallback!([] as unknown as ResizeObserverEntry[], {} as ResizeObserver);
-    observerCallback!([] as unknown as ResizeObserverEntry[], {} as ResizeObserver);
+    observerCallback!(
+      [] as unknown as ResizeObserverEntry[],
+      {} as ResizeObserver
+    );
+    observerCallback!(
+      [] as unknown as ResizeObserverEntry[],
+      {} as ResizeObserver
+    );
+    observerCallback!(
+      [] as unknown as ResizeObserverEntry[],
+      {} as ResizeObserver
+    );
     expect(queuedFrames.size).toBe(1);
 
     // Flushing that frame sends resize_panel once (Math.ceil(240.2) === 241).
@@ -90,7 +99,10 @@ describe("usePanelHeight", () => {
 
     // Another resize with identical rounded height (240.9 -> 241) is deduplicated.
     height.current = 240.9;
-    observerCallback!([] as unknown as ResizeObserverEntry[], {} as ResizeObserver);
+    observerCallback!(
+      [] as unknown as ResizeObserverEntry[],
+      {} as ResizeObserver
+    );
     for (const [id, cb] of queuedFrames) {
       queuedFrames.delete(id);
       cb(32);
@@ -100,7 +112,10 @@ describe("usePanelHeight", () => {
 
     // A genuinely different height sends resize_panel again.
     height.current = 320;
-    observerCallback!([] as unknown as ResizeObserverEntry[], {} as ResizeObserver);
+    observerCallback!(
+      [] as unknown as ResizeObserverEntry[],
+      {} as ResizeObserver
+    );
     for (const [id, cb] of queuedFrames) {
       queuedFrames.delete(id);
       cb(48);

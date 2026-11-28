@@ -88,10 +88,7 @@ export function Find({
 }): JSX.Element {
   const format = useFormat();
   const [filter, setFilter] = useState("");
-  const tickableFolders = useMemo(
-    () => tickable(view.folders),
-    [view.folders]
-  );
+  const tickableFolders = useMemo(() => tickable(view.folders), [view.folders]);
   const ticked = useMemo(
     () => tickedPaths(view.folders, unticked),
     [view.folders, unticked]

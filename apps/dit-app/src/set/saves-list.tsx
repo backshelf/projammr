@@ -73,7 +73,8 @@ export function SavesList({
   const chips = chipsOf(saves, headMeta);
   const newestDay = saves[0] ? format.calendarDay(saves[0].at) : null;
   const capped = saves.length > VISIBLE_SAVE_CAP;
-  const visible = capped && !expanded ? saves.slice(0, VISIBLE_SAVE_CAP) : saves;
+  const visible =
+    capped && !expanded ? saves.slice(0, VISIBLE_SAVE_CAP) : saves;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col">
@@ -82,11 +83,7 @@ export function SavesList({
       </h2>
       <Rows as="ul">
         {visible.map((save, index) => (
-          <Row
-            as="li"
-            key={save.id}
-            className="items-start gap-2.5 px-0"
-          >
+          <Row as="li" key={save.id} className="items-start gap-2.5 px-0">
             <PushDotMark push={save.push} />
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <SaveRowBody

@@ -66,7 +66,7 @@ export function Repos({
         <>
           <div
             className={cn(
-              "sticky top-0 z-10 -mx-4 flex flex-col gap-3 border-b border-rule bg-panel px-4 pb-3",
+              "bg-panel sticky top-0 z-10 -mx-4 flex flex-col gap-3 border-b border-rule px-4 pb-3",
               flushTop ? "-mt-4 pt-4" : "pt-1"
             )}
           >

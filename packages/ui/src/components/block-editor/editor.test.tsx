@@ -35,7 +35,7 @@ describe("BlockEditor", () => {
       {
         name: "Document editor",
       },
-      { timeout: 5000 },
+      { timeout: 5000 }
     );
     expect(textbox.getAttribute("aria-label")).toBe("Document editor");
     expect(textbox.classList.contains("tiptap")).toBe(true);
@@ -48,7 +48,7 @@ describe("BlockEditor", () => {
       {
         name: "Note editor",
       },
-      { timeout: 5000 },
+      { timeout: 5000 }
     );
     expect(plainBox.getAttribute("aria-label")).toBe("Note editor");
 
@@ -59,7 +59,7 @@ describe("BlockEditor", () => {
       {
         name: "Lyrics editor",
       },
-      { timeout: 5000 },
+      { timeout: 5000 }
     );
     expect(lyricsBox.getAttribute("aria-label")).toBe("Lyrics editor");
   });
