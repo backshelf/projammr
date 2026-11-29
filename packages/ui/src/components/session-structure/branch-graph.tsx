@@ -1,8 +1,8 @@
 "use client";
 
-import type { SessionCommit } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
+  type BranchGraphCommit,
   type BranchGraphCompare,
   type BranchGraphEdge,
   type BranchGraphNode,
@@ -36,6 +36,19 @@ function edgePath(edge: BranchGraphEdge): string {
   const y1 = rowY(edge.fromRow);
   const x2 = laneX(edge.toLane);
   const y2 = rowY(edge.toRow);
+  if (edge.isMerge) {
+    if (x1 === x2) {
+      const bowX = x1 + LANE_WIDTH * 0.45;
+      return `M ${x1} ${y1} C ${bowX} ${y1}, ${bowX} ${y2}, ${x2} ${y2}`;
+    }
+    // Smooth Bezier from merge commit into the merged branch's lane, then straight to the merge parent.
+    const dy = y2 - y1;
+    const step = Math.min(Math.abs(dy), ROW_HEIGHT * 0.75) * Math.sign(dy || 1);
+    const bendY = y1 + step;
+    const cx1 = x1 + (x2 - x1) * 0.65;
+    const cy2 = y1 + step * 0.35;
+    return `M ${x1} ${y1} C ${cx1} ${y1}, ${x2} ${cy2}, ${x2} ${bendY} L ${x2} ${y2}`;
+  }
   if (x1 === x2) {
     return `M ${x1} ${y1} L ${x2} ${y2}`;
   }
@@ -48,7 +61,7 @@ export type { BranchGraphCompare };
 
 export type BranchGraphProps = {
   /** All-branch commit history (`GET /sessions/:id/commits` with `branch` omitted). */
-  commits: readonly SessionCommit[];
+  commits: readonly BranchGraphCommit[];
   /** Active branches for stable lane ordering and current-branch badges. */
   branches?: readonly SessionBranch[];
   /** Currently viewed branch name, highlighted in `--art`. */
@@ -149,6 +162,11 @@ export function BranchGraph({
       label,
       `branch ${node.branch}`,
       node.forkedFromBranch ? `forked from ${node.forkedFromBranch}` : null,
+      node.mergeParentHash
+        ? node.mergedFromBranch
+          ? `merge commit from ${node.mergedFromBranch}`
+          : "merge commit"
+        : null,
       node.headBranches.length > 0
         ? `head of ${node.headBranches.join(", ")}`
         : null,
@@ -342,14 +360,20 @@ export function BranchGraph({
           >
             {visibleEdges.map((edge) => (
               <path
-                key={`${edge.fromRow}-${edge.toRow}-${edge.branch}`}
+                key={`${edge.fromRow}-${edge.toRow}-${edge.branch}-${edge.isMerge ? "merge" : "parent"}`}
                 d={edgePath(edge)}
                 fill="none"
-                strokeWidth={edge.isActive ? 1.75 : 1.25}
+                strokeLinecap="round"
+                strokeWidth={edge.isActive ? 1.75 : edge.isMerge ? 1.5 : 1.25}
                 strokeDasharray={edge.isFork ? "3 2" : undefined}
                 data-fork-edge={edge.isFork ? "true" : undefined}
+                data-merge-edge={edge.isMerge ? "true" : undefined}
                 className={cn(
-                  edge.isActive ? "stroke-art" : "stroke-rule-strong"
+                  edge.isActive
+                    ? "stroke-art"
+                    : edge.isMerge
+                      ? "stroke-ink-soft"
+                      : "stroke-rule-strong"
                 )}
               />
             ))}
@@ -357,11 +381,13 @@ export function BranchGraph({
               const cx = laneX(node.lane);
               const cy = rowY(node.row);
               const isActiveBranch = activeBranch === node.branch;
+              const isMerge = node.mergeParentHash != null;
               const isSelected =
                 anchor?.id === node.id || markedEndOf(node) != null;
-              const radius = node.kind === "checkpoint" ? 3 : 4.25;
+              const radius =
+                node.kind === "checkpoint" ? 3 : isMerge ? 4.75 : 4.25;
               return (
-                <g key={node.id}>
+                <g key={node.id} data-merge-node={isMerge ? "true" : undefined}>
                   {isSelected && (
                     <circle
                       cx={cx}
@@ -372,21 +398,45 @@ export function BranchGraph({
                       className="stroke-ink"
                     />
                   )}
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={radius}
-                    strokeWidth={node.kind === "checkpoint" ? 1.5 : 0}
-                    className={cn(
-                      node.kind === "checkpoint"
-                        ? isActiveBranch
-                          ? "fill-paper stroke-art"
-                          : "fill-paper stroke-ink-faint"
-                        : isActiveBranch
-                          ? "fill-art"
-                          : "fill-ink-soft"
-                    )}
-                  />
+                  {isMerge ? (
+                    <>
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={radius}
+                        strokeWidth={1.5}
+                        className={cn(
+                          isActiveBranch
+                            ? "fill-paper stroke-art"
+                            : "fill-paper stroke-ink-soft"
+                        )}
+                      />
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={2}
+                        className={cn(
+                          isActiveBranch ? "fill-art" : "fill-ink-soft"
+                        )}
+                      />
+                    </>
+                  ) : (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={radius}
+                      strokeWidth={node.kind === "checkpoint" ? 1.5 : 0}
+                      className={cn(
+                        node.kind === "checkpoint"
+                          ? isActiveBranch
+                            ? "fill-paper stroke-art"
+                            : "fill-paper stroke-ink-faint"
+                          : isActiveBranch
+                            ? "fill-art"
+                            : "fill-ink-soft"
+                      )}
+                    />
+                  )}
                 </g>
               );
             })}
@@ -420,6 +470,7 @@ export function BranchGraph({
                     data-lane={node.lane}
                     data-fork={node.forkedFromBranch ? "true" : undefined}
                     data-fork-point={node.isForkPoint ? "true" : undefined}
+                    data-merge={node.mergeParentHash ? "true" : undefined}
                     data-marked={end ?? (isAnchored ? "anchor" : undefined)}
                     onClick={() => selectForCompare(node)}
                     onFocus={() => setActiveId(node.id)}
@@ -459,6 +510,13 @@ export function BranchGraph({
                       {node.forkedFromBranch && (
                         <span className="shrink-0 text-micro text-ink-faint">
                           from {node.forkedFromBranch}
+                        </span>
+                      )}
+                      {node.mergeParentHash && (
+                        <span className="shrink-0 text-micro text-ink-faint">
+                          {node.mergedFromBranch
+                            ? `merged ${node.mergedFromBranch}`
+                            : "merge"}
                         </span>
                       )}
                       {isAnchored ? (

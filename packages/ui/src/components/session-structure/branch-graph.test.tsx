@@ -70,6 +70,7 @@ const makeCommit = (
     authorName: "Alex",
     branch,
     parentHash,
+    mergeParentHash: null,
     saveHash: save.hash,
     samplesReferenced: 0,
     samplesHeld: 0,
@@ -151,6 +152,75 @@ describe("buildBranchGraph", () => {
     expect(compareGraphNodes(alt2, main2)).toEqual({ fromId: 20, toId: 40 });
     expect(compareGraphNodes(main2, alt2)).toEqual({ fromId: 20, toId: 40 });
     expect(compareGraphNodes(main2, main2)).toBeNull();
+  });
+
+  it("emits a merge edge and mergedFromBranch for 2-parent merge commits", () => {
+    const mergeCommit = makeCommit(
+      5,
+      "merge-alt",
+      "main",
+      1,
+      10,
+      50,
+      C_MAIN_2.hash,
+      {
+        mergeParentHash: C_ALT_2.hash,
+      }
+    );
+    const branches: SessionBranch[] = [
+      { ...BRANCHES[0]!, headCommitHash: mergeCommit.hash, commitCount: 3 },
+      BRANCHES[1]!,
+    ];
+
+    const model = buildBranchGraph({
+      commits: [mergeCommit, ...COMMITS],
+      branches,
+      activeBranch: "main",
+    });
+
+    const mergeNode = model.nodes.find((n) => n.id === mergeCommit.id)!;
+    const alt2Node = model.nodes.find((n) => n.id === C_ALT_2.id)!;
+    expect(mergeNode.mergeParentHash).toBe(C_ALT_2.hash);
+    expect(mergeNode.mergedFromBranch).toBe("alt-mix");
+
+    const mergeEdges = model.edges.filter((edge) => edge.isMerge);
+    expect(mergeEdges).toHaveLength(1);
+    expect(mergeEdges[0]).toEqual({
+      fromRow: mergeNode.row,
+      fromLane: 0,
+      toRow: alt2Node.row,
+      toLane: 1,
+      branch: "alt-mix",
+      isFork: false,
+      isMerge: true,
+      isActive: true,
+    });
+  });
+
+  it("preserves mergeParentHash without adding a dangling edge when the merge parent is not loaded", () => {
+    const mergeCommit = makeCommit(
+      5,
+      "merge-external",
+      "main",
+      1,
+      10,
+      50,
+      C_MAIN_2.hash,
+      {
+        mergeParentHash: hash("unloaded-branch-tip"),
+      }
+    );
+
+    const model = buildBranchGraph({
+      commits: [mergeCommit, C_MAIN_2, C_MAIN_1],
+      branches: [BRANCHES[0]!],
+      activeBranch: "main",
+    });
+
+    const mergeNode = model.nodes.find((n) => n.id === mergeCommit.id)!;
+    expect(mergeNode.mergeParentHash).toBe(hash("unloaded-branch-tip"));
+    expect(mergeNode.mergedFromBranch).toBeNull();
+    expect(model.edges.filter((edge) => edge.isMerge)).toHaveLength(0);
   });
 });
 
@@ -263,5 +333,72 @@ describe("BranchGraph", () => {
 
     fireEvent.keyDown(group, { key: "Escape" });
     expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a curved Bezier merge edge, distinct merge node, and accessible merge description", () => {
+    const mergeCommit = makeCommit(
+      5,
+      "merge-alt",
+      "main",
+      1,
+      10,
+      50,
+      C_MAIN_2.hash,
+      {
+        mergeParentHash: C_ALT_2.hash,
+      }
+    );
+    const mergeUnloaded = makeCommit(
+      6,
+      "merge-archived",
+      "main",
+      1,
+      12,
+      60,
+      mergeCommit.hash,
+      { mergeParentHash: hash("archived-tip") }
+    );
+    const branches: SessionBranch[] = [
+      { ...BRANCHES[0]!, headCommitHash: mergeUnloaded.hash, commitCount: 4 },
+      BRANCHES[1]!,
+    ];
+
+    render(
+      <BranchGraph
+        commits={[mergeUnloaded, mergeCommit, ...COMMITS]}
+        branches={branches}
+        activeBranch="main"
+        format={format}
+        asOf={asOf}
+        onCompare={() => {}}
+      />
+    );
+
+    const mergeEdge = document.querySelector(
+      'path[data-merge-edge="true"]'
+    ) as SVGPathElement | null;
+    expect(mergeEdge).toBeTruthy();
+    expect(mergeEdge!.getAttribute("d")).toContain(" C ");
+    expect(mergeEdge!.getAttribute("stroke-dasharray")).toBeNull();
+    expect(mergeEdge!.getAttribute("class")).toContain("stroke-art");
+
+    const mergeNodes = document.querySelectorAll('g[data-merge-node="true"]');
+    expect(mergeNodes).toHaveLength(2);
+
+    const mergeBtn = document.querySelector(
+      `[data-commit="${mergeCommit.id}"]`
+    ) as HTMLButtonElement;
+    expect(mergeBtn.dataset.merge).toBe("true");
+    expect(mergeBtn.getAttribute("aria-label")).toContain(
+      "merge commit from alt-mix"
+    );
+    expect(mergeBtn.textContent).toContain("merged alt-mix");
+
+    const unloadedBtn = document.querySelector(
+      `[data-commit="${mergeUnloaded.id}"]`
+    ) as HTMLButtonElement;
+    expect(unloadedBtn.dataset.merge).toBe("true");
+    expect(unloadedBtn.getAttribute("aria-label")).toContain("merge commit");
+    expect(unloadedBtn.textContent).toContain("merge");
   });
 });

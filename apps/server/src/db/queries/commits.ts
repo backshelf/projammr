@@ -103,6 +103,7 @@ const pushedCommitSchema = z
     hash: hashSchema,
     saveHash: hashSchema,
     parentHash: hashSchema.nullable(),
+    mergeParentHash: hashSchema.nullable().optional(),
     message: z.string(),
     kind: z.enum(rawCommitKindEnum),
     committedAt: epochDate,
@@ -154,6 +155,7 @@ export const sessionCommitSchema = createSelectSchema(commits)
   .extend({
     branch: z.string(),
     parentHash: z.string().nullable(),
+    mergeParentHash: z.string().nullable(),
     saveHash: z.string().nullable(),
     /** The committer's account name; null once the account is gone or for a commit with no author. */
     authorName: z.string().nullable(),
@@ -693,9 +695,25 @@ export async function recordCommits(input: {
       head = await sessionCommit(tx, sessionId, first.parentHash);
     }
 
+    const insertedByHash = new Map<string, number>();
+
     for (const commit of fresh) {
       if ((head?.hash ?? null) !== commit.parentHash) {
         throw new HTTPException(409, { message: "not a fast-forward" });
+      }
+
+      let mergeParentId: number | null = null;
+      if (commit.mergeParentHash != null) {
+        const resolvedId =
+          insertedByHash.get(commit.mergeParentHash) ??
+          (await sessionCommit(tx, sessionId, commit.mergeParentHash))?.id ??
+          null;
+        if (resolvedId === null) {
+          throw new HTTPException(409, {
+            message: `Merge parent commit not found: ${commit.mergeParentHash}`,
+          });
+        }
+        mergeParentId = resolvedId;
       }
 
       const covered = await sessionSaves(tx, sessionId, commit);
@@ -738,6 +756,7 @@ export async function recordCommits(input: {
           hash: commit.hash,
           saveId: covered.get(commit.saveHash)!.id,
           parentId: head?.id ?? null,
+          mergeParentId,
           message: commit.message,
           authorId: userId,
           machineName: commit.machineName,
@@ -746,6 +765,7 @@ export async function recordCommits(input: {
           committedAt: commit.committedAt,
         })
         .returning({ id: commits.id });
+      insertedByHash.set(commit.hash, row!.id);
       head = { id: row!.id, hash: commit.hash };
     }
 
@@ -1098,6 +1118,7 @@ async function commitsWhere(
   limit: number
 ): Promise<SessionCommit[]> {
   const parent = alias(commits, "parent_commit");
+  const mergeParent = alias(commits, "merge_parent_commit");
   const rows = await db
     .select({
       id: commits.id,
@@ -1110,6 +1131,7 @@ async function commitsWhere(
       authorId: commits.authorId,
       branch: branches.name,
       parentHash: parent.hash,
+      mergeParentHash: mergeParent.hash,
       saveHash: saves.hash,
       ownSaveId: saves.id,
       ownMeta: saves.meta,
@@ -1119,6 +1141,7 @@ async function commitsWhere(
     .innerJoin(branches, eq(branches.id, commits.branchId))
     .innerJoin(saves, eq(saves.id, commits.saveId))
     .leftJoin(parent, eq(parent.id, commits.parentId))
+    .leftJoin(mergeParent, eq(mergeParent.id, commits.mergeParentId))
     .leftJoin(users, eq(users.id, commits.authorId))
     .where(where)
     .orderBy(desc(commits.committedAt), desc(commits.id))
@@ -1280,6 +1303,7 @@ export const commitRecordSchema = z.object({
   id: z.number().int(),
   hash: z.string(),
   parentHash: z.string().nullable(),
+  mergeParentHash: z.string().nullable(),
   saveHash: z.string().nullable(),
   message: z.string(),
   kind: z.enum(rawCommitKindEnum),
@@ -1296,11 +1320,13 @@ export const commitRecordSchema = z.object({
 /** One commit's own record, or undefined when there is none. */
 export async function commitRecord(id: number) {
   const parent = alias(commits, "parent_commit");
+  const mergeParent = alias(commits, "merge_parent_commit");
   const [row] = await db
     .select({
       id: commits.id,
       hash: commits.hash,
       parentHash: parent.hash,
+      mergeParentHash: mergeParent.hash,
       saveHash: saves.hash,
       message: commits.message,
       kind: commits.kind,
@@ -1319,6 +1345,7 @@ export async function commitRecord(id: number) {
     .innerJoin(saves, eq(saves.id, commits.saveId))
     .innerJoin(sessions, eq(sessions.id, commits.sessionId))
     .leftJoin(parent, eq(parent.id, commits.parentId))
+    .leftJoin(mergeParent, eq(mergeParent.id, commits.mergeParentId))
     .where(eq(commits.id, id));
   return row;
 }

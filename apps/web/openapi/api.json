@@ -35237,6 +35237,12 @@
                           "null"
                         ]
                       },
+                      "mergeParentHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "saveHash": {
                         "type": [
                           "string",
@@ -35687,6 +35693,7 @@
                       "authorId",
                       "branch",
                       "parentHash",
+                      "mergeParentHash",
                       "saveHash",
                       "authorName",
                       "samplesReferenced",
@@ -139851,6 +139858,12 @@
                         "null"
                       ]
                     },
+                    "mergeParentHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "saveHash": {
                       "type": [
                         "string",
@@ -139906,6 +139919,7 @@
                     "id",
                     "hash",
                     "parentHash",
+                    "mergeParentHash",
                     "saveHash",
                     "message",
                     "kind",
@@ -143028,6 +143042,12 @@
                           "type": "string"
                         },
                         "parentHash": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "mergeParentHash": {
                           "type": [
                             "string",
                             "null"

@@ -12,9 +12,11 @@ import { objectKey, storedFilePath, storeObjects } from "../lib/storage.js";
 import {
   adoptNewSet,
   commitPayload,
+  objectsOf,
   pushCommits,
   pushSaves,
   savePayload,
+  trackSeeds,
   type DitSet,
 } from "../test/dit-history.js";
 import { setupSuite } from "../test/fixtures.js";
@@ -38,7 +40,11 @@ const arrangedSetXml = new Uint8Array(
 const hex = (id: Uint8Array) => Buffer.from(id).toString("hex");
 
 const stored: string[] = [];
-afterAll(() => removeObjects(stored));
+const { seedObjects, removeSeeded } = trackSeeds();
+afterAll(async () => {
+  await removeObjects(stored);
+  await removeSeeded();
+});
 
 /** Splits `bytes` into `count` contiguous leaves. */
 function leavesOf(bytes: Uint8Array, count: number): Uint8Array[] {
@@ -109,6 +115,62 @@ async function commitOf(label: string, leaves: Uint8Array[]) {
     .where(eq(commits.repoId, set.repoId));
   return { ...row!, hashes };
 }
+
+describe("GET /commits/:id", () => {
+  it("exposes mergeParentHash on a commit record (null for linear, hash for merge)", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Commit record merge");
+    const sBase = savePayload("cr-base", T0);
+    const sIdea = savePayload("cr-idea", T0 + 60_000);
+    const sMerge = savePayload("cr-merge", T0 + 120_000);
+    await pushSaves(suite, set, "main", [sBase, sMerge]);
+    await pushSaves(suite, set, "idea", [sIdea]);
+    await seedObjects(
+      set.repoId,
+      owner.userId,
+      [sBase, sIdea, sMerge].flatMap(objectsOf)
+    );
+
+    const cBase = commitPayload("cr-c1", null, [sBase]);
+    const cIdea = commitPayload("cr-c2", cBase.hash, [sIdea]);
+    const cMerge = commitPayload("cr-c3", cBase.hash, [sMerge], {
+      mergeParentHash: cIdea.hash,
+    });
+    expect((await pushCommits(suite, set, "main", [cBase])).status).toBe(201);
+    expect((await pushCommits(suite, set, "idea", [cIdea])).status).toBe(201);
+    expect((await pushCommits(suite, set, "main", [cMerge])).status).toBe(201);
+
+    const rows = await db
+      .select({ id: commits.id, hash: commits.hash })
+      .from(commits)
+      .where(eq(commits.repoId, set.repoId));
+    const idByHash = new Map(rows.map((r) => [r.hash, r.id]));
+
+    const linearRes = await request(
+      "viewer",
+      `/commits/${idByHash.get(cBase.hash)}`
+    );
+    expect(linearRes.status).toBe(200);
+    expect(await linearRes.json()).toMatchObject({
+      hash: cBase.hash,
+      parentHash: null,
+      mergeParentHash: null,
+      branch: "main",
+    });
+
+    const mergeRes = await request(
+      "viewer",
+      `/commits/${idByHash.get(cMerge.hash)}`
+    );
+    expect(mergeRes.status).toBe(200);
+    expect(await mergeRes.json()).toMatchObject({
+      hash: cMerge.hash,
+      parentHash: cBase.hash,
+      mergeParentHash: cIdea.hash,
+      branch: "main",
+    });
+  });
+});
 
 describe("GET /commits/:id/set", () => {
   it("serves the set a commit holds, gzipped and named after its session", async () => {

@@ -107,8 +107,10 @@ export const branches = pgTable(
 );
 
 /**
- * One commit, naming the save that holds its content. History is linear:
- * `parentId` is the previous commit on the branch.
+ * One commit, naming the save that holds its content. `parentId` is the
+ * previous commit on the branch (or the fork point on a branch's first
+ * commit), and `mergeParentId` is the second parent when a commit merges
+ * another branch.
  */
 export const commits = pgTable(
   "commits",
@@ -133,6 +135,12 @@ export const commits = pgTable(
     parentId: integer("parent_id").references((): AnyPgColumn => commits.id, {
       onDelete: "set null",
     }),
+    mergeParentId: integer("merge_parent_id").references(
+      (): AnyPgColumn => commits.id,
+      {
+        onDelete: "set null",
+      }
+    ),
     message: text("message").notNull(),
     authorId: text("author_id").references(() => users.id, {
       onDelete: "set null",
@@ -151,6 +159,7 @@ export const commits = pgTable(
     index("commit_branch").on(t.branchId),
     index("commit_save").on(t.saveId),
     index("commit_parent").on(t.parentId),
+    index("commit_merge_parent").on(t.mergeParentId),
     index("commit_machine").on(t.machineId),
   ]
 );

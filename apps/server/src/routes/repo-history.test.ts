@@ -1222,6 +1222,148 @@ describe("repo history", () => {
       expect(res.status).toBe(400);
     });
 
+    it("records a 2-parent merge commit and exposes mergeParentHash on session commits", async () => {
+      requireProject();
+      const set = await adoptNewSet(suite, "Commit merge");
+      const sBase = savePayload("m-base", T0);
+      const sMain = savePayload("m-main", T0 + MINUTE);
+      const sIdea = savePayload("m-idea", T0 + 2 * MINUTE);
+      const sMerge = savePayload("m-merge", T0 + 3 * MINUTE);
+      await pushSaves(suite, set, "main", [sBase, sMain, sMerge]);
+      await pushSaves(suite, set, "idea", [sIdea]);
+      await seedObjects(
+        set.repoId,
+        owner.userId,
+        [sBase, sMain, sIdea, sMerge].flatMap(objectsOf)
+      );
+
+      const cBase = commitPayload("m-c1", null, [sBase]);
+      const cMain = commitPayload("m-c2", cBase.hash, [sMain]);
+      const cIdea = commitPayload("m-c3", cBase.hash, [sIdea]);
+      expect(
+        (await pushCommits(suite, set, "main", [cBase, cMain])).status
+      ).toBe(201);
+      expect((await pushCommits(suite, set, "idea", [cIdea])).status).toBe(201);
+
+      const cMerge = commitPayload("m-c4", cMain.hash, [sMerge], {
+        mergeParentHash: cIdea.hash,
+      });
+      const merged = await pushCommits(suite, set, "main", [cMerge]);
+      expect(merged.status).toBe(201);
+      expect(await merged.json()).toEqual({ inserted: 1 });
+
+      const rows = await db
+        .select({
+          id: commits.id,
+          hash: commits.hash,
+          parentId: commits.parentId,
+          mergeParentId: commits.mergeParentId,
+        })
+        .from(commits)
+        .where(eq(commits.sessionId, set.sessionId));
+      const byHash = new Map(rows.map((r) => [r.hash, r]));
+      expect(byHash.get(cMerge.hash)?.parentId).toBe(
+        byHash.get(cMain.hash)!.id
+      );
+      expect(byHash.get(cMerge.hash)?.mergeParentId).toBe(
+        byHash.get(cIdea.hash)!.id
+      );
+      expect(byHash.get(cMain.hash)?.mergeParentId).toBeNull();
+
+      const historyRes = await request(
+        "viewer",
+        `/sessions/${set.sessionId}/commits`
+      );
+      expect(historyRes.status).toBe(200);
+      const history = (await historyRes.json()) as {
+        hash: string;
+        parentHash: string | null;
+        mergeParentHash: string | null;
+      }[];
+      const historyByHash = new Map(history.map((c) => [c.hash, c]));
+      expect(historyByHash.get(cMerge.hash)).toMatchObject({
+        parentHash: cMain.hash,
+        mergeParentHash: cIdea.hash,
+      });
+      expect(historyByHash.get(cMain.hash)?.mergeParentHash).toBeNull();
+    });
+
+    it("resolves mergeParentHash against an earlier commit in the same push batch", async () => {
+      requireProject();
+      const set = await adoptNewSet(suite, "Commit merge same batch");
+      const s1 = savePayload("mb-1", T0);
+      const s2 = savePayload("mb-2", T0 + MINUTE);
+      const s3 = savePayload("mb-3", T0 + 2 * MINUTE);
+      await pushSaves(suite, set, "main", [s1, s2, s3]);
+      await seedObjects(
+        set.repoId,
+        owner.userId,
+        [s1, s2, s3].flatMap(objectsOf)
+      );
+
+      const c1 = commitPayload("mb-c1", null, [s1]);
+      const c2 = commitPayload("mb-c2", c1.hash, [s2]);
+      const c3 = commitPayload("mb-c3", c2.hash, [s3], {
+        mergeParentHash: c1.hash,
+      });
+      const res = await pushCommits(suite, set, "main", [c1, c2, c3]);
+      expect(res.status).toBe(201);
+      expect(await res.json()).toEqual({ inserted: 3 });
+
+      const history = (await (
+        await request("viewer", `/sessions/${set.sessionId}/commits`)
+      ).json()) as { hash: string; mergeParentHash: string | null }[];
+      const c3Row = history.find((row) => row.hash === c3.hash);
+      expect(c3Row?.mergeParentHash).toBe(c1.hash);
+    });
+
+    it("refuses a merge commit whose mergeParentHash is unknown or belongs to another session", async () => {
+      requireProject();
+      const other = await adoptNewSet(suite, "Commit merge foreign");
+      const sOther = savePayload("mf-other", T0);
+      await pushSaves(suite, other, "main", [sOther]);
+      await seedObjects(other.repoId, owner.userId, objectsOf(sOther));
+      const cOther = commitPayload("mf-c-other", null, [sOther]);
+      expect((await pushCommits(suite, other, "main", [cOther])).status).toBe(
+        201
+      );
+
+      const set = await adoptNewSet(suite, "Commit merge unknown");
+      const s1 = savePayload("mu-1", T0);
+      const s2 = savePayload("mu-2", T0 + MINUTE);
+      await pushSaves(suite, set, "main", [s1, s2]);
+      await seedObjects(set.repoId, owner.userId, [s1, s2].flatMap(objectsOf));
+      const c1 = commitPayload("mu-c1", null, [s1]);
+      expect((await pushCommits(suite, set, "main", [c1])).status).toBe(201);
+
+      const unknownHash = hashOf("commit-does-not-exist");
+      const unknownRes = await pushCommits(suite, set, "main", [
+        commitPayload("mu-c2", c1.hash, [s2], {
+          mergeParentHash: unknownHash,
+        }),
+      ]);
+      expect(unknownRes.status).toBe(409);
+      expect((await unknownRes.json()).error).toContain(unknownHash);
+
+      const foreignRes = await pushCommits(suite, set, "main", [
+        commitPayload("mu-c2-foreign", c1.hash, [s2], {
+          mergeParentHash: cOther.hash,
+        }),
+      ]);
+      expect(foreignRes.status).toBe(409);
+
+      const malformedRes = await pushCommits(suite, set, "main", [
+        commitPayload("mu-c2-bad", c1.hash, [s2], {
+          mergeParentHash: "not-a-valid-hash",
+        }),
+      ]);
+      expect(malformedRes.status).toBe(400);
+
+      expect(
+        await db.select().from(commits).where(eq(commits.repoId, set.repoId))
+      ).toHaveLength(1);
+    });
+
     it("creates the branch its first commit names and refuses a viewer", async () => {
       requireProject();
       const set = await adoptNewSet(suite, "Commit access");
@@ -2151,6 +2293,7 @@ describe("lineage objects and the commit read", () => {
       id: row!.id,
       hash: commit.hash,
       parentHash: null,
+      mergeParentHash: null,
       saveHash: a.hash,
       message: "cr-1",
       kind: "user",

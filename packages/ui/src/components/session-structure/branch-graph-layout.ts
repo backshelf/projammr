@@ -2,6 +2,10 @@ import type { SessionCommit } from "@workspace/api/api";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 import { shortId } from "@workspace/ui/lib/commit-log";
 
+export type BranchGraphCommit = Omit<SessionCommit, "mergeParentHash"> & {
+  mergeParentHash?: string | null;
+};
+
 type BranchGraphLane = {
   name: string;
   index: number;
@@ -16,6 +20,7 @@ export type BranchGraphNode = {
   hash: string;
   shortId: string;
   parentHash: string | null;
+  mergeParentHash: string | null;
   branch: string;
   lane: number;
   row: number;
@@ -34,6 +39,8 @@ export type BranchGraphNode = {
   forkedFromBranch: string | null;
   /** True when another branch forks directly from this commit. */
   isForkPoint: boolean;
+  /** Second parent's branch when this commit merges another branch and that parent is loaded; null otherwise. */
+  mergedFromBranch: string | null;
 };
 
 export type BranchGraphEdge = {
@@ -44,6 +51,8 @@ export type BranchGraphEdge = {
   branch: string;
   /** True when parent and child live on different branch lanes. */
   isFork: boolean;
+  /** True when this edge connects a merge commit to its second parent (`mergeParentHash`). */
+  isMerge: boolean;
   isActive: boolean;
 };
 
@@ -58,7 +67,7 @@ export type BranchGraphCompare = {
   toId: number;
 };
 
-function ownSaveOf(commit: SessionCommit) {
+function ownSaveOf(commit: BranchGraphCommit) {
   const byTime = [...commit.saves].sort((a, b) =>
     a.fileUpdatedAt < b.fileUpdatedAt
       ? -1
@@ -77,15 +86,16 @@ function ownSaveOf(commit: SessionCommit) {
  *
  * Assigns each active branch a stable lane (`main` first, then `branches`
  * order, then any remaining branch names in commits), preserves newest-first
- * row order, connects every commit to its parent (including cross-branch fork
- * edges), and annotates head labels and fork points.
+ * row order, connects every commit to its parent and optional merge parent
+ * (including cross-branch fork and merge edges), and annotates head labels,
+ * fork points, and merge sources.
  */
 export function buildBranchGraph({
   commits,
   branches = [],
   activeBranch,
 }: {
-  commits: readonly SessionCommit[];
+  commits: readonly BranchGraphCommit[];
   branches?: readonly SessionBranch[];
   activeBranch?: string | null;
 }): BranchGraphModel {
@@ -168,6 +178,7 @@ export function buildBranchGraph({
       hash: commit.hash,
       shortId: shortId(commit.hash),
       parentHash: commit.parentHash,
+      mergeParentHash: commit.mergeParentHash ?? null,
       branch: commit.branch,
       lane: laneIndexByName.get(commit.branch) ?? 0,
       row,
@@ -181,6 +192,7 @@ export function buildBranchGraph({
       headBranches: headsByCommitHash.get(commit.hash) ?? [],
       forkedFromBranch: null,
       isForkPoint: false,
+      mergedFromBranch: null,
     };
   });
 
@@ -188,23 +200,46 @@ export function buildBranchGraph({
   const edges: BranchGraphEdge[] = [];
 
   for (const node of nodes) {
-    if (!node.parentHash) continue;
-    const parent = nodeByHash.get(node.parentHash);
-    if (!parent) continue;
-    const isFork = parent.lane !== node.lane;
-    if (isFork) {
-      node.forkedFromBranch = parent.branch;
-      parent.isForkPoint = true;
+    if (node.parentHash) {
+      const parent = nodeByHash.get(node.parentHash);
+      if (parent) {
+        const isFork = parent.lane !== node.lane;
+        if (isFork) {
+          node.forkedFromBranch = parent.branch;
+          parent.isForkPoint = true;
+        }
+        edges.push({
+          fromRow: node.row,
+          fromLane: node.lane,
+          toRow: parent.row,
+          toLane: parent.lane,
+          branch: node.branch,
+          isFork,
+          isMerge: false,
+          isActive: activeBranch != null && node.branch === activeBranch,
+        });
+      }
     }
-    edges.push({
-      fromRow: node.row,
-      fromLane: node.lane,
-      toRow: parent.row,
-      toLane: parent.lane,
-      branch: node.branch,
-      isFork,
-      isActive: activeBranch != null && node.branch === activeBranch,
-    });
+
+    if (node.mergeParentHash) {
+      const mergeParent = nodeByHash.get(node.mergeParentHash);
+      if (mergeParent) {
+        node.mergedFromBranch = mergeParent.branch;
+        edges.push({
+          fromRow: node.row,
+          fromLane: node.lane,
+          toRow: mergeParent.row,
+          toLane: mergeParent.lane,
+          branch: mergeParent.branch,
+          isFork: false,
+          isMerge: true,
+          isActive:
+            activeBranch != null &&
+            (node.branch === activeBranch ||
+              mergeParent.branch === activeBranch),
+        });
+      }
+    }
   }
 
   const lanes: BranchGraphLane[] = laneNames.map((name, index) => {
