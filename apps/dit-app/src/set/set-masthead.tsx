@@ -11,6 +11,7 @@ import type { BranchRow, OpenSet } from "../ipc";
 import { PanelMenu } from "../panel-menu";
 import { useCommand } from "../use-command";
 import { BranchPicker } from "./branch-picker";
+import { MergeActions } from "./merge-actions";
 
 const NO_BRANCHES: readonly BranchRow[] = [];
 
@@ -24,6 +25,7 @@ export function SetMasthead({
   open,
   branches = NO_BRANCHES,
   live = false,
+  hasUncommitted = false,
   hasArtwork,
   timeSinceCommit,
   flushTop = true,
@@ -33,6 +35,8 @@ export function SetMasthead({
   branches?: readonly BranchRow[];
   /** Whether Live is currently running. */
   live?: boolean;
+  /** Whether the open set has uncommitted saves waiting on the current branch. */
+  hasUncommitted?: boolean;
   hasArtwork: boolean;
   /** Seconds in the set since its last commit; null when none is counted. */
   timeSinceCommit: number | null;
@@ -104,6 +108,13 @@ export function SetMasthead({
               open={open}
               branches={branches}
               live={live}
+              hasArtwork={hasArtwork}
+            />
+            <MergeActions
+              open={open}
+              branches={branches}
+              live={live}
+              hasUncommitted={hasUncommitted}
               hasArtwork={hasArtwork}
             />
             {open.branch !== null && time !== null && (

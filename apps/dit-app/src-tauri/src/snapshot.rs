@@ -1,7 +1,9 @@
 //! The panel's one view of the app, as `src/ipc.ts` types it. The shapes are held to `fixtures/snapshot.json` by a
 //! test here and a test in the web: a field changed on one side and not the other fails a test.
 
-use dit_core::{Clause, SetMeta, StructureTrack};
+use std::collections::BTreeMap;
+
+use dit_core::{Clause, SetMeta, StructureTrack, TrackConflict, TrackPick};
 use dit_daemon::RenderEvent;
 use dit_daemon::bar::{BarState, bar_label, bar_title, waiting_renders};
 use serde::{Deserialize, Serialize};
@@ -480,6 +482,38 @@ pub enum BackfillState {
     Paused,
 }
 
+/// Whether the paused conflict state comes from a merge or a rebase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MergeMode {
+    Merge,
+    Rebase,
+}
+
+/// Which commit a paused rebase is currently replaying (1-based).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseStepSnapshot {
+    pub current: usize,
+    pub total: usize,
+}
+
+/// Active `.dit/MERGE_STATE` or `.dit/REBASE_STATE` awaiting track conflict picks in the panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeConflictSnapshot {
+    pub mode: MergeMode,
+    pub repo: String,
+    pub set: String,
+    pub target_branch: String,
+    pub source_branch: String,
+    pub target_file: String,
+    pub target_open_in_live: bool,
+    pub conflicts: Vec<TrackConflict>,
+    pub picks: BTreeMap<String, TrackPick>,
+    pub step: Option<RebaseStepSnapshot>,
+}
+
 /// The whole of what the panel shows. The reducer owns it; the panel derives its screen from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -522,6 +556,8 @@ pub struct Snapshot {
     pub update: UpdateState,
     /// The backfill run, `None` with no run or once every folder has finished.
     pub backfill: Option<BackfillState>,
+    /// Active merge or rebase paused on track conflicts (`.dit/MERGE_STATE` or `.dit/REBASE_STATE`).
+    pub merge: Option<MergeConflictSnapshot>,
 }
 
 impl Snapshot {
@@ -627,6 +663,7 @@ impl Snapshot {
             adopting: None,
             update: UpdateState::None,
             backfill: None,
+            merge: None,
         }
     }
 }

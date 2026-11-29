@@ -14,9 +14,22 @@ use crate::snapshot::{OpenSet, Signal};
 /// Refusal shown when the producer tries to switch branches while Live currently has the set open.
 pub const CLOSE_IN_LIVE: &str = "Close this set in Live before switching branches.";
 
+/// Whether two paths refer to the same file, comparing directly first and falling back to canonical paths.
+pub fn paths_match(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
 /// Whether Ableton Live currently has `set` open (a live signal other than fallback `Saves`).
 pub fn live_has_set_open(live: bool, open: Option<&OpenSet>, set: &str) -> bool {
-    live && open.is_some_and(|open| open.path == set && open.signal != Signal::Saves)
+    live && open.is_some_and(|open| {
+        open.signal != Signal::Saves && paths_match(Path::new(&open.path), Path::new(set))
+    })
 }
 
 /// Resolves a set working file inside `repo` to its `(set_id, branch)` pair.

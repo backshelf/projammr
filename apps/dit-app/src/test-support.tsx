@@ -30,6 +30,7 @@ export function signedIn(changes: Partial<Snapshot> = {}): Snapshot {
     machine: { name: "Studio Mac", refused: null },
     update: { state: "none" },
     backfill: null,
+    merge: null,
     ...changes,
   });
 }

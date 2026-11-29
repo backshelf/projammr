@@ -1,6 +1,7 @@
 import type {
   AdoptOffer,
   Adopting,
+  MergeConflictSnapshot,
   OpenSet,
   PendingRestore,
   RestoreState,
@@ -28,6 +29,7 @@ export type Screen =
   | { kind: "adopt"; offer: AdoptOffer }
   | { kind: "adopting"; adopting: Adopting }
   | { kind: "restore"; pending: PendingRestore }
+  | { kind: "merge"; merge: MergeConflictSnapshot }
   | { kind: "set"; open: OpenSet }
   | { kind: "repos" }
   | { kind: "settings" };
@@ -46,6 +48,9 @@ export function screenOf(snapshot: Snapshot, nav: Nav): Screen {
   }
   if (snapshot.pendingRestore) {
     return { kind: "restore", pending: snapshot.pendingRestore };
+  }
+  if (snapshot.merge) {
+    return { kind: "merge", merge: snapshot.merge };
   }
   if (nav !== "home") return { kind: nav };
   if (snapshot.adopting) {

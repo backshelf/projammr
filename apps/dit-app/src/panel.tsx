@@ -29,6 +29,7 @@ import { isRestoring, screenOf, type Nav, type Screen } from "./screen";
 import { Adopt } from "./screens/adopt";
 import { Adopting } from "./screens/adopting";
 import { MachineName } from "./screens/machine-name";
+import { MergeConflictScreen } from "./screens/merge-conflict";
 import { Repos } from "./screens/repos";
 import { Restore } from "./screens/restore";
 import { SetScreen } from "./screens/set";
@@ -101,7 +102,8 @@ export function Panel(): JSX.Element {
       if (
         snapshot?.auth.state === "signed-in" &&
         screen?.kind !== "machine-name" &&
-        screen?.kind !== "restore"
+        screen?.kind !== "restore" &&
+        screen?.kind !== "merge"
       ) {
         go("settings");
       }
@@ -194,6 +196,13 @@ function ScreenView({
           restore={snapshot.restore}
           liveOpen={snapshot.open?.path ?? null}
           home={snapshot.settings.home}
+        />
+      );
+    case "merge":
+      return (
+        <MergeConflictScreen
+          key={`${screen.merge.repo}:${screen.merge.mode}:${screen.merge.step?.current ?? 0}`}
+          merge={screen.merge}
         />
       );
     case "set":

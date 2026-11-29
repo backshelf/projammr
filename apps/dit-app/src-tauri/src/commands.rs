@@ -294,6 +294,36 @@ pub fn switch_branch(core: Shared, set: String, branch: String) -> Answer {
     core.switch_branch(&set, &branch)
 }
 
+/// Starts merging `branch` into the currently open set's branch.
+#[tauri::command(async)]
+pub fn start_merge(core: Shared, branch: String) -> Answer {
+    core.start_merge(&branch)
+}
+
+/// Starts rebasing the currently open set's branch onto `branch`.
+#[tauri::command(async)]
+pub fn start_rebase(core: Shared, branch: String) -> Answer {
+    core.start_rebase(&branch)
+}
+
+/// Records an `ours` or `theirs` pick for one conflicting track in the active merge or rebase.
+#[tauri::command(async)]
+pub fn pick_merge_conflict(core: Shared, key: String, pick: dit_core::TrackPick) -> Answer {
+    core.pick_merge_conflict(&key, pick)
+}
+
+/// Completes the active merge or advances the active rebase; refuses cleanly if Live has the target file open.
+#[tauri::command(async)]
+pub fn continue_merge(core: Shared) -> Answer {
+    core.continue_merge()
+}
+
+/// Aborts the active merge or rebase cleanly.
+#[tauri::command(async)]
+pub fn abort_merge(core: Shared) -> Answer {
+    core.abort_merge()
+}
+
 /// Confirms a detected set rename, keeping local and hub lineage intact.
 #[tauri::command(async)]
 pub fn accept_rename(core: Shared, repo: String, old_set_id: String, new_file: String) -> Answer {

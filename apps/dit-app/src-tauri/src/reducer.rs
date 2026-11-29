@@ -18,9 +18,10 @@ use dit_daemon::{RenderEvent, RenderState};
 
 use crate::snapshot::{
     AdoptOffer, Adopting, AdoptingSet, AdoptingState, Artwork, Auth, BackfillState, BranchRow,
-    Connection, HeadCommit, HubProject, LastCommit, OpenSet, OpenTrack, PendingRestore, PushPhase,
-    PushProgress, PushState, RenameProposal, RenderCard, RenderSet, RepoRow, RestoreState,
-    SavePush, SaveRow, ScriptPhase, Settings, Snapshot, TrackChoice, TrackProposal, UpdateState,
+    Connection, HeadCommit, HubProject, LastCommit, MergeConflictSnapshot, OpenSet, OpenTrack,
+    PendingRestore, PushPhase, PushProgress, PushState, RenameProposal, RenderCard, RenderSet,
+    RepoRow, RestoreState, SavePush, SaveRow, ScriptPhase, Settings, Snapshot, TrackChoice,
+    TrackProposal, UpdateState,
 };
 
 /// How many notices the panel keeps: the newest.
@@ -162,6 +163,11 @@ pub trait Readout: Send + Sync {
     fn duration_ms(&self, _file: &Path) -> Option<u64> {
         None
     }
+
+    /// Active merge or rebase conflict state in `repo`, if `.dit/MERGE_STATE` or `.dit/REBASE_STATE` exists.
+    fn merge_state(&self, _repo: &Path) -> Option<MergeConflictSnapshot> {
+        None
+    }
 }
 
 /// The branch the panel is showing.
@@ -215,6 +221,10 @@ pub struct Reducer {
     adopting: Option<PathBuf>,
     /// The repos wanted by the hub since it was last caught up: what a push's progress counts.
     burst: BTreeSet<PathBuf>,
+    /// Active merge or rebase conflict states discovered in tracked repos (keyed by repo path).
+    merges: BTreeMap<PathBuf, MergeConflictSnapshot>,
+    /// Most recently discovered merge repo so it stays active after Live closes the set.
+    last_merge_repo: Option<PathBuf>,
 }
 
 fn name_of(path: &Path) -> String {
@@ -274,6 +284,13 @@ fn structure_track(track: &ScriptTrack, readout: &dyn Readout) -> StructureTrack
 
 impl Reducer {
     pub fn new(snapshot: Snapshot, readout: Arc<dyn Readout>) -> Reducer {
+        let mut merges = BTreeMap::new();
+        let mut last_merge_repo = None;
+        if let Some(merge) = snapshot.merge.clone() {
+            let repo = PathBuf::from(&merge.repo);
+            merges.insert(repo.clone(), merge);
+            last_merge_repo = Some(repo);
+        }
         let mut reducer = Reducer {
             script: ScriptFacts {
                 live_found: snapshot.script.state != ScriptPhase::LiveNotFound,
@@ -301,6 +318,8 @@ impl Reducer {
             repo_sets: BTreeMap::new(),
             adopting: None,
             burst: BTreeSet::new(),
+            merges,
+            last_merge_repo,
         };
         reducer.derive();
         reducer
@@ -398,6 +417,16 @@ impl Reducer {
     /// Reads the open set's repo again: what a commit made outside the daemon, or the passing of time, changed.
     pub fn refresh(&mut self) {
         self.reread_current();
+        let tracked: Vec<PathBuf> = self.merges.keys().cloned().collect();
+        for repo in tracked {
+            self.reread_merge(&repo);
+        }
+        self.derive();
+    }
+
+    /// Reads any active `.dit/MERGE_STATE` or `.dit/REBASE_STATE` in `repo` and recomputes the snapshot.
+    pub fn refresh_merge(&mut self, repo: &Path) {
+        self.reread_merge(repo);
         self.derive();
     }
 
@@ -947,6 +976,22 @@ impl Reducer {
             Some(hub) => self.hub_repos.insert(repo.to_path_buf(), hub),
             None => self.hub_repos.remove(repo),
         };
+        self.reread_merge(repo);
+    }
+
+    fn reread_merge(&mut self, repo: &Path) {
+        match self.readout.merge_state(repo) {
+            Some(conflict) => {
+                self.merges.insert(repo.to_path_buf(), conflict);
+                self.last_merge_repo = Some(repo.to_path_buf());
+            }
+            None => {
+                self.merges.remove(repo);
+                if self.last_merge_repo.as_deref() == Some(repo) {
+                    self.last_merge_repo = self.merges.keys().next().cloned();
+                }
+            }
+        }
     }
 
     /// Moves the repo to the head of the list, which reads recent first, and says it is not waiting on a lock.
@@ -1031,6 +1076,9 @@ impl Reducer {
             .as_ref()
             .and_then(|focus| self.readout.read(&focus.repo, &focus.set_id, &focus.branch))
             .unwrap_or_default();
+        if let Some(repo) = self.focus.as_ref().map(|focus| focus.repo.clone()) {
+            self.reread_merge(&repo);
+        }
     }
 
     /// The commit box's text for the open set.
@@ -1131,6 +1179,25 @@ impl Reducer {
         };
 
         self.derive_renders();
+        self.snapshot.merge = self
+            .focus
+            .as_ref()
+            .and_then(|focus| self.merges.get(&focus.repo))
+            .or_else(|| {
+                self.last_merge_repo
+                    .as_ref()
+                    .and_then(|repo| self.merges.get(repo))
+            })
+            .or_else(|| self.merges.values().next())
+            .cloned()
+            .map(|mut merge| {
+                merge.target_open_in_live = crate::core::live_has_set_open(
+                    self.snapshot.live,
+                    self.snapshot.open.as_ref(),
+                    &merge.target_file,
+                );
+                merge
+            });
         self.snapshot.bar_title = self.snapshot.title();
     }
 }

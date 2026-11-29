@@ -76,8 +76,8 @@ impl Owner for CoreOwner {
     }
 }
 
-/// Who a backfill's commits are by: `DIT_AUTHOR`, else `USER`, else `unknown`, as the cli reads them.
-fn author() -> String {
+/// Who commits created by the app are by: `DIT_AUTHOR`, else `USER`, else `unknown`, as the cli reads them.
+pub(super) fn author() -> String {
     let env = dit_cli::Env::from_process();
     [env.author, env.user]
         .into_iter()

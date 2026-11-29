@@ -7,12 +7,14 @@ import {
   type Clause,
   type Commands,
   type LlmProvider,
+  type MergeMode,
   type Platform,
   type RenderState,
   type RestoreState,
   type SettingChange,
   type Snapshot,
   type StructureTrack,
+  type TrackPick,
   type UpdateState,
 } from "./ipc";
 
@@ -131,6 +133,8 @@ const TRACK_KINDS: StructureTrack["kind"][] = [
   "master",
   "other",
 ];
+const MERGE_MODES: MergeMode[] = ["merge", "rebase"];
+const TRACK_PICKS: TrackPick[] = ["ours", "theirs"];
 
 describe("IPC snapshot contract & artUrl", () => {
   test("fixtures/snapshot.json matches the Snapshot schema and union values", () => {
@@ -169,6 +173,30 @@ describe("IPC snapshot contract & artUrl", () => {
     expect(fixture.branches[0]?.name).toBe("main");
     expect(fixture.renameProposals.length).toBeGreaterThan(0);
     expect(typeof fixture.pendingRestore.needsClone).toBe("boolean");
+    expect(MERGE_MODES).toContain(fixture.merge.mode as MergeMode);
+    expect(fixture.merge.conflicts.length).toBeGreaterThan(0);
+    for (const pick of Object.values(fixture.merge.picks)) {
+      expect(TRACK_PICKS).toContain(pick as TrackPick);
+    }
+    expect(fixture.merge.step.current).toBe(1);
+    expect(fixture.merge.step.total).toBe(2);
+  });
+
+  test("merge/rebase command contracts match expected argument and result shapes", () => {
+    const _startMerge: Commands["start_merge"]["args"] = { branch: "alt-mix" };
+    const _startRebase: Commands["start_rebase"]["args"] = { branch: "main" };
+    const _pick: Commands["pick_merge_conflict"]["args"] = {
+      key: "track:MidiTrack:2",
+      pick: "ours",
+    };
+    const _continue: Commands["continue_merge"]["args"] = undefined;
+    const _abort: Commands["abort_merge"]["args"] = undefined;
+    void _startMerge;
+    void _startRebase;
+    void _pick;
+    void _continue;
+    void _abort;
+    expect(_pick.pick).toBe("ours");
   });
 
   test("artUrl builds dit-art static URLs with optional width and encodes path segments", () => {

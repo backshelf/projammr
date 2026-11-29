@@ -4,7 +4,7 @@
  * not the other fails a test, not a user.
  */
 
-import type { DeepDiff } from "@workspace/session-diff";
+import type { DeepDiff, DeepTrackDiff } from "@workspace/session-diff";
 
 import type { BackfillCommands } from "./backfill-ipc";
 
@@ -441,6 +441,53 @@ export type UpdateState =
  */
 export type BackfillStanding = { state: "running" | "paused" };
 
+/** Whether the paused conflict state comes from a merge or a rebase. */
+export type MergeMode = "merge" | "rebase";
+
+/** Which side of a conflicting track the producer picked. */
+export type TrackPick = "ours" | "theirs";
+
+/** One branch's summary of a conflicting track (`dit_core::merge::TrackSideSummary`). */
+export type TrackSideSummary = {
+  name: string;
+  kind: string;
+  devices: string[];
+  color?: string;
+  deleted: boolean;
+};
+
+/** One track conflict awaiting a resolution pick (`dit_core::merge::TrackConflict`). */
+export type TrackConflict = {
+  key: string;
+  trackId?: number;
+  name: string;
+  kind: string;
+  ours: TrackSideSummary;
+  theirs: TrackSideSummary;
+  oursDiff?: DeepTrackDiff;
+  theirsDiff?: DeepTrackDiff;
+};
+
+/** 1-based step counter for an active rebase paused on a commit conflict. */
+export type RebaseStepSnapshot = {
+  current: number;
+  total: number;
+};
+
+/** Active `.dit/MERGE_STATE` or `.dit/REBASE_STATE` awaiting track conflict picks in the panel. */
+export type MergeConflictSnapshot = {
+  mode: MergeMode;
+  repo: string;
+  set: string;
+  targetBranch: string;
+  sourceBranch: string;
+  targetFile: string;
+  targetOpenInLive: boolean;
+  conflicts: TrackConflict[];
+  picks: Record<string, TrackPick>;
+  step: RebaseStepSnapshot | null;
+};
+
 /** The whole of what the panel shows. The Rust side owns it; the panel derives its screen from it. */
 export type Snapshot = {
   host: Host;
@@ -501,6 +548,8 @@ export type Snapshot = {
   /** The backfill run: the menu's second line under "Bring in projects…". Null with no run, or once every folder is
    * finished. */
   backfill: BackfillStanding | null;
+  /** Active merge or rebase paused on track conflicts; null when idle. */
+  merge: MergeConflictSnapshot | null;
 };
 
 /** The value type each writable `set_setting` key expects. */
@@ -571,6 +620,19 @@ export type Commands = {
   create_branch: { args: { set: string; name: string }; result: void };
   /** Opens another branch of the open set in Live; refuses when Live currently has the set open. */
   switch_branch: { args: { set: string; branch: string }; result: void };
+  /** Starts merging `branch` into the open set's current branch. */
+  start_merge: { args: { branch: string }; result: void };
+  /** Starts rebasing the open set's current branch onto `branch`. */
+  start_rebase: { args: { branch: string }; result: void };
+  /** Records an `ours` or `theirs` pick for one conflicting track in the active merge or rebase. */
+  pick_merge_conflict: {
+    args: { key: string; pick: TrackPick };
+    result: void;
+  };
+  /** Completes the active merge or advances the active rebase; refuses cleanly if Live has the target file open. */
+  continue_merge: { args: undefined; result: void };
+  /** Aborts the active merge or rebase cleanly. */
+  abort_merge: { args: undefined; result: void };
   /** Confirms a detected set rename, preserving lineage locally and on the hub. */
   accept_rename: {
     args: { repo: string; oldSetId: string; newFile: string };

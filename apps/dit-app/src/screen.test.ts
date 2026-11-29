@@ -4,6 +4,7 @@ import type {
   AdoptOffer,
   Adopting,
   AuthState,
+  MergeConflictSnapshot,
   OpenSet,
   PendingRestore,
 } from "./ipc";
@@ -12,6 +13,7 @@ import { base, signedIn } from "./test-support";
 
 const offer = base.adoptOffer as AdoptOffer;
 const open = base.open as OpenSet;
+const merge = base.merge as MergeConflictSnapshot;
 const adopting: Adopting = {
   folder: "/Users/me/Music/science Project",
   name: "science Project",
@@ -30,7 +32,7 @@ const pendingRestore: PendingRestore = {
 };
 
 describe("screen routing", () => {
-  test("screenOf enforces blocking precedence: sign-in > machine-name > restore > nav > adopting > adopt > set > repos", () => {
+  test("screenOf enforces blocking precedence: sign-in > machine-name > restore > merge > nav > adopting > adopt > set > repos", () => {
     for (const state of [
       "signed-out",
       "signing-in",
@@ -40,6 +42,7 @@ describe("screen routing", () => {
       const snap = signedIn({
         auth: { state, host: null, pending: null },
         pendingRestore,
+        merge,
         adoptOffer: offer,
       });
       for (const nav of ["home", "repos", "settings"] as const) {
@@ -52,6 +55,7 @@ describe("screen routing", () => {
         signedIn({
           machine: { name: null, refused: "Studio Mac" },
           pendingRestore,
+          merge,
           adoptOffer: offer,
         }),
         "settings"
@@ -60,8 +64,17 @@ describe("screen routing", () => {
 
     for (const nav of ["home", "repos", "settings"] as const) {
       expect(
-        screenOf(signedIn({ pendingRestore, adoptOffer: offer, open }), nav)
+        screenOf(
+          signedIn({ pendingRestore, merge, adoptOffer: offer, open }),
+          nav
+        )
       ).toEqual({ kind: "restore", pending: pendingRestore });
+    }
+
+    for (const nav of ["home", "repos", "settings"] as const) {
+      expect(
+        screenOf(signedIn({ merge, adoptOffer: offer, open }), nav)
+      ).toEqual({ kind: "merge", merge });
     }
 
     expect(

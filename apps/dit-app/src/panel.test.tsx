@@ -408,4 +408,30 @@ describe("Panel", () => {
       await teardown();
     }
   });
+
+  test("routes to MergeConflictScreen when snapshot.merge is active and hides panel on Esc without aborting", async () => {
+    const calls = mockApp(signedIn());
+    showPanel();
+    await screen.findByRole("heading", { name: "science123" });
+
+    await act(() => emit(STATE_EVENT, signedIn({ merge: base.merge })));
+    expect(
+      await screen.findByRole("heading", { name: "Resolve rebase conflicts" })
+    ).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(argsOf(calls, "hide_panel")).toHaveLength(1));
+    expect(argsOf(calls, "abort_merge")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await screen.findByRole("menuitem", { name: /^Quit/ });
+    expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Repos" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+
+    await act(() => emit(STATE_EVENT, signedIn({ merge: null })));
+    expect(
+      await screen.findByRole("heading", { name: "science123" })
+    ).toBeTruthy();
+  });
 });

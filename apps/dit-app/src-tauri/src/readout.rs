@@ -3,7 +3,7 @@
 //! counted since it.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use dit_core::{
@@ -12,7 +12,10 @@ use dit_core::{
 };
 
 use crate::reducer::{FolderFacts, HubRepo, HubSetRef, Readout, RepoFacts, SetReadout};
-use crate::snapshot::{BranchRow, HeadCommit, LastCommit, SavePush, SaveRow};
+use crate::snapshot::{
+    BranchRow, HeadCommit, LastCommit, MergeConflictSnapshot, MergeMode, RebaseStepSnapshot,
+    SavePush, SaveRow,
+};
 
 /// What a save says of itself, which never changes once it is recorded, keyed by its id.
 #[derive(Clone)]
@@ -282,7 +285,82 @@ fn working_file(repo: &Repo, set_id: &str, branch: &str) -> String {
         .to_string()
 }
 
+/// Resolves the set's display stem from `sets.toml`, falling back to `target_file`'s stem or `set_id`.
+fn resolve_set_name(repo: &Repo, set_id: &str, target_file: &Path) -> String {
+    if let Ok(sets) = repo.sets()
+        && let Some(main_rel) = sets.get(set_id)
+        && let Some(stem) = Path::new(main_rel).file_stem()
+    {
+        return stem.to_string_lossy().into_owned();
+    }
+    target_file
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| set_id.to_string())
+}
+
+/// Resolves the absolute working file path for `(set_id, branch)`.
+fn resolve_target_file(repo: &Repo, set_id: &str, branch: &str) -> PathBuf {
+    if let Ok(Some(path)) = repo.branch_file_path(set_id, branch) {
+        return path;
+    }
+    if !branch.eq_ignore_ascii_case("main")
+        && let Ok(files) = repo.branch_files(set_id)
+    {
+        let folded = branch.to_lowercase();
+        if let Some((_, rel)) = files.into_iter().find(|(k, _)| k.to_lowercase() == folded) {
+            return repo.root().join(rel);
+        }
+    }
+    repo.root().join(format!("{set_id}.als"))
+}
+
+/// Converts any persisted `.dit/MERGE_STATE` or `.dit/REBASE_STATE` in `repo` into a [`MergeConflictSnapshot`].
+/// `target_open_in_live` is left `false` here and derived dynamically by [`crate::reducer::Reducer`].
+pub fn merge_conflict_snapshot(repo: &Repo) -> Option<MergeConflictSnapshot> {
+    if let Ok(Some(state)) = repo.merge_state() {
+        let target_file = resolve_target_file(repo, &state.set_id, &state.target_branch);
+        let set = resolve_set_name(repo, &state.set_id, &target_file);
+        return Some(MergeConflictSnapshot {
+            mode: MergeMode::Merge,
+            repo: repo.root().display().to_string(),
+            set,
+            target_branch: state.target_branch,
+            source_branch: state.source_branch,
+            target_file: target_file.display().to_string(),
+            target_open_in_live: false,
+            conflicts: state.conflicts,
+            picks: state.picks,
+            step: None,
+        });
+    }
+    if let Ok(Some(state)) = repo.rebase_state() {
+        let target_file = resolve_target_file(repo, &state.set_id, &state.target_branch);
+        let set = resolve_set_name(repo, &state.set_id, &target_file);
+        let current = state.replayed_commits.len() + 1;
+        let total = current + state.remaining_commits.len();
+        return Some(MergeConflictSnapshot {
+            mode: MergeMode::Rebase,
+            repo: repo.root().display().to_string(),
+            set,
+            target_branch: state.target_branch,
+            source_branch: state.onto_branch,
+            target_file: target_file.display().to_string(),
+            target_open_in_live: false,
+            conflicts: state.conflicts,
+            picks: state.picks,
+            step: Some(RebaseStepSnapshot { current, total }),
+        });
+    }
+    None
+}
+
 impl Readout for RepoReadout {
+    fn merge_state(&self, repo: &Path) -> Option<MergeConflictSnapshot> {
+        let repo = Repo::open(repo, &self.registry).ok()?;
+        merge_conflict_snapshot(&repo)
+    }
+
     fn track_colour(&self, index: i64) -> Option<String> {
         self.registry
             .all()

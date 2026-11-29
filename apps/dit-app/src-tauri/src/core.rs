@@ -41,11 +41,13 @@ mod backfill;
 mod branches;
 mod hub;
 mod machine;
+mod merge;
 mod rename;
 mod renders;
 mod restore;
 mod set_hub;
 
+pub use branches::live_has_set_open;
 pub use renders::{Rejection, check_roots};
 
 /// The event the panel listens for; its payload is the whole snapshot.
@@ -783,6 +785,9 @@ impl Core {
             }
             Some("commit") if done.code == 0 => {
                 self.with_reducer(|reducer| reducer.clear_drafts_in(&cwd));
+            }
+            Some("merge" | "rebase") => {
+                self.with_reducer(|reducer| reducer.refresh_merge(&cwd));
             }
             Some("script") => self.refresh_script(),
             _ => {}

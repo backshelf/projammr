@@ -66,6 +66,7 @@ export function SetScreen({
         open={open}
         branches={snapshot.branches}
         live={snapshot.live}
+        hasUncommitted={snapshot.saves.length > 0}
         hasArtwork={artwork !== null}
         timeSinceCommit={snapshot.timeSinceCommit}
         flushTop={flushTop}

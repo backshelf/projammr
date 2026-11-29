@@ -39,7 +39,10 @@ export function PanelMenu({
   const backfill = useBackfillStanding();
 
   const isBlocking =
-    blocking || screen === "machine-name" || screen === "restore";
+    blocking ||
+    screen === "machine-name" ||
+    screen === "restore" ||
+    screen === "merge";
   const onSettings = screen === "settings" || nav === "settings";
   const onRepos = screen === "repos" || nav === "repos";
   const hasAttention =

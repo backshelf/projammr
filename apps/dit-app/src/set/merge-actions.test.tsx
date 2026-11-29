@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+
+import type { BranchRow, OpenSet } from "../ipc";
+import {
+  argsOf,
+  base,
+  mockApp,
+  renderScreen,
+  signedIn,
+  teardown,
+} from "../test-support";
+import { MergeActions } from "./merge-actions";
+
+afterEach(teardown);
+
+const open = base.open as OpenSet;
+const twoBranches: BranchRow[] = [
+  {
+    name: "main",
+    file: "/Users/me/Music/science Project/science123.als",
+    saveCount: 2,
+    workingChanged: false,
+  },
+  {
+    name: "alt-mix",
+    file: "/Users/me/Music/science Project/science123 @alt-mix.als",
+    saveCount: 3,
+    workingChanged: false,
+  },
+  {
+    name: "dub-mix",
+    file: "/Users/me/Music/science Project/science123 @dub-mix.als",
+    saveCount: 1,
+    workingChanged: true,
+  },
+];
+
+describe("MergeActions", () => {
+  test("renders nothing when no other branch exists or open branch is null", () => {
+    mockApp(signedIn());
+    const single = renderScreen(
+      <MergeActions open={open} branches={[twoBranches[0]!]} live={false} />
+    );
+    expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rebase" })).toBeNull();
+    single.unmount();
+
+    renderScreen(
+      <MergeActions
+        open={{ ...open, branch: null }}
+        branches={twoBranches}
+        live={false}
+      />
+    );
+    expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rebase" })).toBeNull();
+  });
+
+  test("triggers start_merge via keyboard navigation and start_rebase via click", async () => {
+    const calls = mockApp(signedIn({ live: false }));
+    renderScreen(
+      <MergeActions open={open} branches={twoBranches} live={false} />
+    );
+
+    const mergeBtn = screen.getByRole("button", { name: "Merge" });
+    fireEvent.keyDown(mergeBtn, { key: "ArrowDown" });
+
+    const mergeList = await screen.findByRole("listbox", {
+      name: "Branches to merge into main",
+    });
+    const mergeOptions = within(mergeList).getAllByRole("option");
+    expect(mergeOptions.map((opt) => opt.textContent)).toEqual([
+      "alt-mix",
+      "dub-mix",
+    ]);
+
+    // ArrowDown moves to dub-mix, Enter runs start_merge and closes popover.
+    fireEvent.keyDown(mergeList, { key: "ArrowDown" });
+    fireEvent.keyDown(mergeList, { key: "Enter" });
+    await waitFor(() =>
+      expect(argsOf(calls, "start_merge")).toEqual([{ branch: "dub-mix" }])
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("listbox", { name: "Branches to merge into main" })
+      ).toBeNull()
+    );
+
+    // Click Rebase -> pick alt-mix -> invokes start_rebase.
+    fireEvent.click(screen.getByRole("button", { name: "Rebase" }));
+    const rebaseList = await screen.findByRole("listbox", {
+      name: "Branches to rebase main onto",
+    });
+    fireEvent.click(
+      within(rebaseList).getByRole("option", { name: "alt-mix" })
+    );
+    await waitFor(() =>
+      expect(argsOf(calls, "start_rebase")).toEqual([{ branch: "alt-mix" }])
+    );
+  });
+
+  test("shows Live-open hint, uncommitted hint, and surfaces backend refusals inline", async () => {
+    mockApp(signedIn({ live: true }), (command) => {
+      if (command === "start_merge") {
+        throw "Close science123.als in Ableton Live before merging.";
+      }
+    });
+    const first = renderScreen(
+      <MergeActions open={open} branches={twoBranches} live />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+    expect(
+      await screen.findByText("Close this set in Live to merge.")
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("option", { name: "alt-mix" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Close science123.als in Ableton Live before merging."
+    );
+    first.unmount();
+
+    mockApp(signedIn({ live: false }));
+    renderScreen(
+      <MergeActions
+        open={open}
+        branches={twoBranches}
+        live={false}
+        hasUncommitted
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Rebase" }));
+    expect(
+      await screen.findByText("Commit your changes on main first.")
+    ).toBeTruthy();
+  });
+});
