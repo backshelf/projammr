@@ -138,8 +138,8 @@ export function MergeConflictScreen({
           <ConflictCard
             key={conflict.key}
             conflict={conflict}
-            oursBranch={merge.targetBranch}
-            theirsBranch={merge.sourceBranch}
+            oursBranch={isRebase ? merge.sourceBranch : merge.targetBranch}
+            theirsBranch={isRebase ? merge.targetBranch : merge.sourceBranch}
             pick={merge.picks[conflict.key] ?? null}
             disabled={anyPending}
             onFirstMount={index === 0 ? focusTarget : undefined}

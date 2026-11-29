@@ -72,12 +72,19 @@ describe("MergeConflictScreen", () => {
     ).toBeTruthy();
     expect(screen.getByText("0 / 2 resolved")).toBeTruthy();
 
-    // Bass conflict card shows both sides' names, device chains, and deep diff mixer/device details.
+    // Bass conflict card shows both sides' names, branch labels (Ours = main, Theirs = alt-mix),
+    // device chains, and deep diff mixer/device details.
     const bassCard = screen
       .getAllByRole("listitem")
       .find((el) => within(el).queryByRole("heading", { name: "Bass" }));
     expect(bassCard).toBeTruthy();
     const card = bassCard!;
+    expect(within(card).getByText("Ours").nextElementSibling?.textContent).toBe(
+      "main"
+    );
+    expect(
+      within(card).getByText("Theirs").nextElementSibling?.textContent
+    ).toBe("alt-mix");
     expect(within(card).getByText("Sub Bass")).toBeTruthy();
     expect(within(card).getByText("Operator \u2192 EQ Eight")).toBeTruthy();
     expect(within(card).getByText("Operator \u2192 Compressor")).toBeTruthy();
@@ -187,6 +194,15 @@ describe("MergeConflictScreen", () => {
     ).toBeTruthy();
     expect(screen.getByText("Step 1/2")).toBeTruthy();
     expect(screen.getByText("1 / 1 resolved")).toBeTruthy();
+    // In rebase mode, `ours` is the onto branch (`main`) and `theirs` is the replayed commit (`alt-mix`).
+    const rebaseOurs = screen
+      .getAllByText("Ours")
+      .find((el) => el.nextElementSibling !== null);
+    const rebaseTheirs = screen
+      .getAllByText("Theirs")
+      .find((el) => el.nextElementSibling !== null);
+    expect(rebaseOurs?.nextElementSibling?.textContent).toBe("main");
+    expect(rebaseTheirs?.nextElementSibling?.textContent).toBe("alt-mix");
 
     const banner = screen.getByRole("status");
     expect(banner.textContent).toBe(
