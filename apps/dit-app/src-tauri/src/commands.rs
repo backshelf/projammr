@@ -264,16 +264,41 @@ pub fn reject_render(core: Shared, id: u64, mode: Rejection) -> Answer {
 }
 
 /// Restores the hub commit `commit_id` as the new branch `name` and opens the file in the DAW. Progress and the end
-/// are in the snapshot's `restore`.
+/// are in the snapshot's `restore`. Pass `destination` when the commit's repo isn't tracked locally yet.
 #[tauri::command(async)]
-pub fn restore(core: Shared, commit_id: i64, name: String) -> Answer {
-    core.inner().restore(commit_id, &name)
+pub fn restore(core: Shared, commit_id: i64, name: String, destination: Option<String>) -> Answer {
+    core.inner()
+        .restore(commit_id, &name, destination.as_deref())
 }
 
 /// The core's refusal of the branch name `name`, for the restore screen's field; nothing for a name it takes.
 #[tauri::command]
 pub fn validate_branch_name(name: String) -> Answer {
     restore::check_branch_name(&name)
+}
+
+/// Creates a new branch of the open set at `set`.
+#[tauri::command(async)]
+pub fn create_branch(core: Shared, set: String, name: String) -> Answer {
+    core.create_branch(&set, &name)
+}
+
+/// Switches to `branch` by opening its working file in Live; refuses when Live currently has `set` open.
+#[tauri::command(async)]
+pub fn switch_branch(core: Shared, set: String, branch: String) -> Answer {
+    core.switch_branch(&set, &branch)
+}
+
+/// Confirms a detected set rename, keeping local and hub lineage intact.
+#[tauri::command(async)]
+pub fn accept_rename(core: Shared, repo: String, old_set_id: String, new_file: String) -> Answer {
+    core.inner().accept_rename(&repo, &old_set_id, &new_file)
+}
+
+/// Declines a detected set rename, marking the vanished hub session missing and tracking `new_file` fresh.
+#[tauri::command(async)]
+pub fn decline_rename(core: Shared, repo: String, old_set_id: String, new_file: String) -> Answer {
+    core.inner().decline_rename(&repo, &old_set_id, &new_file)
 }
 
 /// Settings: a file marked "Not a bounce" may be proposed again.

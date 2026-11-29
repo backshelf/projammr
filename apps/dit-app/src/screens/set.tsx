@@ -6,6 +6,7 @@ import { CommitBox } from "../set/commit-box";
 import { NothingToCommit } from "../set/last-commit";
 import { SavesList } from "../set/saves-list";
 import { RenderBand } from "../renders/render-list";
+import { RenameProposals } from "../set/rename-proposal";
 import { SetMasthead } from "../set/set-masthead";
 import { SkylineReadout } from "../set/skyline-readout";
 import { skylineStructure } from "../set/skyline-model";
@@ -55,6 +56,8 @@ export function SetScreen({
     <div style={artVars} className="flex flex-col gap-4">
       <SetMasthead
         open={open}
+        branches={snapshot.branches}
+        live={snapshot.live}
         hasArtwork={artwork !== null}
         timeSinceCommit={snapshot.timeSinceCommit}
         flushTop={flushTop}
@@ -66,6 +69,7 @@ export function SetScreen({
         />
       )}
       <StatusLines lines={liveLines(snapshot)} />
+      <RenameProposals proposals={snapshot.renameProposals} />
       {snapshot.trackProposal && (
         <TrackProposalCard set={open.path} proposal={snapshot.trackProposal} />
       )}

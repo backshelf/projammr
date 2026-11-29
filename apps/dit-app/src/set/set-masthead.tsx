@@ -7,23 +7,32 @@ import { cn } from "@workspace/ui/lib/utils";
 
 import { call } from "../bridge";
 import { ErrorLine } from "../error-line";
-import type { OpenSet } from "../ipc";
+import type { BranchRow, OpenSet } from "../ipc";
 import { PanelMenu } from "../panel-menu";
 import { useCommand } from "../use-command";
+import { BranchPicker } from "./branch-picker";
+
+const NO_BRANCHES: readonly BranchRow[] = [];
 
 /**
  * The set's masthead, the panel's one bold element: the set's name in the display face, over its track's blurred
- * cover when it has one, with the branch, the time spent in the set since the last commit and the way to its page
- * on the web. The cover is the `--art-image` its parent sets with the accent (`artVarsFromAccent`); a set with no
+ * cover when it has one, with the branch picker, the time spent in the set since the last commit and the way to its
+ * page on the web. The cover is the `--art-image` its parent sets with the accent (`artVarsFromAccent`); a set with no
  * artwork draws no band and reads in the grayscale accent, as every page without a cover does.
  */
 export function SetMasthead({
   open,
+  branches = NO_BRANCHES,
+  live = false,
   hasArtwork,
   timeSinceCommit,
   flushTop = true,
 }: {
   open: OpenSet;
+  /** Active branches of the open set (`main` first, then alphabetically). */
+  branches?: readonly BranchRow[];
+  /** Whether Live is currently running. */
+  live?: boolean;
   hasArtwork: boolean;
   /** Seconds in the set since its last commit; null when none is counted. */
   timeSinceCommit: number | null;
@@ -36,7 +45,7 @@ export function SetMasthead({
     timeSinceCommit === null
       ? null
       : `${format.timeInSet(timeSinceCommit)} in this set since the last commit`;
-  const byline = [open.branch, time].filter((part) => part !== null);
+  const hasByline = open.branch !== null || time !== null;
 
   return (
     <section
@@ -84,15 +93,24 @@ export function SetMasthead({
           </div>
           <PanelMenu signedIn />
         </div>
-        {byline.length > 0 && (
-          <p
+        {hasByline && (
+          <div
             className={cn(
-              "text-small text-pretty",
+              "flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small text-pretty",
               hasArtwork ? "on-art-soft" : "text-ink-soft"
             )}
           >
-            {byline.join(" \u00b7 ")}
-          </p>
+            <BranchPicker
+              open={open}
+              branches={branches}
+              live={live}
+              hasArtwork={hasArtwork}
+            />
+            {open.branch !== null && time !== null && (
+              <span aria-hidden>{"\u00b7"}</span>
+            )}
+            {time !== null && <span>{time}</span>}
+          </div>
         )}
         {open.webPath !== null && (
           <div>

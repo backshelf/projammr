@@ -164,6 +164,10 @@ describe("IPC snapshot contract & artUrl", () => {
     expect(LLM_PROVIDERS).toContain(
       fixture.settings.llm.provider as LlmProvider
     );
+    expect(fixture.branches.length).toBeGreaterThan(0);
+    expect(fixture.branches[0]?.name).toBe("main");
+    expect(fixture.renameProposals.length).toBeGreaterThan(0);
+    expect(typeof fixture.pendingRestore.needsClone).toBe("boolean");
   });
 
   test("artUrl builds dit-art static URLs with optional width and encodes path segments", () => {

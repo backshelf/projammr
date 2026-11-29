@@ -81,6 +81,30 @@ export type OpenSet = {
   track: OpenTrack | null;
 };
 
+/** One active branch of the open set, for the masthead's branch picker. */
+export type BranchRow = {
+  name: string;
+  /** Absolute path to this branch's working file. */
+  file: string;
+  saveCount: number;
+  /** True when the branch has uncommitted changes since its head commit (or saves with no commit yet). */
+  workingChanged: boolean;
+};
+
+/** A detected set rename awaiting confirmation: a tracked main set vanished and a structurally similar untracked set appeared. */
+export type RenameProposal = {
+  repo: string;
+  oldSetId: string;
+  oldFile: string;
+  newFile: string;
+  /** Display stem of the vanished set file. */
+  oldName: string;
+  /** Display stem of the new set file. */
+  newName: string;
+  /** Structural similarity score in [0, 1]. */
+  confidence: number;
+};
+
 /** A track of a set, as the DAW reports it: `diffStructure` and the skyline take this shape. */
 export type StructureTrack = {
   kind: "audio" | "midi" | "return" | "group" | "master" | "other";
@@ -372,6 +396,12 @@ export type PendingRestore = {
   set: string | null;
   /** `restore-` and the commit's first seven hex digits: what the branch field starts with. */
   branch: string | null;
+  /** The hub repo's name, shown when cloning onto this computer first. */
+  repoName: string | null;
+  /** The hub project id holding this commit's repo. */
+  projectId: number | null;
+  /** True when the commit's repo isn't tracked on this computer yet and must be cloned into a chosen folder first. */
+  needsClone: boolean;
   problem: string | null;
 };
 
@@ -420,6 +450,8 @@ export type Snapshot = {
   /** Whether the DAW is running. */
   live: boolean;
   open: OpenSet | null;
+  /** Active branches of the open set (`main` first, then alphabetically); empty when no tracked set is open. */
+  branches: BranchRow[];
   /** Saves since the set's last commit, newest first. */
   saves: SaveRow[];
   /** The open set's head commit; null before the first commit. */
@@ -444,6 +476,8 @@ export type Snapshot = {
   artwork: Artwork | null;
   /** Set while the open set's session on the hub has no track and the set has no commit of the user's. */
   trackProposal: TrackProposal | null;
+  /** Detected set renames waiting for the producer to accept or decline. */
+  renameProposals: RenameProposal[];
   push: PushState;
   script: ScriptState;
   repos: RepoRow[];
@@ -522,10 +556,27 @@ export type Commands = {
     result: void;
   };
   /** Writes the commit as a new branch and opens it in the DAW; `restore` in the snapshot follows it. Rejects with the
-   * core's refusal of a bad name, or of a link that cannot be restored. */
-  restore: { args: { commitId: number; name: string }; result: void };
+   * core's refusal of a bad name, or of a link that cannot be restored. Pass `destination` when `needsClone` is true. */
+  restore: {
+    args: { commitId: number; name: string; destination?: string | null };
+    result: void;
+  };
   /** The core's refusal of a branch name, as the field shows it while typed; resolves for a name it takes. */
   validate_branch_name: { args: { name: string }; result: void };
+  /** Creates a new branch of the open set from its current head (or latest save). */
+  create_branch: { args: { set: string; name: string }; result: void };
+  /** Opens another branch of the open set in Live; refuses when Live currently has the set open. */
+  switch_branch: { args: { set: string; branch: string }; result: void };
+  /** Confirms a detected set rename, preserving lineage locally and on the hub. */
+  accept_rename: {
+    args: { repo: string; oldSetId: string; newFile: string };
+    result: void;
+  };
+  /** Declines a detected set rename, marking the old hub session missing and tracking the new file fresh. */
+  decline_rename: {
+    args: { repo: string; oldSetId: string; newFile: string };
+    result: void;
+  };
   forget_rejection: { args: { fingerprint: string }; result: void };
   forget_never_here: { args: { folder: string }; result: void };
   set_setting: { args: SettingChange; result: void };

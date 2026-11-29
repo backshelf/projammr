@@ -14,8 +14,8 @@ use crate::snapshot::RestoreState;
 
 /// What a link names that the account cannot read, or that is not there.
 const NOT_YOURS: &str = "That link isn't one of yours.";
-/// What a commit names that no repo here holds.
-const NOT_TRACKED: &str = "Not tracked by dit on this computer.";
+/// What a commit without a `ditSetId` says.
+const NO_SET: &str = "That commit has no dit set to restore.";
 
 /// A restore that is running: the commit, and whether the screen was closed meanwhile.
 pub(super) struct Restoring {
@@ -30,7 +30,44 @@ struct CommitView {
     message: String,
     dit_set_id: Option<String>,
     repo_id: i64,
+    #[serde(default)]
+    repo_name: String,
+    #[serde(default)]
+    project_id: i64,
     session_name: String,
+}
+
+/// Folds the result of looking up a commit on the hub (and checking local tracked repos) into [`PendingRestore`].
+/// When the commit's repo isn't tracked locally, marks `needs_clone = true` instead of failing so the screen can
+/// prompt for a destination folder and run `dit_core::remote::restore_into`.
+fn apply_commit_lookup(
+    pending: &mut PendingRestore,
+    found: Result<(CommitView, Option<rules::Home>), String>,
+) {
+    match found {
+        Ok((view, home)) => {
+            pending.message = Some(view.message);
+            pending.set = Some(view.session_name.clone());
+            pending.branch = Some(rules::default_branch(&view.hash));
+            let repo_name = if view.repo_name.trim().is_empty() {
+                view.session_name
+            } else {
+                view.repo_name
+            };
+            pending.repo_name = Some(repo_name);
+            pending.project_id = (view.project_id > 0).then_some(view.project_id);
+            if home.is_none() {
+                if view.dit_set_id.is_none() {
+                    pending.problem = Some(NO_SET.to_string());
+                } else {
+                    pending.needs_clone = true;
+                }
+            } else {
+                pending.needs_clone = false;
+            }
+        }
+        Err(problem) => pending.problem = Some(problem),
+    }
 }
 
 /// Where the restore screen is for a step the core reported: the objects fetched so far, or the file being written.
@@ -114,16 +151,8 @@ impl Core {
             *lock(&self.restore_home) = home.clone().map(|home| (commit_id, home));
         }
         self.with_reducer(|reducer| {
-            reducer.fill_pending_restore(commit_id, |pending| match found {
-                Ok((view, home)) => {
-                    pending.message = Some(view.message);
-                    pending.set = Some(view.session_name);
-                    pending.branch = Some(rules::default_branch(&view.hash));
-                    if home.is_none() {
-                        pending.problem = Some(NOT_TRACKED.to_string());
-                    }
-                }
-                Err(problem) => pending.problem = Some(problem),
+            reducer.fill_pending_restore(commit_id, |pending| {
+                apply_commit_lookup(pending, found);
             });
         });
     }
@@ -150,20 +179,48 @@ impl Core {
     }
 
     /// The panel's `restore`: writes the commit as the new branch `name` on a thread and opens the file in the DAW.
-    /// The name is refused here, in the core's words, before anything is asked of the hub.
-    pub fn restore(self: &Arc<Self>, commit_id: i64, name: &str) -> Result<(), String> {
+    /// When the commit's repo isn't tracked locally (`pending.needs_clone`), clones the hub repo into `destination` via
+    /// `dit_core::remote::restore_into`, registers it in `repos.toml` and the daemon, and opens the restore branch.
+    pub fn restore(
+        self: &Arc<Self>,
+        commit_id: i64,
+        name: &str,
+        destination: Option<&str>,
+    ) -> Result<(), String> {
         rules::check_branch_name(name)?;
         let pending = self
             .snapshot()
             .pending_restore
             .filter(|pending| pending.commit_id == commit_id)
             .ok_or("That restore isn't waiting any more.")?;
-        if let Some(problem) = pending
-            .problem
-            .filter(|problem| problem == NOT_YOURS || problem == NOT_TRACKED)
-        {
+        if let Some(problem) = pending.problem {
             return Err(problem);
         }
+        let clone_target = if pending.needs_clone {
+            let parent = destination
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .ok_or("Choose a folder to clone into first.")?;
+            let repo_name = pending
+                .repo_name
+                .as_deref()
+                .or(pending.set.as_deref())
+                .unwrap_or("Project");
+            Some(rules::clone_destination(Path::new(parent), repo_name)?)
+        } else {
+            None
+        };
+        let daw = if clone_target.is_some() {
+            Some(
+                *self
+                    .registry
+                    .all()
+                    .first()
+                    .ok_or("No DAW module is available.")?,
+            )
+        } else {
+            None
+        };
         let remote = self.remote.open().map_err(|error| error.to_string())?;
         let closed = Arc::new(AtomicBool::new(false));
         {
@@ -179,9 +236,30 @@ impl Core {
             .clone()
             .filter(|(id, _)| *id == commit_id)
             .map(|(_, home)| home);
+        let set_name = pending.set;
         self.with_reducer(|reducer| reducer.set_restore(RestoreState::Fetching { objects: 0 }));
         let (core, name) = (self.clone(), name.to_string());
-        thread::spawn(move || core.run_restore(&remote, commit_id, &name, home, &closed));
+        thread::spawn(move || match (clone_target, daw) {
+            (Some(target), Some(daw)) => {
+                core.run_clone_restore(
+                    &remote,
+                    commit_id,
+                    &name,
+                    &target,
+                    daw,
+                    set_name.as_deref(),
+                    &closed,
+                );
+            }
+            _ => core.run_restore(
+                &remote,
+                commit_id,
+                &name,
+                home,
+                set_name.as_deref(),
+                &closed,
+            ),
+        });
         Ok(())
     }
 
@@ -192,14 +270,13 @@ impl Core {
         commit_id: i64,
         name: &str,
         home: Option<rules::Home>,
+        set_name: Option<&str>,
         closed: &AtomicBool,
     ) {
         let repos = RepoList::load(&self.paths.repos)
             .map(|list| list.repos)
             .unwrap_or_default();
-        let file = home
-            .as_ref()
-            .map_or_else(|| name.to_string(), |home| home.file_for(name));
+        let file = rules::writing_file(home.as_ref(), set_name, name);
         let outcome = dit_core::remote::restore(
             &repos,
             &self.registry,
@@ -218,6 +295,55 @@ impl Core {
         let closed = closed.load(Ordering::SeqCst);
         match outcome {
             Ok(restored) => self.restored(&restored, closed),
+            Err(error) if closed => {
+                self.with_reducer(|reducer| reducer.notice(format!("The restore failed: {error}")));
+            }
+            Err(error) => self.with_reducer(|reducer| reducer.set_restore(failed_state(&error))),
+        }
+    }
+
+    /// Clone-on-restore on its own thread: clones the hub repo into `target`, checks out the restore branch,
+    /// registers/tracks the cloned repo in `repos.toml` and the daemon, and opens the branch in Live.
+    #[allow(clippy::too_many_arguments)]
+    fn run_clone_restore(
+        self: &Arc<Self>,
+        remote: &Remote,
+        commit_id: i64,
+        name: &str,
+        target: &Path,
+        daw: &'static dyn dit_core::Daw,
+        set_name: Option<&str>,
+        closed: &AtomicBool,
+    ) {
+        let file = rules::writing_file(None, set_name, name);
+        let outcome = dit_core::remote::restore_into(
+            target,
+            daw,
+            remote,
+            commit_id,
+            Some(name),
+            &mut |progress| {
+                if closed.load(Ordering::SeqCst) {
+                    return;
+                }
+                let state = progress_state(progress, &file);
+                self.with_reducer(|reducer| reducer.set_restore(state));
+            },
+        );
+        *lock(&self.restoring) = None;
+        let closed = closed.load(Ordering::SeqCst);
+        match outcome {
+            Ok(restored) => {
+                let canonical = restored
+                    .repo
+                    .canonicalize()
+                    .unwrap_or_else(|_| restored.repo.clone());
+                let _ = RepoList::update(&self.paths.repos, |list| list.add(&canonical));
+                let tracked = canonical.clone();
+                let _ = self.tell(move |running| running.send(Input::AddRepo(tracked)));
+                self.learn_repo_projects();
+                self.restored(&restored, closed);
+            }
             Err(error) if closed => {
                 self.with_reducer(|reducer| reducer.notice(format!("The restore failed: {error}")));
             }
@@ -345,10 +471,12 @@ mod tests {
     fn the_hubs_commit_is_read_by_the_fields_the_screen_shows() {
         let body = r#"{"id":41,"hash":"a1b2c3d4e5","parentHash":null,"saveHash":"ff","message":"added strings",
             "kind":"user","committedAt":"2026-01-02T03:04:05.000Z","branch":"main","ditSetId":"abc123",
-            "repoId":3,"sessionId":812,"sessionName":"science123"}"#;
+            "repoId":3,"repoName":"science Project","projectId":7,"sessionId":812,"sessionName":"science123"}"#;
         let view: CommitView = serde_json::from_str(body).unwrap();
         assert_eq!(view.message, "added strings");
         assert_eq!(view.session_name, "science123");
+        assert_eq!(view.repo_name, "science Project");
+        assert_eq!(view.project_id, 7);
         assert_eq!(view.dit_set_id.as_deref(), Some("abc123"));
         assert_eq!(rules::default_branch(&view.hash), "restore-a1b2c3d");
         let none: CommitView = serde_json::from_str(
@@ -356,5 +484,66 @@ mod tests {
         )
         .unwrap();
         assert_eq!(none.dit_set_id, None);
+        assert_eq!(none.repo_name, "");
+        assert_eq!(none.project_id, 0);
+    }
+
+    #[test]
+    fn lookup_marks_untracked_commit_as_needs_clone_with_repo_name_and_project_id() {
+        let view = CommitView {
+            hash: "a1b2c3d4e5f6".to_string(),
+            message: "added strings".to_string(),
+            dit_set_id: Some("set123".to_string()),
+            repo_id: 3,
+            repo_name: "Science Project".to_string(),
+            project_id: 9,
+            session_name: "science123".to_string(),
+        };
+        let mut pending = PendingRestore::link(41);
+        apply_commit_lookup(&mut pending, Ok((view, None)));
+        assert!(pending.needs_clone);
+        assert_eq!(pending.problem, None);
+        assert_eq!(pending.repo_name.as_deref(), Some("Science Project"));
+        assert_eq!(pending.project_id, Some(9));
+        assert_eq!(pending.branch.as_deref(), Some("restore-a1b2c3d"));
+
+        // When tracked locally, needs_clone is false.
+        let tracked_view = CommitView {
+            hash: "a1b2c3d4e5f6".to_string(),
+            message: "added strings".to_string(),
+            dit_set_id: Some("set123".to_string()),
+            repo_id: 3,
+            repo_name: "Science Project".to_string(),
+            project_id: 9,
+            session_name: "science123".to_string(),
+        };
+        let mut tracked = PendingRestore::link(41);
+        apply_commit_lookup(
+            &mut tracked,
+            Ok((
+                tracked_view,
+                Some(rules::Home {
+                    repo: PathBuf::from("/Music/Science Project"),
+                    main_rel: "science123.als".to_string(),
+                }),
+            )),
+        );
+        assert!(!tracked.needs_clone);
+        assert_eq!(tracked.problem, None);
+
+        // Missing ditSetId cannot be cloned or restored.
+        let no_set_view = CommitView {
+            hash: "a1b2c3d4e5f6".to_string(),
+            message: "added strings".to_string(),
+            dit_set_id: None,
+            repo_id: 3,
+            repo_name: String::new(),
+            project_id: 0,
+            session_name: "science123".to_string(),
+        };
+        let mut no_set = PendingRestore::link(41);
+        apply_commit_lookup(&mut no_set, Ok((no_set_view, None)));
+        assert!(!no_set.needs_clone);
+        assert_eq!(no_set.problem.as_deref(), Some(NO_SET));
     }
 }

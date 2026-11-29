@@ -17,10 +17,10 @@ use dit_daemon::script::{ScriptEvent, ScriptMessage, ScriptTrack};
 use dit_daemon::{RenderEvent, RenderState};
 
 use crate::snapshot::{
-    AdoptOffer, Adopting, AdoptingSet, AdoptingState, Artwork, Auth, BackfillState, Connection,
-    HeadCommit, HubProject, LastCommit, OpenSet, OpenTrack, PendingRestore, PushPhase,
-    PushProgress, PushState, RenderCard, RenderSet, RepoRow, RestoreState, SavePush, SaveRow,
-    ScriptPhase, Settings, Snapshot, TrackChoice, TrackProposal, UpdateState,
+    AdoptOffer, Adopting, AdoptingSet, AdoptingState, Artwork, Auth, BackfillState, BranchRow,
+    Connection, HeadCommit, HubProject, LastCommit, OpenSet, OpenTrack, PendingRestore, PushPhase,
+    PushProgress, PushState, RenameProposal, RenderCard, RenderSet, RepoRow, RestoreState,
+    SavePush, SaveRow, ScriptPhase, Settings, Snapshot, TrackChoice, TrackProposal, UpdateState,
 };
 
 /// How many notices the panel keeps: the newest.
@@ -37,6 +37,8 @@ fn is_gone(render: &RenderEvent) -> bool {
 /// What the open set's repo says about it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SetReadout {
+    /// Active branches of the open set (`main` first, then alphabetically).
+    pub branches: Vec<BranchRow>,
     /// The saves since the set's last commit, newest first.
     pub saves: Vec<SaveRow>,
     pub last_commit: Option<HeadCommit>,
@@ -380,6 +382,13 @@ impl Reducer {
                 self.notice(message.clone());
             }
             DaemonEvent::Render(card) => self.render(card),
+            DaemonEvent::RenameProposal {
+                repo,
+                old_set_id,
+                old_file,
+                new_file,
+                confidence,
+            } => self.rename_proposal(repo, old_set_id, old_file, new_file, *confidence),
             DaemonEvent::RejectionsSynced | DaemonEvent::Launched | DaemonEvent::Adopted { .. } => {
             }
         }
@@ -614,6 +623,46 @@ impl Reducer {
         {
             self.snapshot.adopt_offer = None;
         }
+    }
+
+    /// Records or updates a detected set rename proposal awaiting confirmation.
+    fn rename_proposal(
+        &mut self,
+        repo: &Path,
+        old_set_id: &str,
+        old_file: &Path,
+        new_file: &Path,
+        confidence: f32,
+    ) {
+        let repo_str = repo.display().to_string();
+        let new_file_str = new_file.display().to_string();
+        // Round to two decimal places in f64 so JSON serialization round-trips without float drift.
+        let rounded = (f64::from(confidence) * 100.0).round() / 100.0;
+        let proposal = RenameProposal {
+            repo: repo_str.clone(),
+            old_set_id: old_set_id.to_string(),
+            old_file: old_file.display().to_string(),
+            new_file: new_file_str.clone(),
+            old_name: stem_of(old_file),
+            new_name: stem_of(new_file),
+            confidence: rounded,
+        };
+        self.snapshot.rename_proposals.retain(|existing| {
+            !(existing.repo == repo_str
+                && (existing.old_set_id == old_set_id || existing.new_file == new_file_str))
+        });
+        self.snapshot.rename_proposals.push(proposal);
+    }
+
+    /// Removes a rename proposal once accepted or declined.
+    pub fn clear_rename_proposal(&mut self, repo: &Path, old_set_id: &str, new_file: &Path) {
+        let repo_str = repo.display().to_string();
+        let new_file_str = new_file.display().to_string();
+        self.snapshot.rename_proposals.retain(|existing| {
+            !(existing.repo == repo_str
+                && existing.old_set_id == old_set_id
+                && existing.new_file == new_file_str)
+        });
     }
 
     pub fn notice(&mut self, text: String) {
@@ -1005,6 +1054,7 @@ impl Reducer {
             SavePush::Pending if pushing_here => SavePush::Pushing,
             other => other,
         };
+        self.snapshot.branches = self.read.branches.clone();
         self.snapshot.saves = self
             .read
             .saves
@@ -2723,5 +2773,77 @@ mod tests {
         reducer.set_pending_restore(None);
         reducer.fill_pending_restore(41, |pending| pending.problem = Some("late".to_string()));
         assert_eq!(reducer.snapshot().pending_restore, None);
+    }
+
+    #[test]
+    fn rename_proposals_fold_deduplicate_and_clear() {
+        let fake = Arc::new(Fake::default());
+        let mut reducer = reducer_with(&fake);
+        let root = repo();
+        let old_file = root.join("science122.als");
+        let new_file = root.join("science123.als");
+
+        reducer.apply(&DaemonEvent::RenameProposal {
+            repo: root.clone(),
+            old_set_id: "a1b2c3d4".to_string(),
+            old_file: old_file.clone(),
+            new_file: new_file.clone(),
+            confidence: 0.914,
+        });
+        assert_eq!(reducer.snapshot().rename_proposals.len(), 1);
+        let proposal = &reducer.snapshot().rename_proposals[0];
+        assert_eq!(proposal.old_name, "science122");
+        assert_eq!(proposal.new_name, "science123");
+        assert_eq!(proposal.confidence, 0.91);
+
+        // Updated proposal for the same set replaces the earlier one instead of duplicating.
+        reducer.apply(&DaemonEvent::RenameProposal {
+            repo: root.clone(),
+            old_set_id: "a1b2c3d4".to_string(),
+            old_file: old_file.clone(),
+            new_file: new_file.clone(),
+            confidence: 0.96,
+        });
+        assert_eq!(reducer.snapshot().rename_proposals.len(), 1);
+        assert_eq!(reducer.snapshot().rename_proposals[0].confidence, 0.96);
+
+        reducer.clear_rename_proposal(&root, "a1b2c3d4", &new_file);
+        assert!(reducer.snapshot().rename_proposals.is_empty());
+    }
+
+    #[test]
+    fn open_set_branches_come_from_readout_and_clear_on_close() {
+        let fake = Arc::new(Fake::default());
+        *fake.0.lock().unwrap() = SetReadout {
+            branches: vec![
+                BranchRow {
+                    name: "main".to_string(),
+                    file: set_path(),
+                    save_count: 3,
+                    working_changed: true,
+                },
+                BranchRow {
+                    name: "alt".to_string(),
+                    file: repo().join("science123 @alt.als").display().to_string(),
+                    save_count: 1,
+                    working_changed: false,
+                },
+            ],
+            ..SetReadout::default()
+        };
+        let mut reducer = reducer_with(&fake);
+        reducer.apply(&DaemonEvent::OpenSet(Some(open_info())));
+        assert_eq!(
+            reducer
+                .snapshot()
+                .branches
+                .iter()
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>(),
+            ["main", "alt"]
+        );
+
+        reducer.apply(&DaemonEvent::OpenSet(None));
+        assert!(reducer.snapshot().branches.is_empty());
     }
 }

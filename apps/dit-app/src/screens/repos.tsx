@@ -17,7 +17,7 @@ import { cn } from "@workspace/ui/lib/utils";
 import { call } from "../bridge";
 import { ErrorLine } from "../error-line";
 import { useFocusTarget } from "../focus-target";
-import type { RenderCard, RepoRow } from "../ipc";
+import type { RenameProposal, RenderCard, RepoRow } from "../ipc";
 import { usePanelActions } from "../panel-actions";
 import { PanelHead } from "../panel-head";
 import { PanelInput } from "../panel-input";
@@ -25,18 +25,23 @@ import { matching, recentFirst } from "../repo-list";
 import { useCommand } from "../use-command";
 import { useOpenBackfill } from "../use-open-backfill";
 import { RenderBand } from "../renders/render-list";
+import { RenameProposals } from "../set/rename-proposal";
 
 const NO_RENDERS: readonly RenderCard[] = [];
+const NO_RENAMES: readonly RenameProposal[] = [];
 
 /** The repos dit tracks, newest first and filtered as you type; the first-run line when there are none. */
 export function Repos({
   repos,
   renders = NO_RENDERS,
+  renameProposals = NO_RENAMES,
   flushTop = true,
 }: {
   repos: RepoRow[];
   /** The renders waiting: with no set open, their cards are still the way to decide them. */
   renders?: readonly RenderCard[];
+  /** Detected set renames waiting for confirmation when no set is open. */
+  renameProposals?: readonly RenameProposal[];
   flushTop?: boolean;
 }): JSX.Element {
   const { nav } = usePanelActions();
@@ -51,6 +56,7 @@ export function Repos({
       {repos.length === 0 ? (
         <>
           <PanelHead title="Repos" back={nav === "repos"} />
+          <RenameProposals proposals={renameProposals} />
           <RenderBand cards={renders} />
           <Empty className="p-4">
             <EmptyTitle>
@@ -81,6 +87,7 @@ export function Repos({
               spellCheck={false}
             />
           </div>
+          <RenameProposals proposals={renameProposals} />
           <RenderBand cards={renders} />
           {shown.length === 0 ? (
             <p className="text-small text-ink-soft">

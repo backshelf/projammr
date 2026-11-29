@@ -38,8 +38,10 @@ use crate::state::AppState;
 use crate::{art, cli_install, commit, login_item, media, panel, permissions, shortcut, tray};
 
 mod backfill;
+mod branches;
 mod hub;
 mod machine;
+mod rename;
 mod renders;
 mod restore;
 mod set_hub;

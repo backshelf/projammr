@@ -516,4 +516,124 @@ describe("SetScreen", () => {
       await teardown();
     }
   });
+
+  test("branch picker supports keyboard navigation, refuses switch when Live holds set open, and creates validated branches", async () => {
+    const snapshot = quiet();
+    const calls = mockApp(snapshot, (command, args) => {
+      if (command === "switch_branch") {
+        throw "Close this set in Live before switching branches.";
+      }
+      if (command === "validate_branch_name") {
+        const { name } = args as { name: string };
+        if (name.includes("/")) throw "`bad/name` is not a usable branch name";
+      }
+    });
+    const { unmount } = showSet(snapshot);
+
+    const trigger = screen.getByRole("button", { name: "Branch main" });
+    fireEvent.click(trigger);
+
+    const listbox = await screen.findByRole("listbox", { name: "Branches" });
+    const options = within(listbox).getAllByRole("option");
+    expect(options.map((opt) => opt.textContent)).toEqual(["main", "alt-mix"]);
+    expect(options[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(options[1]?.getAttribute("aria-selected")).toBe("false");
+
+    // Keyboard navigation selects alt-mix and surfaces Live-open refusal inline.
+    fireEvent.keyDown(listbox, { key: "ArrowDown" });
+    fireEvent.keyDown(listbox, { key: "Enter" });
+    await waitFor(() =>
+      expect(argsOf(calls, "switch_branch")).toEqual([
+        { set: snapshot.open?.path, branch: "alt-mix" },
+      ])
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Close this set in Live before switching branches."
+    );
+
+    // Open "New branch" creation flow, validate invalid name, then create a valid branch.
+    fireEvent.click(screen.getByRole("button", { name: "New branch" }));
+    const input = await screen.findByRole("textbox", {
+      name: "New branch name",
+    });
+    fireEvent.change(input, { target: { value: "bad/name" } });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "`bad/name` is not a usable branch name"
+    );
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Create branch",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+
+    fireEvent.change(input, { target: { value: "dub-mix" } });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Create branch" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "create_branch")).toEqual([
+        { set: snapshot.open?.path, name: "dub-mix" },
+      ])
+    );
+    unmount();
+
+    // When Live is closed, switching branches succeeds and closes the picker.
+    const closed = quiet({ live: false });
+    const switchCalls = mockApp(closed);
+    showSet(closed);
+    fireEvent.click(screen.getByRole("button", { name: "Branch main" }));
+    const nextList = await screen.findByRole("listbox", { name: "Branches" });
+    fireEvent.click(within(nextList).getByRole("option", { name: "alt-mix" }));
+    await waitFor(() =>
+      expect(argsOf(switchCalls, "switch_branch")).toEqual([
+        { set: closed.open?.path, branch: "alt-mix" },
+      ])
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("listbox", { name: "Branches" })).toBeNull()
+    );
+  });
+
+  test("rename proposal card accepts, declines, and surfaces refusals", async () => {
+    const proposal = base.renameProposals[0]!;
+    const snapshot = quiet({ renameProposals: [proposal] });
+    const calls = mockApp(snapshot);
+    const { unmount } = showSet(snapshot);
+
+    expect(screen.getByRole("heading", { name: "Set renamed?" })).toBeTruthy();
+    expect(screen.getByText("science122")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep history" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "accept_rename")).toEqual([
+        {
+          repo: proposal.repo,
+          oldSetId: proposal.oldSetId,
+          newFile: proposal.newFile,
+        },
+      ])
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Track as new set" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "decline_rename")).toEqual([
+        {
+          repo: proposal.repo,
+          oldSetId: proposal.oldSetId,
+          newFile: proposal.newFile,
+        },
+      ])
+    );
+    unmount();
+
+    mockApp(snapshot, (command) => {
+      if (command === "accept_rename") throw "Repo is locked.";
+    });
+    showSet(snapshot);
+    fireEvent.click(screen.getByRole("button", { name: "Keep history" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Repo is locked."
+    );
+  });
 });

@@ -206,8 +206,8 @@ impl Core {
     fn handle_link(self: &Arc<Self>, link: Link) {
         panel::show(&self.app, None);
         match link {
-            Link::Session(id) => {
-                if let Err(line) = self.open_session(id) {
+            Link::Session { id, branch } => {
+                if let Err(line) = self.open_session(id, branch.as_deref()) {
                     self.with_reducer(|reducer| reducer.notice(line));
                 }
             }
@@ -218,8 +218,8 @@ impl Core {
         }
     }
 
-    /// Opens the set of hub session `id` in the DAW.
-    fn open_session(&self, id: i64) -> Result<(), String> {
+    /// Opens the set of hub session `id` (optionally targeting `branch`) in the DAW.
+    fn open_session(&self, id: i64, branch: Option<&str>) -> Result<(), String> {
         let instance = UserConfig::load(&self.paths.config)
             .ok()
             .and_then(|config| config.instance)
@@ -227,9 +227,11 @@ impl Core {
         let repos = RepoList::load(&self.paths.repos)
             .map(|list| list.repos)
             .unwrap_or_default();
-        let file = deep_link::session_file(&repos, &self.registry, instance.url(), id)
-            .ok_or(NOT_TRACKED)?;
-        crate::daw_app::open(&self.registry, &file)
+        match deep_link::session_file(&repos, &self.registry, instance.url(), id, branch) {
+            deep_link::SessionFile::Found(file) => crate::daw_app::open(&self.registry, &file),
+            deep_link::SessionFile::BranchUnavailable(reason) => Err(reason),
+            deep_link::SessionFile::NotTracked => Err(NOT_TRACKED.to_string()),
+        }
     }
 
     /// "Add as version" was pressed on a render's notification: the same path the panel's `accept_render` takes. When

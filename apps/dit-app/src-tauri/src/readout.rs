@@ -11,7 +11,7 @@ use dit_core::{
 };
 
 use crate::reducer::{FolderFacts, HubRepo, HubSetRef, Readout, RepoFacts, SetReadout};
-use crate::snapshot::{HeadCommit, LastCommit, SavePush, SaveRow};
+use crate::snapshot::{BranchRow, HeadCommit, LastCommit, SavePush, SaveRow};
 
 /// What a save says of itself, which never changes once it is recorded, keyed by its id.
 #[derive(Clone)]
@@ -181,7 +181,19 @@ impl RepoReadout {
             (None, Some(_)) => (initial_clauses(), Vec::new()),
             _ => Default::default(),
         };
+        let branches = repo
+            .list_branches(set_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|info| BranchRow {
+                name: info.name,
+                file: info.file.display().to_string(),
+                save_count: info.save_count,
+                working_changed: info.working_changed,
+            })
+            .collect();
         Some(SetReadout {
+            branches,
             saves,
             last_commit: head.map(|head| HeadCommit {
                 message: head.message,
@@ -405,6 +417,39 @@ mod repo_tests {
         assert_eq!(read.clauses, initial_clauses());
         assert!(read.tracks_changed.is_empty());
         assert_eq!(read.session_id, None, "no hub has adopted it");
+        assert_eq!(
+            read.branches
+                .iter()
+                .map(|b| (b.name.as_str(), b.save_count, b.working_changed))
+                .collect::<Vec<_>>(),
+            [("main", 1, true)]
+        );
+    }
+
+    #[test]
+    fn readout_lists_main_followed_by_active_branches_alphabetically() {
+        let project = Project::new();
+        project.commit(CommitKind::User);
+        project
+            .repo
+            .create_branch(&project.set_id, "zeta", None)
+            .unwrap();
+        let alpha = project
+            .repo
+            .create_branch(&project.set_id, "alpha", None)
+            .unwrap();
+        project.repo.record_save(&alpha).unwrap();
+
+        let read = project.read();
+        assert_eq!(
+            read.branches
+                .iter()
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>(),
+            ["main", "alpha", "zeta"]
+        );
+        assert!(!read.branches[0].working_changed);
+        assert_eq!(read.branches[1].save_count, 1);
     }
 
     #[test]

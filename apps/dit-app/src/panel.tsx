@@ -193,6 +193,7 @@ function ScreenView({
           pending={screen.pending}
           restore={snapshot.restore}
           liveOpen={snapshot.open?.path ?? null}
+          home={snapshot.settings.home}
         />
       );
     case "set":
@@ -204,6 +205,7 @@ function ScreenView({
         <Repos
           repos={snapshot.repos}
           renders={snapshot.renders}
+          renameProposals={snapshot.renameProposals}
           flushTop={flushTop}
         />
       );

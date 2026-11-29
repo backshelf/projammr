@@ -11,31 +11,46 @@ import { Button } from "@workspace/ui/components/button";
 import { Field, FieldLabel } from "@workspace/ui/components/field";
 import { Progress } from "@workspace/ui/components/progress";
 
-import { call } from "../bridge";
+import { call, pickFolder } from "../bridge";
 import { ErrorLine } from "../error-line";
 import { useFocusTarget } from "../focus-target";
 import type { PendingRestore, RestoreState } from "../ipc";
 import { PanelHead } from "../panel-head";
 import { PanelInput } from "../panel-input";
 import { isRestoring } from "../screen";
+import { shortenHome } from "../settings/paths";
 import { describeFailure, useCommand } from "../use-command";
 import { fileName } from "../renders/render-model";
 
+/** Display preview of the folder `dit_core::remote::default_clone_dir` creates inside the chosen parent folder. */
+function cloneFolderName(repoName: string): string {
+  const clean = repoName
+    .trim()
+    .replace(/[/\\:*?"<>|]/g, "-")
+    .replace(/^[. ]+|[. ]+$/g, "");
+  const base = clean === "" ? "Project" : clean;
+  return base.toLowerCase().endsWith(" project") ? base : `${base} Project`;
+}
+
 /**
  * A `projammr://dit/checkout/<commit id>` link arrived: the commit's message and set, the branch name field the app
- * validates, "Restore and open" and "Cancel". The restore's own states come from the app as snapshots, so this screen
- * only shows them: fetching, writing (which cannot be stopped), opened in Live, or failed with the app's reason, which
- * leaves the form in place for another try. The link is let go with `cancel_restore`, whichever button says so.
+ * validates, "Restore and open" (or folder picker + "Clone and restore" when the repo isn't tracked locally yet) and
+ * "Cancel". The restore's own states come from the app as snapshots, so this screen only shows them: fetching, writing
+ * (which cannot be stopped), opened in Live, or failed with the app's reason, which leaves the form in place for
+ * another try. The link is let go with `cancel_restore`, whichever button says so.
  */
 export function Restore({
   pending,
   restore,
   liveOpen,
+  home,
 }: {
   pending: PendingRestore;
   restore: RestoreState;
   /** The path of the set Live has open, null when none is. */
   liveOpen: string | null;
+  /** The user's home folder, for `~/` shortening of the chosen clone folder. */
+  home?: string;
 }): JSX.Element {
   const title =
     pending.problem !== null
@@ -70,12 +85,13 @@ export function Restore({
           {restore.state === "opened" ? (
             <Opened file={restore.file} note={restore.note} />
           ) : isRestoring(restore) ? (
-            <Running restore={restore} />
+            <Running restore={restore} needsClone={pending.needsClone} />
           ) : (
             <BranchForm
               pending={pending}
               failed={restore.state === "failed" ? restore : null}
               liveOpen={liveOpen}
+              home={home}
             />
           )}
         </>
@@ -116,24 +132,30 @@ function BranchForm({
   pending: restoring,
   failed,
   liveOpen,
+  home,
 }: {
   pending: PendingRestore;
   /** Why the last try failed, kept above the buttons while the name is edited. */
   failed: Failed | null;
   /** The set Live has open, whose file a restore never writes to. */
   liveOpen: string | null;
+  home?: string;
 }): JSX.Element {
   const nameId = useId();
+  const folderId = useId();
   const refusalId = useId();
   const focusTarget = useFocusTarget();
   const [edited, setEdited] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [destination, setDestination] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
   const askedRef = useRef(0);
   const { run, pending, error } = useCommand();
   const name = edited ?? restoring.branch ?? "";
   const suggestion = failed?.suggestion ?? null;
   const inUse = failed?.existing ?? null;
   const liveHasIt = inUse !== null && inUse === liveOpen;
+  const repoLabel = restoring.repoName ?? restoring.set ?? "this project";
 
   // The app owns the rules for a branch name: each edit is asked of it, and the latest answer wins.
   function edit(value: string): void {
@@ -148,15 +170,66 @@ function BranchForm({
       }
     );
   }
+
+  async function chooseFolder(): Promise<void> {
+    setPickError(null);
+    try {
+      const picked = await pickFolder();
+      if (picked !== null) setDestination(picked);
+    } catch (reason) {
+      setPickError(describeFailure(reason));
+    }
+  }
+
   function submit(event: SubmitEvent): void {
     event.preventDefault();
     void run(() =>
-      call("restore", { commitId: restoring.commitId, name: name.trim() })
+      call(
+        "restore",
+        restoring.needsClone
+          ? { commitId: restoring.commitId, name: name.trim(), destination }
+          : { commitId: restoring.commitId, name: name.trim() }
+      )
     );
   }
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
+      {restoring.needsClone && (
+        <Field>
+          <FieldLabel id={folderId}>
+            Choose a folder to clone {repoLabel} into
+          </FieldLabel>
+          <div className="flex flex-col gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              aria-describedby={folderId}
+              disabled={pending}
+              onClick={() => void chooseFolder()}
+              className="self-start"
+            >
+              {destination === null
+                ? "Choose folder\u2026"
+                : "Change folder\u2026"}
+            </Button>
+            {destination !== null && (
+              <div className="flex flex-col gap-0.5">
+                <p
+                  title={destination}
+                  className="font-mono text-micro [overflow-wrap:anywhere] text-ink"
+                >
+                  {shortenHome(destination, home)}
+                </p>
+                <p className="text-micro text-pretty text-ink-soft">
+                  Clones into {cloneFolderName(repoLabel)} and tracks it in dit.
+                </p>
+              </div>
+            )}
+          </div>
+          <ErrorLine error={pickError} />
+        </Field>
+      )}
       <Field>
         <FieldLabel htmlFor={nameId}>Branch name</FieldLabel>
         <PanelInput
@@ -196,8 +269,9 @@ function BranchForm({
       )}
       <ErrorLine error={error} />
       <p className="text-small text-pretty text-ink-soft">
-        The restore writes a new file beside the set. The set Live has open is
-        never changed.
+        {restoring.needsClone
+          ? `Clones ${repoLabel} into your chosen folder, tracks it in dit, and opens the restored branch in Live.`
+          : "The restore writes a new file beside the set. The set Live has open is never changed."}
       </p>
       <div className="flex items-center gap-2">
         <Button
@@ -207,10 +281,11 @@ function BranchForm({
             pending ||
             refusal !== null ||
             name.trim() === "" ||
-            restoring.message === null
+            restoring.message === null ||
+            (restoring.needsClone && destination === null)
           }
         >
-          Restore and open
+          {restoring.needsClone ? "Clone and restore" : "Restore and open"}
         </Button>
         <CancelButton disabled={pending} label="Cancel" />
       </div>
@@ -246,14 +321,19 @@ function CancelButton({
 /** Fetching and writing: what the app is doing, and the honest answer about closing the screen. */
 function Running({
   restore,
+  needsClone,
 }: {
   restore: Extract<RestoreState, { state: "fetching" | "writing" }>;
+  needsClone: boolean;
 }): JSX.Element {
+  const fetchingLabel = needsClone
+    ? "Cloning and fetching\u2026"
+    : "Fetching the commit\u2026";
   const line =
     restore.state === "fetching"
       ? restore.objects > 0
-        ? `Fetching the commit\u2026 ${restore.objects} ${restore.objects === 1 ? "object" : "objects"}`
-        : "Fetching the commit\u2026"
+        ? `${fetchingLabel} ${restore.objects} ${restore.objects === 1 ? "object" : "objects"}`
+        : fetchingLabel
       : `Writing ${restore.file}\u2026`;
 
   const percent =

@@ -128,6 +128,30 @@ pub struct OpenSet {
     pub track: Option<OpenTrack>,
 }
 
+/// One active branch of the open set, for the masthead's branch picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchRow {
+    pub name: String,
+    pub file: String,
+    pub save_count: usize,
+    pub working_changed: bool,
+}
+
+/// A detected set rename awaiting confirmation: a tracked main set vanished and a structurally similar untracked set
+/// appeared in the same repo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameProposal {
+    pub repo: String,
+    pub old_set_id: String,
+    pub old_file: String,
+    pub new_file: String,
+    pub old_name: String,
+    pub new_name: String,
+    pub confidence: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SavePush {
@@ -377,8 +401,14 @@ pub struct PendingRestore {
     pub set: Option<String>,
     /// The branch name the field starts with: `restore-` and the commit's first seven hex digits.
     pub branch: Option<String>,
-    /// Why this restore cannot go: the link is not the account's, nothing here tracks the set, or the hub could not
-    /// be asked.
+    /// The hub repo's name, shown when the commit must be cloned onto this computer first.
+    pub repo_name: Option<String>,
+    /// The hub project id holding this commit's repo.
+    pub project_id: Option<i64>,
+    /// True when the commit's repo isn't tracked on this computer yet and must be cloned into a chosen folder first.
+    pub needs_clone: bool,
+    /// Why this restore cannot go: the link is not the account's, the commit has no dit set, or the hub could not be
+    /// asked.
     pub problem: Option<String>,
 }
 
@@ -390,6 +420,9 @@ impl PendingRestore {
             message: None,
             set: None,
             branch: None,
+            repo_name: None,
+            project_id: None,
+            needs_clone: false,
             problem: None,
         }
     }
@@ -458,6 +491,8 @@ pub struct Snapshot {
     pub bar_title: String,
     pub live: bool,
     pub open: Option<OpenSet>,
+    /// Active branches of the open set (`main` first, then alphabetically); empty when no tracked set is open.
+    pub branches: Vec<BranchRow>,
     pub saves: Vec<SaveRow>,
     pub last_commit: Option<HeadCommit>,
     pub time_since_commit: Option<u64>,
@@ -470,6 +505,8 @@ pub struct Snapshot {
     pub draft: String,
     pub artwork: Option<Artwork>,
     pub track_proposal: Option<TrackProposal>,
+    /// Detected set renames waiting for the producer to accept or decline.
+    pub rename_proposals: Vec<RenameProposal>,
     pub push: PushState,
     pub script: ScriptState,
     pub repos: Vec<RepoRow>,
@@ -552,6 +589,7 @@ impl Snapshot {
             bar_title: String::new(),
             live: false,
             open: None,
+            branches: Vec::new(),
             saves: Vec::new(),
             last_commit: None,
             time_since_commit: None,
@@ -564,6 +602,7 @@ impl Snapshot {
             draft: String::new(),
             artwork: None,
             track_proposal: None,
+            rename_proposals: Vec::new(),
             push: PushState {
                 state: PushPhase::Idle,
                 pending: 0,

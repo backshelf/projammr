@@ -101,4 +101,25 @@ describe("Repos", () => {
     renderScreen(<Repos repos={[science!]} />, "home");
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
+
+  test("renders rename proposals on the repos screen when no set is open", async () => {
+    const proposal = base.renameProposals[0]!;
+    const calls = mockApp(base);
+    renderScreen(
+      <Repos repos={[science!]} renameProposals={[proposal]} />,
+      "home"
+    );
+
+    expect(screen.getByRole("heading", { name: "Set renamed?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep history" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "accept_rename")).toEqual([
+        {
+          repo: proposal.repo,
+          oldSetId: proposal.oldSetId,
+          newFile: proposal.newFile,
+        },
+      ])
+    );
+  });
 });

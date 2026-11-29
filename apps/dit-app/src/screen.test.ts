@@ -23,6 +23,9 @@ const pendingRestore: PendingRestore = {
   message: "added strings",
   set: "science",
   branch: "restore-a1b2c3d",
+  repoName: "science Project",
+  projectId: 4,
+  needsClone: false,
   problem: null,
 };
 

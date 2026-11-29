@@ -29,6 +29,20 @@
       "title": "Science"
     }
   },
+  "branches": [
+    {
+      "name": "main",
+      "file": "/Users/me/Music/science Project/science123.als",
+      "saveCount": 4,
+      "workingChanged": true
+    },
+    {
+      "name": "alt-mix",
+      "file": "/Users/me/Music/science Project/science123 @alt-mix.als",
+      "saveCount": 2,
+      "workingChanged": false
+    }
+  ],
   "saves": [
     {
       "id": "a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718",
@@ -223,6 +237,17 @@
     ],
     "newTrack": "science"
   },
+  "renameProposals": [
+    {
+      "repo": "/Users/me/Music/science Project",
+      "oldSetId": "a1b2c3d4e5f60718",
+      "oldFile": "/Users/me/Music/science Project/science122.als",
+      "newFile": "/Users/me/Music/science Project/science123.als",
+      "oldName": "science122",
+      "newName": "science123",
+      "confidence": 0.91
+    }
+  ],
   "push": {
     "state": "waiting",
     "pending": 1,
@@ -420,6 +445,9 @@
     "message": "added strings",
     "set": "science123",
     "branch": "restore-a1b2c3d",
+    "repoName": "science Project",
+    "projectId": 4,
+    "needsClone": false,
     "problem": null
   },
   "restore": {

@@ -19,6 +19,9 @@ const ready: PendingRestore = {
   message: "added strings",
   set: "science",
   branch: "restore-a1b2c3d",
+  repoName: "science Project",
+  projectId: 4,
+  needsClone: false,
   problem: null,
 };
 const idle: RestoreState = { state: "idle" };
@@ -29,11 +32,17 @@ function show(
   pending: PendingRestore,
   restore: RestoreState,
   answer?: (command: string, args: unknown) => unknown,
-  liveOpen: string | null = null
+  liveOpen: string | null = null,
+  home?: string
 ): Call[] {
   const calls = mockApp(signedIn(), answer);
   renderScreen(
-    <Restore pending={pending} restore={restore} liveOpen={liveOpen} />
+    <Restore
+      pending={pending}
+      restore={restore}
+      liveOpen={liveOpen}
+      home={home}
+    />
   );
   return calls;
 }
@@ -163,6 +172,9 @@ describe("Restore", () => {
         message: null,
         set: null,
         branch: null,
+        repoName: null,
+        projectId: null,
+        needsClone: false,
         problem: "Not tracked by dit on this computer.",
       },
       idle
@@ -207,5 +219,63 @@ describe("Restore", () => {
     expect(argsOf(calls, "restore")).toEqual([
       { commitId: 4412, name: "restore-a1b2c3d-2" },
     ]);
+  });
+
+  test("prompts for a destination folder when cloning an untracked repo and passes destination to restore", async () => {
+    const needsClone: PendingRestore = {
+      commitId: 5510,
+      message: "chorus arrangement",
+      set: "canopy",
+      branch: "restore-deadbee",
+      repoName: "Canopy",
+      projectId: 7,
+      needsClone: true,
+      problem: null,
+    };
+    const calls = show(
+      needsClone,
+      idle,
+      (command) => {
+        if (command === "plugin:dialog|open") return "/Users/me/Music";
+      },
+      null,
+      "/Users/me"
+    );
+
+    expect(
+      screen.getByText("Choose a folder to clone Canopy into")
+    ).toBeTruthy();
+    const submit = screen.getByRole("button", {
+      name: "Clone and restore",
+    }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose folder\u2026" })
+    );
+    await settle();
+
+    expect(screen.getByText("~/Music")).toBeTruthy();
+    expect(
+      screen.getByText("Clones into Canopy Project and tracks it in dit.")
+    ).toBeTruthy();
+    expect(submit.disabled).toBe(false);
+
+    fireEvent.click(submit);
+    await settle();
+
+    expect(argsOf(calls, "restore")).toEqual([
+      {
+        commitId: 5510,
+        name: "restore-deadbee",
+        destination: "/Users/me/Music",
+      },
+    ]);
+    await teardown();
+
+    show(needsClone, { state: "fetching", objects: 5 });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Cloning and fetching\u2026 5 objects"
+    );
   });
 });

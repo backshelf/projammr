@@ -2,7 +2,7 @@
 //! way the core refuses it), the name the field starts with, the file the restore will write and the repo it is
 //! written into.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use dit_core::branch_file_name;
 use dit_core::remote::Instance;
@@ -38,6 +38,31 @@ impl Home {
         let relative = branch_file_name(&self.main_rel, branch);
         relative.rsplit('/').next().unwrap_or(&relative).to_string()
     }
+}
+
+/// Computes the target project folder inside `parent` when cloning a hub repo named `repo_name` on restore.
+pub fn clone_destination(parent: &Path, repo_name: &str) -> Result<PathBuf, String> {
+    if !parent.is_dir() {
+        return Err(format!("{} isn't a folder.", parent.display()));
+    }
+    Ok(dit_core::remote::default_clone_dir(parent, repo_name))
+}
+
+/// The display filename shown in `RestoreState::Writing`: uses `home` when the repo is tracked locally, else builds
+/// `<set> @<branch>.als` from the hub session name.
+pub fn writing_file(home: Option<&Home>, set_name: Option<&str>, branch: &str) -> String {
+    if let Some(home) = home {
+        return home.file_for(branch);
+    }
+    if let Some(set) = set_name.filter(|s| !s.is_empty()) {
+        let main_name = if set.contains('.') {
+            set.to_string()
+        } else {
+            format!("{set}.als")
+        };
+        return branch_file_name(&main_name, branch);
+    }
+    branch.to_string()
 }
 
 /// The first of `repos` bound to the hub repo `hub_repo` on `instance` that has the set `set_id`: where a restore of
@@ -250,5 +275,40 @@ mod tests {
         assert!(locate(&repos, &registry, &there, 3, &set_id).is_none());
         assert!(locate(&repos, &registry, &here, 3, "nosuchset").is_none());
         assert!(locate(&[], &registry, &here, 3, &set_id).is_none());
+    }
+
+    #[test]
+    fn clone_destination_checks_parent_and_avoids_double_project_suffix() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            clone_destination(dir.path(), "Canopy").unwrap(),
+            dir.path().join("Canopy Project")
+        );
+        assert_eq!(
+            clone_destination(dir.path(), "Canopy Project").unwrap(),
+            dir.path().join("Canopy Project")
+        );
+        let missing = dir.path().join("no-such-folder");
+        assert!(clone_destination(&missing, "Canopy").is_err());
+    }
+
+    #[test]
+    fn writing_file_derives_branch_filename_with_or_without_local_home() {
+        let home = Home {
+            repo: PathBuf::from("/p"),
+            main_rel: "takes/science123.als".to_string(),
+        };
+        assert_eq!(
+            writing_file(Some(&home), Some("ignored"), "restore-a1b2c3d"),
+            "science123 @restore-a1b2c3d.als"
+        );
+        assert_eq!(
+            writing_file(None, Some("science123"), "restore-a1b2c3d"),
+            "science123 @restore-a1b2c3d.als"
+        );
+        assert_eq!(
+            writing_file(None, None, "restore-a1b2c3d"),
+            "restore-a1b2c3d"
+        );
     }
 }

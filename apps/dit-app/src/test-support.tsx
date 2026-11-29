@@ -22,6 +22,7 @@ export function signedIn(changes: Partial<Snapshot> = {}): Snapshot {
     auth,
     adoptOffer: null,
     adopting: null,
+    renameProposals: [],
     notices: [],
     renders: [],
     pendingRestore: null,

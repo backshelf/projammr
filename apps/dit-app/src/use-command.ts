@@ -10,6 +10,8 @@ export function describeFailure(reason: unknown): string {
 export type CommandRun = {
   /** Awaits `command`; resolves to whether it was accepted, and keeps why not in `error`. */
   run: (command: () => Promise<unknown>) => Promise<boolean>;
+  /** Clears any displayed refusal error. */
+  clear: () => void;
   pending: boolean;
   /** Why the last command was refused; null once another is accepted or started. */
   error: string | null;
@@ -37,5 +39,11 @@ export function useCommand(): CommandRun {
     []
   );
 
-  return { run, pending: state.pending, error: state.error };
+  const clear = useCallback(() => {
+    setState((current) =>
+      current.error === null ? current : { ...current, error: null }
+    );
+  }, []);
+
+  return { run, clear, pending: state.pending, error: state.error };
 }
