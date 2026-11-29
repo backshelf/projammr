@@ -91,7 +91,7 @@ fn default_roots(registry: &Registry, home: Option<&Path>) -> Vec<PathBuf> {
 /// newest save first, then by path.
 pub fn list(cx: &mut Context, cwd: &Path, roots: &[PathBuf]) -> Result<Listed, CliError> {
     let repos = RepoList::load(&repos_path(cx.remote)?).map_err(error)?;
-    let home = dirs::home_dir();
+    let home = crate::context::home_dir();
     let registry = dit_daws::registry();
     let roots: Vec<PathBuf> = if roots.is_empty() {
         default_roots(&registry, home.as_deref())

@@ -1,12 +1,12 @@
-//! The cli's side of the socket.
+//! The cli's side of the local IPC connection.
 
 use std::io::{self, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
 use crate::IpcError;
 use crate::protocol::{Body, Done, Frame, Op, Request, Run, VERSION};
+use crate::transport::Stream;
 use crate::wire::{MAX_ANSWER_BYTES, read_line, write_line};
 
 /// How long [`Client::ping`] and [`Client::show_panel`] wait for the app to answer.
@@ -14,19 +14,18 @@ pub const OP_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A connection to a running dit app. Requests run one at a time.
 pub struct Client {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<Stream>,
+    writer: Stream,
     next_id: u64,
     op_timeout: Duration,
 }
 
 impl Client {
     fn set_timeout(&self, timeout: Option<Duration>) -> Result<(), IpcError> {
-        // The timeouts belong to the socket, which the reader and the writer share.
-        let stream = self.reader.get_ref();
-        stream
-            .set_read_timeout(timeout)
-            .and_then(|()| stream.set_write_timeout(timeout))
+        // The timeout belongs to the underlying stream, which reader and writer share.
+        self.reader
+            .get_ref()
+            .set_timeout(timeout)
             .map_err(|e| IpcError::io("connect to the dit app", e))
     }
 
@@ -51,28 +50,13 @@ impl Client {
         }
     }
 
-    /// Connects to the socket at `path`. `None` when nothing listens there: no socket, a socket file a crashed
-    /// app left behind, or a path too long for a socket, which no app could have bound. Any other failure is an
-    /// error, never a reason to run without the app.
+    /// Connects to the local IPC endpoint for `path`. `None` when nothing listens there: no
+    /// socket or named pipe, a stale socket file a crashed app left behind, or a path too long
+    /// for a Unix socket, which no app could have bound. Any other failure is an error, never a
+    /// reason to run without the app.
     pub fn connect(path: &Path) -> Result<Option<Client>, IpcError> {
-        let stream = match UnixStream::connect(path) {
-            Ok(stream) => stream,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound
-                        | io::ErrorKind::ConnectionRefused
-                        | io::ErrorKind::InvalidInput
-                ) =>
-            {
-                return Ok(None);
-            }
-            Err(error) => {
-                return Err(IpcError::io(
-                    format!("connect to the dit app at {}", path.display()),
-                    error,
-                ));
-            }
+        let Some(stream) = Stream::connect(path)? else {
+            return Ok(None);
         };
         let writer = stream
             .try_clone()

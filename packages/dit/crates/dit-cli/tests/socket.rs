@@ -1,10 +1,10 @@
-#![cfg(unix)]
-//! The built `dit` against a socket: with an app answering on it the command runs there, with none it runs here,
-//! and either way the terminal sees the same bytes.
+#![cfg(any(unix, windows))]
+//! The built `dit` against local IPC (a Unix domain socket on Unix, a Windows named pipe on
+//! Windows): with an app answering on it the command runs there, with none it runs here, and
+//! either way the terminal sees the same bytes.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use tempfile::TempDir;
 
 const PROJECT: &str = "Contract Fixtures Project";
 
-/// A project folder and a home folder, under a path short enough for a socket.
+/// A project folder and a home folder, under a path short enough for a Unix socket.
 struct Fixture {
     _root: TempDir,
     dir: PathBuf,
@@ -27,10 +27,13 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        #[cfg(unix)]
         let root = tempfile::Builder::new()
             .prefix("dit")
             .tempdir_in("/tmp")
             .unwrap();
+        #[cfg(windows)]
+        let root = tempfile::Builder::new().prefix("dit").tempdir().unwrap();
         let dir = root.path().join(PROJECT);
         fs::create_dir(&dir).unwrap();
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -68,6 +71,8 @@ impl Fixture {
             .args(args)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.home)
+            .env("DIT_HOME", &self.home)
+            .env("DIT_CONFIG_DIR", self.config_folder())
             .env("DIT_AUTHOR", author)
             .env("DIT_MACHINE", machine)
             .output()
@@ -125,6 +130,81 @@ fn json(output: &Output) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[cfg(unix)]
+fn spawn_protocol_skew_app(socket: &Path) -> std::thread::JoinHandle<()> {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixListener;
+
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let listener = UnixListener::bind(socket).unwrap();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        writeln!(
+            stream,
+            r#"{{"id":1,"error":"The dit app speaks protocol 9; this dit speaks 1."}}"#
+        )
+        .unwrap();
+    })
+}
+
+#[cfg(windows)]
+fn spawn_protocol_skew_app(socket: &Path) -> std::thread::JoinHandle<()> {
+    use std::fs::File;
+    use std::io::{BufRead, BufReader};
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::Win32::Foundation::{
+        ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
+        PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    };
+
+    fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let pipe = dit_ipc::pipe_name(socket);
+    let wide: Vec<u16> = std::ffi::OsStr::new(&pipe)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is NUL-terminated UTF-16.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            wide.as_ptr(),
+            PIPE_ACCESS_DUPLEX,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+            PIPE_UNLIMITED_INSTANCES,
+            64 * 1024,
+            64 * 1024,
+            0,
+            null(),
+        )
+    };
+    assert_ne!(handle, INVALID_HANDLE_VALUE);
+    // SAFETY: `handle` is an owned valid Windows handle.
+    let server = File::from(unsafe { OwnedHandle::from_raw_handle(handle) });
+    std::thread::spawn(move || {
+        // SAFETY: `server` is a valid synchronous server pipe handle.
+        let ok = unsafe { ConnectNamedPipe(server.as_raw_handle(), null_mut()) };
+        if ok == 0 {
+            assert_eq!(unsafe { GetLastError() }, ERROR_PIPE_CONNECTED);
+        }
+        let mut line = String::new();
+        BufReader::new(&server).read_line(&mut line).unwrap();
+        let mut writer = server;
+        writeln!(
+            writer,
+            r#"{{"id":1,"error":"The dit app speaks protocol 9; this dit speaks 1."}}"#
+        )
+        .unwrap();
+    })
 }
 
 #[test]
@@ -196,8 +276,12 @@ fn the_app_answers_with_the_environment_of_the_command_that_asked() {
 fn a_socket_nothing_listens_on_runs_the_command_here() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.config_folder()).unwrap();
-    // A crashed app's socket file.
-    drop(UnixListener::bind(fixture.socket()).unwrap());
+    #[cfg(unix)]
+    {
+        use std::os::unix::net::UnixListener;
+        // A crashed app's socket file.
+        drop(UnixListener::bind(fixture.socket()).unwrap());
+    }
 
     let output = fixture.dit(&["init"]);
 
@@ -212,19 +296,7 @@ fn a_socket_nothing_listens_on_runs_the_command_here() {
 #[test]
 fn an_app_of_another_protocol_version_stops_the_command_and_nothing_runs_here() {
     let fixture = Fixture::new();
-    fs::create_dir_all(fixture.config_folder()).unwrap();
-    let listener = UnixListener::bind(fixture.socket()).unwrap();
-    let old_app = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut line = String::new();
-        BufReader::new(&stream).read_line(&mut line).unwrap();
-        let mut stream = stream;
-        writeln!(
-            stream,
-            r#"{{"id":1,"error":"The dit app speaks protocol 9; this dit speaks 1."}}"#
-        )
-        .unwrap();
-    });
+    let old_app = spawn_protocol_skew_app(&fixture.socket());
 
     let output = fixture.dit(&["init"]);
     old_app.join().unwrap();

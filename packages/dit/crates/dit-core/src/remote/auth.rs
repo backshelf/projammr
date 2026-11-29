@@ -44,21 +44,98 @@ pub trait TokenStore: Send + Sync {
     }
 }
 
-/// The platform's token store under the default `"dit"` keyring service: the login Keychain on macOS.
-/// Other platforms have none yet.
+/// The platform's token store under the default `"dit"` keyring service: the login Keychain on macOS,
+/// Windows Credential Manager on Windows, and Secret Service (with kernel keyutils fallback) on Linux.
 pub fn system_tokens() -> Result<Box<dyn TokenStore>, RemoteError> {
     system_tokens_for("dit")
 }
 
 /// The platform's token store under an explicit keyring `service` name (e.g. `"dit.dev"` for dev builds).
 pub fn system_tokens_for(service: &str) -> Result<Box<dyn TokenStore>, RemoteError> {
-    #[cfg(target_vendor = "apple")]
-    return Ok(Box::new(super::keychain::Keychain::open(service)?));
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(target_os = "macos")]
+    return Ok(Box::new(super::keychain::open(service)?));
+    #[cfg(target_os = "windows")]
+    return Ok(Box::new(super::keyring_windows::open(service)?));
+    #[cfg(target_os = "linux")]
+    return Ok(Box::new(super::keyring_linux::open(service)?));
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         let _ = service;
         Err(RemoteError::NoKeyring)
     }
+}
+
+/// A [`TokenStore`] backed by any [`keyring_core::api::CredentialStore`] under a chosen service name.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(super) struct KeyringTokenStore {
+    store: std::sync::Arc<keyring_core::api::CredentialStore>,
+    service: String,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+impl KeyringTokenStore {
+    pub(super) fn new(
+        store: std::sync::Arc<keyring_core::api::CredentialStore>,
+        service: &str,
+    ) -> Self {
+        KeyringTokenStore {
+            store,
+            service: service.to_string(),
+        }
+    }
+
+    fn entry(&self, account: &str) -> Result<keyring_core::Entry, RemoteError> {
+        self.store
+            .build(&self.service, account, None)
+            .map_err(keyring_error)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+impl TokenStore for KeyringTokenStore {
+    fn get(&self, instance: &Instance) -> Result<Option<Token>, RemoteError> {
+        self.get_named(instance.url())
+    }
+
+    fn set(&self, instance: &Instance, token: &Token) -> Result<(), RemoteError> {
+        self.set_named(instance.url(), token)
+    }
+
+    fn delete(&self, instance: &Instance) -> Result<(), RemoteError> {
+        self.delete_named(instance.url())
+    }
+
+    fn get_named(&self, name: &str) -> Result<Option<Token>, RemoteError> {
+        match self.entry(name)?.get_password() {
+            Ok(secret) => Ok(Some(Token::new(secret))),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
+            Err(error) => Err(keyring_error(error)),
+        }
+    }
+
+    fn set_named(&self, name: &str, token: &Token) -> Result<(), RemoteError> {
+        self.entry(name)?
+            .set_password(token.secret())
+            .map_err(keyring_error)
+    }
+
+    fn delete_named(&self, name: &str) -> Result<(), RemoteError> {
+        match self.entry(name)?.delete_credential() {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+            Err(error) => Err(keyring_error(error)),
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(super) fn keyring_error(error: keyring_core::Error) -> RemoteError {
+    RemoteError::Keyring(match error {
+        // Both carry the stored secret's bytes, which no message may show.
+        keyring_core::Error::BadEncoding(_) | keyring_core::Error::BadDataFormat(..) => {
+            "the stored token is unreadable".to_string()
+        }
+        other => other.to_string(),
+    })
 }
 
 /// Time for the polling loop, so a test can run it without waiting.

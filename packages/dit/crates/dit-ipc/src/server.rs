@@ -1,20 +1,17 @@
-//! The app's side of the socket: one running instance, one listener, a [`Handler`] that answers.
+//! The app's side of the local IPC connection: one running instance, one listener, a [`Handler`]
+//! that answers.
 //!
-//! The instance that holds `dit.sock.lock` owns `dit.sock`. A socket file found there is a crashed app's, whatever
-//! its age: the lock says nobody else answers for it, so it is replaced, not probed.
+//! The instance that holds `dit.sock.lock` owns the endpoint for `dit.sock` (a private Unix
+//! domain socket on Unix, or a current-user Windows named pipe on Windows).
 
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufReader, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 use crate::IpcError;
-use crate::protocol::{Body, Done, Frame, Op, Request, Run, Stream, VERSION};
+use crate::protocol::{Body, Done, Frame, Op, Request, Run, Stream as WireStream, VERSION};
+use crate::transport::{AcceptLoop, Listener, Stream};
 use crate::wire::{MAX_REQUEST_BYTES, read_line, write_line};
 
 /// What the app does for a client.
@@ -27,18 +24,17 @@ pub trait Handler: Send + Sync + 'static {
     fn show_panel(&self);
 }
 
-/// The right to answer on a socket: the instance lock held, the socket bound.
-#[must_use = "the socket answers only once serve is called"]
+/// The right to answer on a local IPC endpoint: the instance lock held, the listener bound.
+#[must_use = "the server answers only once serve is called"]
 pub struct Server {
-    listener: UnixListener,
-    path: PathBuf,
+    listener: Listener,
     lock: File,
 }
 
 impl Server {
-    /// Takes the instance lock beside `path` and binds the socket there with mode 0600. `None` when another
-    /// instance holds the lock: the caller is the second instance and should [`Client::show_panel`] on `path`,
-    /// then exit. A socket file a crashed instance left is replaced.
+    /// Takes the instance lock beside `path` and binds the private local IPC endpoint for it.
+    /// `None` when another instance holds the lock: the caller is the second instance and should
+    /// [`Client::show_panel`] on `path`, then exit.
     ///
     /// [`Client::show_panel`]: crate::Client::show_panel
     pub fn claim(path: &Path) -> Result<Option<Server>, IpcError> {
@@ -64,90 +60,31 @@ impl Server {
                 return Err(IpcError::io(format!("lock {}", lock_path.display()), error));
             }
         }
-        let listener =
-            bind_private(path).map_err(|e| IpcError::io(format!("bind {}", path.display()), e))?;
-        Ok(Some(Server {
-            listener,
-            path: path.to_path_buf(),
-            lock,
-        }))
+        let listener = Listener::bind(path)?;
+        Ok(Some(Server { listener, lock }))
     }
 
     /// Answers clients through `handler` on a thread of its own, a thread for each connection, until the
     /// returned [`Serving`] is dropped.
     pub fn serve(self, handler: Arc<dyn Handler>) -> Serving {
-        let stop = Arc::new(AtomicBool::new(false));
-        let accepting = {
-            let stop = stop.clone();
-            let listener = self.listener;
-            thread::spawn(move || accept(&listener, &handler, &stop))
-        };
+        let accept = self.listener.serve(handler, connection);
         Serving {
-            path: self.path,
-            stop,
-            accepting: Some(accepting),
+            _accept: accept,
             _lock: self.lock,
         }
     }
 }
 
-/// A running server. Dropping it stops accepting, removes the socket and releases the instance lock, in that
-/// order, so a successor never has its fresh socket removed by its predecessor.
+/// A running server. Dropping it stops accepting, tears down the endpoint, and only then releases
+/// the instance lock (field drop order), so a successor never has its fresh endpoint removed by
+/// its predecessor.
 pub struct Serving {
-    path: PathBuf,
-    stop: Arc<AtomicBool>,
-    accepting: Option<JoinHandle<()>>,
+    _accept: AcceptLoop,
     _lock: File,
 }
 
-impl Drop for Serving {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        // A blocked accept returns for a connection; this one is only there to be that.
-        let _ = UnixStream::connect(&self.path);
-        if let Some(accepting) = self.accepting.take() {
-            let _ = accepting.join();
-        }
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
-/// Binds the socket with no moment at which another user could connect: it is made inside a directory only this
-/// user can enter, given its mode there, and renamed into place, which also replaces a stale socket in one step.
-fn bind_private(path: &Path) -> io::Result<UnixListener> {
-    let parent = path.parent().unwrap_or(Path::new("."));
-    let staging = parent.join(format!(".{}", std::process::id()));
-    let _ = fs::remove_dir_all(&staging);
-    DirBuilder::new().mode(0o700).create(&staging)?;
-    let bound = (|| {
-        let staged = staging.join("s");
-        let listener = UnixListener::bind(&staged)?;
-        fs::set_permissions(&staged, fs::Permissions::from_mode(0o600))?;
-        fs::rename(&staged, path)?;
-        Ok(listener)
-    })();
-    let _ = fs::remove_dir_all(&staging);
-    bound
-}
-
-fn accept(listener: &UnixListener, handler: &Arc<dyn Handler>, stop: &AtomicBool) {
-    for stream in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        match stream {
-            Ok(stream) => {
-                let handler = handler.clone();
-                thread::spawn(move || connection(&*handler, stream));
-            }
-            // A connection that fell over before it was accepted is not the listener's end.
-            Err(_) => thread::sleep(Duration::from_millis(50)),
-        }
-    }
-}
-
 /// Answers a client's requests until it hangs up. A write that fails ends the connection: the client is gone.
-fn connection(handler: &dyn Handler, stream: UnixStream) {
+fn connection(handler: &dyn Handler, stream: Stream) {
     let Ok(read_half) = stream.try_clone() else {
         return;
     };
@@ -185,7 +122,7 @@ fn connection(handler: &dyn Handler, stream: UnixStream) {
     }
 }
 
-fn answer(handler: &dyn Handler, request: Request, writer: &mut UnixStream) -> io::Result<()> {
+fn answer(handler: &dyn Handler, request: Request, writer: &mut Stream) -> io::Result<()> {
     let id = request.id;
     match request.body {
         Body::Op { op: Op::Ping } => write_line(writer, &Frame::Ok { id, ok: true }),
@@ -212,7 +149,7 @@ fn refusal(id: u64, error: String) -> Frame {
 
 /// A command's stderr as frames: one for each write, holding back the end of a character a write split.
 struct StderrFrames<'a> {
-    writer: &'a mut UnixStream,
+    writer: &'a mut Stream,
     id: u64,
     carry: Vec<u8>,
 }
@@ -228,7 +165,7 @@ impl StderrFrames<'_> {
             self.writer,
             &Frame::Stderr {
                 id: self.id,
-                stream: Stream::Stderr,
+                stream: WireStream::Stderr,
                 text,
             },
         )

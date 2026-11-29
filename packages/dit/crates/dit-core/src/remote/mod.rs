@@ -13,8 +13,12 @@ mod client;
 pub mod cover;
 #[cfg(feature = "store")]
 mod hub;
-#[cfg(target_vendor = "apple")]
+#[cfg(target_os = "macos")]
 mod keychain;
+#[cfg(target_os = "linux")]
+mod keyring_linux;
+#[cfg(target_os = "windows")]
+mod keyring_windows;
 mod machines;
 #[cfg(test)]
 mod machines_tests;
@@ -109,8 +113,13 @@ pub struct UserConfig {
 const CONFIG_FILE: &str = "config.toml";
 
 impl UserConfig {
-    /// `dit/config.toml` in the platform's config folder: `~/Library/Application Support` on macOS.
+    /// `dit/config.toml` in the platform's config folder (`~/Library/Application Support` on
+    /// macOS, `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` on Linux), or `config.toml` inside
+    /// `DIT_CONFIG_DIR` when set.
     pub fn default_path() -> Result<PathBuf, RemoteError> {
+        if let Some(dir) = std::env::var_os("DIT_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+            return Ok(PathBuf::from(dir).join(CONFIG_FILE));
+        }
         dirs::config_dir()
             .map(|dir| dir.join("dit").join(CONFIG_FILE))
             .ok_or(RemoteError::NoConfigDir)

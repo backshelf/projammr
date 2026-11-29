@@ -592,7 +592,7 @@ fn locally(cli: Cli, cwd: &Path) -> dit_ipc::Done {
 }
 
 /// The app's answer to this process's command line; `None` when no app is running.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn served(cwd: &Path) -> Result<Option<dit_ipc::Done>, CliError> {
     let Some(path) = dit_ipc::default_path() else {
         return Ok(None);
@@ -619,7 +619,7 @@ fn served(cwd: &Path) -> Result<Option<dit_ipc::Done>, CliError> {
         .map_err(|e| CliError(e.to_string()))
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn served(_cwd: &Path) -> Result<Option<dit_ipc::Done>, CliError> {
     Ok(None)
 }

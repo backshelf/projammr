@@ -116,6 +116,14 @@ impl Fixture {
     }
 }
 
+fn config_folder(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/dit")
+    } else {
+        home.join("dit")
+    }
+}
+
 fn command(dir: &Path, home: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_dit"));
     command
@@ -123,6 +131,8 @@ fn command(dir: &Path, home: &Path, args: &[&str]) -> Command {
         .args(args)
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home)
+        .env("DIT_HOME", home)
+        .env("DIT_CONFIG_DIR", config_folder(home))
         .env("DIT_AUTHOR", "tester")
         .env("DIT_MACHINE", "test");
     command
@@ -1238,9 +1248,7 @@ fn config_push_samples_takes_only_on_or_off() {
 #[test]
 fn script_install_puts_the_files_in_the_user_library_and_status_reads_them_back() {
     let fixture = Fixture::new();
-    let folder = fixture
-        .home
-        .join("Music/Ableton/User Library/Remote Scripts/dit");
+    let folder = Ableton.script_kit(&fixture.home).unwrap().folder;
 
     let before = fixture.json(&["script", "status"]);
     assert_eq!(before["scripts"][0]["installed"], false);
@@ -1619,8 +1627,12 @@ mod backfill {
         let output = fixture.dit(&["backfill"]);
 
         assert!(output.status.success(), "{}", stderr(&output));
+        let expected_prefix = format!(
+            "~/{}  1 set  ",
+            Path::new("Music").join("Demo Project").display()
+        );
         assert!(
-            stdout(&output).starts_with("~/Music/Demo Project  1 set  "),
+            stdout(&output).starts_with(&expected_prefix),
             "{}",
             stdout(&output)
         );

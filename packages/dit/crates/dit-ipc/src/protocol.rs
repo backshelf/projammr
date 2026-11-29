@@ -31,13 +31,19 @@ pub struct Env {
 }
 
 impl Env {
-    /// This process's own variables.
+    /// This process's own variables. Falls back from `USER` to `USERNAME` on Windows when `USER`
+    /// is unset or empty.
     pub fn from_process() -> Self {
-        let var = |name| std::env::var(name).ok();
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Reads the command environment from an arbitrary lookup function.
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+        let non_empty = |name| get(name).filter(|value| !value.is_empty());
         Env {
-            author: var("DIT_AUTHOR"),
-            user: var("USER"),
-            machine: var("DIT_MACHINE"),
+            author: non_empty("DIT_AUTHOR"),
+            user: non_empty("USER").or_else(|| non_empty("USERNAME")),
+            machine: non_empty("DIT_MACHINE"),
         }
     }
 }
@@ -194,5 +200,28 @@ mod tests {
                 "{line}"
             );
         }
+    }
+
+    #[test]
+    fn env_falls_back_to_username_when_user_is_unset_or_empty() {
+        let env = Env::from_lookup(|name| match name {
+            "USERNAME" => Some("winuser".to_string()),
+            _ => None,
+        });
+        assert_eq!(env.user.as_deref(), Some("winuser"));
+
+        let env = Env::from_lookup(|name| match name {
+            "USER" => Some(String::new()),
+            "USERNAME" => Some("winuser".to_string()),
+            _ => None,
+        });
+        assert_eq!(env.user.as_deref(), Some("winuser"));
+
+        let env = Env::from_lookup(|name| match name {
+            "USER" => Some("unixuser".to_string()),
+            "USERNAME" => Some("winuser".to_string()),
+            _ => None,
+        });
+        assert_eq!(env.user.as_deref(), Some("unixuser"));
     }
 }

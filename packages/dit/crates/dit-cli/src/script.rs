@@ -66,7 +66,7 @@ fn row(daw: &dyn Daw, home: &std::path::Path, install: bool) -> Result<Option<Ki
 
 /// Installs (or checks) the script of every DAW that has one, under the user's home.
 pub fn script(install: bool) -> Result<ScriptResult, CliError> {
-    let home = dirs::home_dir().ok_or_else(|| CliError("No home folder.".to_string()))?;
+    let home = crate::context::home_dir().ok_or_else(|| CliError("No home folder.".to_string()))?;
     let registry = registry();
     let mut scripts = Vec::new();
     for daw in registry.all() {

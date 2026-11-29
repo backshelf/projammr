@@ -12,6 +12,15 @@ use dit_daemon::backfill::BackfillControl;
 use dit_daemon::renders::RenderControl;
 pub use dit_ipc::Env;
 
+/// The user's home folder, or `DIT_HOME` when set (used by tests on Windows where `dirs::home_dir`
+/// queries `SHGetKnownFolderPath` rather than `HOME`).
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("DIT_HOME").filter(|dir| !dir.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    dirs::home_dir()
+}
+
 /// Where a command gets the user config and a signed-in connection.
 pub trait RemoteSource: Send + Sync {
     /// The user config's file.
@@ -88,7 +97,7 @@ impl<'a> Context<'a> {
         writeln!(self.err, "{line}").is_ok()
     }
 
-    /// Who commits: `DIT_AUTHOR`, else `USER`, else `unknown`.
+    /// Who commits: `DIT_AUTHOR`, else `USER` (falling back to `USERNAME` on Windows), else `unknown`.
     pub(crate) fn author(&self) -> String {
         [&self.env.author, &self.env.user]
             .into_iter()
@@ -154,4 +163,52 @@ fn one_line(error: &str) -> String {
         .map(str::trim)
         .collect::<Vec<_>>()
         .join(": ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn author_from(lookup: impl Fn(&str) -> Option<String>) -> String {
+        let mut sink = std::io::sink();
+        let cx = Context::new(Env::from_lookup(lookup), &mut sink, &SystemRemote);
+        cx.author()
+    }
+
+    #[test]
+    fn author_prefers_dit_author_then_user_then_username_then_unknown() {
+        assert_eq!(
+            author_from(|k| match k {
+                "DIT_AUTHOR" => Some("ada".into()),
+                "USER" => Some("unix".into()),
+                "USERNAME" => Some("win".into()),
+                _ => None,
+            }),
+            "ada"
+        );
+        assert_eq!(
+            author_from(|k| match k {
+                "USER" => Some("unix".into()),
+                "USERNAME" => Some("win".into()),
+                _ => None,
+            }),
+            "unix"
+        );
+        assert_eq!(
+            author_from(|k| match k {
+                "USERNAME" => Some("win".into()),
+                _ => None,
+            }),
+            "win"
+        );
+        assert_eq!(
+            author_from(|k| match k {
+                "USER" => Some(String::new()),
+                "USERNAME" => Some("win".into()),
+                _ => None,
+            }),
+            "win"
+        );
+        assert_eq!(author_from(|_| None), "unknown");
+    }
 }

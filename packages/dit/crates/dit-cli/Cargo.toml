@@ -16,11 +16,23 @@ dit-core = { path = "../dit-core" }
 dit-daemon = { path = "../dit-daemon" }
 dit-daws = { path = "../dit-daws" }
 dit-ipc = { path = "../dit-ipc" }
-libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 dit-core = { path = "../dit-core", features = ["test-support"] }
 dit-daw-ableton = { path = "../dit-daw-ableton" }
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Pipes",
+] }
