@@ -702,13 +702,7 @@ impl Place {
     }
 }
 
-/// A path's components, casefolded: the form two sources compare in, since a DAW records the case it was handed
-/// and the filesystem may not agree.
-fn folded(path: &Path) -> Vec<String> {
-    path.components()
-        .map(|component| component.as_os_str().to_string_lossy().to_lowercase())
-        .collect()
-}
+use super::rules::folded;
 
 /// Where the file in `file_dir` sits relative to the set in `set_dir`. `project_folder` is the folder the set's
 /// project lives in, when its DAW makes one; `export_dirs` are the folders the DAW names as its export folders.
@@ -1571,5 +1565,17 @@ mod tests {
     fn a_file_older_than_the_save_says_before() {
         assert_eq!(timing_reason(-3 * MINUTE), "Bounced 3 min before a save");
         assert_eq!(timing_reason(30_000), "Bounced within a minute of a save");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn place_of_matches_canonical_windows_verbatim_project_paths() {
+        let project = Path::new(r"\\?\C:\Users\me\Music\Canopy Project");
+        let file_dir = Path::new(r"C:\Users\me\Music\Canopy Project\Bounces");
+        let empty: [&Path; 0] = [];
+        assert_eq!(
+            place_of(file_dir, project, Some(project), &empty),
+            Place::ProjectSubfolder { depth: 1 }
+        );
     }
 }

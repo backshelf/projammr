@@ -5,7 +5,7 @@
 //! one test that needs the platform's watcher to deliver the file. It is gated like `watch.rs`: it skips, saying so,
 //! where the platform cannot watch or when `DIT_SKIP_FS_TESTS` is set, and every wait has a generous deadline.
 
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,9 +51,23 @@ fn hub() -> MockServer {
     })
 }
 
+fn canonical_plain(path: &Path) -> PathBuf {
+    let canonical = path.canonicalize().unwrap();
+    let Some(text) = canonical.to_str() else {
+        return canonical;
+    };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    canonical
+}
+
 /// A project folder whose set the hub knows as session 11, under a home that holds it.
 fn fixture(instance: &str) -> (PathBuf, Config, PathBuf) {
-    let root = tempfile::tempdir().unwrap().keep().canonicalize().unwrap();
+    let root = canonical_plain(&tempfile::tempdir().unwrap().keep());
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -703,6 +703,7 @@ dependencies = [
  "sha2",
  "strsim",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

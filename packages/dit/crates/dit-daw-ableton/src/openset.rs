@@ -1,12 +1,17 @@
 //! What Live's own files say about the set it has open: `Log.txt` for the documents it loaded and whether it is
 //! running, `Indexer.txt` for the project it is looking at, `Library.cfg` for where the User Library is.
 //!
-//! The formats were read from a real Live 12.4.6 on macOS (`~/Library/Preferences/Ableton/Live 12.4.6/`): a log line
-//! is `<local ISO time>: info: <text>`; a run begins with `info: Started: Live <version> Build: <id>` and ends with
-//! `info: Live App: GlobalExit(): Start`; every document it opens is `info: Loading document "<absolute path>"`,
-//! unescaped; Live also loads the templates and defaults of the User Library as documents, which are not sets.
-//! `Indexer.txt` says `info: Configure: CurrentProject: '<project folder>' [Current Project]` a couple of seconds
-//! after a load, and names a temporary project for a set that has not been saved.
+//! Preferences folders by platform:
+//! - macOS: `~/Library/Preferences/Ableton/Live <version>/`
+//! - Windows: `%APPDATA%\Ableton\Live <version>\Preferences\` (or `<home>\AppData\Roaming\Ableton\Live <version>\Preferences\`)
+//! - Linux: `$DIT_ABLETON_PREFS`, `$XDG_CONFIG_HOME/Ableton`, or `~/.config/Ableton` (checking `<version>/Preferences/`
+//!   first so Wine prefixes work out of the box, then `<version>/`)
+//!
+//! A log line is `<local ISO time>: info: <text>`; a run begins with `info: Started: Live <version> Build: <id>` and
+//! ends with `info: Live App: GlobalExit(): Start`; every document it opens is `info: Loading document "<path>"`,
+//! unescaped; Live also loads the templates and defaults of the User Library and its own install resources as
+//! documents, which are not sets. `Indexer.txt` says `info: Configure: CurrentProject: '<project folder>' [Current Project]`
+//! a couple of seconds after a load, and names a temporary project for a set that has not been saved.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -21,9 +26,276 @@ const CURRENT_PROJECT: &str = "Configure: CurrentProject: '";
 /// How much of the end of a log is read first; doubled until the last run's start is in it.
 const FIRST_CHUNK: u64 = 256 * 1024;
 
-/// `<home>/Library/Preferences/Ableton`, where Live keeps a folder per version.
-fn preferences(home: &Path) -> PathBuf {
-    home.join("Library/Preferences/Ableton")
+/// A cross-platform normalized path for comparing paths from `Log.txt`, `Indexer.txt`, and `Library.cfg` regardless
+/// of slash direction (`/` vs `\`), Windows verbatim prefixes, or drive/folder casing on Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NormPath {
+    root: PathRoot,
+    segments: Vec<String>,
+    case_insensitive: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PathRoot {
+    Unix,
+    Drive(char),
+    Unc(String, String),
+    Relative,
+}
+
+impl NormPath {
+    fn from_str(raw: &str) -> Self {
+        let stripped = raw
+            .strip_prefix(r"\\?\UNC\")
+            .map(|rest| format!(r"\\{rest}"))
+            .or_else(|| raw.strip_prefix(r"\\?\").map(str::to_string));
+        let text = stripped.as_deref().unwrap_or(raw);
+        let bytes = text.as_bytes();
+        let (root, rest, case_insensitive) = if let Some(unc_rest) = text.strip_prefix(r"\\") {
+            let mut parts = unc_rest
+                .split(['/', '\\'])
+                .filter(|segment| !segment.is_empty());
+            let host = parts.next().unwrap_or("").to_lowercase();
+            let share = parts.next().unwrap_or("").to_lowercase();
+            let segments: Vec<String> = parts
+                .filter(|segment| *segment != ".")
+                .map(str::to_lowercase)
+                .collect();
+            return NormPath {
+                root: PathRoot::Unc(host, share),
+                segments,
+                case_insensitive: true,
+            };
+        } else if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            let drive = (bytes[0] as char).to_ascii_lowercase();
+            (PathRoot::Drive(drive), &text[2..], true)
+        } else if text.starts_with('/') || text.starts_with('\\') {
+            (PathRoot::Unix, text, cfg!(windows))
+        } else {
+            (PathRoot::Relative, text, cfg!(windows))
+        };
+
+        let segments = rest
+            .split(['/', '\\'])
+            .filter(|segment| !segment.is_empty() && *segment != ".")
+            .map(|segment| {
+                if case_insensitive {
+                    segment.to_lowercase()
+                } else {
+                    segment.to_string()
+                }
+            })
+            .collect();
+
+        NormPath {
+            root,
+            segments,
+            case_insensitive,
+        }
+    }
+
+    fn from_path(path: &Path) -> Self {
+        Self::from_str(&path.to_string_lossy())
+    }
+
+    fn starts_with(&self, prefix: &NormPath) -> bool {
+        if self.root != prefix.root || self.segments.len() < prefix.segments.len() {
+            return false;
+        }
+        let fold = self.case_insensitive || prefix.case_insensitive;
+        self.segments.iter().zip(&prefix.segments).all(|(a, b)| {
+            if fold {
+                a.eq_ignore_ascii_case(b)
+            } else {
+                a == b
+            }
+        })
+    }
+
+    fn join_segment(&self, segment: &str) -> Self {
+        let mut joined = self.clone();
+        joined.segments.push(if joined.case_insensitive {
+            segment.to_lowercase()
+        } else {
+            segment.to_string()
+        });
+        joined
+    }
+
+    fn parent(&self) -> Option<Self> {
+        if self.segments.is_empty() {
+            return None;
+        }
+        let mut parent = self.clone();
+        parent.segments.pop();
+        Some(parent)
+    }
+
+    fn same_as(&self, other: &NormPath) -> bool {
+        self.root == other.root
+            && self.segments.len() == other.segments.len()
+            && self.starts_with(other)
+    }
+
+    fn has_segment_ci(&self, target: &str) -> bool {
+        self.segments
+            .iter()
+            .any(|segment| segment.eq_ignore_ascii_case(target))
+    }
+}
+
+/// Environment overrides consulted when locating Ableton's preferences folder for a `home` directory.
+#[cfg(any(not(target_os = "macos"), test))]
+#[derive(Debug, Default)]
+struct PrefsEnv {
+    #[cfg(any(target_os = "windows", test))]
+    appdata: Option<PathBuf>,
+    #[cfg(any(target_os = "windows", test))]
+    userprofile: Option<PathBuf>,
+    #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+    xdg_config_home: Option<PathBuf>,
+    #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+    home_env: Option<PathBuf>,
+    #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+    ableton_prefs: Option<PathBuf>,
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+impl PrefsEnv {
+    #[cfg(not(target_os = "macos"))]
+    fn from_process() -> Self {
+        let non_empty = |key: &str| {
+            std::env::var_os(key)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        };
+        PrefsEnv {
+            #[cfg(any(target_os = "windows", test))]
+            appdata: non_empty("APPDATA"),
+            #[cfg(any(target_os = "windows", test))]
+            userprofile: non_empty("USERPROFILE"),
+            #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+            xdg_config_home: non_empty("XDG_CONFIG_HOME"),
+            #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+            home_env: non_empty("HOME"),
+            #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+            ableton_prefs: non_empty("DIT_ABLETON_PREFS"),
+        }
+    }
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn push_unique(dirs: &mut Vec<PathBuf>, candidate: PathBuf) {
+    let norm = NormPath::from_path(&candidate);
+    if !dirs
+        .iter()
+        .any(|existing| NormPath::from_path(existing).same_as(&norm))
+    {
+        dirs.push(candidate);
+    }
+}
+
+/// Candidate folders under which Live stores `Live <version>` preferences directories on macOS.
+#[cfg(any(target_os = "macos", test))]
+fn macos_preferences_dirs(home: &Path) -> Vec<PathBuf> {
+    vec![home.join("Library/Preferences/Ableton")]
+}
+
+/// Candidate folders under which Live stores `Live <version>` preferences directories on Windows:
+/// `%APPDATA%\Ableton` when `home` is the active user profile (or contains `%APPDATA%`), plus
+/// `<home>\AppData\Roaming\Ableton`.
+#[cfg(any(target_os = "windows", test))]
+fn windows_preferences_dirs(home: &Path, env: &PrefsEnv) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let home_norm = NormPath::from_path(home);
+    if let Some(appdata) = &env.appdata {
+        let appdata_norm = NormPath::from_path(appdata);
+        let matches_profile = env
+            .userprofile
+            .as_deref()
+            .is_some_and(|profile| NormPath::from_path(profile).same_as(&home_norm));
+        if matches_profile || appdata_norm.starts_with(&home_norm) {
+            push_unique(&mut dirs, appdata.join("Ableton"));
+        }
+    }
+    push_unique(
+        &mut dirs,
+        home.join("AppData").join("Roaming").join("Ableton"),
+    );
+    dirs
+}
+
+/// Candidate folders under which Live stores `Live <version>` preferences directories on Linux:
+/// `$DIT_ABLETON_PREFS` if set, `$XDG_CONFIG_HOME/Ableton` when `home` matches `$HOME` (or contains
+/// `$XDG_CONFIG_HOME`), and `<home>/.config/Ableton`.
+#[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
+fn linux_preferences_dirs(home: &Path, env: &PrefsEnv) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(override_dir) = &env.ableton_prefs {
+        push_unique(&mut dirs, override_dir.clone());
+    }
+    let home_norm = NormPath::from_path(home);
+    if let Some(xdg) = &env.xdg_config_home {
+        let xdg_norm = NormPath::from_path(xdg);
+        let matches_home = env
+            .home_env
+            .as_deref()
+            .is_some_and(|env_home| NormPath::from_path(env_home).same_as(&home_norm));
+        if matches_home || xdg_norm.starts_with(&home_norm) {
+            push_unique(&mut dirs, xdg.join("Ableton"));
+        }
+    }
+    push_unique(&mut dirs, home.join(".config").join("Ableton"));
+    dirs
+}
+
+/// Candidate parent directories containing `Live <version>` folders for `home` on the current OS.
+fn preferences_dirs(home: &Path) -> Vec<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        macos_preferences_dirs(home)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows_preferences_dirs(home, &PrefsEnv::from_process())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        linux_preferences_dirs(home, &PrefsEnv::from_process())
+    }
+}
+
+/// Default parent of `User Library` when `Library.cfg` does not move it:
+/// `~/Documents/Ableton` on Windows, `~/Music/Ableton` on macOS and Linux.
+fn default_user_library_root(home: &Path) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        home.join("Documents").join("Ableton")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        home.join("Music").join("Ableton")
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_prefs_version_dir(home: &Path, version: &str) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        home.join("Library/Preferences/Ableton").join(version)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        home.join("AppData")
+            .join("Roaming")
+            .join("Ableton")
+            .join(version)
+            .join("Preferences")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        home.join(".config").join("Ableton").join(version)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,27 +330,40 @@ fn version_of(name: &str) -> Option<Version> {
     Some(Version { numbers, release })
 }
 
+/// Resolves a `Live <version>` directory to the folder holding `Log.txt`, `Indexer.txt`, and `Library.cfg`:
+/// on Windows (and Wine prefixes), Live places those files inside a nested `Preferences` subfolder.
+fn resolve_version_dir(version_dir: PathBuf) -> PathBuf {
+    let nested = version_dir.join("Preferences");
+    if nested.is_dir() { nested } else { version_dir }
+}
+
 /// The newest `Live <version>` preferences folder under `home`, if Live has ever run there.
 pub(crate) fn live_folder(home: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(preferences(home))
-        .ok()?
-        .flatten()
+    live_folder_in(&preferences_dirs(home))
+}
+
+fn live_folder_in(roots: &[PathBuf]) -> Option<PathBuf> {
+    roots
+        .iter()
+        .filter_map(|root| std::fs::read_dir(root).ok())
+        .flat_map(|entries| entries.flatten())
         .filter_map(|entry| {
             let version = version_of(entry.file_name().to_str()?)?;
             entry.path().is_dir().then(|| (version, entry.path()))
         })
         .max()
-        .map(|(_, path)| path)
+        .map(|(_, path)| resolve_version_dir(path))
 }
 
 /// The User Library: `<ProjectPath>/User Library` from `Library.cfg`'s `UserLibrary`, which a producer may have
-/// moved, else Live's default `~/Music/Ableton/User Library`.
+/// moved, else Live's platform default (`Documents\Ableton\User Library` on Windows, `Music/Ableton/User Library`
+/// elsewhere).
 pub(crate) fn user_library(home: &Path) -> PathBuf {
     let configured = live_folder(home)
         .and_then(|folder| std::fs::read_to_string(folder.join("Library.cfg")).ok())
         .and_then(|text| library_root(&text));
     configured
-        .unwrap_or_else(|| home.join("Music/Ableton"))
+        .unwrap_or_else(|| default_user_library_root(home))
         .join("User Library")
 }
 
@@ -158,16 +443,68 @@ fn stamp(line: &str) -> &str {
     line.split(' ').next().unwrap_or("")
 }
 
+fn ends_with_ascii_ci(s: &str, suffix: &str) -> bool {
+    let (bytes, suf) = (s.as_bytes(), suffix.as_bytes());
+    bytes.len() >= suf.len() && bytes[bytes.len() - suf.len()..].eq_ignore_ascii_case(suf)
+}
+
+fn strip_ascii_suffix_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
+    ends_with_ascii_ci(s, suffix).then(|| &s[..s.len() - suffix.len()])
+}
+
+fn starts_with_ascii_ci(s: &str, prefix: &str) -> bool {
+    let (bytes, pre) = (s.as_bytes(), prefix.as_bytes());
+    bytes.len() >= pre.len() && bytes[..pre.len()].eq_ignore_ascii_case(pre)
+}
+
+/// Whether `path` points inside Live's own application bundle or installation resources rather than a producer's set:
+/// macOS `.app` bundles, `App-Resources`, `Resources/Builtin`, or Windows `ProgramData/Ableton` / `Program Files/Ableton`.
+fn is_app_resource(path: &NormPath) -> bool {
+    let has_app_bundle = path
+        .segments
+        .iter()
+        .take(path.segments.len().saturating_sub(1))
+        .any(|segment| segment.len() > 4 && ends_with_ascii_ci(segment, ".app"));
+    if has_app_bundle || path.has_segment_ci("app-resources") {
+        return true;
+    }
+    path.segments.windows(2).any(|pair| {
+        (pair[0].eq_ignore_ascii_case("resources") && pair[1].eq_ignore_ascii_case("builtin"))
+            || ((pair[0].eq_ignore_ascii_case("programdata")
+                || pair[0].eq_ignore_ascii_case("program files")
+                || pair[0].eq_ignore_ascii_case("program files (x86)"))
+                && pair[1].eq_ignore_ascii_case("ableton"))
+    })
+}
+
+/// Whether `path` is a built-in template Live loads for a new unsaved set (e.g. `DefaultLiveSet.als` inside
+/// `Resources/Builtin/Templates` or `App-Resources/Builtin/Templates`).
+fn is_builtin_template(path: &NormPath) -> bool {
+    is_app_resource(path) && path.has_segment_ci("templates")
+}
+
+/// Extracts the project folder from an `Indexer.txt` `Configure: CurrentProject: '<folder>' [Current Project]` line.
+fn current_project_from_line(line: &str) -> Option<(&str, &str)> {
+    let at = line.find(CURRENT_PROJECT)? + CURRENT_PROJECT.len();
+    let rest = &line[at..];
+    let end = rest.rfind("' [").or_else(|| rest.rfind('\''))?;
+    Some((stamp(line), &rest[..end]))
+}
+
 /// What the last run of a log says. `run` is the log from its `Started:` line; `indexer` is any tail of
 /// `Indexer.txt`; `library` is the User Library, whose templates and defaults Live loads as documents.
 ///
-/// A load of a template is a new unsaved set, so the set is none; a load of any other file of the library, or of
-/// something inside an app bundle, is Live's own and says nothing. When `Indexer.txt` names a project after the last
-/// load that is not the set's folder, Live has moved on (to a temporary project, say) and the set is none too.
+/// A load of a template (in the User Library or Live's built-in resources) is a new unsaved set, so the set is none;
+/// a load of any other file of the library, or of something inside Live's own install/app bundle, is Live's own and
+/// says nothing. When `Indexer.txt` names a project after the last load that is not the set's folder, Live has moved
+/// on (to a temporary project, say) and the set is none too.
 pub(crate) fn parse_log(run: &str, indexer: &str, library: &Path) -> LogState {
     let mut state = LogState::default();
+    let mut set_norm: Option<NormPath> = None;
     let mut loaded_at = "";
     let mut started = false;
+    let library_norm = NormPath::from_path(library);
+    let templates_norm = library_norm.join_segment("Templates");
     for line in run.lines() {
         if line.contains(STARTED) {
             started = true;
@@ -175,18 +512,22 @@ pub(crate) fn parse_log(run: &str, indexer: &str, library: &Path) -> LogState {
                 running: true,
                 set: None,
             };
+            set_norm = None;
         } else if line.contains(EXIT) {
             state.running = false;
         } else if let Some(at) = line.find(LOADING) {
             let rest = &line[at + LOADING.len()..];
             let Some(end) = rest.rfind('"') else { continue };
-            let path = PathBuf::from(&rest[..end]);
-            if path.starts_with(library.join("Templates")) {
+            let raw = &rest[..end];
+            let norm = NormPath::from_str(raw);
+            if norm.starts_with(&templates_norm) || is_builtin_template(&norm) {
                 state.set = None;
-            } else if path.starts_with(library) || rest[..end].contains(".app/") {
+                set_norm = None;
+            } else if norm.starts_with(&library_norm) || is_app_resource(&norm) {
                 continue;
             } else {
-                state.set = Some(path);
+                state.set = Some(PathBuf::from(raw));
+                set_norm = Some(norm);
                 loaded_at = stamp(line);
             }
         }
@@ -195,13 +536,14 @@ pub(crate) fn parse_log(run: &str, indexer: &str, library: &Path) -> LogState {
         return LogState::default();
     }
     let current = indexer.lines().rev().find_map(|line| {
-        let at = line.find(CURRENT_PROJECT)? + CURRENT_PROJECT.len();
-        let end = line[at..].find('\'')?;
-        Some((stamp(line), PathBuf::from(&line[at..at + end])))
+        current_project_from_line(line).map(|(at, path)| (at, NormPath::from_str(path)))
     });
-    if let (Some(set), Some((at, project))) = (&state.set, current)
+    if let (Some(norm), Some((at, project))) = (&set_norm, current)
         && at > loaded_at
-        && set.parent() != Some(project.as_path())
+        && norm
+            .parent()
+            .as_ref()
+            .is_none_or(|parent| !parent.same_as(&project))
     {
         state.set = None;
     }
@@ -256,19 +598,32 @@ fn slots_enabled(run: &str) -> Option<bool> {
     (!seen.is_empty()).then(|| surfaces.iter().any(|name| name == "dit"))
 }
 
-/// What a window title names: the set's file name without `.als`, the decoration Live adds removed. Live's title on
-/// macOS is not documented; this takes what is plausible (`Song`, `Song.als`, `Song*`, `Song [Song Project]`,
-/// `Song - Ableton Live 12 Suite`) and answers none for a title that is only the application's name.
+/// Whether a window owner name (macOS app name, Windows/Linux process stem with or without `.exe`) belongs to
+/// Ableton Live: exact `"Live"` or `"Ableton Live"` (and versioned names like `"Ableton Live 12 Suite"`).
+pub(crate) fn owner_matches(owner: &str) -> bool {
+    let trimmed = owner.trim();
+    let stem = strip_ascii_suffix_ci(trimmed, ".exe").unwrap_or(trimmed);
+    stem.eq_ignore_ascii_case("Live")
+        || stem.eq_ignore_ascii_case("Ableton Live")
+        || (stem.len() > "Ableton Live ".len() && starts_with_ascii_ci(stem, "Ableton Live "))
+}
+
+/// What a window title names: the set's file name without `.als`, the decoration Live adds removed. Handles
+/// macOS and Windows titles (`Song`, `Song.als`, `Song*`, `Song [Song Project]`, `Song - Ableton Live 12 Suite`)
+/// and answers none for a title that is only the application's name.
 pub(crate) fn title_stem(title: &str) -> Option<String> {
     let mut name = title.trim();
     if let Some(at) = name.find(" - Ableton Live") {
         name = &name[..at];
     }
-    if let Some(at) = name.rfind(" [") {
+    name = name.trim().trim_end_matches('*').trim();
+    if name.ends_with(']')
+        && let Some(at) = name.rfind(" [")
+    {
         name = &name[..at];
     }
     let name = name.trim().trim_end_matches('*').trim();
-    let name = name.strip_suffix(".als").unwrap_or(name).trim();
+    let name = strip_ascii_suffix_ci(name, ".als").unwrap_or(name).trim();
     let bare = ["", "Live", "Ableton Live", "Untitled"];
     (!bare.contains(&name) && !name.starts_with("Ableton Live ")).then(|| name.to_string())
 }
@@ -386,12 +741,11 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         assert_eq!(
             user_library(home.path()),
-            home.path().join("Music/Ableton/User Library")
+            default_user_library_root(home.path()).join("User Library")
         );
-        let folder = home.path().join("Library/Preferences/Ableton/Live 12.4.6");
+        let folder = test_prefs_version_dir(home.path(), "Live 12.4.6");
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::create_dir_all(home.path().join("Library/Preferences/Ableton/Live 9.7.7"))
-            .unwrap();
+        std::fs::create_dir_all(test_prefs_version_dir(home.path(), "Live 9.7.7")).unwrap();
         std::fs::write(folder.join("Library.cfg"), cfg).unwrap();
         assert_eq!(live_folder(home.path()), Some(folder));
         assert_eq!(
@@ -399,9 +753,98 @@ mod tests {
             PathBuf::from("/Volumes/Samples/Ableton/User Library")
         );
 
-        let beta = home.path().join("Library/Preferences/Ableton/Live 13.0b26");
+        let beta = test_prefs_version_dir(home.path(), "Live 13.0b26");
         std::fs::create_dir_all(&beta).unwrap();
         assert_eq!(live_folder(home.path()), Some(beta));
+    }
+
+    #[test]
+    fn windows_log_and_indexer_handle_drive_letters_mixed_slashes_and_builtin_paths() {
+        let library = Path::new("D:/Users/me/Documents/Ableton/User Library");
+        let run = "\
+2026-11-24T17:51:40.679825: info: Started: Live 12.4.15 Build: 2026-10-16_0bfbf08671\r\n\
+2026-11-24T17:52:35.678374: info: Loading document \"C:\\ProgramData\\Ableton\\Live 12 Suite\\Resources\\Builtin\\Templates\\DefaultLiveSet.als\"\r\n\
+2026-11-24T17:55:17.212842: info: Loading document \"D:\\Users\\me\\Documents\\Ableton\\Don't Stop Project\\Don't Stop.als\"\r\n\
+2026-11-24T17:56:00.000000: info: Loading document \"C:\\ProgramData\\Ableton\\Live 12 Suite\\Resources\\Builtin\\Defaults\\Creating Tracks\\MIDI Track\\Default MIDI Track.als\"\r\n\
+2026-11-24T17:56:05.000000: info: Loading document \"d:\\users\\me\\documents\\ableton\\User Library\\Defaults\\Audio Track.als\"\r\n";
+        let indexer = "\
+2026-11-24T17:56:10.000000: info: Configure: CurrentProject: 'd:/Users/me/Documents/Ableton\\Don't Stop Project' [Current Project]\r\n";
+
+        let state = parse_log(run, indexer, library);
+        assert!(state.running);
+        assert_eq!(
+            state.set,
+            Some(PathBuf::from(
+                r"D:\Users\me\Documents\Ableton\Don't Stop Project\Don't Stop.als"
+            ))
+        );
+
+        // Opening a built-in default template after a real set clears the open set (File -> New Live Set).
+        let after_new = format!(
+            "{run}2026-11-24T18:00:00.000000: info: Loading document \"C:\\ProgramData\\Ableton\\Live 12 Suite\\Resources\\Builtin\\Templates\\DefaultLiveSet.als\"\r\n"
+        );
+        assert_eq!(parse_log(&after_new, indexer, library).set, None);
+
+        // Indexer switching to a Temp Project after the load clears the open set.
+        let moved_on = format!(
+            "{indexer}2026-11-24T18:05:00.000000: info: Configure: CurrentProject: 'D:/Users/me/Documents/Ableton/Live Recordings\\2026-11-24 180500 Temp Project' [Current Project]\r\n"
+        );
+        assert_eq!(parse_log(run, &moved_on, library).set, None);
+    }
+
+    #[test]
+    fn preferences_dirs_resolve_for_macos_windows_and_linux() {
+        let mac_home = Path::new("/Users/me");
+        assert_eq!(
+            macos_preferences_dirs(mac_home),
+            vec![PathBuf::from("/Users/me/Library/Preferences/Ableton")]
+        );
+
+        let win_home = Path::new(r"C:\Users\me");
+        let win_env = PrefsEnv {
+            appdata: Some(PathBuf::from(r"D:\Roaming")),
+            userprofile: Some(PathBuf::from(r"c:\users\me")),
+            ..PrefsEnv::default()
+        };
+        assert_eq!(
+            windows_preferences_dirs(win_home, &win_env),
+            vec![
+                PathBuf::from(r"D:\Roaming").join("Ableton"),
+                win_home.join("AppData").join("Roaming").join("Ableton"),
+            ]
+        );
+        // An isolated temp home does not pick up another profile's %APPDATA%.
+        let isolated = Path::new(r"C:\Temp\isolated-home");
+        assert_eq!(
+            windows_preferences_dirs(isolated, &win_env),
+            vec![isolated.join("AppData").join("Roaming").join("Ableton")]
+        );
+
+        let linux_home = Path::new("/home/me");
+        let linux_env = PrefsEnv {
+            ableton_prefs: Some(PathBuf::from(
+                "/home/me/.wine/drive_c/users/me/AppData/Roaming/Ableton",
+            )),
+            xdg_config_home: Some(PathBuf::from("/home/me/.xdg")),
+            home_env: Some(PathBuf::from("/home/me")),
+            ..PrefsEnv::default()
+        };
+        assert_eq!(
+            linux_preferences_dirs(linux_home, &linux_env),
+            vec![
+                PathBuf::from("/home/me/.wine/drive_c/users/me/AppData/Roaming/Ableton"),
+                PathBuf::from("/home/me/.xdg/Ableton"),
+                PathBuf::from("/home/me/.config/Ableton"),
+            ]
+        );
+    }
+
+    #[test]
+    fn live_folder_in_prefers_nested_preferences_dir_when_present() {
+        let root = tempfile::tempdir().unwrap();
+        let nested = root.path().join("Live 12.4.15").join("Preferences");
+        std::fs::create_dir_all(&nested).unwrap();
+        assert_eq!(live_folder_in(&[root.path().to_path_buf()]), Some(nested));
     }
 
     #[test]
@@ -483,5 +926,32 @@ mod tests {
         for title in ["", "Live", "Ableton Live 12 Suite", "  "] {
             assert_eq!(title_stem(title), None, "{title}");
         }
+    }
+
+    #[test]
+    fn non_ascii_utf8_titles_owners_and_paths_do_not_panic() {
+        // "Über" is 5 bytes (4 chars) where `len - 4` falls inside the leading 2-byte UTF-8 char.
+        assert_eq!(title_stem("Über").as_deref(), Some("Über"));
+        assert_eq!(title_stem("Über.ALS").as_deref(), Some("Über"));
+        assert_eq!(
+            title_stem("日本語 - Ableton Live 12 Suite").as_deref(),
+            Some("日本語")
+        );
+        assert!(!owner_matches("Über"));
+        assert!(!owner_matches("日本語.exe"));
+        assert!(!owner_matches("日本語テストアプリ"));
+
+        let run = "\
+2026-11-24T17:51:40.000000: info: Started: Live 12.4.15 Build: x\n\
+2026-11-24T17:55:00.000000: info: Loading document \"C:\\Users\\me\\Über\\日本語.als\"\n";
+        let state = parse_log(
+            run,
+            "",
+            Path::new(r"C:\Users\me\Documents\Ableton\User Library"),
+        );
+        assert_eq!(
+            state.set,
+            Some(PathBuf::from(r"C:\Users\me\Über\日本語.als"))
+        );
     }
 }

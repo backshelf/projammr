@@ -150,42 +150,79 @@ fn size_of(folder: &Path) -> u64 {
     total
 }
 
-/// The sync service a path sits in, going by where each keeps its folder on a Mac: iCloud Drive under
-/// `~/Library/Mobile Documents`, the other providers' folders under `~/Library/CloudStorage/<Provider>[-account]`,
-/// and an older folder named for the service (`~/Dropbox`).
+/// Splits a path into non-empty segments across both `/` and `\`, stripping any Windows verbatim prefix (`\\?\`)
+/// and reporting whether the path starts with a Windows drive prefix (e.g. `G:\...`).
+fn path_segments(path: &Path) -> (bool, Vec<String>) {
+    let raw = path.to_string_lossy();
+    let stripped = raw
+        .strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .or_else(|| raw.strip_prefix(r"\\?\").map(str::to_string));
+    let text = stripped.as_deref().unwrap_or(&raw);
+    let bytes = text.as_bytes();
+    let has_drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let rest = if has_drive { &text[2..] } else { text };
+    let parts = rest
+        .split(['/', '\\'])
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_string)
+        .collect();
+    (has_drive, parts)
+}
+
+/// The sync service a path sits in, across macOS, Windows, and Linux:
+/// - macOS: iCloud Drive under `~/Library/Mobile Documents`, File Provider folders under
+///   `~/Library/CloudStorage/<Provider>[-account]`, and top-level provider folders (`~/Dropbox`).
+/// - Windows: `OneDrive` / `OneDrive - <Org>`, `Dropbox` / `Dropbox (<Account>)`, `Google Drive` /
+///   `Google Drive - <Account>` or Google Drive for Desktop virtual drive roots (`G:\My Drive`, `G:\Shared drives`),
+///   `iCloudDrive` / `iCloud Drive`, and `Box Sync`.
 pub fn synced_by(path: &Path) -> Option<&'static str> {
     const CLOUD: [(&str, &str); 4] = [
-        ("Dropbox", "Dropbox"),
-        ("GoogleDrive", "Google Drive"),
-        ("OneDrive", "OneDrive"),
-        ("Box", "Box"),
+        ("dropbox", "Dropbox"),
+        ("googledrive", "Google Drive"),
+        ("onedrive", "OneDrive"),
+        ("box", "Box"),
     ];
-    let parts: Vec<&str> = path
-        .components()
-        .filter_map(|part| part.as_os_str().to_str())
-        .collect();
-    if parts
+    let (has_drive, parts) = path_segments(path);
+    let lowered: Vec<String> = parts.iter().map(|part| part.to_lowercase()).collect();
+
+    if lowered
         .windows(2)
-        .any(|pair| pair == ["Library", "Mobile Documents"])
+        .any(|pair| pair[0] == "library" && pair[1] == "mobile documents")
     {
         return Some("iCloud Drive");
     }
-    if let Some(at) = parts
+    if let Some(at) = lowered
         .windows(2)
-        .position(|pair| pair == ["Library", "CloudStorage"])
+        .position(|pair| pair[0] == "library" && pair[1] == "cloudstorage")
     {
-        let provider = parts.get(at + 2)?;
+        let provider = lowered.get(at + 2)?;
         return CLOUD
             .iter()
             .find(|(prefix, _)| provider.starts_with(prefix))
             .map(|(_, name)| *name);
     }
-    parts.iter().find_map(|part| match *part {
-        "Dropbox" => Some("Dropbox"),
-        "iCloud Drive" => Some("iCloud Drive"),
-        "Google Drive" => Some("Google Drive"),
-        "OneDrive" => Some("OneDrive"),
-        _ => None,
+    // Google Drive for Desktop on Windows mounts a virtual drive letter with `My Drive` or `Shared drives` at root.
+    if has_drive
+        && let Some(first) = lowered.first()
+        && (first == "my drive" || first == "shared drives")
+    {
+        return Some("Google Drive");
+    }
+    lowered.iter().find_map(|part| {
+        if part == "dropbox" || (part.starts_with("dropbox (") && part.ends_with(')')) {
+            Some("Dropbox")
+        } else if part == "icloud drive" || part == "iclouddrive" {
+            Some("iCloud Drive")
+        } else if part == "google drive" || part.starts_with("google drive - ") {
+            Some("Google Drive")
+        } else if part == "onedrive" || part.starts_with("onedrive - ") {
+            Some("OneDrive")
+        } else if part == "box sync" {
+            Some("Box")
+        } else {
+            None
+        }
     })
 }
 
@@ -261,6 +298,10 @@ mod tests {
         project(&base.join("kept/ok Project"));
         project(&base.join(".hidden/h Project"));
         project(&base.join("Library/Application Support/l Project"));
+        project(&base.join("AppData/Roaming/w Project"));
+        project(&base.join("$RECYCLE.BIN/r Project"));
+        project(&base.join("System Volume Information/v Project"));
+        project(&base.join(".local/share/Trash/files/x Project"));
         project(&base.join("node_modules/n Project"));
         project(&base.join(".Trash/t Project"));
         project(&base.join("Trash/t Project"));
@@ -464,6 +505,27 @@ mod tests {
                 "iCloud Drive",
             ),
             ("/Users/me/iCloud Drive/p", "iCloud Drive"),
+            // Windows cloud-sync folder layouts (including verbatim `\\?\` canonicalized paths).
+            (r"C:\Users\me\OneDrive\Music\song Project", "OneDrive"),
+            (
+                r"\\?\C:\Users\me\OneDrive - Personal\Ableton\song Project",
+                "OneDrive",
+            ),
+            (r"C:\Users\me\OneDrive - Acme Corp\Projects\p", "OneDrive"),
+            (
+                r"C:\Users\me\Google Drive\Music\song Project",
+                "Google Drive",
+            ),
+            (
+                r"C:\Users\me\Google Drive - Studio\song Project",
+                "Google Drive",
+            ),
+            (r"G:\My Drive\Ableton\song Project", "Google Drive"),
+            (r"\\?\G:\Shared drives\Band\song Project", "Google Drive"),
+            (r"C:\Users\me\Dropbox\Music\song Project", "Dropbox"),
+            (r"C:\Users\me\Dropbox (Personal)\song Project", "Dropbox"),
+            (r"C:\Users\me\iCloudDrive\song Project", "iCloud Drive"),
+            (r"C:\Users\me\Box Sync\song Project", "Box"),
         ] {
             assert_eq!(synced_by(Path::new(path)), Some(service), "{path}");
         }
@@ -476,6 +538,9 @@ mod tests {
             "/Users/me/Music/Dropbox backup Project",
             "/Users/me/Library/CloudStorage/SomethingElse/p",
             "/Users/me/Library/CloudStorage",
+            r"C:\Users\me\Music\OneDrive backup Project",
+            r"C:\Users\me\Music\My Drive\song Project",
+            r"C:\Users\me\Music\Dropbox backup Project",
         ] {
             assert_eq!(synced_by(Path::new(path)), None, "{path}");
         }

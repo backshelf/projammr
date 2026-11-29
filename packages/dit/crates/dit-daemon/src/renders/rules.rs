@@ -9,6 +9,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::fswatch::strip_verbatim;
+
 use super::score::normalize_title;
 
 /// How long a file must have stayed stable before it is proposed, counted from the moment it became stable.
@@ -61,13 +63,21 @@ pub fn is_stem_name(name: &str) -> bool {
 }
 
 /// Folders and files nothing is offered from, by exact name (casefolded): version control, OS and sync-client
-/// folders, the macOS `Library` and its `Application Support`, trash, and the folders Live keeps its own working
-/// files and its library in. Names starting with a dot are excluded as a class ([`is_excluded_name`]), which covers
-/// `.git`, `.Trash`, `.DS_Store`, `.Spotlight-V100`, `.fseventsd` and the Dropbox folders.
-pub const EXCLUDED_NAMES: [&str; 10] = [
+/// folders (macOS `Library` and `Application Support`, Windows `AppData`, `$RECYCLE.BIN`, `RECYCLER`,
+/// `System Volume Information`, `ProgramData`, Linux `lost+found`, trash), and the folders Live keeps its own
+/// working files and its library in. Names starting with a dot are excluded as a class ([`is_excluded_name`]),
+/// which covers `.git`, `.Trash`, `.Trash-1000`, `.local`, `.cache`, `.DS_Store`, `.Spotlight-V100`, `.fseventsd`
+/// and the Dropbox folders.
+pub const EXCLUDED_NAMES: [&str; 16] = [
     "node_modules",
     "library",
     "application support",
+    "appdata",
+    "$recycle.bin",
+    "recycler",
+    "system volume information",
+    "programdata",
+    "lost+found",
     "trash",
     "backup",
     "samples",
@@ -90,10 +100,11 @@ pub fn is_excluded_name(name: &str) -> bool {
         || is_stem_name(name)
 }
 
-/// A path's components, casefolded: the form two sources compare in, since a DAW records the case it was handed and
-/// the filesystem may not agree.
-fn folded(path: &Path) -> Vec<String> {
-    path.components()
+/// A path's components, casefolded and stripped of any Windows verbatim prefix (`\\?\`): the form two sources
+/// compare in, since a DAW or `fs::canonicalize` may disagree with `notify` on casing or prefix form.
+pub(super) fn folded(path: &Path) -> Vec<String> {
+    strip_verbatim(path)
+        .components()
         .map(|component| component.as_os_str().to_string_lossy().to_lowercase())
         .collect()
 }
@@ -141,7 +152,9 @@ impl Exclusions {
         if self.never_here_holds(path) {
             return true;
         }
-        let skip = if is_under(path, root) {
+        let root = strip_verbatim(root);
+        let path = strip_verbatim(path);
+        let skip = if is_under(&path, &root) {
             root.components().count()
         } else {
             0
@@ -806,5 +819,78 @@ mod tests {
     fn a_clock_that_went_backwards_holds_the_file() {
         assert!(!due_after_hold(1_000_000, 10));
         assert!(!due_after_hold(i64::MAX, i64::MIN));
+    }
+
+    #[test]
+    fn windows_and_linux_os_paths_are_excluded_case_insensitively() {
+        for name in [
+            "AppData",
+            "APPDATA",
+            "appdata",
+            "$RECYCLE.BIN",
+            "$Recycle.Bin",
+            "RECYCLER",
+            "System Volume Information",
+            "ProgramData",
+            "lost+found",
+            ".local",
+            ".cache",
+            ".Trash-1000",
+        ] {
+            assert!(is_excluded_name(name), "{name}");
+        }
+
+        let none: [PathBuf; 0] = [];
+        assert!(excluded(
+            Path::new("/home/me/.local/share/Trash/files/Mix.wav"),
+            &[],
+            &none
+        ));
+        assert!(excluded(
+            Path::new("/home/me/.cache/daw/Mix.wav"),
+            &[],
+            &none
+        ));
+        assert!(excluded(
+            Path::new("/mnt/drive/lost+found/Mix.wav"),
+            &[],
+            &none
+        ));
+
+        let exclusions = Exclusions::new(&[], &[]);
+        // A watched root explicitly inside `.local/share` still excludes `Trash` below it.
+        assert!(exclusions.excludes_below(
+            Path::new("/home/me/.local/share"),
+            Path::new("/home/me/.local/share/Trash/files/Mix.wav")
+        ));
+
+        #[cfg(windows)]
+        {
+            assert!(excluded(
+                Path::new(r"C:\Users\me\AppData\Local\Temp\Mix.wav"),
+                &[],
+                &none
+            ));
+            assert!(excluded(
+                Path::new(r"C:\$RECYCLE.BIN\S-1-5-21\Mix.wav"),
+                &[],
+                &none
+            ));
+            assert!(excluded(
+                Path::new(r"C:\ProgramData\Ableton\Mix.wav"),
+                &[],
+                &none
+            ));
+            // A canonicalized Windows verbatim root (e.g. temp dir under AppData\Local\Temp) matches
+            // ordinary notify paths without tripping on `AppData` above the root.
+            let verbatim_root = Path::new(r"\\?\C:\Users\me\AppData\Local\Temp\work");
+            let ordinary_bounce = Path::new(r"C:\Users\me\AppData\Local\Temp\work\Bounces\Mix.wav");
+            assert!(is_under(ordinary_bounce, verbatim_root));
+            assert!(!exclusions.excludes_below(verbatim_root, ordinary_bounce));
+            assert!(exclusions.excludes_below(
+                verbatim_root,
+                Path::new(r"C:\Users\me\AppData\Local\Temp\work\AppData\Mix.wav")
+            ));
+        }
     }
 }

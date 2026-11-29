@@ -84,7 +84,7 @@ impl Daw for Ableton {
     }
 
     fn app_names(&self) -> &'static [&'static str] {
-        &["Live"]
+        &["Live", "Ableton Live"]
     }
 
     /// Live's own bundle identifier, as `mdls -name kMDItemCFBundleIdentifier` reads it from an installed Live 12.
@@ -105,8 +105,7 @@ impl Daw for Ableton {
     }
 
     fn title_hint(&self, owner: &str, title: &str) -> Option<TitleHint> {
-        self.app_names()
-            .contains(&owner)
+        openset::owner_matches(owner)
             .then(|| openset::title_stem(title))
             .flatten()
             .map(|set_stem| TitleHint { set_stem })
@@ -177,5 +176,30 @@ mod tests {
             Ableton.device_display_name("PluginDevice", "Pro-Q 4"),
             Some("Pro-Q 4".to_string())
         );
+    }
+
+    #[test]
+    fn matches_live_window_owners_across_macos_and_windows_executables() {
+        assert_eq!(Ableton.app_names().first().copied(), Some("Live"));
+        assert_eq!(
+            Ableton.title_hint("Live", "Song - Ableton Live 12 Suite"),
+            Some(TitleHint {
+                set_stem: "Song".into()
+            })
+        );
+        assert_eq!(
+            Ableton.title_hint("Ableton Live 12 Suite", "Song* - Ableton Live 12 Suite"),
+            Some(TitleHint {
+                set_stem: "Song".into()
+            })
+        );
+        assert_eq!(
+            Ableton.title_hint("Ableton Live 13 Beta.exe", "Song - Ableton Live 13 Beta"),
+            Some(TitleHint {
+                set_stem: "Song".into()
+            })
+        );
+        assert_eq!(Ableton.title_hint("Live Server", "Song"), None);
+        assert_eq!(Ableton.title_hint("Finder", "Song"), None);
     }
 }

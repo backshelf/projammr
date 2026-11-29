@@ -37,7 +37,7 @@ type Subscribers = Arc<Mutex<Vec<Subscriber>>>;
 
 /// Removes the Windows verbatim prefix (`\\?\` or `\\?\UNC\`) that `std::fs::canonicalize`
 /// adds, so canonical prefixes match the ordinary paths `notify` emits.
-fn strip_verbatim(path: &Path) -> PathBuf {
+pub(crate) fn strip_verbatim(path: &Path) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path.to_path_buf();
     };

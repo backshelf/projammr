@@ -24,7 +24,7 @@ use crate::Clock;
 use crate::catchup;
 use crate::checkpoint::{self, Outcome};
 use crate::event::{DaemonEvent, Input, OpenSetInfo, Origin};
-use crate::fswatch::{FsEvent, Fswatch, Subscription};
+use crate::fswatch::{FsEvent, Fswatch, Subscription, strip_verbatim};
 use crate::openset::Chain;
 use crate::script::{ScriptEvent, ScriptMessage};
 use crate::segments::{Event as SegmentEvent, Key, Tracker, Upsert};
@@ -285,10 +285,10 @@ impl Daemon {
 
     fn subscribe(&self, root: &Path) -> Option<Subscription> {
         let watch = self.watch.as_ref()?;
-        let dit = root.join(".dit");
+        let dit = strip_verbatim(&root.join(".dit"));
         match watch.fswatch.subscribe(
             root,
-            move |path| !path.starts_with(&dit),
+            move |path| !strip_verbatim(path).starts_with(&dit),
             watch.sender.clone(),
         ) {
             Ok(subscription) => Some(subscription),
@@ -433,9 +433,10 @@ impl Daemon {
 
     /// The repo whose folder holds `path`, the deepest if several do.
     fn repo_of(&self, path: &Path) -> Option<PathBuf> {
+        let normalized = strip_verbatim(path);
         self.repos
             .keys()
-            .filter(|root| path.starts_with(root))
+            .filter(|root| normalized.starts_with(strip_verbatim(root)))
             .max_by_key(|root| root.components().count())
             .cloned()
     }
@@ -446,9 +447,12 @@ impl Daemon {
         let Some(root) = self.repo_of(&event.path) else {
             return;
         };
-        let Ok(rel) = event.path.strip_prefix(&root) else {
+        let normalized_event = strip_verbatim(&event.path);
+        let normalized_root = strip_verbatim(&root);
+        let Ok(rel) = normalized_event.strip_prefix(&normalized_root) else {
             return;
         };
+        let canonical_path = root.join(rel);
         let parts: Vec<_> = rel.components().collect();
         let Some(tracked) = self.repos.get(&root) else {
             return;
@@ -458,8 +462,7 @@ impl Daemon {
             [first, ..] if first.as_os_str() == ".dit" => return,
             [file] => {
                 let name = file.as_os_str().to_string_lossy();
-                let extension = event
-                    .path
+                let extension = canonical_path
                     .extension()
                     .map(|ext| ext.to_string_lossy().to_lowercase());
                 let is_set = extension.is_some_and(|ext| {
@@ -487,7 +490,7 @@ impl Daemon {
                 Kind::Sample
             }
         };
-        self.arm(&root, &event.path, kind);
+        self.arm(&root, &canonical_path, kind);
     }
 
     /// Makes `path` dirty now: a new slot, or another event for the one it has.
@@ -1796,5 +1799,28 @@ mod tests {
         let wav = h.dir.join("Recorded/take.wav");
         h.fs(&wav, false);
         assert!(h.daemon.slots.is_empty());
+    }
+
+    #[test]
+    fn stripped_fs_events_still_match_canonical_windows_repo_roots() {
+        let mut h = with_recorded_set();
+        let set = h.dir.join("Song.fset");
+        write_set(&set, "v2", T0 + 1_000);
+        // Simulate Fswatch stripping `\\?\` from an emitted event path while Daemon holds `canonicalize()`.
+        let stripped = strip_verbatim(&set);
+        h.at(0);
+        h.fs(&stripped, false);
+        h.at(2_100);
+        h.daemon.tick();
+
+        let events = h.drain();
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, origin: Origin::Watch, .. } if file == "Song.fset"
+            )),
+            "expected SaveRecorded for stripped path {}, got {events:?}",
+            stripped.display()
+        );
     }
 }

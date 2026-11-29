@@ -1,4 +1,4 @@
-//! The watcher against the real filesystem event stream (FSEvents on macOS, inotify on Linux).
+//! The watcher against the real filesystem event stream (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows).
 //!
 //! These are the only tests in the crate that depend on timing outside the process, so they are written not to
 //! flake: every wait has a generous deadline, and the end-to-end test rewrites the set again every 8 seconds
@@ -7,7 +7,7 @@
 //! start, such as inotify's instance limit in a container) or when `DIT_SKIP_FS_TESTS` is set, which a CI runner
 //! with an unreliable filesystem can do.
 
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,6 +36,20 @@ fn skip() -> bool {
     false
 }
 
+fn canonical_plain(path: &Path) -> PathBuf {
+    let canonical = path.canonicalize().unwrap();
+    let Some(text) = canonical.to_str() else {
+        return canonical;
+    };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    canonical
+}
+
 #[test]
 fn a_file_created_under_a_subscribed_folder_is_reported_with_its_real_path() {
     if skip() {
@@ -45,7 +59,7 @@ fn a_file_created_under_a_subscribed_folder_is_reported_with_its_real_path() {
         eprintln!("skipped: this platform cannot start a watcher here");
         return;
     };
-    let dir = tempfile::tempdir().unwrap().keep().canonicalize().unwrap();
+    let dir = canonical_plain(&tempfile::tempdir().unwrap().keep());
     let (sender, events) = mpsc::channel::<FsEvent>();
     let Ok(_subscription) = fswatch.subscribe(&dir, |_| true, sender) else {
         eprintln!("skipped: the folder could not be watched");

@@ -34,7 +34,7 @@ mod tests {
     #[test]
     fn the_kit_installs_under_the_user_library_the_cfg_names() {
         let home = tempfile::tempdir().unwrap();
-        let folder = home.path().join("Library/Preferences/Ableton/Live 12.4.6");
+        let folder = openset::test_prefs_version_dir(home.path(), "Live 12.4.6");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(
             folder.join("Library.cfg"),
