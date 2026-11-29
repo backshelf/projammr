@@ -6,13 +6,23 @@ import {
   Rows,
   RowTitle,
 } from "@workspace/ui/components/layout/rows";
+import {
+  DeepDiffExtras,
+  type DeepDiffOutlineProps,
+  type DeepDiffStatus,
+} from "@workspace/ui/components/session-structure/deep-diff-details";
+import { DeepTrackDisclosure } from "@workspace/ui/components/session-structure/deep-diff-disclosure";
 import { TrackSwatch } from "@workspace/ui/components/session-structure/track-swatch";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { keyedByContent } from "@workspace/ui/lib/keyed";
-import type {
-  DeviceRow,
-  StructureDiff,
-  TrackRow,
+import {
+  hasDeepTrackDetails,
+  indexDeepDiffByTrack,
+  type DeepDiffTrackIndex,
+  type DeepTrackDiff,
+  type DeviceRow,
+  type StructureDiff,
+  type TrackRow,
 } from "@workspace/session-diff";
 import {
   type RowNode,
@@ -31,7 +41,7 @@ import {
   IconPiano,
   IconWaveSine,
 } from "@tabler/icons-react";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 
 const KIND_GLYPH: Record<
   SessionTrack["kind"],
@@ -133,11 +143,50 @@ type Columns = {
   disclosure: boolean;
 };
 
+type DeepContext = {
+  index: DeepDiffTrackIndex | null;
+  status: DeepDiffStatus;
+  reason?: string | null;
+  onRequestDeepDiff?: () => void;
+};
+
+function lookupDeepTrack(
+  row: TrackRow,
+  index: DeepDiffTrackIndex | null
+): DeepTrackDiff | undefined {
+  if (!index) return undefined;
+  return index.get({
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    was: row.was,
+    status: row.status,
+  });
+}
+
+function rowHasDeepDetails(
+  row: TrackRow,
+  index: DeepDiffTrackIndex | null
+): boolean {
+  const deepTrack = lookupDeepTrack(row, index);
+  return deepTrack != null && hasDeepTrackDetails(deepTrack);
+}
+
+function subtreeHasDeepDetails(
+  node: RowNode,
+  index: DeepDiffTrackIndex | null
+): boolean {
+  if (!index) return false;
+  if (rowHasDeepDetails(node.row, index)) return true;
+  return node.children.some((child) => subtreeHasDeepDetails(child, index));
+}
+
 function OutlineRow({
   node,
   columns,
   groupCount,
   hideable = false,
+  trailing,
 }: {
   node: RowNode;
   columns: Columns;
@@ -145,6 +194,8 @@ function OutlineRow({
   groupCount?: number;
   /** The row hides while a client shows only what changed. */
   hideable?: boolean;
+  /** Optional trailing slot (such as a deep-diff disclosure button). */
+  trailing?: ReactNode;
 }) {
   const { row } = node;
   const { Icon, title } = KIND_GLYPH[row.kind];
@@ -201,12 +252,51 @@ function OutlineRow({
         </span>
         <DeviceChain row={row} />
       </RowMain>
+      {trailing}
       {groupCount != null && (
         <span className="shrink-0 text-micro text-ink-soft tabular-nums">
           {pluralizeCount(groupCount, "track")}
         </span>
       )}
     </Row>
+  );
+}
+
+/** Leaf track row, wrapped in `DeepTrackDisclosure` when deep-diff props are wired. */
+function LeafOutlineRow({
+  node,
+  columns,
+  hideable,
+  deepContext,
+}: {
+  node: RowNode;
+  columns: Columns;
+  hideable: boolean;
+  deepContext: DeepContext | null;
+}) {
+  if (!deepContext) {
+    return <OutlineRow node={node} columns={columns} hideable={hideable} />;
+  }
+
+  const deepTrack = lookupDeepTrack(node.row, deepContext.index);
+
+  return (
+    <div
+      data-unchanged={hideable ? "" : undefined}
+      className={cn(hideable && UNCHANGED)}
+    >
+      <DeepTrackDisclosure
+        trackName={node.row.name}
+        deepTrack={deepTrack}
+        status={deepContext.status}
+        reason={deepContext.reason}
+        onRequestDeepDiff={deepContext.onRequestDeepDiff}
+      >
+        {(trigger) => (
+          <OutlineRow node={node} columns={columns} trailing={trigger} />
+        )}
+      </DeepTrackDisclosure>
+    </div>
   );
 }
 
@@ -220,13 +310,23 @@ const MAX_GROUP_DEPTH = 16;
 
 /** A group arrives open unless it is large, and always opens when something
  *  inside it changed — a diff can never hide a change behind a shut row. */
-const startsOpen = (node: RowNode): boolean =>
-  subtreeChanged(node) || subtreeSize(node) <= GROUP_COLLAPSE_THRESHOLD;
+const startsOpen = (
+  node: RowNode,
+  deepIndex: DeepDiffTrackIndex | null
+): boolean =>
+  subtreeChanged(node) ||
+  subtreeHasDeepDetails(node, deepIndex) ||
+  subtreeSize(node) <= GROUP_COLLAPSE_THRESHOLD;
 
 /** A node that neither changed nor holds a change, which a client showing
  *  only the changes hides. */
-const unchanged = (node: RowNode): boolean =>
-  node.row.status === "same" && !subtreeChanged(node);
+const unchanged = (
+  node: RowNode,
+  deepIndex: DeepDiffTrackIndex | null
+): boolean =>
+  node.row.status === "same" &&
+  !subtreeChanged(node) &&
+  !subtreeHasDeepDetails(node, deepIndex);
 
 /** A run of two or more unchanged rows, folded behind a native disclosure —
  *  cheaper than showing them, and needs no client JS. A single unchanged row
@@ -234,9 +334,11 @@ const unchanged = (node: RowNode): boolean =>
 function CollapsedRun({
   nodes,
   columns,
+  deepContext,
 }: {
   nodes: RowNode[];
   columns: Columns;
+  deepContext: DeepContext | null;
 }) {
   return (
     <details
@@ -248,7 +350,13 @@ function CollapsedRun({
       </summary>
       <div>
         {nodes.map((node) => (
-          <OutlineRow key={node.row.key} node={node} columns={columns} />
+          <LeafOutlineRow
+            key={node.row.key}
+            node={node}
+            columns={columns}
+            hideable={false}
+            deepContext={deepContext}
+          />
         ))}
       </div>
     </details>
@@ -260,7 +368,11 @@ type Block = { fold: boolean; nodes: RowNode[] };
 /** Consecutive unchanged rows become one foldable block once there are at least
  *  two of them; everything else renders as its own block of one row. A group is
  *  never folded into a run — it carries its own disclosure already. */
-function toBlocks(nodes: RowNode[], collapseUnchanged: boolean): Block[] {
+function toBlocks(
+  nodes: RowNode[],
+  collapseUnchanged: boolean,
+  deepIndex: DeepDiffTrackIndex | null
+): Block[] {
   const blocks: Block[] = [];
   let run: RowNode[] = [];
 
@@ -271,7 +383,11 @@ function toBlocks(nodes: RowNode[], collapseUnchanged: boolean): Block[] {
   };
 
   for (const node of nodes) {
-    if (node.row.status === "same" && node.children.length === 0) {
+    if (
+      node.row.status === "same" &&
+      node.children.length === 0 &&
+      !rowHasDeepDetails(node.row, deepIndex)
+    ) {
       run.push(node);
     } else {
       flushRun();
@@ -289,31 +405,48 @@ function OutlineLevel({
   columns,
   collapseUnchanged,
   depth,
+  deepContext,
 }: {
   nodes: RowNode[];
   columns: Omit<Columns, "disclosure">;
   collapseUnchanged: boolean;
   depth: number;
+  deepContext: DeepContext | null;
 }) {
+  const deepIndex = deepContext?.index ?? null;
   const level: Columns = {
     ...columns,
     disclosure: nodes.some((node) => node.children.length > 0),
   };
 
-  const renderNode = (node: RowNode) =>
-    node.children.length === 0 || depth >= MAX_GROUP_DEPTH ? (
-      <OutlineRow
-        key={node.row.key}
-        node={node}
-        columns={level}
-        hideable={unchanged(node)}
-      />
-    ) : (
+  const renderNode = (node: RowNode) => {
+    if (node.children.length === 0 || depth >= MAX_GROUP_DEPTH) {
+      return (
+        <LeafOutlineRow
+          key={node.row.key}
+          node={node}
+          columns={level}
+          hideable={unchanged(node, deepIndex)}
+          deepContext={deepContext}
+        />
+      );
+    }
+
+    const groupDeepTrack = lookupDeepTrack(node.row, deepIndex);
+    const showGroupDeepDisclosure =
+      deepContext != null &&
+      ((groupDeepTrack != null && hasDeepTrackDetails(groupDeepTrack)) ||
+        (deepContext.status !== "ok" && node.row.status !== "same"));
+
+    return (
       <details
         key={node.row.key}
-        data-unchanged={unchanged(node) ? "" : undefined}
-        className={cn("group/disclosure", unchanged(node) && UNCHANGED)}
-        open={startsOpen(node)}
+        data-unchanged={unchanged(node, deepIndex) ? "" : undefined}
+        className={cn(
+          "group/disclosure",
+          unchanged(node, deepIndex) && UNCHANGED
+        )}
+        open={startsOpen(node, deepIndex)}
       >
         <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
           <OutlineRow
@@ -323,24 +456,48 @@ function OutlineLevel({
           />
         </summary>
         <div className="pl-4">
+          {showGroupDeepDisclosure && deepContext && (
+            <DeepTrackDisclosure
+              trackName={`${node.row.name} group`}
+              deepTrack={groupDeepTrack}
+              status={deepContext.status}
+              reason={deepContext.reason}
+              onRequestDeepDiff={deepContext.onRequestDeepDiff}
+              panelClassName="pl-4"
+            >
+              {(trigger) =>
+                trigger && (
+                  <div className="flex items-center justify-between gap-3 border-t border-rule px-2 py-1.5">
+                    <span className={cn(LABEL, "text-ink-soft")}>
+                      Group bus
+                    </span>
+                    {trigger}
+                  </div>
+                )
+              }
+            </DeepTrackDisclosure>
+          )}
           <OutlineLevel
             nodes={node.children}
             columns={columns}
             collapseUnchanged={collapseUnchanged}
             depth={depth + 1}
+            deepContext={deepContext}
           />
         </div>
       </details>
     );
+  };
 
   return (
     <>
-      {toBlocks(nodes, collapseUnchanged).map((block) =>
+      {toBlocks(nodes, collapseUnchanged, deepIndex).map((block) =>
         block.fold ? (
           <CollapsedRun
             key={`fold-${block.nodes[0]!.row.key}`}
             nodes={block.nodes}
             columns={level}
+            deepContext={deepContext}
           />
         ) : (
           block.nodes.map(renderNode)
@@ -359,17 +516,41 @@ function OutlineLevel({
  * per-device changes are drawn on the same row shape rather than a separate
  * view. Every row carries its index in the flat list (`data-diff-row`), the
  * same index its skyline bar carries.
+ *
+ * When deep-diff props (`deepDiff`, `deepDiffStatus`, `deepDiffReason`,
+ * `onRequestDeepDiff`) are supplied, rows gain keyboard-accessible per-track
+ * disclosures that lazily fetch or render structured mixer, routing, device,
+ * clip, automation, and set-section details.
  */
 export function StructureOutline({
   diff,
   collapseUnchanged = false,
   colors = false,
+  deepDiff,
+  deepDiffStatus,
+  deepDiffReason,
+  onRequestDeepDiff,
 }: {
   diff: StructureDiff;
   collapseUnchanged?: boolean;
   /** The DAW reports track colours, so every row keeps a swatch. */
   colors?: boolean;
-}) {
+} & DeepDiffOutlineProps) {
+  const deepEnabled =
+    deepDiff !== undefined ||
+    deepDiffStatus !== undefined ||
+    onRequestDeepDiff !== undefined;
+  const effectiveStatus: DeepDiffStatus =
+    deepDiffStatus ?? (deepDiff ? "ok" : "idle");
+  const deepContext: DeepContext | null = deepEnabled
+    ? {
+        index: deepDiff ? indexDeepDiffByTrack(deepDiff) : null,
+        status: effectiveStatus,
+        reason: deepDiffReason,
+        onRequestDeepDiff,
+      }
+    : null;
+
   const columns = {
     marks: diff.rows.some((row) => row.status !== "same"),
     colors,
@@ -382,7 +563,11 @@ export function StructureOutline({
         columns={columns}
         collapseUnchanged={collapseUnchanged}
         depth={0}
+        deepContext={deepContext}
       />
+      {deepDiff != null && effectiveStatus === "ok" && (
+        <DeepDiffExtras deepDiff={deepDiff} />
+      )}
       {diff.truncated && (
         <div className="border-t border-rule px-2 py-2.5 text-micro text-ink-soft">
           Larger than is recorded; showing the first 256 tracks.

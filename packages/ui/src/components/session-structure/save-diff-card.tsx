@@ -1,4 +1,5 @@
 import type { SessionSave } from "@workspace/api/api";
+import type { DeepDiffOutlineProps } from "@workspace/ui/components/session-structure/deep-diff-details";
 import { DiffReadouts } from "@workspace/ui/components/session-structure/diff-readouts";
 import { SampleDelta } from "@workspace/ui/components/session-structure/sample-delta";
 import { SetSkyline } from "@workspace/ui/components/session-structure/set-skyline";
@@ -10,6 +11,7 @@ import {
 } from "@workspace/ui/lib/formatters";
 import {
   changedTrackCount,
+  countDeepChanges,
   type SaveDiff,
   type StructureDiff,
 } from "@workspace/session-diff";
@@ -89,6 +91,10 @@ export function SaveDiffCard({
   asOf = new Date(),
   format,
   timeZone,
+  deepDiff,
+  deepDiffStatus,
+  deepDiffReason,
+  onRequestDeepDiff,
   className,
   children,
 }: {
@@ -114,10 +120,12 @@ export function SaveDiffCard({
   className?: string;
   /** What heads the card above its own header, such as a caption. */
   children?: ReactNode;
-}) {
+} & DeepDiffOutlineProps) {
   // Where the newer save was made: the DAW that wrote it and the machine.
   const where = [daw, saves.after.machine].filter(Boolean).join(" · ");
   const formats = format ?? defaultFormatters(timeZone);
+  const hasDeepChanges =
+    deepDiff != null && countDeepChanges(deepDiff).total > 0;
 
   return (
     <Root
@@ -145,7 +153,7 @@ export function SaveDiffCard({
       </header>
       {diff.structure && <SetSkyline structure={diff.structure} />}
       <DiffReadouts readouts={diff.readouts} format={formats} />
-      {!diff.first && !diff.changed && (
+      {!diff.first && !diff.changed && !hasDeepChanges && (
         <p className="text-small text-ink-soft">
           Nothing recorded changed between these saves.
         </p>
@@ -162,6 +170,10 @@ export function SaveDiffCard({
             diff={diff.structure}
             collapseUnchanged={collapseUnchanged}
             colors={diff.colors}
+            deepDiff={deepDiff}
+            deepDiffStatus={deepDiffStatus}
+            deepDiffReason={deepDiffReason}
+            onRequestDeepDiff={onRequestDeepDiff}
           />
         </div>
       )}
