@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  IconPlayerPauseFilled,
-  IconPlayerPlayFilled,
-} from "@tabler/icons-react";
+import { PauseFilled, PlayFilled } from "@backshelf/icons";
 import { Spinner } from "@workspace/ui/components/spinner";
 import {
   AnimatePresence,
@@ -77,9 +74,9 @@ export function PlayGlyph({
       {state === "loading" ? (
         <Spinner />
       ) : state === "pause" ? (
-        <IconPlayerPauseFilled />
+        <PauseFilled />
       ) : (
-        <IconPlayerPlayFilled />
+        <PlayFilled />
       )}
     </GlyphSwap>
   );

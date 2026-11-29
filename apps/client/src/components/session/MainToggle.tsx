@@ -3,7 +3,7 @@
 import { setSessionMain } from "@/actions/sessions";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
-import { IconStar, IconStarFilled } from "@tabler/icons-react";
+import { Star, StarFilled } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
@@ -46,17 +46,17 @@ export default function MainToggle({
               onClick={() => toggle(!main)}
             >
               {main ? (
-                <IconStarFilled className="text-ink" />
+                <StarFilled className="text-ink" />
               ) : (
-                <IconStar className="text-ink-soft" />
+                <Star className="text-ink-soft" />
               )}
             </IconButton>
           ) : (
             <span aria-hidden className="text-ink-soft">
               {main ? (
-                <IconStarFilled className="size-4 text-ink" />
+                <StarFilled className="size-4 text-ink" />
               ) : (
-                <IconStar className="size-4" />
+                <Star className="size-4" />
               )}
             </span>
           )

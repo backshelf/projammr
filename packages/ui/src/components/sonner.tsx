@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  IconAlertOctagon,
-  IconAlertTriangle,
-  IconCircleCheck,
-  IconInfoCircle,
-  IconLoader,
-} from "@tabler/icons-react";
+  AlertOctagon,
+  AlertTriangle,
+  CircleCheck,
+  InfoCircle,
+  Loader,
+} from "@backshelf/icons";
 import { useHaptics } from "@workspace/ui/components/haptics";
 import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
@@ -63,11 +63,11 @@ const Toaster = ({ theme, ...props }: ToasterProps) => {
         offset={{ bottom: "calc(var(--dock) + 2rem)" }}
         mobileOffset={{ bottom: "calc(var(--dock) + 1rem)" }}
         icons={{
-          success: <IconCircleCheck className="size-4" />,
-          info: <IconInfoCircle className="size-4" />,
-          warning: <IconAlertTriangle className="size-4" />,
-          error: <IconAlertOctagon className="size-4" />,
-          loading: <IconLoader className="size-4 animate-spin" />,
+          success: <CircleCheck className="size-4" />,
+          info: <InfoCircle className="size-4" />,
+          warning: <AlertTriangle className="size-4" />,
+          error: <AlertOctagon className="size-4" />,
+          loading: <Loader className="size-4 animate-spin" />,
         }}
         style={
           {

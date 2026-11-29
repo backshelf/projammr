@@ -43,7 +43,7 @@ import { useSetting } from "@/lib/settings/provider";
 import { clientGetTrackSessions } from "@/lib/client-api";
 import type { MutationRouter } from "@/lib/mutation";
 import { customFieldFilters } from "@/lib/table-params";
-import { IconArchive, IconArchiveOff } from "@tabler/icons-react";
+import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Formatted, useFormat } from "@workspace/ui/components/format-provider";
@@ -158,7 +158,7 @@ export function trackTableActions(
     {
       id: "archive",
       label: "Archive",
-      icon: IconArchive,
+      icon: ArchiveIcon,
       offered: (row) => row.archivedAt == null,
       run: (selection) =>
         archiveTracks({
@@ -171,7 +171,7 @@ export function trackTableActions(
     {
       id: "unarchive",
       label: "Unarchive",
-      icon: IconArchiveOff,
+      icon: ArchiveOff,
       offered: (row) => row.archivedAt != null,
       run: (selection) =>
         unarchiveTracks({

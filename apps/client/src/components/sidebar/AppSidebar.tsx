@@ -9,7 +9,7 @@ import { cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { SETTINGS_HREF } from "@/lib/settings/href";
 import { initials, mediaProxyUrl } from "@/lib/utils";
-import { IconSettings, IconUserCircle } from "@tabler/icons-react";
+import { Settings as SettingsIcon, UserCircle } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
   Avatar,
@@ -79,7 +79,7 @@ export const AppSidebar = () => {
                     "flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring/30 focus-visible:outline-hidden"
                   }
                 >
-                  <IconSettings className={"size-4"} aria-hidden />
+                  <SettingsIcon className={"size-4"} aria-hidden />
                 </AppLink>
               </TooltipTrigger>
               <TooltipContent>Settings</TooltipContent>
@@ -129,7 +129,7 @@ function SignedOutAccount() {
       <AppLink href={"/"}>
         <Avatar className={"size-5 shrink-0"}>
           <AvatarFallback className={"text-micro"}>
-            <IconUserCircle className={"size-3.5"} aria-hidden />
+            <UserCircle className={"size-3.5"} aria-hidden />
           </AvatarFallback>
         </Avatar>
         <span className={"truncate"}>Sign in</span>

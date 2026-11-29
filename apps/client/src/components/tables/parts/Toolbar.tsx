@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  IconFilter,
-  IconPlus,
-  IconRestore,
-  IconSearch,
-  IconX,
-} from "@tabler/icons-react";
+  Filter as FilterIcon,
+  Plus,
+  Restore,
+  Search as SearchIcon,
+  X,
+} from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
@@ -59,7 +59,7 @@ function TableSearch({
 }) {
   return (
     <div className={cn("relative", className)}>
-      <IconSearch className="pointer-events-none absolute top-1/2 left-2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
+      <SearchIcon className="pointer-events-none absolute top-1/2 left-2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
       <Input
         ref={inputRef}
         type="search"
@@ -200,7 +200,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
         <div
           role="group"
           aria-label="Filter presets"
-          className="flex flex-wrap items-center gap-1.5 pt-1"
+          className="flex flex-wrap items-center gap-1 border-b border-rule/60 pt-0.5 pb-2"
         >
           {filterPresets.map((preset) => {
             const active = presetKeys.every((key) =>
@@ -212,10 +212,15 @@ export function Toolbar<TData extends RowData, TChild = never>({
               <Button
                 key={preset.id}
                 type="button"
-                variant={active ? "secondary" : "outline"}
+                variant={active ? "secondary" : "ghost"}
                 size="sm"
                 aria-pressed={active}
-                className="rounded-full coarse:min-h-11"
+                className={cn(
+                  "rounded-sm font-sub text-micro tracking-[0.06em] uppercase coarse:min-h-11",
+                  active
+                    ? "border border-rule-strong text-ink"
+                    : "text-ink-soft hover:text-ink"
+                )}
                 onClick={() => {
                   const patch: Record<string, string | null> = {};
                   for (const key of presetKeys) {
@@ -231,7 +236,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
         </div>
       )}
 
-      <div className="relative z-10 hidden flex-wrap items-center gap-2 py-2 md:flex">
+      <div className="relative z-10 hidden flex-wrap items-center gap-1.5 py-2 md:flex">
         <TableSearch
           value={urlState.state.globalFilter}
           onChange={(value) => table.setGlobalFilter(value)}
@@ -282,7 +287,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
                       );
                     }}
                   >
-                    <IconX className="h-3.5 w-3.5" aria-hidden />
+                    <X className="h-3.5 w-3.5" aria-hidden />
                   </Button>
                 )}
               </div>
@@ -293,7 +298,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" aria-label="Add filter">
-                <IconPlus className="h-4 w-4" aria-hidden />
+                <Plus className="h-4 w-4" aria-hidden />
                 Filter
               </Button>
             </DropdownMenuTrigger>
@@ -342,7 +347,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
             size="sm"
             onClick={() => urlState.applyViewQuery("")}
           >
-            <IconRestore className="h-4 w-4" />
+            <Restore className="h-4 w-4" />
             Reset view
           </Button>
         )}
@@ -374,7 +379,7 @@ export function Toolbar<TData extends RowData, TChild = never>({
             setFilterSheetOpen(true);
           }}
         >
-          <IconFilter className="h-4 w-4" aria-hidden />
+          <FilterIcon className="h-4 w-4" aria-hidden />
           <span aria-hidden>Filter</span>
           {filterCount > 0 && (
             <Badge variant="secondary" aria-hidden>

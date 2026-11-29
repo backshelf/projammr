@@ -42,18 +42,18 @@ import { useFeedbackPolicy, useShellPolicy } from "@/lib/policies/provider";
 import { confirmPolicy } from "@/lib/policies/shell";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import {
-  IconCheck,
-  IconChevronDown,
-  IconDots,
-  IconExternalLink,
-  IconLink,
-  IconLinkOff,
-  IconPencil,
-  IconPlus,
-  IconStar,
-  IconStarFilled,
-  IconTrash,
-} from "@tabler/icons-react";
+  Check,
+  ChevronDown,
+  DotsHorizontal,
+  ExternalLink,
+  Link as LinkIcon,
+  LinkOff,
+  Pencil,
+  Plus,
+  Star,
+  StarFilled,
+  Trash,
+} from "@backshelf/icons";
 import type {
   GetSession,
   GetTrack,
@@ -879,16 +879,16 @@ export function TrackStudioDrawer({
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="sm">
-                            <IconPlus data-icon="inline-start" />
+                            <Plus data-icon="inline-start" />
                             Set
-                            <IconChevronDown data-icon="inline-end" />
+                            <ChevronDown data-icon="inline-end" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
                           <DropdownMenuItem
                             onSelect={() => setLinkDialogOpen(true)}
                           >
-                            <IconLink />
+                            <LinkIcon />
                             Link existing set…
                           </DropdownMenuItem>
                           <DropdownMenuItem asChild>
@@ -902,7 +902,7 @@ export function TrackStudioDrawer({
                                 projectId
                               )}
                             >
-                              <IconPlus />
+                              <Plus />
                               New manual session
                             </AppLink>
                           </DropdownMenuItem>
@@ -945,12 +945,12 @@ export function TrackStudioDrawer({
                     >
                       {session?.main ? (
                         <>
-                          <IconStarFilled data-icon="inline-start" />
+                          <StarFilled data-icon="inline-start" />
                           Main set
                         </>
                       ) : (
                         <>
-                          <IconStar data-icon="inline-start" />
+                          <Star data-icon="inline-start" />
                           Make main
                         </>
                       )}
@@ -958,7 +958,7 @@ export function TrackStudioDrawer({
                   ) : (
                     session?.main && (
                       <span className="inline-flex items-center gap-1 px-2 text-micro text-ink-soft">
-                        <IconStarFilled className="size-3.5 text-ink" />
+                        <StarFilled className="size-3.5 text-ink" />
                         Main set
                       </span>
                     )
@@ -971,14 +971,14 @@ export function TrackStudioDrawer({
                         size="touch"
                         aria-label="Session actions"
                       >
-                        <IconDots />
+                        <DotsHorizontal />
                       </IconButton>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       {standaloneHref && (
                         <DropdownMenuItem asChild>
                           <AppLink href={standaloneHref}>
-                            <IconExternalLink />
+                            <ExternalLink />
                             Open full session page ↗
                           </AppLink>
                         </DropdownMenuItem>
@@ -992,11 +992,11 @@ export function TrackStudioDrawer({
                               setEditDialogOpen(true);
                             }}
                           >
-                            <IconPencil />
+                            <Pencil />
                             Edit set details
                           </DropdownMenuItem>
                           <DropdownMenuItem onSelect={handleUnlink}>
-                            <IconLinkOff />
+                            <LinkOff />
                             Unlink from this track
                           </DropdownMenuItem>
                           <DropdownMenuItem
@@ -1009,7 +1009,7 @@ export function TrackStudioDrawer({
                               }
                             }}
                           >
-                            <IconTrash />
+                            <Trash />
                             Delete session
                           </DropdownMenuItem>
                         </>
@@ -1032,7 +1032,7 @@ export function TrackStudioDrawer({
                     variant="outline"
                     onClick={() => setLinkDialogOpen(true)}
                   >
-                    <IconLink data-icon="inline-start" />
+                    <LinkIcon data-icon="inline-start" />
                     Link existing set…
                   </Button>
                   <Button variant="ghost" asChild>
@@ -1042,7 +1042,7 @@ export function TrackStudioDrawer({
                         projectId
                       )}
                     >
-                      <IconPlus data-icon="inline-start" />
+                      <Plus data-icon="inline-start" />
                       New manual session
                     </AppLink>
                   </Button>
@@ -1583,7 +1583,7 @@ export function TrackStudioDrawer({
                 Cancel
               </Button>
               <Button type="submit" disabled={!editName.trim()}>
-                <IconCheck data-icon="inline-start" />
+                <Check data-icon="inline-start" />
                 Save
               </Button>
             </DialogFooter>

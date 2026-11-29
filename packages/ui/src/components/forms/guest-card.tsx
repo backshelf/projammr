@@ -1,6 +1,6 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconCheck } from "@tabler/icons-react";
+import { Check } from "@backshelf/icons";
 import { authClient } from "@workspace/api/lib/auth-client";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -56,7 +56,7 @@ export const GuestForm = ({ onSuccess }: GuestFormProps = {}) => {
       return;
     }
 
-    toast("Signed in", { icon: <IconCheck /> });
+    toast("Signed in", { icon: <Check /> });
     onSuccess?.({ token: result.token, email: "", password: "" });
   };
 

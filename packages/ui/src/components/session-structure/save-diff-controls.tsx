@@ -6,7 +6,7 @@ import { pluralizeCount } from "@workspace/session-diff/format";
 import { isTypingTarget } from "@workspace/ui/lib/keymap";
 import { useReducedMotion } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import { ChevronLeft, ChevronRight } from "@backshelf/icons";
 import {
   createContext,
   use,
@@ -227,7 +227,7 @@ export function SaveDiffStepper() {
         title="Previous change ["
         onClick={() => actions.stepBy(-1)}
       >
-        <IconChevronLeft />
+        <ChevronLeft />
       </IconButton>
       <span
         aria-live="polite"
@@ -243,7 +243,7 @@ export function SaveDiffStepper() {
         title="Next change ]"
         onClick={() => actions.stepBy(1)}
       >
-        <IconChevronRight />
+        <ChevronRight />
       </IconButton>
     </div>
   );

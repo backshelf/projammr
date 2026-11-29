@@ -10,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
-import { IconLayoutList } from "@tabler/icons-react";
+import { LayoutList } from "@backshelf/icons";
 import { useMemo } from "react";
 import { useHub } from "../../hub-rows";
 import {
@@ -50,7 +50,7 @@ export function TableGroupingControl({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" disabled={disabled}>
-            <IconLayoutList className="h-4 w-4" />
+            <LayoutList className="h-4 w-4" />
             {activeLabel ? `Grouped by ${activeLabel}` : "Group by"}
           </Button>
         </DropdownMenuTrigger>

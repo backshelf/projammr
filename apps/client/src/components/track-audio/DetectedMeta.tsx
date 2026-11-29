@@ -9,7 +9,7 @@ import {
 import { patchEntityFields } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProjectRole } from "@/hooks/use-project-role";
-import { IconPencil } from "@tabler/icons-react";
+import { Pencil } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { Input } from "@workspace/ui/components/input";
@@ -375,7 +375,7 @@ function KeyField({
       )}
     >
       <span className="truncate">{ownValue}</span>
-      <IconPencil
+      <Pencil
         size={14}
         aria-hidden
         className={cn("shrink-0 text-ink-faint", REVEAL_ON_HOVER)}
@@ -388,7 +388,7 @@ function KeyField({
       aria-label="Edit key"
       className="inline-flex size-6 items-center justify-center rounded-sm text-ink-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:size-11"
     >
-      <IconPencil size={13} aria-hidden />
+      <Pencil size={13} aria-hidden />
     </button>
   ) : (
     <button
@@ -622,7 +622,7 @@ function BpmField({
               aria-label="Edit BPM"
               className="inline-flex size-6 items-center justify-center rounded-sm text-ink-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:size-11"
             >
-              <IconPencil size={13} aria-hidden />
+              <Pencil size={13} aria-hidden />
             </button>
           </span>
         </div>
@@ -647,7 +647,7 @@ function BpmField({
         )}
       >
         <span className="truncate">{ownValue ?? "Add BPM"}</span>
-        <IconPencil
+        <Pencil
           size={14}
           aria-hidden
           className={cn("shrink-0 text-ink-faint", REVEAL_ON_HOVER)}

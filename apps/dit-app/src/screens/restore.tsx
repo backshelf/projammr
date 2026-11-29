@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type SubmitEvent,
 } from "react";
-import { IconCheck } from "@tabler/icons-react";
+import { Check } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Field, FieldLabel } from "@workspace/ui/components/field";
 import { Progress } from "@workspace/ui/components/progress";
@@ -394,7 +394,7 @@ function Opened({
         role="status"
         className="flex items-start gap-2 text-small [overflow-wrap:anywhere] text-ink"
       >
-        <IconCheck aria-hidden className="mt-px size-3.5 shrink-0 text-art" />
+        <Check aria-hidden className="mt-px size-3.5 shrink-0 text-art" />
         <span>{body}</span>
       </p>
       <ErrorLine error={error} />

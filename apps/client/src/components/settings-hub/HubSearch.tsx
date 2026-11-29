@@ -1,7 +1,7 @@
 "use client";
 
 import { AppLink } from "@/components/navigation/AppLink";
-import { IconSearch } from "@tabler/icons-react";
+import { Search as SearchIcon } from "@backshelf/icons";
 import { Input } from "@workspace/ui/components/input";
 import { Rows } from "@workspace/ui/components/layout/rows";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
@@ -23,7 +23,7 @@ export function HubSearchField({
 }) {
   return (
     <div className="relative">
-      <IconSearch
+      <SearchIcon
         aria-hidden
         className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-ink-faint"
       />

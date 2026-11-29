@@ -1,6 +1,6 @@
 "use client";
 
-import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
+import { ChevronDown, ChevronRight } from "@backshelf/icons";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import type React from "react";
 
@@ -54,9 +54,9 @@ export const EXPAND_COLUMN = {
         }}
       >
         {row.getIsExpanded() ? (
-          <IconChevronDown size={14} />
+          <ChevronDown size={14} />
         ) : (
-          <IconChevronRight size={14} />
+          <ChevronRight size={14} />
         )}
       </button>
     ) : null,

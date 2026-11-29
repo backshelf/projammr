@@ -5,7 +5,7 @@ import {
   NOW_PLAYING_SCOPE,
 } from "@/components/commands/define";
 import type { ActionContext } from "@/components/commands/types";
-import { IconPlaylist } from "@tabler/icons-react";
+import { Playlist } from "@backshelf/icons";
 
 /**
  * What the queue list's push attaches: the cursor's moves over the upcoming
@@ -42,7 +42,7 @@ export const QUEUE_COMMANDS = [
         group: "Queue",
         keys: ["q"],
         run: toggleQueueView,
-        palette: { icon: IconPlaylist },
+        palette: { icon: Playlist },
       },
     ],
     { alsoIn: [NOW_PLAYING_SCOPE] }

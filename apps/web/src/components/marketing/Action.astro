@@ -5,7 +5,7 @@
    installer nobody has published) has `href={null}`: it renders as an
    unavailable button with the reason beside its label, never as a link to
    nowhere, and becomes a real link the moment an `href` is set. */
-import { IconArrowRight } from "@tabler/icons-react";
+import { ArrowRight } from "@backshelf/icons";
 
 import ComingSoon from "@/components/marketing/ComingSoon.astro";
 import { siteHref } from "@/lib/urls";
@@ -64,7 +64,7 @@ const shape = {
   <a href={siteHref(href)} class:list={[shape, className]}>
     <slot />
     {variant === "quiet" && (
-      <IconArrowRight
+      <ArrowRight
         className="size-4 shrink-0 motion-move group-hover:translate-x-0.5"
         aria-hidden="true"
       />

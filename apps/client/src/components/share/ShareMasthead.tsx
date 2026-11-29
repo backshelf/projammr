@@ -21,8 +21,9 @@ import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { shareFacts, shareTitle } from "@/lib/share-links";
-import { IconDownload } from "@tabler/icons-react";
+import { Download as DownloadIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
+import { EdgeBarcode } from "@workspace/ui/components/edge-barcode";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
@@ -96,6 +97,7 @@ export function DurationReadout({
  */
 export function ShareMasthead() {
   const {
+    token,
     sharelink,
     entries,
     entry,
@@ -125,6 +127,8 @@ export function ShareMasthead() {
       format.date(entry.createdAt)
     ) : null;
 
+  const shareBarcodeValue = `SHR-${token.slice(0, 8).toUpperCase()}`;
+
   return (
     <div className={cn(onArt && "on-art")}>
       <header
@@ -133,9 +137,27 @@ export function ShareMasthead() {
           "phone:pt-4"
         )}
       >
+        <EdgeBarcode
+          value={shareBarcodeValue}
+          kind="Share"
+          className="phone:hidden"
+        />
+        <EdgeBarcode
+          value={shareBarcodeValue}
+          kind="Share"
+          compact
+          showDigits={false}
+          className="hidden phone:flex"
+        />
         <m.div style={headScroll} className={cn("mt-auto", COLUMN)}>
-          <m.div {...eyebrowArrival} className={EYEBROW}>
-            {shareFacts(sharelink)}
+          <m.div
+            {...eyebrowArrival}
+            className={cn(EYEBROW, "flex flex-wrap items-center gap-1.5")}
+          >
+            <span aria-hidden="true" className="text-art">
+              +
+            </span>
+            <span>{shareFacts(sharelink)}</span>
           </m.div>
           <m.h1 {...titleArrival} className={mastheadTitle(false)}>
             {shareTitle(sharelink)}
@@ -255,7 +277,7 @@ export function ShareMasthead() {
                   onArt && "on-art-soft"
                 )}
               >
-                <IconDownload className={"size-3.5"} />
+                <DownloadIcon className={"size-3.5"} />
                 Download {entry.title}
               </a>
             )}

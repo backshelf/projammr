@@ -1,7 +1,7 @@
 "use client";
 
 import { getContrastColour } from "@/lib/css-utils";
-import { IconPencil } from "@tabler/icons-react";
+import { Pencil } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { RowMain } from "@workspace/ui/components/layout/rows";
 import { StatusPill } from "@workspace/ui/components/status-chip";
@@ -165,7 +165,7 @@ export function ColourItem({
           <>
             {actions}
             <ColourRowAction {...editor.opener} aria-label={`Edit ${name}`}>
-              <IconPencil size={16} />
+              <Pencil size={16} />
             </ColourRowAction>
             {/* Holds the bin's place so the pencils line up down the list. */}
             {remove || <span aria-hidden className="size-6 shrink-0" />}

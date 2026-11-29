@@ -14,7 +14,7 @@ import { uploadRowPhase, uploadRowText } from "@/components/uploads/upload-row";
 import { useProject, useProjectRole } from "@/hooks/use-project-role";
 import { imageUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import { IconLoader2, IconPhoto, IconX } from "@tabler/icons-react";
+import { Loader, Photo, Upload, X } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { IMAGE_ACCEPT } from "@workspace/api/lib/upload";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
@@ -40,10 +40,13 @@ export function ImageUploader({
   kind,
   parentId,
   currentImage,
+  variant = "card",
 }: {
   kind: ParentKind;
   parentId: number;
   currentImage?: string | null;
+  /** `"thumb"` renders a compact 48×48 interactive cover tile for `RailIdentity` and collapsed mastheads. */
+  variant?: "card" | "thumb";
 }) {
   const { id: projectId } = useProject();
   const canEdit = useProjectRole()?.can?.("editor") ?? true;
@@ -122,6 +125,118 @@ export function ImageUploader({
     disabled: uploading,
   });
 
+  if (variant === "thumb") {
+    const thumbSurface = cn(
+      "relative size-12 shrink-0 overflow-hidden rounded-md border border-rule bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center",
+      uploading && "shimmer-surface"
+    );
+
+    if (!canEdit) {
+      return (
+        <div className={thumbSurface} aria-hidden={!currentImage}>
+          {currentImage && (
+            <Image
+              src={imageUrl(currentImage, 256)}
+              alt={`${kind} cover`}
+              fill
+              sizes="3rem"
+              style={{ objectFit: "cover" }}
+            />
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        data-slot="rail-cover-uploader"
+        data-state={uploading ? "uploading" : undefined}
+        data-drag={dragging || undefined}
+        onDragOver={rootProps.onDragOver}
+        onDragLeave={rootProps.onDragLeave}
+        onDrop={rootProps.onDrop}
+        className={cn(
+          "group/art relative size-12 shrink-0 overflow-hidden rounded-md border bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center motion-ink",
+          currentImage ? "border-rule" : "border-dashed border-rule-strong",
+          "hover:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
+          "data-[drag]:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
+          "data-[state=uploading]:shimmer-surface"
+        )}
+      >
+        <button
+          type="button"
+          onClick={open}
+          disabled={uploading}
+          title={
+            currentImage ? `Replace ${kind} cover` : `Upload ${kind} cover`
+          }
+          aria-label={
+            uploading
+              ? (label ?? `Uploading ${kind} image`)
+              : currentImage
+                ? `Replace ${kind} cover`
+                : `Upload ${kind} cover`
+          }
+          className="group/replace relative flex size-full cursor-pointer items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
+        >
+          {currentImage ? (
+            <Image
+              src={imageUrl(currentImage, 256)}
+              alt={`${kind} cover`}
+              fill
+              sizes="3rem"
+              style={{ objectFit: "cover" }}
+            />
+          ) : (
+            <Photo className="size-4 text-ink-soft/75" aria-hidden />
+          )}
+          <span
+            className={cn(
+              "absolute inset-0 z-1 flex items-center justify-center opacity-0 motion-reveal",
+              "bg-[color-mix(in_oklab,var(--ink)_58%,transparent)] text-paper",
+              "group-hover/art:opacity-100 group-focus-visible/replace:opacity-100 group-data-[drag]/art:opacity-100",
+              uploading && "opacity-100"
+            )}
+          >
+            {uploading ? (
+              <Loader className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <Upload className="size-4" aria-hidden />
+            )}
+          </span>
+        </button>
+        {currentImage && !uploading && (
+          <button
+            type="button"
+            className={cn(
+              "absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
+              "bg-[color-mix(in_oklab,var(--ink)_65%,transparent)] text-paper opacity-0 motion-reveal",
+              "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/30",
+              "group-focus-within/art:opacity-100 group-hover/art:opacity-100 coarse:opacity-100"
+            )}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (coarsePointer) setConfirmRemoveOpen(true);
+              else void removeCover();
+            }}
+            aria-label={`Remove ${kind} cover`}
+          >
+            <X className="size-2.5" aria-hidden />
+          </button>
+        )}
+        <input {...inputProps} accept={IMAGE_ACCEPT} />
+        <ConfirmDeleteDialog
+          open={confirmRemoveOpen}
+          onOpenChange={setConfirmRemoveOpen}
+          title={`Remove ${kind} cover?`}
+          description="The artwork will be unlinked from this page."
+          confirmLabel="Remove"
+          onConfirm={removeCover}
+        />
+      </div>
+    );
+  }
+
   if (!canEdit) {
     if (!currentImage) return null;
     return (
@@ -161,7 +276,7 @@ export function ImageUploader({
           />
           {uploading && (
             <div className="absolute inset-0 z-1 flex items-center justify-center bg-[color-mix(in_oklab,var(--ink)_55%,transparent)] text-paper">
-              <IconLoader2 className="size-5 animate-spin" />
+              <Loader className="size-5 animate-spin" />
             </div>
           )}
           {!uploading && (
@@ -178,7 +293,7 @@ export function ImageUploader({
               }}
               aria-label="Remove image"
             >
-              <IconX className="size-4" />
+              <X className="size-4" />
             </button>
           )}
         </div>
@@ -211,7 +326,7 @@ export function ImageUploader({
         >
           {uploading ? (
             <>
-              <IconLoader2 className="size-3.5 animate-spin" />
+              <Loader className="size-3.5 animate-spin" />
               {label}
             </>
           ) : (
@@ -270,7 +385,7 @@ export function ImageUploader({
             )}
           >
             {uploading ? (
-              <IconLoader2 className="size-5 animate-spin" />
+              <Loader className="size-5 animate-spin" />
             ) : (
               <span>Replace</span>
             )}
@@ -289,7 +404,7 @@ export function ImageUploader({
             onClick={handleRemove}
             aria-label="Remove image"
           >
-            <IconX className="size-3.5" aria-hidden />
+            <X className="size-3.5" aria-hidden />
           </button>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
@@ -310,12 +425,12 @@ export function ImageUploader({
     >
       {uploading ? (
         <>
-          <IconLoader2 className="size-5 animate-spin" />
+          <Loader className="size-5 animate-spin" />
           <span className={dropZoneLabel}>{label}</span>
         </>
       ) : (
         <>
-          <IconPhoto className="size-5" />
+          <Photo className="size-5" />
           <span className={dropZoneLabel}>Drop an image</span>
           <span className="text-micro text-ink-soft">{formatsHint}</span>
         </>

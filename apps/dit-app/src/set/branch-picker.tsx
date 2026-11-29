@@ -8,12 +8,7 @@ import {
   type KeyboardEvent,
   type SubmitEvent,
 } from "react";
-import {
-  IconCheck,
-  IconChevronDown,
-  IconGitBranch,
-  IconPlus,
-} from "@tabler/icons-react";
+import { Check, ChevronDown, GitBranch, Plus } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -240,9 +235,9 @@ export function BranchPicker({
           hasArtwork ? "on-art hover:bg-ink/10" : "text-ink hover:bg-ink/6"
         )}
       >
-        <IconGitBranch aria-hidden className="size-3 shrink-0 opacity-80" />
+        <GitBranch aria-hidden className="size-3 shrink-0 opacity-80" />
         <span className="truncate">{currentBranch}</span>
-        <IconChevronDown aria-hidden className="size-3 shrink-0 opacity-70" />
+        <ChevronDown aria-hidden className="size-3 shrink-0 opacity-70" />
       </button>
 
       <Popover
@@ -340,10 +335,7 @@ export function BranchPicker({
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span className="flex size-3.5 shrink-0 items-center justify-center">
                           {isCurrent && (
-                            <IconCheck
-                              aria-hidden
-                              className="size-3.5 text-art"
-                            />
+                            <Check aria-hidden className="size-3.5 text-art" />
                           )}
                         </span>
                         <span className="truncate">{branch.name}</span>
@@ -378,7 +370,7 @@ export function BranchPicker({
                   onClick={openCreateForm}
                   className="w-full justify-start gap-1.5 px-2"
                 >
-                  <IconPlus aria-hidden className="size-3.5" />
+                  <Plus aria-hidden className="size-3.5" />
                   New branch
                 </Button>
               </div>

@@ -28,7 +28,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { IconGripVertical, IconX } from "@tabler/icons-react";
+import { GripVertical, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
@@ -100,7 +100,7 @@ function QueueRow({
           GRIP[size]
         )}
       >
-        <IconGripVertical size={GRIP_ICON[size]} />
+        <GripVertical size={GRIP_ICON[size]} />
       </span>
       <button
         type={"button"}
@@ -125,7 +125,7 @@ function QueueRow({
           aria-label={"Remove from queue"}
           onClick={onRemove}
         >
-          <IconX />
+          <X />
         </IconButton>
       ) : (
         <Button
@@ -134,7 +134,7 @@ function QueueRow({
           aria-label={"Remove from queue"}
           onClick={onRemove}
         >
-          <IconX />
+          <X />
         </Button>
       )}
     </m.div>

@@ -3,7 +3,7 @@ import {
   defineScope,
   GLOBAL,
 } from "@/components/commands/define";
-import { IconKeyboard } from "@tabler/icons-react";
+import { Keyboard as KeyboardIcon } from "@backshelf/icons";
 
 /**
  * Pushed modal, above any dialog's scope, while the shortcuts overlay is open,
@@ -38,7 +38,7 @@ export const PALETTE_COMMANDS = [
       // A touchscreen has no keyboard to list.
       when: (ctx) => !ctx.coarsePointer,
       run: (ctx) => ctx.setShortcutsOpen((open) => !open),
-      palette: { icon: IconKeyboard },
+      palette: { icon: KeyboardIcon },
     },
   ]),
   ...defineCommands(SHORTCUTS_SCOPE, [

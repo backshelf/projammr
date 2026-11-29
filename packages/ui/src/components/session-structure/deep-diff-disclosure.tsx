@@ -11,7 +11,7 @@ import {
   type DeepDiffStatus,
 } from "@workspace/ui/components/session-structure/deep-diff-details";
 import { cn } from "@workspace/ui/lib/utils";
-import { IconChevronRight } from "@tabler/icons-react";
+import { ChevronRight } from "@backshelf/icons";
 import { Fragment, useId, useState, type ReactNode } from "react";
 
 const FALLBACK_COPY: Record<"pruned" | "unavailable" | "error", string> = {
@@ -121,7 +121,7 @@ export function DeepTrackDisclosure({
         "coarse:min-h-11 coarse:px-2.5"
       )}
     >
-      <IconChevronRight
+      <ChevronRight
         size={12}
         aria-hidden
         className={cn(

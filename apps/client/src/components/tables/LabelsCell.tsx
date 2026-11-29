@@ -7,7 +7,7 @@ import { useMutate } from "@/hooks/use-mutate";
 import { useProject } from "@/hooks/use-project-role";
 import { settingsHref } from "@/lib/settings/href";
 import { withFilters } from "@/lib/table-params";
-import { IconPlus, IconTag } from "@tabler/icons-react";
+import { Plus, Tag } from "@backshelf/icons";
 import type { Label, TableEntityKind } from "@workspace/api/api";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
@@ -150,11 +150,7 @@ export function LabelsCell({
                 aria-label="Edit labels"
                 className="size-6 shrink-0 in-[td]:coarse:min-h-0"
               >
-                {rowLabels.length ? (
-                  <IconPlus size={14} />
-                ) : (
-                  <IconTag size={14} />
-                )}
+                {rowLabels.length ? <Plus size={14} /> : <Tag size={14} />}
               </Button>
             </ResponsivePickerTrigger>
             <ResponsivePickerContent

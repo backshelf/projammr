@@ -11,12 +11,7 @@ import { settingsHref } from "@/lib/settings/href";
 import { mediaProxyUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  IconLoader2,
-  IconPencil,
-  IconTrash,
-  IconUser,
-} from "@tabler/icons-react";
+import { Loader, Pencil, Trash, User as UserIcon } from "@backshelf/icons";
 import { AppLink } from "@/components/navigation/AppLink";
 import { ProfileHeatmap } from "@/components/work-heatmap/ProfileHeatmap";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
@@ -146,7 +141,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
         <Avatar size="lg" className="size-20">
           {displayUrl ? <AvatarImage src={displayUrl} alt="avatar" /> : null}
           <AvatarFallback>
-            <IconUser size={24} />
+            <UserIcon size={24} />
           </AvatarFallback>
         </Avatar>
         <span
@@ -157,9 +152,9 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
           )}
         >
           {uploading ? (
-            <IconLoader2 className="size-6 animate-spin" />
+            <Loader className="size-6 animate-spin" />
           ) : (
-            <IconUser size={22} />
+            <UserIcon size={22} />
           )}
         </span>
         {!uploading && (
@@ -170,7 +165,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
               "size-6 coarse:flex"
             )}
           >
-            <IconPencil size={13} />
+            <Pencil size={13} />
           </span>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
@@ -196,7 +191,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
           onClick={handleRemove}
           disabled={uploading}
         >
-          <IconTrash className="size-3" /> Remove
+          <Trash className="size-3" /> Remove
         </Button>
       ) : null}
     </div>

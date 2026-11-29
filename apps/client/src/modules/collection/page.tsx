@@ -1,6 +1,6 @@
 import { roleSatisfies } from "@/lib/roles";
 import { cn } from "@workspace/ui/lib/utils";
-import { BODY, CANVAS, MASTHEAD_AREA, SPLIT } from "@/components/layout/shell";
+import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import {
   cachedCollection,
   cachedCustomFields,
@@ -32,8 +32,11 @@ import InlineTitleEditor from "@/components/editing/InlineTitleEditor";
 import { Masthead } from "@/components/masthead/Masthead";
 import { NowPlayingFlag } from "@/components/masthead/NowPlayingFlag";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
+import { StatusChip } from "@workspace/ui/components/status-chip";
 import { PlayAffordance } from "@/components/music-player/PlayAffordance";
-import RightSideBlur from "@/components/layout/RightSideBlur";
+import RightSideBlur, {
+  RailCollapseButton,
+} from "@/components/layout/RightSideBlur";
 import {
   RailBlock,
   RailIdentity,
@@ -190,8 +193,35 @@ export default async function CollectionPage({
       )}
       <Masthead
         className={MASTHEAD_AREA}
+        hasRail
+        coverThumb={
+          <ImageUploader
+            kind={"collection"}
+            parentId={collectionId}
+            currentImage={collection.image}
+            variant="thumb"
+          />
+        }
+        collapsedStatus={
+          collection.status ? (
+            <StatusChip
+              colour={collection.status.colourHex}
+              percentage={collection.status.percentage}
+            >
+              {collection.status.name}
+            </StatusChip>
+          ) : undefined
+        }
         crumbs={
           <Breadcrumbs crumbs={createBreadcrumbs(project, { collection })} />
+        }
+        barcode={
+          collection.upc
+            ? { value: collection.upc, kind: "UPC" }
+            : {
+                value: `COL-${String(collection.id).padStart(4, "0")}`,
+                kind: "Catalogue",
+              }
         }
         eyebrow={
           release ? (
@@ -243,42 +273,22 @@ export default async function CollectionPage({
             order={shell.entityPageSections.collection}
             sections={{
               overview: (
-                <section className={SPLIT}>
-                  <div className={"min-w-0"}>
-                    <EmptySection
-                      label={"NOTES"}
-                      empty={isBlankStoredDocument(collection.notes)}
-                      add={canEdit ? "Notes" : undefined}
-                    >
-                      <Description
-                        entityType="collection"
-                        entityId={collection.id}
-                        fieldName="notes"
-                        text={
-                          collection.notes
-                            ? JSON.stringify(collection.notes)
-                            : ""
-                        }
-                        label="NOTES"
-                      />
-                    </EmptySection>
-                  </div>
-                  <div className={"stack:max-w-56"}>
-                    <EmptySection
-                      label={"ARTWORK"}
-                      empty={!collection.image}
-                      add={canEdit ? "Artwork" : undefined}
-                    >
-                      <section>
-                        <SectionHead>ARTWORK</SectionHead>
-                        <ImageUploader
-                          kind={"collection"}
-                          parentId={collectionId}
-                          currentImage={collection.image}
-                        />
-                      </section>
-                    </EmptySection>
-                  </div>
+                <section className={"min-w-0"}>
+                  <EmptySection
+                    label={"NOTES"}
+                    empty={isBlankStoredDocument(collection.notes)}
+                    add={canEdit ? "Notes" : undefined}
+                  >
+                    <Description
+                      entityType="collection"
+                      entityId={collection.id}
+                      fieldName="notes"
+                      text={
+                        collection.notes ? JSON.stringify(collection.notes) : ""
+                      }
+                      label="NOTES"
+                    />
+                  </EmptySection>
                 </section>
               ),
               tracks: (
@@ -450,6 +460,15 @@ export default async function CollectionPage({
       >
         <RailIdentity
           title={collection.title}
+          cover={
+            <ImageUploader
+              kind={"collection"}
+              parentId={collectionId}
+              currentImage={collection.image}
+              variant="thumb"
+            />
+          }
+          action={<RailCollapseButton />}
           subtitle={[
             pluralizeCount(trackCount, "track"),
             ...(runtimeLabel ? [runtimeLabel] : []),

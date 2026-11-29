@@ -1,6 +1,6 @@
 "use client";
 
-import { IconLock, IconLockOpen } from "@tabler/icons-react";
+import { Lock as LockIcon, LockOpen } from "@backshelf/icons";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 import { AnimatePresence, FADE, LEAVE, m } from "@workspace/ui/lib/motion";
 
@@ -19,7 +19,7 @@ export function LockToggle({
   label: string;
   onChange: (locked: boolean) => void;
 }) {
-  const Glyph = locked ? IconLock : IconLockOpen;
+  const Glyph = locked ? LockIcon : LockOpen;
 
   return (
     <TogglePill

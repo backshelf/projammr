@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { IconFolderPlus, IconX } from "@tabler/icons-react";
+import { FolderPlus, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Row, Rows } from "@workspace/ui/components/layout/rows";
@@ -68,7 +68,7 @@ export function PathList({
                     onChange(paths.filter((other) => other !== path))
                   }
                 >
-                  <IconX />
+                  <X />
                 </IconButton>
               </Row>
             );
@@ -85,7 +85,7 @@ export function PathList({
         className="self-start"
         onClick={() => void add()}
       >
-        <IconFolderPlus />
+        <FolderPlus />
         Add folder…
       </Button>
     </div>

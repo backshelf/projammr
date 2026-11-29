@@ -14,15 +14,15 @@ import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { mediaProxyUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
-  IconDotsVertical,
-  IconDownload,
-  IconFile,
-  IconInfoCircle,
-  IconMusic,
-  IconMusicPlus,
-  IconPlayerPlayFilled,
-  IconTrash,
-} from "@tabler/icons-react";
+  DotsVertical,
+  Download as DownloadIcon,
+  File,
+  InfoCircle,
+  Music,
+  MusicPlus,
+  PlayFilled,
+  Trash,
+} from "@backshelf/icons";
 import type { AttachedAsset } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { isAudioFileName } from "@workspace/api/lib/upload";
@@ -169,9 +169,9 @@ export const AppAttachment = ({
             className="size-full object-cover"
           />
         ) : isAudio ? (
-          <IconMusic aria-hidden />
+          <Music aria-hidden />
         ) : (
-          <IconFile aria-hidden />
+          <File aria-hidden />
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -210,7 +210,7 @@ export const AppAttachment = ({
               aria-label={`Play ${asset.name}`}
               onClick={() => playNow(playable)}
             >
-              <IconPlayerPlayFilled />
+              <PlayFilled />
             </IconButton>
           )}
           <AssetProvenancePopover
@@ -223,18 +223,18 @@ export const AppAttachment = ({
                 aria-label={`Options for ${asset.name}`}
                 disabled={deleting}
               >
-                <IconDotsVertical />
+                <DotsVertical />
               </IconButton>
             </DropdownMenuTrigger>
           </AssetProvenancePopover>
         </div>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
-            <IconDownload />
+            <DownloadIcon />
             Download
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={chooseDetails}>
-            <IconInfoCircle />
+            <InfoCircle />
             Details
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -254,7 +254,7 @@ export const AppAttachment = ({
                   disabled={addingAudio}
                   onSelect={handleAddAsTrackAudio}
                 >
-                  <IconMusicPlus />
+                  <MusicPlus />
                   Add as track audio
                 </DropdownMenuItem>
               )}
@@ -266,7 +266,7 @@ export const AppAttachment = ({
             disabled={deleting}
             onSelect={() => deletion.request()}
           >
-            <IconTrash />
+            <Trash />
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>

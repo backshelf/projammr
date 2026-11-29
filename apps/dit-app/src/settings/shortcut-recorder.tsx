@@ -1,5 +1,5 @@
 import { Fragment, useState, type JSX, type KeyboardEvent } from "react";
-import { IconX } from "@tabler/icons-react";
+import { X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Kbd } from "@workspace/ui/components/kbd";
@@ -107,7 +107,7 @@ export function ShortcutRecorder({
       </Button>
       {accelerator && !recording && (
         <IconButton aria-label="Clear the global shortcut" onClick={onClear}>
-          <IconX />
+          <X />
         </IconButton>
       )}
     </div>

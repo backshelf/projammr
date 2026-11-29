@@ -137,7 +137,7 @@ function TableCaption({
  *  whole table holds a uniform row spine as it tightens or opens up. */
 const entityTable = cn(
   "overflow-x-auto overscroll-x-contain border-y border-rule",
-  "[&_table]:w-full [&_table]:border-collapse [&_table]:text-small [&_table]:whitespace-nowrap",
+  "[&_table]:w-full [&_table]:border-collapse [&_table]:font-mono [&_table]:text-small [&_table]:whitespace-nowrap",
   "[&_th]:sticky [&_th]:top-0 [&_th]:z-2 [&_th]:border-b [&_th]:border-rule [&_th]:bg-paper",
   "[&_th]:px-3 [&_th]:py-[calc(var(--spacing)*2*var(--density))] [&_th]:text-left [&_th]:font-sub [&_th]:text-micro [&_th]:font-normal",
   "[&_th]:tracking-[0.08em] [&_th]:text-ink-soft [&_th]:uppercase",

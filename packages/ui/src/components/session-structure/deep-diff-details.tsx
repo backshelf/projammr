@@ -18,7 +18,7 @@ import { keyedByContent } from "@workspace/ui/lib/keyed";
 import { sampleFileName } from "@workspace/ui/lib/sample-path";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { IconPiano, IconWaveSine } from "@tabler/icons-react";
+import { Piano, Waveform } from "@backshelf/icons";
 import type { ReactNode } from "react";
 
 /**
@@ -411,7 +411,7 @@ function ClipList({ clips }: { clips: readonly DeepClipDiff[] }) {
           `${clip.status}:${clip.kind}:${clip.name}:${clip.barRange?.join("-") ?? ""}`
       ).map(({ key, item: clip }) => {
         const tone = STATUS_META[clip.status].textTone;
-        const KindIcon = clip.kind === "midi" ? IconPiano : IconWaveSine;
+        const KindIcon = clip.kind === "midi" ? Piano : Waveform;
         const rangeLabel = formatBarRange(clip.barRange ?? null, clip.locator);
         const midiLabel = clip.midiSummary
           ? formatMidiSummary(clip.midiSummary, clip.status)

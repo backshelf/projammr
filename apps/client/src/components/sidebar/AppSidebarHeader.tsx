@@ -11,7 +11,7 @@ import {
   mediaProxyUrl,
   NEW_PROJECT_HREF,
 } from "@/lib/utils";
-import { IconHome, IconPlus, IconSelector } from "@tabler/icons-react";
+import { Home as HomeIcon, Plus, ChevronsUpDown } from "@backshelf/icons";
 import { Project } from "@workspace/api/api";
 import {
   Avatar,
@@ -78,7 +78,7 @@ export default async function AppSidebarHeader({
                     )}
                   </span>
 
-                  <IconSelector
+                  <ChevronsUpDown
                     className={"size-3.5 shrink-0 text-ink-faint"}
                     aria-hidden
                   />
@@ -108,7 +108,7 @@ export default async function AppSidebarHeader({
                 <DropdownMenuGroup>
                   <DropdownMenuItem asChild>
                     <AppLink href={NEW_PROJECT_HREF}>
-                      <IconPlus />
+                      <Plus />
                       Add New
                     </AppLink>
                   </DropdownMenuItem>
@@ -133,7 +133,7 @@ export default async function AppSidebarHeader({
                 )}
                 className={"flex items-center gap-2"}
               >
-                <IconHome
+                <HomeIcon
                   className={
                     "size-3.5 shrink-0 text-ink-faint group-hover/menu-button:text-ink group-data-[active=true]/menu-button:text-ink"
                   }

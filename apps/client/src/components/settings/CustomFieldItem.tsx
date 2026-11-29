@@ -9,12 +9,7 @@ import { DeleteFieldDialog } from "@/components/settings/DeleteFieldDialog";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  IconChevronDown,
-  IconChevronUp,
-  IconGripVertical,
-  IconTrash,
-} from "@tabler/icons-react";
+import { ChevronDown, ChevronUp, GripVertical, Trash } from "@backshelf/icons";
 import type { CustomField } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { pluralizeCount } from "@workspace/session-diff/format";
@@ -87,7 +82,7 @@ export function CustomFieldItem({
             tabIndex={0}
             className="shrink-0 cursor-grab touch-none text-ink-soft hover:text-ink"
           >
-            <IconGripVertical size={16} />
+            <GripVertical size={16} />
           </span>
         )
       }
@@ -100,7 +95,7 @@ export function CustomFieldItem({
             onClick={() => onMove(-1)}
             className="text-ink-soft hover:text-ink disabled:opacity-30"
           >
-            <IconChevronUp size={14} />
+            <ChevronUp size={14} />
           </button>
           <button
             type="button"
@@ -109,7 +104,7 @@ export function CustomFieldItem({
             onClick={() => onMove(1)}
             className="text-ink-soft hover:text-ink disabled:opacity-30"
           >
-            <IconChevronDown size={14} />
+            <ChevronDown size={14} />
           </button>
         </>
       }
@@ -120,7 +115,7 @@ export function CustomFieldItem({
             disabled={deleting}
             aria-label={`Delete ${field.name}`}
           >
-            <IconTrash size={16} />
+            <Trash size={16} />
           </ColourRowAction>
           <DeleteFieldDialog
             {...deletion.dialog}

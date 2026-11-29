@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { IconDots } from "@tabler/icons-react";
+import { DotsHorizontal } from "@backshelf/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,7 +80,7 @@ export function PanelMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <IconButton aria-label="Menu" className="relative">
-          <IconDots />
+          <DotsHorizontal />
           {hasAttention && (
             <span
               aria-hidden

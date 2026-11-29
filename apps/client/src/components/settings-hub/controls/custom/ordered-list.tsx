@@ -1,6 +1,6 @@
 "use client";
 
-import { IconChevronDown, IconChevronUp } from "@tabler/icons-react";
+import { ChevronDown, ChevronUp } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { completeArrangedList } from "@workspace/settings/options";
 import { Switch } from "@workspace/ui/components/switch";
@@ -77,14 +77,14 @@ export function OrderedListControl({
                 aria-label={`Move ${label} up`}
                 onClick={() => move(index, -1)}
               >
-                <IconChevronUp aria-hidden />
+                <ChevronUp aria-hidden />
               </IconButton>
               <IconButton
                 disabled={disabled || index === rows.length - 1}
                 aria-label={`Move ${label} down`}
                 onClick={() => move(index, 1)}
               >
-                <IconChevronDown aria-hidden />
+                <ChevronDown aria-hidden />
               </IconButton>
             </span>
             <span className="flex-1 text-small">{label}</span>

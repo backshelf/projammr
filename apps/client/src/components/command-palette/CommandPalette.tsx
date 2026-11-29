@@ -61,12 +61,7 @@ import {
 } from "@workspace/ui/components/command";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
-import {
-  IconDisc,
-  IconExternalLink,
-  IconFolderPlus,
-  IconSettings,
-} from "@tabler/icons-react";
+import { Disc, ExternalLink, FolderPlus, Settings } from "@backshelf/icons";
 import { useTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useRouter } from "next/navigation";
@@ -246,7 +241,7 @@ export function CommandPalette({
             alsoIn: [],
             available: true,
             run: () => trackStudio.openStudio(),
-            palette: { icon: IconDisc, hidden: false },
+            palette: { icon: Disc, hidden: false },
           },
           ...(trackStudio.openInDaw
             ? [
@@ -258,7 +253,7 @@ export function CommandPalette({
                   alsoIn: [],
                   available: true,
                   run: () => trackStudio.openInDaw?.(),
-                  palette: { icon: IconExternalLink, hidden: false },
+                  palette: { icon: ExternalLink, hidden: false },
                 },
               ]
             : []),
@@ -445,7 +440,7 @@ export function CommandPalette({
                       value={`collection-op-${result.id}`}
                       onSelect={() => pickCollectionForOp(result)}
                     >
-                      <IconFolderPlus />
+                      <FolderPlus />
                       <span className="truncate">{result.title}</span>
                     </CommandItem>
                   ))}
@@ -639,7 +634,7 @@ export function CommandPalette({
                       value={`setting-${setting.key}`}
                       onSelect={() => go(setting.href)}
                     >
-                      <IconSettings />
+                      <Settings />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">
                           Setting · {setting.label}

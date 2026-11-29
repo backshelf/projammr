@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-11-29T07:25:58.741Z",
+        "reason": "user confirmed: Geist is the documented UI sans in DESIGN.md"
+      }
+    ]
+  }
+}

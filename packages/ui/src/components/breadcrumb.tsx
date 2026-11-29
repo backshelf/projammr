@@ -1,4 +1,4 @@
-import { IconChevronRight, IconDots } from "@tabler/icons-react";
+import { ChevronRight, DotsHorizontal } from "@backshelf/icons";
 
 import { cn } from "@workspace/ui/lib/utils";
 import { Slot } from "radix-ui";
@@ -90,7 +90,7 @@ function BreadcrumbSeparator({
       className={cn("[&>svg]:size-3.5", className)}
       {...props}
     >
-      {children ?? <IconChevronRight />}
+      {children ?? <ChevronRight />}
     </li>
   );
 }
@@ -110,7 +110,7 @@ function BreadcrumbEllipsis({
       )}
       {...props}
     >
-      <IconDots />
+      <DotsHorizontal />
       <span className="sr-only">More</span>
     </span>
   );

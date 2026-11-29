@@ -8,7 +8,7 @@ import { UrlDisplay } from "@/fields/url";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
 import { CLEAR, useInlineEdit } from "@/hooks/use-inline-edit";
 import { useProjectRole } from "@/hooks/use-project-role";
-import { IconPencil } from "@tabler/icons-react";
+import { Pencil } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import { Input } from "@workspace/ui/components/input";
@@ -132,7 +132,7 @@ function LinkValue({
           REVEAL_ON_HOVER
         )}
       >
-        <IconPencil size={14} aria-hidden />
+        <Pencil size={14} aria-hidden />
       </button>
     </div>
   );
@@ -404,7 +404,7 @@ function DraftPropertyEditor({
                   clearLabel="Clear"
                   trigger={valueButton}
                 />
-                <IconPencil
+                <Pencil
                   size={14}
                   aria-hidden={"true"}
                   className={cn(
@@ -425,7 +425,7 @@ function DraftPropertyEditor({
                 ) : (
                   valueButton
                 )}
-                <IconPencil
+                <Pencil
                   size={14}
                   aria-hidden={"true"}
                   className={cn(

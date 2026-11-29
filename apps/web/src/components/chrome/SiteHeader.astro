@@ -3,7 +3,7 @@
    labels, the source link and the theme mark. It sits in normal flow over the
    page's own atmosphere, so a masthead's art reads behind it. On a phone the
    links drop to a row of their own under the brand. */
-import { IconBrandGithub } from "@tabler/icons-react";
+import { BrandGithub } from "@backshelf/icons";
 import { LABEL } from "@workspace/ui/lib/shell";
 
 import Brand from "@/components/chrome/Brand.astro";
@@ -44,7 +44,7 @@ const current = Astro.url.pathname;
         aria-label="Projammr on GitHub"
         class="relative inline-flex size-7 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none coarse:after:absolute coarse:after:-inset-2"
       >
-        <IconBrandGithub className="size-4" aria-hidden="true" />
+        <BrandGithub className="size-4" aria-hidden="true" />
       </a>
       <ThemeToggle />
     </div>

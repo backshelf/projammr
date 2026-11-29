@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from "react";
-import { IconArrowLeft } from "@tabler/icons-react";
+import { ArrowLeft } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 
 import { usePanelActions } from "./panel-actions";
@@ -36,7 +36,7 @@ export function PanelHead({
             onClick={actions.back}
             className="-ml-1"
           >
-            <IconArrowLeft />
+            <ArrowLeft />
           </IconButton>
         )}
         <h1 className="min-w-0 flex-1 font-heading text-subtitle/none tracking-[-0.01em] text-balance text-ink">

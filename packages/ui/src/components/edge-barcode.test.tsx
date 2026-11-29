@@ -1,0 +1,55 @@
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, mock } from "bun:test";
+
+import { EdgeBarcode } from "./edge-barcode";
+
+afterEach(cleanup);
+
+describe("EdgeBarcode", () => {
+  it("renders flush vertical bars from y=0 with zero horizontal connecting line", () => {
+    const { container } = render(
+      <EdgeBarcode value="036000291452" kind="UPC" />
+    );
+    const svg = container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("fill")).toBe("var(--paper)");
+    expect(svg?.getAttribute("shape-rendering")).toBe("crispEdges");
+
+    const rects = [...container.querySelectorAll("rect")];
+    expect(rects.length).toBeGreaterThan(20);
+    for (const rect of rects) {
+      expect(rect.getAttribute("y")).toBe("0");
+    }
+    expect(container.querySelector("line")).toBeNull();
+    expect(container.textContent).toContain("0 36000 29145 2");
+  });
+
+  it("copies the encoded value on click and announces confirmation", async () => {
+    const writeText = mock(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const onCopied = mock(() => {});
+    const { getByRole } = render(
+      <EdgeBarcode value="USRC17607839" kind="ISRC" onCopied={onCopied} />
+    );
+
+    fireEvent.click(getByRole("button"));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("USRC17607839");
+      expect(onCopied).toHaveBeenCalledWith("USRC17607839");
+    });
+  });
+
+  it("calls onEdit instead of copying when an edit handler is supplied", () => {
+    const onEdit = mock(() => {});
+    const { getByRole } = render(
+      <EdgeBarcode value="COL-0001" kind="Catalogue" onEdit={onEdit} />
+    );
+
+    fireEvent.click(getByRole("button"));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+});

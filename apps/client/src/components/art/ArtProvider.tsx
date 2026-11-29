@@ -13,8 +13,11 @@ import { MastheadArt, MastheadScrim } from "@/components/art/MastheadArt";
 import { PageWash } from "@/components/art/PageWash";
 import { PlayingLight } from "@/components/art/PlayingLight";
 import type { PlaybackOwner } from "@/components/art/playing-light";
+import { useRailCollapsed } from "@/components/layout/rail-state";
 import { MastheadArtMorph } from "@/components/motion/ArtMorph";
 import { CanvasScrollProvider } from "@/components/motion/canvas-scroll";
+import { imageUrl } from "@/lib/utils";
+import { MastheadDither } from "@workspace/ui/components/masthead-dither";
 
 /**
  * Wraps a page subtree and exposes the resolved artwork accent as
@@ -48,6 +51,8 @@ export function ArtProvider({
   className?: string;
 }>) {
   const vars = artVarsFromArtwork(artwork);
+  const coverUrl = artwork ? imageUrl(artwork.assetPath, 256) : null;
+  const railCollapsed = useRailCollapsed();
   const canvasRef = useRef<HTMLDivElement>(null);
   useScrollRestoration(canvasRef);
 
@@ -57,6 +62,7 @@ export function ArtProvider({
       ref={canvasRef}
       className={className}
       style={vars}
+      data-rail-collapsed={railCollapsed ? "true" : undefined}
     >
       <CanvasRootProvider containerRef={canvasRef}>
         <CanvasScrollProvider>
@@ -66,6 +72,7 @@ export function ArtProvider({
             <MastheadArt />
           </MastheadArtMorph>
           <MastheadScrim />
+          <MastheadDither imageUrl={coverUrl} />
           {children}
         </CanvasScrollProvider>
       </CanvasRootProvider>

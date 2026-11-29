@@ -15,7 +15,7 @@ import {
   primaryStarLabel,
   versionRowLine,
 } from "@/components/track-audio/version-rows";
-import { IconStar, IconStarFilled } from "@tabler/icons-react";
+import { Star, StarFilled } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -116,9 +116,9 @@ function StarMark({
   className?: string;
 }) {
   return isPrimary ? (
-    <IconStarFilled className={className} />
+    <StarFilled className={className} />
   ) : (
-    <IconStar className={className} />
+    <Star className={className} />
   );
 }
 

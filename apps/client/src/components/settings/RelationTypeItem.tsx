@@ -3,12 +3,7 @@
 import { deleteRelationType } from "@/actions/relation-types";
 import SettingsRelationTypeForm from "@/components/settings/SettingsRelationTypeForm";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
-import {
-  IconChevronDown,
-  IconChevronUp,
-  IconPencil,
-  IconTrash,
-} from "@tabler/icons-react";
+import { ChevronDown, ChevronUp, Pencil, Trash } from "@backshelf/icons";
 import type { RelationTypeEntry } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
@@ -142,7 +137,7 @@ export function RelationTypeItem({
                 if (!movePending) onMoveUp();
               }}
             >
-              <IconChevronUp size={14} />
+              <ChevronUp size={14} />
             </Button>
             <Button
               ref={downRef}
@@ -157,7 +152,7 @@ export function RelationTypeItem({
                 if (!movePending) onMoveDown();
               }}
             >
-              <IconChevronDown size={14} />
+              <ChevronDown size={14} />
             </Button>
             <Button
               type="button"
@@ -174,7 +169,7 @@ export function RelationTypeItem({
                 setEditing(true);
               }}
             >
-              <IconPencil size={14} />
+              <Pencil size={14} />
             </Button>
             <Button
               type="button"
@@ -189,7 +184,7 @@ export function RelationTypeItem({
               aria-label={`Delete ${type.name}`}
               onClick={() => deletion.request()}
             >
-              <IconTrash size={14} />
+              <Trash size={14} />
             </Button>
           </>
         )}

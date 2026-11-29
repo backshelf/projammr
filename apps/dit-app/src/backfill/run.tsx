@@ -1,12 +1,12 @@
 import { useMemo, type JSX } from "react";
 import {
-  IconAlertTriangle,
-  IconCircle,
-  IconCircleCheck,
-  IconCircleDot,
-  IconPlayerPause,
-  IconWifiOff,
-} from "@tabler/icons-react";
+  AlertTriangle,
+  Circle,
+  CircleCheck,
+  CircleDot,
+  Pause as PauseIcon,
+  WifiOff,
+} from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { Progress } from "@workspace/ui/components/progress";
@@ -29,17 +29,17 @@ function stateIcon(state: BackfillFolderState): JSX.Element {
   switch (state.state) {
     case "committing":
     case "uploading":
-      return <IconCircleDot {...props} />;
+      return <CircleDot {...props} />;
     case "waiting-for-hub":
-      return <IconWifiOff {...props} />;
+      return <WifiOff {...props} />;
     case "done":
-      return <IconCircleCheck {...props} />;
+      return <CircleCheck {...props} />;
     case "paused":
-      return <IconPlayerPause {...props} />;
+      return <PauseIcon {...props} />;
     case "failed":
-      return <IconAlertTriangle {...props} />;
+      return <AlertTriangle {...props} />;
     default:
-      return <IconCircle {...props} />;
+      return <Circle {...props} />;
   }
 }
 

@@ -17,7 +17,7 @@ import { artistLabel, trackLabel } from "@/components/music-player/types";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { imageUrl } from "@/lib/utils";
 import { PlayGlyph } from "@/components/music-player/PlayGlyph";
-import { IconPlayerSkipForwardFilled } from "@tabler/icons-react";
+import { SkipForwardFilled } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { TrackCell } from "@workspace/ui/components/table";
 import { m, useDragControls } from "@workspace/ui/lib/motion";
@@ -173,7 +173,7 @@ export function MiniPlayer() {
         <PlayGlyph playing={isPlaying} />
       </IconButton>
       <IconButton size={"touch"} aria-label={"Next"} onClick={next}>
-        <IconPlayerSkipForwardFilled />
+        <SkipForwardFilled />
       </IconButton>
     </m.div>
   );

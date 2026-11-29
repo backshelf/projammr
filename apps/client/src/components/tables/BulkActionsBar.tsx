@@ -5,7 +5,7 @@ import {
   SHEET_ROW,
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
-import { IconX } from "@tabler/icons-react";
+import { X } from "@backshelf/icons";
 import type { Label, PriorityLevel, Status } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -391,7 +391,7 @@ export function BulkActionsBar({
             aria-label="Clear selection"
             onClick={onClear}
           >
-            <IconX size={16} />
+            <X size={16} />
           </Button>
         </div>
       ) : (
@@ -552,7 +552,7 @@ export function BulkActionsBar({
             aria-label="Clear selection"
             onClick={onClear}
           >
-            <IconX size={16} />
+            <X size={16} />
           </Button>
         </div>
       )}

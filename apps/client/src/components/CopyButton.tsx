@@ -1,6 +1,6 @@
 "use client";
 
-import { IconCheck, IconCopy } from "@tabler/icons-react";
+import { Check, Copy as CopyIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useCopied } from "@/hooks/use-copied";
 
@@ -29,7 +29,7 @@ export default function CopyButton({
         copy(value);
       }}
     >
-      {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+      {copied ? <Check size={14} /> : <CopyIcon size={14} />}
     </Button>
   );
 }

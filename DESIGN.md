@@ -49,23 +49,28 @@ typography:
     fontWeight: 400
     lineHeight: 1
   lead:
-    fontFamily: "Spline Sans Mono, ui-monospace, monospace"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "1rem"
     fontWeight: 400
     lineHeight: 1.5
   body:
-    fontFamily: "Spline Sans Mono, ui-monospace, monospace"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
   prose:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.75
   small:
-    fontFamily: "Spline Sans Mono, ui-monospace, monospace"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.75rem"
+    fontWeight: 400
+    lineHeight: 1.5
+  mono:
+    fontFamily: "Spline Sans Mono, ui-monospace, monospace"
+    fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
   section-label:
@@ -352,13 +357,10 @@ canvas, because the server stores one accent and the field needs a handful.
 **Display Font:** Redaction 35 (with Georgia, serif)
 **Small Display Font:** Redaction 0, the clean cut (with Georgia, serif)
 **Label Font:** Departure Mono (with ui-monospace)
-**Body Font:** Spline Sans Mono 400, 500 and 600 (with ui-monospace)
+**Body & Chrome Font:** Geist Variable (self-hosted WOFF2, with ui-sans-serif)
+**Studio Data & Code Font:** Spline Sans Mono 400, 500 and 600 (with ui-monospace)
 
-**Character:** a halftone serif stamped over monospace data. The display face's printed bite gives the room its
-warmth; the two mono faces give it the precision of a readout. All four are self-hosted, with no external font
-requests: `next/font/local` in `apps/client/src/app/layout.tsx` loads `apps/client/public/fonts/`, and
-`packages/ui/src/styles/fonts.css` serves a second copy from `packages/ui/src/styles/fonts/` to dit's menu bar app
-(`apps/dit-app`) and the public website (`apps/web`).
+**Character:** a halftone serif display voice paired with clean neutral `Geist` chrome/prose and precise monospace studio readouts. All five faces are self-hosted with no external font requests: `next/font/local` in `apps/client/src/app/layout.tsx` loads `apps/client/public/fonts/`, and `packages/ui/src/styles/fonts.css` serves a matching copy from `packages/ui/src/styles/fonts/` to dit's menu bar app (`apps/dit-app`) and the public website (`apps/web`).
 
 ### Hierarchy
 
@@ -371,8 +373,9 @@ Each role maps to a utility and a CSS variable. Sizes follow a 1.25 ratio from a
 - **Stat** (`{typography.stat}`; `font-display-clean`, `text-section`): the one stat figure in the rail
   (`LoudnessReading`) and the sidebar brand, where halftone would read as noise.
 - **Lead** (`{typography.lead}`; `text-lead`): emphasised body.
-- **Body** (`{typography.body}`; `font-mono`, `text-body`): the document default (`font-mono` on `<html>`), studio tables, readouts, timestamps, code, and bylines. Most elements need no font class.
-- **Prose** (`{typography.prose}`): notes and lyrics inside `.doc`, capped at the `{spacing.measure}` measure, rendered in `--font-doc` (`--font-system-sans` proportional sans by default, or `--font-system-serif` when `data-font="serif"`). Lyrics gutter counts and inline `<code>` keep `--font-mono`.
+- **Body** (`{typography.body}`; `font-sans`, `text-body`): the document default (`font-sans` / `Geist` on `<html>`) for UI chrome, navigation, buttons, forms, dialogs, and `.doc` prose (`data-font="mono | serif"` overrides body/prose while keeping explicit mono readouts mono).
+- **Studio Data** (`{typography.mono}`; `font-mono`): entity tables, studio readouts, timestamps, BPM/key/LUFS figures, barcode digits, and code.
+- **Prose** (`{typography.prose}`): notes and lyrics inside `.doc`, capped at the `{spacing.measure}` measure, rendered in `--font-doc` (`--font-sans` by default, or `--font-mono`/`--font-system-serif` via `data-font`). Lyrics gutter counts and inline `<code>` keep `--font-mono`.
 - **Small** (`{typography.small}`; `text-small`): subheads, secondary body, comment bodies.
 - **Section label** (`{typography.section-label}`; `SECTION_TITLE`): uppercase section heads rendered by
   `SectionHead` and `CollapsibleSection`.
@@ -386,7 +389,7 @@ shape in faint ink) from `packages/ui/src/lib/overlay.ts`.
 
 ### Named Rules
 
-**The One Job Rule.** Each face has one clear role: `Redaction 35` is only the page `<h1>`; `Departure Mono` is only tracked-caps labels and never prose; `Spline Sans Mono` owns studio tables, readouts, timestamps, code, and furniture; `.doc` prose owns proportional sans (`--font-system-sans`, or serif under `data-font="serif"`) for long-form writing and lyrics.
+**The One Job Rule.** Each face has one clear role: `Redaction 35` is only the page `<h1>`; `Departure Mono` is only tracked-caps labels and never prose; `Geist` owns UI chrome, navigation, dialogs, and `.doc` prose; `Spline Sans Mono` owns studio tables, readouts, timestamps, and code.
 
 **The Scale Only Rule.** Use `text-micro`, `text-small`, `text-body`, `text-lead`, `text-section`, `text-subtitle`,
 `text-title` and `text-display`. Never `text-xs`, `text-sm`, `text-lg` or arbitrary `text-[…]` sizes;
@@ -394,7 +397,7 @@ shape in faint ink) from `packages/ui/src/lib/overlay.ts`.
 
 ## Layout
 
-A centred reading column with a glass rail beside it on desktop, collapsing to one column with the rail between the
+A centred reading column with a collapsible glass rail beside it on desktop (`⌘]`), collapsing to one column with the rail between the
 title and the content on narrower screens.
 
 ### Tokens
@@ -410,7 +413,7 @@ title and the content on narrower screens.
 | `--radius`                                | `{rounded.lg}`                                       | base; `--radius-sm…4xl` derive from it                                      |
 | `--density`                               | 1                                                    | factor on `--table-row-h` and the vertical padding of `Row`                 |
 | `--table-row-h`                           | `round(calc(2.75rem * var(--density)), 1px)`         | uniform entity-table body row height (44px default)                         |
-| `--masthead-band` / `--masthead-head`     | 82vh / 50vh (52vh / 30vh on phones)                  | an entity masthead's art band and its header's floor                        |
+| `--masthead-band` / `--masthead-head`     | 62vh / 28vh (44vh / 22vh on phones)                  | an entity masthead's art band and its header's floor                        |
 | `--tabbar-height` / `--miniplayer-height` | 3.5rem / 4rem                                        | phone dock rows (`--tabbar`, `--miniplayer`, and `--dock` zero on `body[data-keyboard]`) |
 
 Sections on a page are separated by `{spacing.section}` (`gap-11`) from the page's flex gap, never by margins on
@@ -419,36 +422,37 @@ sections. Rail blocks are separated by `{spacing.rail-block}` and a hairline.
 ### Class constants
 
 Split across `packages/ui/src/lib/shell.ts` (`COLUMN`, `PAGE`, `PAGE_WIDE`, the label shapes) and
-`apps/client/src/components/layout/shell.ts` (`CANVAS`, `BODY`, `SPLIT`, which need an entity page's rail and
+`apps/client/src/components/layout/shell.ts` (`CANVAS`, `BODY`, `MASTHEAD_AREA`, which need an entity page's rail and
 `--column`, so they stay in the client):
 
 | Constant             | Purpose                                                                                                                                                                                                                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CANVAS`             | entity-page grid `[minmax(0,1fr) var(--rail)]` with named areas `'head rail' 'body rail'`, `isolate`, `overflow-x-clip` (so masthead blur never bleeds into the sidebar); ≤1180px (`stack:`) one column with `grid-rows-[max-content_max-content_1fr]` and areas `'head' 'rail' 'body'`. The `ArtProvider` wrapper is also the scroll container, styled with `scrollbar-width: thin` across `@layer base *`. |
+| `CANVAS`             | entity-page grid `[minmax(0,1fr) var(--rail)]` with named areas `'head rail' 'body rail'` (collapsing to `[minmax(0,1fr)]` `'head' 'body'` when `data-rail-collapsed="true"`), `isolate`, `overflow-x-clip`; ≤1180px (`stack:`) one column with `grid-rows-[max-content_max-content_1fr]` and areas `'head' 'rail' 'body'`. The `ArtProvider` wrapper is also the scroll container, styled with `scrollbar-width: thin` across `@layer base *`. |
 | `BODY`               | the content column below the masthead (area `body`): `flex-col gap-11 px-(--gutter) pb-11`, children capped at `--column` and centred                                                                                                                                                   |
 | `MASTHEAD_AREA`      | the masthead's cell (area `head`), passed to `Masthead` as `className`                                                                                                                                                                                                                  |
 | `COLUMN`             | `mx-auto w-full max-w-(--column)`                                                                                                                                                                                                                                                       |
-| `SPLIT`              | notes beside artwork `[minmax(0,1fr) 14rem]`; one column ≤1180px                                                                                                                                                                                                                        |
 | `PAGE` / `PAGE_WIDE` | non-entity pages (lists, forms, settings, profile); `PAGE_WIDE` opts out of the reading measure for tables                                                                                                                                                                              |
 
 ### Entity page anatomy
 
 Every entity page (`modules/{project,collection,track,session}/page.tsx`) is composed the same way. Masthead, body
 and rail are direct grid children of the canvas and take named areas, so the rail sits beside the content on a
-desktop and between the title and the content on a phone with no change to the markup order:
+desktop (collapsible via the rail header trigger or `⌘]`, showing the entity's `StatusChip` and reopen button in the masthead byline while closed) and between the title and the content on a phone with no change to the markup order:
 
 ```
 ArtProvider image={resolveArtwork(…)}        ← arrival root + art vars + scroll container
-├─ MastheadArt · MastheadScrim                ← absolute, behind everything
-├─ Masthead        (area head)  crumbs · eyebrow · title (InlineTitleEditor) · byline · [player row]
+├─ MastheadArt · MastheadScrim · MastheadDither ← absolute, behind everything (cover-sampled glyph matrix)
+├─ Masthead        (area head)  EdgeBarcode (top-right flush) · crumbs · eyebrow (+ //) · title · byline · [player row]
 ├─ BODY            (area body)  sections in this order:
-│    notes (SPLIT with artwork) → primary table → relations/links → attachments
+│    notes/description → primary table → relations/links → attachments
 │    → comments → activity
-└─ RightSideBlur   (area rail)  ← RailColumn > Rail (sticky glass)
-     RailIdentity → RailBlock… (status, progress, property editors, grid pairs)
+└─ RightSideBlur   (area rail)  ← RailColumn > Rail (sticky glass, collapsible on desktop)
+     RailIdentity (interactive cover uploader + collapse button) → RailBlock… (status, progress, property editors, grid pairs)
 ```
 
-**Masthead.** `min-h-(--masthead-head)` (50vh, 30vh on phones), content bottom-aligned inside `COLUMN`. The art and scrim are siblings of the columns, not children of the header, so the blur can run under the rail (see Elevation & Depth).
+**Masthead.** `min-h-(--masthead-head)` (28vh desktop, 22vh on phones), content bottom-aligned inside `COLUMN`. The art, scrim, and cover-sampled `<MastheadDither />` (`· / × ◎ □ ■` tinted in `--art`, controlled by `data-dither`) are siblings of the columns in `ArtProvider`, while `<EdgeBarcode />` hangs flush from `top: 0, right: 0` with zero margin or horizontal connecting line (real UPC-A/EAN-13/Code-128 ISRC or deterministic catalogue ID).
+
+**Brand mark & icons.** The canonical logo is `R3` ("Registration P", chamfered geometric P + bottom-right vinyl crop-mark L-bracket) in `packages/ui/src/lib/logo-paths.ts`. UI iconography comes from `@backshelf/icons` (`20×20`, `1.6px` stroke, sharp 90°/45° industrial geometry). Work heatmaps render save density as Marathon glyphs (`· / × ◎ □ ■`) in `--art`.
 
 **Rail.** Two elements, kept separate for z-index scoping. `RailColumn` (`#rightside`, `relative z-3`) is the grid
 track and runs the full page height because `CANVAS` rows size to content. `Rail` (`.rail`) is `sticky top-0`,

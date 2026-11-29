@@ -22,7 +22,7 @@ import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconCopy, IconCrown, IconTrash } from "@tabler/icons-react";
+import { Copy as CopyIcon, Crown, Trash } from "@backshelf/icons";
 import type {
   AssignableRole,
   ProjectInvite,
@@ -241,7 +241,7 @@ export default function SettingsMembers({
                       aria-label={`Transfer ownership to ${user?.name ?? "member"}`}
                       className="shrink-0 text-ink-soft hover:text-ink fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
                     >
-                      <IconCrown size={14} />
+                      <Crown size={14} />
                     </Button>
                   )}
                   {isSelf && (
@@ -263,7 +263,7 @@ export default function SettingsMembers({
                       aria-label={`Remove ${user?.name ?? "member"}`}
                       className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
                     >
-                      <IconTrash size={14} />
+                      <Trash size={14} />
                     </Button>
                   )}
                 </div>
@@ -357,7 +357,7 @@ export default function SettingsMembers({
                       onClick={() => copyInviteLink(invite.token)}
                       className="shrink-0 text-ink-soft phone:min-h-11"
                     >
-                      <IconCopy size={14} />
+                      <CopyIcon size={14} />
                       Copy link
                     </Button>
                     <Button
@@ -367,7 +367,7 @@ export default function SettingsMembers({
                       aria-label={`Revoke invite for ${invite.email}`}
                       className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
                     >
-                      <IconTrash size={14} />
+                      <Trash size={14} />
                     </Button>
                   </div>
                 </Row>

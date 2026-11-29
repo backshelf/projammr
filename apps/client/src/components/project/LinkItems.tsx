@@ -4,7 +4,7 @@ import { patchField } from "@/actions/patch-field";
 import { AppLink } from "@/components/navigation/AppLink";
 import { LinkFormDialog } from "@/components/project/LinkFormDialog";
 import { linkKeys, removeLinkAt } from "@/lib/links";
-import { IconPencil, IconTrash } from "@tabler/icons-react";
+import { Pencil, Trash } from "@backshelf/icons";
 import { Link as LinkType } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
@@ -98,7 +98,7 @@ function EditableLinkRow({
           className={REVEAL_ON_HOVER}
           aria-label={`Edit ${link.name}`}
         >
-          <IconPencil size={16} aria-hidden />
+          <Pencil size={16} aria-hidden />
         </Button>
       </LinkFormDialog>
       <Button
@@ -109,7 +109,7 @@ function EditableLinkRow({
         className={REVEAL_ON_HOVER}
         aria-label={`Remove ${link.name}`}
       >
-        <IconTrash size={16} aria-hidden />
+        <Trash size={16} aria-hidden />
       </Button>
     </Row>
   );

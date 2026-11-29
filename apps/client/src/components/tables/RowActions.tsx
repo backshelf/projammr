@@ -2,23 +2,23 @@
 
 import {
   type Icon,
-  IconArrowDown,
-  IconArrowUp,
-  IconArrowUpRight,
-  IconCircleDashed,
-  IconCopy,
-  IconDotsVertical,
-  IconDownload,
-  IconFlag,
-  IconFolderShare,
-  IconLayoutSidebarRightExpand,
-  IconLibraryPlus,
-  IconPencil,
-  IconPlayerPlay,
-  IconPlayerTrackNext,
-  IconPlaylistAdd,
-  IconTrash,
-} from "@tabler/icons-react";
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  CircleDashed,
+  Copy as CopyIcon,
+  DotsVertical,
+  Download as DownloadIcon,
+  Flag,
+  FolderShare,
+  PanelRightOpen,
+  LibraryPlus,
+  Pencil,
+  Play as PlayIcon,
+  TrackNext,
+  PlaylistAdd,
+  Trash,
+} from "@backshelf/icons";
 import type { Label, PriorityLevel, Status } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -182,15 +182,15 @@ function PlaybackMenuItems({
   return (
     <>
       <Item onSelect={() => void playInContext()}>
-        <IconPlayerPlay />
+        <PlayIcon />
         {playLabel}
       </Item>
       <Item onSelect={() => void queueNext()}>
-        <IconPlayerTrackNext />
+        <TrackNext />
         Play next
       </Item>
       <Item onSelect={() => void queueLast()}>
-        <IconPlaylistAdd />
+        <PlaylistAdd />
         {queueLabel}
       </Item>
     </>
@@ -271,20 +271,20 @@ export function ActionItems({
       {hasPlayback && hasMiddle && <Separator />}
       {onOpen && single && (
         <Item onSelect={() => onOpen()}>
-          <IconLayoutSidebarRightExpand />
+          <PanelRightOpen />
           Open
         </Item>
       )}
       {onOpenPage && single && (
         <Item onSelect={() => onOpenPage()}>
-          <IconArrowUpRight />
+          <ArrowUpRight />
           Open page
         </Item>
       )}
       {hasStatus && onSetStatus && statuses && (
         <Sub>
           <SubTrigger>
-            <IconCircleDashed />
+            <CircleDashed />
             Set status
           </SubTrigger>
           <SubContent>
@@ -299,7 +299,7 @@ export function ActionItems({
       {hasPriority && onSetPriority && priorityLevels && (
         <Sub>
           <SubTrigger>
-            <IconFlag />
+            <Flag />
             Set priority
           </SubTrigger>
           <SubContent>
@@ -313,13 +313,13 @@ export function ActionItems({
       )}
       {single && reorder?.onMoveUp && (
         <Item onSelect={() => reorder.onMoveUp?.()}>
-          <IconArrowUp />
+          <ArrowUp />
           Move up
         </Item>
       )}
       {single && reorder?.onMoveDown && (
         <Item onSelect={() => reorder.onMoveDown?.()}>
-          <IconArrowDown />
+          <ArrowDown />
           Move down
         </Item>
       )}
@@ -329,7 +329,7 @@ export function ActionItems({
           onOpenChange={collectionSub?.onOpenChange}
         >
           <SubTrigger>
-            <IconLibraryPlus />
+            <LibraryPlus />
             Add to collection
           </SubTrigger>
           <SubContent className="max-h-72 overflow-y-auto">
@@ -346,19 +346,19 @@ export function ActionItems({
       )}
       {onRename && single && (
         <Item onSelect={() => onRename()}>
-          <IconPencil />
+          <Pencil />
           Rename
         </Item>
       )}
       {onCopyLink && single && (
         <Item onSelect={() => onCopyLink()}>
-          <IconCopy />
+          <CopyIcon />
           Copy link
         </Item>
       )}
       {onDownload && single && (
         <Item onSelect={() => onDownload()}>
-          <IconDownload />
+          <DownloadIcon />
           Download
         </Item>
       )}
@@ -371,13 +371,13 @@ export function ActionItems({
       {(hasPlayback || hasMiddle) && hasBottom && <Separator />}
       {onMove && (
         <Item onSelect={() => onMove()}>
-          <IconFolderShare />
+          <FolderShare />
           Move to project…
         </Item>
       )}
       {onDelete && (
         <Item variant="destructive" onSelect={() => onDelete()}>
-          <IconTrash />
+          <Trash />
           {single ? "Delete" : `Delete ${target.count} ${target.label}`}
         </Item>
       )}
@@ -466,7 +466,7 @@ export function RowActionsBar({
                 size="icon-sm"
                 aria-label={`Set status of ${entityLabel}`}
               >
-                <IconCircleDashed />
+                <CircleDashed />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -490,7 +490,7 @@ export function RowActionsBar({
             aria-label={`Open ${entityLabel}`}
             onClick={onOpen}
           >
-            <IconLayoutSidebarRightExpand />
+            <PanelRightOpen />
           </Button>
         )}
 
@@ -502,7 +502,7 @@ export function RowActionsBar({
             aria-label={`Copy link to ${entityLabel}`}
             onClick={onCopyLink}
           >
-            <IconCopy />
+            <CopyIcon />
           </Button>
         )}
       </div>
@@ -524,7 +524,7 @@ export function RowActionsBar({
             size="icon-sm"
             aria-label={`More actions for ${entityLabel}`}
           >
-            <IconDotsVertical />
+            <DotsVertical />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

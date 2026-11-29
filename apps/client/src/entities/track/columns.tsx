@@ -29,7 +29,7 @@ import type { EntityTableChild } from "@/entities/table-types";
 import { CheckboxDisplay } from "@/fields/checkbox";
 import { formatLufs } from "@workspace/ui/lib/loudness";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
-import { IconDeviceLaptop } from "@tabler/icons-react";
+import { Laptop } from "@backshelf/icons";
 import type { CustomField, Label, ListTrack } from "@workspace/api/api";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { createAppColumnHelper } from "@/components/tables/data-table-hook";
@@ -287,11 +287,7 @@ export function SessionTitle({
 }) {
   return (
     <span className="flex min-w-0 items-center gap-2 text-ink-soft">
-      <IconDeviceLaptop
-        size={14}
-        className="flex-none text-ink-faint"
-        aria-hidden
-      />
+      <Laptop size={14} className="flex-none text-ink-faint" aria-hidden />
       <AppLink
         href={sessionHref(session, projectId, collectionId)}
         className="min-w-0 truncate hover:underline"

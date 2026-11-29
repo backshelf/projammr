@@ -237,7 +237,7 @@ builds to `tsconfig.build.json` (excluding test files and `.next/dev` with `incr
 build argument: the instance's upload limit is a server setting; the module imports nothing, since Next loads a
 config's imports with plain `require`, which cannot follow the settings package's `.js` specifiers),
 `experimental.useOffline` (holds and retries framework requests over a dead network, and gives `useOffline` from
-`next/offline` its value; `@tabler/icons-react` is optimized by Next.js by default), a `headers()` rule sending `securityHeaders({ scriptHashes })` from
+`next/offline` its value; `@backshelf/icons` is tree-shaken directly), a `headers()` rule sending `securityHeaders({ scriptHashes })` from
 `@workspace/security-headers` (the set the API's `securityHeaders` middleware sends, with `script-src` allowing
 `THEME_SCRIPT` by the sha256 the config computes from it at load; `next.config.test.ts` checks it) on `/:path*` in
 every build but `next dev` (React's dev build evals,
@@ -1199,7 +1199,7 @@ and the note-text copy (`notebook/copy-note-text.ts`), which have their own gest
 
 **Page frame.** `layout/shell.ts` exports `CANVAS` (the scroll container: named-area grid `head/rail` over
 `body/rail`, `stack:` collapses to `grid-rows-[max-content_max-content_1fr]` and `head`→`rail`→`body`; `overscroll-y-contain pb-(--dock)`), `MASTHEAD_AREA`,
-`BODY`, `SPLIT` (notes beside artwork). `COLUMN`, `PAGE`, `PAGE_WIDE`, `EYEBROW`, `SIDEBAR_EYEBROW`,
+`BODY`, `MASTHEAD_AREA` (cover art now lives in `RailIdentity` / collapsed masthead thumb; desktop rail collapses via `rail-state.ts` and `mod+]`). `COLUMN`, `PAGE`, `PAGE_WIDE`, `EYEBROW`, `SIDEBAR_EYEBROW`,
 `SECTION_TITLE`, `CAPPED_CHILDREN`, `SCROLL`, `REVEAL_ON_HOVER` live in `@workspace/ui/lib/shell`. `Masthead`
 (accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` after `byline` inside the one element `useMastheadScroll("head")`
 binds, so a row placed there recedes with the byline and needs no scroll or arrival wiring of its own — the

@@ -1,6 +1,6 @@
 "use client";
 
-import { IconLoader2 } from "@tabler/icons-react";
+import { Loader } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { MOST_COMMITS } from "@workspace/ui/lib/commit-log";
 import { useParamWriter } from "@/hooks/use-param-writer";
@@ -67,7 +67,7 @@ export function OlderCommits({
         onClick={() => write({ commits: String(MOST_COMMITS) })}
       >
         {pending && (
-          <IconLoader2 data-icon="inline-start" className="animate-spin" />
+          <Loader data-icon="inline-start" className="animate-spin" />
         )}
         Older commits
       </Button>

@@ -8,13 +8,13 @@ import {
   PROJECTS_HREF,
 } from "@/lib/utils";
 import {
-  IconDisc,
-  IconFileMusic,
-  IconHome,
-  IconMusic,
-  IconNotes,
-  IconSearch,
-} from "@tabler/icons-react";
+  Disc,
+  FileMusic,
+  Home as HomeIcon,
+  Music,
+  Notebook,
+  Search as SearchIcon,
+} from "@backshelf/icons";
 import type { ComponentType } from "react";
 
 export type TabContext = {
@@ -74,7 +74,7 @@ export const TABS: Tab[] = [
   {
     id: "home",
     label: "Home",
-    icon: IconHome,
+    icon: HomeIcon,
     kind: "link",
     href: projectHref({ kind: "project" }),
     longPressHref: () => PROJECTS_HREF,
@@ -83,7 +83,7 @@ export const TABS: Tab[] = [
   {
     id: "collections",
     label: "Collections",
-    icon: IconFileMusic,
+    icon: FileMusic,
     kind: "link",
     href: projectHref({ kind: "collection-all" }),
     longPressHref: (ctx) =>
@@ -93,7 +93,7 @@ export const TABS: Tab[] = [
   {
     id: "tracks",
     label: "Tracks",
-    icon: IconMusic,
+    icon: Music,
     kind: "link",
     href: projectHref({ kind: "track-all" }),
     longPressHref: (ctx) =>
@@ -103,7 +103,7 @@ export const TABS: Tab[] = [
   {
     id: "notes",
     label: "Notes",
-    icon: IconNotes,
+    icon: Notebook,
     kind: "link",
     href: () => NOTES_HREF,
     longPressHref: () => NEW_NOTE_HREF,
@@ -112,14 +112,14 @@ export const TABS: Tab[] = [
   {
     id: "search",
     label: "Search",
-    icon: IconSearch,
+    icon: SearchIcon,
     kind: "palette",
     isActive: () => false,
   },
   {
     id: "studio",
     label: "Studio",
-    icon: IconDisc,
+    icon: Disc,
     kind: "link",
     href: projectHref({ kind: "session-all" }),
     isActive: (ctx) =>

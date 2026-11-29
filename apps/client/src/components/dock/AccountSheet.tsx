@@ -17,7 +17,7 @@ import {
 import { SheetClose } from "@workspace/ui/components/sheet";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { IconUserCircle } from "@tabler/icons-react";
+import { UserCircle } from "@backshelf/icons";
 import { THEMES } from "@workspace/settings/appearance";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 
@@ -40,7 +40,7 @@ export function AccountSheet({
           <Avatar className={"size-8"}>
             <AvatarImage src={mediaProxyUrl(user.image)} alt={""} />
             <AvatarFallback>
-              <IconUserCircle />
+              <UserCircle />
             </AvatarFallback>
           </Avatar>
         </button>
@@ -50,7 +50,7 @@ export function AccountSheet({
         <Avatar className={"size-8"}>
           <AvatarImage src={mediaProxyUrl(user.image)} alt={""} />
           <AvatarFallback>
-            <IconUserCircle />
+            <UserCircle />
           </AvatarFallback>
         </Avatar>
         <div className={"flex min-w-0 flex-col"}>

@@ -394,3 +394,13 @@
 :root[data-glow="off"] :is(.wash, .masthead__art) {
   display: none;
 }
+
+/* Glyph dither (`data-dither` on <html>): cover-sampled symbol matrix over the
+   masthead. `subtle` reduces density and opacity; `off` removes the layer. */
+:root[data-dither="subtle"] .masthead__dither {
+  opacity: 0.65;
+}
+
+:root[data-dither="off"] .masthead__dither {
+  display: none;
+}

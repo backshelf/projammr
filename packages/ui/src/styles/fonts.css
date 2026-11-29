@@ -1,9 +1,18 @@
-/* The four faces of the design language, self-hosted. The Next.js client
+/* The five faces of the design language, self-hosted. The Next.js client
    declares the same files through `next/font/local`, which fingerprints and
-   preloads them itself; this file is for the Electron renderer, where reaching
-   for a font over the network is not an option. The `url()`s name the package
-   rather than a relative path because Tailwind flattens this file into
-   whichever stylesheet imports it, which would strand a relative path. */
+   preloads them itself; this file is for the Tauri renderer and static site,
+   where reaching for a font over the network is not an option. The `url()`s
+   name the package rather than a relative path because Tailwind flattens this
+   file into whichever stylesheet imports it, which would strand a relative
+   path. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("@workspace/ui/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 @font-face {
   font-family: "Redaction 35";
@@ -54,6 +63,9 @@
 }
 
 :root {
+  --font-sans:
+    "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
   --font-heading: "Redaction 35", serif;
   --font-display-clean: "Redaction", serif;
   --font-sub: "Departure Mono", monospace;

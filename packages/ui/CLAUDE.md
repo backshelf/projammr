@@ -54,9 +54,8 @@ bunx shadcn@latest add <name> -c apps/client
 
 - Every suite runs under happy-dom, which does not reflect ARIA attributes onto properties: assert
   `getAttribute("aria-expanded")`, not `ariaExpanded`.
-- Responsive folding must toggle the `hidden` *class*, not the attribute; preflight's `[hidden]` rule is
+- Responsive folding must toggle the `hidden` _class_, not the attribute; preflight's `[hidden]` rule is
   `!important`.
 - `tailwind-merge` never dedupes across variant prefixes (`data-[side=…]:w-3/4` vs `w-full`); pick
   geometry classes in JS (`SIDE_CLASSES` in `sheet.tsx`) when consumers may override them.
-- Icons are `@tabler/icons-react` only; shadcn's generated components may reach for `lucide-react`, which is not
-  installed: swap the icon for its Tabler equivalent.
+- Icons are `@backshelf/icons` only (`github:backshelf/icons#v0.1.0`); shadcn's generated components may reach for `lucide-react` or `@tabler/icons-react`, neither of which is installed: swap the icon for its `@backshelf/icons` equivalent.

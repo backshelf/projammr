@@ -16,16 +16,16 @@ import { useLabPolicy } from "@/lib/policies/provider";
 import type { PlayerSize } from "@/components/music-player/types";
 import { GlyphSwap, PlayGlyph } from "@/components/music-player/PlayGlyph";
 import {
-  IconArrowsShuffle,
-  IconDotsVertical,
-  IconPlayerSkipBackFilled,
-  IconPlayerSkipForwardFilled,
-  IconRepeat,
-  IconRepeatOff,
-  IconRepeatOnce,
-  IconVolume,
-  IconVolumeOff,
-} from "@tabler/icons-react";
+  Shuffle as ShuffleIcon,
+  DotsVertical,
+  SkipBackFilled,
+  SkipForwardFilled,
+  Repeat as IconRepeat,
+  RepeatOff,
+  RepeatOnce,
+  Volume as IconVolume,
+  VolumeOff,
+} from "@backshelf/icons";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -50,9 +50,9 @@ const buttonSize = (size: PlayerSize) =>
   size === "full" ? ("touch" as const) : ("default" as const);
 
 const repeatIcon = {
-  off: IconRepeatOff,
+  off: RepeatOff,
   all: IconRepeat,
-  one: IconRepeatOnce,
+  one: RepeatOnce,
 } as const;
 
 /**
@@ -80,7 +80,7 @@ export function Transport({ size }: { size: PlayerSize }) {
           className={"data-active:text-art"}
           onClick={toggleShuffle}
         >
-          <IconArrowsShuffle />
+          <ShuffleIcon />
         </IconButton>
       )}
 
@@ -89,7 +89,7 @@ export function Transport({ size }: { size: PlayerSize }) {
         aria-label={"Previous"}
         onClick={prev}
       >
-        <IconPlayerSkipBackFilled />
+        <SkipBackFilled />
       </IconButton>
 
       <IconButton
@@ -101,7 +101,7 @@ export function Transport({ size }: { size: PlayerSize }) {
       </IconButton>
 
       <IconButton size={buttonSize(size)} aria-label={"Next"} onClick={next}>
-        <IconPlayerSkipForwardFilled />
+        <SkipForwardFilled />
       </IconButton>
 
       {size === "full" && (
@@ -125,7 +125,7 @@ export function Transport({ size }: { size: PlayerSize }) {
  *  silenced it. */
 function VolumeIcon() {
   const { volume, muted } = usePlayerPrefs();
-  return muted || volume === 0 ? <IconVolumeOff /> : <IconVolume />;
+  return muted || volume === 0 ? <VolumeOff /> : <IconVolume />;
 }
 
 /** Silence, in the one mark that both reports it and lifts it. Every platform
@@ -234,7 +234,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <IconButton size={buttonSize(size)} aria-label={"More controls"}>
-          <IconDotsVertical />
+          <DotsVertical />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={"end"} className={"w-48"}>
@@ -244,7 +244,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
               checked={shuffle}
               onCheckedChange={toggleShuffle}
             >
-              <IconArrowsShuffle className={"mr-2 size-3.5"} />
+              <ShuffleIcon className={"mr-2 size-3.5"} />
               Shuffle
             </DropdownMenuCheckboxItem>
             <DropdownMenuItem

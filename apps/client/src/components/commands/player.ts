@@ -7,7 +7,7 @@ import {
 import { playRouteTrack } from "@/components/commands/tracks";
 import type { ActionContext } from "@/components/commands/types";
 import { seekStep } from "@/lib/policies/playback";
-import { IconPlayerTrackNext } from "@tabler/icons-react";
+import { TrackNext } from "@backshelf/icons";
 import type { Combo } from "@workspace/ui/lib/keymap";
 
 /**
@@ -75,7 +75,7 @@ const seekToTenthCommands: CommandSpec<undefined>[] = TENTHS.map((tenth) => ({
     if (current && duration > 0)
       ctx.playerActions.seek((duration * tenth) / 10);
   },
-  palette: { icon: IconPlayerTrackNext, hidden: true },
+  palette: { icon: TrackNext, hidden: true },
 }));
 
 /** Transport and queue for whatever is loaded. */

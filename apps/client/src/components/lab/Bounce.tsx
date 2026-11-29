@@ -10,7 +10,7 @@ import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { AppLink } from "@/components/navigation/AppLink";
 import { useTrackAudioMeasure } from "@/components/track-audio/measures";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconLoader2, IconUpload } from "@tabler/icons-react";
+import { Loader, Upload as UploadIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { playedBars, WaveBars } from "@workspace/ui/components/waveform";
 import { cn } from "@workspace/ui/lib/utils";
@@ -104,9 +104,9 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
               disabled={view.running !== null}
             >
               {view.running === "upload" ? (
-                <IconLoader2 className="animate-spin" />
+                <Loader className="animate-spin" />
               ) : (
-                <IconUpload />
+                <UploadIcon />
               )}
               Upload
             </Button>

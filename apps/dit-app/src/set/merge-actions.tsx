@@ -7,11 +7,7 @@ import {
   type JSX,
   type KeyboardEvent,
 } from "react";
-import {
-  IconChevronDown,
-  IconGitFork,
-  IconGitMerge,
-} from "@tabler/icons-react";
+import { ChevronDown, GitFork, GitMerge } from "@backshelf/icons";
 import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -129,7 +125,7 @@ function BranchActionTrigger({
     }
   }
 
-  const Icon = mode === "merge" ? IconGitMerge : IconGitFork;
+  const Icon = mode === "merge" ? GitMerge : GitFork;
 
   return (
     <>
@@ -149,7 +145,7 @@ function BranchActionTrigger({
       >
         <Icon aria-hidden className="size-3 shrink-0 opacity-80" />
         <span>{label}</span>
-        <IconChevronDown aria-hidden className="size-2.5 shrink-0 opacity-70" />
+        <ChevronDown aria-hidden className="size-2.5 shrink-0 opacity-70" />
       </button>
 
       <Popover

@@ -4,7 +4,11 @@ import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { usePlayback } from "@/components/music-player/use-playback";
 import { PlayGlyph } from "@/components/music-player/PlayGlyph";
-import { IconDotsVertical, IconDownload, IconTrash } from "@tabler/icons-react";
+import {
+  DotsVertical,
+  Download as DownloadIcon,
+  Trash,
+} from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import {
   DropdownMenu,
@@ -106,7 +110,7 @@ export function PlayAffordance({
             aria-label="Playback options"
             disabled={loading}
           >
-            <IconDotsVertical />
+            <DotsVertical />
           </IconButton>
         </DropdownMenuTrigger>
       </div>
@@ -128,7 +132,7 @@ export function PlayAffordance({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
-              <IconDownload />
+              <DownloadIcon />
               Download
             </DropdownMenuItem>
           </>
@@ -137,7 +141,7 @@ export function PlayAffordance({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={() => onDelete()}>
-              <IconTrash />
+              <Trash />
               {deleteLabel}
             </DropdownMenuItem>
           </>

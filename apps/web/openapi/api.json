@@ -458,6 +458,14 @@
                             "full"
                           ]
                         },
+                        "appearance.dither": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "subtle",
+                            "full"
+                          ]
+                        },
                         "appearance.glow": {
                           "type": "string",
                           "enum": [
@@ -485,8 +493,8 @@
                         "appearance.font": {
                           "type": "string",
                           "enum": [
-                            "mono",
                             "sans",
+                            "mono",
                             "serif"
                           ]
                         },
@@ -660,6 +668,7 @@
                         "appearance.motion",
                         "appearance.ambient",
                         "appearance.grain",
+                        "appearance.dither",
                         "appearance.glow",
                         "appearance.masthead",
                         "appearance.text",
@@ -43203,6 +43212,14 @@
                             "full"
                           ]
                         },
+                        "appearance.dither": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "subtle",
+                            "full"
+                          ]
+                        },
                         "appearance.glow": {
                           "type": "string",
                           "enum": [
@@ -43230,8 +43247,8 @@
                         "appearance.font": {
                           "type": "string",
                           "enum": [
-                            "mono",
                             "sans",
+                            "mono",
                             "serif"
                           ]
                         },
@@ -44890,6 +44907,7 @@
                         "appearance.motion",
                         "appearance.ambient",
                         "appearance.grain",
+                        "appearance.dither",
                         "appearance.glow",
                         "appearance.masthead",
                         "appearance.text",
@@ -45624,6 +45642,126 @@
                       ],
                       "additionalProperties": false
                     },
+                    "appearance.dither": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "subtle",
+                            "full"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            },
+                            "project": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            },
+                            "instance": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "appearance.glow": {
                       "type": "object",
                       "properties": {
@@ -45990,8 +46128,8 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "mono",
                             "sans",
+                            "mono",
                             "serif"
                           ]
                         },
@@ -46048,24 +46186,24 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             }
@@ -72012,6 +72150,7 @@
                     "appearance.motion",
                     "appearance.ambient",
                     "appearance.grain",
+                    "appearance.dither",
                     "appearance.glow",
                     "appearance.masthead",
                     "appearance.text",
@@ -73257,6 +73396,126 @@
                       ],
                       "additionalProperties": false
                     },
+                    "appearance.dither": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "subtle",
+                            "full"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            },
+                            "project": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            },
+                            "instance": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "appearance.glow": {
                       "type": "object",
                       "properties": {
@@ -73623,8 +73882,8 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "mono",
                             "sans",
+                            "mono",
                             "serif"
                           ]
                         },
@@ -73681,24 +73940,24 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             }
@@ -99862,6 +100121,21 @@
                       }
                     ]
                   },
+                  "appearance.dither": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "off",
+                          "subtle",
+                          "full"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "appearance.glow": {
                     "anyOf": [
                       {
@@ -99912,8 +100186,8 @@
                       {
                         "type": "string",
                         "enum": [
-                          "mono",
                           "sans",
+                          "mono",
                           "serif"
                         ]
                       },
@@ -102899,6 +103173,18 @@
                         ]
                       },
                       "appearance.grain": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "appearance.dither": {
                         "anyOf": [
                           {
                             "type": "string",
@@ -106088,6 +106374,126 @@
                       ],
                       "additionalProperties": false
                     },
+                    "appearance.dither": {
+                      "type": "object",
+                      "properties": {
+                        "effective": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "subtle",
+                            "full"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "instance",
+                            "env",
+                            "default"
+                          ]
+                        },
+                        "lockedBy": {
+                          "type": "string",
+                          "enum": [
+                            "project",
+                            "instance"
+                          ]
+                        },
+                        "writable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "lockable": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "boolean"
+                            },
+                            "project": {
+                              "type": "boolean"
+                            },
+                            "instance": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "values": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            },
+                            "project": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            },
+                            "instance": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "subtle",
+                                "full"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "updatedAt": {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "project": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "instance": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "effective",
+                        "source",
+                        "writable",
+                        "lockable",
+                        "values",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
                     "appearance.glow": {
                       "type": "object",
                       "properties": {
@@ -106454,8 +106860,8 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "mono",
                             "sans",
+                            "mono",
                             "serif"
                           ]
                         },
@@ -106512,24 +106918,24 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "mono",
                                 "sans",
+                                "mono",
                                 "serif"
                               ]
                             }
@@ -132644,6 +133050,9 @@
                     "type": "boolean"
                   },
                   "appearance.grain": {
+                    "type": "boolean"
+                  },
+                  "appearance.dither": {
                     "type": "boolean"
                   },
                   "appearance.glow": {

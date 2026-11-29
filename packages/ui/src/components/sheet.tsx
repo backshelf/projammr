@@ -1,7 +1,7 @@
 "use client";
 
 import { Drawer as SheetPrimitive } from "@base-ui/react/drawer";
-import { IconX } from "@tabler/icons-react";
+import { X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   AnimatePresence,
@@ -410,7 +410,7 @@ function SheetContent({
                     />
                   }
                 >
-                  <IconX />
+                  <X />
                   <span className="sr-only">Close</span>
                 </SheetPrimitive.Close>
               )}

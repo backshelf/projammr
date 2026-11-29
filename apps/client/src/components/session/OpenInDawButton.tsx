@@ -5,7 +5,7 @@ import {
   type DitHolder,
   openInDawTarget,
 } from "@/components/session/open-in-daw";
-import { IconExternalLink } from "@tabler/icons-react";
+import { ExternalLink } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import {
@@ -39,7 +39,7 @@ export function OpenInDawButton({
       onClick={openInDaw}
       aria-label="Open in DAW"
     >
-      <IconExternalLink />
+      <ExternalLink />
     </IconButton>
   ) : (
     <Button
@@ -47,7 +47,7 @@ export function OpenInDawButton({
       aria-disabled={disabled || undefined}
       onClick={openInDaw}
     >
-      <IconExternalLink data-icon="inline-start" />
+      <ExternalLink data-icon="inline-start" />
       Open in DAW
     </Button>
   );

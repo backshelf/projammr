@@ -71,7 +71,7 @@
     transparent
   );
 
-  --sl-font: var(--font-mono);
+  --sl-font: var(--font-sans);
   --sl-font-mono: var(--font-mono);
 
   --sl-text-body: var(--t-body);

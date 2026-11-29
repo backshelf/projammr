@@ -9,10 +9,7 @@ import { Scrub } from "@/components/music-player/Scrub";
 import { DurationReadout } from "@/components/share/ShareMasthead";
 import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
-import {
-  IconPlayerSkipBackFilled,
-  IconPlayerSkipForwardFilled,
-} from "@tabler/icons-react";
+import { SkipBackFilled, SkipForwardFilled } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useCanvasRoot } from "@workspace/ui/components/layout/scroll-root";
 import { AnimatePresence, FADE, m } from "@workspace/ui/lib/motion";
@@ -92,7 +89,7 @@ export function ShareStickyTransport() {
                         : select((index - 1 + entries.length) % entries.length)
                     }
                   >
-                    <IconPlayerSkipBackFilled />
+                    <SkipBackFilled />
                   </IconButton>
                 )}
                 <IconButton
@@ -113,7 +110,7 @@ export function ShareStickyTransport() {
                       loaded ? next() : select((index + 1) % entries.length)
                     }
                   >
-                    <IconPlayerSkipForwardFilled />
+                    <SkipForwardFilled />
                   </IconButton>
                 )}
               </div>

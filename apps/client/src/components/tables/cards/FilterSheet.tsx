@@ -2,12 +2,7 @@
 
 import { SHEET_ROW } from "@/components/dock/BottomSheet";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconCheck,
-  IconStarFilled,
-} from "@tabler/icons-react";
+import { ArrowDown, ArrowUp, Check, StarFilled } from "@backshelf/icons";
 import type { Facets, SavedView } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -77,7 +72,7 @@ function CheckRow({
       onClick={onSelect}
     >
       <span className="flex min-w-0 flex-1 items-center gap-2 truncate">
-        <IconCheck
+        <Check
           className={cn("size-4 shrink-0 text-art", !checked && "opacity-0")}
         />
         <span className="truncate">{children}</span>
@@ -274,9 +269,9 @@ export function FilterSheet({
               {sortRows.map((row) => {
                 const Icon =
                   row.direction === "asc"
-                    ? IconArrowUp
+                    ? ArrowUp
                     : row.direction === "desc"
-                      ? IconArrowDown
+                      ? ArrowDown
                       : null;
                 const directionLabel =
                   row.direction === "asc"
@@ -332,7 +327,7 @@ export function FilterSheet({
                 <div key={view.id} className={cn(SHEET_ROW, "gap-2")}>
                   {view.id === savedViews.defaultViewId && (
                     <span title="Default view" className="shrink-0 text-art">
-                      <IconStarFilled aria-hidden size={16} />
+                      <StarFilled aria-hidden size={16} />
                       <span className="sr-only">Default view</span>
                     </span>
                   )}

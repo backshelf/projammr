@@ -3,7 +3,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { useProjectRole } from "@/hooks/use-project-role";
-import { IconPlus, IconX } from "@tabler/icons-react";
+import { Plus, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -54,7 +54,7 @@ export function TrackTags<T>({
               aria-label="Link to another item"
               className="size-6 flex-none text-ink-soft hover:text-ink"
             >
-              <IconPlus size={14} />
+              <Plus size={14} />
             </Button>
           </LinkToDialog>
         ) : undefined
@@ -88,7 +88,7 @@ export function Tag({
             onRemove();
           }}
         >
-          <IconX size={12} />
+          <X size={12} />
         </button>
       )}
     </StatusChip>

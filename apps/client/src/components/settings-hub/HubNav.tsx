@@ -2,7 +2,7 @@
 
 import { AppLink } from "@/components/navigation/AppLink";
 import { SettingsTabNav } from "@/components/settings/SettingsTabNav";
-import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
+import { ChevronDown, ChevronRight } from "@backshelf/icons";
 import type { SettingSection } from "@workspace/settings";
 import { Button } from "@workspace/ui/components/button";
 import { ResponsivePicker } from "@workspace/ui/components/responsive-picker";
@@ -94,7 +94,7 @@ export function HubNav({
                     }
                     className="relative grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-ink-faint motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden coarse:after:absolute coarse:after:-inset-2"
                   >
-                    <IconChevronRight
+                    <ChevronRight
                       aria-hidden
                       className={cn(
                         "size-3.5 motion-move",
@@ -178,7 +178,7 @@ export function HubNav({
                     <span className="text-ink"> · {activeEntry.label}</span>
                   )}
                 </span>
-                <IconChevronDown
+                <ChevronDown
                   aria-hidden
                   className="size-4 shrink-0 text-ink-faint"
                 />

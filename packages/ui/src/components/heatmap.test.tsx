@@ -49,7 +49,8 @@ describe("Heatmap", () => {
       "0",
       "0",
     ]);
-    expect(container.textContent).toBe("");
+    // Strip omits month/weekday labels and renders only the density glyphs
+    expect(container.textContent).toBe("·×···");
   });
 
   it("renders interactive day buttons with aria-pressed and invokes onSelectDay", () => {

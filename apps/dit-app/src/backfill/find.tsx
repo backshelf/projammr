@@ -1,5 +1,5 @@
 import { useMemo, useState, type JSX } from "react";
-import { IconFolderPlus, IconX } from "@tabler/icons-react";
+import { FolderPlus, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
@@ -36,7 +36,7 @@ function Roots({
                 aria-label={`Remove ${root}`}
                 onClick={() => void actions.removeRoot(roots, root)}
               >
-                <IconX />
+                <X />
               </IconButton>
             </li>
           ))}
@@ -50,7 +50,7 @@ function Roots({
         className="self-start"
         onClick={() => void actions.chooseRoots(roots)}
       >
-        <IconFolderPlus />
+        <FolderPlus />
         Choose folders…
         <Kbd variant="bare" aria-hidden className="text-inherit opacity-70">
           {formatModShortcut("O", platform)}

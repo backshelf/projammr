@@ -20,12 +20,7 @@ import {
 } from "@/components/uploads/upload-row";
 import { useUploadLimit } from "@/components/uploads/use-upload-limit";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import {
-  IconAlertCircle,
-  IconCheck,
-  IconLoader2,
-  IconUpload,
-} from "@tabler/icons-react";
+import { AlertCircle, Check, Loader, Upload } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { DropZone, dropZoneLabel } from "@workspace/ui/components/drop-zone";
 import { Meter } from "@workspace/ui/components/table";
@@ -147,7 +142,7 @@ export function FileUploader({
       className="p-6 text-center text-small"
     >
       <span className={cn(dropZoneLabel, "mb-1.5 block")}>
-        <IconUpload className="mr-1 inline size-4 align-[-2px]" />
+        <Upload className="mr-1 inline size-4 align-[-2px]" />
         {prompt ?? dropPromptFor(attachTo)}
       </span>
       or click to browse
@@ -228,13 +223,13 @@ function UploadRow({
     >
       <div className={cn(TILE_KIND, failed && "text-danger")}>
         {failed ? (
-          <IconAlertCircle aria-hidden />
+          <AlertCircle aria-hidden />
         ) : phase === "done" ? (
-          <IconCheck aria-hidden />
+          <Check aria-hidden />
         ) : text.percent != null ? (
           <Meter value={text.percent} showValue={phase === "following"} />
         ) : (
-          <IconLoader2 className="animate-spin" aria-hidden />
+          <Loader className="animate-spin" aria-hidden />
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">

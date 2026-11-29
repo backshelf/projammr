@@ -7,7 +7,7 @@ import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useOrigin } from "@/hooks/use-origin";
 import { expiryLabel, hasExpired, sharePath } from "@/lib/share-links";
 import { pluralizeCount } from "@workspace/session-diff/format";
-import { IconDots, IconPlus } from "@tabler/icons-react";
+import { DotsHorizontal, Plus } from "@backshelf/icons";
 import type { NewShareRequest, Sharelink } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
@@ -95,7 +95,7 @@ export function ShareLinkRows({
             aria-label="Share"
             onClick={() => setCreating(true)}
           >
-            <IconPlus />
+            <Plus />
           </Button>
         }
       >
@@ -134,7 +134,7 @@ export function ShareLinkRows({
                       aria-label="Share link actions"
                       disabled={converting === link.token}
                     >
-                      <IconDots size={14} />
+                      <DotsHorizontal size={14} />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">

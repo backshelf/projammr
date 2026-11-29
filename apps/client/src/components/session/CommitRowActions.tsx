@@ -2,7 +2,7 @@
 
 import { AppLink } from "@/components/navigation/AppLink";
 import { useCopied } from "@/hooks/use-copied";
-import { IconCheck } from "@tabler/icons-react";
+import { Check } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   Tooltip,
@@ -106,7 +106,7 @@ function CopyCommandButton({ commit }: { commit: LogCommit }) {
         >
           {copied ? (
             <>
-              <IconCheck data-icon="inline-start" />
+              <Check data-icon="inline-start" />
               Copied
             </>
           ) : (

@@ -1,7 +1,7 @@
 "use client";
 
 import { SigmaContainer } from "@react-sigma/core";
-import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react";
+import { Focus, Minus, Plus } from "@backshelf/icons";
 import { Anchor, type LinkComponent } from "@workspace/ui/components/anchor";
 import { FloatingNote } from "@workspace/ui/components/floating-note";
 import { IconButton } from "@workspace/ui/components/icon-button";
@@ -598,13 +598,13 @@ function Stage({
       />
       <div className="absolute top-2 right-2 flex gap-1">
         <IconButton size="touch" aria-label="Zoom in" onClick={zoomIn}>
-          <IconPlus />
+          <Plus />
         </IconButton>
         <IconButton size="touch" aria-label="Zoom out" onClick={zoomOut}>
-          <IconMinus />
+          <Minus />
         </IconButton>
         <IconButton size="touch" aria-label="Fit the web" onClick={fit}>
-          <IconFocusCentered />
+          <Focus />
         </IconButton>
       </div>
       <Popover

@@ -1,6 +1,6 @@
 "use client";
 import { AppLink } from "@/components/navigation/AppLink";
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import {
   Collapsible,
   CollapsibleChevron,
@@ -99,7 +99,7 @@ export function CollapsibleGroup({
                     !hint && "ml-auto"
                   )}
                 >
-                  <IconPlus className="size-3.5" aria-hidden />
+                  <Plus className="size-3.5" aria-hidden />
                 </AppLink>
               </TooltipTrigger>
               <TooltipContent>{newLabel}</TooltipContent>

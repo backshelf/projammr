@@ -104,6 +104,16 @@ export const settings = [
     }),
   }),
   defineSetting({
+    key: "appearance.dither",
+    ...fromAppearance(APPEARANCE.dither, {
+      label: "Glyph dither",
+      description:
+        "The cover-sampled symbol matrix dissolved across masthead artwork.",
+      keywords: ["dither", "glyph", "matrix", "pattern", "masthead"],
+      labels: { off: "Off", subtle: "Subtle", full: "Full" },
+    }),
+  }),
+  defineSetting({
     key: "appearance.glow",
     ...fromAppearance(APPEARANCE.glow, {
       label: "Glow",

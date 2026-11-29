@@ -1,6 +1,6 @@
 "use client";
 
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
 import { Rows } from "@workspace/ui/components/layout/rows";
@@ -53,7 +53,7 @@ export function ColourList({
               aria-expanded={adding}
               onClick={() => setAdding(true)}
             >
-              <IconPlus size={14} />
+              <Plus size={14} />
             </Button>
           ) : undefined
         }

@@ -533,7 +533,7 @@ bootstrap and per-worktree database management), and `hooks/format-on-edit.sh`.
    `v1.d.ts`. Turbo's cache is keyed on inputs, not on the worktree, so in a fresh worktree root
    `bun run typegen` can report `FULL TURBO` and replay another worktree's log without writing `v1.d.ts`
    there; `cd apps/server && bun scripts/generate-api.ts` writes it unconditionally.
-4. packages/ui is heavy: radix-ui + shadcn + recharts + sonner + Blocknote + `@tabler/icons-react`.
+4. packages/ui is heavy: radix-ui + shadcn + recharts + sonner + Blocknote + `@backshelf/icons`.
 5. `components.json` in apps/client: style radix-mira, icons tabler, aliases → @workspace/ui; extra registries
    `@canvas-ui`/`@blocks-so`. shadcn add targets `-c apps/client`; components land in `packages/ui/src/components`.
 6. Server gitignores `/static/` — uploaded content is local-only outside Docker (the `static-data` volume

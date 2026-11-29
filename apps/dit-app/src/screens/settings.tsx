@@ -6,7 +6,7 @@ import {
   useState,
   type JSX,
 } from "react";
-import { IconArrowUpRight } from "@tabler/icons-react";
+import { ArrowUpRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   Collapsible,
@@ -217,7 +217,7 @@ function InstanceStrip({
           }
         >
           Devices on web
-          <IconArrowUpRight aria-hidden className="size-3" />
+          <ArrowUpRight aria-hidden className="size-3" />
         </Button>
       )}
       <ErrorLine error={error} />
@@ -534,7 +534,7 @@ function IgnoredDisclosure({
                 }
               >
                 Manage on web
-                <IconArrowUpRight aria-hidden className="size-3" />
+                <ArrowUpRight aria-hidden className="size-3" />
               </Button>
             )}
           </div>

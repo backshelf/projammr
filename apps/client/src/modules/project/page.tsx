@@ -1,5 +1,5 @@
 import { cn } from "@workspace/ui/lib/utils";
-import { BODY, CANVAS, MASTHEAD_AREA, SPLIT } from "@/components/layout/shell";
+import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import {
   cachedCollectionSummaries,
   cachedCustomFields,
@@ -44,7 +44,9 @@ import { Masthead } from "@/components/masthead/Masthead";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import { ProjectRailCounts } from "@/components/project/ProjectRailCounts";
 import { ProjectByline } from "@/components/project/ProjectStats";
-import RightSideBlur from "@/components/layout/RightSideBlur";
+import RightSideBlur, {
+  RailCollapseButton,
+} from "@/components/layout/RightSideBlur";
 import { AppLink } from "@/components/navigation/AppLink";
 import {
   RailBlock,
@@ -69,7 +71,7 @@ import { settingsHref } from "@/lib/settings/href";
 import { PageSections } from "@/components/layout/PageSections";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import type { Link as LinkType } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded } from "@/lib/loaded";
@@ -140,7 +142,7 @@ export default async function ProjectPage({
             href={hrefFromParsedRoute({ kind: "collection-new" }, projectId)}
             aria-label="New collection"
           >
-            <IconPlus size={14} />
+            <Plus size={14} />
           </AppLink>
         </Button>
       )}
@@ -154,8 +156,21 @@ export default async function ProjectPage({
     >
       <Masthead
         className={MASTHEAD_AREA}
+        hasRail
+        coverThumb={
+          <ImageUploader
+            kind={"project"}
+            parentId={projectId}
+            currentImage={project.image}
+            variant="thumb"
+          />
+        }
         crumbs={<Breadcrumbs crumbs={createBreadcrumbs(project)} />}
         eyebrow={"Project"}
+        barcode={{
+          value: `PRJ-${String(project.id).padStart(4, "0")}`,
+          kind: "Project",
+        }}
         title={
           <InlineTitleEditor
             value={project.name}
@@ -211,38 +226,24 @@ export default async function ProjectPage({
               ),
               jobs: <JobsSection />,
               overview: (
-                <section className={SPLIT}>
-                  <div className={"min-w-0 wrap-anywhere"}>
-                    <EmptySection
-                      label={"DESCRIPTION"}
-                      empty={isBlankStoredDocument(project.description)}
-                      add={canEdit ? "Description" : undefined}
-                    >
-                      <Description
-                        entityType="project"
-                        entityId={project.id}
-                        fieldName="description"
-                        text={
-                          project.description
-                            ? JSON.stringify(project.description)
-                            : ""
-                        }
-                      />
-                    </EmptySection>
-                  </div>
-                  <div className={"stack:max-w-56"}>
-                    <EmptySection
-                      label={"ARTWORK"}
-                      empty={!project.image}
-                      add={canEdit ? "Artwork" : undefined}
-                    >
-                      <ImageUploader
-                        kind={"project"}
-                        parentId={projectId}
-                        currentImage={project.image}
-                      />
-                    </EmptySection>
-                  </div>
+                <section className={"min-w-0 wrap-anywhere"}>
+                  <EmptySection
+                    label={"DESCRIPTION"}
+                    empty={isBlankStoredDocument(project.description)}
+                    add={canEdit ? "Description" : undefined}
+                  >
+                    <Description
+                      entityType="project"
+                      entityId={project.id}
+                      fieldName="description"
+                      text={
+                        project.description
+                          ? JSON.stringify(project.description)
+                          : ""
+                      }
+                      label="DESCRIPTION"
+                    />
+                  </EmptySection>
                 </section>
               ),
               collections: (
@@ -317,7 +318,7 @@ export default async function ProjectPage({
                               className="text-ink-soft"
                               aria-label="Add link"
                             >
-                              <IconPlus size={14} />
+                              <Plus size={14} />
                             </Button>
                           </LinkFormDialog>
                         ) : undefined
@@ -365,9 +366,33 @@ export default async function ProjectPage({
         </SectionFold>
       </div>
       <RightSideBlur>
-        <Suspense fallback={<RailIdentity title={project.name} />}>
+        <Suspense
+          fallback={
+            <RailIdentity
+              title={project.name}
+              cover={
+                <ImageUploader
+                  kind={"project"}
+                  parentId={projectId}
+                  currentImage={project.image}
+                  variant="thumb"
+                />
+              }
+              action={<RailCollapseButton />}
+            />
+          }
+        >
           <ProjectRailCounts
             name={project.name}
+            cover={
+              <ImageUploader
+                kind={"project"}
+                parentId={projectId}
+                currentImage={project.image}
+                variant="thumb"
+              />
+            }
+            action={<RailCollapseButton />}
             collectionsPromise={collectionsPromise}
             trackCountPromise={trackCountPromise}
           />

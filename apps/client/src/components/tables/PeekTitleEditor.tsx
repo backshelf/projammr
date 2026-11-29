@@ -1,6 +1,6 @@
 "use client";
 
-import { IconAlertCircle } from "@tabler/icons-react";
+import { AlertCircle } from "@backshelf/icons";
 import { Input } from "@workspace/ui/components/input";
 import * as React from "react";
 
@@ -114,7 +114,7 @@ export function PeekTitleEditor({
           role="alert"
           className="mt-1 flex items-center gap-1 text-small text-danger"
         >
-          <IconAlertCircle size={12} />
+          <AlertCircle size={12} />
           <span>{error}</span>
         </div>
       )}

@@ -1,11 +1,34 @@
 "use client";
 
+import {
+  toggleRailCollapsed,
+  useRailCollapsed,
+} from "@/components/layout/rail-state";
 import { RailMorph } from "@/components/motion/ArtMorph";
+import { PanelRightClose } from "@backshelf/icons";
+import { Button } from "@workspace/ui/components/button";
 import { RailMore } from "@workspace/ui/components/layout/rail-more";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
 import { m } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
 import type { PropsWithChildren, ReactNode } from "react";
+
+/** Desktop collapse trigger mounted inside the right rail's header. */
+export function RailCollapseButton({ className }: { className?: string }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      onClick={toggleRailCollapsed}
+      aria-label="Collapse details rail"
+      title="Collapse details rail (⌘])"
+      className={cn("text-ink-soft hover:text-ink stack:hidden", className)}
+    >
+      <PanelRightClose className="size-4" aria-hidden />
+    </Button>
+  );
+}
 
 /**
  * The grid track the rail lives in. It spans the whole page height because the
@@ -18,12 +41,18 @@ import type { PropsWithChildren, ReactNode } from "react";
  * the page height. The z-index scopes the rail above the masthead artwork
  * blurring behind its edge.
  */
-function RailColumn({ children }: PropsWithChildren) {
+function RailColumn({
+  collapsed,
+  children,
+}: PropsWithChildren<{ collapsed: boolean }>) {
   return (
     <aside
       id={"rightside"}
       aria-label={"Details"}
-      className={"relative z-3 [grid-area:rail]"}
+      className={cn(
+        "relative z-3 [grid-area:rail]",
+        collapsed && "hidden stack:block"
+      )}
     >
       {children}
     </aside>
@@ -73,8 +102,10 @@ type RailProps = {
  * rail's blocks as children.
  */
 export default function RightSideBlur({ children, more }: RailProps) {
+  const collapsed = useRailCollapsed();
+
   return (
-    <RailColumn>
+    <RailColumn collapsed={collapsed}>
       <Rail more={more}>{children}</Rail>
     </RailColumn>
   );

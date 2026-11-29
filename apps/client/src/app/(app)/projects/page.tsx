@@ -4,7 +4,7 @@ import { HomeProjectList } from "@/components/home/HomeProjectList";
 import { AppLink } from "@/components/navigation/AppLink";
 import { cachedMyProjects } from "@/lib/server-data";
 import { NEW_PROJECT_HREF } from "@/lib/utils";
-import { IconPlus, IconSquaresFilled } from "@tabler/icons-react";
+import { Plus, SquaresFilled } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { PAGE } from "@workspace/ui/lib/shell";
@@ -34,7 +34,7 @@ export default async function Page() {
               "flex w-full max-w-sm flex-col items-center gap-6 text-center"
             }
           >
-            <IconSquaresFilled className={"size-7 text-ink-faint"} />
+            <SquaresFilled className={"size-7 text-ink-faint"} />
             <div>
               <h1 className={"font-heading text-subtitle/[1.1] text-ink"}>
                 No project open
@@ -45,7 +45,7 @@ export default async function Page() {
             </div>
             <Button asChild>
               <AppLink href={NEW_PROJECT_HREF}>
-                <IconPlus />
+                <Plus />
                 Create a project
               </AppLink>
             </Button>
@@ -59,7 +59,7 @@ export default async function Page() {
               action={
                 <Button variant="ghost" asChild>
                   <AppLink href={NEW_PROJECT_HREF}>
-                    <IconPlus />
+                    <Plus />
                     Create a project
                   </AppLink>
                 </Button>

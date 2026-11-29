@@ -33,14 +33,14 @@ export function SetScreen({
   flushTop?: boolean;
 }): JSX.Element {
   const { artwork, headMeta, latestMeta, liveTracks, tracksChanged } = snapshot;
+  const artworkUrl = useMemo(
+    () => (artwork ? artUrl(artwork.assetPath, ART_WIDTH) : null),
+    [artwork]
+  );
   const artVars = useMemo(
     () =>
-      artVarsFromAccent(
-        artwork?.accentHue,
-        artwork?.accentChroma,
-        artwork ? artUrl(artwork.assetPath, ART_WIDTH) : null
-      ),
-    [artwork]
+      artVarsFromAccent(artwork?.accentHue, artwork?.accentChroma, artworkUrl),
+    [artwork, artworkUrl]
   );
   const structure = useMemo(
     () =>
@@ -68,6 +68,7 @@ export function SetScreen({
         live={snapshot.live}
         hasUncommitted={snapshot.saves.length > 0}
         hasArtwork={artwork !== null}
+        artworkUrl={artworkUrl}
         timeSinceCommit={snapshot.timeSinceCommit}
         flushTop={flushTop}
       />

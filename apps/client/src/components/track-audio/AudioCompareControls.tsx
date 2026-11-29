@@ -21,7 +21,7 @@ import {
   unmatchedCompareLine,
 } from "@/components/track-audio/compare-view";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
-import { IconArrowsLeftRight, IconX } from "@tabler/icons-react";
+import { ArrowsLeftRight, X } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { SegmentedPill } from "@workspace/ui/components/segmented-pill";
 import { Meter } from "@workspace/ui/components/table";
@@ -78,7 +78,7 @@ export function AudioCompareControls({
         onSelect={start}
       >
         <button type="button" className={AUDIO_PILL}>
-          <IconArrowsLeftRight />
+          <ArrowsLeftRight />
           Compare
         </button>
       </TrackAudioDropdown>
@@ -147,7 +147,7 @@ export function AudioCompareControls({
         className={cn(AUDIO_PILL, "px-[0.1875rem]")}
         onClick={onEnd}
       >
-        <IconX />
+        <X />
       </button>
     </div>
   );

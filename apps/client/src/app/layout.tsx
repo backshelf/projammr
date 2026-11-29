@@ -112,6 +112,13 @@ const fontSub = localFont({
   display: "swap",
 });
 
+const fontSans = localFont({
+  src: "../../public/fonts/Geist-Variable.woff2",
+  variable: "--font-sans",
+  weight: "100 900",
+  display: "swap",
+});
+
 const fontMono = localFont({
   src: [
     { path: "../../public/fonts/SplineSansMono.woff2", weight: "400" },
@@ -145,7 +152,8 @@ export default async function RootLayout({
       style={documentProperties(settings.values)}
       className={cn(
         "antialiased",
-        "font-mono",
+        "font-sans",
+        fontSans.variable,
         fontMono.variable,
         fontSub.variable,
         fontDisplay.variable,

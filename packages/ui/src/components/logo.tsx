@@ -1,25 +1,24 @@
-import { IconSvg } from "@tabler/icons-react";
-import { createElement } from "react";
 import { LOGO, logoShapeKey } from "@workspace/ui/lib/logo-paths";
+import { cn } from "@workspace/ui/lib/utils";
+import { type ComponentProps, createElement } from "react";
 
-export function Logo() {
+export function Logo({ className, ...props }: ComponentProps<"svg">) {
   return (
-    <IconSvg
-      strokeLinejoin={"round"}
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
       viewBox={LOGO.viewBox}
-      version={"1.1"}
-      fillRule={"evenodd"}
-      clipRule={"evenodd"}
-      size={"2em"}
-      strokeMiterlimit={2}
-      suppressHydrationWarning
-      className={"rounded-md"}
+      width="2em"
+      height="2em"
+      fill="none"
+      aria-hidden={props["aria-label"] ? undefined : true}
+      className={cn("inline-block shrink-0", className)}
+      {...props}
     >
-      <g id="Artboard11" className={"fill-primary"}>
+      <g className="fill-primary">
         {LOGO.shapes.map((shape) =>
           createElement(shape.tag, { key: logoShapeKey(shape), ...shape.attrs })
         )}
       </g>
-    </IconSvg>
+    </svg>
   );
 }

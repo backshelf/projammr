@@ -15,7 +15,7 @@ import {
   noteTitle,
 } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import { IconNotebook } from "@tabler/icons-react";
+import { Notebook as NotebookIcon } from "@backshelf/icons";
 import type { NoteSummary } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -104,7 +104,7 @@ export function NoteList() {
         <Empty className={"px-0"}>
           <EmptyHeader>
             <EmptyMedia variant={"icon"}>
-              <IconNotebook />
+              <NotebookIcon />
             </EmptyMedia>
             <EmptyTitle>No notes yet</EmptyTitle>
             <EmptyDescription>
@@ -172,7 +172,19 @@ function NoteSection({
 
   return (
     <div>
-      <h2 className={cn(LABEL, "mb-1 text-ink-soft")}>{label}</h2>
+      <h2 className={cn(LABEL, "mb-1 flex items-center gap-1.5 text-ink-soft")}>
+        <span aria-hidden="true" className="text-art">
+          +
+        </span>
+        <span>{label}</span>
+        <span
+          aria-hidden="true"
+          className="font-mono text-ink-faint tabular-nums"
+        >
+          {"// "}
+          {notes.length}
+        </span>
+      </h2>
       <NoteRows notes={notes} selectedId={selectedId} />
     </div>
   );
@@ -221,7 +233,9 @@ function NoteRow({ note, selected }: { note: NoteSummary; selected: boolean }) {
         </AppLink>
         <div className={"mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1"}>
           <RowMeta className={"min-w-0 flex-1"}>
-            {format.relative(note.updatedAt)}
+            <span className="font-mono tabular-nums">
+              {format.relative(note.updatedAt)}
+            </span>
             {note.preview && ` · ${note.preview}`}
           </RowMeta>
           {note.track && (

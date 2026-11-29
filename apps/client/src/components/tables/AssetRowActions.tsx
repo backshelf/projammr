@@ -8,12 +8,12 @@ import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
 import { usePlayerActions } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
 import {
-  IconDotsVertical,
-  IconDownload,
-  IconInfoCircle,
-  IconPlayerPlayFilled,
-  IconTrash,
-} from "@tabler/icons-react";
+  DotsVertical,
+  Download as DownloadIcon,
+  InfoCircle,
+  PlayFilled,
+  Trash,
+} from "@backshelf/icons";
 import type { AssetWithContext } from "@workspace/api/api";
 import { isAudioFileName } from "@workspace/api/lib/upload";
 import {
@@ -79,7 +79,7 @@ export function AssetRowActions({
             aria-label={`Play ${asset.name}`}
             onClick={() => playNow(playable)}
           >
-            <IconPlayerPlayFilled />
+            <PlayFilled />
           </IconButton>
         )}
         <AssetProvenancePopover
@@ -89,18 +89,18 @@ export function AssetRowActions({
         >
           <DropdownMenuTrigger asChild>
             <IconButton aria-label={`Options for ${asset.name}`}>
-              <IconDotsVertical />
+              <DotsVertical />
             </IconButton>
           </DropdownMenuTrigger>
         </AssetProvenancePopover>
       </div>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
-          <IconDownload />
+          <DownloadIcon />
           Download
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={chooseDetails}>
-          <IconInfoCircle />
+          <InfoCircle />
           Details
         </DropdownMenuItem>
         {isAudio && (
@@ -124,7 +124,7 @@ export function AssetRowActions({
               variant="destructive"
               onSelect={() => requestDelete([asset.id], `"${asset.name}"`)}
             >
-              <IconTrash />
+              <Trash />
               Delete file
             </DropdownMenuItem>
           </>

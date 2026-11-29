@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type JSX } from "react";
-import { IconChevronRight } from "@tabler/icons-react";
+import { ChevronRight } from "@backshelf/icons";
 import {
   indexDeepDiffByTrack,
   summarizeTrackDeepDiff,
@@ -256,7 +256,7 @@ export function DeepDiffTracks({
                   "focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
                 )}
               >
-                <IconChevronRight
+                <ChevronRight
                   size={12}
                   aria-hidden
                   className={cn(
@@ -315,7 +315,7 @@ export function DeepDiffTracks({
                 "focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
               )}
             >
-              <IconChevronRight
+              <ChevronRight
                 size={12}
                 aria-hidden
                 className={cn(
@@ -405,7 +405,7 @@ export function DeepDiffTracks({
                       "focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
                     )}
                   >
-                    <IconChevronRight
+                    <ChevronRight
                       size={12}
                       aria-hidden
                       className={cn(

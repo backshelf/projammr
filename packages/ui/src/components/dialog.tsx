@@ -1,7 +1,7 @@
 "use client";
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { IconX } from "@tabler/icons-react";
+import { X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, OPTICAL } from "@workspace/ui/lib/motion";
@@ -164,7 +164,7 @@ function DialogContent({
                   />
                 }
               >
-                <IconX />
+                <X />
                 <span className="sr-only">Close</span>
               </DialogPrimitive.Close>
             )}

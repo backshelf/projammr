@@ -3,7 +3,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import { NoteEditor, type NoteSource } from "@/components/notebook/NoteEditor";
 import { NOTES_HREF } from "@/lib/utils";
-import { IconChevronLeft } from "@tabler/icons-react";
+import { ChevronLeft } from "@backshelf/icons";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 
@@ -33,7 +33,7 @@ export function NotebookNote(props: NoteSource) {
                 "flex min-h-11 items-center gap-1 text-ink md:hidden"
               )}
             >
-              <IconChevronLeft className={"size-4"} />
+              <ChevronLeft className={"size-4"} />
               Notes
             </AppLink>
             <div className={"ml-auto flex items-center gap-2"}>

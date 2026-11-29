@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  IconAdjustmentsHorizontal,
-  IconBookmark,
-  IconChevronDown,
-  IconChevronUp,
-  IconLayoutList,
-  IconStarFilled,
-} from "@tabler/icons-react";
+  Sliders,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  LayoutList,
+  StarFilled,
+} from "@backshelf/icons";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import type { SavedView } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
@@ -72,7 +72,7 @@ export function ColumnSettingsMenu({
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm">
-          <IconAdjustmentsHorizontal className="h-4 w-4" />
+          <Sliders className="h-4 w-4" />
           Columns
         </Button>
       </PopoverTrigger>
@@ -117,7 +117,7 @@ export function ColumnSettingsMenu({
                     className="text-ink-soft hover:text-ink disabled:opacity-30"
                     onClick={() => onMove(column.id, -1)}
                   >
-                    <IconChevronUp size={14} />
+                    <ChevronUp size={14} />
                   </button>
                   <button
                     aria-label={`Move ${column.label} down`}
@@ -125,7 +125,7 @@ export function ColumnSettingsMenu({
                     className="text-ink-soft hover:text-ink disabled:opacity-30"
                     onClick={() => onMove(column.id, 1)}
                   >
-                    <IconChevronDown size={14} />
+                    <ChevronDown size={14} />
                   </button>
                 </div>
               ))}
@@ -152,7 +152,7 @@ export function GroupByMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm">
-          <IconLayoutList className="h-4 w-4" />
+          <LayoutList className="h-4 w-4" />
           {activeLabel ? `Grouped by ${activeLabel}` : "Group by"}
         </Button>
       </DropdownMenuTrigger>
@@ -217,7 +217,7 @@ export function SavedViewsMenu({
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm">
-          <IconBookmark className="h-4 w-4" />
+          <Bookmark className="h-4 w-4" />
           Views
         </Button>
       </PopoverTrigger>
@@ -236,7 +236,7 @@ export function SavedViewsMenu({
             >
               {view.id === defaultViewId && (
                 <span title="Default view" className="shrink-0 text-art">
-                  <IconStarFilled aria-hidden size={14} />
+                  <StarFilled aria-hidden size={14} />
                   <span className="sr-only">Default view</span>
                 </span>
               )}

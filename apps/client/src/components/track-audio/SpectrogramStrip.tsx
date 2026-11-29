@@ -12,7 +12,7 @@ import {
 } from "@/components/track-audio/spectrogram-lut";
 import { StripRow } from "@/components/track-audio/StripRow";
 import { mediaProxyUrl } from "@/lib/utils";
-import { IconArrowsMaximize, IconArrowsMinimize } from "@tabler/icons-react";
+import { ArrowsMaximize, ArrowsMinimize } from "@backshelf/icons";
 import { SPECTROGRAM_FLOOR_DB } from "@workspace/dsp/offline";
 import { useEffect, useRef, useState } from "react";
 
@@ -248,12 +248,12 @@ export function SpectrogramStrip({
         >
           {expanded ? (
             <>
-              <IconArrowsMinimize className="size-3" aria-hidden />
+              <ArrowsMinimize className="size-3" aria-hidden />
               Collapse
             </>
           ) : (
             <>
-              <IconArrowsMaximize className="size-3" aria-hidden />
+              <ArrowsMaximize className="size-3" aria-hidden />
               Expand
             </>
           )}

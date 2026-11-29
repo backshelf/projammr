@@ -11,7 +11,7 @@ import { storageLimitFailure, storageLimitMessage } from "@/lib/storage-limit";
 import { browserApi } from "@/lib/browser-api";
 import { downloadBlob } from "@/lib/download";
 import { mediaDownloadUrl } from "@/lib/utils";
-import { IconArrowRight, IconDownload } from "@tabler/icons-react";
+import { ArrowRight, Download as DownloadIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   Dialog,
@@ -267,7 +267,7 @@ export function DownloadAssetDialog({
           </span>
           {isConvert && (
             <>
-              <IconArrowRight className="size-3.5 shrink-0 text-ink-faint" />
+              <ArrowRight className="size-3.5 shrink-0 text-ink-faint" />
               <span className="text-ink">
                 {targetLabel} · {targetFidelity}
               </span>
@@ -384,7 +384,7 @@ export function DownloadAssetDialog({
             onClick={isConvert ? convert : downloadOriginal}
             disabled={busy}
           >
-            {busy ? <Spinner /> : <IconDownload />}
+            {busy ? <Spinner /> : <DownloadIcon />}
             {isConvert ? `Download ${targetLabel}` : "Download original"}
           </Button>
         </DialogFooter>

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type JSX, type SubmitEvent } from "react";
-import { IconCheck, IconCopy } from "@tabler/icons-react";
+import { Check, Copy as CopyIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Field, FieldLabel } from "@workspace/ui/components/field";
 
@@ -129,12 +129,12 @@ function Waiting({ auth }: { auth: Auth }): JSX.Element {
           >
             {copied ? (
               <>
-                <IconCheck aria-hidden className="size-3.5 text-art" />
+                <Check aria-hidden className="size-3.5 text-art" />
                 Copied
               </>
             ) : (
               <>
-                <IconCopy aria-hidden className="size-3.5" />
+                <CopyIcon aria-hidden className="size-3.5" />
                 Copy code
               </>
             )}

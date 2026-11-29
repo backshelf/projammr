@@ -1,7 +1,7 @@
 "use client";
 
 import { imageUrl } from "@/lib/utils";
-import { IconEye } from "@tabler/icons-react";
+import { Eye } from "@backshelf/icons";
 import type { Image } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { Card, CardContent } from "@workspace/ui/components/card";
@@ -55,7 +55,7 @@ export default function SettingsImageGrid({ images }: { images: Image[] }) {
                     onClick={() => setSelectedImage(image)}
                     className="h-6 w-6"
                   >
-                    <IconEye size={14} />
+                    <Eye size={14} />
                   </Button>
                 </div>
               </div>

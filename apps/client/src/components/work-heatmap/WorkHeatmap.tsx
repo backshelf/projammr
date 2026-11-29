@@ -229,6 +229,7 @@ export function WorkHeatmap({
           to={to}
           weekStart={weekStart}
           selectedDay={selectedDay}
+          showLegend
           onSelectDay={(day) =>
             setFilter(HEATMAP_PARAM.day, day === selectedDay ? undefined : day)
           }

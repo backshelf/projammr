@@ -3,7 +3,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import type { DraggableAttributes } from "@dnd-kit/core";
 import type { SyntheticListenerMap } from "@dnd-kit/core/dist/hooks/utilities";
-import { IconDotsVertical, IconGripVertical } from "@tabler/icons-react";
+import { DotsVertical, GripVertical } from "@backshelf/icons";
 import { CollapsibleChevron } from "@workspace/ui/components/collapsible";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { StatusChip } from "@workspace/ui/components/status-chip";
@@ -248,7 +248,7 @@ export const RowCard = memo(function RowCard({
             {...dragHandle.attributes}
             {...dragHandle.listeners}
           >
-            <IconGripVertical className="size-5" aria-hidden />
+            <GripVertical className="size-5" aria-hidden />
           </button>
         ) : onOpenActions ? (
           <IconButton
@@ -256,7 +256,7 @@ export const RowCard = memo(function RowCard({
             aria-label={`Actions for ${entityLabel} ${row.title}`}
             onClick={openActions}
           >
-            <IconDotsVertical />
+            <DotsVertical />
           </IconButton>
         ) : null}
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { IconSearch } from "@tabler/icons-react";
+import { Search as SearchIcon } from "@backshelf/icons";
 import {
   Dialog,
   DialogContent,
@@ -119,7 +119,7 @@ function CommandInput({
       data-slot="command-input-wrapper"
       className={"flex items-center gap-2.5 border-b border-rule px-4"}
     >
-      <IconSearch className={"size-4 shrink-0 text-ink-faint"} />
+      <SearchIcon className={"size-4 shrink-0 text-ink-faint"} />
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(

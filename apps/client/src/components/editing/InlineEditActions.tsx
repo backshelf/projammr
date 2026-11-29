@@ -1,4 +1,4 @@
-import { IconCheck, IconX } from "@tabler/icons-react";
+import { Check, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 
 /**
@@ -29,7 +29,7 @@ export const InlineEditActions = ({
         "text-ink-soft hover:text-ink coarse:size-11 coarse:after:inset-0"
       }
     >
-      <IconCheck size={14} />
+      <Check size={14} />
     </Button>
     <Button
       variant={"ghost"}
@@ -41,7 +41,7 @@ export const InlineEditActions = ({
         "text-danger hover:opacity-80 coarse:size-11 coarse:after:inset-0"
       }
     >
-      <IconX size={14} />
+      <X size={14} />
     </Button>
   </div>
 );

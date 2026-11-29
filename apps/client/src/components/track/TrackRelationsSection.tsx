@@ -11,7 +11,7 @@ import { removeTrackRelation } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProject, useProjectRole } from "@/hooks/use-project-role";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconPlus, IconX } from "@tabler/icons-react";
+import { Plus, X } from "@backshelf/icons";
 import type { TrackRelationEdge } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { REVEAL_ON_HOVER } from "@workspace/ui/lib/shell";
@@ -76,7 +76,7 @@ export function TrackRelationsSection({
                   aria-label="Add a relation"
                   onClick={() => setAdding(true)}
                 >
-                  <IconPlus />
+                  <Plus />
                 </Button>
               ) : undefined
             }
@@ -113,7 +113,7 @@ export function TrackRelationsSection({
                     REVEAL_ON_HOVER
                   )}
                 >
-                  <IconX size={14} />
+                  <X size={14} />
                 </button>
               )}
             </div>

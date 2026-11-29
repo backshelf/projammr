@@ -1,7 +1,7 @@
 "use client";
 
 import { toastActionResult } from "@/lib/action-toast";
-import { IconUpload } from "@tabler/icons-react";
+import { Upload } from "@backshelf/icons";
 import type { SettingsExport, SettingsImportReport } from "@workspace/api/api";
 import {
   isActionError,
@@ -192,7 +192,7 @@ export function ImportFlow() {
         size="sm"
         onClick={() => pickerRef.current?.click()}
       >
-        <IconUpload aria-hidden data-icon="inline-start" />
+        <Upload aria-hidden data-icon="inline-start" />
         Import settings
       </Button>
       <input

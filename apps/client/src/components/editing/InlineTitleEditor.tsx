@@ -6,7 +6,7 @@ import { mastheadTitle } from "@/components/masthead/Masthead";
 import { type PatchableEntity } from "@/actions/patch-field";
 import { useInlineEdit } from "@/hooks/use-inline-edit";
 import { useProjectRole } from "@/hooks/use-project-role";
-import { IconAlertCircle, IconPencil } from "@tabler/icons-react";
+import { AlertCircle, Pencil } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
@@ -135,7 +135,7 @@ export default function InlineTitleEditor({
                   "mt-1 flex items-center gap-1 text-small text-danger"
                 }
               >
-                <IconAlertCircle size={12} />
+                <AlertCircle size={12} />
                 <span>{edit.error}</span>
               </div>
             )}
@@ -163,7 +163,7 @@ export default function InlineTitleEditor({
                 <span id={editHintId} className={"sr-only"}>
                   Edit title
                 </span>
-                <IconPencil
+                <Pencil
                   size={16}
                   aria-hidden={"true"}
                   className={cn(

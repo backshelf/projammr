@@ -6,7 +6,7 @@ import { AppLink } from "@/components/navigation/AppLink";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedShellData } from "@/lib/server-data";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconChevronLeft } from "@tabler/icons-react";
+import { ChevronLeft } from "@backshelf/icons";
 import type { MemberRole, Project } from "@workspace/api/api";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -81,7 +81,7 @@ function BackLink({ target }: { target?: ProjectSummary }) {
       href={href}
       className={cn(LABEL, "flex min-h-11 items-center gap-1 text-ink")}
     >
-      <IconChevronLeft className={"size-4"} />
+      <ChevronLeft className={"size-4"} />
       Back
     </AppLink>
   );

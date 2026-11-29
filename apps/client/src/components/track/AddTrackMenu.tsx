@@ -2,7 +2,7 @@
 
 import { TrackForm } from "@/components/forms/TrackForm";
 import { TrackPicker } from "@/components/product-linking/pickers";
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import type { ActionError, CustomField, Status } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -52,7 +52,7 @@ export function AddTrackMenu({
                 className="h-fit"
                 aria-label="New track"
               >
-                <IconPlus />
+                <Plus />
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>

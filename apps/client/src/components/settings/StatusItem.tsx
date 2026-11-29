@@ -4,7 +4,7 @@ import { deleteStatus } from "@/actions/statuses";
 import { ColourItem, ColourRowAction } from "@/components/settings/ColourItem";
 import SettingsStatusForm from "@/components/settings/SettingsStatusForm";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
-import { IconTrash } from "@tabler/icons-react";
+import { Trash } from "@backshelf/icons";
 import type { Status } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
@@ -52,7 +52,7 @@ export function StatusItem({
               disabled={deleting}
               aria-label={`Delete ${status.name}`}
             >
-              <IconTrash size={16} />
+              <Trash size={16} />
             </ColourRowAction>
             <ConfirmDeleteDialog
               {...deletion.dialog}

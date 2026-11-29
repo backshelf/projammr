@@ -1,11 +1,11 @@
 import { Fragment, memo, useRef, useState, type JSX } from "react";
 import {
-  IconCheck,
-  IconChevronDown,
-  IconClockPause,
-  IconPlayerPause,
-  IconPlayerPlay,
-} from "@tabler/icons-react";
+  Check,
+  ChevronDown,
+  ClockPause,
+  Pause as PauseIcon,
+  Play as PlayIcon,
+} from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -131,7 +131,7 @@ export const RenderCardView = memo(function RenderCardView({
         }}
         className={cn("mt-px", preview?.playing && "text-art")}
       >
-        {preview?.playing ? <IconPlayerPause /> : <IconPlayerPlay />}
+        {preview?.playing ? <PauseIcon /> : <PlayIcon />}
       </IconButton>
 
       <div className="flex min-w-0 flex-col gap-1">
@@ -271,7 +271,7 @@ function StateLine({
     case "queued-offline":
       return (
         <p className="flex items-center gap-1.5 text-small/snug text-ink-soft">
-          <IconClockPause aria-hidden className="size-3.5 shrink-0" />
+          <ClockPause aria-hidden className="size-3.5 shrink-0" />
           <span>
             <span className="text-ink">Queued</span>
             {" \u00b7 uploads when dit can reach the hub"}
@@ -281,7 +281,7 @@ function StateLine({
     case "added":
       return (
         <p className="flex items-center gap-1.5 text-small/snug text-ink">
-          <IconCheck aria-hidden className="size-3.5 shrink-0 text-art" />
+          <Check aria-hidden className="size-3.5 shrink-0 text-art" />
           <span>
             Added as version
             {card.set !== null && (
@@ -365,7 +365,7 @@ function Decisions({
             onClick={(event) => event.stopPropagation()}
           >
             Other
-            <IconChevronDown aria-hidden className="size-3.5" />
+            <ChevronDown aria-hidden className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">

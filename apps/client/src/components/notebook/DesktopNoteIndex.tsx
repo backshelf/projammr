@@ -2,7 +2,7 @@
 
 import { AppLink } from "@/components/navigation/AppLink";
 import { NEW_NOTE_HREF, noteHref } from "@/lib/utils";
-import { IconNotebook } from "@tabler/icons-react";
+import { Notebook } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   Empty,
@@ -47,7 +47,7 @@ export function DesktopNoteIndex({
       <Empty className={"max-w-sm"}>
         <EmptyHeader>
           <EmptyMedia variant={"icon"}>
-            <IconNotebook />
+            <Notebook />
           </EmptyMedia>
           <EmptyTitle>Start a note</EmptyTitle>
           <EmptyDescription>

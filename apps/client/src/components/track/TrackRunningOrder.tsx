@@ -2,7 +2,7 @@ import { STEP_NEXT, STEP_PREV } from "@/components/motion/morph-keys";
 import { AppLink } from "@/components/navigation/AppLink";
 import { runningOrder, type Neighbour } from "@/components/track/running-order";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import { ChevronLeft, ChevronRight } from "@backshelf/icons";
 
 const chevronLinkClasses =
   "motion-ink relative text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 rounded-sm coarse:inline-flex coarse:size-11 coarse:items-center coarse:justify-center";
@@ -33,9 +33,9 @@ function ChevronLink({
       className={chevronLinkClasses}
     >
       {direction === "previous" ? (
-        <IconChevronLeft size={14} />
+        <ChevronLeft size={14} />
       ) : (
-        <IconChevronRight size={14} />
+        <ChevronRight size={14} />
       )}
     </AppLink>
   );

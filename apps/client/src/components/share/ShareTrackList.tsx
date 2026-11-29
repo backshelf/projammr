@@ -4,7 +4,7 @@ import { GlyphSwap } from "@/components/music-player/PlayGlyph";
 import { useIsPlaying } from "@/components/music-player/player-hooks";
 import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
-import { IconPlayerPlayFilled, IconVolume } from "@tabler/icons-react";
+import { PlayFilled, Volume } from "@backshelf/icons";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
   Row,
@@ -74,13 +74,13 @@ export function ShareTrackList() {
                   className={"w-6 shrink-0"}
                 >
                   {playing ? (
-                    <IconVolume className={"size-3.5 shrink-0 text-art"} />
+                    <Volume className={"size-3.5 shrink-0 text-art"} />
                   ) : (
                     <>
                       <RowNum className={"fine:group-hover/row:hidden"}>
                         {position + 1}
                       </RowNum>
-                      <IconPlayerPlayFilled
+                      <PlayFilled
                         className={
                           "hidden size-3 shrink-0 text-ink-soft fine:group-hover/row:block"
                         }
@@ -112,7 +112,7 @@ export function ShareTrackList() {
                   </RowMeta>
                 )}
                 {!playing && (
-                  <IconPlayerPlayFilled
+                  <PlayFilled
                     aria-hidden
                     data-slot="coarse-play"
                     className={cn(

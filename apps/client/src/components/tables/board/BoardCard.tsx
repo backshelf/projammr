@@ -4,11 +4,7 @@ import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { imageUrl } from "@/lib/utils";
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  IconArrowUpRight,
-  IconDotsVertical,
-  IconGripVertical,
-} from "@tabler/icons-react";
+import { ArrowUpRight, DotsVertical, GripVertical } from "@backshelf/icons";
 import type { Status } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -91,7 +87,7 @@ export function BoardCard({
             {...listeners}
             {...attributes}
           >
-            <IconGripVertical className="size-4" aria-hidden />
+            <GripVertical className="size-4" aria-hidden />
           </button>
         )}
         <button
@@ -128,12 +124,12 @@ export function BoardCard({
                 className="-mr-1 shrink-0 coarse:size-11"
                 aria-label={`Actions for ${card.title}`}
               >
-                <IconDotsVertical className="size-4" aria-hidden />
+                <DotsVertical className="size-4" aria-hidden />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => onOpen(card.id)}>
-                <IconArrowUpRight />
+                <ArrowUpRight />
                 Open
               </DropdownMenuItem>
               {canEdit && onMoveTo && moveTargets && moveTargets.length > 0 && (

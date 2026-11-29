@@ -1,5 +1,5 @@
 import type { ProvenanceAsset } from "@/components/attachments/AssetProvenance";
-import { IconDeviceDesktop, IconUser } from "@tabler/icons-react";
+import { Monitor, User } from "@backshelf/icons";
 import {
   Avatar,
   AvatarFallback,
@@ -28,7 +28,7 @@ export function ProvenanceGlyph({
           className
         )}
       >
-        <IconDeviceDesktop aria-hidden className="size-4" />
+        <Monitor aria-hidden className="size-4" />
       </span>
     );
   }
@@ -41,7 +41,7 @@ export function ProvenanceGlyph({
         {user ? (
           user.name.slice(0, 1).toUpperCase()
         ) : (
-          <IconUser aria-hidden className="size-3" />
+          <User aria-hidden className="size-3" />
         )}
       </AvatarFallback>
     </Avatar>

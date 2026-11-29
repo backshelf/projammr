@@ -21,7 +21,7 @@ import {
   TabsTrigger,
 } from "@workspace/ui/components/tabs";
 import { Button } from "@workspace/ui/components/button";
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import type { ReactNode } from "react";
 
 type LinkTab = "collection" | "session" | "relation";
@@ -74,7 +74,7 @@ export function LinkToDialog(props: Props) {
                 : "Link this track"
             }
           >
-            <IconPlus />
+            <Plus />
           </Button>
         )}
       </DialogTrigger>

@@ -2,7 +2,7 @@
 
 import { ProvenanceGlyph } from "@/components/attachments/ProvenanceGlyph";
 import { copyText } from "@/lib/copy-text";
-import { IconCopy } from "@tabler/icons-react";
+import { Copy as CopyIcon } from "@backshelf/icons";
 import type { Asset, AssetWithContext } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -203,7 +203,7 @@ export function AssetProvenancePopover({
         {localFilepath && (
           <div className="flex flex-wrap gap-2 border-t border-rule pt-3">
             <Button variant="outline" size="sm" onClick={copyPath}>
-              <IconCopy data-icon="inline-start" />
+              <CopyIcon data-icon="inline-start" />
               Copy path
             </Button>
           </div>

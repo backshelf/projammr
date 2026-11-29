@@ -10,7 +10,7 @@ import {
 } from "@/lib/client-api";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconEyeOff, IconLink, IconPlus } from "@tabler/icons-react";
+import { EyeOff, Link as LinkIcon, Plus } from "@backshelf/icons";
 import type { ProjectToday, TrackSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
@@ -118,7 +118,7 @@ function LinkSetToTrackPicker({
           disabled={disabled}
           className="text-ink-soft hover:text-ink"
         >
-          <IconLink size={14} aria-hidden />
+          <LinkIcon size={14} aria-hidden />
           <span>Link to track</span>
         </Button>
       }
@@ -463,7 +463,7 @@ export function UnassignedSetsList({
                     }}
                     className="text-ink-soft hover:text-ink"
                   >
-                    <IconPlus size={14} aria-hidden />
+                    <Plus size={14} aria-hidden />
                     <span>New track</span>
                   </Button>
                   <Button
@@ -477,7 +477,7 @@ export function UnassignedSetsList({
                     }}
                     className="text-ink-soft hover:text-ink"
                   >
-                    <IconEyeOff size={14} aria-hidden />
+                    <EyeOff size={14} aria-hidden />
                     <span>Ignore</span>
                   </Button>
                 </div>

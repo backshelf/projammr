@@ -13,10 +13,14 @@
    simply pass down is inherited rather than restated. */
 
 .doc {
-  --font-doc: var(--font-system-sans);
+  --font-doc: var(--font-sans);
   font-family: var(--font-doc);
   color: var(--ink-soft);
   line-height: 1.75;
+}
+
+:root[data-font="mono"] .doc {
+  --font-doc: var(--font-mono);
 }
 
 :root[data-font="serif"] .doc {

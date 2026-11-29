@@ -4,16 +4,16 @@ import type { ParsedRoute } from "@/lib/route-parser";
 import { SETTINGS_HREF } from "@/lib/settings/href";
 import { hrefFromParsedRoute, NEW_NOTE_HREF, NOTES_HREF } from "@/lib/utils";
 import {
-  IconArchive,
-  IconDisc,
-  IconFileMusic,
-  IconFileText,
-  IconMusic,
-  IconNotebook,
-  IconPlug,
-  IconSettings,
-  IconWaveSine,
-} from "@tabler/icons-react";
+  Archive,
+  Disc,
+  FileMusic,
+  FileText,
+  Music,
+  Notebook as NotebookIcon,
+  Plug,
+  Settings as SettingsIcon,
+  Waveform,
+} from "@backshelf/icons";
 
 /** `route` only makes sense with a project to scope it to — a no-op with no
  *  project keeps this safe even if `when` is ever wrong. */
@@ -36,7 +36,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g p"],
     when: inProject,
     run: goTo({ kind: "project" }),
-    palette: { icon: IconFileMusic },
+    palette: { icon: FileMusic },
   },
   {
     id: "go-to-collections",
@@ -69,7 +69,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g a"],
     when: inProject,
     run: goTo({ kind: "track-archived" }),
-    palette: { icon: IconArchive },
+    palette: { icon: Archive },
   },
   {
     id: "go-to-samples",
@@ -78,7 +78,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g l"],
     when: inProject,
     run: goTo({ kind: "samples" }),
-    palette: { icon: IconWaveSine },
+    palette: { icon: Waveform },
   },
   {
     id: "go-to-plugins",
@@ -87,7 +87,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["g u"],
     when: inProject,
     run: goTo({ kind: "plugins" }),
-    palette: { icon: IconPlug },
+    palette: { icon: Plug },
   },
   {
     id: "go-to-settings",
@@ -95,7 +95,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     group: "Go to",
     keys: ["g ,"],
     run: (ctx) => ctx.router.push(SETTINGS_HREF),
-    palette: { icon: IconSettings },
+    palette: { icon: SettingsIcon },
   },
   {
     id: "go-to-notebook",
@@ -103,7 +103,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     group: "Go to",
     keys: ["g n"],
     run: (ctx) => ctx.router.push(NOTES_HREF),
-    palette: { icon: IconNotebook },
+    palette: { icon: NotebookIcon },
   },
   {
     id: "new-track",
@@ -112,7 +112,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["n t"],
     when: inProject,
     run: goTo({ kind: "track-new" }),
-    palette: { icon: IconMusic },
+    palette: { icon: Music },
   },
   {
     id: "new-collection",
@@ -121,7 +121,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["n c"],
     when: inProject,
     run: goTo({ kind: "collection-new" }),
-    palette: { icon: IconFileMusic },
+    palette: { icon: FileMusic },
   },
   {
     id: "new-session",
@@ -130,7 +130,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     keys: ["n s"],
     when: inProject,
     run: goTo({ kind: "session-new" }),
-    palette: { icon: IconDisc },
+    palette: { icon: Disc },
   },
   {
     id: "new-note",
@@ -138,6 +138,6 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     group: "New",
     keys: ["n n"],
     run: (ctx) => ctx.router.push(NEW_NOTE_HREF),
-    palette: { icon: IconFileText },
+    palette: { icon: FileText },
   },
 ]);

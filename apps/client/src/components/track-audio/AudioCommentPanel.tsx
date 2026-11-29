@@ -9,7 +9,7 @@ import {
   isAllResolved,
   versionCommentsLabel,
 } from "@/components/track-audio/audio-ui";
-import { IconCheck, IconMessage } from "@tabler/icons-react";
+import { Check, Message } from "@backshelf/icons";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import {
   Popover,
@@ -90,7 +90,7 @@ export function AudioCommentPanel() {
       aria-label={label}
       className={cn(AUDIO_PILL, allResolved && "border-rule")}
     >
-      {allResolved ? <IconCheck aria-hidden /> : <IconMessage aria-hidden />}
+      {allResolved ? <Check aria-hidden /> : <Message aria-hidden />}
       {pillText}
     </button>
   );

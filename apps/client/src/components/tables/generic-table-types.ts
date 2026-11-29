@@ -2,7 +2,7 @@ import type { PlaybackSubject } from "@/components/music-player/use-playback";
 import type { GroupSummary } from "@/components/tables/group-sections";
 import type { BulkSelection } from "@/entities/api";
 import type { FieldConfig, FieldKindName, FieldValue } from "@/fields/types";
-import type { Icon } from "@tabler/icons-react";
+import type { Icon } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
 import type {
   CustomField,

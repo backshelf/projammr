@@ -17,7 +17,7 @@ import { OverflowChipList } from "@/components/tables/OverflowChipList";
 import { Tag } from "@/components/tables/TrackTags";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import type { Label, ListSession, Machine } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { StatusChip } from "@workspace/ui/components/status-chip";
@@ -58,7 +58,7 @@ function AssignSessionCell({ sessionId }: { sessionId: number }) {
         aria-label="Assign to a track"
         className="size-6 text-ink-soft hover:text-ink"
       >
-        <IconPlus size={14} />
+        <Plus size={14} />
       </Button>
     </LinkToDialog>
   );

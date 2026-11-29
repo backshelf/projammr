@@ -33,26 +33,26 @@ import {
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import {
-  IconArrowBackUp,
-  IconChevronRight,
-  IconDeviceSpeaker,
-  IconDots,
-  IconFolder,
-  IconPiano,
-  IconWaveSine,
-} from "@tabler/icons-react";
+  Undo,
+  ChevronRight,
+  Speaker,
+  DotsHorizontal,
+  Folder,
+  Piano,
+  Waveform,
+} from "@backshelf/icons";
 import { Fragment, type ReactNode } from "react";
 
 const KIND_GLYPH: Record<
   SessionTrack["kind"],
-  { Icon: typeof IconWaveSine; title: string }
+  { Icon: typeof Waveform; title: string }
 > = {
-  audio: { Icon: IconWaveSine, title: "Audio track" },
-  midi: { Icon: IconPiano, title: "MIDI track" },
-  return: { Icon: IconArrowBackUp, title: "Return track" },
-  group: { Icon: IconFolder, title: "Group track" },
-  master: { Icon: IconDeviceSpeaker, title: "Master track" },
-  other: { Icon: IconDots, title: "Other track" },
+  audio: { Icon: Waveform, title: "Audio track" },
+  midi: { Icon: Piano, title: "MIDI track" },
+  return: { Icon: Undo, title: "Return track" },
+  group: { Icon: Folder, title: "Group track" },
+  master: { Icon: Speaker, title: "Master track" },
+  other: { Icon: DotsHorizontal, title: "Other track" },
 };
 
 /** Each status's gutter mark, the diff grammar the site's hunks are set in:
@@ -108,7 +108,7 @@ function DeviceChain({ row }: { row: TrackRow }) {
         ({ key, item: device }, index) => (
           <Fragment key={key}>
             {index > 0 && (
-              <IconChevronRight
+              <ChevronRight
                 size={10}
                 aria-hidden
                 className="shrink-0 text-ink-faint"
@@ -231,7 +231,7 @@ function OutlineRow({
       )}
       {columns.colors && <TrackSwatch color={row.color} />}
       {groupCount != null ? (
-        <IconChevronRight
+        <ChevronRight
           size={12}
           className="shrink-0 text-ink-faint motion-move group-open/disclosure:rotate-90"
         />

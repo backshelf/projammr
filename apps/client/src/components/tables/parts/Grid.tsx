@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  IconArrowDown,
-  IconArrowsUpDown,
-  IconArrowUp,
-} from "@tabler/icons-react";
+import { ArrowDown, ArrowsUpDown, ArrowUp } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
 import { Button } from "@workspace/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
@@ -109,10 +105,10 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                 const sorted = header.column.getIsSorted();
                 const Icon =
                   sorted === "asc"
-                    ? IconArrowUp
+                    ? ArrowUp
                     : sorted === "desc"
-                      ? IconArrowDown
-                      : IconArrowsUpDown;
+                      ? ArrowDown
+                      : ArrowsUpDown;
                 const hideSortIndicator =
                   header.column.columnDef.meta?.hideSortIndicator ?? false;
                 const flexFill =

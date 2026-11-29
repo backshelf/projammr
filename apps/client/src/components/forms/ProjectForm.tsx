@@ -8,7 +8,7 @@ import {
 } from "@/components/forms/components/EntityForm";
 import { FormPair } from "@/components/forms/components/FormLayout";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconMinus, IconPlus } from "@tabler/icons-react";
+import { Minus, Plus } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   FieldDescription,
@@ -71,7 +71,7 @@ function LinksField({ form }: { form: UseFormReturn<ProjectFormDraft> }) {
                   variant="ghost"
                   aria-label={`Remove link ${index + 1}`}
                 >
-                  <IconMinus />
+                  <Minus />
                 </InputGroupButton>
               }
             />
@@ -84,7 +84,7 @@ function LinksField({ form }: { form: UseFormReturn<ProjectFormDraft> }) {
           className="self-start text-ink-soft"
           onClick={() => append({ name: "", url: "" })}
         >
-          <IconPlus />
+          <Plus />
           Add link
         </Button>
       </FieldGroup>

@@ -3,12 +3,7 @@
 import type { CustomFieldFormData } from "@/components/settings/CustomFieldForm";
 import { ColourInput } from "@/components/settings/ColourInput";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
-import {
-  IconChevronDown,
-  IconChevronUp,
-  IconPlus,
-  IconTrash,
-} from "@tabler/icons-react";
+import { ChevronDown, ChevronUp, Plus, Trash } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import { Input } from "@workspace/ui/components/input";
@@ -95,7 +90,7 @@ export function FieldOptionsEditor({
             onClick={() => move(index, index - 1)}
             className="text-ink-soft hover:text-ink disabled:opacity-30"
           >
-            <IconChevronUp size={14} />
+            <ChevronUp size={14} />
           </button>
           <button
             type="button"
@@ -104,7 +99,7 @@ export function FieldOptionsEditor({
             onClick={() => move(index, index + 1)}
             className="text-ink-soft hover:text-ink disabled:opacity-30"
           >
-            <IconChevronDown size={14} />
+            <ChevronDown size={14} />
           </button>
           <Button
             type="button"
@@ -113,7 +108,7 @@ export function FieldOptionsEditor({
             aria-label={`Remove option ${index + 1}`}
             onClick={() => askOrRemove(index)}
           >
-            <IconTrash size={14} />
+            <Trash size={14} />
           </Button>
         </div>
       ))}
@@ -124,7 +119,7 @@ export function FieldOptionsEditor({
         className="self-start text-ink-soft"
         onClick={() => append({ label: "", colour: DEFAULT_OPTION_COLOUR })}
       >
-        <IconPlus size={14} />
+        <Plus size={14} />
         Add option
       </Button>
       <ConfirmDeleteDialog

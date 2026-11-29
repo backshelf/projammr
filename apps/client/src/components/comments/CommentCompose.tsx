@@ -11,7 +11,7 @@ import {
 } from "@/components/comments/compose-ui";
 import { useComposeKey } from "@/components/comments/use-compose-key";
 import { formatTimecode } from "@workspace/ui/lib/format";
-import { IconClock } from "@tabler/icons-react";
+import { Clock } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
 import { type Ref, useState } from "react";
@@ -95,7 +95,7 @@ export default function CommentCompose({
                   : "Pin this comment to the playhead"
               }
             >
-              <IconClock />
+              <Clock />
               {pinned ? `At ${formatTimecode(positionMs)}` : "General comment"}
             </Stamp>
           ) : (

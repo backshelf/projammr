@@ -11,19 +11,27 @@ import React from "react";
 export const RailIdentity = ({
   title,
   subtitle,
+  cover,
+  action,
 }: {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** Optional interactive cover slot (e.g. inline uploader) replacing the static `--art-image` thumb. */
+  cover?: React.ReactNode;
+  /** Optional trailing action button (e.g. desktop rail collapse toggle). */
+  action?: React.ReactNode;
 }) => (
   <div className={"flex min-h-18 items-center gap-3 pt-2 pb-4.5 stack:hidden"}>
-    <div
-      className={
-        "size-12 shrink-0 rounded-md bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center"
-      }
-      aria-hidden={"true"}
-    />
+    {cover ?? (
+      <div
+        className={
+          "size-12 shrink-0 rounded-md bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center"
+        }
+        aria-hidden={"true"}
+      />
+    )}
 
-    <span className={"min-w-0"}>
+    <span className={"min-w-0 flex-1"}>
       <span
         className={
           "block truncate font-sub text-small/[1.35] tracking-[0.08em] uppercase"
@@ -37,6 +45,8 @@ export const RailIdentity = ({
         </span>
       )}
     </span>
+
+    {action && <div className="shrink-0">{action}</div>}
   </div>
 );
 

@@ -11,11 +11,7 @@ import {
   trayIndicator,
 } from "@/components/jobs/jobs-poll";
 import { useJobs, useProjectJobs } from "@/components/jobs/JobsProvider";
-import {
-  IconAlertTriangle,
-  IconCircleCheck,
-  IconLoader2,
-} from "@tabler/icons-react";
+import { AlertTriangle, CircleCheck, Loader } from "@backshelf/icons";
 import type { Job } from "@workspace/api/api";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Rows } from "@workspace/ui/components/layout/rows";
@@ -157,10 +153,10 @@ function useTray() {
 }
 
 const INDICATOR_ICONS: Record<TrayIndicator, ReactNode> = {
-  running: <IconLoader2 className={"animate-spin"} />,
-  drained: <IconCircleCheck />,
-  failed: <IconAlertTriangle />,
-  hidden: <IconCircleCheck />,
+  running: <Loader className={"animate-spin"} />,
+  drained: <CircleCheck />,
+  failed: <AlertTriangle />,
+  hidden: <CircleCheck />,
 };
 
 function TrayButton({

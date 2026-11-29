@@ -1,7 +1,7 @@
 "use client";
 
 import { fieldKind } from "@/fields";
-import { IconFilter } from "@tabler/icons-react";
+import { Filter as FilterIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -301,7 +301,7 @@ function FilterTrigger({
   const summary = filterSummary(config, filterValue);
   return (
     <Button variant="outline" size="sm" {...props}>
-      <IconFilter className="h-4 w-4" aria-hidden />
+      <FilterIcon className="h-4 w-4" aria-hidden />
       {summary ? `${config.label}: ${summary}` : config.label}
     </Button>
   );

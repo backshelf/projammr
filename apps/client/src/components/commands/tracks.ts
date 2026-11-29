@@ -5,10 +5,10 @@ import { archiveTracks, unarchiveTracks } from "@/entities/track/archive";
 import { toastActionResult } from "@/lib/action-toast";
 import type { ParsedRoute } from "@/lib/route-parser";
 import {
-  IconArchive,
-  IconArchiveOff,
-  IconPlayerPlay,
-} from "@tabler/icons-react";
+  Archive as ArchiveIcon,
+  ArchiveOff,
+  Play as PlayIcon,
+} from "@backshelf/icons";
 
 /**
  * The route's track, looked up in the project's track summaries. A track the
@@ -59,7 +59,7 @@ export const TRACK_COMMANDS = defineCommands(GLOBAL, [
     group: "Track",
     when: (ctx) => ctx.route.kind === "track",
     run: playRouteTrack,
-    palette: { icon: IconPlayerPlay },
+    palette: { icon: PlayIcon },
   },
   {
     id: "archive-track",
@@ -69,7 +69,7 @@ export const TRACK_COMMANDS = defineCommands(GLOBAL, [
     when: (ctx) =>
       ctx.canEdit && ctx.routeTrack !== null && !ctx.routeTrack.archived,
     run: setRouteTrackArchived(true),
-    palette: { icon: IconArchive },
+    palette: { icon: ArchiveIcon },
   },
   {
     id: "unarchive-track",
@@ -78,6 +78,6 @@ export const TRACK_COMMANDS = defineCommands(GLOBAL, [
     when: (ctx) =>
       ctx.canEdit && ctx.routeTrack !== null && ctx.routeTrack.archived,
     run: setRouteTrackArchived(false),
-    palette: { icon: IconArchiveOff },
+    palette: { icon: ArchiveOff },
   },
 ]);

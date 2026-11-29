@@ -40,11 +40,11 @@ import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import {
-  IconChevronRight,
-  IconDotsVertical,
-  IconDownload,
-  IconPinFilled,
-} from "@tabler/icons-react";
+  ChevronRight,
+  DotsVertical,
+  Download as DownloadIcon,
+  PinFilled,
+} from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import {
   DropdownMenu,
@@ -94,7 +94,7 @@ function VersionOverflowMenu({
             aria-label="More version actions"
             className={cn(AUDIO_PILL, "px-1.5")}
           >
-            <IconDotsVertical aria-hidden />
+            <DotsVertical aria-hidden />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -106,7 +106,7 @@ function VersionOverflowMenu({
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setDownloadOpen(true)}>
-            <IconDownload aria-hidden />
+            <DownloadIcon aria-hidden />
             Download
           </DropdownMenuItem>
           {canEdit && (
@@ -362,8 +362,8 @@ export function TrackAudioSection({
             )}
           </div>
 
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-micro text-ink-soft phone:gap-y-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-2 text-micro text-ink-soft">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 font-mono">
               <TrackAudioDropdown
                 audios={audios}
                 selectedAudioId={selected.id}
@@ -375,7 +375,7 @@ export function TrackAudioSection({
                   className={cn(VERSION_TRIGGER, "group min-w-0")}
                   aria-label={`${selected.version == null ? "—" : `v${selected.version}`} ${selected.asset.name} — Choose a version`}
                 >
-                  <IconChevronRight className={VERSION_CHEVRON} />
+                  <ChevronRight className={VERSION_CHEVRON} />
                   <VersionBadge version={selected.version} active />{" "}
                   <span className="min-w-0 truncate phone:hidden">
                     {selected.asset.name}
@@ -390,7 +390,7 @@ export function TrackAudioSection({
                   aria-label="Pinned as primary"
                   className="inline-flex shrink-0 items-center text-ink-soft"
                 >
-                  <IconPinFilled className="size-3" aria-hidden />
+                  <PinFilled className="size-3" aria-hidden />
                 </span>
               )}
 
@@ -400,6 +400,13 @@ export function TrackAudioSection({
                   className="flex-none"
                 />
               )}
+
+              <span
+                aria-hidden="true"
+                className="text-rule-strong phone:hidden"
+              >
+                /
+              </span>
 
               <LoudnessLabel
                 lufs={selected.lufs}
@@ -421,7 +428,7 @@ export function TrackAudioSection({
               )}
             </div>
 
-            <div className="ml-auto flex flex-wrap items-center gap-2 phone:ml-0">
+            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5 border-l border-rule pl-3 phone:ml-0 phone:border-l-0 phone:pl-0">
               {durationMs > 0 && (
                 <button
                   type="button"

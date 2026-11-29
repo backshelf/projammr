@@ -8,7 +8,7 @@ import {
   mediaProxyUrl,
   NEW_PROJECT_HREF,
 } from "@/lib/utils";
-import { IconPlus, IconSelector } from "@tabler/icons-react";
+import { Plus, ChevronsUpDown } from "@backshelf/icons";
 import type { Project } from "@workspace/api/api";
 import {
   Avatar,
@@ -41,7 +41,7 @@ export function ProjectSwitcherSheet({
           <span className={cn("truncate", !currentProject && "text-ink-soft")}>
             {currentProject?.name ?? "Select a project"}
           </span>
-          <IconSelector className={"size-4 shrink-0 text-ink-faint"} />
+          <ChevronsUpDown className={"size-4 shrink-0 text-ink-faint"} />
         </button>
       }
     >
@@ -66,7 +66,7 @@ export function ProjectSwitcherSheet({
       })}
       <SheetClose asChild nativeButton={false}>
         <AppLink href={NEW_PROJECT_HREF} className={SHEET_ROW}>
-          <IconPlus className={"size-6 shrink-0 p-1 text-ink-faint"} />
+          <Plus className={"size-6 shrink-0 p-1 text-ink-faint"} />
           New project
         </AppLink>
       </SheetClose>

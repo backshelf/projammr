@@ -11,11 +11,7 @@ import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import {
-  IconSquare,
-  IconSquareCheckFilled,
-  IconTrash,
-} from "@tabler/icons-react";
+import { Square, SquareCheckFilled, Trash } from "@backshelf/icons";
 import type { CandidateAudio } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { AUDIO_ACCEPT } from "@workspace/api/lib/upload";
@@ -202,9 +198,9 @@ export function TrackAudioDialog({
                       )}
                     >
                       {isChecked ? (
-                        <IconSquareCheckFilled className="size-4 shrink-0" />
+                        <SquareCheckFilled className="size-4 shrink-0" />
                       ) : (
-                        <IconSquare className="size-4 shrink-0 text-ink-soft" />
+                        <Square className="size-4 shrink-0 text-ink-soft" />
                       )}
                       <VersionBadge
                         version={candidate.trackAudio?.version ?? null}
@@ -225,11 +221,7 @@ export function TrackAudioDialog({
                       disabled={deletingId !== null}
                       onClick={() => deletion.request(candidate)}
                     >
-                      {deletingId === candidate.id ? (
-                        <Spinner />
-                      ) : (
-                        <IconTrash />
-                      )}
+                      {deletingId === candidate.id ? <Spinner /> : <Trash />}
                     </Button>
                   </li>
                 );

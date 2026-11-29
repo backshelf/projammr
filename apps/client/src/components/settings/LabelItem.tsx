@@ -4,7 +4,7 @@ import { deleteLabel } from "@/actions/labels";
 import { ColourItem, ColourRowAction } from "@/components/settings/ColourItem";
 import SettingsLabelForm from "@/components/settings/SettingsLabelForm";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
-import { IconTrash } from "@tabler/icons-react";
+import { Trash } from "@backshelf/icons";
 import type { Label } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
@@ -47,7 +47,7 @@ export function LabelItem({
             disabled={deleting}
             aria-label={`Delete ${label.name}`}
           >
-            <IconTrash size={16} />
+            <Trash size={16} />
           </ColourRowAction>
           <ConfirmDeleteDialog
             {...deletion.dialog}

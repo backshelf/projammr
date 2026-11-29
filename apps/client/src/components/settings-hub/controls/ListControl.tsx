@@ -1,6 +1,6 @@
 "use client";
 
-import { IconPlus, IconX } from "@tabler/icons-react";
+import { Plus, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Input } from "@workspace/ui/components/input";
@@ -52,7 +52,7 @@ export function ListControl({
             aria-label={`Remove entry ${index + 1}`}
             onClick={() => remove(index)}
           >
-            <IconX aria-hidden />
+            <X aria-hidden />
           </IconButton>
         </span>
       ))}
@@ -64,7 +64,7 @@ export function ListControl({
         onClick={() => onChange([...value, ""])}
         className="self-start"
       >
-        <IconPlus aria-hidden data-icon="inline-start" />
+        <Plus aria-hidden data-icon="inline-start" />
         {definition.control.item === "path" ? "Add a path" : "Add an entry"}
       </Button>
     </div>

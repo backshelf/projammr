@@ -1,7 +1,7 @@
 "use client";
 
 import { useProjectRole } from "@/hooks/use-project-role";
-import { IconDotsVertical, IconUsers } from "@tabler/icons-react";
+import { DotsVertical, Users } from "@backshelf/icons";
 import type { SavedView } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -48,7 +48,7 @@ export function SavedViewRowExtras({
     <>
       {view.ownerId !== me && (
         <span title={sharedBy} className="shrink-0 text-ink-soft">
-          <IconUsers aria-hidden size={iconSize} />
+          <Users aria-hidden size={iconSize} />
           <span className="sr-only">{sharedBy}</span>
         </span>
       )}
@@ -61,7 +61,7 @@ export function SavedViewRowExtras({
             aria-label={`More actions for ${view.name}`}
             className="shrink-0"
           >
-            <IconDotsVertical />
+            <DotsVertical />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

@@ -3,7 +3,7 @@
 import { getLabels } from "@/actions/labels";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { Label } from "@workspace/api/api";
-import { IconX } from "@tabler/icons-react";
+import { X } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useEffect, useState } from "react";
 import { useHub } from "../../hub-rows";
@@ -82,7 +82,7 @@ export const ProjectLabelsControl: CustomSettingControl = ({
                 aria-label="Remove the label"
                 onClick={() => onChange(chosen.filter((id) => id !== each))}
               >
-                <IconX aria-hidden />
+                <X aria-hidden />
               </IconButton>
             </li>
           ))}

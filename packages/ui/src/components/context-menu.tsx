@@ -2,7 +2,7 @@
 
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { IconCheck, IconChevronRight } from "@tabler/icons-react";
+import { Check, ChevronRight } from "@backshelf/icons";
 import * as React from "react";
 
 import { useHaptics } from "@workspace/ui/components/haptics";
@@ -229,7 +229,7 @@ function ContextMenuCheckboxItem({
     >
       <span className="pointer-events-none absolute right-2 flex items-center justify-center">
         <MenuPrimitive.CheckboxItemIndicator>
-          <IconCheck />
+          <Check />
         </MenuPrimitive.CheckboxItemIndicator>
       </span>
       {children}
@@ -268,7 +268,7 @@ function ContextMenuRadioItem({
     >
       <span className="pointer-events-none absolute right-2 flex items-center justify-center">
         <MenuPrimitive.RadioItemIndicator>
-          <IconCheck />
+          <Check />
         </MenuPrimitive.RadioItemIndicator>
       </span>
       {children}
@@ -350,7 +350,7 @@ function ContextMenuSubTrigger({
       {...composeRender(props)}
     >
       {children}
-      <IconChevronRight className="ml-auto" />
+      <ChevronRight className="ml-auto" />
     </MenuPrimitive.SubmenuTrigger>
   );
 }

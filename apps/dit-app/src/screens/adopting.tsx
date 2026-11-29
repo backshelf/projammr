@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { IconCheck } from "@tabler/icons-react";
+import { Check } from "@backshelf/icons";
 import {
   Row,
   RowMain,
@@ -65,7 +65,7 @@ export function Adopting({
               </RowMain>
               {set.state === "saved" ? (
                 <span className="flex shrink-0 items-center gap-1.5 text-small text-ink-soft">
-                  <IconCheck aria-hidden className="size-3.5 text-art" />
+                  <Check aria-hidden className="size-3.5 text-art" />
                   Saved
                 </span>
               ) : (

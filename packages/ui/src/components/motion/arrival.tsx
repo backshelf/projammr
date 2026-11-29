@@ -61,6 +61,7 @@ export function ArrivalRoot({
   ref,
   className,
   style,
+  "data-rail-collapsed": railCollapsed,
   children,
 }: {
   kind: ArrivalKind;
@@ -70,6 +71,7 @@ export function ArrivalRoot({
   ref?: Ref<HTMLElement>;
   className?: string;
   style?: CSSProperties;
+  "data-rail-collapsed"?: string;
   children: ReactNode;
 }) {
   const reduced = useReducedMotion() ?? false;
@@ -103,6 +105,7 @@ export function ArrivalRoot({
         className={className}
         style={style}
         data-arrival={isSettled ? undefined : kind}
+        data-rail-collapsed={railCollapsed}
         initial={isSettled ? false : "hidden"}
         animate={isSettled ? "settled" : "shown"}
         onAnimationComplete={() => setSettled(true)}

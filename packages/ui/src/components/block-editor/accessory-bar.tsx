@@ -13,13 +13,13 @@ import type { Command } from "prosemirror-state";
 import { SuggestionMenu } from "@blocknote/core/extensions";
 import { useEditorFocus, useEditorState } from "@blocknote/react";
 import {
-  IconArrowBackUp,
-  IconArrowForwardUp,
-  IconBold,
-  IconItalic,
-  IconListCheck,
-  IconPlus,
-} from "@tabler/icons-react";
+  Undo as UndoIcon,
+  Redo as RedoIcon,
+  Bold as BoldIcon,
+  Italic as ItalicIcon,
+  ListCheck,
+  Plus,
+} from "@backshelf/icons";
 import {
   keyboardInset,
   useKeyboardInset,
@@ -197,7 +197,7 @@ export function EditorAccessoryBar<
         <AccessoryTextButton
           label="Section"
           ariaLabel="Add section"
-          icon={<IconPlus className="size-3.5" aria-hidden />}
+          icon={<Plus className="size-3.5" aria-hidden />}
           onClick={insertSection}
         />
       )}
@@ -222,7 +222,7 @@ export function EditorAccessoryBar<
           onClick={toggleChecklist}
           className={BAR_BUTTON}
         >
-          <IconListCheck className="size-4" aria-hidden />
+          <ListCheck className="size-4" aria-hidden />
         </button>
       )}
       <button
@@ -233,7 +233,7 @@ export function EditorAccessoryBar<
         onClick={() => toggleStyle("bold")}
         className={BAR_BUTTON}
       >
-        <IconBold className="size-4" aria-hidden />
+        <BoldIcon className="size-4" aria-hidden />
       </button>
       <button
         type="button"
@@ -243,7 +243,7 @@ export function EditorAccessoryBar<
         onClick={() => toggleStyle("italic")}
         className={BAR_BUTTON}
       >
-        <IconItalic className="size-4" aria-hidden />
+        <ItalicIcon className="size-4" aria-hidden />
       </button>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <button
@@ -254,7 +254,7 @@ export function EditorAccessoryBar<
           onClick={undo}
           className={BAR_BUTTON}
         >
-          <IconArrowBackUp className="size-4" aria-hidden />
+          <UndoIcon className="size-4" aria-hidden />
         </button>
         <button
           type="button"
@@ -264,7 +264,7 @@ export function EditorAccessoryBar<
           onClick={redo}
           className={BAR_BUTTON}
         >
-          <IconArrowForwardUp className="size-4" aria-hidden />
+          <RedoIcon className="size-4" aria-hidden />
         </button>
       </div>
     </div>,

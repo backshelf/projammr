@@ -7,13 +7,18 @@ import {
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { ActionError, CollectionSummary, TracksPage } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import type { ReactNode } from "react";
 
 export async function ProjectRailCounts({
   name,
+  cover,
+  action,
   collectionsPromise,
   trackCountPromise,
 }: {
   name: string;
+  cover?: ReactNode;
+  action?: ReactNode;
   collectionsPromise: Promise<CollectionSummary[] | ActionError>;
   trackCountPromise: Promise<TracksPage | ActionError>;
 }) {
@@ -23,7 +28,7 @@ export async function ProjectRailCounts({
   ]);
 
   if (isActionError(collections) && isActionError(tracksPage)) {
-    return <RailIdentity title={name} />;
+    return <RailIdentity title={name} cover={cover} action={action} />;
   }
 
   const collectionCount = isActionError(collections) ? 0 : collections.length;
@@ -33,6 +38,8 @@ export async function ProjectRailCounts({
     <>
       <RailIdentity
         title={name}
+        cover={cover}
+        action={action}
         subtitle={`${pluralizeCount(
           collectionCount,
           "collection"

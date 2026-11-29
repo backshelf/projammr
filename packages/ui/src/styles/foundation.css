@@ -124,15 +124,15 @@
   /* An entity page's masthead: the band its art fills and fades within
        (`--masthead-h` on the art and the scrim), and the header's floor. The
        phone tier shortens both, as `data-masthead="short"` does. */
-  --masthead-band: 82vh;
-  --masthead-head: 50vh;
+  --masthead-band: 62vh;
+  --masthead-head: 28vh;
 
-  /* The body face: the mono, or one of the platform's own faces when
-       `data-font` asks for it, so switching costs no font request. Code and
-       readouts name `--font-mono` itself and stay mono whichever is chosen. */
-  --font-body: var(--font-mono);
+  /* The body face: Geist sans by default for UI chrome and prose, or mono /
+       platform serif when `data-font` overrides it. Tables, studio readouts,
+       timestamps, and code name `--font-mono` explicitly and stay mono. */
+  --font-body: var(--font-sans);
   --font-system-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
   --font-system-serif:
     ui-serif, "New York", "Iowan Old Style", Charter, Georgia, Cambria,
@@ -200,8 +200,8 @@
 
 @media (width < 768px) {
   :root {
-    --masthead-band: 52vh;
-    --masthead-head: 30vh;
+    --masthead-band: 44vh;
+    --masthead-head: 22vh;
   }
 
   /* Declared on body, not :root, because a var() is substituted on the element
@@ -460,6 +460,7 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --font-heading: var(--font-heading);
   --font-sub: var(--font-sub);
@@ -625,7 +626,7 @@
     cursor: pointer;
   }
   html {
-    @apply font-mono;
+    @apply font-sans;
     -webkit-tap-highlight-color: transparent;
   }
 }
@@ -737,21 +738,21 @@
 
 /* Masthead height: the art band and the header's floor, at both tiers. */
 :root[data-masthead="short"] {
-  --masthead-band: 56vh;
-  --masthead-head: 32vh;
+  --masthead-band: 46vh;
+  --masthead-head: 20vh;
 }
 
 @media (width < 768px) {
   :root[data-masthead="short"] {
-    --masthead-band: 40vh;
-    --masthead-head: 30vh;
+    --masthead-band: 36vh;
+    --masthead-head: 18vh;
   }
 }
 
 /* Body font. The document's face moves; anything that names `font-mono`
-   (code, numerals, readouts) stays mono. */
-:root[data-font="sans"] {
-  --font-body: var(--font-system-sans);
+   (code, numerals, tables, readouts) stays mono. */
+:root[data-font="mono"] {
+  --font-body: var(--font-mono);
   font-family: var(--font-body);
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
-import { IconChevronRight } from "@tabler/icons-react";
+import { ChevronRight } from "@backshelf/icons";
 import { AnimatePresence, FADE, m, SPRING } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
@@ -120,9 +120,9 @@ function CollapsibleContent({
 function CollapsibleChevron({
   className,
   ...props
-}: React.ComponentProps<typeof IconChevronRight>) {
+}: React.ComponentProps<typeof ChevronRight>) {
   return (
-    <IconChevronRight
+    <ChevronRight
       data-slot="collapsible-chevron"
       aria-hidden
       className={cn(

@@ -27,7 +27,7 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { IconChevronRight } from "@tabler/icons-react";
+import { ChevronRight } from "@backshelf/icons";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
@@ -349,7 +349,7 @@ function FormDisclosure<T extends FieldValues>({
         )}
       >
         <span>{spec.label}</span>
-        <IconChevronRight
+        <ChevronRight
           aria-hidden
           className={cn(
             "size-3.5 shrink-0 text-ink-faint motion-move",

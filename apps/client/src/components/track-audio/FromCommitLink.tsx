@@ -3,11 +3,11 @@ import {
   fromCommitHref,
   fromCommitLabel,
 } from "@/components/track-audio/version-rows";
-import { IconGitCommit } from "@tabler/icons-react";
+import { GitCommit } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 
 /**
- * Compact `IconGitCommit 'added strings'` link opening the track's Studio
+ * Compact `GitCommit 'added strings'` link opening the track's Studio
  * history drawer on the commit the version was bounced from; nothing when no
  * commit recorded it, and plain text for an unlisted branch.
  */
@@ -29,7 +29,7 @@ export function FromCommitLink({
 
   const content = (
     <>
-      <IconGitCommit className="size-3.5 shrink-0 text-ink-faint" aria-hidden />
+      <GitCommit className="size-3.5 shrink-0 text-ink-faint" aria-hidden />
       <span className="truncate">{`'${message}'`}</span>
     </>
   );

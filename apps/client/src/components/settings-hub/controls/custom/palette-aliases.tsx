@@ -1,6 +1,6 @@
 "use client";
 
-import { IconPlus, IconX } from "@tabler/icons-react";
+import { Plus, X } from "@backshelf/icons";
 import { z } from "zod";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
@@ -124,7 +124,7 @@ export function PaletteAliasesControl({
             aria-label={`Remove ${each}`}
             onClick={() => remove(each)}
           >
-            <IconX aria-hidden />
+            <X aria-hidden />
           </IconButton>
         </span>
       ))}
@@ -176,7 +176,7 @@ export function PaletteAliasesControl({
           disabled={disabled}
           onClick={add}
         >
-          <IconPlus aria-hidden data-icon="inline-start" />
+          <Plus aria-hidden data-icon="inline-start" />
           Add
         </Button>
       </span>

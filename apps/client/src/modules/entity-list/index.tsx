@@ -35,7 +35,7 @@ import {
   type PageLoader,
 } from "@/modules/entity-list/lists";
 import type { RouteSearchParams } from "@/modules/route-module";
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import type { TableEntityKind, TracksPageQuery } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { SettingsValues } from "@workspace/settings";
@@ -131,7 +131,7 @@ export default async function EntityList<K extends TableEntityKind>({
   const newButton = newHref && (
     <Button size="lg" asChild>
       <AppLink href={newHref}>
-        <IconPlus />
+        <Plus />
         {copy.newLabel}
       </AppLink>
     </Button>

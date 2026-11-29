@@ -28,6 +28,11 @@ export const APPEARANCE = {
     values: ["off", "subtle", "full"],
     default: "full",
   },
+  dither: {
+    attribute: "data-dither",
+    values: ["off", "subtle", "full"],
+    default: "full",
+  },
   glow: {
     attribute: "data-glow",
     values: ["off", "soft", "full"],
@@ -60,8 +65,8 @@ export const APPEARANCE = {
   },
   font: {
     attribute: "data-font",
-    values: ["mono", "sans", "serif"],
-    default: "mono",
+    values: ["sans", "mono", "serif"],
+    default: "sans",
   },
   editor: {
     attribute: "data-editor",

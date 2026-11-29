@@ -2,7 +2,7 @@
 
 import { AppLink } from "@/components/navigation/AppLink";
 import { Button } from "@workspace/ui/components/button";
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import { ChevronLeft, ChevronRight } from "@backshelf/icons";
 import { usePathname, useSearchParams } from "next/navigation";
 
 export function PageLinks({
@@ -36,13 +36,13 @@ export function PageLinks({
       {page > 1 ? (
         <Button variant="outline" size="sm" asChild>
           <AppLink href={hrefForPage(page - 1)}>
-            <IconChevronLeft size={14} />
+            <ChevronLeft size={14} />
             Prev
           </AppLink>
         </Button>
       ) : (
         <Button variant="outline" size="sm" disabled>
-          <IconChevronLeft size={14} />
+          <ChevronLeft size={14} />
           Prev
         </Button>
       )}
@@ -50,13 +50,13 @@ export function PageLinks({
         <Button variant="outline" size="sm" asChild>
           <AppLink href={hrefForPage(page + 1)}>
             Next
-            <IconChevronRight size={14} />
+            <ChevronRight size={14} />
           </AppLink>
         </Button>
       ) : (
         <Button variant="outline" size="sm" disabled>
           Next
-          <IconChevronRight size={14} />
+          <ChevronRight size={14} />
         </Button>
       )}
     </div>

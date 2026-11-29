@@ -14,7 +14,7 @@ import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { imageUrl } from "@/lib/utils";
-import { IconChevronLeft, IconChevronRight, IconX } from "@tabler/icons-react";
+import { ChevronLeft, ChevronRight, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { ResponsivePicker } from "@workspace/ui/components/responsive-picker";
 import { Spinner } from "@workspace/ui/components/spinner";
@@ -260,7 +260,7 @@ export function PeekPanel({
                   disabled={!onPrevious}
                   aria-label={`Previous ${entityLabel}`}
                 >
-                  <IconChevronLeft />
+                  <ChevronLeft />
                 </Button>
                 <Button
                   variant="ghost"
@@ -269,7 +269,7 @@ export function PeekPanel({
                   disabled={!onNext || nextLoading}
                   aria-label={`Next ${entityLabel}`}
                 >
-                  {nextLoading ? <Spinner /> : <IconChevronRight />}
+                  {nextLoading ? <Spinner /> : <ChevronRight />}
                 </Button>
                 {position && (
                   <span className="ml-1 font-mono text-micro text-ink-soft tabular-nums">
@@ -287,7 +287,7 @@ export function PeekPanel({
                   onClick={onClose}
                   aria-label="Close panel"
                 >
-                  <IconX />
+                  <X />
                 </Button>
               </div>
             </div>

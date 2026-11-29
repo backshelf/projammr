@@ -3,7 +3,7 @@
 import { useCommandScope } from "@/components/commands/provider";
 import { VIEW_SCOPE, type ViewSurface } from "@/components/commands/views";
 import { TABLE_PARAM } from "@/lib/table-params";
-import { IconLayoutBoard, IconLayoutList } from "@tabler/icons-react";
+import { LayoutBoard, LayoutList } from "@backshelf/icons";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
@@ -49,11 +49,11 @@ export function ViewSwitcher({ current }: { current: TableView }) {
     <Tabs value={current} onValueChange={setView}>
       <TabsList variant="line">
         <TabsTrigger value="list">
-          <IconLayoutList />
+          <LayoutList />
           List
         </TabsTrigger>
         <TabsTrigger value="board">
-          <IconLayoutBoard />
+          <LayoutBoard />
           Board
         </TabsTrigger>
       </TabsList>

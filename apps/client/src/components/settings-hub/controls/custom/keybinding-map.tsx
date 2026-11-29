@@ -1,6 +1,6 @@
 "use client";
 
-import { IconRestore, IconX } from "@tabler/icons-react";
+import { Restore, X } from "@backshelf/icons";
 import { groupByHeading } from "@/components/hotkeys/shortcut-groups";
 import { ComboCaps } from "@/components/hotkeys/combo-caps";
 import { Button } from "@workspace/ui/components/button";
@@ -161,7 +161,7 @@ function KeyRow({
                 aria-label={`Remove keys for ${command.label}`}
                 onClick={() => bind([])}
               >
-                <IconX aria-hidden />
+                <X aria-hidden />
               </IconButton>
             )}
             {overridden && (
@@ -172,7 +172,7 @@ function KeyRow({
                   onReset();
                 }}
               >
-                <IconRestore aria-hidden />
+                <Restore aria-hidden />
               </IconButton>
             )}
           </span>
@@ -296,7 +296,7 @@ export const KeybindingMapControl: CustomSettingControl = ({
                     onChange(withoutOverride(overrides, unknownId))
                   }
                 >
-                  <IconX aria-hidden />
+                  <X aria-hidden />
                 </IconButton>
               )}
             </li>

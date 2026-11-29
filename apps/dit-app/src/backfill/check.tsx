@@ -1,5 +1,5 @@
 import { memo, useId, useMemo, type JSX } from "react";
-import { IconAlertTriangle, IconCheck } from "@tabler/icons-react";
+import { AlertTriangle, Check as CheckIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -57,10 +57,10 @@ function StackedLabel({ children }: { children: string }): JSX.Element {
 function leadOf(folder: BackfillFolder): JSX.Element | null {
   const state = folder.state.state;
   if (state === "failed" || folder.doubt !== null) {
-    return <IconAlertTriangle className="size-3.5" aria-hidden />;
+    return <AlertTriangle className="size-3.5" aria-hidden />;
   }
   return state === "checked" ? (
-    <IconCheck className="size-3.5" aria-hidden />
+    <CheckIcon className="size-3.5" aria-hidden />
   ) : null;
 }
 

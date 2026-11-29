@@ -1,7 +1,7 @@
 "use client";
 
 import { useCommandPalette } from "@/components/command-palette/command-palette-context";
-import { IconSearch } from "@tabler/icons-react";
+import { Search as SearchIcon } from "@backshelf/icons";
 import { SidebarMenuButton } from "@workspace/ui/components/sidebar";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
 
@@ -24,7 +24,7 @@ export function SidebarSearchTrigger() {
       }
     >
       <span className={"flex min-w-0 items-center gap-2"}>
-        <IconSearch
+        <SearchIcon
           className={"size-3.5 shrink-0 text-ink-faint"}
           aria-hidden
         />

@@ -18,11 +18,11 @@
       "name": "client",
       "version": "1.0.0",
       "dependencies": {
+        "@backshelf/icons": "github:backshelf/icons#v0.1.0",
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/sortable": "^10.0.0",
         "@dnd-kit/utilities": "^3.2.2",
         "@hookform/resolvers": "^5.5.7",
-        "@tabler/icons-react": "^3.53.0",
         "@tanstack/react-table": "^9.3.1",
         "@tanstack/react-virtual": "^3.14.28",
         "@workspace/api": "workspace:*",
@@ -66,7 +66,7 @@
       "name": "dit-app",
       "version": "1.0.0",
       "dependencies": {
-        "@tabler/icons-react": "^3.53.0",
+        "@backshelf/icons": "github:backshelf/icons#v0.1.0",
         "@tauri-apps/api": "~2.12.4",
         "@tauri-apps/plugin-dialog": "~2.8.4",
       },
@@ -158,7 +158,7 @@
         "@astrojs/react": "^7.1.9",
         "@astrojs/sitemap": "^3.7.6",
         "@astrojs/starlight": "^0.43.2",
-        "@tabler/icons-react": "^3.53.0",
+        "@backshelf/icons": "github:backshelf/icons#v0.1.0",
         "@tailwindcss/vite": "^4.3.5",
         "@workspace/session-diff": "workspace:*",
         "@workspace/ui": "workspace:*",
@@ -338,13 +338,13 @@
       "name": "@workspace/ui",
       "version": "1.0.0",
       "dependencies": {
+        "@backshelf/icons": "github:backshelf/icons#v0.1.0",
         "@base-ui/react": "^1.9.0",
         "@blocknote/core": "^0.57.0",
         "@blocknote/react": "^0.57.0",
         "@blocknote/shadcn": "^0.57.0",
         "@hookform/resolvers": "^5.5.7",
         "@react-sigma/core": "^5.0.6",
-        "@tabler/icons-react": "^3.53.0",
         "@tanstack/react-table": "^9.3.1",
         "@workspace/api": "workspace:*",
         "@workspace/session-diff": "workspace:*",
@@ -507,6 +507,8 @@
     "@babel/traverse": ["@babel/traverse@7.29.14", "", { "dependencies": { "@babel/code-frame": "^7.29.7", "@babel/generator": "^7.29.14", "@babel/helper-globals": "^7.29.7", "@babel/parser": "^7.29.14", "@babel/template": "^7.29.7", "@babel/types": "^7.29.14", "debug": "^4.3.1" } }, "sha512-RAdQJrBgmIH1FWvN0X+1hoDxzMzlP4cv/1Zi4dn4tG1H0cTb+rw7CzUxQJhp1f4ANd8j5vH3fy8BAWFGkBDEsA=="],
 
     "@babel/types": ["@babel/types@7.29.14", "", { "dependencies": { "@babel/helper-string-parser": "^7.29.14", "@babel/helper-validator-identifier": "^7.29.7" } }, "sha512-UjI/dKmwJwT9pOszJitq2G6EObZPnsZUfdCr92z2TlF3EZK9J3EdfOKUrCzHl6wFthbzwhzl1Soc/UIwxRiq6w=="],
+
+    "@backshelf/icons": ["@backshelf/icons@github:backshelf/icons#7b90e3c", { "peerDependencies": { "react": ">=18.0.0" } }, "backshelf-icons-7b90e3c", "sha512-GOxjHGTobSsBN1t7RUk2tc7zD93RY0wv+CVoRLY1cYk4lVDPKTckRvUtJo4tL5taH34DZIhLtF4HpMqpZyL76A=="],
 
     "@base-ui/react": ["@base-ui/react@1.9.0", "", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@base-ui/utils": "0.5.0", "@floating-ui/react-dom": "^2.1.9", "@floating-ui/utils": "^0.2.12", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@date-fns/tz": "^1.2.0", "@types/react": "^17 || ^18 || ^19", "date-fns": "^4.0.0", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@date-fns/tz", "@types/react", "date-fns"] }, "sha512-S8CSYosASBKtpL8SWUfS78rFElfLijiCgA7oHOK22jCJ95FULsYyKwBNFOgudt0RA+/7yNc7F81bOvQnRgbBiQ=="],
 
@@ -1117,10 +1119,6 @@
     "@standard-schema/utils": ["@standard-schema/utils@0.3.0", "", {}, "sha512-e7Mew686owMaPJVNNLs55PUvgz371nKgwsc4vxE49zsODpJEnxgxRo2y/OKrqueavXgZNMDVj3DdHFlaSAeU8g=="],
 
     "@swc/helpers": ["@swc/helpers@0.5.23", "", { "dependencies": { "tslib": "^2.8.0" } }, "sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw=="],
-
-    "@tabler/icons": ["@tabler/icons@3.53.0", "", {}, "sha512-7V77PESErZob7+Ie4ibDs9tjRoMmZyjr3RpxRK3KLJejwggzxrkhVunbQ7xGYewjwdUyPc6dHpMvvft0prkkzQ=="],
-
-    "@tabler/icons-react": ["@tabler/icons-react@3.53.0", "", { "dependencies": { "@tabler/icons": "3.53.0" }, "peerDependencies": { "react": ">= 16" } }, "sha512-uaj3Pne8ULNIOhYYHCX1kK6q1AVzxB2qCoyRnb67Q36YTA+1ctSmrrzZS/VptG/OQWOsXYz4prA7lQMTG2llcw=="],
 
     "@tailwindcss/node": ["@tailwindcss/node@4.3.5", "", { "dependencies": { "@jridgewell/remapping": "^2.3.5", "enhanced-resolve": "^5.24.5", "jiti": "^2.7.0", "lightningcss": "1.33.0", "magic-string": "^1.1.0", "source-map-js": "^1.2.1", "tailwindcss": "4.3.5" } }, "sha512-yT53FzV4ke0cr/BguDxhWMpm5MJu1O2muzk+tKw6lKHjODAsYArBbWwFbJiaksfzFv1tpkO9QHGzmfs1hJT66g=="],
 

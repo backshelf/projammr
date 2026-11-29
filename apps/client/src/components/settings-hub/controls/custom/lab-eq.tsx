@@ -13,7 +13,7 @@ import {
   RACK_DEFAULT,
   type RackDefault,
 } from "@workspace/settings/groups/lab";
-import { IconChevronRight } from "@tabler/icons-react";
+import { ChevronRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
@@ -125,7 +125,7 @@ export function LabEqControl({
               "focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden"
             )}
           >
-            <IconChevronRight
+            <ChevronRight
               aria-hidden
               className={cn(
                 "size-3.5 text-ink-faint motion-move",

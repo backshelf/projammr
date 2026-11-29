@@ -11,6 +11,25 @@ export function levelFor(saves: number): 0 | 1 | 2 | 3 | 4 {
   return 4;
 }
 
+/** Marathon density glyphs for save/commit intensity (`· / × ◎ □ ■`). */
+export const HEATMAP_GLYPHS = ["·", "/", "×", "◎", "□", "■"] as const;
+
+export type HeatmapGlyphTier = 0 | 1 | 2 | 3 | 4 | 5;
+
+/** Maps a day's save count (and optional peak/commit tier) to a 0..5 glyph index. */
+export function glyphTierForSaves(saves: number): HeatmapGlyphTier {
+  if (saves <= 0) return 0;
+  if (saves === 1) return 1;
+  if (saves <= 3) return 2;
+  if (saves <= 6) return 3;
+  if (saves <= 11) return 4;
+  return 5;
+}
+
+export function glyphForSaves(saves: number): (typeof HEATMAP_GLYPHS)[number] {
+  return HEATMAP_GLYPHS[glyphTierForSaves(saves)];
+}
+
 /** One cell of the 7-row grid. A padding cell fills the space before `from`
  *  in its week and is not a day that could have had saves — the grid
  *  must render it as an empty slot, not a level-0 day, so `day` distinguishes

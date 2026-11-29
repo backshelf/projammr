@@ -10,12 +10,12 @@ import { PriorityBadge } from "@/components/tables/Priority";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  IconChevronDown,
-  IconChevronUp,
-  IconGripVertical,
-  IconPencil,
-  IconTrash,
-} from "@tabler/icons-react";
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  Pencil,
+  Trash,
+} from "@backshelf/icons";
 import type { PriorityScaleLevel } from "@workspace/api/api";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import {
@@ -167,7 +167,7 @@ export function PriorityLevelItem({
                   : "cursor-grab hover:text-ink active:cursor-grabbing"
               )}
             >
-              <IconGripVertical size={16} />
+              <GripVertical size={16} />
             </span>
           )}
           <span className="flex min-w-0 flex-1">
@@ -203,17 +203,17 @@ export function PriorityLevelItem({
           {canEdit && (
             <span className="flex shrink-0 items-center gap-0.5 phone:basis-full phone:justify-end coarse:gap-1.5">
               <IconButton ref={upRef} {...arrow(-1)}>
-                <IconChevronUp />
+                <ChevronUp />
               </IconButton>
               <IconButton ref={downRef} {...arrow(1)}>
-                <IconChevronDown />
+                <ChevronDown />
               </IconButton>
               <IconButton
                 {...editor.opener}
                 aria-label={`Edit ${level.name}`}
                 className={ROW_CONTROL}
               >
-                <IconPencil />
+                <Pencil />
               </IconButton>
               {level.isDefault ? (
                 <>
@@ -225,7 +225,7 @@ export function PriorityLevelItem({
                         aria-describedby={hintId}
                         className={ROW_CONTROL}
                       >
-                        <IconTrash />
+                        <Trash />
                       </IconButton>
                     </TooltipTrigger>
                     <TooltipContent>{DEFAULT_DELETE_HINT}</TooltipContent>
@@ -240,7 +240,7 @@ export function PriorityLevelItem({
                   onClick={() => onDelete(level)}
                   className={ROW_CONTROL}
                 >
-                  <IconTrash />
+                  <Trash />
                 </IconButton>
               )}
             </span>

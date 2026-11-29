@@ -1,7 +1,9 @@
 import type { JSX } from "react";
-import { IconArrowUpRight } from "@tabler/icons-react";
+import { ArrowUpRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
+import { EdgeBarcode } from "@workspace/ui/components/edge-barcode";
 import { useFormat } from "@workspace/ui/components/format-provider";
+import { MastheadDither } from "@workspace/ui/components/masthead-dither";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 
@@ -27,6 +29,7 @@ export function SetMasthead({
   live = false,
   hasUncommitted = false,
   hasArtwork,
+  artworkUrl = null,
   timeSinceCommit,
   flushTop = true,
 }: {
@@ -38,6 +41,8 @@ export function SetMasthead({
   /** Whether the open set has uncommitted saves waiting on the current branch. */
   hasUncommitted?: boolean;
   hasArtwork: boolean;
+  /** Local cover artwork URL for cover-sampled glyph dithering. */
+  artworkUrl?: string | null;
   /** Seconds in the set since its last commit; null when none is counted. */
   timeSinceCommit: number | null;
   /** Pull into the panel's top padding when nothing (notices or reported errors) sits above the masthead. */
@@ -50,28 +55,38 @@ export function SetMasthead({
       ? null
       : `${format.timeInSet(timeSinceCommit)} in this set since the last commit`;
   const hasByline = open.branch !== null || time !== null;
+  const barcodeValue = `DIT-${
+    (open.name || "SET")
+      .replace(/[^A-Za-z0-9]/g, "")
+      .slice(0, 8)
+      .toUpperCase() || "SET"
+  }`;
 
   return (
     <section
       aria-label="The open set"
       className={cn(
         "relative isolate -mx-4 px-4",
-        flushTop ? "-mt-4 pt-4" : hasArtwork && "pt-4"
+        flushTop ? "-mt-4 pt-9" : "pt-9"
       )}
     >
-      {hasArtwork && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-(--masthead-h) overflow-hidden [--masthead-h:12rem]"
-        >
-          <div className="masthead__art">
-            <div className="masthead__tone">
-              <div className="masthead__field bg-[image:var(--art-image)]" />
+      <EdgeBarcode value={barcodeValue} kind="Set" compact showDigits={false} />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-(--masthead-h) overflow-hidden [--masthead-h:12rem]"
+      >
+        {hasArtwork && (
+          <>
+            <div className="masthead__art">
+              <div className="masthead__tone">
+                <div className="masthead__field bg-[image:var(--art-image)]" />
+              </div>
             </div>
-          </div>
-          <div className="masthead__scrim" />
-        </div>
-      )}
+            <div className="masthead__scrim" />
+          </>
+        )}
+        <MastheadDither imageUrl={artworkUrl} compact />
+      </div>
       <header className="flex flex-col gap-1.5">
         <div className="flex items-start gap-1">
           <div className="min-w-0 flex-1">
@@ -79,11 +94,14 @@ export function SetMasthead({
               <p
                 className={cn(
                   LABEL,
-                  "mb-1 truncate",
+                  "mb-1 flex items-center gap-1.5 truncate",
                   hasArtwork ? "on-art-soft" : "text-ink-soft"
                 )}
               >
-                Song · {open.track.title}
+                <span aria-hidden="true" className="text-art">
+                  +
+                </span>
+                <span className="truncate">Song · {open.track.title}</span>
               </p>
             )}
             <h1
@@ -136,7 +154,7 @@ export function SetMasthead({
               }
             >
               {open.track !== null ? "Open song on the web" : "Open on the web"}
-              <IconArrowUpRight aria-hidden />
+              <ArrowUpRight aria-hidden />
             </Button>
             <ErrorLine error={error} />
           </div>

@@ -1,5 +1,5 @@
 import { useId, useRef, type JSX, type KeyboardEvent } from "react";
-import { IconAlertTriangle, IconCheck } from "@tabler/icons-react";
+import { AlertTriangle, Check } from "@backshelf/icons";
 import {
   summarizeTrackDeepDiff,
   type DeepTrackDiff,
@@ -122,7 +122,7 @@ export function MergeConflictScreen({
           aria-live="polite"
           className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn/8 px-3 py-2 text-small text-pretty text-ink"
         >
-          <IconAlertTriangle
+          <AlertTriangle
             aria-hidden
             className="mt-0.5 size-3.5 shrink-0 text-warn"
           />
@@ -251,7 +251,7 @@ function ConflictCard({
         >
           {pick !== null ? (
             <>
-              <IconCheck aria-hidden className="size-3" />
+              <Check aria-hidden className="size-3" />
               <span>{pick === "ours" ? "Ours" : "Theirs"}</span>
             </>
           ) : (
@@ -298,7 +298,7 @@ function ConflictCard({
               : "bg-paper text-ink hover:bg-ink/6"
           )}
         >
-          {pick === "ours" && <IconCheck aria-hidden className="size-3.5" />}
+          {pick === "ours" && <Check aria-hidden className="size-3.5" />}
           <span>Keep ours</span>
         </button>
         <button
@@ -317,7 +317,7 @@ function ConflictCard({
               : "bg-paper text-ink hover:bg-ink/6"
           )}
         >
-          {pick === "theirs" && <IconCheck aria-hidden className="size-3.5" />}
+          {pick === "theirs" && <Check aria-hidden className="size-3.5" />}
           <span>Keep theirs</span>
         </button>
       </div>

@@ -3,7 +3,7 @@
 import { fieldKind } from "@/fields";
 import { FloatingFieldError } from "@/fields/input";
 import type { FieldKind } from "@/fields/types";
-import { IconPlus } from "@tabler/icons-react";
+import { Plus } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { PINNED_CELL, TableCell } from "@workspace/ui/components/table";
@@ -323,7 +323,7 @@ export function DraftRow({
                   }
                   className="shrink-0"
                 >
-                  {isSaving ? <Spinner /> : <IconPlus size={14} />}
+                  {isSaving ? <Spinner /> : <Plus size={14} />}
                 </Button>
               )}
             </div>

@@ -21,7 +21,7 @@ import {
   Stamp,
   STAMP_SHAPE,
 } from "@/components/comments/compose-ui";
-import { IconClock } from "@tabler/icons-react";
+import { Clock } from "@backshelf/icons";
 import { AnimatePresence, m, OPTICAL } from "@workspace/ui/lib/motion";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
@@ -217,7 +217,7 @@ function CommentItem({
                 onClick={() => onSeek(positionMs)}
                 title="Jump to this point"
               >
-                <IconClock />
+                <Clock />
                 {formatTimecode(positionMs)}
               </Stamp>
             )}

@@ -17,7 +17,7 @@ import {
 } from "@/components/music-player/player-hooks";
 import { trackLabel } from "@/components/music-player/types";
 import { useTrackAudioMeasure } from "@/components/track-audio/measures";
-import { IconChevronRight, IconPlus } from "@tabler/icons-react";
+import { ChevronRight, Plus } from "@backshelf/icons";
 import { HeightReveal } from "@workspace/ui/components/height-reveal";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -85,7 +85,7 @@ export function RackEq() {
             "group flex cursor-pointer items-center gap-1 text-ink-soft motion-ink hover:text-ink coarse:min-h-11"
           )}
         >
-          <IconChevronRight
+          <ChevronRight
             aria-hidden
             className="size-3 motion-move group-aria-expanded:rotate-90"
           />
@@ -101,7 +101,7 @@ export function RackEq() {
             }}
             className="flex cursor-pointer items-center gap-1 text-micro text-art hover:underline coarse:min-h-11"
           >
-            <IconPlus aria-hidden className="size-3" />
+            <Plus aria-hidden className="size-3" />
             Add band
           </button>
         )}

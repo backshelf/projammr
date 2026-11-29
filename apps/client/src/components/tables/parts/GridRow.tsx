@@ -295,21 +295,20 @@ function GridRowBody<TData extends RowData, TChild = never>({
         <TableCell
           role="gridcell"
           aria-colindex={row.getVisibleCells().length + 1}
-          className="sticky right-0 z-2 w-0 p-0 fine:opacity-0 fine:motion-reveal fine:group-hover/row:opacity-100 fine:focus-within:opacity-100 fine:has-aria-expanded:opacity-100"
+          className="sticky right-0 z-3 w-0 p-0 fine:pointer-events-none fine:opacity-0 fine:motion-reveal fine:group-hover/row:pointer-events-auto fine:group-hover/row:opacity-100 fine:focus-within:pointer-events-auto fine:focus-within:opacity-100 fine:has-aria-expanded:pointer-events-auto fine:has-aria-expanded:opacity-100"
           style={{ width: 0 }}
         >
           {actions && (
-            // Matches the row's composited surface (`--paper`, 4% hover wash,
-            // or 6% peek wash) with a 16px left fade gradient so the trailing
-            // cell eases under the controls without a hard seam or tinted slab.
+            // Solid row-matched plate with a crisp left hairline seam so
+            // trailing column text never bleeds through behind action buttons.
             <div
               data-slot="row-actions-plate"
               className={cn(
-                "pointer-events-none absolute top-0 right-0 flex h-full items-center gap-0.5 bg-(--row-plate-bg) pr-2 pl-2 [&_a]:pointer-events-auto [&_button]:pointer-events-auto",
+                "pointer-events-none absolute top-0 right-0 flex h-full items-center gap-0.5 border-l border-rule/70 bg-(--row-plate-bg) pr-2 pl-2 [&_a]:pointer-events-auto [&_button]:pointer-events-auto",
                 isPeeked
                   ? "[--row-plate-bg:color-mix(in_oklab,var(--ink)_6%,var(--paper))]"
                   : "[--row-plate-bg:var(--paper)] group-hover/row:[--row-plate-bg:color-mix(in_oklab,var(--ink)_4%,var(--paper))]",
-                "before:pointer-events-none before:absolute before:inset-y-0 before:-left-4 before:w-4 before:bg-[linear-gradient(to_right,transparent,var(--row-plate-bg))]"
+                "before:pointer-events-none before:absolute before:inset-y-0 before:-left-3 before:w-3 before:bg-[linear-gradient(to_right,transparent,var(--row-plate-bg))]"
               )}
             >
               <RowActionsBar

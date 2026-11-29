@@ -19,7 +19,7 @@ import { artistLabel, trackLabel } from "@/components/music-player/types";
 import { AppLink } from "@/components/navigation/AppLink";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconArrowsDiagonal, IconPlaylist } from "@tabler/icons-react";
+import { ArrowsDiagonal, Playlist } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useSidebar } from "@workspace/ui/components/sidebar";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -167,11 +167,11 @@ export const MusicPlayer = () => {
               aria-label={"Now playing"}
               onClick={() => setOpen(true)}
             >
-              <IconArrowsDiagonal />
+              <ArrowsDiagonal />
             </IconButton>
             <QueuePopover>
               <IconButton aria-label={"Up next"}>
-                <IconPlaylist />
+                <Playlist />
               </IconButton>
             </QueuePopover>
           </span>

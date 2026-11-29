@@ -4,7 +4,7 @@ import {
   type MusicPlayerTrack,
 } from "@/components/music-player/types";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
-import { IconVolume } from "@tabler/icons-react";
+import { Volume } from "@backshelf/icons";
 
 /**
  * The loaded track at the head of a queue listing, in the same row shape as
@@ -17,7 +17,7 @@ export function CurrentTrackRow({ track }: { track: MusicPlayerTrack }) {
   return (
     <div className={"flex shrink-0 items-center gap-1 bg-ink/4 px-2 py-1"}>
       <span className={"p-0.5 text-art"} aria-hidden>
-        <IconVolume size={14} />
+        <Volume size={14} />
       </span>
       <div className={"min-w-0 flex-1"}>
         <p className={"truncate text-small font-semibold"}>

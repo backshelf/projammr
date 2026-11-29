@@ -16,7 +16,7 @@ import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { createNoteClient, saveNoteClient } from "@/lib/notes-client";
 import { useSetting } from "@/lib/settings/provider";
 import { noteHref, noteIdFromPath, NOTES_HREF } from "@/lib/utils";
-import { IconDotsVertical } from "@tabler/icons-react";
+import { DotsVertical } from "@backshelf/icons";
 import type { NoteDetail } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type {
@@ -311,7 +311,7 @@ function NoteEditorSession({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <IconButton aria-label={"Note actions"}>
-          <IconDotsVertical />
+          <DotsVertical />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={"end"}>

@@ -16,7 +16,7 @@ import {
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { IconChevronRight } from "@tabler/icons-react";
+import { ChevronRight } from "@backshelf/icons";
 import type { ReactNode } from "react";
 
 /** Which end of the comparison a row is, when it is one. */
@@ -146,7 +146,7 @@ function SavesFold({
   return (
     <details className="group/disclosure min-w-0">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-micro text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
-        <IconChevronRight
+        <ChevronRight
           size={12}
           aria-hidden
           className="shrink-0 text-ink-faint motion-move group-open/disclosure:rotate-90"

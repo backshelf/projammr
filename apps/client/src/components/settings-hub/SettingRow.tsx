@@ -1,7 +1,7 @@
 "use client";
 
 import type { SettingsWriteScope } from "@/lib/settings/provider";
-import { IconLock } from "@tabler/icons-react";
+import { Lock } from "@backshelf/icons";
 import { Row, RowMain, RowTitle } from "@workspace/ui/components/layout/rows";
 import { HeightReveal } from "@workspace/ui/components/height-reveal";
 import {
@@ -212,7 +212,7 @@ function RowFacts({
         )}
         {lockedBy && (
           <span className="inline-flex items-center gap-1 text-ink-soft">
-            <IconLock aria-hidden className="size-3" />
+            <Lock aria-hidden className="size-3" />
             {LOCK_WORDS[lockedBy]}
           </span>
         )}

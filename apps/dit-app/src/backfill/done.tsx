@@ -1,5 +1,5 @@
 import { useId, type JSX, type ReactNode } from "react";
-import { IconArrowUpRight } from "@tabler/icons-react";
+import { ArrowUpRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
@@ -112,7 +112,7 @@ export function Done({
             onClick={() => void actions.openSessions(view.sessionsPath)}
           >
             Review unmatched sessions
-            <IconArrowUpRight aria-hidden />
+            <ArrowUpRight aria-hidden />
           </Button>
         )}
         <Button

@@ -13,7 +13,7 @@ import {
   cachedProject,
   cachedSession,
 } from "@/lib/server-data";
-import { IconStarFilled } from "@tabler/icons-react";
+import { StarFilled } from "@backshelf/icons";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -33,7 +33,9 @@ import {
   holderOfSession,
   restoreHolderOfSession,
 } from "@/components/session/open-in-daw";
-import RightSideBlur from "@/components/layout/RightSideBlur";
+import RightSideBlur, {
+  RailCollapseButton,
+} from "@/components/layout/RightSideBlur";
 import { AppLink } from "@/components/navigation/AppLink";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import {
@@ -71,7 +73,7 @@ import { loaded } from "@/lib/loaded";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { Button } from "@workspace/ui/components/button";
-import { IconLink } from "@tabler/icons-react";
+import { Link } from "@backshelf/icons";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -282,15 +284,20 @@ export default async function SessionPage({
     >
       <Masthead
         className={MASTHEAD_AREA}
+        hasRail
         crumbs={
           <Breadcrumbs
             crumbs={createBreadcrumbs(project, { collection, track, session })}
           />
         }
+        barcode={{
+          value: `SES-${String(session.id).padStart(4, "0")}`,
+          kind: "Session",
+        }}
         eyebrow={
           session.main ? (
             <>
-              <IconStarFilled
+              <StarFilled
                 size={11}
                 aria-hidden
                 className="mr-1 inline-block align-[-1px]"
@@ -332,7 +339,7 @@ export default async function SessionPage({
             </div>
             <LinkToDialog targetKind="session" targetId={sessionId}>
               <Button variant="outline" size="sm">
-                <IconLink data-icon="inline-start" />
+                <Link data-icon="inline-start" />
                 Assign to a track
               </Button>
             </LinkToDialog>
@@ -533,6 +540,7 @@ export default async function SessionPage({
       >
         <RailIdentity
           title={session.name}
+          action={<RailCollapseButton />}
           subtitle={
             track ? (
               <AppLink

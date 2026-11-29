@@ -7,13 +7,7 @@ import {
 } from "@/components/dock/BottomSheet";
 import { AppLink } from "@/components/navigation/AppLink";
 import { hrefFromParsedRoute, NEW_NOTE_HREF } from "@/lib/utils";
-import {
-  IconDisc,
-  IconFileMusic,
-  IconMusic,
-  IconNotes,
-  IconPlus,
-} from "@tabler/icons-react";
+import { Disc, FileMusic, Music, Notebook, Plus } from "@backshelf/icons";
 import { SheetClose } from "@workspace/ui/components/sheet";
 
 /**
@@ -38,7 +32,7 @@ export function QuickCreateSheet({
           }
           aria-label={"Quick create"}
         >
-          <IconPlus className={"size-5"} />
+          <Plus className={"size-5"} />
         </button>
       }
     >
@@ -49,7 +43,7 @@ export function QuickCreateSheet({
               href={hrefFromParsedRoute({ kind: "track-new" }, projectId)}
               className={SHEET_ROW}
             >
-              <IconMusic className={"size-5 shrink-0 text-ink-soft"} />
+              <Music className={"size-5 shrink-0 text-ink-soft"} />
               New Track
             </AppLink>
           </SheetClose>
@@ -58,7 +52,7 @@ export function QuickCreateSheet({
               href={hrefFromParsedRoute({ kind: "collection-new" }, projectId)}
               className={SHEET_ROW}
             >
-              <IconFileMusic className={"size-5 shrink-0 text-ink-soft"} />
+              <FileMusic className={"size-5 shrink-0 text-ink-soft"} />
               New Collection
             </AppLink>
           </SheetClose>
@@ -67,7 +61,7 @@ export function QuickCreateSheet({
               href={hrefFromParsedRoute({ kind: "session-new" }, projectId)}
               className={SHEET_ROW}
             >
-              <IconDisc className={"size-5 shrink-0 text-ink-soft"} />
+              <Disc className={"size-5 shrink-0 text-ink-soft"} />
               New Session
             </AppLink>
           </SheetClose>
@@ -75,7 +69,7 @@ export function QuickCreateSheet({
       )}
       <SheetClose asChild nativeButton={false}>
         <AppLink href={NEW_NOTE_HREF} className={SHEET_ROW}>
-          <IconNotes className={"size-5 shrink-0 text-ink-soft"} />
+          <Notebook className={"size-5 shrink-0 text-ink-soft"} />
           New Note
         </AppLink>
       </SheetClose>

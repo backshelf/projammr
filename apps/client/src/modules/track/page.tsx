@@ -1,7 +1,7 @@
 import { roleSatisfies } from "@/lib/roles";
 import { releasePhrase } from "@/lib/release";
 import { cn } from "@workspace/ui/lib/utils";
-import { BODY, CANVAS, MASTHEAD_AREA, SPLIT } from "@/components/layout/shell";
+import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import { getLabels } from "@/actions/labels";
 import { getPriorityLevels } from "@/actions/priorities";
 import { getProjectArtists } from "@/actions/projects";
@@ -18,7 +18,6 @@ import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { CollapsibleSection } from "@workspace/ui/components/layout/collapsible-section";
 import { TrackCommentSection } from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
 import { ImageUploader } from "@/components/uploads/ImageUploader";
@@ -34,7 +33,9 @@ import { NowPlayingFlag } from "@/components/masthead/NowPlayingFlag";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 
-import RightSideBlur from "@/components/layout/RightSideBlur";
+import RightSideBlur, {
+  RailCollapseButton,
+} from "@/components/layout/RightSideBlur";
 import { AppLink } from "@/components/navigation/AppLink";
 import {
   RailBlock,
@@ -171,10 +172,37 @@ export default async function TrackPage({
         >
           <Masthead
             className={MASTHEAD_AREA}
+            hasRail
+            coverThumb={
+              <ImageUploader
+                kind={"track"}
+                parentId={trackId}
+                currentImage={track.image}
+                variant="thumb"
+              />
+            }
+            collapsedStatus={
+              track.status ? (
+                <StatusChip
+                  colour={track.status.colourHex}
+                  percentage={track.status.percentage}
+                >
+                  {track.status.name}
+                </StatusChip>
+              ) : undefined
+            }
             crumbs={
               <Breadcrumbs
                 crumbs={createBreadcrumbs(project, { collection, track })}
               />
+            }
+            barcode={
+              track.isrc
+                ? { value: track.isrc, kind: "ISRC" }
+                : {
+                    value: `TRK-${String(track.id).padStart(4, "0")}`,
+                    kind: "Track",
+                  }
             }
             eyebrow={
               <TrackRunningOrder
@@ -231,41 +259,20 @@ export default async function TrackPage({
                 order={shell.entityPageSections.track}
                 sections={{
                   overview: (
-                    <section className={SPLIT}>
-                      <div className={"min-w-0"}>
-                        <EmptySection
-                          label={"NOTES"}
-                          empty={isBlankStoredDocument(track.notes)}
-                          add={canEdit ? "Notes" : undefined}
-                        >
-                          <CollapsibleSection label={"NOTES"}>
-                            <Description
-                              entityType="track"
-                              entityId={track.id}
-                              fieldName="notes"
-                              text={
-                                track.notes ? JSON.stringify(track.notes) : ""
-                              }
-                            />
-                          </CollapsibleSection>
-                        </EmptySection>
-                      </div>
-                      <div className={"stack:max-w-56"}>
-                        <EmptySection
-                          label={"ARTWORK"}
-                          empty={!track.image}
-                          add={canEdit ? "Artwork" : undefined}
-                        >
-                          <section>
-                            <SectionHead>ARTWORK</SectionHead>
-                            <ImageUploader
-                              kind={"track"}
-                              parentId={trackId}
-                              currentImage={track.image}
-                            />
-                          </section>
-                        </EmptySection>
-                      </div>
+                    <section className={"min-w-0"}>
+                      <EmptySection
+                        label={"NOTES"}
+                        empty={isBlankStoredDocument(track.notes)}
+                        add={canEdit ? "Notes" : undefined}
+                      >
+                        <Description
+                          entityType="track"
+                          entityId={track.id}
+                          fieldName="notes"
+                          text={track.notes ? JSON.stringify(track.notes) : ""}
+                          label="NOTES"
+                        />
+                      </EmptySection>
                     </section>
                   ),
                   lyrics: (
@@ -305,7 +312,20 @@ export default async function TrackPage({
                       />
                     </Suspense>
                   ),
-                  add: <AddLine label={"Add to this track"} />,
+                  add: (
+                    <>
+                      {track.studio.sessionCount === 0 && canEdit && (
+                        <EmptySection
+                          label="STUDIO / DAW"
+                          empty
+                          addControl={<TrackStudioEmptyControl />}
+                        >
+                          {null}
+                        </EmptySection>
+                      )}
+                      <AddLine label={"Add to this track"} />
+                    </>
+                  ),
                   activity: (
                     <Suspense fallback={null}>
                       <ActivityFeed
@@ -318,15 +338,6 @@ export default async function TrackPage({
                   ),
                 }}
               />
-              {track.studio.sessionCount === 0 && canEdit && (
-                <EmptySection
-                  label="STUDIO / DAW"
-                  empty
-                  addControl={<TrackStudioEmptyControl />}
-                >
-                  {null}
-                </EmptySection>
-              )}
             </SectionFold>
           </div>
           <Suspense fallback={null}>
@@ -429,7 +440,19 @@ export default async function TrackPage({
               </>
             }
           >
-            <RailIdentity title={track.title} subtitle={railSubtitle} />
+            <RailIdentity
+              title={track.title}
+              subtitle={railSubtitle}
+              cover={
+                <ImageUploader
+                  kind={"track"}
+                  parentId={trackId}
+                  currentImage={track.image}
+                  variant="thumb"
+                />
+              }
+              action={<RailCollapseButton />}
+            />
             <RailBlock>
               <RailLabel>STATUS</RailLabel>
               <StatusDropdown

@@ -1,6 +1,6 @@
 "use client";
 
-import { IconCheck, IconPlus, IconSearch, IconX } from "@tabler/icons-react";
+import { Check, Plus, Search, X } from "@backshelf/icons";
 import { useHaptics } from "@workspace/ui/components/haptics";
 import { Input } from "@workspace/ui/components/input";
 import {
@@ -446,7 +446,7 @@ function ResponsivePickerSearch({
       data-slot="responsive-picker-search"
       className="relative flex shrink-0 items-center"
     >
-      <IconSearch
+      <Search
         aria-hidden
         className="pointer-events-none absolute left-2.5 size-3.5 text-ink-faint"
       />
@@ -583,7 +583,7 @@ function ResponsivePickerItem({
         )}
       </span>
       {selected && (
-        <IconCheck aria-hidden className="ml-auto size-4 shrink-0 text-art" />
+        <Check aria-hidden className="ml-auto size-4 shrink-0 text-art" />
       )}
     </button>
   );
@@ -637,7 +637,7 @@ function ResponsivePickerCreate({
       )}
       {...props}
     >
-      <IconPlus aria-hidden className="size-4 shrink-0" />
+      <Plus aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate">{children}</span>
     </button>
   );
@@ -675,7 +675,7 @@ function ResponsivePickerClear({
       )}
       {...props}
     >
-      <IconX aria-hidden className="size-3.5 shrink-0" />
+      <X aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">{children}</span>
     </button>
   );

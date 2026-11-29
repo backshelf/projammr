@@ -10,7 +10,7 @@ import {
   toggleLabAudition,
   type LabAuditionKey,
 } from "@/lib/dsp/lab-auditions";
-import { IconFlask } from "@tabler/icons-react";
+import { Flask } from "@backshelf/icons";
 
 /** A track's Audio section while it shows the compare controls. */
 export const TRACK_AUDIO_SCOPE = defineScope<{
@@ -72,7 +72,7 @@ export const LAB_COMMANDS = [
         group: "Lab",
         when: (ctx) => ctx.currentTrack !== null,
         run: (ctx) => ctx.openLab(),
-        palette: { icon: IconFlask },
+        palette: { icon: Flask },
       },
     ],
     { alsoIn: [NOW_PLAYING_SCOPE] }

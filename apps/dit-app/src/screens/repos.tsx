@@ -1,5 +1,5 @@
 import { useId, useMemo, useState, type JSX } from "react";
-import { IconArrowUpRight } from "@tabler/icons-react";
+import { ArrowUpRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { Empty, EmptyTitle } from "@workspace/ui/components/empty";
@@ -135,7 +135,7 @@ function RepoItem({ repo }: { repo: RepoRow }): JSX.Element {
             void run(() => call("open_web", { path: repo.webPath }))
           }
         >
-          <IconArrowUpRight aria-hidden />
+          <ArrowUpRight aria-hidden />
         </IconButton>
       )}
       <ErrorLine error={error} />

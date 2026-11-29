@@ -1,6 +1,6 @@
 "use client";
 
-import { IconChevronDown, IconGitBranch } from "@tabler/icons-react";
+import { ChevronDown, GitBranch } from "@backshelf/icons";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -147,13 +147,13 @@ export function BranchPicker({
           onKeyDown={handleTriggerKeyDown}
           className={cn("max-w-full min-w-0 gap-1.5", className)}
         >
-          <IconGitBranch
+          <GitBranch
             data-icon="inline-start"
             aria-hidden
             className="shrink-0 text-ink-soft"
           />
           <span className="max-w-40 truncate">{activeName}</span>
-          <IconChevronDown
+          <ChevronDown
             data-icon="inline-end"
             aria-hidden
             className="shrink-0 text-ink-faint"

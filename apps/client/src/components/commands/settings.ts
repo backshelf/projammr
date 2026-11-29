@@ -1,5 +1,5 @@
 import { defineCommands, GLOBAL } from "@/components/commands/define";
-import { IconSun } from "@tabler/icons-react";
+import { Sun } from "@backshelf/icons";
 
 /** The viewer's own preferences. Signed out, the ui theme provider binds `d`
  *  itself: there is no registry there. */
@@ -10,6 +10,6 @@ export const SETTINGS_COMMANDS = defineCommands(GLOBAL, [
     group: "General",
     keys: ["d"],
     run: (ctx) => ctx.setTheme(ctx.resolvedTheme === "dark" ? "light" : "dark"),
-    palette: { icon: IconSun },
+    palette: { icon: Sun },
   },
 ]);

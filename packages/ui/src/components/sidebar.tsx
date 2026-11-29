@@ -1,6 +1,6 @@
 "use client";
 
-import { IconLayoutSidebar } from "@tabler/icons-react";
+import { LayoutSidebar } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import { Separator } from "@workspace/ui/components/separator";
@@ -274,7 +274,7 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <IconLayoutSidebar aria-hidden />
+      <LayoutSidebar aria-hidden />
     </Button>
   );
 }

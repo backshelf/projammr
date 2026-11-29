@@ -54,8 +54,7 @@ Event) => void` prop (Radix's signature): the wrapper's `onClick` hands it the c
 `PlayerControls.tsx`'s repeat item depends on. Their `DropdownMenuLabel`/`ContextMenuLabel` stay plain
 styled `<div>`s rather than Base UI's `Menu.GroupLabel`, which throws outside a `Menu.Group` — two callers
 head a menu with a label and no group (`PlayerControls.tsx`, `toolbar-menus.tsx`). `shadcn ^4.23.0` is a
-**runtime dep** (globals.css does `@import "shadcn/tailwind.css"`). `@tabler/icons-react` is the icon lib
-(`Icon*` names; `components.json` `"iconLibrary": "tabler"`). `@base-ui/react`,
+**runtime dep** (globals.css does `@import "shadcn/tailwind.css"`). `@backshelf/icons` (`github:backshelf/icons#v0.1.0`) is the sharp `20×20` industrial geometric icon lib. `@base-ui/react`,
 `@blocknote/{core,react,shadcn} ^0.57.0` (block-editor), `prosemirror-{model,state,view}` (direct deps —
 BlockNote does not re-export them and they do not resolve transitively under pnpm),
 `@tanstack/react-table ^9` (table-config.ts), `@workspace/api` (forms, heatmap types), `cmdk`
@@ -297,8 +296,9 @@ transition={SPRING.control}`, whose `reducedMotion` follows `data-motion` on `<h
   appears in place (pure `arrivalVariants(kind, part)` beside it). `useArrivalSettled()` exposes the same
   `settled` flag on its own, for a part that binds motion values of its own once the entrance is done
   (the client's scroll-driven masthead).
-- **`logo.tsx`** — `Logo`, an `IconSvg` rendered from `lib/logo-paths.ts`'s shape data (shared with Satori
-  PWA icon routes, which cannot consume Tailwind classes or `IconSvg`).
+- **`logo.tsx`** — `Logo`, a plain `<svg>` rendered from `lib/logo-paths.ts`'s `R3` ("Registration P") shape data (supporting `fillRule: "evenodd"`, shared with Satori PWA icon routes and `/favicon.svg`).
+- **`edge-barcode.tsx`** + **`lib/barcode.ts`** — `EdgeBarcode` (frameless flush top-right vertical bars in `--paper`, click-to-copy or `onEdit` callback) backed by pure TS `UPC-A`, `EAN-13`, and `Code-128B` encoders with merged contiguous runs.
+- **`masthead-dither.tsx`** + **`lib/dither.ts`** — `MastheadDither` (cover-sampled `48×24` offscreen-canvas Marathon glyph matrix `· / × ◎ □ ■` tinted in `--art` with procedural lobe fallback, playback shimmer under `data-playing`, and `data-dither="off|subtle|full"` control).
 - **Interaction precedents for a new drawing:** the one pan, zoom, wheel and pinch surface is the
   `Constellation` (below), and it is sigma's own camera, not a hand-rolled handler; the only pointer-capture
   drag is the client Lab's `EqCurveOverlay` (a 1-D handle on a fixed `viewBox`), and dnd-kit is used only for

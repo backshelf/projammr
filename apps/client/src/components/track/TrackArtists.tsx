@@ -11,7 +11,7 @@ import { useMutate } from "@/hooks/use-mutate";
 import { useProject } from "@/hooks/use-project-role";
 import { withFilters } from "@/lib/table-params";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { IconPencil, IconX } from "@tabler/icons-react";
+import { Pencil, X } from "@backshelf/icons";
 import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { IconButton } from "@workspace/ui/components/icon-button";
@@ -126,7 +126,7 @@ function ArtistPicker({
               "fine:aria-expanded:opacity-100"
             )}
           >
-            <IconPencil />
+            <Pencil />
           </IconButton>
         ) : (
           <button
@@ -203,7 +203,7 @@ function ArtistPickerBody({
                     "size-6 coarse:size-11 coarse:after:inset-0 [&_svg]:size-3.5"
                   }
                 >
-                  <IconX />
+                  <X />
                 </IconButton>
               </li>
             ))}

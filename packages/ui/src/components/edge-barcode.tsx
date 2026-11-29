@@ -1,0 +1,120 @@
+"use client";
+
+import { encodeBarcode } from "@workspace/ui/lib/barcode";
+import { cn } from "@workspace/ui/lib/utils";
+import { useMemo, useState } from "react";
+
+export interface EdgeBarcodeProps {
+  /** Encoded value: real UPC-A / EAN-13 / ISRC, or deterministic catalogue/entity ID. */
+  value: string;
+  /** Optional descriptor for the accessible label and tooltip (e.g. "UPC", "ISRC", "Catalogue"). */
+  kind?: string;
+  /** Compact geometry for narrow surfaces like the dit menu bar or phone headers. */
+  compact?: boolean;
+  /** Show quiet micro-spaced human-readable digits under the bars. */
+  showDigits?: boolean;
+  /** Called when the user clicks to edit (e.g. when no real UPC/ISRC is set yet). */
+  onEdit?: () => void;
+  /** Called after copying the code to the clipboard. */
+  onCopied?: (value: string) => void;
+  className?: string;
+}
+
+/**
+ * Frameless edge-bleeding corner barcode hanging flush from `top: 0, right: 0`.
+ * Pure vertical bars carved straight out of the masthead artwork field in
+ * `--paper` (`shape-rendering: crispEdges`, contiguous runs merged, zero
+ * horizontal connecting line, zero border, zero edge margin).
+ */
+export function EdgeBarcode({
+  value,
+  kind,
+  compact = false,
+  showDigits = !compact,
+  onEdit,
+  onCopied,
+  className,
+}: EdgeBarcodeProps) {
+  const encoded = useMemo(() => encodeBarcode(value), [value]);
+  const [statusMessage, setStatusMessage] = useState<string>("");
+  const [copied, setCopied] = useState(false);
+
+  const width = compact ? 136 : 236;
+  const height = compact ? 36 : 64;
+  const unit = width / encoded.totalModules;
+
+  const descriptor = kind
+    ? `${kind} (${encoded.symbology})`
+    : encoded.symbology;
+  const tooltip = onEdit
+    ? `${descriptor}: ${encoded.value} — click to edit`
+    : `${descriptor}: ${encoded.value} — click to copy`;
+
+  async function handleClick() {
+    if (onEdit) {
+      onEdit();
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(encoded.value);
+      setStatusMessage(`Copied ${encoded.value}`);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+      onCopied?.(encoded.value);
+    } catch {
+      setStatusMessage("Copy failed");
+    }
+  }
+
+  return (
+    <div
+      data-slot="edge-barcode"
+      className={cn(
+        "pointer-events-auto absolute top-0 right-0 z-20 flex flex-col items-end select-none",
+        className
+      )}
+    >
+      <button
+        type="button"
+        onClick={handleClick}
+        title={tooltip}
+        aria-label={tooltip}
+        className={cn(
+          "group flex flex-col items-end bg-transparent p-0 text-right",
+          "opacity-95 motion-reveal hover:opacity-100",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-art"
+        )}
+      >
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          width={width}
+          height={height}
+          fill="var(--paper)"
+          aria-hidden="true"
+          shapeRendering="crispEdges"
+          className="block"
+        >
+          {encoded.runs.map((run) => (
+            <rect
+              key={run.start}
+              x={(run.start * unit).toFixed(2)}
+              y={0}
+              width={(run.len * unit).toFixed(2)}
+              height={(run.isGuard ? height : height * 0.8).toFixed(2)}
+            />
+          ))}
+        </svg>
+        {showDigits && (
+          <span className="mt-0.5 pr-1 font-mono text-micro tracking-[0.2em] text-ink-soft/80 tabular-nums">
+            {copied ? "COPIED" : encoded.display}
+          </span>
+        )}
+      </button>
+      {statusMessage && (
+        <span aria-live="polite" aria-atomic="true" className="sr-only">
+          {statusMessage}
+        </span>
+      )}
+    </div>
+  );
+}

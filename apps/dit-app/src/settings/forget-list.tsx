@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { IconX } from "@tabler/icons-react";
+import { X } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Row, Rows } from "@workspace/ui/components/layout/rows";
 
@@ -57,7 +57,7 @@ export function ForgetList({
             aria-label={`Forget ${item.title}`}
             onClick={() => onForget(item)}
           >
-            <IconX />
+            <X />
           </IconButton>
         </Row>
       ))}

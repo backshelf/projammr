@@ -30,6 +30,7 @@ export const CANVAS = [
   // (a track's audio strips) spill over the first section.
   "grid-cols-[minmax(0,1fr)_var(--rail)] grid-rows-[max-content_1fr]",
   "[grid-template-areas:'head_rail'_'body_rail']",
+  "data-[rail-collapsed=true]:grid-cols-[minmax(0,1fr)] data-[rail-collapsed=true]:[grid-template-areas:'head'_'body']",
   // Below the layout breakpoint the rail leaves its column and sits between
   // the title and the content, where the status and the property editors are
   // in reach instead of buried under the tables and the comments. Explicit
@@ -53,20 +54,4 @@ export const BODY = [
   // letting its first section head sit against it.
   "stack:mt-8",
   CAPPED_CHILDREN,
-].join(" ");
-
-/** Split section: notes and artwork share a row. The note column takes the
- *  space it needs and the cover sits beside it rather than being pushed below,
- *  until the viewport is too narrow to hold both.
- *
- *  A column whose section has folded into the add line holds only that
- *  section's hidden anchor, so it gives up its cell: the cover keeps its own
- *  width at the start of the row when the notes fold, and the row leaves the
- *  page's rhythm entirely when both do. */
-export const SPLIT = [
-  "grid grid-cols-[minmax(0,1fr)_14rem] items-start gap-8",
-  "stack:grid-cols-[minmax(0,1fr)]",
-  "[&>*:has(>[data-slot=folded-section]:only-child)]:hidden",
-  "has-[>:first-child>[data-slot=folded-section]:only-child]:grid-cols-[14rem]",
-  "not-has-[>*>:not([data-slot=folded-section])]:hidden",
 ].join(" ");

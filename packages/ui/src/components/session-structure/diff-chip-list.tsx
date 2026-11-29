@@ -2,31 +2,31 @@ import { keyedByContent } from "@workspace/ui/lib/keyed";
 import type { DiffChip, DiffChipKind } from "@workspace/session-diff";
 import { cn } from "@workspace/ui/lib/utils";
 import {
-  IconCursorText,
-  IconFileMusic,
-  IconFlag,
-  IconKey,
-  IconLayoutGrid,
-  IconLayoutRows,
-  IconMetronome,
-  IconMusic,
-  IconPlug,
-  IconVersions,
-  IconWaveSine,
-} from "@tabler/icons-react";
+  CursorText,
+  FileMusic,
+  Flag,
+  Key,
+  LayoutGrid,
+  LayoutRows,
+  Metronome,
+  Music,
+  Plug,
+  Versions,
+  Waveform,
+} from "@backshelf/icons";
 
-const GLYPH: Record<DiffChipKind, typeof IconFlag> = {
-  first: IconFlag,
-  tempo: IconMetronome,
-  timeSignature: IconMusic,
-  key: IconKey,
-  tracks: IconLayoutRows,
-  rename: IconCursorText,
-  devices: IconPlug,
-  clips: IconWaveSine,
-  scenes: IconLayoutGrid,
-  samples: IconFileMusic,
-  dawVersion: IconVersions,
+const GLYPH: Record<DiffChipKind, typeof Flag> = {
+  first: Flag,
+  tempo: Metronome,
+  timeSignature: Music,
+  key: Key,
+  tracks: LayoutRows,
+  rename: CursorText,
+  devices: Plug,
+  clips: Waveform,
+  scenes: LayoutGrid,
+  samples: FileMusic,
+  dawVersion: Versions,
 };
 
 /** The colour a chip reads in: additions and removals by direction, a

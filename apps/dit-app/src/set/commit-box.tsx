@@ -1,5 +1,5 @@
 import { useId, useState, type JSX } from "react";
-import { IconCheck, IconSparkles } from "@tabler/icons-react";
+import { Check, Sparkles } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
 import { Spinner } from "@workspace/ui/components/spinner";
@@ -133,7 +133,7 @@ export function CommitBox({
                   onPressedChange={() => change(toggled(box, clauses, clause))}
                   className="min-h-7 max-w-full text-left data-pressed:bg-art/12 data-pressed:text-art"
                 >
-                  {pressed && <IconCheck aria-hidden className="size-3.5" />}
+                  {pressed && <Check aria-hidden className="size-3.5" />}
                   {clause.text}
                 </TogglePill>
               </li>
@@ -158,7 +158,7 @@ export function CommitBox({
             {generating ? (
               <Spinner className="size-3.5" />
             ) : (
-              <IconSparkles aria-hidden className="size-3.5" />
+              <Sparkles aria-hidden className="size-3.5" />
             )}
             {generating
               ? "Generating\u2026"

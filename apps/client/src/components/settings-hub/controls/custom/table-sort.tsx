@@ -9,11 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconArrowsSort,
-} from "@tabler/icons-react";
+import { ArrowDown, ArrowUp, ArrowsSort } from "@backshelf/icons";
 import { useMemo } from "react";
 import { useHub } from "../../hub-rows";
 import {
@@ -75,7 +71,7 @@ export function TableSortControl({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" disabled={disabled}>
-            <IconArrowsSort className="h-4 w-4" />
+            <ArrowsSort className="h-4 w-4" />
             {activeLabel ? `Sorted by ${activeLabel}` : "None"}
           </Button>
         </DropdownMenuTrigger>
@@ -105,9 +101,9 @@ export function TableSortControl({
           }
         >
           {stored.desc ? (
-            <IconArrowDown className="h-4 w-4" />
+            <ArrowDown className="h-4 w-4" />
           ) : (
-            <IconArrowUp className="h-4 w-4" />
+            <ArrowUp className="h-4 w-4" />
           )}
         </Button>
       )}

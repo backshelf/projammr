@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  IconCheck,
-  IconHash,
-  IconTag,
-  IconUsers,
-  IconX,
-} from "@tabler/icons-react";
+import { Check, Hash, Tag, Users, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   Collapsible,
@@ -212,7 +206,7 @@ export function RowActionSheet({
               config.onSetLabels && (
                 <Collapsible>
                   <CollapsibleTrigger className={ITEM}>
-                    <IconTag />
+                    <Tag />
                     <span>Labels</span>
                     <CollapsibleChevron className="ml-auto" />
                   </CollapsibleTrigger>
@@ -241,7 +235,7 @@ export function RowActionSheet({
                             <span className="truncate">{label.name}</span>
                           </span>
                           {active && (
-                            <IconCheck className="size-4 shrink-0 text-art" />
+                            <Check className="size-4 shrink-0 text-art" />
                           )}
                         </button>
                       );
@@ -252,7 +246,7 @@ export function RowActionSheet({
             {config.artists && target.count === 1 && (
               <Collapsible>
                 <CollapsibleTrigger className={ITEM}>
-                  <IconUsers />
+                  <Users />
                   <span>Artists</span>
                   <CollapsibleChevron className="ml-auto" />
                 </CollapsibleTrigger>
@@ -277,7 +271,7 @@ export function RowActionSheet({
                               )
                             }
                           >
-                            <IconX className="size-3.5" aria-hidden />
+                            <X className="size-3.5" aria-hidden />
                           </button>
                         </span>
                       ))}
@@ -345,7 +339,7 @@ export function RowActionSheet({
             {config.reorder && target.count === 1 && (
               <Collapsible>
                 <CollapsibleTrigger className={ITEM}>
-                  <IconHash />
+                  <Hash />
                   <span>Set track #</span>
                   <CollapsibleChevron className="ml-auto" />
                 </CollapsibleTrigger>

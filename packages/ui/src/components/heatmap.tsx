@@ -2,6 +2,8 @@ import { keyedByContent } from "@workspace/ui/lib/keyed";
 import type { HeatmapDay } from "@workspace/api/api";
 import { LABEL } from "@workspace/ui/lib/shell";
 import {
+  glyphForSaves,
+  glyphTierForSaves,
   heatmapCells,
   heatmapDays,
   type HeatmapCell,
@@ -50,7 +52,27 @@ export type HeatmapProps = {
   /** The day each week column starts on, the viewer's `format.weekStart`:
    *  0 Sunday (the default), 1 Monday, 6 Saturday. */
   weekStart?: 0 | 1 | 6;
+  /** Render the compact glyph-density legend below the grid. */
+  showLegend?: boolean;
 };
+
+const GLYPH_OPACITY = [
+  "opacity-35",
+  "opacity-55",
+  "opacity-70",
+  "opacity-85",
+  "opacity-95",
+  "opacity-100",
+] as const;
+
+const LEGEND_STEPS = [
+  { glyph: "·", label: "0" },
+  { glyph: "/", label: "1" },
+  { glyph: "×", label: "2–3" },
+  { glyph: "◎", label: "4–6" },
+  { glyph: "□", label: "7–11" },
+  { glyph: "■", label: "12+" },
+] as const;
 
 /** A year-scale activity grid: 7 rows (weekdays) by N week columns, coloured
  *  by the artwork channel so it inherits a project's accent (or reads as
@@ -71,6 +93,7 @@ export function Heatmap({
   layout = "grid",
   sweep = false,
   weekStart = 0,
+  showLegend = false,
 }: HeatmapProps) {
   const strip = layout === "strip";
   const bare = compact || strip;
@@ -159,15 +182,21 @@ export function Heatmap({
 
                 const day = cell.day;
                 const label = `${day}: ${cell.saves} save${cell.saves === 1 ? "" : "s"}`;
+                const tier = glyphTierForSaves(cell.saves);
+                const glyph = glyphForSaves(cell.saves);
                 const style = {
                   "--level": cell.level,
                   ...(sweep && { "--i": index - padding }),
                 } as React.CSSProperties;
                 const className = cn(
-                  "size-[11px] rounded-[2px] bg-[color-mix(in_oklab,var(--art)_calc(var(--level)*22%),var(--paper-sunk))]",
+                  "flex size-[11px] items-center justify-center rounded-[2px] font-mono text-micro leading-none not-italic select-none",
+                  tier === 0 ? "text-ink-faint" : "text-art",
+                  GLYPH_OPACITY[tier],
                   sweep && "heatmap__cell--sweep",
+                  onSelectDay &&
+                    "motion-press hover:scale-125 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-art",
                   day === selectedDay &&
-                    "outline outline-1 outline-offset-1 outline-art"
+                    "bg-art/15 outline outline-1 outline-offset-1 outline-art"
                 );
 
                 // A quiet day is worth picking too — "nothing saved then" is an
@@ -182,19 +211,47 @@ export function Heatmap({
                     onClick={() => onSelectDay(day)}
                     style={style}
                     className={className}
-                  />
+                  >
+                    <span aria-hidden="true">{glyph}</span>
+                  </button>
                 ) : (
                   <i
                     key={day}
                     title={label}
                     style={style}
                     className={className}
-                  />
+                  >
+                    <span aria-hidden="true">{glyph}</span>
+                  </i>
                 );
               }
             )}
           </div>
         </div>
+        {showLegend && !bare && (
+          <div
+            aria-label="Activity glyph legend"
+            className="mt-1 flex flex-wrap items-center gap-3 pl-5 font-mono text-micro text-ink-soft"
+          >
+            {LEGEND_STEPS.map((step, idx) => (
+              <span
+                key={step.glyph}
+                className="inline-flex items-center gap-1 tabular-nums"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    idx === 0 ? "text-ink-faint" : "text-art",
+                    GLYPH_OPACITY[idx]
+                  )}
+                >
+                  {step.glyph}
+                </span>
+                <span>{step.label}</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

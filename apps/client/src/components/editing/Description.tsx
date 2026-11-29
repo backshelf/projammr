@@ -3,7 +3,7 @@
 import { saveRichText } from "@/actions/save-description";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { useProjectRole } from "@/hooks/use-project-role";
-import { IconCheck } from "@tabler/icons-react";
+import { Check } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type {
   BlockEditorProps,
@@ -190,7 +190,7 @@ function renderBlockContent(block: StoredBlock): ReactNode {
                   : "border-rule-strong bg-transparent"
               )}
             >
-              {checked && <IconCheck className="size-2.5" stroke={3} />}
+              {checked && <Check className="size-2.5" strokeWidth={2.4} />}
             </span>
             <span className={cn(checked && "line-through opacity-75")}>
               {inline}

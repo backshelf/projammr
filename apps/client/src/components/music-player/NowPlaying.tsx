@@ -43,12 +43,12 @@ import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import {
-  IconAdjustmentsHorizontal,
-  IconChevronDown,
-  IconDotsVertical,
-  IconPlaylist,
-  IconVersions,
-} from "@tabler/icons-react";
+  Sliders,
+  ChevronDown,
+  DotsVertical,
+  Playlist,
+  Versions as VersionsIcon,
+} from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useHaptics } from "@workspace/ui/components/haptics";
 import {
@@ -136,7 +136,7 @@ function OwnerMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <IconButton size={"touch"} aria-label={"More"}>
-          <IconDotsVertical />
+          <DotsVertical />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={"end"} className={"w-48"}>
@@ -469,7 +469,7 @@ function SecondaryRow({
               className={showingLab ? "text-art" : undefined}
               onClick={() => setView(showingLab ? "player" : "lab")}
             >
-              <IconAdjustmentsHorizontal />
+              <Sliders />
               <span
                 aria-hidden
                 data-on={labAltering ? "" : undefined}
@@ -493,7 +493,7 @@ function SecondaryRow({
               className={showingQueue ? "text-art" : undefined}
               onClick={() => setView(showingQueue ? "player" : "queue")}
             >
-              <IconPlaylist />
+              <Playlist />
             </IconButton>
           </TooltipTrigger>
           <TooltipContent>Up next</TooltipContent>
@@ -509,7 +509,7 @@ function SecondaryRow({
             >
               <TooltipTrigger asChild>
                 <IconButton size={"touch"} aria-label={"Versions"}>
-                  <IconVersions />
+                  <VersionsIcon />
                 </IconButton>
               </TooltipTrigger>
             </TrackAudioDropdown>
@@ -615,7 +615,7 @@ export default function NowPlaying() {
         <div className={cn(CONTENT, !bare && "on-art")}>
           <header className={"flex h-12 shrink-0 items-center gap-1"}>
             <IconButton size={"touch"} aria-label={"Close"} onClick={close}>
-              <IconChevronDown />
+              <ChevronDown />
             </IconButton>
             <SheetTitle
               className={cn(LABEL, "min-w-0 flex-1 truncate text-center")}

@@ -2,7 +2,7 @@
 
 import { toastActionResult } from "@/lib/action-toast";
 import { downloadBlob } from "@/lib/download";
-import { IconDownload } from "@tabler/icons-react";
+import { Download } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { Spinner } from "@workspace/ui/components/spinner";
@@ -63,7 +63,7 @@ export function ExportButton() {
       {pending ? (
         <Spinner aria-hidden data-icon="inline-start" />
       ) : (
-        <IconDownload aria-hidden data-icon="inline-start" />
+        <Download aria-hidden data-icon="inline-start" />
       )}
       Export settings
     </Button>
