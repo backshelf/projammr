@@ -61,6 +61,9 @@ impl RemoteSource for SystemRemote {
 /// Callback used to check whether a set file is currently open in the DAW.
 pub type IsOpenFn<'a> = dyn Fn(&Path) -> bool + Sync + 'a;
 
+/// Callback returning the path of the set currently open in the DAW, when known by the running app.
+pub type OpenSetPathFn<'a> = dyn Fn() -> Option<PathBuf> + Sync + 'a;
+
 /// Callback used to open a set file in the DAW.
 pub type OpenInDawFn<'a> = dyn Fn(&Path) -> Result<(), String> + Sync + 'a;
 
@@ -80,6 +83,8 @@ pub struct Context<'a> {
     /// Optional override for detecting whether a set file is currently open in the DAW (used by tests).
     /// When `None`, falls back to reading the DAW's own log under [`home_dir`].
     pub is_open: Option<&'a IsOpenFn<'a>>,
+    /// Optional provider for the currently open DAW set path (supplied by the running dit app).
+    pub open_set_path: Option<&'a OpenSetPathFn<'a>>,
     /// Optional override for opening a set file in the DAW (used by tests).
     /// When `None`, launches the file via the platform's opener.
     pub open_in_daw: Option<&'a OpenInDawFn<'a>>,
@@ -97,6 +102,7 @@ impl<'a> Context<'a> {
             renders: None,
             backfill: None,
             is_open: None,
+            open_set_path: None,
             open_in_daw: None,
             notes: Arc::default(),
         }

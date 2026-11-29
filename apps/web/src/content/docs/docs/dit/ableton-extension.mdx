@@ -53,17 +53,11 @@ Available when you right-click any **Audio Track**, **MIDI Track** or **Scene**.
   skipped.
 - Adds all ticked comments as Ableton Live Cue Points in one undo step (`withinTransaction`).
 
-## Authentication
+## Authentication & sandbox
 
-- **Committing** works through the running `dit` menu bar app over `dit.sock`; no separate credentials are needed.
-- **Posting and syncing comments** call your Projammr server's REST API directly. The extension looks up your bearer
-  token in this order:
-  1. The `PROJAMMR_TOKEN` environment variable.
-  2. `<extension storageDirectory>/auth.json`, formatted as `{ "<instanceUrl>": "<token>" }`.
-  3. `dit`'s existing macOS Keychain entry (`service = "dit"` or `"dit.dev"`, `account = <instanceUrl>`).
+Ableton Live runs installed `.ablx` extensions inside a restricted filesystem sandbox (`--permission`). All Projammr and `.dit` operations — active-set discovery (`dit active-set`), committing (`dit status`, `dit diff`, `dit commit`), and reading/posting comments (`dit comments`) — are routed over `dit.sock` through the running `dit` menu bar app.
 
-If you are already signed in with `dit` on macOS, step 3 works automatically with no extra setup. You can also override
-the target server URL by setting `PROJAMMR_INSTANCE` in `extensions/ableton/.env`.
+If you are signed in with `dit`, committing, posting notes, and syncing comments work automatically with no separate credentials or environment variables. Adding a local Live Cue Point via **Projammr: Add Note / Cue Point…** still works even when `dit` isn't running or the set hasn't been saved to a tracked project yet.
 
 ## Building and installing from source
 

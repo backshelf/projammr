@@ -5,10 +5,12 @@
 //! the process's own. The terminal's `dit` is [`main_process`]: it hands the command line to a running app over
 //! the socket and runs it itself only when none answers.
 
+mod active_set;
 mod adopt;
 mod backfill;
 mod branch;
 mod commands;
+mod comments;
 mod config;
 mod context;
 mod cover;
@@ -34,7 +36,7 @@ use dit_daemon::renders::RenderControl;
 use serde::Serialize;
 
 use commands::CliError;
-pub use context::{Context, Env, IsOpenFn, OpenInDawFn, RemoteSource, SystemRemote};
+pub use context::{Context, Env, IsOpenFn, OpenInDawFn, OpenSetPathFn, RemoteSource, SystemRemote};
 
 #[derive(Parser)]
 #[command(
@@ -294,6 +296,17 @@ pub enum Command {
         #[command(subcommand)]
         command: CoverCommand,
     },
+    /// Report the currently open DAW set and its `.dit` repository metadata.
+    ActiveSet {
+        /// Optional audio sample file paths from the open set, used as fallback hints.
+        #[arg(long = "sample", value_name = "PATH")]
+        samples: Vec<PathBuf>,
+    },
+    /// Read and post Projammr comments for a bound session through dit's hub connection.
+    Comments {
+        #[command(subcommand)]
+        command: CommentsCommand,
+    },
     /// Bring the Live projects you already have into dit, oldest saves and all. With no folder, list the project
     /// folders found; with folders, bring them in.
     Backfill {
@@ -340,6 +353,54 @@ pub enum CoverCommand {
         #[command(flatten)]
         target: CoverTargetArgs,
     },
+}
+
+#[derive(Subcommand)]
+pub enum CommentsCommand {
+    /// Resolve the preferred comment target (`track_audio` or `session`) for a hub session id.
+    Target {
+        /// The bound hub session id.
+        #[arg(long, value_name = "ID")]
+        session: i64,
+    },
+    /// Resolve the preferred comment target for a hub session id and fetch its comments.
+    List {
+        /// The bound hub session id.
+        #[arg(long, value_name = "ID")]
+        session: i64,
+    },
+    /// Post a comment on a track audio version or session.
+    Add {
+        /// Target type (`track_audio` or `session`).
+        #[arg(long = "target-type")]
+        target_type: CommentTargetArg,
+        /// Target entity id.
+        #[arg(long = "target-id", value_name = "ID")]
+        target_id: i64,
+        /// Comment body text.
+        #[arg(long)]
+        content: String,
+        /// Optional waveform timestamp in milliseconds.
+        #[arg(long = "position-ms", value_name = "MS")]
+        position_ms: Option<i64>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum CommentTargetArg {
+    #[value(name = "track_audio")]
+    TrackAudio,
+    #[value(name = "session")]
+    Session,
+}
+
+impl From<CommentTargetArg> for comments::CommentTargetType {
+    fn from(arg: CommentTargetArg) -> Self {
+        match arg {
+            CommentTargetArg::TrackAudio => comments::CommentTargetType::TrackAudio,
+            CommentTargetArg::Session => comments::CommentTargetType::Session,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -739,6 +800,33 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
             &cover::set(cx, cwd, &file, target.into_target())?,
             output::cover_set,
         ),
+        Command::ActiveSet { samples } => render(
+            cli.json,
+            &active_set::resolve(cx, &samples)?,
+            output::active_set,
+        ),
+        Command::Comments { command } => match command {
+            CommentsCommand::Target { session } => render(
+                cli.json,
+                &comments::resolve_target(cx, session)?,
+                output::comment_target,
+            ),
+            CommentsCommand::List { session } => render(
+                cli.json,
+                &comments::list(cx, session)?,
+                output::comment_list,
+            ),
+            CommentsCommand::Add {
+                target_type,
+                target_id,
+                content,
+                position_ms,
+            } => render(
+                cli.json,
+                &comments::add(cx, target_type.into(), target_id, &content, position_ms)?,
+                output::comment_added,
+            ),
+        },
         Command::Backfill { folders, roots, .. } if folders.is_empty() => render(
             cli.json,
             &backfill::list(cx, cwd, &roots)?,
@@ -831,6 +919,18 @@ pub fn handle(
     renders: Option<&dyn RenderControl>,
     backfill: Option<&dyn BackfillControl>,
 ) -> dit_ipc::Done {
+    handle_with_open_set(run, err, remote, renders, backfill, None)
+}
+
+/// Like [`handle`], additionally providing the running app's live open-set path for `dit active-set`.
+pub fn handle_with_open_set(
+    run: dit_ipc::Run,
+    err: &mut dyn Write,
+    remote: &dyn RemoteSource,
+    renders: Option<&dyn RenderControl>,
+    backfill: Option<&dyn BackfillControl>,
+    open_set_path: Option<&OpenSetPathFn<'_>>,
+) -> dit_ipc::Done {
     let argv = std::iter::once("dit".to_string()).chain(run.argv);
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
@@ -853,6 +953,7 @@ pub fn handle(
     let mut cx = Context::new(run.env, err, remote);
     cx.renders = renders;
     cx.backfill = backfill;
+    cx.open_set_path = open_set_path;
     finish(self::run(cli, &run.cwd, &mut cx))
 }
 

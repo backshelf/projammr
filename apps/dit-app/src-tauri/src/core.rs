@@ -771,12 +771,18 @@ impl Core {
         let cwd = run.cwd.clone();
         let control = self.render_control();
         let backfill: &dyn dit_daemon::backfill::BackfillControl = self.backfill.as_ref();
-        let done = dit_cli::handle(
+        let open_set_path = || {
+            self.snapshot()
+                .open
+                .map(|open| std::path::PathBuf::from(open.path))
+        };
+        let done = dit_cli::handle_with_open_set(
             run,
             stderr,
             &self.remote,
             control.as_deref(),
             Some(backfill),
+            Some(&open_set_path),
         );
         match verb.as_deref() {
             Some("login" | "logout") => self.reconcile(),

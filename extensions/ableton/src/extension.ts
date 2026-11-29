@@ -21,13 +21,11 @@ import {
   type SyncCommentCandidate,
   type SyncCommentsDialogResult,
 } from "./dialogs/sync-comments.js";
-import { DitIpcClient } from "./dit-ipc.js";
-import { discoverActiveRepo, type RepoContext } from "./live-set.js";
 import {
-  ProjammrClient,
-  resolveToken,
+  DitIpcClient,
+  type ActiveSetResult,
   type CommentTarget,
-} from "./projammr-api.js";
+} from "./dit-ipc.js";
 import {
   formatBarsBeats,
   formatCueLabel,
@@ -78,10 +76,13 @@ function collectSamplePaths(song: Song<"1.0.0">): string[] {
   return paths;
 }
 
-function setNameOf(repo: RepoContext | null): string {
-  if (!repo) return "Untitled Set";
-  if (repo.setFile) return path.basename(repo.setFile, ".als");
-  return path.basename(repo.projectRoot).replace(/ Project$/i, "");
+function setNameOf(active: ActiveSetResult | null): string {
+  if (!active || !active.found) return "Untitled Set";
+  if (active.setFile) return path.basename(active.setFile, ".als");
+  if (active.projectRoot) {
+    return path.basename(active.projectRoot).replace(/ Project$/i, "");
+  }
+  return "Untitled Set";
 }
 
 function parseDialogResult<T>(raw: string): T | null {
@@ -92,43 +93,72 @@ function parseDialogResult<T>(raw: string): T | null {
   }
 }
 
-async function resolveProjammrBinding(
-  repo: RepoContext | null,
-  storageDirectory: string | undefined
-): Promise<
-  | { ok: true; client: ProjammrClient; target: CommentTarget }
-  | { ok: false; reason: string }
-> {
-  if (!repo) {
+type ActiveSetLookup =
+  | { ok: true; active: ActiveSetResult }
+  | { ok: false; ditRunning: boolean; reason: string };
+
+async function queryActiveSet(
+  dit: DitIpcClient,
+  song: Song<"1.0.0">
+): Promise<ActiveSetLookup> {
+  const ditRunning = await dit.ping();
+  if (!ditRunning) {
+    return {
+      ok: false,
+      ditRunning: false,
+      reason:
+        "The dit menu bar app isn\u2019t running. Launch dit to connect to Projammr.",
+    };
+  }
+  try {
+    const active = await dit.activeSet(collectSamplePaths(song));
+    return { ok: true, active };
+  } catch (err) {
+    return {
+      ok: false,
+      ditRunning: true,
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function validateProjammrSession(
+  lookup: ActiveSetLookup
+):
+  | { ok: true; active: ActiveSetResult; sessionId: number }
+  | { ok: false; reason: string } {
+  if (!lookup.ok) {
+    return { ok: false, reason: lookup.reason };
+  }
+  const { active } = lookup;
+  if (!active.found || !active.projectRoot) {
     return {
       ok: false,
       reason: "Save this Live Set first so dit can find it.",
     };
   }
-  if (!repo.hasDit) {
-    return { ok: false, reason: "This project folder is not tracked by dit." };
+  if (!active.hasDit) {
+    return {
+      ok: false,
+      reason: "This project folder is not tracked by dit.",
+    };
   }
-  const instance = process.env.PROJAMMR_INSTANCE?.trim() || repo.instance;
-  if (!instance) {
+  if (!active.instance) {
     return { ok: false, reason: "No Projammr instance configured in dit." };
   }
-  if (repo.sessionId === null) {
+  if (active.sessionId === null) {
     return {
       ok: false,
       reason: "This set hasn\u2019t been pushed to Projammr yet.",
     };
   }
-  const token = resolveToken(instance, { storageDirectory });
-  if (!token) {
+  if (!active.signedIn) {
     return {
       ok: false,
-      reason:
-        "Not signed in to Projammr (run `dit login` or set PROJAMMR_TOKEN).",
+      reason: "Not signed in to Projammr. Sign in from the dit menu bar app.",
     };
   }
-  const client = new ProjammrClient(instance, token);
-  const target = await client.resolveCommentTarget(repo.sessionId);
-  return { ok: true, client, target };
+  return { ok: true, active, sessionId: active.sessionId };
 }
 
 async function handleCommitCommand(
@@ -136,10 +166,11 @@ async function handleCommitCommand(
   dit: DitIpcClient
 ): Promise<void> {
   const song = context.application.song;
-  const repo = discoverActiveRepo(collectSamplePaths(song));
-  const ditRunning = await dit.ping();
+  const lookup = await queryActiveSet(dit, song);
+  const ditRunning = lookup.ok ? true : lookup.ditRunning;
+  const active = lookup.ok ? lookup.active : null;
 
-  let setName = setNameOf(repo);
+  let setName = setNameOf(active);
   let branch = "main";
   let savesSinceCommit = 0;
   let workingChanged = false;
@@ -147,21 +178,20 @@ async function handleCommitCommand(
   let suggestedMessage = "";
   let error: string | null = null;
 
-  if (!ditRunning) {
-    error =
-      "The dit menu bar app isn\u2019t running. Launch dit to commit from Live.";
-  } else if (!repo) {
+  if (!lookup.ok) {
+    error = lookup.reason;
+  } else if (!active || !active.found || !active.projectRoot) {
     error = "Could not locate a saved Live Set on disk. Save the set first.";
-  } else if (!repo.hasDit) {
-    error = `Project folder "${path.basename(repo.projectRoot)}" isn\u2019t tracked by dit yet.`;
+  } else if (!active.hasDit) {
+    error = `Project folder "${path.basename(active.projectRoot)}" isn\u2019t tracked by dit yet.`;
   } else {
     try {
       const status = await dit.status(
-        repo.projectRoot,
-        repo.setFile ?? undefined
+        active.projectRoot,
+        active.setFile ?? undefined
       );
       const row =
-        status.sets.find((s) => s.file === repo.setFile) ?? status.sets[0];
+        status.sets.find((s) => s.file === active.setFile) ?? status.sets[0];
       if (row) {
         setName = path.basename(row.file, ".als");
         branch = row.branch;
@@ -169,7 +199,7 @@ async function handleCommitCommand(
         workingChanged = row.workingChanged;
         if (row.workingChanged) {
           const suggestion = await dit.suggestedCommit(
-            repo.projectRoot,
+            active.projectRoot,
             row.file
           );
           suggestedMessage = suggestion.message ?? "";
@@ -203,15 +233,16 @@ async function handleCommitCommand(
     return;
   }
 
-  if (result.action === "commit" && repo) {
+  if (result.action === "commit" && active?.projectRoot) {
+    const projectRoot = active.projectRoot;
     await context.ui.withinProgressDialog(
       "Committing in dit…",
       { progress: 25 },
       async (update) => {
-        const committed = await dit.commit(repo.projectRoot, {
+        const committed = await dit.commit(projectRoot, {
           message: result.message,
           noPush: result.noPush,
-          ...(repo.setFile ? { setFile: repo.setFile } : {}),
+          ...(active.setFile ? { setFile: active.setFile } : {}),
           onStderr: (line) => {
             const trimmed = line.trim();
             if (trimmed) void update(trimmed);
@@ -228,6 +259,7 @@ async function handleCommitCommand(
 
 async function handleNoteCommand(
   context: ExtensionContext<"1.0.0">,
+  dit: DitIpcClient,
   selection: ArrangementSelection
 ): Promise<void> {
   const song = context.application.song;
@@ -244,30 +276,32 @@ async function handleNoteCommand(
     selection.time_selection_end,
     tempo
   );
-  const repo = discoverActiveRepo(collectSamplePaths(song));
 
-  let binding: Awaited<ReturnType<typeof resolveProjammrBinding>>;
-  try {
-    binding = await resolveProjammrBinding(
-      repo,
-      context.environment.storageDirectory
-    );
-  } catch (err) {
-    binding = {
-      ok: false,
-      reason: err instanceof Error ? err.message : String(err),
-    };
+  const lookup = await queryActiveSet(dit, song);
+  const active = lookup.ok ? lookup.active : null;
+  const validated = validateProjammrSession(lookup);
+
+  let target: CommentTarget | null = null;
+  let projammrReason: string | null = null;
+  if (!validated.ok) {
+    projammrReason = validated.reason;
+  } else {
+    try {
+      target = await dit.commentTarget(validated.sessionId);
+    } catch (err) {
+      projammrReason = err instanceof Error ? err.message : String(err);
+    }
   }
 
   const html = buildNoteDialog({
-    setName: setNameOf(repo),
+    setName: setNameOf(active),
     trackNames,
     barRange: summary.barRange,
     timeRange: summary.timeRange,
     positionMs: summary.positionMs,
-    canPostToProjammr: binding.ok,
-    projammrTargetLabel: binding.ok ? binding.target.label : null,
-    projammrReason: binding.ok ? null : binding.reason,
+    canPostToProjammr: target !== null,
+    projammrTargetLabel: target?.label ?? null,
+    projammrReason,
   });
 
   const url = dialogUrl(html, context.environment.tempDirectory, "note");
@@ -280,26 +314,23 @@ async function handleNoteCommand(
 
   if (result.addCuePoint) {
     const label = formatCueLabel(`${trackPrefix}${result.content}`);
-    await context.withinTransaction(() =>
-      song.createCuePoint(selection.time_selection_start).then((cue) => {
-        cue.name = label;
-        return cue;
-      })
-    );
+    const cue = await song.createCuePoint(selection.time_selection_start);
+    cue.name = label;
   }
 
-  if (result.postToProjammr && binding.ok) {
+  if (result.postToProjammr && target) {
     const commentBody = `${trackPrefix}(${summary.barRange}) ${result.content}`;
+    const commentTarget = target;
     await context.ui.withinProgressDialog(
       "Posting comment to Projammr…",
       { progress: 50 },
       async (update) => {
-        await binding.client.createComment({
-          targetType: binding.target.targetType,
-          targetId: binding.target.targetId,
+        await dit.addComment({
+          targetType: commentTarget.targetType,
+          targetId: commentTarget.targetId,
           content: commentBody,
           positionMs:
-            binding.target.targetType === "track_audio"
+            commentTarget.targetType === "track_audio"
               ? summary.positionMs
               : null,
         });
@@ -310,34 +341,30 @@ async function handleNoteCommand(
 }
 
 async function handleSyncCommentsCommand(
-  context: ExtensionContext<"1.0.0">
+  context: ExtensionContext<"1.0.0">,
+  dit: DitIpcClient
 ): Promise<void> {
   const song = context.application.song;
   const tempo = song.tempo;
-  const repo = discoverActiveRepo(collectSamplePaths(song));
+  const lookup = await queryActiveSet(dit, song);
+  const active = lookup.ok ? lookup.active : null;
+  const validated = validateProjammrSession(lookup);
 
   let targetLabel: string | null = null;
   let items: SyncCommentCandidate[] = [];
   let error: string | null = null;
 
-  try {
-    const binding = await resolveProjammrBinding(
-      repo,
-      context.environment.storageDirectory
-    );
-    if (!binding.ok) {
-      error = binding.reason;
-    } else {
-      targetLabel = binding.target.label;
-      const comments = await binding.client.getComments(
-        binding.target.targetType,
-        binding.target.targetId
-      );
+  if (!validated.ok) {
+    error = validated.reason;
+  } else {
+    try {
+      const listed = await dit.listComments(validated.sessionId);
+      targetLabel = listed.target.label;
       const existingCues = song.cuePoints.map((cue) => ({
         time: cue.time,
         name: cue.name,
       }));
-      items = comments
+      items = listed.comments
         .filter(
           (comment): comment is typeof comment & { positionMs: number } =>
             typeof comment.positionMs === "number" &&
@@ -356,13 +383,13 @@ async function handleSyncCommentsCommand(
             alreadyExists: hasMatchingCue(existingCues, beat, label),
           };
         });
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
     }
-  } catch (err) {
-    error = err instanceof Error ? err.message : String(err);
   }
 
   const html = buildSyncCommentsDialog({
-    setName: setNameOf(repo),
+    setName: setNameOf(active),
     targetLabel,
     tempo,
     items,
@@ -387,16 +414,19 @@ async function handleSyncCommentsCommand(
   );
   if (toCreate.length === 0) return;
 
-  await context.withinTransaction(() =>
-    Promise.all(
-      toCreate.map((item) =>
-        song.createCuePoint(item.beat).then((cue) => {
-          cue.name = item.label;
-          return cue;
-        })
-      )
-    )
+  // Group all cue point creations into one undo step, then all renames into a second undo step,
+  // since `withinTransaction` is strictly synchronous and cannot await inside its callback.
+  const cues = await context.withinTransaction(() =>
+    Promise.all(toCreate.map((item) => song.createCuePoint(item.beat)))
   );
+  context.withinTransaction(() => {
+    cues.forEach((cue, index) => {
+      const item = toCreate[index];
+      if (item) {
+        cue.name = item.label;
+      }
+    });
+  });
   console.log(
     `[projammr] added ${toCreate.length} cue point(s) from Projammr comments`
   );
@@ -413,13 +443,13 @@ export function activate(activation: ActivationContext): void {
   });
 
   context.commands.registerCommand(CMD_NOTE, (arg: unknown) => {
-    void handleNoteCommand(context, arg as ArrangementSelection).catch((err) =>
-      console.error("[projammr] note command failed:", err)
+    void handleNoteCommand(context, dit, arg as ArrangementSelection).catch(
+      (err) => console.error("[projammr] note command failed:", err)
     );
   });
 
   context.commands.registerCommand(CMD_SYNC_COMMENTS, () => {
-    void handleSyncCommentsCommand(context).catch((err) =>
+    void handleSyncCommentsCommand(context, dit).catch((err) =>
       console.error("[projammr] sync comments command failed:", err)
     );
   });

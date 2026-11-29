@@ -44,6 +44,7 @@ npm run build
 ## Running in Ableton Live
 
 ### Developer Mode (live reload)
+
 1. In Live: **Settings › Extensions** → enable **Developer Mode**.
 2. Run:
    ```bash
@@ -52,6 +53,7 @@ npm run build
    ```
 
 ### Installing as an `.ablx` package
+
 Build a distributable archive and install it via **Settings › Extensions** in Live:
 
 ```bash
@@ -59,11 +61,12 @@ cd extensions/ableton
 npm run pack
 ```
 
-## Authentication for Projammr API calls
+## How it talks to dit & Projammr
 
-For posting and syncing comments, the extension looks up the bearer token in order:
-1. `PROJAMMR_TOKEN` environment variable
-2. `<extension storageDirectory>/auth.json` (`{ "<instanceUrl>": "<token>" }`)
-3. `dit`’s existing macOS Keychain entry (`service = "dit"` or `"dit.dev"`, `account = <instanceUrl>`)
+Ableton Live runs installed `.ablx` extensions under Node's `--permission` filesystem sandbox, so the extension never reads arbitrary project folders, Live logs, or the macOS Keychain directly. Instead, all actions talk to the running `dit` menu bar app over `dit.sock`:
 
-You can also override the target server URL via `PROJAMMR_INSTANCE` in `.env`.
+- `dit active-set --json` resolves the active Live set and `.dit` repository binding.
+- `dit status`, `dit diff`, and `dit commit` power **Commit / Open dit…**.
+- `dit comments target|list|add --json` resolve targets, fetch comments, and post comments using `dit`’s existing signed-in Projammr session.
+
+Adding a local Live Cue Point via **Add Note / Cue Point…** still works even when `dit` is not running or the set is not tracked yet.

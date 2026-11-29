@@ -1214,6 +1214,51 @@ pub fn cover_set(result: &CoverSetResult) -> String {
     )
 }
 
+pub fn active_set(result: &crate::active_set::ActiveSetResult) -> String {
+    if !result.found {
+        return "No active DAW set found.".to_string();
+    }
+    let path = result
+        .set_path
+        .as_deref()
+        .or(result.project_root.as_deref())
+        .unwrap_or("unknown");
+    let status = if result.has_dit {
+        "tracked"
+    } else {
+        "untracked"
+    };
+    format!("{path} ({status})")
+}
+
+pub fn comment_target(result: &crate::comments::CommentTarget) -> String {
+    format!(
+        "{} ({} #{})",
+        result.label,
+        result.target_type.as_str(),
+        result.target_id
+    )
+}
+
+pub fn comment_list(result: &crate::comments::CommentListResult) -> String {
+    if result.comments.is_empty() {
+        return format!("No comments on {}.", result.target.label);
+    }
+    let mut lines = vec![format!("{}:", result.target.label)];
+    for comment in &result.comments {
+        let pos = comment
+            .position_ms
+            .map(|ms| format!(" @{ms}ms"))
+            .unwrap_or_default();
+        lines.push(format!("  #{}{pos} {}", comment.id, comment.content));
+    }
+    lines.join("\n")
+}
+
+pub fn comment_added(result: &crate::comments::CommentRecord) -> String {
+    format!("Posted comment #{}: {}", result.id, result.content)
+}
+
 /// What a backfill brought in, folder by folder, then how it ended and what the history now holds.
 pub fn backfill_result(result: &Brought) -> String {
     let mut lines = Vec::new();

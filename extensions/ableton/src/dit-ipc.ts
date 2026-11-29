@@ -9,6 +9,7 @@ import type { Duplex } from "node:stream";
 
 const PROTOCOL_VERSION = 1;
 const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_SAMPLE_HINTS = 20;
 
 export type ConnectSocket = (socketPath: string) => Duplex;
 
@@ -37,6 +38,41 @@ export interface DitCommitResult {
   id: string;
   message: string;
   pushError?: string;
+}
+
+export interface ActiveSetResult {
+  found: boolean;
+  projectRoot: string | null;
+  setPath: string | null;
+  setFile: string | null;
+  hasDit: boolean;
+  instance: string | null;
+  hubRepoId: number | null;
+  ditSetId: string | null;
+  sessionId: number | null;
+  signedIn: boolean;
+}
+
+export interface CommentTarget {
+  targetType: "track_audio" | "session";
+  targetId: number;
+  label: string;
+}
+
+export interface ProjammrComment {
+  id: number;
+  content: string;
+  positionMs: number | null;
+  resolvedAt: string | null;
+  user: {
+    name?: string | null;
+    email?: string | null;
+  } | null;
+}
+
+export interface CommentListResult {
+  target: CommentTarget;
+  comments: ProjammrComment[];
 }
 
 type Frame =
@@ -127,6 +163,16 @@ function sendRequest(
   });
 }
 
+function formatCliFailure(refusal: string | null, fallback: string): Error {
+  const message = refusal?.trim() || fallback;
+  if (/unrecognized subcommand/i.test(message)) {
+    return new Error(
+      "Update and relaunch the dit menu bar app to use this action from Live."
+    );
+  }
+  return new Error(message);
+}
+
 let nextRequestId = 1;
 
 export class DitIpcClient {
@@ -186,12 +232,85 @@ export class DitIpcClient {
     return frame.done;
   }
 
+  async activeSet(
+    samplePaths: readonly string[] = []
+  ): Promise<ActiveSetResult> {
+    const argv = ["active-set", "--json"];
+    const seen = new Set<string>();
+    for (const sample of samplePaths) {
+      if (!sample || seen.has(sample)) continue;
+      seen.add(sample);
+      argv.push("--sample", sample);
+      if (seen.size >= MAX_SAMPLE_HINTS) break;
+    }
+    const done = await this.run("/", argv);
+    if (done.code !== 0) {
+      throw formatCliFailure(done.refusal, "dit active-set failed.");
+    }
+    return JSON.parse(done.stdout) as ActiveSetResult;
+  }
+
+  async commentTarget(sessionId: number): Promise<CommentTarget> {
+    const done = await this.run("/", [
+      "comments",
+      "target",
+      "--json",
+      "--session",
+      String(sessionId),
+    ]);
+    if (done.code !== 0) {
+      throw formatCliFailure(done.refusal, "Could not resolve comment target.");
+    }
+    return JSON.parse(done.stdout) as CommentTarget;
+  }
+
+  async listComments(sessionId: number): Promise<CommentListResult> {
+    const done = await this.run("/", [
+      "comments",
+      "list",
+      "--json",
+      "--session",
+      String(sessionId),
+    ]);
+    if (done.code !== 0) {
+      throw formatCliFailure(done.refusal, "Could not load comments.");
+    }
+    return JSON.parse(done.stdout) as CommentListResult;
+  }
+
+  async addComment(input: {
+    targetType: CommentTarget["targetType"];
+    targetId: number;
+    content: string;
+    positionMs?: number | null;
+  }): Promise<ProjammrComment> {
+    const argv = [
+      "comments",
+      "add",
+      "--json",
+      "--target-type",
+      input.targetType,
+      "--target-id",
+      String(input.targetId),
+      "--content",
+      input.content,
+    ];
+    if (typeof input.positionMs === "number") {
+      argv.push("--position-ms", String(Math.round(input.positionMs)));
+    }
+    const done = await this.run("/", argv);
+    if (done.code !== 0) {
+      throw formatCliFailure(done.refusal, "Could not post comment.");
+    }
+    return JSON.parse(done.stdout) as ProjammrComment;
+  }
+
   async status(cwd: string, setFile?: string): Promise<DitStatusResult> {
     const argv = ["status", "--json"];
     if (setFile) argv.push(setFile);
     const done = await this.run(cwd, argv);
     if (done.code !== 0) {
-      throw new Error(done.refusal || "dit status failed.");
+      throw formatCliFailure(done.refusal, "dit status failed.");
     }
     return JSON.parse(done.stdout) as DitStatusResult;
   }
@@ -240,7 +359,7 @@ export class DitIpcClient {
       ...(options.onStderr ? { onStderr: options.onStderr } : {}),
     });
     if (done.code !== 0) {
-      throw new Error(done.refusal || "dit commit failed.");
+      throw formatCliFailure(done.refusal, "dit commit failed.");
     }
     return JSON.parse(done.stdout) as DitCommitResult;
   }
