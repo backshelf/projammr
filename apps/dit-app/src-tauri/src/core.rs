@@ -89,6 +89,7 @@ pub struct Core {
     pub remote: AppRemote,
     app: AppHandle,
     registry: Registry,
+    readout: Arc<RepoReadout>,
     home: PathBuf,
     app_version: String,
     reducer: Mutex<Reducer>,
@@ -334,16 +335,15 @@ impl Core {
         let (dirty, signals) = mpsc::channel();
         let core = Arc::new_cyclic(|weak| {
             let backfill = Core::backfill_for(weak, &paths, &registry);
+            let readout = Arc::new(RepoReadout::new(registry.clone()));
             Core {
                 remote: AppRemote::for_app(paths.config.clone(), paths.dev),
                 app_version,
-                reducer: Mutex::new(Reducer::new(
-                    snapshot,
-                    Arc::new(RepoReadout::new(registry.clone())),
-                )),
+                reducer: Mutex::new(Reducer::new(snapshot, readout.clone())),
                 app,
                 paths,
                 registry,
+                readout,
                 home,
                 dirty,
                 live: Mutex::default(),
@@ -449,6 +449,13 @@ impl Core {
     /// Generates a commit message for the open set from its detailed diff using the configured LLM.
     pub fn generate_commit_message(&self, set: &str) -> Result<String, String> {
         commit::generate_message(&self.remote, &self.registry, set)
+    }
+
+    /// Computes the structured deep diff for the currently open set (head commit save -> latest save)
+    /// directly against the local repo without any network calls.
+    pub fn deep_diff(&self) -> Option<dit_core::DeepDiff> {
+        let open = self.snapshot().open?;
+        deep_diff_for_set(&self.readout, &self.registry, Path::new(&open.path))
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -954,6 +961,17 @@ impl Core {
     }
 }
 
+/// Resolves a set file path to its repo/branch and computes its local head-to-latest deep diff.
+pub fn deep_diff_for_set(
+    readout: &RepoReadout,
+    registry: &Registry,
+    set: &Path,
+) -> Option<dit_core::DeepDiff> {
+    let repo = dit_core::Repo::open(set, registry).ok()?;
+    let (set_id, branch) = branches::resolve_set_branch(&repo, set).ok()?;
+    readout.deep_diff(&repo, &set_id, &branch)
+}
+
 /// `path` on the instance at `origin`; the instance's front page for none.
 fn join_url(origin: &str, path: Option<&str>) -> String {
     let path = path.unwrap_or("");
@@ -1212,5 +1230,37 @@ mod tests {
             assert!(validate_web_url(bad).is_err(), "{bad}");
             assert!(open_url(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn deep_diff_for_set_resolves_local_repo_and_handles_missing_head_or_untracked_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = dit_daws::registry();
+        let readout = RepoReadout::new(registry.clone());
+
+        let stray = dir.path().join("Stray.als");
+        std::fs::write(&stray, b"not a repo").unwrap();
+        assert_eq!(deep_diff_for_set(&readout, &registry, &stray), None);
+
+        let project = dir.path().join("Diff Project");
+        std::fs::create_dir(&project).unwrap();
+        let set_file = project.join("Song.als");
+        std::fs::copy(Path::new(FIXTURES).join("Empty Set.als"), &set_file).unwrap();
+        let repo = dit_core::Repo::init(&project, registry.all()[0]).unwrap();
+        repo.record_save(&set_file).unwrap();
+        let set_id = repo.sets().unwrap().into_keys().next().unwrap();
+
+        // No head commit yet.
+        assert_eq!(deep_diff_for_set(&readout, &registry, &set_file), None);
+
+        repo.commit(&set_id, "main", "initial", "me", dit_core::CommitKind::User)
+            .unwrap();
+        assert_eq!(deep_diff_for_set(&readout, &registry, &set_file), None);
+
+        std::fs::copy(Path::new(FIXTURES).join("Arranged Set.als"), &set_file).unwrap();
+        repo.record_save(&set_file).unwrap();
+        let diff = deep_diff_for_set(&readout, &registry, &set_file)
+            .expect("deep diff available after save");
+        assert!(!diff.tracks.is_empty());
     }
 }

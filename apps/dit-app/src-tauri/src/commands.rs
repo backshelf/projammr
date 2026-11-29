@@ -27,6 +27,11 @@ pub fn get_snapshot(core: Shared) -> Snapshot {
 }
 
 #[tauri::command(async)]
+pub fn get_deep_diff(core: Shared) -> Option<dit_core::DeepDiff> {
+    core.deep_diff()
+}
+
+#[tauri::command(async)]
 pub fn sign_in(core: Shared, host: Option<String>) -> Answer {
     core.inner().sign_in(host)
 }

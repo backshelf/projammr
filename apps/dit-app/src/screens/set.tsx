@@ -3,6 +3,7 @@ import { artVarsFromAccent } from "@workspace/ui/lib/art";
 
 import { artUrl, type OpenSet, type Snapshot } from "../ipc";
 import { CommitBox } from "../set/commit-box";
+import { DeepDiffTracks } from "../set/deep-diff-tracks";
 import { NothingToCommit } from "../set/last-commit";
 import { SavesList } from "../set/saves-list";
 import { RenderBand } from "../renders/render-list";
@@ -52,6 +53,13 @@ export function SetScreen({
     [headMeta, latestMeta, liveTracks, tracksChanged]
   );
 
+  const setKey = `${open.path}|${open.branch ?? ""}`;
+  const latestSaveId = snapshot.saves[0]?.id ?? "";
+  const deepDiffCacheKey = `${setKey}|${latestSaveId}|${snapshot.lastCommit?.at ?? ""}|${snapshot.lastCommit?.message ?? ""}`;
+  const hasSectionOrSampleChanges = snapshot.clauses.some(
+    (clause) => clause.kind === "section" || clause.kind === "sampleBytes"
+  );
+
   return (
     <div style={artVars} className="flex flex-col gap-4">
       <SetMasthead
@@ -66,6 +74,14 @@ export function SetScreen({
         <SkylineReadout
           structure={structure}
           committed={snapshot.lastCommit !== null}
+        />
+      )}
+      {snapshot.lastCommit !== null && snapshot.saves.length > 0 && (
+        <DeepDiffTracks
+          structure={structure}
+          setKey={setKey}
+          cacheKey={deepDiffCacheKey}
+          hasSectionOrSampleChanges={hasSectionOrSampleChanges}
         />
       )}
       <StatusLines lines={liveLines(snapshot)} />

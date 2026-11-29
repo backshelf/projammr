@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isDeepDiff, type DeepDiff } from "@workspace/session-diff";
 
 import fixture from "../fixtures/snapshot.json";
 import {
@@ -180,5 +181,48 @@ describe("IPC snapshot contract & artUrl", () => {
     expect(artUrl("a b/c?d#e.png")).toBe(
       "dit-art://localhost/static/a%20b/c%3Fd%23e.png"
     );
+  });
+
+  test("get_deep_diff command contract accepts undefined args and returns DeepDiff | null", () => {
+    const sample: DeepDiff = {
+      tracks: [
+        {
+          id: 2,
+          name: "Bass",
+          kind: "midi",
+          status: "changed",
+          mixer: {
+            volumeDb: { from: -6.0, to: -3.5 },
+            pan: { from: 0, to: -0.2 },
+            sends: [{ target: "Reverb", fromDb: null, toDb: -12.0 }],
+          },
+          devices: [
+            {
+              name: "EQ Eight",
+              tag: "Eq8",
+              status: "added",
+              isPlugin: false,
+              params: [{ name: "1 Frequency A", from: null, to: "80 Hz" }],
+              blobChanged: false,
+              rackChanged: false,
+            },
+          ],
+          clips: [],
+          automation: [{ target: "Volume", status: "changed" }],
+        },
+      ],
+      sections: [],
+      samplesReplaced: [],
+      truncated: false,
+    };
+
+    const _args: Commands["get_deep_diff"]["args"] = undefined;
+    const _some: Commands["get_deep_diff"]["result"] = sample;
+    const _none: Commands["get_deep_diff"]["result"] = null;
+    void _args;
+    void _some;
+    void _none;
+
+    expect(isDeepDiff(sample)).toBe(true);
   });
 });

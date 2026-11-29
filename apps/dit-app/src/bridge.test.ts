@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import type { DeepDiff } from "@workspace/session-diff";
 
 import fixture from "../fixtures/snapshot.json";
 import { call, onState, pickFolder, pickFolders } from "./bridge";
@@ -28,6 +29,30 @@ describe("bridge", () => {
       ["get_snapshot", {}],
       ["commit", { set: "science123", message: "added strings" }],
       ["sign_out", {}],
+    ]);
+  });
+
+  test("call forwards get_deep_diff with no args and returns DeepDiff or null", async () => {
+    const deep: DeepDiff = {
+      tracks: [],
+      sections: [],
+      samplesReplaced: ["kick.wav"],
+      truncated: false,
+    };
+    const seen: [string, unknown][] = [];
+    let answer: DeepDiff | null = deep;
+    mockIPC((command, payload) => {
+      seen.push([command, payload]);
+      if (command === "get_deep_diff") return answer;
+      return undefined;
+    });
+
+    expect(await call("get_deep_diff")).toEqual(deep);
+    answer = null;
+    expect(await call("get_deep_diff")).toBeNull();
+    expect(seen).toEqual([
+      ["get_deep_diff", {}],
+      ["get_deep_diff", {}],
     ]);
   });
 

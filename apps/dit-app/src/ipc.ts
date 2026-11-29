@@ -4,6 +4,8 @@
  * not the other fails a test, not a user.
  */
 
+import type { DeepDiff } from "@workspace/session-diff";
+
 import type { BackfillCommands } from "./backfill-ipc";
 
 /** The `dit://state` event's name; its payload is a whole {@link Snapshot}. */
@@ -527,6 +529,8 @@ export type SettingChange = {
 /** The commands the panel invokes, with their argument objects. Each answers `void` or rejects with a message. */
 export type Commands = {
   get_snapshot: { args: undefined; result: Snapshot };
+  /** Computes the local offline deep diff (head commit save -> latest save) for the currently open set. */
+  get_deep_diff: { args: undefined; result: DeepDiff | null };
   sign_in: { args: { host: string | null }; result: void };
   cancel_sign_in: { args: undefined; result: void };
   sign_out: { args: undefined; result: void };

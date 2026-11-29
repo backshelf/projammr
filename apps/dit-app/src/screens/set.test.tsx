@@ -636,4 +636,77 @@ describe("SetScreen", () => {
       "Repo is locked."
     );
   });
+
+  test("lazily loads per-track deep diff on expand and invalidates when saves or head commit change", async () => {
+    let volumeAfter = -3.0;
+    const snapshot = quiet();
+    const calls = mockApp(snapshot, (command) => {
+      if (command === "get_deep_diff") {
+        return {
+          tracks: [
+            {
+              id: 2,
+              name: "Bass",
+              kind: "midi",
+              status: "changed",
+              mixer: {
+                volumeDb: { from: -6.0, to: volumeAfter },
+                sends: [],
+              },
+              devices: [],
+              clips: [],
+              automation: [],
+            },
+          ],
+          sections: [],
+          samplesReplaced: [],
+          truncated: false,
+        };
+      }
+      return undefined;
+    });
+    const { rerender } = showSet(snapshot);
+
+    // Lazy: get_deep_diff is not invoked until the user expands a changed track.
+    expect(argsOf(calls, "get_deep_diff")).toHaveLength(0);
+
+    const changedRegion = screen.getByRole("region", {
+      name: "Changed tracks",
+    });
+    const bassToggle = within(changedRegion).getByRole("button", {
+      name: /Bass/,
+    });
+    expect(bassToggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(bassToggle);
+
+    expect(await screen.findByText("-6.0 dB \u2192 -3.0 dB")).toBeTruthy();
+    expect(argsOf(calls, "get_deep_diff")).toHaveLength(1);
+
+    // New save id invalidates and refetches while expanded.
+    volumeAfter = -1.5;
+    const nextSave = quiet({
+      saves: [
+        { ...snapshot.saves[0]!, id: "save-new-id" },
+        ...snapshot.saves.slice(1),
+      ],
+    });
+    rerender(
+      <Chrome nav="home">
+        <SetScreen snapshot={nextSave} open={nextSave.open as OpenSet} />
+      </Chrome>
+    );
+    expect(await screen.findByText("-6.0 dB \u2192 -1.5 dB")).toBeTruthy();
+    expect(argsOf(calls, "get_deep_diff")).toHaveLength(2);
+
+    // With no uncommitted saves (or no head commit), the disclosure list is omitted.
+    const clean = quiet({ saves: [], tracksChanged: [] });
+    rerender(
+      <Chrome nav="home">
+        <SetScreen snapshot={clean} open={clean.open as OpenSet} />
+      </Chrome>
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Changed tracks" })
+    ).toBeNull();
+  });
 });

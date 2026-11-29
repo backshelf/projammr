@@ -168,6 +168,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
+            commands::get_deep_diff,
             commands::sign_in,
             commands::cancel_sign_in,
             commands::sign_out,

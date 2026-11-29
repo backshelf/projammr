@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use dit_core::{
-    Clause, CommitKind, ObjectId, Registry, Repo, SetMeta, initial_clauses, summary_clauses,
+    Clause, CommitKind, DeepDiff, ObjectId, Registry, Repo, SetMeta, initial_clauses,
+    summary_clauses,
 };
 
 use crate::reducer::{FolderFacts, HubRepo, HubSetRef, Readout, RepoFacts, SetReadout};
@@ -33,10 +34,18 @@ struct Diffed {
     tracks_changed: Vec<String>,
 }
 
+/// Structured deep diff kept for the `(head, latest)` save pair it was computed for.
+struct DeepDiffed {
+    head: ObjectId,
+    latest: ObjectId,
+    diff: Option<DeepDiff>,
+}
+
 pub struct RepoReadout {
     registry: Registry,
     facts: Mutex<HashMap<ObjectId, Facts>>,
     diffed: Mutex<Option<Diffed>>,
+    deep_diffed: Mutex<Option<DeepDiffed>>,
 }
 
 /// Whether the branch whose head is `head` holds a commit of the user's: a checkpoint is the app's own. A chain that
@@ -61,7 +70,49 @@ impl RepoReadout {
             registry,
             facts: Mutex::default(),
             diffed: Mutex::default(),
+            deep_diffed: Mutex::default(),
         }
+    }
+
+    /// Computes the structured deep diff from the branch's head commit save to its latest save,
+    /// caching by `(head_save, latest_save)`. Returns `None` when there is no head commit, no
+    /// saves, the saves are identical/unreadable, or the diff carries no deep changes.
+    pub fn deep_diff(&self, repo: &Repo, set_id: &str, branch: &str) -> Option<DeepDiff> {
+        let log = repo.log(set_id, branch).ok()?;
+        let latest = *log.last()?;
+        let head_id = repo.read_ref(set_id, branch).ok()??;
+        let head_commit = repo.read_commit(&head_id).ok()?;
+        let head = head_commit.save;
+        if head == latest {
+            return None;
+        }
+        {
+            let held = self.deep_diffed.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(done) = held
+                .as_ref()
+                .filter(|done| done.head == head && done.latest == latest)
+            {
+                return done.diff.clone();
+            }
+        }
+        let before = repo.read_save(&head).ok()?;
+        let after = repo.read_save(&latest).ok()?;
+        let result = if before.same_state(&after) {
+            None
+        } else {
+            let diff = repo.deep_diff(&before, &after).ok()?;
+            (!diff.tracks.is_empty()
+                || !diff.sections.is_empty()
+                || !diff.samples_replaced.is_empty())
+            .then_some(diff)
+        };
+        let mut held = self.deep_diffed.lock().unwrap_or_else(|e| e.into_inner());
+        *held = Some(DeepDiffed {
+            head,
+            latest,
+            diff: result.clone(),
+        });
+        result
     }
 
     fn facts(&self, repo: &Repo, id: &ObjectId) -> Option<Facts> {
@@ -541,6 +592,69 @@ mod repo_tests {
                 session_id: 812,
                 name: "Test".to_string(),
             }]
+        );
+    }
+
+    #[test]
+    fn deep_diff_returns_none_without_head_or_diff_and_produces_valid_camelcase_json() {
+        let project = Project::new();
+
+        // No head commit yet -> None.
+        assert_eq!(
+            project
+                .readout
+                .deep_diff(&project.repo, &project.set_id, "main"),
+            None
+        );
+
+        // Head commit equals latest save -> None.
+        project.commit(CommitKind::User);
+        assert_eq!(
+            project
+                .readout
+                .deep_diff(&project.repo, &project.set_id, "main"),
+            None
+        );
+
+        // Saving a modified set yields a structured DeepDiff matching Repo::deep_diff and #62 JSON.
+        project.arrange();
+        let diff = project
+            .readout
+            .deep_diff(&project.repo, &project.set_id, "main")
+            .expect("arranged set differs from empty set");
+        assert!(
+            !diff.tracks.is_empty(),
+            "expected changed/added tracks: {diff:?}"
+        );
+
+        let json = serde_json::to_value(&diff).unwrap();
+        assert!(json.get("tracks").is_some_and(|v| v.is_array()));
+        assert!(json.get("sections").is_some_and(|v| v.is_array()));
+        assert!(json.get("samplesReplaced").is_some_and(|v| v.is_array()));
+        assert!(json.get("truncated").is_some_and(|v| v.is_boolean()));
+
+        let log = project.repo.log(&project.set_id, "main").unwrap();
+        let (head, latest) = (
+            project.repo.read_save(&log[0]).unwrap(),
+            project.repo.read_save(&log[1]).unwrap(),
+        );
+        assert_eq!(diff, project.repo.deep_diff(&head, &latest).unwrap());
+
+        // Second call hits the (head, latest) cache and returns the same diff.
+        assert_eq!(
+            project
+                .readout
+                .deep_diff(&project.repo, &project.set_id, "main"),
+            Some(diff)
+        );
+
+        // Committing the changes clears the diff cleanly.
+        project.commit(CommitKind::User);
+        assert_eq!(
+            project
+                .readout
+                .deep_diff(&project.repo, &project.set_id, "main"),
+            None
         );
     }
 }
