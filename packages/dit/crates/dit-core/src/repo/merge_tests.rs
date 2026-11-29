@@ -740,8 +740,10 @@ fn rebase_mid_conflict_pick_and_continue_completes_remaining_queue() {
     assert_eq!(state.conflicts[0].key, "bass");
     assert!(repo.root().join(".dit").join(REBASE_STATE_FILE).exists());
 
-    // Working file was NOT clobbered while paused on conflict.
+    // Working file, branch ref, and working-changed status MUST remain at original_head while paused on conflict.
     assert_eq!(read_mset_doc(&feat_file), f3_doc);
+    assert_eq!(repo.read_ref(&set, "feat").unwrap(), Some(f3));
+    assert!(!repo.working_changed(&set, "feat").unwrap());
 
     // Concurrent merge or rebase is refused.
     assert_eq!(

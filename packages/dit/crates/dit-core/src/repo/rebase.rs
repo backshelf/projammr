@@ -281,6 +281,22 @@ impl Repo {
     ) -> Result<RebaseResult, RepoError> {
         let empty_picks = BTreeMap::new();
         let mut last_document: Option<Vec<u8>> = None;
+        let mut last_save = match ctx.replayed_commits.last() {
+            Some(id) => Some(self.read_save(&self.read_commit(id)?.save)?),
+            None => self
+                .log(&ctx.set_id, &ctx.target_branch)?
+                .last()
+                .map(|id| self.read_save(id))
+                .transpose()?,
+        };
+        let mut last_save_at = self.next_save_timestamp(
+            &ctx.set_id,
+            &ctx.target_branch,
+            epoch_millis(SystemTime::now()),
+        )? - 1;
+        if let Some(save) = &last_save {
+            last_save_at = last_save_at.max(save.file_updated_at);
+        }
 
         for (index, commit_id) in queue.iter().copied().enumerate() {
             let commit = self.read_commit(&commit_id)?;
@@ -297,13 +313,21 @@ impl Repo {
                 .merge_documents(&base_xml, &ours_xml, &theirs_xml, picks_ref)?
             {
                 MergeOutcome::Clean { document, .. } => {
-                    let save_at = epoch_millis(SystemTime::now());
-                    let save_id = self.record_document_save_unlocked(
+                    let now_ms = epoch_millis(SystemTime::now());
+                    let save_at = if now_ms <= last_save_at {
+                        last_save_at + 1
+                    } else {
+                        now_ms
+                    };
+                    let (save_id, saved) = self.store_document_save_unlocked(
                         &ctx.set_id,
                         &ctx.target_branch,
                         &document,
                         save_at,
+                        last_save.as_ref(),
                     )?;
+                    last_save_at = saved.file_updated_at;
+                    last_save = Some(saved);
                     let current_head_commit = self.read_commit(&ctx.current_head)?;
                     let author = if commit.author.is_empty() {
                         ctx.author.clone()
@@ -322,7 +346,6 @@ impl Repo {
                         at: monotonic_timestamp(Some(current_head_commit.at)),
                     };
                     let new_id = self.store_commit_unlocked(&replayed)?;
-                    self.write_ref_unlocked(&ctx.set_id, &ctx.target_branch, &new_id)?;
                     ctx.current_head = new_id;
                     ctx.replayed_commits.push(new_id);
                     last_document = Some(document);
@@ -358,6 +381,14 @@ impl Repo {
         };
         let encoded = self.daw.encode(&final_doc)?;
         atomic_write(target_file, &encoded)?;
+        let mut log = self.log(&ctx.set_id, &ctx.target_branch)?;
+        for commit_id in &ctx.replayed_commits {
+            let save_id = self.read_commit(commit_id)?.save;
+            if !log.contains(&save_id) {
+                log.push(save_id);
+            }
+        }
+        self.write_log(&ctx.set_id, &ctx.target_branch, &log)?;
         self.write_ref_unlocked(&ctx.set_id, &ctx.target_branch, &ctx.current_head)?;
         remove_if_exists(&self.dit_dir().join(REBASE_STATE_FILE))?;
 

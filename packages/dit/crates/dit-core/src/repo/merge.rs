@@ -545,11 +545,32 @@ impl Repo {
         xml: &[u8],
         requested_at: i64,
     ) -> Result<ObjectId, RepoError> {
-        let xml_hash = hex::encode(Sha256::digest(xml));
         let log = self.log(set_id, branch)?;
         let latest = log.last().map(|id| self.read_save(id)).transpose()?;
         let file_updated_at = self.next_save_timestamp(set_id, branch, requested_at)?;
+        let (save_id, _) = self.store_document_save_unlocked(
+            set_id,
+            branch,
+            xml,
+            file_updated_at,
+            latest.as_ref(),
+        )?;
+        self.append_log(set_id, branch, &save_id)?;
+        Ok(save_id)
+    }
 
+    /// Stores a document XML state in `.dit/objects/` without touching any branch
+    /// log yet. Caller holds `.dit/lock` and appends the returned save id to the
+    /// branch log once the encompassing operation commits.
+    pub(super) fn store_document_save_unlocked(
+        &self,
+        set_id: &str,
+        branch: &str,
+        xml: &[u8],
+        file_updated_at: i64,
+        previous: Option<&super::Save>,
+    ) -> Result<(ObjectId, super::Save), RepoError> {
+        let xml_hash = hex::encode(Sha256::digest(xml));
         let mut batch = self.store.batch();
         let mut cache = self.load_sample_cache();
         let state = FileState {
@@ -557,18 +578,10 @@ impl Repo {
             xml_hash,
             file_updated_at,
         };
-        let (save_id, _) = self.store_save(
-            &mut batch,
-            &mut cache,
-            set_id,
-            branch,
-            state,
-            latest.as_ref(),
-        )?;
+        let stored = self.store_save(&mut batch, &mut cache, set_id, branch, state, previous)?;
         batch.finish()?;
         self.save_sample_cache(&cache)?;
-        self.append_log(set_id, branch, &save_id)?;
-        Ok(save_id)
+        Ok(stored)
     }
 
     /// Records raw set bytes as a save on `branch` and appends it to `branch`'s log.
@@ -591,7 +604,7 @@ impl Repo {
 
     /// Picks a `file_updated_at` millisecond timestamp strictly greater than every
     /// save already recorded on `(set_id, branch)`.
-    fn next_save_timestamp(
+    pub(super) fn next_save_timestamp(
         &self,
         set_id: &str,
         branch: &str,
