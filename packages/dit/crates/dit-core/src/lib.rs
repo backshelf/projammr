@@ -12,6 +12,7 @@ pub mod llm;
 #[cfg(any(feature = "store", feature = "remote"))]
 pub mod machine;
 pub mod materialise;
+pub mod merge;
 pub mod meta;
 pub mod openset;
 #[cfg(feature = "remote")]
@@ -38,6 +39,7 @@ pub use diff::{
     TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses, summary_line,
 };
 pub use materialise::{MaterialiseError, materialise_xml};
+pub use merge::{MergeOutcome, MergeReport, TrackConflict, TrackPick, TrackSideSummary};
 pub use meta::{
     ClipCounts, PluginInfo, SampleKind, SampleRef, SetMeta, SetStructure, StructureTrack, TrackKind,
 };

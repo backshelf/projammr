@@ -1,17 +1,19 @@
 //! The Ableton Live module of dit: reads a Live set into dit-core's objects.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use dit_core::{
-    Backup, Daw, DawError, DeepPartDiff, LogState, PartDiffContext, SampleRef, ScriptKit, SetMeta,
-    TitleHint, Tree,
+    Backup, Daw, DawError, DeepPartDiff, LogState, MergeOutcome, PartDiffContext, SampleRef,
+    ScriptKit, SetMeta, TitleHint, TrackPick, Tree,
 };
 
 mod backups;
 mod diff_detail;
 mod gzip;
 mod mask;
+mod merge;
 mod openset;
 mod parse;
 mod project;
@@ -145,6 +147,16 @@ impl Daw for Ableton {
 
     fn extract_locators(&self, gap_text: &[u8]) -> Vec<(f64, String)> {
         diff_detail::extract_locators(gap_text)
+    }
+
+    fn merge_documents(
+        &self,
+        base: &[u8],
+        ours: &[u8],
+        theirs: &[u8],
+        picks: &BTreeMap<String, TrackPick>,
+    ) -> Result<MergeOutcome, DawError> {
+        merge::merge_documents(base, ours, theirs, picks)
     }
 }
 

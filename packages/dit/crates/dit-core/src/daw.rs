@@ -146,6 +146,15 @@ pub trait Daw: Send + Sync {
     fn extract_locators(&self, _gap_text: &[u8]) -> Vec<(f64, String)> {
         Vec::new()
     }
+    fn merge_documents(
+        &self,
+        _base: &[u8],
+        _ours: &[u8],
+        _theirs: &[u8],
+        _picks: &std::collections::BTreeMap<String, crate::merge::TrackPick>,
+    ) -> Result<crate::merge::MergeOutcome, DawError> {
+        Err(DawError::Unsupported)
+    }
 }
 
 /// Masks every Text leaf of `tree` in part and leaf order with one side list
