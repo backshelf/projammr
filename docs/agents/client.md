@@ -3029,16 +3029,16 @@ the anchor beside a pencil (edit dialog) and a bin (removes at once, an error to
 viewer's row is the anchor alone);
 `DeleteProjectButton` (named confirmation → `deleteProject` → "/"; rendered by the settings Danger zone tab). `collection/CollectionProgress` (average completion `Meter`).
 
-**History page and the commit log** (`modules/session/history.tsx`, `components/session/`). When a session is linked to a track (`session.trackId != null`) and `!standalone`, `modules/session/{page,history}.tsx` redirect straight to the track page with `?studio=overview|history&session=...` (preserving `from`, `to`, `checkpoints`), and `FromCommitLink` targets the track drawer URL as well; an unassigned standalone `SessionPage` renders an `"Assign to a track"` banner. Otherwise the page is a `PageHead`
-titled with the set's name, the lede counted over the whole history from the session detail's `history`
+**History page and the commit log** (`modules/session/history.tsx`, `components/session/`). When a session is linked to a track (`session.trackId != null`) and `!standalone`, `modules/session/{page,history}.tsx` redirect straight to the track page with `?studio=overview|history&session=...` (preserving `from`, `to`, `checkpoints`, `branch`), and `FromCommitLink` targets the track drawer URL as well; an unassigned standalone `SessionPage` renders an `"Assign to a track"` banner. Otherwise the page is a `PageHead`
+titled with the set's name, `SessionBranchPicker` (`components/session/SessionBranchPicker.tsx`, router-wired wrapper around `@workspace/ui`'s `BranchPicker` writing `?branch=`, defaulting via `resolveBranchName` to `session.currentBranchName` — the most recently saved branch across machines — then the first active branch, else `"main"`), the lede counted over the whole history from the session detail's `history`
 (`48 commits · 212 saves · 3 machines · first seen 14 Mar 2026 · 38h in the set`, the last only once time was counted, from `GET /sessions/:id` and never the loaded
 window; "No saves yet." with none),
-then COMPARING (the card above, only with `?from=&to=`), then LOG. The page fetches the session's saves (500, for the
-compare pickers and the chips' baselines) and the commits of `main` (`getSessionCommits(sessionId, { branch, limit })`,
+`SessionBranchGraph` (`components/session/SessionBranchGraph.tsx`, router-wired wrapper around `@workspace/ui`'s `BranchGraph` consuming all-branch `getSessionCommits(sessionId, { limit })` with fork and merge edges, clicking branch chips to switch `?branch=` and clicking any two commits — same or different branches — to write `?from=&to=`, Escape to clear),
+then COMPARING (the `SessionSaveDiffCard` below, only with `?from=&to=`), then LOG. The page fetches the session's active branches (`getSessionBranches`), saves (500, for the
+compare pickers and the chips' baselines), commits for `activeBranchName` (`getSessionCommits(sessionId, { branch, limit })`,
 `FIRST_COMMITS` 30, or `MOST_COMMITS` 500 once `?commits=500`, which "Older commits" writes in place with its progress
-shown on the button; at 500 it says "Showing the latest 500 commits."). `?from=`/`?to=` are checked against those saves
-and against the saves the loaded commits cover (`knownSaves`), so a compare link for a commit older than the 500th save
-still resolves; one that names neither is dropped. `?checkpoints=1` is "Show checkpoints" (the
+shown on the button; at 500 it says "Showing the latest 500 commits."), and all-branch commits for `SessionBranchGraph`. `?from=`/`?to=` are checked against saves across all active branches (`knownSaves(saves, [...commits, ...allCommits])`), so cross-branch comparisons and commits older than the 500th save
+still resolve; one that names neither is dropped. `?checkpoints=1` is "Show checkpoints" (the
 toggle only appears when the log holds a checkpoint; its label stays "Show checkpoints" and `aria-pressed` carries
 the state). The log's model is `@workspace/ui/lib/commit-log`:
 `buildCommits({ commits, saves?, capabilities?, format? })` words each commit's chips against the previous commit's
@@ -3047,14 +3047,14 @@ own save and each covered save's against the save before it on its branch (a bas
 `foldLog(commits, showCheckpoints)` folds a
 checkpoint under the next named commit ("2 checkpoints · 14 saves", `foldLabel`) and leaves those newer than the
 latest named commit as quiet rows (newest first), `uncommittedSaves` is the saves after the newest commit (their own fold at the head
-of the log), `compareHref(historyHref, fromId, toId)`, `clearCompareHref(historyHref)` and `ditCheckoutCommand(hash)`
+of the log), `compareHref(historyHref, fromId, toId)`, `clearCompareHref(historyHref)`, `withBranchHref`, and `ditCheckoutCommand(hash)`
 (`dit checkout a1b2c3d4 -b restore-a1b2c3d4`) are the strings rows write. `historyHref` there is the page's address
 as it is shown (the page builds it from its own query), so a compare or a clear swaps `from` and `to` and keeps
-`commits` and `checkpoints`. `CommitLog` (`session-structure/commit-log.tsx`, server-rendered,
+`commits`, `checkpoints` and `branch`. `CommitLog` (`session-structure/commit-log.tsx`, server-rendered,
 native `<details>` folds) draws the rows, each with the time in the set it stands for (`format.timeInSet`; a named row sums its folded checkpoints, `foldedTimeInSet`; nothing, never "0m", when none was counted), and takes `renderCommitActions`/`renderSaveActions`; `SaveLog` draws saves with
 no commit at all ("Every save is here. Name one with dit to make it a commit."). `SessionCommitLog` /
 `SessionSaveLog` bind this app's actions: `CommitRowActions` (Compare = the commit's save as `to` and the previous
-commit's as `from`; Download set, an anchor to `/api/commits/:id/set`; Restore on this computer, shown to editors. It is live (`RestoreOnButton`, a `projammr://dit/checkout/:commitId` link, tooltip "Restores on <name>") when a machine in the session's presence tracks the repo (`restoreOn`, the machine's name, from `getSessionPresence`; a failed read leaves it null); otherwise disabled with "Needs dit on this computer.";
+commit's as `from`; Download set, an anchor to `/api/commits/:id/set`; Restore on this computer, shown to editors. It is live (`RestoreOnButton`, a `projammr://dit/checkout/:commitId` link, tooltip "Restores on <name>") whenever **any** online machine of the caller exists (`restoreHolderOfSession` in `components/session/open-in-daw.ts` — prefers a machine tracking the repo locally, else falls back to any online machine because dit clones on restore; a failed presence read leaves it null); otherwise disabled with "Needs dit on this computer.";
 Download with samples, an anchor to `/api/commits/:id/archive`, present only while `samplesHeld` > 0 (`offersSamplesZip`) with the tooltip "12 of 15 samples included" (`samplesIncluded`, `lib/sample-state.ts`); Copy dit command, with the "Run it in the project
 folder…" tooltip and a "Copied" state). Compare and Download set carry tooltips naming what they act on ("Compare with
 the commit before it on main", "Download the set from main · studio"), as do `SaveRowActions` (Compare with the save
@@ -3065,31 +3065,28 @@ The ruler sits under the head (`HistoryRuler`, a client wrapper: click scrolls t
 click + shift-click writes `?from=&to=`; Esc clears them; the rest of the query stays; `asOf` fixed at mount). The session page's HISTORY section renders the first six rows of the same log (checkpoints folded) with "All n
 commits" when the set has commits, and the first six saves as the same save rows (`SessionSaveLog`) when it has none.
 
-**Session page** (`modules/session/`): the diff lives in `@workspace/session-diff` and its drawing in `@workspace/ui`, so the marketing site
+**Session page and Studio drawer deep diffs / branch state** (`modules/session/`, `components/session/`, `components/track/TrackStudioDrawer.tsx`): the diff lives in `@workspace/session-diff` and its drawing in `@workspace/ui`, so the marketing site
 renders the same thing. `@workspace/session-diff` (`diffSave`, `diffSaves`, `diffStructure`,
 `changedTrackCount`, `DiffChip { kind, sign, from, to }`, the facet registry) does the computation, gated by the
-session's `dawCapabilities`. The page fetches its saves (`VISIBLE_SAVES + 1`) in the same `Promise.all` as the
-project and session, and both the STRUCTURE card and HISTORY read that one list. STRUCTURE is a `SaveDiffCard` of
-the session row (what the section's count and clip totals read, and what a rescan refreshes even when the file's
-save time has not moved, where a recorded save keeps its first reading) against `lib/save-before.ts`'s
-`saveBefore(saves, session.localFileUpdatedAt)`, the newest recorded save older than the current file; with
-none, or one without `meta`, it is a first save. It is wrapped in `SaveDiffControls` (`defaultMode="whole"`,
+session's `dawCapabilities`. `components/session/branch-state.ts`'s `resolveBranchSessionView` resolves the active branch's structure, rail metadata, latest-save diff, and `deepDiffRefs` (`save:<from>` / `save:<to>`): when viewing the session's current branch, the session row is authoritative; when viewing another branch, that branch's newest save supplies metadata and structure diffed against the prior save on that branch.
+Both standalone session/history pages (via `components/session/SessionSaveDiffCard.tsx`) and `TrackStudioDrawer` wire `useSessionDeepDiff(sessionId, fromRef, toRef)` (`components/session/use-session-deep-diff.ts`) into `SaveDiffCard` / `StructureOutline`: it stays `"idle"` with zero requests on mount, fetches `GET /sessions/:id/deep-diff` lazily when the user first expands a changed track row (or retries an error), caches up to 64 resolved (`"ok"` | `"pruned"` | `"unavailable"`) answers in memory keyed by `(sessionId, fromRef, toRef)`, and aborts stale in-flight requests whenever the session, branch, or compared pair changes.
+The session page's STRUCTURE uses `SessionSaveDiffCard` (`defaultMode="whole"`,
 keyed by the compared pair) with `SaveDiffModeSwitch` and `SaveDiffStepper` in its `actions`, and `daw` is the
-session's `dawVersion`. The history page's COMPARING is the same card (`defaultMode="changes"`, keyed by
+active branch's `dawVersion`. The history page's COMPARING uses the same `SessionSaveDiffCard` (`defaultMode="changes"`, keyed by
 `from:to`, since a `?from=&to=` navigation keeps the segment mounted) with `CompareControls` in its `when` slot
 in place of the save times and the `to` save's `dawVersion` as `daw`, inside a wrapper carrying the session's art
 vars (`artVarsFromArtwork`), since the history page has no `ArtProvider`. The render-only primitives under `@workspace/ui/components/session-structure/` are
-server-rendered here: `save-diff-card` `SaveDiffCard`, `set-skyline` `SetSkyline`, `diff-readouts`
+used here: `save-diff-card` `SaveDiffCard`, `set-skyline` `SetSkyline`, `diff-readouts`
 `DiffReadouts`, `diff-chip-list` `DiffChipList` (`compact`), `structure-outline` `StructureOutline` (nested
 groups, `master`/`other` tracks get their own glyph, a return track shows its own name rather than a lettered
-position, auto-open changed groups, unchanged runs behind `<details>`, depth 16 / 256-track caps), `sample-delta`
+position, auto-open changed groups, unchanged runs behind `<details>`, expandable per-track `DeepTrackDisclosure` rows, depth 16 / 256-track caps), `sample-delta`
 `SampleDelta`, `save-timeline` `SaveTimeline` (the project feeds' timeline: groups by day —
 `Today`/`Yesterday` via the formatter set's `dayLabel`, else a dated label; `asOf` prop defaults
 to `new Date()` for a server render, a client caller fixes it at mount so hydration agrees; `marked` rows; every
 client caller passes `link={AppLink}`, since the default is a plain `<a>`). Controls: `CompareControls` (the
 `From`/`To` pickers and Clear, writing `?from=&to=` through `useParamWriter`),
 `OpenInLiveFlag` (`components/session/`, a server `StatusChip flag` in the art colour in the byline while the detail's `openOn` is set: "Open in Live on Studio Mac"; the byline's "saved … ago" falls back to the newest save's time for a set dit never saw), `TimeInSetRail` (the rail's TIME IN THE SET row, `format.timeInSet` of the detail's `history.timeInSet`, absent at 0), `RepositoryRail` (in `modules/session/page.tsx`: the rail's REPOSITORY row, the repo's name linking to its page; the name is the session detail's `repoName`, so the row costs no fetch; absent for a session with no `repoId`), `MainToggle` (optimistic star, `setSessionMain`, static glyph for viewers), `OpenInDawButton`
-(`projammr://session/:id`; `holder` prop, the first machine in the session's presence that tracks the repo, from `holderOfSession` in `components/session/open-in-daw.ts`; disabled with "Needs dit on the computer that has this set." when there is no holder, else tooltip "Opens the file on <name>"; the table's rows use `holderOfRepo` over the caller's machines, read once per page by `getMachines()` in the session list's `loadScope` and the track page and carried as the session table's `scope.machines`: an online machine that has pushed the row's repo, by the machine list's `pushedRepos`). The blur/visibility race that detects a missing handler is `useDeepLink()`, and the "Projammr desktop app required" dialog is `DeepLinkFallbackDialog`, both under `components/deep-link/` as the shared mechanics for any `projammr://` sender; its body is the constant "This link needs dit running on this computer." for every sender (no `action` prop). The STRUCTURE section (renamed from SET) hides tempo/time signature/key/tracks/DAW-version
+(`projammr://session/:id` or `projammr://session/:id?branch=<name>` for non-`main` branches; `holder` prop, the first machine in the session's presence that tracks the repo, from `holderOfSession` in `components/session/open-in-daw.ts`; disabled with "Needs dit on the computer that has this set." when there is no holder, else tooltip "Opens the file on <name>" or "Opens <branch> on <name>"; the table's rows use `holderOfRepo` over the caller's machines, read once per page by `getMachines()` in the session list's `loadScope` and the track page and carried as the session table's `scope.machines`: an online machine that has pushed the row's repo, by the machine list's `pushedRepos`). The blur/visibility race that detects a missing handler is `useDeepLink()`, and the "Projammr desktop app required" dialog is `DeepLinkFallbackDialog`, both under `components/deep-link/` as the shared mechanics for any `projammr://` sender; its body is the constant "This link needs dit running on this computer." for every sender (no `action` prop). The STRUCTURE section (renamed from SET) hides tempo/time signature/key/tracks/DAW-version
 rail rows and the whole section via `lib/daw.ts` `dawCanReport`/`structureEmptyLabel` when the session's
 `dawCapabilities` says its DAW never reports that field, instead of showing a perpetually-pending "Not set".
 The SAMPLES section is an `EmptySection` gated the same way (`dawCanReport(session, "samplePaths")` or a dit repo (`session.repoId`), whose sets report their references whatever its DAW's module says, and empty

@@ -1,6 +1,6 @@
 # Reference: Shared packages (`packages/*`)
 
-_Updated 2026-11-28._
+_Updated 2026-11-29._
 
 ## packages/ui (`@workspace/ui`)
 
@@ -169,15 +169,19 @@ className? })` (the general meter: stops, dotted reference, one `--art` tick per
     (the display-face figure with
     its unit/qualifier beside it), `loudness-unit.tsx` `LoudnessUnit({ unit, compact?, className? })` (the
     `<abbr>` with a tooltip, or a popover on a coarse pointer; copy in `loudness-unit-copy.ts`).
-  - **`session-structure/`** — the save diff and its parts, all server-renderable except the controls:
+  - **`session-structure/`** — the save diff, branch navigation and deep-diff disclosures, all server-renderable except the interactive controls:
     `save-diff-card.tsx` `SaveDiffCard({ as?, diff, saves, daw?, when?, actions?, collapseUnchanged?, asOf?,
-format?, timeZone?, className?, children? })` (glass; `children` heads it, the site's `ProofCaption` as a
-    `figure`; `when` replaces the save times, the history page's pickers), `savePairLabel(saves, { asOf,
+format?, timeZone?, className?, children?, ...deepDiffProps })` (glass; `children` heads it, the site's `ProofCaption` as a
+    `figure`; `when` replaces the save times, the history page's pickers; forwards optional `DeepDiffOutlineProps` to `StructureOutline`), `savePairLabel(saves, { asOf,
 format })`, `stampOf(save)` and the `SaveStamp` type;
     `set-skyline.tsx` `SetSkyline({ structure })` (`@container/skyline`, `data-diff-bar` per bar);
     `diff-readouts.tsx` `DiffReadouts({ readouts, format? })` (one gauge per `Readout.gauge`: `ruler`, `meters`,
-    `transition`); `structure-outline.tsx` `StructureOutline({ diff, collapseUnchanged?, colors? })`
-    (native `<details>` groups, `+ ~ −` gutter, `data-diff-row`/`data-change` per row);
+    `transition`); `structure-outline.tsx` `StructureOutline({ diff, collapseUnchanged?, colors?, deepDiff?, deepDiffStatus?, deepDiffReason?, onRequestDeepDiff? })`
+    (native `<details>` groups, `+ ~ −` gutter, `data-diff-row`/`data-change` per row, wrapping changed track rows in `DeepTrackDisclosure` and rendering section-level deep diffs when `deepDiff` / `onRequestDeepDiff` are wired);
+    `deep-diff-disclosure.tsx` (`"use client"`) `DeepTrackDisclosure({ trackName, deepTrack?, status, reason?, onRequestDeepDiff?, panelClassName?, children })` (keyboard-accessible per-track disclosure with `aria-expanded`/`aria-controls`, summary badge chips from `summarizeTrackDeepDiff`, lazy `onRequestDeepDiff` trigger when expanded while `"idle"`, loading skeleton, pruned/unavailable/error fallback copy, and `DeepTrackDetails`);
+    `deep-diff-details.tsx` `DeepTrackDetails`, `DeepSectionDetails`, `DeepDiffStatus` (`"idle" | "loading" | "ok" | "pruned" | "unavailable" | "error"`), and `DeepDiffOutlineProps` (renders mixer volume/pan/mute/sends, input/output routing, freeze state, devices with bypass/parameters/`+N more`/`Preset / state changed`/`Rack chain edited` badges, clips with bar ranges/locators/samples/MIDI summaries, and automation lanes);
+    `branch-picker.tsx` (`"use client"`) `BranchPicker({ branches, value, format?, asOf?, disabled?, size?, align?, onChange, className? })` (branch selector popover/sheet listing active branches with current-branch indicator, relative last-save time and commit/save counts);
+    `branch-graph.tsx` (`"use client"`) `BranchGraph({ commits, branches?, activeBranch?, marked?, format?, asOf?, onCompare, onClear?, onSelectBranch?, className? })` + `branch-graph-layout.ts` (`buildBranchGraph`, `compareGraphNodes`: pure DAG lane assignment drawing vertical lanes per branch, curved fork-point connectors and Bezier merge edges for two-parent merge commits, branch head chips switching `?branch=`, roving-tabindex keyboard navigation `ArrowUp`/`ArrowDown`/`ArrowLeft`/`ArrowRight`/`Home`/`End`, click/`Enter`/`Space` cross-branch commit comparison, `Escape` clear);
     `track-swatch.tsx` `TrackSwatch({ color? })` (6px); `sample-delta.tsx` `SampleDelta({ samples })`;
     `diff-chip-list.tsx` `DiffChipList({ chips, compact? })`; and `save-diff-controls.tsx` (`"use client"`)
     `SaveDiffControls({ changes, defaultMode, children })` with `SaveDiffModeSwitch` and `SaveDiffStepper`,
@@ -194,7 +198,7 @@ format })`, `stampOf(save)` and the `SaveStamp` type;
 renderSaveActions })` and `SaveLog({ saves, format?, marked?, renderSaveActions })`: a dit set's commit log as
     rows (message, author, machine, time since, time in the set, chips, a native `<details>` fold of the saves a commit covers, the
     checkpoints folded under it, the actions the caller hands over), `commitRowId`/`saveRowId` the ids a row
-    carries; its model is `lib/commit-log.ts` (`buildCommits`, `knownSaves`, `foldLog`, `foldLabel`, `foldedTimeInSet` (a named row's own time plus its checkpoints', null when none is known),
+    carries; its model is `lib/commit-log.ts` (`SessionBranch`, `resolveBranchName`, `savesForBranch`, `withBranchHref`, `buildCommits`, `knownSaves`, `foldLog`, `foldLabel`, `foldedTimeInSet` (a named row's own time plus its checkpoints', null when none is known),
     `uncommittedSaves`, `compareHref`/`clearCompareHref` (the address as shown, so `commits` and `checkpoints`
     stay), `ditCheckoutCommand`). `commit-ruler.tsx` `CommitRuler({ commits, saves, marked?, format?,
 asOf, onReveal, onCompare, onClear })` (client, router-free) draws the session's history on a time axis, one lane
@@ -1268,7 +1272,8 @@ loudestChange }, fingerprintSimilarity }`. `Dsp` gained `withU8`/`readU8` beside
 ## packages/dit (`@workspace/dit`)
 
 A Rust workspace (`Cargo.toml`, crates under `crates/`) for dit, with its own lock and toolchain pin, plus the Bun
-host for `dit.wasm` (`@workspace/dit/wasm`, server-only) and its build into `pkg/`; see `dit.md`.
+host for `dit.wasm` (`@workspace/dit/wasm`, server-only, **ABI v2** exporting `parse`, `materialise`, and `deepDiff`
+over Text-leaf-only packs alongside `DeepDiff` types) and its build into `pkg/`; see `dit.md`.
 
 ## packages/demo (`@workspace/demo`)
 
@@ -1462,6 +1467,14 @@ tempo?})` builds one (and `formattersFor` builds its own `number`/`tempo`/`key` 
   diff's own copy ("3 tracks") needs it; `@workspace/ui` and the apps import it from here too.
 - `src/ruler.ts` — `RulerConfig`, `RulerMark`, `tempoRuler(format)`: the tempo readout's ruler, the shape
   `RulerScale` draws.
+- `src/deep-diff.ts` — structured deep-diff types matching `dit-core`'s camelCase JSON (`DeepDiff`, `DeepTrackDiff`,
+  `DeepMixerDiff`, `DeepSendDiff`, `DeepRoutingDiff`, `DeepDeviceDiff`, `DeepDeviceParamDiff`, `DeepClipDiff`,
+  `DeepMidiSummary`, `DeepAutomationDiff`, `DeepSectionDiff`, `DeepChangeStatus`), runtime guards (`isDeepDiff`,
+  `parseDeepDiff`), musical formatters (`formatDb`, `formatDbTransition`, `formatPan`, `formatPanTransition`,
+  `formatBarRange`, `formatMidiSummary`, `midiKeyToNoteName`, `formatAutomationLabel`), and track indexing/summary
+  helpers (`indexDeepDiffByTrack`, `normalizeTrackName`, `summarizeTrackDeepDiff`, `hasDeepTrackDetails`,
+  `countDeepChanges`), shared by `@workspace/ui`'s `DeepTrackDisclosure`/`DeepTrackDetails`, `apps/client`, and
+  `apps/dit-app`.
 - `src/musical-key.ts` — `parseMusicalKey`, `keyParts(key)` (the two halves as written),
   `CIRCLE_OF_FIFTHS_MAJORS`, `circleOfFifthsPosition`, `KeyNotation`, `spellKey(tonic, scale, notation)`
   (sharps is the key as written; flats renames a sharp tonic; Camelot `8B`/`8A` and Open Key `1d`/`1m` number

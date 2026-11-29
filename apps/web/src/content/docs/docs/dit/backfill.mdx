@@ -19,9 +19,10 @@ Nothing is committed or sent to your server until you review the proposals and p
   repositories screen on first run).
 - **In the terminal:** run `dit backfill` to list projects, then `dit backfill <folder>...` to import them.
 
-Both the window and the CLI share the same state file (`~/Library/Application Support/dit/backfill.json`) and run lock
-(`backfill.running`). Only one backfill runs at a time on a Mac, and a run started in one can be checked or resumed from
-the other.
+Both the window and the CLI share the same state file (`backfill.json` inside dit's config folder —
+`~/Library/Application Support/dit/` on macOS, `%APPDATA%\dit\` on Windows, or `$XDG_CONFIG_HOME/dit/` on Linux) and
+run lock (`backfill.running`). Only one backfill runs at a time on a computer, and a run started in one can be checked or
+resumed from the other.
 
 ## The three steps
 
@@ -29,12 +30,13 @@ the other.
 
 1. **Find**
 
-   dit searches Ableton Live's project roots (read from Live's `Library.cfg`) and `~/Music` for Live project folders.
-   Use **Choose folders…** (`⌘O`) to add other drives or directories, or remove any root you do not want searched.
+   dit searches Ableton Live's project roots (read from Live's `Library.cfg`) and your Music folder for Live project
+   folders. Use **Choose folders…** (`⌘O` / `Ctrl+O`) to add other drives or directories, or remove any root you do not
+   want searched.
 
    Each discovered project folder shows its set count, total size and newest save date; folders already tracked by dit
    are marked **Already in dit** and skipped. Folders sit ticked by default — untick any you want to leave out, then
-   select **Next** (`⌘↩`).
+   select **Next** (`⌘↩` / `Ctrl+Enter`).
 
 2. **Check**
 
@@ -52,14 +54,14 @@ the other.
      OneDrive or Box), sets with unreadable saves stored as raw files, and sets that could not be read.
    - **Storage check:** the footer shows how much data the run will upload after deduplication against objects the hub
      already holds, alongside your remaining storage allowance when your instance sets a storage cap. If the selected
-     folders exceed your remaining allowance, go **Back** (`⌘[`) and untick some folders.
+     folders exceed your remaining allowance, go **Back** (`⌘[` / `Ctrl+[`) and untick some folders.
 
    If you close the window during **Find** or **Check**, dit cleans up any `.dit/` folders that **Check** created and
    leaves your disk untouched.
 
 3. **Bring in**
 
-   Select **Start** (`⌘↩`). dit processes folders newest-saved first, one at a time:
+   Select **Start** (`⌘↩` / `Ctrl+Enter`). dit processes folders newest-saved first, one at a time:
    - writes one `Brought into dit` commit per set (unless the set already has a commit);
    - binds the repository and adopts each set into its chosen track and session quietly;
    - uploads only objects the hub does not already hold, reporting sets committed, saves stored and bytes uploaded; and
@@ -88,9 +90,9 @@ On your session's [save history](/docs/guide/session-history/) page in Projammr,
 
 Large backfills are designed to be stopped and continued safely:
 
-- **Pausing:** click **Pause** in the footer, close the **Bring in projects** window, put your Mac to sleep, quit dit, or
-  press `Ctrl-C` in `dit backfill`. dit finishes the current step or upload pack cleanly and records its progress in
-  `backfill.json`.
+- **Pausing:** click **Pause** in the footer, close the **Bring in projects** window, put your computer to sleep, quit
+  dit, or press `Ctrl-C` in `dit backfill`. dit finishes the current step or upload pack cleanly and records its
+  progress in `backfill.json`.
 - **Resuming:** reopen **Bring in projects…** (or run the same `dit backfill` command again). Finished folders stay
   finished, already-committed sets are skipped, and already-uploaded packs are left out on resume.
 - **Network drops:** if your Projammr hub becomes unreachable mid-run, the current folder switches to **Waiting for hub**

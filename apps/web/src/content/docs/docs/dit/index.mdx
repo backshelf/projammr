@@ -1,44 +1,50 @@
 ---
 title: dit
-description: The Mac menu bar app and command-line tool that tracks Ableton Live sets, records every save and offers your bounces to Projammr.
+description: The desktop tray app and command-line tool for macOS, Windows and Linux that tracks Ableton Live sets, records every save, syncs branches, merges sets and offers your bounces to Projammr.
 sidebar:
   order: 10
 ---
 
 import { Aside, LinkCard } from "@astrojs/starlight/components";
 
-**dit** is the companion app that runs on the Mac you make music on. While **Projammr** is your self-hosted web hub —
-the catalogue, listening room, waveform comments, notes and lyrics — **dit** sits beside your DAW on disk, recording
-every save of a set into a content-addressed `.dit/` repository inside the project folder and syncing that history, your
-commits and your bounces to your Projammr instance.
+**dit** is the companion app that runs on the studio computer you make music on. While **Projammr** is your self-hosted
+web hub — the catalogue, listening room, waveform comments, notes and lyrics — **dit** sits beside your DAW on disk,
+recording every save of a set into a content-addressed `.dit/` repository inside the project folder and syncing that
+history, your commits, branches and bounces to your Projammr instance.
 
 ## How dit and Projammr work together
 
-- **dit lives on your studio Mac.** It watches tracked project folders for saves, detects new audio bounces, tracks time
-  spent in a set, writes commits and branches, and restores earlier commits back to disk as new set files.
-- **Projammr is the hub.** When dit pushes, your saves, diffs, commits, time spans, samples (when enabled) and accepted
-  bounces appear on your Projammr server, where you and your collaborators can inspect changes, listen to versions, leave
-  timestamped comments and open or restore sets from any tracked Mac.
-- **Everything works locally first.** Saves, commits, diffs and local branches are stored in `.dit/` inside each project
-  folder. If your Projammr server is offline or you are working away from home, dit keeps recording locally and pushes
-  when the server is reachable again.
+- **dit lives on your studio computer.** It watches tracked project folders for saves, detects new audio bounces and
+  renamed sets, tracks time spent in a set, writes commits and branches, syncs changes across machines, merges and
+  rebases Ableton Live sets at the track level, and restores earlier commits back to disk as new set files.
+- **Projammr is the hub.** When dit pushes, your saves, structural and deep diffs, commits, branches, time spans, samples
+  (when enabled) and accepted bounces appear on your Projammr server, where you and your collaborators can inspect
+  changes, listen to versions, leave timestamped comments and open or restore sets from any online computer running dit.
+- **Everything works locally first.** Saves, commits, structural and deep diffs, local branches, merges and rebases are
+  stored in `.dit/` inside each project folder. If your Projammr server is offline or you are working away from home,
+  dit keeps recording locally and pushes when the server is reachable again.
 
 ## Requirements
 
-- **Apple silicon Mac (`arm64`)** running **macOS 14 or later**.
-- A running **Projammr instance** to sign in to and push to (local saves and CLI commands work offline before you push).
+- **macOS:** Apple silicon Mac (`arm64`) running **macOS 14 or later**.
+- **Windows:** **64-bit Windows (`x64`)**.
+- **Linux:** **64-bit Linux (`x64`)** (AppImage or `.deb`).
+- A running **Projammr instance** to sign in to and push to (local saves, offline deep diffs, branching, merging,
+  rebasing and CLI commands work offline before you push).
 - **Ableton Live** for automatic set watching, Live's `dit` control-surface script and the optional Ableton Live
   extension.
 
 ## DAW module architecture
 
-Inside dit, the core repository format — content-addressed objects, save logs, commits, branches, diffs, time tracking
-and pushing — is DAW-agnostic. Each supported DAW is implemented as a separate module responsible for:
+Inside dit, the core repository format — content-addressed objects, save logs, commits, branches, diffs, 3-way merge
+orchestration, time tracking and syncing — is DAW-agnostic. Each supported DAW is implemented as a separate module
+responsible for:
 
 - recognising a project folder and its managed subfolders;
 - decoding and re-encoding set files;
 - splitting a set into tracks and sections and masking volatile view state;
-- extracting metadata (tempo, key, time signature, tracks, devices, plugins, clips, scenes and sample references); and
+- extracting metadata (tempo, key, time signature, tracks, devices, plugins, clips, scenes and sample references);
+- computing structured per-track deep diffs and 3-way track-level document merges; and
 - locating the DAW's own backup copies.
 
 **Ableton Live** (`.als` sets inside Live project folders, including `Samples/` and `Backup/`) is the DAW module
@@ -49,13 +55,19 @@ implemented today.
 <LinkCard
   title="Installing and signing in"
   href="/docs/dit/installing-and-signing-in/"
-  description="Download the Mac app, clear Gatekeeper on first launch, trust a local CA, sign in and manage updates."
+  description="Install dit on macOS, Windows or Linux, trust your instance certificate, sign in via your system keyring and manage updates."
 />
 
 <LinkCard
   title="Saves, commits and branches"
   href="/docs/dit/saves-and-commits/"
-  description="How automatic saves, view-only masking, skyline diffs, commits, checkpoints, time tracking and branches work."
+  description="Automatic saves, offline deep diffs, commits, checkpoints, branches, clone/fetch/pull, set renames and clone-on-restore."
+/>
+
+<LinkCard
+  title="Merging and rebasing"
+  href="/docs/dit/merging-and-rebasing/"
+  description="Track-level 3-way Ableton Live XML merges, commit rebasing, Live open-file guards and resolving track conflicts."
 />
 
 <LinkCard
@@ -79,11 +91,11 @@ implemented today.
 <LinkCard
   title="Command-line reference"
   href="/docs/dit/cli/"
-  description="Every dit subcommand, global flags and how the CLI talks to the running menu bar app."
+  description="Every dit subcommand, global flags and how the CLI talks to the running desktop app over local IPC."
 />
 
 <Aside>
-  Ready to install? Grab the latest Mac disk image on the [dit download
-  page](/dit/) and follow [Installing and signing
+  Ready to install? Grab the latest installer for macOS, Windows or Linux on the
+  [dit download page](/dit/) and follow [Installing and signing
   in](/docs/dit/installing-and-signing-in/).
 </Aside>

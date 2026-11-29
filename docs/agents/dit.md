@@ -35,11 +35,18 @@ feature pulls in C code the wasm build must not reach.
 
 - `daw.rs`: the `Daw` trait a DAW module implements (`id`, `display_name`, `set_extensions`, `managed_subfolders`,
   `is_project_folder`, `find_sets`, `decode`/`encode` between file bytes and document, `split` into a `Tree`,
-  `mask`/`unmask` of volatile values through a side list, `parse` into `SetMeta`, `sample_refs`, `list_backups`), `Backup`, and
+  `mask`/`unmask` of volatile values through a side list, `parse` into `SetMeta`, `sample_refs`, `list_backups`,
+  `describe_part_diff`, `extract_locators`, `merge_documents`), `Backup`, and
   `DawError` (`Corrupt`, `Malformed`, `Unsupported`; strings only, so the wasm crate can map it to a numeric code).
   `Registry::new` takes `&'static dyn Daw` values and refuses a duplicate id or a duplicate extension (compared
   lowercase); `by_id`, `for_file` (extension, case-insensitive) and `for_project_folder` (asks each DAW's
   `is_project_folder`) answer lookups.
+- `deep_diff.rs`: `DeepDiff`, `DeepTrackDiff`, `DeepMixerDiff`, `DeepSendDiff`, `DeepRoutingDiff`, `DeepDeviceDiff`,
+  `DeepDeviceParamDiff`, `DeepClipDiff`, `DeepMidiSummary`, `DeepAutomationDiff`, `DeepSectionDiff`,
+  `DeepChangeStatus`, and ungated `deep_diff()` (compiles without `store` for `dit.wasm`; reads only `Tree` +
+  `LeafKind::Text` leaves and substitutes `LeafKind::Blob` with `blob:<object-id>`).
+- `merge.rs`: DAW-agnostic 3-way merge contract types (`TrackPick`, `TrackSideSummary`, `TrackConflict`, `MergeReport`,
+  `MergeOutcome`).
 - `tree.rs`: `Tree { parts }`, `Part { kind: Gap | Track | Section, tag, id, leaves }`,
   `Leaf { kind: Text | Blob, tag, bytes }`. The parts partition the document exactly, so `join` is the
   concatenation of every leaf's bytes in order.
@@ -174,6 +181,9 @@ dependencies; the wasm build never sees it. `dit-core` cannot depend on a DAW cr
   samples.json                  the sample read cache: {files: {<project-relative path>: {size, mtime (ns), object}}}
   logs/<set id>/<branch>        save ids, one hex id per line, in recording order
   refs/sets/<set id>/<branch>   a commit id (read_ref / write_ref)
+  refs/remotes/hub/<set id>/<branch>  remote tracking commit id written by `fetch`/`pull`/`clone`
+  MERGE_STATE                   JSON `MergeState` while a 3-way merge is paused on track conflicts
+  REBASE_STATE                  JSON `RebaseState` while a rebase is paused on track conflicts
 ```
 
 `init` refuses a folder the DAW does not recognise as a project folder (`RepoError::NotAProject`) and leaves files
@@ -296,7 +306,9 @@ error is `MaterialiseError { Store, Daw }`. `Repo::materialise_xml(&Save)` is on
 `Repo::materialise(&Save)` then `Daw::encode`s it into the set file's bytes.
 
 **A commit** (`Commit`, camelCase JSON, stored as a Commit object) holds `setId`, `branch`, `save` (the save it
-names), `parent` (the branch head it was made on, or `null`), `message`, `author`, `kind` (`user` or `checkpoint`) and
+names), `parent` (the branch head it was made on, or `null`), `mergeParent` (optional second parent on a merge commit,
+omitted from stored JSON when `None` so non-merge commit hashes stay unchanged; pushed to the hub as `mergeParentHash`),
+`message`, `author`, `kind` (`user` or `checkpoint`) and
 `at` (milliseconds since the epoch). `Repo::commit(set_id, branch, message, author, kind)` names the latest save of the
 branch's log (`RepoError::NoSaves` when it has none) and moves `refs/sets/<set id>/<branch>` to the new commit. When the
 branch already has a head and the head's save is in the same state as the latest save (`Save::same_state`: the same
@@ -354,7 +366,32 @@ entries after its parent's save (from the start when the parent's save is not in
 to its own save inclusive. A walk from a branch therefore crosses into the commits it was checked out from, and their
 saves stay folded under them.
 
-**Checkout.** `Repo::checkout_new_branch(commit, name)` is the only command that creates a branch. It refuses a bad
+**Branch lifecycle, set rename, merge & rebase (`repo/{branch,rename,merge,rebase}.rs`).**
+
+- _Branch lifecycle (`repo/branch.rs`):_ `Repo::list_branches(set_id) -> Vec<BranchInfo>` (`main` then active branches
+  alphabetically, with `head`, `save_count`, `file`, `working_changed`), `Repo::branch_file_path(set_id, branch)`,
+  `Repo::create_branch(set_id, name, from_commit)` (from `from_commit` or `main`'s head/latest save, using `create_new`),
+  `Repo::rename_branch(set_id, old, new, is_open) -> RenamedBranch` and `Repo::delete_branch(set_id, name, remove_file, is_open) -> DeletedBranch`
+  (both refuse `main` with `MainBranchProtected` and open files with `FileOpenInDaw`).
+- _Set rename (`repo/rename.rs`):_ `Repo::rename_set(set_id, new_main_path, rename_branch_files) -> RenamedSet` re-points
+  `sets.toml` under `.dit/lock` without breaking `set_id`, save/commit/time/pushed history, optionally renaming branch
+  files; `set_similarity` scores metadata similarity between two sets.
+- _Merge (`repo/merge.rs`):_ `Repo::find_lca(ours, theirs)` walks both `parent` and `merge_parent` links (cycle-safe,
+  eliminates dominated common ancestors on crisscross merges, returns `NoCommonAncestor` on disjoint DAGs).
+  `Repo::merge(set_id, target, source, author, is_open) -> MergeResult` (`UpToDate` | `FastForward` | `Merged` |
+  `Conflicts`), `Repo::merge_pick(key, pick)`, `Repo::merge_continue(picks, is_open)`, `Repo::merge_abort(is_open)`, and
+  `Repo::merge_state()`. Refuses immediately with `FileOpenInDaw` if `is_open` is true for the target file, or
+  `UncommittedChanges` when dirty. Clean 3-way merges invoke `Daw::merge_documents`, store a two-parent `Commit`
+  (`merge_parent: Some(theirs)`), and write the merged file atomically. Conflicts persist `.dit/MERGE_STATE` (`MergeState`)
+  without touching the working file or branch ref.
+- _Rebase (`repo/rebase.rs`):_ `Repo::rebase(set_id, target, onto, author, is_open) -> RebaseResult` (`UpToDate` |
+  `FastForward` | `Rebased` | `Conflicts`), `Repo::rebase_pick(key, pick)`, `Repo::rebase_continue(picks, is_open)`,
+  `Repo::rebase_abort(is_open)`, and `Repo::rebase_state()`. Replays commits since `LCA(target, onto)` oldest-first via
+  3-way merge (refusing merge commits with `CannotRebaseMergeCommit` and open files with `FileOpenInDaw`). While paused
+  on conflicts in `.dit/REBASE_STATE` (`RebaseState`), the target branch ref, save log, and working file remain untouched
+  so `rebase_abort` restores cleanly without partial rewrites.
+
+**Checkout.** `Repo::checkout_new_branch(commit, name)` materialises a commit as a new branch file. It refuses a bad
 name (`main` in any case included) with `BadBranchName`, a name `[branches]` already has, compared without case, with
 `BranchExists`, and a branch file that exists with `BranchFileExists`. Case matters because refs and logs are files
 named after the branch and macOS and Windows file names ignore it (`Main` would write `main`'s ref). The file is
@@ -458,6 +495,17 @@ not (what a sample-only save is). Unexplained per-track edits are omitted from c
 fill the commit box with track names. The order is tracks, renames, devices, `~` sections, tempo, time sig, key,
 scenes, DAW version, clips, sample files, replaced samples. Past five clauses the first five stay and the rest are one
 `and N more` (kind `more`).
+
+**Structured deep diffs (`dit-core/src/deep_diff.rs`).** `deep_diff(objects, daw, from_tree, from_meta, to_tree,
+to_meta, samples_replaced) -> Result<DeepDiff, StoreError>` (ungated on `store`, so `dit.wasm` and `Repo::deep_diff`
+run the exact same engine) reads **only** `Tree` objects and `LeafKind::Text` leaves; `LeafKind::Blob` leaves are
+substituted with `blob:<object-id>` markers and are never fetched from the store. It invokes `Daw::describe_part_diff`
+and `Daw::extract_locators` to produce camelCase JSON `DeepDiff { tracks, sections, samplesReplaced, truncated }` with
+per-track mixer (`volumeDb`, `pan`, `muted`, named `sends`), routing (`input`, `output`), `frozen`, devices (`status`,
+`isPlugin`, `bypassed`, named `params`, `moreParamsCount`, `blobChanged`, `rackChanged`), clips (`audio`|`midi`,
+`sampleName`, `barRange`, `locator`, `disabled`, `contentChanged`, `midiSummary`), and `automation` targets. Caps:
+`MAX_DEEP_TRACKS = 256`, `MAX_DEEP_SECTIONS = 64`, `MAX_DEEP_DEVICES_PER_PART = 64`, `MAX_DEEP_PARAMS_PER_DEVICE = 16`,
+`MAX_DEEP_CLIPS_PER_TRACK = 128`, `MAX_DEEP_AUTOMATION_PER_PART = 64`.
 
 **Detailed diffs and AI commit messages.** `Repo::describe_diff(&Save, &Save) -> DetailedDiff` combines set metadata
 (full nested group ancestry, existing track chains, added/removed/renamed tracks, device deltas, scalars, clip deltas,
@@ -749,6 +797,31 @@ it must split into and asserts every part's kind, tag and id and every leaf's by
 - **The OS byte** is the zlib `OS_CODE` of the machine that saved the set: 11 from Windows, and from macOS 3 up to
   Live 12.2 and 19 from Live 12.3. Re-encoding an older macOS set therefore differs from the file in byte 9 alone.
 
+### 3-way XML merge (`merge/{mod,parity,remap,validate,xml}.rs`)
+
+`Ableton::merge_documents(base, ours, theirs, picks) -> Result<MergeOutcome, DawError>` performs track- and
+section-level 3-way XML merging over decoded `.als` documents:
+
+- **Digest comparison (`merge/mod.rs`):** splits and masks `(base, ours, theirs)` using the same `mask_tree` rules as
+  `dit-core/src/diff.rs` so volatile Live view/ID noise never causes false conflicts. Parts unchanged on `theirs` stay
+  verbatim from `ours`; single-sided additions, edits, and deletions from `theirs` apply automatically; `LeafKind::Blob`
+  leaves (`ProcessorState`, `ControllerState`, `Buffer`) pass through byte-for-byte verbatim. Dual edits (or edit vs
+  delete) become `TrackConflict` entries keyed `track:<tag>:<id>` or `section:<tag>`, each carrying `ours`/`theirs`
+  `TrackSideSummary` and `DeepTrackDiff` context until resolved by `picks` (`TrackPick::Ours` | `TrackPick::Theirs`).
+- **ID remapping & parity (`merge/{remap,parity}.rs`):** scans existing IDs and `<LiveSet><NextPointeeId>`, remaps
+  colliding PointeeIds/track IDs/routing references in incoming tracks, updates `NextPointeeId`, and reconciles
+  `SendsPre`/`TrackSendHolder` parity against `ReturnTrack` count, `Scenes`/`ClipSlotList`/`GroupTrackSlot` parity, and
+  deleted groups/routing references.
+- **Live 13 XML invariant validator (`merge/validate.rs`):** `validate_merged_xml` verifies every invariant before
+  returning `MergeOutcome::Clean`: `Ableton::split` + `join` round-trip and `Ableton::parse` succeed; balanced XML tag
+  stack (preserving stack inside `BLOB_TAGS`); zero duplicate PointeeIds across `Pointee`, `*AutomationTarget`,
+  `*ModulationTarget`, and `ControllerTargets.*` with `<LiveSet><NextPointeeId>` strictly greater than `max(PointeeId)`;
+  unique Track IDs with `ReturnTrack`s ordered last and contiguous flat/nested `GroupTrack` membership;
+  `<SendsPre>`/`<TrackSendHolder>` parity with `ReturnTrack` count; `<Scenes>`/`<ClipSlotList>`/`<GroupTrackSlot>`
+  parity; `EnvelopeTarget/PointeeId` resolution within owning track/section track; cross-track routing and `<Routable>`
+  SideChain target resolution with no self-loops; and container-local uniqueness for `<Devices>`,
+  `<ArrangerAutomation><Events>`, and `<MidiClip>` `NoteId`/`NoteIdGenerator/NextId`.
+
 ## Adding a DAW
 
 A DAW is one crate, `crates/dit-daw-<id>`, and one line in `crates/dit-daws/src/lib.rs`. The crate implements
@@ -874,6 +947,16 @@ sync service a path sits in (iCloud Drive, Dropbox, Google Drive, OneDrive, Box)
 `Dropbox (<Account>)`, `Google Drive`, `Google Drive - <Account>`, virtual drive roots `My Drive`/`Shared drives`,
 `iCloudDrive`/`iCloud Drive`, `Box Sync`), and Linux; the app's "synced by another service" warning and the backfill's per-folder doubt both read it.
 
+**Rename detector (`rename.rs`).** `RenameTracker` is a pure state machine fed the daemon's clock that detects
+settled vanish-then-similar-file renames of tracked main sets: (1) when a tracked main set file settles as gone (past
+`SET_QUIET_MS`, filtering out Live's atomic rename-to-backup-then-create saves), `record_vanished` remembers its
+`set_id`, path, and last `SetMeta` for `RENAME_WINDOW_MS` (120,000 ms); (2) when an untracked set settles in the same
+repo while a vanished set is still missing, `match_new_set` scores `structural_similarity` across tracks, devices,
+tempo, time signature, key, clips and scenes (enforcing `MIN_EVIDENCE_WEIGHT = 0.50`) and emits a `RenameProposal` when
+clearing `SIMILARITY_THRESHOLD` (0.65); (3) pending proposals stay held until resolved via `accept` or `decline` (or
+invalidated if the old file reappears or the new file vanishes), and declined pairs are remembered so they are never
+re-proposed.
+
 **Checkpoints** (`checkpoint.rs`). After each recorded save and, once a minute, for every set the session has seen
 open: a branch with a head commit and 10 saves (`saves_since_commit`) or 2 h (`time_since_commit`) since it gets a
 `CommitKind::Checkpoint` commit by `dit`, `checkpoint · 2h 14m` (the open time since the head, whichever rule fired;
@@ -928,28 +1011,43 @@ borrow `err`, so the warning is held in the context and written by `flush_notes`
 **Commands.** All run from the project folder or one folder inside it (`Repo::open` looks at the current folder and
 its parent).
 
-- `dit init`: the current folder, or its parent when that is the project folder (`registry().for_project_folder`
+- `dit init [--project <name>]`: the current folder, or its parent when that is the project folder (`registry().for_project_folder`
   picks the DAW; none is `Not a Live project folder.`). `Repo::init`, then a save of every `daw.find_sets(root)`.
-  Run again it opens the repo and records what changed. It also adds the repo to the app's list (`repos.toml`, see
-  "The daemon"); a list that cannot be written does not fail `init`.
+  Run again it opens the repo and records what changed. Adds the repo to `repos.toml`; with `--project`, binds the repo
+  to that hub project immediately (`remote::bind_to_project`).
+- `dit adopt [<set>] [--project <name>] [--session <id> | --track <id> | --new-track <title>]`: `src/adopt.rs`. Binds
+  an unbound repo and adopts all sets (or one `<set>`) onto the hub, optionally targeting an existing session
+  (`--session`, single set only), existing track (`--track`) or new track title (`--new-track`).
 - `dit status [<set>]`: one row per working file, sorted by file. With no `<set>` it first records every set file
   `find_sets` returns, so a set saved into the project since the last command joins as a new set. Each row also
   carries `pendingSaves`, `pendingCommits` and `pendingSamples` from one `pending` call matched by `(set id, branch)`;
   status stays offline. When the push-samples setting has been heard (see below) it ends with `samples: pushed`,
   `samples: pushed (instance)` or `samples: local only` (JSON `samples`: `pushed`, `instance`, `localOnly`); a repo
   that has never heard it prints no line and has no `samples` key.
-- `dit log [<set>]`: `Repo::history` of the set's branch, newest first.
-- `dit commit [-m <message>] [--no-push] [<set>]`: commits the working file's latest save as a `User` commit. The
+- `dit log [<set>] [-b|--branch <name>]`: `Repo::history` of the set's branch (or `-b <name>`), newest first.
+- `dit commit [-m <message> | --ai] [--no-push] [--track <title>] [--rename-of <file>] [<set>]`: commits the working file's latest save as a `User` commit. The
   author is `DIT_AUTHOR`, else `USER` (or `USERNAME` on Windows), else `unknown`. With no message it is `summary_line` of the change from the
-  branch head's save to the latest save (the same line `dit diff` prints first), `Initial commit` when the branch has no
-  head (`INITIAL_COMMIT`; the spec names no first-commit suggestion, so `initial_clauses()` gives it as one
-  `ClauseKind::Initial` clause for the panel, and the cli uses the same constant), or `Unreadable save` when either save
-  holds its file whole and there is nothing to compare. Unless `--no-push` is
+  branch head's save to the latest save (or LLM-generated with `--ai`), `Initial commit` when the branch has no
+  head (`INITIAL_COMMIT`), or `Unreadable save` when either save holds its file whole. `--rename-of <old>` calls
+  `Repo::rename_set` (and `POST /repos/:id/sets/:setId/rename` when already pushed) before committing; `--track <title>`
+  links the pushed session to that hub track (creating it when absent). Unless `--no-push` is
   given it then pushes the committed set (`PushOptions { set, project: None, skip_samples: true }`; a first push binds
   to the only project). The push is a try: whatever it does, the commit stands and the command exits 0, with `pushed`
   or `pushError` in the JSON (see "Pushing"). It runs the set phase only; when the push worked and the repo's setting
   asks for samples the commit still has to send, it ends with `samples pending, run dit push` (JSON
   `samplesPending: true`).
+- `dit branch [<name>] [--from <commit>] [-d|--delete <name> [--keep-file]] [-m|--rename <old> <new>] [--set <set>]`:
+  `src/branch.rs`. With no flags lists active branches (`Repo::list_branches` + Live open indicator); `<name>` creates a
+  branch (`Repo::create_branch`, optionally from commit prefix `--from`); `-d` deletes a non-`main` branch locally
+  (removing its file unless `--keep-file`) and syncs `DELETE /repos/:id/sets/:setId/branches/:branch`; `-m` renames a
+  non-`main` branch locally and syncs `PATCH /repos/:id/sets/:setId/branches/:branch`.
+- `dit merge <branch> [--set <set>] [--pick <key>=ours|theirs ...] | --continue [--pick ...] | --abort` and
+  `dit rebase <branch> [--set <set>] [--pick <key>=ours|theirs ...] | --continue [--pick ...] | --abort`: `src/merge.rs`.
+  Drives `Repo::{merge, merge_continue, merge_abort}` and `Repo::{rebase, rebase_continue, rebase_abort}` with Live-open
+  checks, `--pick` parsing, and structured `--json` (`MergeOutput` / `RebaseOutput`).
+- `dit clone <url-or-id> [<dir>]`, `dit fetch [<set>]`, `dit pull [<set>] [-b|--branch <name>]`: `src/sync.rs`. Drives
+  `dit_core::remote::{clone, fetch, pull}` (see "Syncing and restoring from the hub"); `clone` accepts a numeric repo id
+  or hub repo URL and adds the cloned repo to `repos.toml`.
 - `dit push [<set>] [--project <name>]`: `<set>` is resolved like any other, and naming any file of a set pushes the
   whole set; with none every set is pushed. Errors exit 1 with the `PushError` line. `src/push.rs` opens the remote
   through `RemoteSource::open`: it loads the user config, returns `No instance to sign in to.` when it names no
@@ -962,9 +1060,10 @@ its parent).
   (and the keychain) is touched (`This repo has not been pushed yet. Run dit push first.`); an editor-only refusal prints the hub's own line and
   caches nothing. `samples: pushed` is the repo's switch, `samples: pushed (instance)` the instance forcing it for
   every repo, `samples: local only` neither. Anything but `on` or `off` is a usage error.
-- `dit remote set <url>`: `src/remote.rs`, `dit_core::remote::rebind` with `cx.remote.open` (see "Pushing", "Moving the
-  binding"). Prints `This repo pushes to <url> now, not <old>: <n> sets moved.` or `This repo already pushes to
-<url>.`; errors exit 1 with the `RebindError` line.
+- `dit remote [-v] | set <url>`: `src/remote.rs`. Without a subcommand prints the repo's remote binding offline (`hub`,
+  or with `-v` the bound instance URL and hub repo id). `set <url>` calls `dit_core::remote::rebind` with
+  `cx.remote.open` (see "Pushing", "Moving the binding"). Prints `This repo pushes to <url> now, not <old>: <n> sets
+moved.` or `This repo already pushes to <url>.`; errors exit 1 with the `RebindError` line.
 - `dit diff [<a> [<b>]] [--set <name>]`: `Repo::diff` between two saves. With no ids it lazy-saves the target working
   file (`--set` names it as `<set>` does) and compares the branch head's save to the latest save; a branch with no
   commit is `` `<file>` has no commits yet. ``. With `<a>` it compares that save to the latest save of the working
@@ -973,9 +1072,11 @@ its parent).
 - `dit save [<set>]`: `Repo::record_save` of the target working file, printing the new save's short id or
   `No change`. A file that does not decode is an error here, not the lazy-save warning. With no `<set>` it takes the
   working file modified last on disk (the recorded saves cannot know which file Live wrote last).
-- `dit checkout <commit> -b <name>`: `Repo::checkout_new_branch` writes the commit's save as `<stem> @<name>.<ext>`
-  beside the set's file and points the new branch at the commit. `-b` is required. Prints the new file's path; no
-  save of it is recorded until the next `status`, `commit` or `save`.
+- `dit checkout <branch> [--set <set>] [--no-open]` / `dit checkout <commit> -b <name>`: without `-b`, opens an
+  existing branch's working file in the DAW (or prints its path with `--no-open`). With `-b <name>`,
+  `Repo::checkout_new_branch` writes the commit's save as `<stem> @<name>.<ext>` beside the set's file and points the
+  new branch at the commit. Prints the file's path; no save of a newly created branch file is recorded until the next
+  `status`, `commit` or `save`.
 - `dit restore <commit> [--name <branch>]`: `<commit>` is the commit's id on the instance (a number, as `GET
 /commits/:id` takes it), not a hash prefix. Looks in the repo `cwd` is in, then in `repos.toml` (beside the user
   config), for the one bound to the commit's hub repo with its set (`remote::restore`, see "Restoring a commit from
@@ -1212,6 +1313,7 @@ sign-out is not this: it leaves the session open and removes the machine instead
 **Token store.** `TokenStore` (`get`, `set`, `delete`, plus named entries such as `llm-api-key`; `Send + Sync`, so the
 app can share one across the commands it runs) stores credentials per instance under service `dit` (account = instance
 origin) through `keyring-core`:
+
 - macOS (`keychain.rs`): login Keychain via `apple-native-keyring-store`.
 - Windows (`keyring_windows.rs`): Windows Credential Manager via `windows-native-keyring-store`.
 - Linux (`keyring_linux.rs`): Secret Service over D-Bus (`zbus-secret-service-keyring-store`), falling back to kernel
@@ -1472,11 +1574,23 @@ minutes, so a body that stalls part way is given up on as `RemoteError::TimedOut
 18 minutes, not the hours an upload's rate would give). `RemoteError::Refused` carries the error body's `details`
 (`Option<serde_json::Value>`) beside `status`, `code` and `message`.
 
-## Restoring a commit from the hub
+## Syncing and restoring from the hub
 
-`remote::restore(repos, registry, remote, commit_id, name, progress) -> Result<Restored, RestoreError>` (features
+**Clone, fetch and pull (`remote/sync.rs`, `remote/fetch_objects.rs`).** Shared verified object fetching lives in
+`remote/fetch_objects.rs` (`ObjectFetcher`, `write_objects_to_store`). `remote::clone(remote, repo_id, destination, daw,
+progress) -> Result<CloneReport, SyncError>` fetches the hub repo metadata (`GET /repos/:id`), downloads every branch's
+commit/save/tree/leaf/sample objects, writes `.dit/` with binding and remote refs (`.dit/refs/remotes/hub/<set>/<branch>`),
+and materialises every set's branches and held `Samples/` into `destination` (`default_clone_dir` builds
+`<Repo Name> Project`). `remote::fetch` updates remote tracking refs and pulls missing objects without touching working
+files. `remote::pull(repo, remote, options, is_open, progress) -> Result<PullReport, SyncError>` fast-forwards clean,
+closed branches in place, and writes non-destructive `<stem> @hub-<YYYY-MM-DD>.als` sibling files whenever a branch has
+local edits (`SiblingReason::LocalEdits`), has diverged (`Diverged`), is open in the DAW (`OpenInDaw`), or a file already
+exists (`FileExists`).
+
+`remote::restore(repos, registry, remote, commit_id, name, progress) -> Result<Restored, RestoreError>` (and
+`remote::restore_into` for clone-on-restore when the repo is not tracked locally yet, features
 `store` and `remote`) brings a commit the hub holds into a repo on this computer as a new branch. It is what the
-panel's `restore {commitId, name}` calls and what `dit restore` prints; `progress` is `&mut dyn FnMut(Progress)`, told
+panel's `restore {commitId, name, destination?}` calls and what `dit restore` prints; `progress` is `&mut dyn FnMut(Progress)`, told
 `Fetching { objects }` after each fetch the hub answers (objects fetched so far) and `Writing` once before anything
 is written. `Restored { repo, setId, branch, file, commit, fetched, requests }`.
 
@@ -1817,7 +1931,8 @@ src/use-panel-height.ts   rAF-coalesced ResizeObserver deduplicating rounded off
 src/panel.tsx             the panel: snapshot, navigation (settingsTab), keys, mainRef focus on screen switches, window height; screen.ts picks the screen
 src/panel-menu.tsx        ⋯ menu (hides unreachable items during blocking/machine-name/restore, omits active screen, --art data-attention-dot)
 src/panel-head.tsx        sticky PanelHead shared by non-set screens
-src/screens/              sign-in, machine-name, repos, adopt, adopting, set, restore and 3-tab settings
+src/screens/              sign-in, machine-name, repos, adopt, adopting, set, restore, merge-conflict and 4-tab settings
+src/set/                  set-masthead, branch-picker, merge-actions, rename-proposal, deep-diff-tracks, deep-diff-details, skyline, commit-box, saves-list, status-model
 src/settings/             the settings row, the shortcut recorder and the folder list; accelerator.ts reads a press
 src/backfill/             the backfill window's entry (main.tsx, loaded by backfill.html) and screens; see _The backfill window's screens_
 src/backfill-ipc.ts      the window's contract: BackfillView, BACKFILL_EVENT, BackfillCommands; fixtures/backfill.json is its fixture
@@ -1859,10 +1974,14 @@ recorder sends the global shortcut as `Ctrl+Alt+Shift+Super` modifiers in that o
 `KeyboardEvent.code` (`Alt+Shift+D`), and refuses a press without Ctrl, Alt or Super. A refused command's reason
 (the string the app rejected with) shows as a line under the control that sent it.
 
-**The set screen** (`screens/set.tsx`, parts in `src/set/`). The open set, top to bottom as a commit runs: masthead → skyline → commit box → waiting bounces (`RenderBand`) → saves (`SavesList`, capped at `VISIBLE_SAVE_CAP = 5` with `"Show all N saves"` / `"Show fewer saves"`). The root
+**The set screen** (`screens/set.tsx`, parts in `src/set/`). The open set, top to bottom as a commit runs: masthead → rename proposals (`RenameProposals`) → skyline → offline deep track diff disclosures (`DeepDiffTracks`) → commit box → waiting bounces (`RenderBand`) → saves (`SavesList`, capped at `VISIBLE_SAVE_CAP = 5` with `"Show all N saves"` / `"Show fewer saves"`). The root
 carries `artVarsFromAccent(artwork.accentHue, artwork.accentChroma, artUrl(artwork.assetPath, 800))`, so the cover
 reaches the masthead's blurred band and every `text-art` below it; with no artwork there is no band and the accent is
-grayscale. `SetMasthead` is song-first: when assigned to a track (`open.track !== null`, from `TrackBody { id, title }`), it heads with a `"Song · {open.track.title}"` eyebrow and links `"Open song on the web"` (`open_web` with `open.webPath`), rendering the set name in `text-subtitle/[1.08]` with `.on-art` / `.on-art-soft`, the branch, and `timeInSet` since the last commit (`"Open on the web"` when unassigned). `SkylineReadout` wraps `SetSkyline` in
+grayscale. `SetMasthead` is song-first: when assigned to a track (`open.track !== null`, from `TrackBody { id, title }`), it heads with a `"Song · {open.track.title}"` eyebrow and links `"Open song on the web"` (`open_web` with `open.webPath`), rendering the set name in `text-subtitle/[1.08]` with `.on-art` / `.on-art-soft`, `BranchPicker` (`set/branch-picker.tsx` calling `switch_branch` / `create_branch` + live `validate_branch_name`), `MergeActions` (`set/merge-actions.tsx` offering **Merge** and **Rebase** branch pickers calling `start_merge` / `start_rebase`), and `timeInSet` since the last commit (`"Open on the web"` when unassigned). `RenameProposals` (`set/rename-proposal.tsx`) renders `"Set renamed?"` cards from daemon rename proposals with **Keep history** (`accept_rename`) and **Track as new set** (`decline_rename`). `DeepDiffTracks` (`set/deep-diff-tracks.tsx` + `deep-diff-details.tsx`) renders expandable rows for changed tracks (capped at 5 with toggle) and lazily invokes `get_deep_diff` (offline local Rust `Repo::deep_diff` over `.dit/objects/`) only when expanded, invalidating and refetching when `cacheKey` moves and collapsing when `setKey` changes.
+
+**Merge/rebase conflict screen** (`screens/merge-conflict.tsx`, `src-tauri/src/core/merge.rs`). When `.dit/MERGE_STATE` or `.dit/REBASE_STATE` is active (`Snapshot.mergeConflict`), `screenOf` switches to `MergeConflictScreen`: progress header (`resolved / total`, plus `Step X/Y` for rebase), an auto-clearing waiting banner whenever `merge.targetOpenInLive` is true (disabling completion until the file is closed in Live), side-by-side track cards showing `ours`/`theirs` summaries and `DeepTrackDetails` with keyboard-accessible **Keep ours** / **Keep theirs** radiogroups (`pick_merge_conflict`), and **Complete merge** / **Continue rebase** (`continue_merge`) + **Abort** (`abort_merge`).
+
+`SkylineReadout` wraps `SetSkyline` in
 `group/save-diff` (clipped in `.skyline-readout .skyline { overflow: clip; }` so `.skyline__bar::after` never overlaps the masthead) over `skylineStructure` (`skyline-model.ts`): `diffStructure(headMeta, liveTracks as a synthetic
 meta, else latestMeta)` (when `liveTracks` is used, `headMeta`'s XML track ids are stripped so the script's 0-based
 positional ids pair by name/auto-numbered key without colliding, and the script's `master` track is omitted when
@@ -1900,9 +2019,9 @@ Settings (`screens/settings.tsx`) keeps a sticky `PanelHead` over four `@workspa
 
 **The restore screen** (`screens/restore.tsx`). `screenOf` returns it whenever `Snapshot.pendingRestore` is set, ahead of
 navigation, an adopt offer and the open set; the sign-in and machine-name screens still come first. The heading reads
-"Restore as a new branch" (`<blockquote>` shows the commit message once loaded, `<Progress>` fills the looking-up state, or "Can't restore this commit" with `pendingRestore.problem` and "Close"). The branch field starts on
+"Restore as a new branch" (`<blockquote>` shows the commit message once loaded, `<Progress>` fills the looking-up state, or "Can't restore this commit" with `pendingRestore.problem` and "Close"). When `pendingRestore.needsClone` is true (the commit's repo is not tracked locally yet), the form adds a destination folder picker showing the previewed `<Repo Name> Project` folder and switches the primary action to **"Clone and restore"**, passing `destination` to `restore`. The branch field starts on
 `pendingRestore.branch`, each edit asks the app (`validate_branch_name`, latest answer wins) and shows its refusal
-under the field with "Restore and open" disabled; the panel holds no branch-name rule. `Snapshot.restore` drives the
+under the field with "Restore and open" / "Clone and restore" disabled; the panel holds no branch-name rule. `deep_link.rs` also supports `?branch=<name>` on `projammr://session/<id>?branch=<name>` links. `Snapshot.restore` drives the
 rest: `fetching` and `writing` render `<Progress>` bars ("Fetching the commit…" / "Writing science @restore-a1b2.als…") and hide the form, say a restore cannot be stopped once started and offer "Close", which is `cancel_restore` (the app
 keeps going and does not open Live); `opened` is "Opened in Live" with "Done", or "Restored <file>" and the app's
 note when Live could not be opened; `failed` keeps the form with the app's reason above it. When the file was in the way
@@ -2147,6 +2266,7 @@ it can run beside an installed build without sharing its settings or socket, whi
 service (`remote.rs` calls `dit_core::remote::system_tokens()`). The installed app's identifier is `app.projammr.dit`.
 
 **Signing and releases.** `.github/workflows/dit-app-package.yml` runs a 3-OS build matrix:
+
 - `darwin-aarch64` (`macos-15` on release, `macos-latest` on dispatch): `app,dmg` bundles (`dit-macos-arm64.dmg`,
   `dit-macos-arm64.app.tar.gz`, `dit-macos-arm64.app.tar.gz.sig`).
 - `windows-x86_64` (`windows-latest`): NSIS installer and updater bundle (`dit-windows-x64-setup.exe`,
@@ -2205,15 +2325,16 @@ follows the ABI rules of `dsp.wasm` (numbers only, host-allocated buffers, resul
 pair, a version constant the loader checks), and every export is in `src/lib.rs`. The host gunzips a set file
 before `dit_parse` and gzips after `dit_materialise`: the module has no zlib.
 
-| Export                                                | Does                                                                         |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `dit_abi_version() -> u32`                            | `ABI_VERSION` (1); changes with any export's name, signature or meaning      |
-| `dit_last_error() -> u32`                             | the code the most recent export recorded                                     |
-| `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)` | host-filled memory; `dit_alloc(0)` or an impossible size is null and error 4 |
-| `dit_parse(daw, xml, len) -> u32`                     | the `SetMeta` JSON (`serde_json::to_vec`) of a decoded document, as a handle |
-| `dit_materialise(daw, pack, len, tree, side) -> u32`  | the document bytes of a stored save, as a handle                             |
-| `dit_result_ptr(h)`, `dit_result_len(h)`              | a result's bytes, valid until it is freed                                    |
-| `dit_result_free(h) -> u32`                           | 1 when it freed a result, 0 for an unknown handle                            |
+| Export                                                                                                      | Does                                                                                              |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `dit_abi_version() -> u32`                                                                                  | `ABI_VERSION` (2); changes with any export's name, signature or meaning                           |
+| `dit_last_error() -> u32`                                                                                   | the code the most recent export recorded                                                          |
+| `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)`                                                       | host-filled memory; `dit_alloc(0)` or an impossible size is null and error 4                      |
+| `dit_parse(daw, xml, len) -> u32`                                                                           | the `SetMeta` JSON (`serde_json::to_vec`) of a decoded document, as a handle                      |
+| `dit_materialise(daw, pack, len, tree, side) -> u32`                                                        | the document bytes of a stored save, as a handle                                                  |
+| `dit_deep_diff(daw, pack, pack_len, from_tree, to_tree, from_meta, ..., to_meta, ..., samples, ...) -> u32` | structured `DeepDiff` JSON from a Text-leaf-only pack (Tree + Text leaves; no Blobs), as a handle |
+| `dit_result_ptr(h)`, `dit_result_len(h)`                                                                    | a result's bytes, valid until it is freed                                                         |
+| `dit_result_free(h) -> u32`                                                                                 | 1 when it freed a result, 0 for an unknown handle                                                 |
 
 `daw` is the position in `dit_daws::registry().all()` (built once), `tree` and `side` point at 32-byte object ids.
 The parse and materialise exports return a handle, 0 on failure. Every fallible export sets the last error, 0 on
@@ -2263,8 +2384,10 @@ Needs `wasm-opt` 116 or later on PATH.
 `src/wasm.ts` is the server-only host (exported as `@workspace/dit/wasm`). `loadDit()` reads `pkg/dit.wasm`
 beside the package, compiles and instantiates it synchronously (one instance per call), and checks
 `dit_abi_version()` against `ABI_VERSION`; a mismatch throws naming both, and a missing file throws with the build
-command. `Dit` has two methods: `parse(daw, xml)` takes the gunzipped XML and returns `SetMeta`; `materialise(daw,
-pack, treeId, sideId)` takes a pack and two 32-byte ids and returns the XML bytes for the caller to gzip. `daw` is
+command. `Dit` has three methods: `parse(daw, xml)` takes the gunzipped XML and returns `SetMeta`; `materialise(daw,
+pack, treeId, sideId)` takes a pack and two 32-byte ids and returns the XML bytes for the caller to gzip; `deepDiff(daw,
+pack, fromTreeId, toTreeId, options?)` takes a Text-leaf-only pack, two 32-byte tree ids and optional `{ fromMeta,
+toMeta, samplesReplaced }` and returns `DeepDiff`. `daw` is
 a name from `DAWS` (`"ableton"` = index 0, the registry order). Both copy their inputs into `dit_alloc` memory and
 free it, copy the result out and free its handle. A failing export throws `DitError` carrying `code`
 (`DitErrorCode`: 1 malformed, 2 corrupt, 3 unsupported, 4 bad argument).

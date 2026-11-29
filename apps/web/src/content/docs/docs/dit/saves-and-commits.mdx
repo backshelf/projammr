@@ -1,6 +1,6 @@
 ---
 title: Saves, commits and branches
-description: How dit watches open Ableton Live sets, filters view-only saves, diffs structure, creates commits and checkpoints, tracks time in a set and restores earlier commits as branches.
+description: How dit watches Ableton Live sets, computes offline deep diffs, creates commits and checkpoints, manages branches, syncs across computers, tracks renames and restores earlier commits.
 sidebar:
   order: 30
 ---
@@ -18,7 +18,8 @@ There are three ways to start tracking a Live project folder:
 - **Open a set in Live:** when dit sees an open `.als` set inside an untracked project folder, the panel offers to track
   it and asks which Projammr project it belongs to.
 - **Track a folder manually:** open the `⋯` menu in the dit panel and choose **Track a folder…**, or run `dit init`
-  inside the folder.
+  inside the folder (pass `--project <name>` to bind it to a Projammr project immediately, or run `dit adopt` later to
+  bind and adopt sets into specific sessions or tracks).
 - **Bring in existing projects in bulk:** use [Bring in projects](/docs/dit/backfill/) to import an entire folder tree
   along with each project's `Backup/` history.
 
@@ -27,11 +28,11 @@ When a folder is adopted, dit records an initial save of every `.als` file insid
 
 ## Automatic saves
 
-While dit is running, it watches every tracked project folder using macOS file-system events:
+While dit is running, it watches every tracked project folder using native file-system events:
 
-1. When you save in Live (`⌘S`), dit waits briefly for the write to settle (2 seconds after the last file event, capped
-   at 10 seconds during a burst). If Live is still mid-write, dit retries on a backoff ladder without storing a half-written
-   file.
+1. When you save in Live (`⌘S` on macOS, `Ctrl+S` on Windows), dit waits briefly for the write to settle (2 seconds
+   after the last file event, capped at 10 seconds during a burst). If Live is still mid-write, dit retries on a backoff
+   ladder without storing a half-written file.
 2. dit decodes the `.als` file, splits it into tracks and sections, parses its metadata (tempo, key, time signature,
    tracks, devices, third-party plugins, clips, scenes and sample references), and writes only the parts that changed
    into `.dit/objects/`.
@@ -64,24 +65,39 @@ are uploaded to your Projammr server is controlled per repository with `dit conf
 every repository by your instance administrator. Commits push immediately; sample blobs upload in a follow-up phase so
 large sample folders never delay a commit.
 
-## The skyline and structural diffs
+## The skyline, structural diffs and offline deep diffs
 
-When a tracked set is open in Live, clicking the menu bar icon (or pressing your global shortcut from **Settings**) opens
-the set screen:
+When a tracked set is open in Live, clicking the tray/menu bar icon (or pressing your global shortcut from **Settings**)
+opens the set screen:
 
-- **Masthead:** shows the set name, current branch, how long you have spent in the set since the last commit, and an
-  **Open on the web** link once the set has been pushed.
+- **Masthead:** shows the linked song title (when assigned to a track), the set name, an interactive **branch picker**,
+  **Merge** and **Rebase** actions (when the set has more than one branch), how long you have spent in the set since the
+  last commit, and an **Open on the web** / **Open song on the web** link once the set has been pushed.
 - **Skyline:** draws one bar per track in Live's own track colours, with bar height reflecting how many devices sit on
   each track, plus groups underneath and returns and master on the right. Tracks added, removed or modified since the
   last commit are highlighted. Move through the skyline with `←` / `→` / `Home` / `End` or hover a bar to read its
   changes (for example `Bass · +EQ Eight`). When Live's `dit` script is connected, live edits appear in the skyline
   before you even commit.
+- **Expandable per-track deep diffs (offline):** beneath the skyline, changed tracks appear as compact expandable rows
+  (showing up to 5 tracks at first with a toggle for the rest). Expanding any track lazily runs dit's local deep diff
+  against `.dit/objects/` — completely offline, without reading opaque plugin blobs — to reveal:
+  - **Mixer, routing & freeze:** volume (dB), pan, mute, named return sends, audio/MIDI input and output routing, and
+    track freeze state.
+  - **Devices & parameters:** added, removed or changed stock devices and plugins, bypass toggles, parameter before →
+    after transitions, plus **Preset / state changed** badges for edited plugin blobs and **Rack chain edited** badges for
+    edited racks.
+  - **Clips & MIDI:** added, removed or modified audio and MIDI clips with bar ranges, locator names, sample filenames
+    and MIDI note summaries (note count delta, pitch range and polyphony).
+  - **Automation & set sections:** added, removed or changed automation lanes plus section-level changes (such as Master
+    track, Locators or Scenes) and replaced samples.
+  - The same deep-diff breakdown is also available on the web for pushed saves on [Sessions](/docs/guide/sessions/) and
+    [Save history](/docs/guide/session-history/).
 - **Saves list:** lists each save since your last commit, with diff chips for tempo, time signature, key, tracks,
   renames, devices, clips, scenes, samples and Live version, plus a dot showing whether the save has pushed to your hub.
 
 ## Writing commits
 
-Saves happen automatically every time you press `⌘S`. **Commits** are the named milestones you choose to mark — like
+Saves happen automatically every time you save in Live. **Commits** are the named milestones you choose to mark — like
 finishing a drum arrangement, locking a vocal pass or bouncing a mix for feedback.
 
 <Steps>
@@ -94,12 +110,19 @@ finishing a drum arrangement, locking a vocal pass or bouncing a mix for feedbac
    type your own message. Leaving the box blank uses the default summary (or `Initial commit` on a branch's first
    commit).
 
-3. Press `⌘↩` to commit. dit records the commit pointing at the latest save and pushes it to Projammr in the background.
+3. Press `⌘↩` (macOS) or `Ctrl+Enter` (Windows / Linux) to commit. dit records the commit pointing at the latest save
+   and pushes it to Projammr in the background.
 
 </Steps>
 
 If nothing has changed since your last commit (or only view-only saves landed), dit reports **Nothing to commit** and
 refuses an empty commit.
+
+From the terminal, `dit commit` also supports:
+
+- `--track <title>`: links the pushed session to a Projammr track with that title (creating the track when absent).
+- `--rename-of <old-file>`: re-points an existing tracked set's lineage to a renamed `.als` file before committing (see
+  [Renaming sets without losing history](#renaming-sets-without-losing-history)).
 
 ### Conventional commits and AI messages
 
@@ -122,8 +145,8 @@ dit uses a single-line conventional commit convention tailored for music product
   `mix(chords): added glue compression and eq tweaks to main synths` or `mix: added compressor to 15-serum 2`).
 
 To generate commit messages on demand from your set diff, configure any OpenAI-compatible provider in **Settings › AI**
-(OpenRouter, Gemini, local Ollama / LM Studio, or a custom endpoint — API keys stay in macOS Keychain, never in
-`config.toml`), then click **Generate** in the commit box or run `dit commit --ai` from the terminal.
+(OpenRouter, Gemini, local Ollama / LM Studio, or a custom endpoint — API keys stay in your OS credential store, never
+in `config.toml`), then click **Generate** in the commit box or run `dit commit --ai` from the terminal.
 
 ### Automatic checkpoints
 
@@ -138,10 +161,10 @@ no non-view-only changes compared with the previous commit.
 
 ## Time in a set
 
-dit tracks how long each set is open on your Mac and stores the spans in `.dit/time/<set-id>/<branch>`:
+dit tracks how long each set is open on your computer and stores the spans in `.dit/time/<set-id>/<branch>`:
 
 - Signals are prioritised from best to fallback: Live's `dit` control-surface script, Live's log, Live's window title
-  (when Screen Recording is allowed), and save activity.
+  (on macOS when Screen Recording is allowed, or directly on Windows), and save activity.
 - A span ends after **15 minutes** without activity (stamped at the time of the last activity, not 15 minutes later).
   While Live's transport is playing (reported by the `dit` script), the set counts as continuously active.
 - Progress is flushed at least once a minute and pushed to your Projammr hub alongside saves. Run `dit time` in a
@@ -151,8 +174,9 @@ dit tracks how long each set is open on your Mac and stores the spans in `.dit/t
 
 Every set starts on its `main` branch — the set's original `.als` file (for example `halogen long outro.als`).
 
-When you want to try a different arrangement or restore an older version without overwriting your current set, dit
-creates a **branch** as a sibling file in the same project folder using the `@branch` naming convention:
+When you want to try a different arrangement, work in parallel on another machine, or restore an older version without
+overwriting your current set, dit creates a **branch** as a sibling file in the same project folder using the `@branch`
+naming convention:
 
 ```text
 Halogen Project/
@@ -163,23 +187,79 @@ Halogen Project/
 - Both files share the same set ID and history lineage in `.dit/`, while keeping independent save logs and branch heads.
 - Open `halogen long outro @alt-outro.als` in Live and save as usual — dit automatically records saves to the
   `alt-outro` branch.
-- From the terminal, create a branch from any commit with `dit checkout <commit-prefix> -b <branch-name>`. Branch names
-  can be 1–64 characters using letters, digits, spaces, `-`, `_` or `.` (cannot be `main` or start/end with a space or
-  `.`).
+- Branch names can be 1–64 characters using letters, digits, spaces, `-`, `_` or `.` (cannot be `main`, start/end with
+  a space or `.`, or use Windows reserved device names like `CON` or `NUL`).
 
-## Restoring earlier commits
+### Managing branches in the dit app and CLI
 
-Every committed save pushed to Projammr can be brought back onto any tracked Mac — including commits pushed from a
-different computer.
+- **In the dit panel:** click the branch chip in the set masthead to open the **branch picker**. You can switch to
+  another branch (opens its `.als` file in Live; refuses cleanly if Live currently holds the active set open) or create
+  a new branch inline with live name validation.
+- **In the terminal:**
+  - `dit branch` lists every active branch of each set with head commit, save count and dirty/open indicators.
+  - `dit branch <name>` creates a new branch from `main`'s head (or latest save), or pass `--from <commit>` to branch
+    from a specific commit prefix.
+  - `dit checkout <branch>` opens an existing branch's `.als` file in Live (add `--no-open` to print its path instead);
+    `dit checkout <commit> -b <name>` materialises `<commit>` as a new branch file.
+  - `dit branch -m <old> <new>` renames a non-`main` branch locally and on the hub (refusing if Live holds the file
+    open).
+  - `dit branch -d <name>` deletes a non-`main` branch locally (pass `--keep-file` to leave the `.als` file on disk) and
+    soft-deletes it on the hub, preserving all its commits and saves in Projammr.
+  - `dit log --branch <name>` inspects the commit log of a specific branch.
 
-- **From Projammr:** open a session's [save history](/docs/guide/session-history/) and restore a commit. Your browser
-  hands a `projammr://dit/checkout/<commit-id>` link to dit, which opens the **Restore** screen in the menu bar panel.
-- **From the terminal:** run `dit restore <commit-id>` (with an optional `--name <branch>`).
+When you are ready to bring edits from one branch into another, see [Merging and rebasing](/docs/dit/merging-and-rebasing/).
 
-dit checks whether this Mac already has the commit's objects locally; if not, it fetches only the missing ancestor
-commits, trees, leaves and chunks from your Projammr hub and verifies every SHA-256 hash before writing anything. It then
-materialises the set as a new `@branch` file (named `restore-<7 hex>` by default, or the name you enter) and opens it in
-Ableton Live.
+## Syncing across computers (`clone`, `fetch` and `pull`)
+
+Because Projammr holds every pushed commit, tree, save and (when enabled) sample object, you can work on the same Live
+project across multiple computers:
+
+- **`dit clone <url-or-id> [<dir>]`:** clones a repository from your signed-in Projammr instance (accepting a hub repo
+  URL such as `https://<host>/repos/<id>` or a numeric repo ID) into `<dir>` (or `<Repo Name> Project` inside the
+  current directory). Downloads all branch histories, materialises each set's branches and held `Samples/`, binds the
+  remote and registers the folder in `repos.toml`.
+- **`dit fetch [<set>]`:** fetches remote tracking refs (`.dit/refs/remotes/hub/<set-id>/<branch>`) and any missing
+  commits/objects from the hub without touching your working `.als` files.
+- **`dit pull [<set>] [--branch <name>]`:** fetches from the hub and applies remote updates safely:
+  - When a local branch is **clean** (no uncommitted edits), **closed in Live**, and behind the hub, dit fast-forwards
+    its ref and updates the working `.als` file in place.
+  - When the local branch has **uncommitted edits**, has **diverged** from the hub, is **currently open in Live**, or an
+    untracked file already sits at the target path, dit never overwrites your work. Instead, it writes the hub's version
+    as a non-destructive sibling branch file named `<stem> @hub-<YYYY-MM-DD>.als` so you can audition, compare or merge
+    the two safely.
+- **`dit remote` / `dit remote -v` / `dit remote set <url>`:** inspect the repository's bound hub remote offline (`-v`
+  prints the full instance URL and repo ID), or re-point a bound repository after moving your Projammr instance to a new
+  domain.
+
+## Renaming sets without losing history
+
+Ableton producers frequently use **Save Live Set As…** or rename `.als` files as a song evolves. dit detects renames
+without splitting your session history into two separate sessions:
+
+- **Automatic rename proposals in the dit app:** when a tracked main `.als` file disappears and settles as gone, and an
+  untracked `.als` file settles in the same project folder within two minutes with high structural similarity (matching
+  tracks, devices, tempo, key, time signature, clips and scenes), the panel shows a **Set renamed?** card. Choose
+  **Keep history** to move the set's lineage and hub session to the new filename, or **Track as new set** to mark the
+  old session missing and track the new file separately.
+- **Explicit rename from the CLI:** after saving or renaming a set to a new file, run
+  `dit commit --rename-of <old-file> [<new-file>]` to re-point `.dit/sets.toml` and sync the rename to the hub session
+  under the same set ID before recording the new commit.
+
+## Restoring earlier commits (and clone-on-restore)
+
+Every committed save pushed to Projammr can be brought back onto any online computer running dit — including a computer
+that has **never tracked that repository locally**.
+
+- **From Projammr:** open a session's [save history](/docs/guide/session-history/) and choose **Restore** on a commit.
+  Your browser hands a `projammr://dit/checkout/<commit-id>` link to dit, which opens the **Restore as a new branch**
+  screen in the panel.
+  - If this computer already tracks the repository, dit fetches only the missing objects, verifies every SHA-256 hash,
+    materialises `<stem> @<branch>.als` (default `restore-<7 hex>`) and opens it in Live.
+  - If this computer does **not** track the repository yet, the Restore screen lets you pick a parent folder and choose
+    **Clone and restore** — cloning the repository into `<Repo Name> Project`, checking out the commit as a new branch,
+    registering the repo for watching, and opening the set in Live.
+- **From the terminal:** run `dit restore <commit-id>` (with an optional `--name <branch>`) inside the tracked project
+  folder.
 
 <Aside>
   Restoring **never overwrites** an existing set file. If a file with that

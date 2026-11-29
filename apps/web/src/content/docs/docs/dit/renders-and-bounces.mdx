@@ -1,6 +1,6 @@
 ---
 title: Bounces and renders
-description: How dit detects new audio bounces, pairs WAV and MP3 exports, plays inline previews and remembers rejected files and folders across Macs.
+description: How dit detects new audio bounces, pairs WAV and MP3 exports, plays inline previews and remembers rejected files and folders across computers.
 sidebar:
   order: 40
 ---
@@ -29,7 +29,7 @@ While dit is signed in to a Projammr instance, its render watcher listens for ne
    and whether it meets the 30-second length floor.
 
 Files that do not relate to a tracked set are dropped quietly. Matching files appear under **New bounce** in the dit
-panel (and show a `♪` glyph in the menu bar, along with a macOS notification offering **Add as version**).
+panel (and show a `♪` indicator in the menu bar on macOS, along with a desktop notification offering **Add as version**).
 
 <Aside>
   dit does not scan your home folder on launch. Only bounces written (or
@@ -48,8 +48,8 @@ Each **New bounce** card shows:
 ### Inline audio preview and keyboard shortcuts
 
 Click the play button on any card — or press `Space` while the card is selected — to audition the bounce right inside the
-panel without opening Finder. Playback starts one-third of the way into the file so you hear the mix straight away
-instead of a silent intro, and stops automatically if the panel loses focus.
+panel without opening your file manager. Playback starts one-third of the way into the file so you hear the mix straight
+away instead of a silent intro, and stops automatically if the panel loses focus.
 
 Inside the **New bounce** list, you can work without a mouse:
 
@@ -96,8 +96,8 @@ Every card offers four decisions:
   the set you pick.
 - **Not a bounce** (`N`): records the file's fingerprint (`dit:<size>:<sha256 of first and last 64 KiB>`) and syncs it to
   your Projammr account. Because the rejection is by content fingerprint and synced across your account, that file is
-  never proposed again on **any** Mac you sign in to — even if you rename or move it.
-- **Never here**: records the file's folder for **this Mac** (and syncs the per-machine list to your hub) so nothing
+  never proposed again on **any** computer you sign in to — even if you rename or move it.
+- **Never here**: records the file's folder for **this computer** (and syncs the per-machine list to your hub) so nothing
   written in that folder is proposed again on that computer.
 
 ### Undoing a rejection
@@ -107,4 +107,5 @@ You can reverse either rejection at any time in **Settings → Bounces**:
 - **Files marked Not a bounce** lists rejected files with a **Forget** button on each.
 - **Folders marked Never here** lists ignored folders with a **Forget** button on each.
 
-You can also list, accept and reject bounces from the terminal with [`dit renders`](/docs/dit/cli/#bounces-backfill-and-live-integration).
+You can also list, accept, reject, add and scan bounces from the terminal with
+[`dit renders`](/docs/dit/cli/#bounces-cover-artwork-backfill-and-live-integration).

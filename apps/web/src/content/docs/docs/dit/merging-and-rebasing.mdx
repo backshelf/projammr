@@ -1,0 +1,148 @@
+---
+title: Merging and rebasing
+description: Combine Ableton Live branches with 3-way track-level XML merging, commit rebasing, Live open-file guards and the dit conflict resolution screen.
+sidebar:
+  order: 35
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+When two branches of an Ableton Live set diverge — for example, you arrange a new drum section on `main` while editing
+vocals or synths on `alt-mix`, or two machines saved commits offline — dit lets you **merge** or **rebase** those
+branches directly at the Ableton Live track level without losing plugin states or corrupting the `.als` XML.
+
+## How 3-way Ableton Live XML merging works
+
+dit splits every `.als` file into tracks (`AudioTrack`, `MidiTrack`, `GroupTrack`, `ReturnTrack`) and set sections
+(`MasterTrack`/`MainTrack`, `Scenes`, `Locators`, `Transport`, and header/footer gaps), using the same volatile-value
+masking used by saves and diffs:
+
+1. **Find the merge base:** dit walks both `parent` and `mergeParent` commit links to find the lowest common ancestor
+   (`LCA`) of the two branch heads.
+2. **Compare masked track digests:** for each track and section, dit compares its masked digest across `(base, ours,
+theirs)`. Because volatile view state and internal IDs are masked out, merely scrolling or zooming in Live never
+   causes false conflicts.
+   - Tracks changed on **only one side** are taken automatically (additions, edits and deletions from `theirs` apply
+     cleanly while untouched `ours` tracks pass through byte for byte).
+   - Opaque binary plugin leaves (`ProcessorState`, `ControllerState`, `Buffer`) are never parsed or altered — they pass
+     through verbatim.
+   - Tracks modified on **both sides** (or modified on one side and deleted on the other) are reported as track-level
+     conflicts so you can choose **Keep ours** or **Keep theirs** for each conflicting track.
+3. **Remap IDs and validate Live invariants:** before writing a merged `.als` file, dit remaps colliding internal IDs
+   from incoming tracks and checks every Ableton Live XML invariant:
+   - balanced XML tag structure and clean round-trip through `split` / `join` / `parse`;
+   - zero duplicate `PointeeId` values across `Pointee`, `*AutomationTarget`, `*ModulationTarget` and
+     `ControllerTargets.*`, with `<LiveSet><NextPointeeId>` strictly greater than the highest `PointeeId`;
+   - unique track IDs, `ReturnTrack`s ordered last, and contiguous flat and nested `GroupTrack` membership;
+   - `<SendsPre>` / `<TrackSendHolder>` parity with the `ReturnTrack` count and `<Scenes>` / `<ClipSlotList>` /
+     `<GroupTrackSlot>` parity;
+   - valid `EnvelopeTarget/PointeeId` references and cross-track routing / sidechain targets with no self-loops; and
+   - container-local uniqueness for `<Devices>`, `<ArrangerAutomation><Events>`, and MIDI clip `NoteId` /
+     `NoteIdGenerator/NextId`.
+
+If any invariant fails, dit refuses the merge and leaves your working `.als` file untouched.
+
+## Ableton Live open-file guard
+
+Ableton Live keeps its open set in memory and overwrites disk on save. To prevent silent data loss, **both the dit app
+and CLI refuse to write a merged or rebased set file while Live currently has the target branch file open**.
+
+- **In the CLI:** `dit merge`, `dit merge --continue`, `dit rebase` and `dit rebase --continue` stop immediately and ask
+  you to close the file in Ableton Live before retrying.
+- **In the dit app:** starting a merge or rebase refuses cleanly if the target file is open in Live. On the conflict
+  resolution screen, if Live still holds the target file open, a **waiting banner** appears and disables **Complete
+  merge** / **Continue rebase** — and clears automatically the moment you close the set in Live.
+
+## Merging and rebasing in the dit app
+
+When an open set has more than one branch, the set screen masthead displays **Merge** and **Rebase** pickers beside the
+branch switcher:
+
+- **Merge (`Merge into <current>`):** chooses another branch to merge into the current branch.
+  - If the branches are already up to date or can fast-forward cleanly, dit updates the branch immediately and queues a
+    push to Projammr.
+  - If both sides edited different tracks, dit creates a two-parent merge commit, updates the `.als` file and queues a
+    push.
+  - If both sides modified the same track or section, dit saves `.dit/MERGE_STATE` and opens the **Resolve merge
+    conflicts** screen.
+- **Rebase (`Rebase <current> onto`):** replays each commit on the current branch since the common ancestor onto the
+  chosen base branch in oldest-first order (branches containing merge commits cannot be rebased).
+  - If a replayed commit conflicts on one or more tracks, dit saves `.dit/REBASE_STATE` without modifying the target
+    branch ref, save log or working file, and opens the **Resolve rebase conflicts** screen.
+
+### The conflict resolution screen
+
+When a merge or rebase pauses on conflicts, the panel switches to **Resolve merge conflicts** or **Resolve rebase
+conflicts**:
+
+<Steps>
+
+1. **Review progress:** the header shows how many conflicts have been decided (`resolved / total`) alongside a progress
+   bar. During a multi-commit rebase, it also shows which commit step is being replayed (`Commit X of Y` / `Step X/Y`).
+
+2. **Compare both sides per track:** each conflicting track lists both branches side by side (`ours` vs `theirs`) with
+   track colour swatch, name, track kind, device chain and structured deep diff details (mixer, devices, clips and
+   automation) showing what each branch changed since the common base.
+
+3. **Pick a side:** select **Keep ours** or **Keep theirs** for every conflicting track. Each pick is persisted
+   immediately to `.dit/MERGE_STATE` or `.dit/REBASE_STATE`.
+
+4. **Complete or abort:**
+   - Once every conflict has a pick (and the target set is closed in Live), click **Complete merge** or **Continue
+     rebase**. For a rebase, dit advances to the next commit in the queue and either pauses again on its conflicts or
+     finishes and pushes the rebased branch.
+   - Click **Abort** at any time to cancel the operation cleanly, clear `.dit/MERGE_STATE` or `.dit/REBASE_STATE`, and
+     leave the target branch ref and working file at its original state.
+
+</Steps>
+
+## Merging and rebasing from the CLI
+
+Every merge and rebase workflow is also available from the terminal (and interoperates with the dit app through the same
+`.dit/MERGE_STATE` and `.dit/REBASE_STATE` files):
+
+### Merging a branch
+
+```sh
+# Merge branch `alt-drums` into `main` (or pass --set "Song @other" to merge into another branch)
+dit merge alt-drums
+```
+
+If conflicts occur, `dit merge` prints each conflicting track's conflict key (for example `track:AudioTrack:1` or
+`section:MasterTrack`) and pauses with exit code `1`. Resolve conflicts with `--pick` and `--continue`, or cancel with
+`--abort`:
+
+```sh
+# Pick a side for each conflict key and finish the merge
+dit merge --continue --pick track:AudioTrack:1=ours --pick track:MidiTrack:4=theirs
+
+# Or cancel the paused merge
+dit merge --abort
+```
+
+You can also pass `--pick <key>=ours|theirs` directly on the initial `dit merge <branch>` command when you already know
+which side should win.
+
+### Rebasing a branch
+
+```sh
+# Replay commits from `alt-drums` onto `main`
+dit rebase main --set "Song @alt-drums"
+```
+
+When a replayed commit hits track conflicts, resolve that commit's conflicts and continue to the next commit, or abort
+to restore the original branch head and working file:
+
+```sh
+dit rebase --continue --pick track:AudioTrack:1=theirs
+
+# Or restore the branch to its original head before the rebase started
+dit rebase --abort
+```
+
+<Aside>
+  Add `--json` to any `dit merge` or `dit rebase` command for structured JSON
+  output containing `status` (`up-to-date`, `fast-forward`, `merged`, `rebased`,
+  `conflicts`, or `aborted`), conflict keys, deep track diffs, and rebase step
+  counts.
+</Aside>
