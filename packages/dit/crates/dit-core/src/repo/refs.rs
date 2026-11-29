@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::layout::{LOGS_DIR, REFS_DIR};
+use super::layout::{LOGS_DIR, REFS_DIR, REMOTE_REFS_DIR};
 use super::{Repo, RepoError, io_error};
 use crate::store::ObjectId;
 
@@ -85,7 +85,7 @@ pub fn check_branch_name(name: &str) -> Result<(), RepoError> {
 /// digits (the ids `register_set` makes are 16 lowercase hex chars). This
 /// keeps a hand-edited `sets.toml` or a caller's id from reaching outside
 /// `.dit/`.
-pub(super) fn check_set_id(id: &str) -> Result<(), RepoError> {
+pub(crate) fn check_set_id(id: &str) -> Result<(), RepoError> {
     if (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         Ok(())
     } else {
@@ -261,4 +261,215 @@ impl Repo {
         let path = self.dit_dir().join(REFS_DIR).join(set_id).join(branch);
         atomic_write(&path, format!("{commit}\n").as_bytes())
     }
+
+    /// Removes a branch's local ref file if present. Caller holds the repo's lock.
+    pub(super) fn remove_ref_unlocked(&self, set_id: &str, branch: &str) -> Result<(), RepoError> {
+        check_set_id(set_id)?;
+        check_branch_name(branch)?;
+        remove_if_exists(&self.dit_dir().join(REFS_DIR).join(set_id).join(branch))
+    }
+
+    /// Moves a branch's local ref file to `new_branch` if present. Caller holds the repo's lock.
+    pub(super) fn rename_ref_unlocked(
+        &self,
+        set_id: &str,
+        old_branch: &str,
+        new_branch: &str,
+    ) -> Result<(), RepoError> {
+        check_set_id(set_id)?;
+        check_branch_name(old_branch)?;
+        check_branch_name(new_branch)?;
+        let dir = self.dit_dir().join(REFS_DIR).join(set_id);
+        rename_if_exists(&dir.join(old_branch), &dir.join(new_branch))
+    }
+
+    /// Removes a branch's save log file if present. Caller holds the repo's lock.
+    pub(super) fn remove_log_unlocked(&self, set_id: &str, branch: &str) -> Result<(), RepoError> {
+        remove_if_exists(&self.log_path(set_id, branch)?)
+    }
+
+    /// Moves a branch's save log file to `new_branch` if present. Caller holds the repo's lock.
+    pub(super) fn rename_log_unlocked(
+        &self,
+        set_id: &str,
+        old_branch: &str,
+        new_branch: &str,
+    ) -> Result<(), RepoError> {
+        let old = self.log_path(set_id, old_branch)?;
+        let new = self.log_path(set_id, new_branch)?;
+        rename_if_exists(&old, &new)
+    }
+
+    /// The last fetched remote tracking commit for a branch (`.dit/refs/remotes/<set_id>/<branch>`).
+    pub fn read_remote_ref(
+        &self,
+        set_id: &str,
+        branch: &str,
+    ) -> Result<Option<ObjectId>, RepoError> {
+        check_set_id(set_id)?;
+        check_branch_name(branch)?;
+        let path = self
+            .dit_dir()
+            .join(REMOTE_REFS_DIR)
+            .join(set_id)
+            .join(branch);
+        let Some(text) = read_optional(&path)? else {
+            return Ok(None);
+        };
+        Ok(Some(text.trim().parse()?))
+    }
+
+    /// Points a remote tracking ref (`.dit/refs/remotes/<set_id>/<branch>`) at `commit`.
+    pub fn write_remote_ref(
+        &self,
+        set_id: &str,
+        branch: &str,
+        commit: &ObjectId,
+    ) -> Result<(), RepoError> {
+        let _lock = self.lock()?;
+        self.write_remote_ref_unlocked(set_id, branch, commit)
+    }
+
+    /// `write_remote_ref` for a caller that already holds the repo's lock.
+    pub(super) fn write_remote_ref_unlocked(
+        &self,
+        set_id: &str,
+        branch: &str,
+        commit: &ObjectId,
+    ) -> Result<(), RepoError> {
+        check_set_id(set_id)?;
+        check_branch_name(branch)?;
+        let path = self
+            .dit_dir()
+            .join(REMOTE_REFS_DIR)
+            .join(set_id)
+            .join(branch);
+        atomic_write(&path, format!("{commit}\n").as_bytes())
+    }
+
+    /// Removes a remote tracking ref if present. Caller holds the repo's lock.
+    pub(super) fn remove_remote_ref_unlocked(
+        &self,
+        set_id: &str,
+        branch: &str,
+    ) -> Result<(), RepoError> {
+        check_set_id(set_id)?;
+        check_branch_name(branch)?;
+        remove_if_exists(
+            &self
+                .dit_dir()
+                .join(REMOTE_REFS_DIR)
+                .join(set_id)
+                .join(branch),
+        )
+    }
+
+    /// Moves a remote tracking ref to `new_branch` if present. Caller holds the repo's lock.
+    pub(super) fn rename_remote_ref_unlocked(
+        &self,
+        set_id: &str,
+        old_branch: &str,
+        new_branch: &str,
+    ) -> Result<(), RepoError> {
+        check_set_id(set_id)?;
+        check_branch_name(old_branch)?;
+        check_branch_name(new_branch)?;
+        let dir = self.dit_dir().join(REMOTE_REFS_DIR).join(set_id);
+        rename_if_exists(&dir.join(old_branch), &dir.join(new_branch))
+    }
+
+    /// Every remote tracking branch recorded for `set_id` under `.dit/refs/remotes/<set_id>/`.
+    pub fn remote_branches(&self, set_id: &str) -> Result<BTreeMap<String, ObjectId>, RepoError> {
+        check_set_id(set_id)?;
+        let dir = self.dit_dir().join(REMOTE_REFS_DIR).join(set_id);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(error) => return Err(io_error(error)),
+        };
+        let mut refs = BTreeMap::new();
+        for entry in entries {
+            let entry = entry.map_err(io_error)?;
+            let name = entry.file_name();
+            let Some(branch) = name.to_str() else {
+                continue;
+            };
+            if branch.starts_with(".tmp-") || check_branch_name(branch).is_err() {
+                continue;
+            }
+            if let Some(id) = self.read_remote_ref(set_id, branch)? {
+                refs.insert(branch.to_string(), id);
+            }
+        }
+        Ok(refs)
+    }
+
+    /// Registers a set with a known `set_id` and main file path in `sets.toml` (used by `clone`/`pull`),
+    /// optionally registering a non-`main` branch file, setting its save log, and updating local/remote refs
+    /// under one lock hold.
+    #[cfg(feature = "remote")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn record_synced_branch(
+        &self,
+        set_id: &str,
+        main_rel: &str,
+        branch: &str,
+        branch_rel: Option<&str>,
+        head_commit: Option<&ObjectId>,
+        remote_commit: Option<&ObjectId>,
+        saves: &[ObjectId],
+    ) -> Result<(), RepoError> {
+        check_set_id(set_id)?;
+        check_branch_name(branch)?;
+        let _lock = self.lock()?;
+        let mut sets = self.read_sets()?;
+        sets.sets
+            .entry(set_id.to_string())
+            .or_insert_with(|| main_rel.to_string());
+        if branch != MAIN_BRANCH {
+            let rel = branch_rel
+                .map(str::to_string)
+                .unwrap_or_else(|| super::checkout::branch_file_name(main_rel, branch));
+            sets.branches
+                .entry(set_id.to_string())
+                .or_default()
+                .insert(branch.to_string(), rel);
+        }
+        if !saves.is_empty() {
+            let mut log = self.log(set_id, branch)?;
+            for save in saves {
+                if !log.contains(save) {
+                    log.push(*save);
+                }
+            }
+            self.write_log(set_id, branch, &log)?;
+        }
+        if let Some(commit) = head_commit {
+            self.write_ref_unlocked(set_id, branch, commit)?;
+        }
+        if let Some(commit) = remote_commit {
+            self.write_remote_ref_unlocked(set_id, branch, commit)?;
+        }
+        write_sets(&self.dit_dir(), &sets)
+    }
+}
+
+/// Removes `path`, ignoring `NotFound`.
+pub(super) fn remove_if_exists(path: &Path) -> Result<(), RepoError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(io_error(error)),
+    }
+}
+
+/// Moves `from` to `to` when `from` exists, writing `to` atomically before removing `from`.
+pub(super) fn rename_if_exists(from: &Path, to: &Path) -> Result<(), RepoError> {
+    let bytes = match fs::read(from) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(io_error(error)),
+    };
+    atomic_write(to, &bytes)?;
+    remove_if_exists(from)
 }

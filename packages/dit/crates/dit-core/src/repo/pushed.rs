@@ -143,4 +143,36 @@ impl Repo {
             .join(PUSHED_DIR)
             .join(format!("{set_id}.json")))
     }
+
+    /// Removes `branch` from a set's pushed record, if one exists. Caller holds the repo's lock.
+    pub(super) fn remove_pushed_branch_unlocked(
+        &self,
+        set_id: &str,
+        branch: &str,
+    ) -> Result<(), RepoError> {
+        let Some(mut pushed) = self.pushed(set_id)? else {
+            return Ok(());
+        };
+        if pushed.branches.remove(branch).is_some() {
+            self.write_pushed_unlocked(set_id, &pushed)?;
+        }
+        Ok(())
+    }
+
+    /// Renames `old_branch` to `new_branch` inside a set's pushed record, if present. Caller holds the repo's lock.
+    pub(super) fn rename_pushed_branch_unlocked(
+        &self,
+        set_id: &str,
+        old_branch: &str,
+        new_branch: &str,
+    ) -> Result<(), RepoError> {
+        let Some(mut pushed) = self.pushed(set_id)? else {
+            return Ok(());
+        };
+        if let Some(state) = pushed.branches.remove(old_branch) {
+            pushed.branches.insert(new_branch.to_string(), state);
+            self.write_pushed_unlocked(set_id, &pushed)?;
+        }
+        Ok(())
+    }
 }

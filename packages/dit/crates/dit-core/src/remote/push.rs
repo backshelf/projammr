@@ -496,6 +496,72 @@ pub fn pending(repo: &Repo, set: Option<&str>) -> Result<Vec<Pending>, RepoError
     Ok(pending)
 }
 
+/// Resolves a project the signed-in user belongs to: by exact name first,
+/// then case-insensitively, or the user's sole project when `name` is `None`.
+pub fn resolve_project(remote: &Remote, name: Option<&str>) -> Result<Project, PushError> {
+    choose_project(
+        hub::projects(remote)?,
+        name,
+        remote.client().instance().host(),
+    )
+}
+
+/// Resolves `project_name` (or the user's sole project when `None`), creates
+/// or fetches the hub repo named after `repo`'s folder in that project, and
+/// writes `[remote]` in `.dit/config.toml` (`dit init --project <name>`).
+/// If `repo` is already bound to this instance, returns its existing binding
+/// without creating a second hub repo.
+pub fn bind_to_project(
+    repo: &Repo,
+    remote: &Remote,
+    project_name: Option<&str>,
+) -> Result<Bound, PushError> {
+    if let Some(binding) = repo.remote_binding()? {
+        signed_in_to(remote, &binding)?;
+        let hub_repo = hub::repo(remote, binding.repo)?;
+        let project = hub::projects(remote)?
+            .into_iter()
+            .find(|p| p.id == hub_repo.project_id)
+            .map(|p| p.name)
+            .unwrap_or_default();
+        return Ok(Bound {
+            project,
+            repo_id: binding.repo,
+        });
+    }
+    let (bound, _) = bind(repo, remote, project_name)?;
+    Ok(bound)
+}
+
+/// Links a pushed set of `repo` to the hub track titled `title` (creating the
+/// track in the repo's project if no non-archived track matches by title).
+/// Intended for `dit commit --track <title>` after the set has been adopted/pushed.
+pub fn link_set_track(
+    repo: &Repo,
+    remote: &Remote,
+    set_id: &str,
+    title: &str,
+) -> Result<hub::AssignedTrack, PushError> {
+    let binding = repo.remote_binding()?.ok_or(PushError::NotBound)?;
+    signed_in_to(remote, &binding)?;
+    let hub_repo = hub::repo(remote, binding.repo)?;
+    let session_id = match repo.pushed_to(set_id, &binding)? {
+        Some(pushed) => pushed.session_id,
+        None => hub_repo
+            .sets
+            .iter()
+            .find(|set| set.dit_set_id == set_id)
+            .map(|set| set.session_id)
+            .ok_or_else(|| PushError::NoSuchSet(set_id.to_string()))?,
+    };
+    Ok(hub::assign_track_by_title(
+        remote,
+        hub_repo.project_id,
+        session_id,
+        title,
+    )?)
+}
+
 /// Creates the hub repo for an unbound repo, named after its folder, in the chosen project, and binds the repo to it.
 fn bind(
     repo: &Repo,

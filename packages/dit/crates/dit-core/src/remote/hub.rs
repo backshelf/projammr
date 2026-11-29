@@ -1,7 +1,7 @@
 //! The hub's repo endpoints as typed calls: the bodies a push sends and the answers it reads.
 
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{Remote, RemoteError, upload_timeout};
 use crate::meta::{SampleRef, SetMeta};
@@ -11,42 +11,216 @@ use crate::store::ObjectId;
 /// The most hashes one `objects/missing` request may ask about.
 const MISSING_CHUNK: usize = 10_000;
 
+/// Deserializes a JSON timestamp that may arrive as an ISO-8601 string or as
+/// integer epoch milliseconds (used in some fixtures).
+fn deserialize_flexible_timestamp<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Value {
+        Str(String),
+        Int(i64),
+        Null,
+    }
+    match Value::deserialize(deserializer)? {
+        Value::Str(s) => Ok(s),
+        Value::Int(ms) => Ok(ms.to_string()),
+        Value::Null => Ok(String::new()),
+    }
+}
+
+/// Percent-encodes a URL path segment or query parameter value (RFC 3986
+/// unreserved characters stay literal).
+pub(super) fn encode_uri_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
+        if unreserved {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 /// A project the signed-in user belongs to.
-#[derive(Debug, Deserialize)]
-pub(super) struct Project {
-    pub(super) id: i64,
-    pub(super) name: String,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: i64,
+    pub name: String,
 }
 
 /// The projects the signed-in user belongs to.
-pub(super) fn projects(remote: &Remote) -> Result<Vec<Project>, RemoteError> {
+pub fn projects(remote: &Remote) -> Result<Vec<Project>, RemoteError> {
     remote.get("/me/projects")
 }
 
-/// A set a hub repo has adopted, and the session that holds it.
-#[derive(Debug, Deserialize)]
+/// A branch tip summary returned inside `GET /repos/:id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AdoptedSet {
-    pub(super) dit_set_id: String,
-    pub(super) session_id: i64,
+pub struct HubBranchTip {
+    pub commit_id: i64,
+    pub message: String,
+    #[serde(default, deserialize_with = "deserialize_flexible_timestamp")]
+    pub committed_at: String,
+}
+
+/// One active branch of a set returned inside `GET /repos/:id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubRepoBranch {
+    pub name: String,
+    #[serde(default)]
+    pub head_commit_hash: Option<String>,
+    #[serde(default)]
+    pub save_hash: Option<String>,
+    #[serde(default)]
+    pub tip: Option<HubBranchTip>,
+}
+
+/// A set a hub repo has adopted, and the session that holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdoptedSet {
+    pub dit_set_id: String,
+    pub session_id: i64,
+    #[serde(default)]
+    pub session_name: String,
+    #[serde(default)]
+    pub relative_path: Option<String>,
+    #[serde(default)]
+    pub current_branch: Option<String>,
+    #[serde(default)]
+    pub branches: Vec<HubRepoBranch>,
+}
+
+impl AdoptedSet {
+    /// Repo-relative main set path, falling back to `<sessionName>.<default_ext>`
+    /// when `relativePath` is absent or empty.
+    pub fn effective_relative_path(&self, default_ext: &str) -> String {
+        match self.relative_path.as_deref().map(str::trim) {
+            Some(path) if !path.is_empty() => path.replace('\\', "/"),
+            _ => format!("{}.{default_ext}", self.session_name),
+        }
+    }
 }
 
 /// A hub repo with the sets it has adopted and whether it takes sample objects.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct RepoWithSets {
-    pub(super) sets: Vec<AdoptedSet>,
-    pub(super) push_samples: bool,
-    pub(super) push_samples_forced: bool,
+pub struct RepoWithSets {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub project_id: i64,
+    #[serde(default)]
+    pub name: String,
+    pub sets: Vec<AdoptedSet>,
+    pub push_samples: bool,
+    pub push_samples_forced: bool,
 }
 
 impl RepoWithSets {
-    pub(super) fn push_samples(&self) -> PushSamples {
+    pub fn push_samples(&self) -> PushSamples {
         PushSamples {
             enabled: self.push_samples,
             forced: self.push_samples_forced,
         }
     }
+}
+
+/// Answer of `PATCH /repos/:id/sets/:setId/branches/:branch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubRenamedBranch {
+    pub id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub head_commit_hash: Option<String>,
+}
+
+/// Answer of `POST /repos/:id/sets/:setId/rename`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubRenamedSet {
+    pub session_id: i64,
+    pub dit_set_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub local_filepath: Option<String>,
+}
+
+/// A commit record as returned by `GET /commits/:id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubCommitRecord {
+    pub id: i64,
+    pub hash: String,
+    #[serde(default)]
+    pub parent_hash: Option<String>,
+    #[serde(default)]
+    pub save_hash: Option<String>,
+    pub message: String,
+    pub kind: CommitKind,
+    #[serde(default, deserialize_with = "deserialize_flexible_timestamp")]
+    pub committed_at: String,
+    pub branch: String,
+    #[serde(default)]
+    pub dit_set_id: Option<String>,
+    pub repo_id: i64,
+    #[serde(default)]
+    pub repo_name: String,
+    #[serde(default)]
+    pub project_id: i64,
+    pub session_id: i64,
+    #[serde(default)]
+    pub session_name: String,
+}
+
+/// One commit row returned by `GET /sessions/:id/commits`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubSessionCommit {
+    pub id: i64,
+    pub hash: String,
+    #[serde(default)]
+    pub parent_hash: Option<String>,
+    #[serde(default)]
+    pub save_hash: Option<String>,
+    pub branch: String,
+    pub message: String,
+    pub kind: CommitKind,
+    #[serde(default, deserialize_with = "deserialize_flexible_timestamp")]
+    pub committed_at: String,
+    #[serde(default, alias = "authorName")]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub machine_name: Option<String>,
+}
+
+/// A track summary as returned by `GET /projects/:id/tracks/summary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubTrack {
+    pub id: i64,
+    pub title: String,
+    #[serde(default)]
+    pub archived_at: Option<String>,
+}
+
+/// Outcome of linking a session to a track by title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedTrack {
+    pub session_id: i64,
+    pub track_id: i64,
+    pub title: String,
+    /// `true` when a new track was created on the hub; `false` when an existing
+    /// track in the project matched by title.
+    pub created: bool,
 }
 
 /// Sets the hub repo `id`'s push-samples switch; the answer is the repo as `repo` reads it. A viewer, or an instance
@@ -64,10 +238,164 @@ pub(super) fn set_push_samples(
     remote.patch(&format!("/repos/{id}"), &Body { push_samples: on })
 }
 
-/// Asks for the hub repo `id` and the sets it has adopted; an instance that does not hold it, or will not show it to
-/// the signed-in user, refuses.
-pub(super) fn repo(remote: &Remote, id: i64) -> Result<RepoWithSets, RemoteError> {
+/// Asks for the hub repo `id` and the sets it has adopted (`GET /repos/:id`);
+/// an instance that does not hold it, or will not show it to the signed-in
+/// user, refuses.
+pub fn repo(remote: &Remote, id: i64) -> Result<RepoWithSets, RemoteError> {
     remote.get(&format!("/repos/{id}"))
+}
+
+/// Fetches a commit record by id (`GET /commits/:id`).
+pub fn get_commit(remote: &Remote, commit_id: i64) -> Result<HubCommitRecord, RemoteError> {
+    remote.get(&format!("/commits/{commit_id}"))
+}
+
+/// Lists commits of a session (`GET /sessions/:id/commits`), optionally
+/// filtered to `branch`, paginated before `before` (commit id cursor), and
+/// capped at `limit`.
+pub fn list_session_commits(
+    remote: &Remote,
+    session_id: i64,
+    branch: Option<&str>,
+    before: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Vec<HubSessionCommit>, RemoteError> {
+    let mut params = Vec::new();
+    if let Some(limit) = limit {
+        params.push(format!("limit={limit}"));
+    }
+    if let Some(branch) = branch {
+        params.push(format!("branch={}", encode_uri_component(branch)));
+    }
+    if let Some(before) = before {
+        params.push(format!("before={before}"));
+    }
+    let path = if params.is_empty() {
+        format!("/sessions/{session_id}/commits")
+    } else {
+        format!("/sessions/{session_id}/commits?{}", params.join("&"))
+    };
+    remote.get(&path)
+}
+
+/// Renames an active branch on the hub (`PATCH /repos/:id/sets/:setId/branches/:branch`).
+pub fn rename_branch(
+    remote: &Remote,
+    repo_id: i64,
+    set_id: &str,
+    branch: &str,
+    new_name: &str,
+) -> Result<HubRenamedBranch, RemoteError> {
+    #[derive(Serialize)]
+    struct Body<'a> {
+        name: &'a str,
+    }
+    remote.patch(
+        &format!(
+            "/repos/{repo_id}/sets/{}/branches/{}",
+            encode_uri_component(set_id),
+            encode_uri_component(branch),
+        ),
+        &Body { name: new_name },
+    )
+}
+
+/// Soft-deletes a branch on the hub (`DELETE /repos/:id/sets/:setId/branches/:branch`).
+pub fn delete_branch(
+    remote: &Remote,
+    repo_id: i64,
+    set_id: &str,
+    branch: &str,
+) -> Result<(), RemoteError> {
+    remote.delete_ok(&format!(
+        "/repos/{repo_id}/sets/{}/branches/{}",
+        encode_uri_component(set_id),
+        encode_uri_component(branch),
+    ))
+}
+
+/// Renames a set on the hub (`POST /repos/:id/sets/:setId/rename`), keeping its
+/// session, `ditSetId`, lineage and track link intact.
+pub fn rename_set(
+    remote: &Remote,
+    repo_id: i64,
+    set_id: &str,
+    new_file_name: &str,
+    local_filepath: Option<&str>,
+) -> Result<HubRenamedSet, RemoteError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Body<'a> {
+        new_file_name: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        local_filepath: Option<&'a str>,
+    }
+    remote.post(
+        &format!(
+            "/repos/{repo_id}/sets/{}/rename",
+            encode_uri_component(set_id),
+        ),
+        &Body {
+            new_file_name,
+            local_filepath,
+        },
+    )
+}
+
+/// Lists non-archived track summaries in `project_id` (`GET /projects/:id/tracks/summary`).
+pub fn project_tracks(remote: &Remote, project_id: i64) -> Result<Vec<HubTrack>, RemoteError> {
+    let tracks: Vec<HubTrack> = remote.get(&format!("/projects/{project_id}/tracks/summary"))?;
+    Ok(tracks
+        .into_iter()
+        .filter(|track| track.archived_at.is_none())
+        .collect())
+}
+
+/// Links `session_id` to `track_id` (`PATCH /sessions/:id { trackId }`).
+pub fn assign_session_track(
+    remote: &Remote,
+    session_id: i64,
+    track_id: i64,
+) -> Result<(), RemoteError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Body {
+        track_id: i64,
+    }
+    remote.patch::<IgnoredAny>(&format!("/sessions/{session_id}"), &Body { track_id })?;
+    Ok(())
+}
+
+/// Resolves a track in `project_id` by `title` (exact match first, then
+/// case-insensitive), creating it via `POST /tracks` when absent, and links
+/// `session_id` to it via `PATCH /sessions/:id`.
+pub fn assign_track_by_title(
+    remote: &Remote,
+    project_id: i64,
+    session_id: i64,
+    title: &str,
+) -> Result<AssignedTrack, RemoteError> {
+    let trimmed = title.trim();
+    let tracks = project_tracks(remote, project_id)?;
+    let folded = trimmed.to_lowercase();
+    let matched = tracks
+        .iter()
+        .find(|t| t.title == trimmed)
+        .or_else(|| tracks.iter().find(|t| t.title.to_lowercase() == folded));
+    let (track_id, final_title, created) = match matched {
+        Some(track) => (track.id, track.title.clone(), false),
+        None => {
+            let id = create_track(remote, project_id, trimmed)?;
+            (id, trimmed.to_string(), true)
+        }
+    };
+    assign_session_track(remote, session_id, track_id)?;
+    Ok(AssignedTrack {
+        session_id,
+        track_id,
+        title: final_title,
+        created,
+    })
 }
 
 /// Makes a track titled `title` in the project and returns its id, as the app's track proposal does.

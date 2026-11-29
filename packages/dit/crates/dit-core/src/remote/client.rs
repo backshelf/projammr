@@ -587,6 +587,15 @@ impl Remote {
         })
     }
 
+    /// DELETEs `/api<path>`, accepting either an empty 204 response or a small
+    /// 2xx JSON acknowledgement body.
+    pub fn delete_ok(&self, path: &str) -> Result<(), RemoteError> {
+        self.registered(|| {
+            let response = self.client.delete(path, Some(&self.token))?;
+            self.bytes_of(response, 64 * 1024).map(|_| ())
+        })
+    }
+
     /// POSTs `body` as JSON to `/api<path>` and reads the answer's JSON.
     pub fn post<T: DeserializeOwned>(
         &self,

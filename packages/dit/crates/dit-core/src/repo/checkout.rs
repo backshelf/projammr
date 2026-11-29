@@ -135,9 +135,14 @@ impl Repo {
     }
 }
 
-/// Writes `bytes` to a file that must not exist yet. A half-written file is
-/// removed again.
-fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), RepoError> {
+/// Writes `bytes` to a file that must not exist yet, creating any missing
+/// parent directories. A half-written file is removed again.
+pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), RepoError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(io_error)?;
+    }
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

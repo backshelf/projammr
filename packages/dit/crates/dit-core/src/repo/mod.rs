@@ -16,6 +16,7 @@
 //!   time/<set id>/<branch>        the spans the set was open, a JSON object a line, sorted by start
 //! ```
 
+mod branch;
 mod catchup;
 mod checkout;
 mod commit;
@@ -24,6 +25,7 @@ mod layout;
 mod lock;
 mod pushed;
 mod refs;
+mod rename;
 mod samples;
 mod save;
 mod time;
@@ -36,13 +38,16 @@ use thiserror::Error;
 use crate::daw::{Daw, DawError};
 use crate::store::{Store, StoreError};
 
+pub use branch::{BranchInfo, DeletedBranch, RenamedBranch};
 pub use checkout::branch_file_name;
+pub(crate) use checkout::write_new_file;
 pub use commit::{Commit, CommitKind, HistoryEntry};
 pub use import::{BROUGHT_IN, ImportReport, SetOutcome};
 pub use layout::{PushSamples, RemoteBinding};
 pub use pushed::{PushedBranch, PushedSet};
-pub(crate) use refs::MAIN_BRANCH;
 pub use refs::{BRANCH_NAME_MAX, check_branch_name};
+pub(crate) use refs::{MAIN_BRANCH, check_set_id};
+pub use rename::{RenamedSet, set_similarity};
 pub use save::Save;
 pub use time::{Segment, Source, format_span};
 
@@ -74,8 +79,16 @@ pub enum RepoError {
     BadSetId(String),
     #[error("a branch named `{0}` already exists")]
     BranchExists(String),
+    #[error("no branch named `{0}`")]
+    BranchNotFound(String),
+    #[error("the `main` branch cannot be renamed or deleted")]
+    MainBranchProtected,
+    #[error("{} is currently open in the DAW; close it first", .0.display())]
+    BranchOpen(PathBuf),
     #[error("{0} already exists")]
     BranchFileExists(PathBuf),
+    #[error("`{0}` is already tracked by another set in this repo")]
+    SetPathInUse(String),
     #[error(
         "another dit command is writing to this repo ({}); wait for it to finish and try again",
         .0.display()
@@ -137,6 +150,8 @@ fn io_error(error: std::io::Error) -> RepoError {
     RepoError::Io(error.to_string())
 }
 
+#[cfg(test)]
+mod branch_tests;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]

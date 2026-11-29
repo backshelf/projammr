@@ -36,9 +36,9 @@ pub use meta::{
 pub use openset::{KitStatus, LogState, OpenSet, ScriptKit, Signal, TitleHint};
 #[cfg(feature = "store")]
 pub use repo::{
-    BRANCH_NAME_MAX, BROUGHT_IN, Commit, CommitKind, HistoryEntry, ImportReport, PushSamples,
-    RemoteBinding, Repo, RepoError, Save, Segment, SetOutcome, Source, branch_file_name,
-    check_branch_name, format_span,
+    BRANCH_NAME_MAX, BROUGHT_IN, BranchInfo, Commit, CommitKind, DeletedBranch, HistoryEntry,
+    ImportReport, PushSamples, RemoteBinding, RenamedBranch, RenamedSet, Repo, RepoError, Save,
+    Segment, SetOutcome, Source, branch_file_name, check_branch_name, format_span, set_similarity,
 };
 #[cfg(feature = "remote")]
 pub use repos::RepoList;

@@ -17,6 +17,7 @@ pub(super) const CONFIG_FILE: &str = "config.toml";
 pub(super) const OBJECTS_DIR: &str = "objects";
 pub(super) const LOGS_DIR: &str = "logs";
 pub(super) const REFS_DIR: &str = "refs/sets";
+pub(super) const REMOTE_REFS_DIR: &str = "refs/remotes";
 pub(super) const PUSHED_DIR: &str = "refs/remote";
 
 #[derive(Serialize, Deserialize)]
@@ -63,6 +64,14 @@ impl Repo {
         Self::init_waiting(dir, daw, LOCK_TIMEOUT)
     }
 
+    /// Creates `.dit/` in `dir` for a clone destination, creating `dir` when it
+    /// does not exist yet without requiring `daw.is_project_folder` first.
+    #[cfg(feature = "remote")]
+    pub(crate) fn init_for_clone(dir: &Path, daw: &'static dyn Daw) -> Result<Repo, RepoError> {
+        fs::create_dir_all(dir).map_err(io_error)?;
+        Self::init_inner(dir, daw, LOCK_TIMEOUT)
+    }
+
     /// `init` whose writers, its own included, wait `lock_wait` for the lock.
     pub(super) fn init_waiting(
         dir: &Path,
@@ -72,9 +81,17 @@ impl Repo {
         if !daw.is_project_folder(dir) {
             return Err(RepoError::NotAProject(dir.to_path_buf()));
         }
+        Self::init_inner(dir, daw, lock_wait)
+    }
+
+    fn init_inner(
+        dir: &Path,
+        daw: &'static dyn Daw,
+        lock_wait: Duration,
+    ) -> Result<Repo, RepoError> {
         let root = dir.canonicalize().map_err(io_error)?;
         let dit = root.join(DIT_DIR);
-        for sub in [OBJECTS_DIR, LOGS_DIR, REFS_DIR] {
+        for sub in [OBJECTS_DIR, LOGS_DIR, REFS_DIR, REMOTE_REFS_DIR] {
             fs::create_dir_all(dit.join(sub)).map_err(io_error)?;
         }
         let _lock = acquire(&dit, lock_wait)?;

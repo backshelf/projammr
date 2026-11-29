@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::layout::DIT_DIR;
-use super::refs::{atomic_write, check_branch_name, check_set_id, read_optional};
+use super::refs::{atomic_write, check_branch_name, check_set_id, read_optional, rename_if_exists};
 use super::save::json_error;
 use super::{Repo, RepoError};
 use crate::store::ObjectId;
@@ -175,5 +175,17 @@ impl Repo {
             times.push((entry.id, covered_ms(&spans[&key], from, to)));
         }
         Ok(times)
+    }
+
+    /// Moves a branch's time-span file to `new_branch`, if present. Caller holds the repo's lock.
+    pub(super) fn rename_time_unlocked(
+        &self,
+        set_id: &str,
+        old_branch: &str,
+        new_branch: &str,
+    ) -> Result<(), RepoError> {
+        let old = self.time_path(set_id, old_branch)?;
+        let new = self.time_path(set_id, new_branch)?;
+        rename_if_exists(&old, &new)
     }
 }

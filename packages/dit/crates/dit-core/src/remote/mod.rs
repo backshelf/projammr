@@ -12,6 +12,8 @@ mod auth;
 mod client;
 pub mod cover;
 #[cfg(feature = "store")]
+mod fetch_objects;
+#[cfg(feature = "store")]
 mod hub;
 #[cfg(target_os = "macos")]
 mod keychain;
@@ -39,6 +41,10 @@ mod rebind_tests;
 mod restore;
 #[cfg(all(test, feature = "store"))]
 mod restore_tests;
+#[cfg(feature = "store")]
+mod sync;
+#[cfg(all(test, feature = "store"))]
+mod sync_tests;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 #[cfg(test)]
@@ -62,7 +68,12 @@ pub use client::{
 };
 pub use cover::{CoverError, CoverImage, CoverTarget, set_cover};
 #[cfg(feature = "store")]
-pub use hub::create_track;
+pub use hub::{
+    AdoptedSet, AssignedTrack, HubBranchTip, HubCommitRecord, HubRenamedBranch, HubRenamedSet,
+    HubRepoBranch, HubSessionCommit, HubTrack, Project, RepoWithSets, assign_session_track,
+    assign_track_by_title, create_track, delete_branch, get_commit, list_session_commits,
+    project_tracks, projects, rename_branch, rename_set, repo as get_repo,
+};
 pub use machines::{
     Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat, platform, register,
     remove as remove_machine,
@@ -76,12 +87,18 @@ pub use pack::{
 #[cfg(feature = "store")]
 pub use push::{
     Bound, BranchPush, Pending, PushError, PushOptions, PushProgress, PushReport, SamplesPush,
-    pending, push, push_observed, pushes_samples, set_push_samples,
+    bind_to_project, link_set_track, pending, push, push_observed, pushes_samples, resolve_project,
+    set_push_samples,
 };
 #[cfg(feature = "store")]
 pub use rebind::{RebindError, Rebound, rebind};
 #[cfg(feature = "store")]
-pub use restore::{Progress, RestoreError, Restored, restore};
+pub use restore::{Progress, RestoreError, Restored, restore, restore_into};
+#[cfg(feature = "store")]
+pub use sync::{
+    CloneReport, ClonedBranch, ClonedSet, FetchReport, PullOptions, PullOutcome, PullReport,
+    SiblingReason, SyncError, SyncProgress, UpdatedRef, clone, default_clone_dir, fetch, pull,
+};
 
 /// dit's per-user config: the instance this machine signs in to and the name it signs in as.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
