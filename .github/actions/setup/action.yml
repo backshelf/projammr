@@ -5,7 +5,7 @@ inputs:
     description: 'Install the Rust toolchain and its cache (for the dsp, dit and dit app workspaces) and wasm-opt for @workspace/dsp. "false" skips all three, for a job that never builds the WebAssembly or runs off Linux.'
     default: "true"
   wasm-opt:
-    description: 'Install wasm-opt, a Linux x86_64 binary. "false" keeps the Rust toolchain and cache on a job that runs elsewhere (the dit app on macOS) and never optimises WebAssembly. Ignored when `dsp` is "false".'
+    description: 'Install wasm-opt, a Linux x86_64 binary. "false" keeps the Rust toolchain and cache on jobs that never optimise WebAssembly (such as the dit app builds). Ignored when `dsp` is "false" or off Linux.'
     default: "true"
 runs:
   using: composite
@@ -36,7 +36,7 @@ runs:
           packages/dit
           apps/dit-app/src-tauri
     - name: Install wasm-opt
-      if: inputs.dsp == 'true' && inputs.wasm-opt == 'true'
+      if: inputs.dsp == 'true' && inputs.wasm-opt == 'true' && runner.os == 'Linux'
       shell: bash
       run: |
         curl -fsSL https://github.com/WebAssembly/binaryen/releases/download/version_116/binaryen-version_116-x86_64-linux.tar.gz \

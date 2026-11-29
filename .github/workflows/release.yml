@@ -1,7 +1,7 @@
 name: Release
 
 # A pushed `v*` tag publishes a release: the api and web images on GHCR and the
-# dit app as a signed dmg with the update feed the app reads. Nothing is public
+# dit app installers (macOS, Windows, Linux) with the update feed the app reads. Nothing is public
 # until the last job: the images carry only `x.y.z` until the smoke has passed
 # against them, and the GitHub release stays a draft until then.
 #
@@ -241,7 +241,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: dit-release
+          name: dit-release-darwin-aarch64
+          path: assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: dit-release-windows-x86_64
+          path: assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: dit-release-linux-x86_64
           path: assets
       - uses: actions/download-artifact@v8
         with:
@@ -254,20 +262,48 @@ jobs:
         working-directory: assets
         run: |
           set -euo pipefail
+          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           jq -n \
             --arg version "$VERSION" \
             --rawfile notes ../notes/notes.md \
             --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --rawfile signature dit-macos-arm64.app.tar.gz.sig \
-            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/dit-macos-arm64.app.tar.gz" \
+            --rawfile darwin_sig dit-macos-arm64.app.tar.gz.sig \
+            --arg darwin_url "$base_url/dit-macos-arm64.app.tar.gz" \
+            --rawfile windows_sig dit-windows-x64-setup.exe.sig \
+            --arg windows_url "$base_url/dit-windows-x64-setup.exe" \
+            --rawfile linux_sig dit-linux-x64.AppImage.sig \
+            --arg linux_url "$base_url/dit-linux-x64.AppImage" \
             '{
               version: $version,
               notes: ($notes | rtrimstr("\n")),
               pub_date: $pub_date,
-              platforms: { "darwin-aarch64": { signature: ($signature | rtrimstr("\n")), url: $url } }
+              platforms: {
+                "darwin-aarch64": {
+                  signature: ($darwin_sig | rtrimstr("\n") | rtrimstr("\r")),
+                  url: $darwin_url
+                },
+                "windows-x86_64": {
+                  signature: ($windows_sig | rtrimstr("\n") | rtrimstr("\r")),
+                  url: $windows_url
+                },
+                "linux-x86_64": {
+                  signature: ($linux_sig | rtrimstr("\n") | rtrimstr("\r")),
+                  url: $linux_url
+                }
+              }
             }' > latest.json
-          jq -e '.platforms["darwin-aarch64"] | (.signature | length > 0) and (.url | startswith("https://"))' latest.json
-          shasum -a 256 dit-macos-arm64.dmg dit-macos-arm64.app.tar.gz > SHA256SUMS
+          jq -e '
+            .platforms as $p
+            | ["darwin-aarch64", "windows-x86_64", "linux-x86_64"]
+            | all(. as $k | $p[$k] | (.signature | length > 0) and (.url | startswith("https://")))
+          ' latest.json
+          shasum -a 256 \
+            dit-macos-arm64.dmg \
+            dit-macos-arm64.app.tar.gz \
+            dit-windows-x64-setup.exe \
+            dit-linux-x64.AppImage \
+            dit-linux-x64.deb \
+            > SHA256SUMS
           cat SHA256SUMS
       # Attestations need a public repository on this plan.
       - if: ${{ vars.PUBLIC_REPO == 'true' }}
@@ -276,6 +312,9 @@ jobs:
           subject-path: |
             assets/dit-macos-arm64.dmg
             assets/dit-macos-arm64.app.tar.gz
+            assets/dit-windows-x64-setup.exe
+            assets/dit-linux-x64.AppImage
+            assets/dit-linux-x64.deb
             assets/SHA256SUMS
       - name: Create the draft release
         run: |

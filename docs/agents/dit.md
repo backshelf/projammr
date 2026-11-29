@@ -77,8 +77,8 @@ set", "The open set and the script", "Machines and the push queue" and "Renders"
 whole-home watcher subscription, the settle and hold, the pair and batch rules, the score, the ledger and the hub
 steps that add a render, and the backfill (project discovery, Check, proposals, the resumable run; see "The
 backfill"). It depends on `dit-core`, `notify`, `lofty` (a render's
-length and container), `sha2` (its fingerprint) and `strsim` (the score's name measure), and on `core-graphics` on
-macOS only.
+length and container), `sha2` (its fingerprint) and `strsim` (the score's name measure), plus `core-graphics` and
+`core-foundation` on macOS and `windows-sys` on Windows.
 
 **`dit-wasm`** is the `cdylib` (and `rlib`, for native tests) behind `dit.wasm`: `dit-core` and `dit-daws` with
 default features off, so no C code (see "The wasm module").
@@ -624,12 +624,12 @@ by path; an entry whose mtime cannot be read is left out.
 ### The open set and the script
 
 `Daw` has six defaulted methods for knowing the set the DAW has open (the defaults know nothing): `app_names()`
-(`["Live"]`, the window owner), `log_open_set(home) -> LogState { running, set }`, `title_hint(owner, title) ->
+(`["Live", "Ableton Live"]`, the window owner), `log_open_set(home) -> LogState { running, set }`, `title_hint(owner, title) ->
 Option<TitleHint { set_stem }>`, `script_kit(home) -> Option<ScriptKit>`, `script_enabled(home) -> Option<bool>` and
 `project_roots(home) -> Vec<PathBuf>` (the folders the DAW's settings say projects live in: Ableton's `Library.cfg`
 `UserFolderInfoList`, which the app searches for repos on first launch).
 Three more defaulted methods serve the app: `bundle_ids()` (Ableton: `["com.ableton.live"]`, to find the installed Live
-with `NSWorkspace` and open a set with it), `track_colour(index) -> Option<&'static str>` (the palette entry as
+on macOS with `NSWorkspace` and open a set with it), `track_colour(index) -> Option<&'static str>` (the palette entry as
 `#rrggbb`, the same table and the same form a saved set's track metas carry, so a live track from the script, which
 reports Live's colour index, is coloured as a saved one; out of the palette: none), and `device_display_name(class_name,
 name) -> Option<String>` (maps a live device's internal class name through `parse::devices::display_name`, keeping the
@@ -639,17 +639,23 @@ time store's `Source` is the same type), `OpenSet { path, signal, at }`, `Script
 `install()` and `status() -> KitStatus { installed, version, current }`.
 
 **Log files** (`openset.rs`; read from a real Live 12.4.6, formats in the module's header). `Log.txt`,
-`Indexer.txt` and `Library.cfg` are in the newest `~/Library/Preferences/Ableton/Live <version>/` (versions compared
-as numbers, with beta suffixes like `13.0b26` sorting before their release). The log is read from its last `info: Started: Live …` line (the tail read in doubling chunks from 256 KiB,
+`Indexer.txt` and `Library.cfg` are in the newest `Live <version>` preferences folder (versions compared
+as numbers, with beta suffixes like `13.0b26` sorting before their release): `~/Library/Preferences/Ableton/Live <version>/`
+on macOS, `%APPDATA%\Ableton\Live <version>\Preferences\` (or `<home>\AppData\Roaming\Ableton\Live <version>\Preferences\`)
+on Windows, and `$DIT_ABLETON_PREFS`, `$XDG_CONFIG_HOME/Ableton`, or `~/.config/Ableton` on Linux (checking `<version>/Preferences/`
+first for Wine prefixes, then `<version>/`). The log is read from its last `info: Started: Live …` line (the tail read in doubling chunks from 256 KiB,
 so a multi-megabyte log costs its last run). Running means no `Live App: GlobalExit(): Start` after that line. The set
-is the last `Loading document "<path>"` (paths are absolute and unescaped) that is not Live's own: a load under
-`<User Library>/Templates` is a new unsaved set (none); any other load under the User Library, or inside an `.app`
-bundle, says nothing. `Indexer.txt`'s last `Configure: CurrentProject: '<folder>'` is a cross-check: stamped after the
+is the last `Loading document "<path>"` (paths are absolute and unescaped; comparisons normalise `/` and `\`, Windows
+verbatim `\\?\` prefixes, and Windows drive/folder casing) that is not Live's own: a load under
+`<User Library>/Templates` or built-in templates (`Resources/Builtin/Templates`, `App-Resources/Builtin/Templates`) is a
+new unsaved set (none); any other load under the User Library, inside an `.app` bundle, under `App-Resources` or
+`Resources/Builtin`, or under Windows `ProgramData/Ableton` / `Program Files*/Ableton` says nothing. `Indexer.txt`'s
+last `Configure: CurrentProject: '<folder>'` is a cross-check: stamped after the
 load and naming a folder other than the set's, it means Live moved on (a temporary project for a new set) and the set
 is none. The User Library is `<ProjectPath>/User Library` of the `UserLibrary` element of `Library.cfg` (a producer
-may have moved it), else `~/Music/Ableton/User Library`. `title_hint` strips `.als`, a trailing `*`, ` [project]`
-and ` - Ableton Live …` from the window title (Live's real title format is unverified) and answers none for the
-application's bare name.
+may have moved it), else `~/Documents/Ableton/User Library` on Windows and `~/Music/Ableton/User Library` on macOS and
+Linux. `title_hint` matches Live owners across macOS, Windows (`Ableton Live …exe`), and Wine, strips `.als`, a trailing
+`*`, ` [project]` and ` - Ableton Live …` from the window title, and answers none for the application's bare name.
 
 **The script** is `dit-daw-ableton/script/dit/{__init__,protocol,tracks}.py`, embedded with `include_str!` and
 installed as the control surface `dit`. It only connects out to the app on 127.0.0.1 (the port and nonce from the
@@ -660,8 +666,9 @@ wire in the plan's C5: `hello` (nonce, Live version, script version), then `docu
 and `closed` (from `disconnect`, which Live calls when the set closes), each sent when it changes and all again after a
 reconnect. The app answers `greeting` and nothing else. `protocol.py` and `tracks.py` are pure Python 3.9-compatible;
 their tests are `script/tests/` (`test_protocol.py`, `test_surface.py`), run by `python3 -m unittest discover -s
-crates/dit-daw-ableton/script/tests` and by `cargo test -p dit-daw-ableton` (`tests/script_python.rs`, which skips
-with a message when `python3` is missing). Bump `SCRIPT_VERSION` in `protocol.py` and `VERSION` in `script.rs`
+crates/dit-daw-ableton/script/tests` and by `cargo test -p dit-daw-ableton` (`tests/script_python.rs`, which probes
+`python3`, `python`, and `py -3` with `--version` confirming exit success and `Python 3.` output so Windows Store
+execution aliases skip cleanly when Python 3 is missing). Bump `SCRIPT_VERSION` in `protocol.py` and `VERSION` in `script.rs`
 together; a test checks they agree.
 
 **The Live Extension** (`extensions/ableton/`, outside the Bun workspaces while Ableton's beta Extensions SDK tarballs
@@ -672,16 +679,19 @@ because Extensions `1.0.0-beta.1` exposes no background listeners, transport sta
 device kinds.
 
 **The listener, the window list and the chain** (`dit-daemon`). `script.rs`: `ScriptServer::start(folder, app,
-Sender<ScriptEvent>)` listens on a loopback port, writes `<port>\n<nonce>` (32 hex chars from `/dev/urandom`, mode 0600) to `folder/port`, and serves each connection on its own thread: the first line must be a `hello` with the nonce,
+Sender<ScriptEvent>)` listens on a loopback port, writes `<port>\n<nonce>` (32 hex chars from `getrandom`, mode 0600 on Unix) to `folder/port`, and serves each connection on its own thread: the first line must be a `hello` with the nonce,
 all of it within 10 s of the connection being accepted (one deadline for the whole line, not for each read, so a
 client trickling bytes is dropped too), or the connection is dropped unheard; the nonce is compared in constant time;
 at most 8 connections are open at once, counting those still to say hello, and the ones past that are closed as they
 arrive (`Limits` holds both numbers, which a test sets short); the app answers `{"type":"greeting","app"}`; a line over `MAX_LINE`
 (1 MiB) ends the connection; lines that do not parse are skipped. `ScriptEvent` is `Connected { live, script }`,
 `Message(ScriptMessage)` (`Document`, `Tracks`, `Song`, `Transport`, `Closed`) and `Disconnected`. Dropping the
-server removes the port file. `title.rs`: `windows()` is `CGWindowListCopyWindowInfo` with
-`kCGWindowListOptionAll` on macOS (empty elsewhere, so Linux builds); owner names need no permission, titles need
-Screen Recording (`screen_recording_granted()` is `CGPreflightScreenCaptureAccess`); `is_running(windows, daw)`,
+server removes the port file. `title.rs`: `windows()` lists visible desktop windows across all three platforms:
+macOS uses `CGWindowListCopyWindowInfo` with `kCGWindowListOptionAll` (owner names need no permission, titles need
+Screen Recording via `screen_recording_granted()` / `CGPreflightScreenCaptureAccess`); Windows uses Win32 `EnumWindows`
+with `GetWindowTextW` and `QueryFullProcessImageNameW` (no extra permission); Linux uses X11 (`wmctrl` / `xprop` +
+`/proc/<pid>`) with best-effort Wayland compositor queries (`hyprctl`, `swaymsg`) and a `/proc` process fallback so DAW
+running detection works even when titles are restricted. `is_running(windows, daw)`,
 `hint(windows, daw)` (two windows naming different sets name none) and `resolve(hint, known_sets)` (a stem two repos
 share names none). `openset.rs`: `Chain::report(Signal, at, Option<PathBuf>)`, `set_running(bool)` and
 `current(now) -> Option<OpenSet>`: the best signal that names a set wins; a signal that stops naming one (the script's
@@ -812,7 +822,7 @@ project folder dit does not track and the producer has not declined; once per fo
 `RepoUnreachable { repo, message }`, `RepoBusy` (locked for over a minute), `GaveUp { repo, file }` (torn for ten
 minutes), `RepoError { repo, message }` and `Render(RenderEvent)` (a render's card changed, see "Renders").
 
-**The watcher** (`fswatch.rs`). One notify 8.2.0 `RecommendedWatcher` (FSEvents, inotify) fans events out by path
+**The watcher** (`fswatch.rs`). One notify 8.2.0 `RecommendedWatcher` (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows) fans events out by path
 prefix: `Fswatch::subscribe(prefix, filter, Sender<FsEvent>) -> Subscription` (dropping it ends it). `FsEvent { path,
 removed }` is one per path (a rename's two paths are two events, the `from` side `removed`); reads are not events. It
 watches the smallest set of roots covering the subscribers: a subscriber under a watched root adds nothing, one above
@@ -850,16 +860,19 @@ walks `root` at any depth (the catch-up's depth-3 search is for repos dit made; 
 hands each project folder (`Daw::is_project_folder`) to `on_found` as it is found, and returns them sorted. A project
 folder is a result and is never searched inside, so a ` Project` nested in another is not offered; `root` is searched
 whatever it is called and is itself a result when it is a project folder. Not entered: hidden folders and the names
-of the render rules (`renders::rules::is_excluded_name`: `Library`, `Application Support`, `Trash`, `node_modules`,
-stem folders, sync placeholders) and the DAW's managed subfolders. The one carve-out is `Ableton`, which the render
+of the render rules (`renders::rules::is_excluded_name`: macOS `Library` and `Application Support`, Windows `AppData`,
+`$RECYCLE.BIN`, `RECYCLER`, `System Volume Information` and `ProgramData`, Linux `lost+found`, `Trash`, `node_modules`,
+stem folders, sync placeholders and temporary files `*.icloud`, `*.dropbox`, `*.tmp`, `*.~tmp`, `~*`) and the DAW's managed subfolders. The one carve-out is `Ableton`, which the render
 rules exclude as Live's library folder: projects live there too. A symlink to a folder is followed once, by its
 canonical path, so a loop ends and a project reached twice is found once. `cancel` is read before each folder; set,
 the walk returns what it has. `project_facts(folder, daw, &RepoList) -> io::Result<ProjectFacts>` reads one folder:
 `sets` (`find_sets`), `bytes` (the apparent size of everything under it, symlinks not followed, `.dit/` left out),
 `newest` (the latest mtime over the sets and their `list_backups`, in milliseconds; `None` with no set), `already`
 (the canonical path is on the `RepoList`, or the folder holds a `.dit/`) and `synced_by`. `synced_by(path)` names the
-sync service a path sits in (iCloud Drive, Dropbox, Google Drive, OneDrive, Box) from where each keeps its folder on a
-Mac; the app's "synced by another service" warning and the backfill's per-folder doubt both read it.
+sync service a path sits in (iCloud Drive, Dropbox, Google Drive, OneDrive, Box) across macOS (`~/Library/Mobile Documents`,
+`~/Library/CloudStorage/<Provider>[-account]`, `~/Dropbox`), Windows (`OneDrive`, `OneDrive - <Org>`, `Dropbox`,
+`Dropbox (<Account>)`, `Google Drive`, `Google Drive - <Account>`, virtual drive roots `My Drive`/`Shared drives`,
+`iCloudDrive`/`iCloud Drive`, `Box Sync`), and Linux; the app's "synced by another service" warning and the backfill's per-folder doubt both read it.
 
 **Checkpoints** (`checkpoint.rs`). After each recorded save and, once a minute, for every set the session has seen
 open: a branch with a head commit and 10 saves (`saves_since_commit`) or 2 h (`time_since_commit`) since it gets a
@@ -883,10 +896,10 @@ capped at 10 s, the torn ladder and give-up, a replaced sample (and an unreferen
 locked repo through `RepoBusy` to recorded, a restart after a crash with the sample cache gone, catch-up and new sets,
 first-launch bootstrap, an unreachable repo, checkpoints (none before the first user commit; 10 saves; unreadable),
 the script's open set becoming a segment, the adopt offer, adopt, and ignored paths. `tests/watch.rs` runs the real
-event stream (FSEvents or inotify): a subscriber sees a created file, and a running daemon records a rewritten Ableton
+event stream (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows): a subscriber sees a created file, and a running daemon records a rewritten Ableton
 fixture set. They are written not to flake (deadlines of 8 to 60 s; the end-to-end test rewrites the set with a new tempo
 every 8 s until a save is recorded, because an event written before the stream is live is lost) and skip, saying so, when
-the platform will not start a watcher or `DIT_SKIP_FS_TESTS` is set; they are gated to macOS and Linux.
+the platform will not start a watcher or `DIT_SKIP_FS_TESTS` is set; they run on macOS, Linux, and Windows.
 
 ## The cli
 
@@ -897,13 +910,13 @@ function per command returning a serialisable result, `src/output.rs` the text a
 `--json` is global. With it a command prints its result as one line of JSON; errors still go to stderr as text.
 
 **The `Context` seam.** A command never reads the process's environment, writes to its stderr or opens the
-Keychain directly — all of those come through `Context { env: Env, err: &mut dyn Write, remote: &dyn RemoteSource,
+system keyring directly — all of those come through `Context { env: Env, err: &mut dyn Write, remote: &dyn RemoteSource,
 renders: Option<&dyn RenderControl>, backfill: Option<&dyn BackfillControl> }` (the exception is `dit-core`'s
 sample reader in `repo/samples.rs`, which writes large-file and unreadable-sample notices directly with `eprintln!`).
-`Env` (from `dit-ipc`) is `DIT_AUTHOR`, `USER` and `DIT_MACHINE` as the requester had them; `err` is where
+`Env` (from `dit-ipc`) is `DIT_AUTHOR`, `USER` (falling back to `USERNAME` on Windows) and `DIT_MACHINE` as the requester had them; `err` is where
 warnings and the sign-in code go, so stdout stays the result alone; `RemoteSource` (`Send + Sync`) gives the user
 config's path, the token store (`TokenStore` is `Send + Sync` too) and `open()`, the signed-in `Remote`. `SystemRemote`
-is the terminal's: the default config path and the Keychain. `run` returns `Done { text, refusal }` or a `CliError`;
+is the terminal's: the default config path and the platform token store. `run` returns `Done { text, refusal }` or a `CliError`;
 `finish` turns either into the `dit_ipc::Done { stdout, code, refusal }` that is printed locally and sent over
 the socket, so the text, `--json` bytes and exit code are one code path. `handle(run, err, remote, renders, backfill)`
 is the entry the app's `Handler` calls: it parses the argv with the same `Cli` and runs it with the app's own
@@ -927,7 +940,7 @@ its parent).
   that has never heard it prints no line and has no `samples` key.
 - `dit log [<set>]`: `Repo::history` of the set's branch, newest first.
 - `dit commit [-m <message>] [--no-push] [<set>]`: commits the working file's latest save as a `User` commit. The
-  author is `DIT_AUTHOR`, else `USER`, else `unknown`. With no message it is `summary_line` of the change from the
+  author is `DIT_AUTHOR`, else `USER` (or `USERNAME` on Windows), else `unknown`. With no message it is `summary_line` of the change from the
   branch head's save to the latest save (the same line `dit diff` prints first), `Initial commit` when the branch has no
   head (`INITIAL_COMMIT`; the spec names no first-commit suggestion, so `initial_clauses()` gives it as one
   `ClauseKind::Initial` clause for the panel, and the cli uses the same constant), or `Unreadable save` when either save
@@ -975,7 +988,7 @@ file…` go to stderr. It is the cli face of the app panel's restore and needs a
   `<1m`; a running app's open span lags by up to its last minute. `<set>` is resolved like any other.
 - `dit script install|status`: the control-surface script of each DAW that has one (Ableton: `script_kit`).
   `install` writes its files and a `VERSION` marker into `<User Library>/Remote Scripts/dit` (the User Library from
-  `Library.cfg`, else `~/Music/Ableton/User Library`), each through a temp file and a rename, leaving a file that is
+  `Library.cfg`, else `~/Documents/Ableton/User Library` on Windows and `~/Music/Ableton/User Library` on macOS and Linux), each through a temp file and a rename, leaving a file that is
   already as shipped alone (`wrote N files`, or `already up to date`) and the app's `port` file untouched; it says to
   restart Live when Live is running. `status` says installed, current (the version and every file as shipped) and
   whether Live's last run had it switched on (`Control Surface="dit"` in the last group of `MidiRemoteScript` slot
@@ -1019,7 +1032,9 @@ already in dit` or ` · synced by <service>` after it, or `No Live projects foun
   line when a folder starts reading, at its first and last commit, at each tenth of its upload (`<folder>: uploading
 3.1 of 8.4 GB`), once per wait for the hub and on a failure. A stderr that cannot be written to is the client having
   hung up (the socket's frames fail once it has gone): the command calls `BackfillControl::pause` once and the run
-  stops after the step it is in, so Ctrl-C through the app is a pause. The result is on stdout: `brought in <folder>:
+  stops after the step it is in, so Ctrl-C through the app is a pause (in a local terminal run, `interrupt.rs` catches
+  POSIX `SIGINT` on Unix and `CTRL_C_EVENT` / `CTRL_BREAK_EVENT` via `SetConsoleCtrlHandler` on Windows to pause the
+  same way). The result is on stdout: `brought in <folder>:
 8 sets, 37 saves, 2.3 GB` per folder done, `failed <folder>: <reason>` per folder that failed, `paused; run the same
 command to carry on` for a paused run, and `history goes back to March 2019: 3,412 saves across 266 sets in 41
 projects` once anything is done. A paused run (or a refused sign-in) and any failed folder exit 1 after the result
@@ -1101,14 +1116,17 @@ file runs locally, and an app of another protocol version stops the command.
 ## The local socket
 
 `crates/dit-ipc` is the one way `dit` and the dit app talk, and it is why the app can be the only process that
-touches the Keychain: while it runs, the cli hands it the command line and prints what comes back. No token ever
-crosses the socket; the app opens the Keychain itself. `protocol.rs` is the wire, `client.rs` and `server.rs` are
-`cfg(unix)` (other platforms have the wire and nothing to connect with, so the cli still builds there and always runs
-locally).
+touches the system keyring: while it runs, the cli hands it the command line and prints what comes back. No token ever
+crosses IPC; the app opens the system keyring itself. `protocol.rs` is the wire; `client.rs` and `server.rs` are
+`cfg(any(unix, windows))` over `transport_unix.rs` (Unix domain sockets on macOS and Linux) and `transport_windows.rs`
+(Windows named pipes on Windows). Other targets compile the wire alone so the cli still builds there and runs locally.
 
-**Where.** `dit_ipc::default_path()` is `dit/dit.sock` in the config folder, beside `config.toml`:
-`~/Library/Application Support/dit/dit.sock` on macOS. A path past the platform's socket limit (103 bytes on macOS) can
-hold no listener, so a client treats it as nothing listening. Tests pass their own short path (`/tmp/...`).
+**Where.** `dit_ipc::default_path()` is `dit/dit.sock` in the platform config folder (`~/Library/Application Support`
+on macOS, `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` on Linux), or `dit.sock` inside `DIT_CONFIG_DIR`
+when set. On Unix, a path past the platform's socket limit (103 bytes on macOS) can hold no listener, so a client
+treats it as nothing listening; tests pass their own short path (`/tmp/...`). On Windows, `pipe_name(path)` hashes the
+normalised path (resolving drive casing, separators and verbatim prefixes) to a deterministic named pipe
+`\\.\pipe\dit-<32 hex>`, so concurrent tests with distinct directories never collide.
 
 **Wire.** One JSON object per line. A request is `{"v":1,"id":n,"cwd","env":{"DIT_AUTHOR","USER","DIT_MACHINE"},"argv":[…]}`
 (the arguments after `dit`, `--json` included) or an op, `{"v":1,"id":n,"op":"ping"|"show-panel"}`. The answer
@@ -1117,22 +1135,25 @@ shows its code while it waits), then `{"done":{"stdout","code","refusal"}}` for 
 or `{"error":"…"}` for a request that was not run. A server answers a request of another `v` with `error`, never
 runs it. One connection takes requests one after another.
 
-**Client.** `Client::connect(path)` is `None` when nothing listens (no socket, a socket file nobody listens on, a path
-too long for a socket) and an error for anything else. `run(Run, &mut dyn Write)` streams stderr into the writer and
+**Client.** `Client::connect(path)` is `None` when nothing listens (no socket or pipe, a socket file nobody listens on, a path
+too long for a Unix socket) and an error for anything else. `run(Run, &mut dyn Write)` streams stderr into the writer and
 returns the `Done`; `ping` and `show_panel` are the ops, which wait at most `OP_TIMEOUT` (3 s, `with_op_timeout` sets
 another) for the app and otherwise fail with an `IpcError::Io` whose source is `io::ErrorKind::TimedOut`, so a second
 launch does not hang on a wedged first one; `run` waits as long as the command takes. The cli connects first and runs the command itself only on
 `None`; a refused request (the app speaks another protocol version) or a lost connection is the command's error, never
-a reason to run it locally, because a command run here while the app is up would touch the Keychain and the repos.
+a reason to run it locally, because a command run here while the app is up would touch the system keyring and the repos.
 
 **Server.** `Server::claim(path)` takes the instance lock, `dit.sock.lock` beside the socket (`File::try_lock`, held for
 the process's life), and binds. `None` means another instance holds the lock: the caller is a second instance and
-sends `show_panel` to the first, then exits. The lock winner owns the socket path outright: whatever file is there is a
-crashed instance's and is replaced, not probed. The socket is made inside a staging folder only the user can enter, set
-to mode 0600 there and renamed into place, so there is no moment at which another user could connect. `serve(Arc<dyn
-Handler>)` answers on a thread of its own, a thread per connection, until the returned `Serving` is dropped, which
-stops accepting, removes the socket and then releases the lock. A `Handler` has `run(Run, &mut dyn Write) -> Done` (its
-stderr writes become frames at once) and `show_panel()`; the app's `run` is `dit_cli::handle`.
+sends `show_panel` to the first, then exits. The lock winner owns the endpoint outright. On Unix, whatever socket file
+is there is a crashed instance's and is replaced; the socket is made inside a staging folder only the user can enter,
+set to mode 0600 there and renamed into place so another user can never connect. On Windows, pipe instances open with
+`FILE_FLAG_OVERLAPPED`, carry a protected DACL restricting access to the current user and Local System, reject remote
+clients (`PIPE_REJECT_REMOTE_CLIENTS`), use `CancelIoEx` for timeouts, and wake the accept loop on shutdown through a
+manual-reset event. `serve(Arc<dyn Handler>)` answers on a thread of its own, a thread per connection, until the
+returned `Serving` is dropped, which stops accepting, cleans up the Unix socket and then releases the lock. A `Handler`
+has `run(Run, &mut dyn Write) -> Done` (its stderr writes become frames at once) and `show_panel()`; the app's `run` is
+`dit_cli::handle`.
 
 **A command that outlives its reader.** The server writes each stderr frame as the command produces it and a write
 that fails ends the connection, so a command that keeps going after the client has gone (`dit backfill`) finds out
@@ -1146,7 +1167,7 @@ later hub call goes through. A sign-in holds a session token, never a password, 
 store: it is in no config file, message or output (`Token`'s `Debug` prints `Token(..)`).
 
 **User config.** `UserConfig` is `dit/config.toml` in the platform's config folder (`~/Library/Application Support`
-on macOS), with `instance` (an origin) and `machine`. The machine name (`dit_core::machine::name`) is the config's
+on macOS, `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` on Linux), with `instance` (an origin) and `machine`. The machine name (`dit_core::machine::name`) is the config's
 `machine` if non-empty, else `DIT_MACHINE` if set and non-empty, else the host name; it is the device name `dit login`
 sends, and the name the CLI records saves under. `dit login` writes only the instance: `machine` is in the config
 only when someone put it there, so `DIT_MACHINE` keeps working after a sign-in. The CLI gives a repo the name through
@@ -1188,10 +1209,17 @@ instance answered (a warning says the session may still be open), and keeps the 
 sign-out is not this: it leaves the session open and removes the machine instead (see "The app", _Sign in and out_);
 `remote::remove_machine` is its `DELETE /machines/:id`.
 
-**Token store.** `TokenStore` (`get`, `set`, `delete`; `Send + Sync`, so the app can share one across the commands it
-runs) per instance. On macOS it is the login Keychain through
-`keyring-core` and `apple-native-keyring-store` (service `dit`, account the instance's origin); every other platform
-has none yet, and `dit login` fails with `dit can't store a sign-in on this platform yet.`
+**Token store.** `TokenStore` (`get`, `set`, `delete`, plus named entries such as `llm-api-key`; `Send + Sync`, so the
+app can share one across the commands it runs) stores credentials per instance under service `dit` (account = instance
+origin) through `keyring-core`:
+- macOS (`keychain.rs`): login Keychain via `apple-native-keyring-store`.
+- Windows (`keyring_windows.rs`): Windows Credential Manager via `windows-native-keyring-store`.
+- Linux (`keyring_linux.rs`): Secret Service over D-Bus (`zbus-secret-service-keyring-store`), falling back to kernel
+  `keyutils` (`linux-keyutils-keyring-store`) when no Secret Service daemon is available (e.g. headless or SSH sessions).
+- Other targets return `RemoteError::UnsupportedPlatform` (`dit can't store a sign-in on this platform yet.`).
+
+All native keyring dependencies sit under target-specific `Cargo.toml` tables and behind the `remote` feature so
+`dit-core --no-default-features` (wasm) stays free of OS dependencies.
 
 **Messages** a person sees: `Can't verify <host>'s certificate. Install its CA: <HTTPS_DOCS_URL>` for a certificate
 the system does not trust (`HTTPS_DOCS_URL` follows `SITE.url` in `packages/ui/src/lib/site.ts`), `Can't reach
@@ -1799,11 +1827,13 @@ src-tauri/                the Tauri crate; tauri.conf.json, tauri.dev.conf.json,
 
 **Scripts.** `dev` is `tauri dev -c src-tauri/tauri.dev.conf.json` (Vite comes up through `beforeDevCommand`, `dev:web`
 runs Vite alone in a browser, where every `invoke` fails because there is no app behind it); `build` is `vite build
-&& bun run typecheck` and never `tauri build`, so `bun run build`, `typecheck`, `lint` and `test` run on Linux and
-never touch Tauri; `package` is `tauri build --bundles app,dmg`, run on a Mac (CI does, on `macos-latest`; a release
-adds `-c src-tauri/tauri.release.conf.json`, see _Updates_);
-`lint:rust` is clippy `-D warnings` over `src-tauri` and is not part of `lint`, because turbo runs `lint` on ubuntu
-where Tauri will not compile. `cargo fmt` and `cargo test` run from `src-tauri` on a Mac.
+&& bun run typecheck` and never `tauri build`, so `bun run build`, `typecheck`, `lint` and `test` run on Linux without
+WebKitGTK; `package` runs `tauri build --bundles app,dmg` on macOS, while CI packages all three desktop targets via
+`tauri build --bundles <target>` (`app,dmg` on `macos-15`, `nsis` on `windows-latest`, `appimage,deb` on `ubuntu-22.04`,
+adding `-c src-tauri/tauri.release.conf.json` on a release; see _Updates_ and _Signing and releases_);
+`lint:rust` is clippy `-D warnings` over `src-tauri` and is not part of `lint`, because turbo's `lint` job runs on
+Ubuntu without Tauri's WebKitGTK system libraries. `cargo fmt`, `lint:rust`, and `cargo test` run from `src-tauri` on
+macOS, Windows, and Linux (with Tauri's Linux dependencies installed).
 
 **The bridge.** The Rust side owns every fact and the panel derives its screen from one value: `get_snapshot` answers
 the whole `Snapshot`, and each change is one `dit://state` event carrying the whole of it again, so the panel never
@@ -1815,14 +1845,14 @@ against `Snapshot` (a missing field, an extra one or a wrong shape fails the typ
 `ipc.ts`, the fixture and the Rust type changes in all three.
 
 **The panel.** One screen at a time, chosen by the pure `screenOf(snapshot, nav)`: sign-in while the machine is not
-signed in (idle, waiting with the code, `"Copy code"`, `"Open again"`, and `"Cancel"` → `cancel_sign_in` paired with `LoginFlight` generation tracking in `core.rs`, revoked, Keychain locked), the machine-name prompt when the hub
+signed in (idle, waiting with the code, `"Copy code"`, `"Open again"`, and `"Cancel"` → `cancel_sign_in` paired with `LoginFlight` generation tracking in `core.rs`, revoked, keyring locked), the machine-name prompt when the hub
 refused the name (`machine.refused`), the restore screen while a `projammr://dit/checkout` link is pending, then the
 person's own navigation (`Nav`: home, repos, settings with active `settingsTab`, from the `⋯`
-menu and `⌘,`), and at home the adopt progress (`Snapshot.adopting`: the folder's sets, each "Saving…" or "Saved", as
+menu and `⌘,` / `Ctrl+,`), and at home the adopt progress (`Snapshot.adopting`: the folder's sets, each "Saving…" or "Saved", as
 their first saves land, until the app clears it and the set screen takes over), the adopt offer (`shortenHome(offer.folder)`, `--warn` `syncedBy`, 3-state project loading `Offline` / `Loading projects…` / `No project`), the open set, or the
-repo list (sticky head + filter, `"Track a folder…"` empty CTA, `IconArrowUpRight` `IconButton`). `PanelMenu` hides unreachable nav items (`Settings`, `Repos`, `Track a folder…`, `BackfillItem`) when `blocking || screen === "machine-name" || screen === "restore"`, omits the active screen, marks `⋯` with an `--art` `data-attention-dot` when update `available`/`failed` or `backfill?.state === "paused"`, and Quit carries the line "Scheduled work stops until dit is opened again." Navigation is panel state and never
-reaches the app. The keys are `createKeymap` bindings, `⌘↩` commit (claimed by the set screen's commit box), Esc
-(backs out of repos and settings, else `hide_panel`) and `⌘,`, all firing inside a field; a field that takes Esc itself
+repo list (sticky head + filter, `"Track a folder…"` empty CTA, `IconArrowUpRight` `IconButton`). `Snapshot.host` carries `{ platform: "macos" | "windows" | "linux" }`, so shortcut badges (`⌘↩` / `⌘,` on macOS vs `Ctrl+Enter` / `Ctrl+,` on Windows and Linux), credential store copy (Keychain / Windows Credential Manager / system keyring), CLI install copy, and macOS-only Screen Recording / privacy controls adapt to the host OS. `PanelMenu` hides unreachable nav items (`Settings`, `Repos`, `Track a folder…`, `BackfillItem`) when `blocking || screen === "machine-name" || screen === "restore"`, omits the active screen, marks `⋯` with an `--art` `data-attention-dot` when update `available`/`failed` or `backfill?.state === "paused"`, and Quit carries the line "Scheduled work stops until dit is opened again." Navigation is panel state and never
+reaches the app. The keys are `createKeymap` bindings, `⌘↩` / `Ctrl+Enter` commit (claimed by the set screen's commit box), Esc
+(backs out of repos and settings, else `hide_panel`) and `⌘,` / `Ctrl+,`, all firing inside a field; a field that takes Esc itself
 (the shortcut recorder, an open menu) stops it first. A screen claims the field to focus when the panel is shown with
 `useFocusTarget`, `Panel` focuses `mainRef` on `screenKind` changes, and `usePanelHeight` coalesces `ResizeObserver` via `requestAnimationFrame` + rounded `offsetHeight` deduping before calling `resize_panel`, where `src-tauri/src/panel.rs` clamps to `monitor_max.min(MAX_HEIGHT).max(MIN_HEIGHT)` (`MAX_HEIGHT = 600.0`) and skips `< 1.0` px resizes. The
 recorder sends the global shortcut as `Ctrl+Alt+Shift+Super` modifiers in that order then the key named from
@@ -1898,15 +1928,25 @@ every step and owns `↑/↓`, `Home`, `End`, `Space` and `↩`; `keys.ts` is th
 each on only in the steps that use it). `picker.tsx` is the one combobox. Layout and the keys' rationale are in
 `DESIGN.md`, "The backfill window (dit)".
 
-**The socket.** The app claims `dit_ipc::default_path()` (`~/Library/Application Support/dit/dit.sock`) at start and
-answers the cli through `dit_cli::handle` (see "The local socket"); a second instance sends `show-panel` to the
-first and exits.
+**The socket.** The app claims `dit_ipc::default_path()` (`dit/dit.sock` in the platform config folder, mapped to a
+per-path named pipe on Windows) at start and answers the cli through `dit_cli::handle` (see "The local socket"); a
+second instance sends `show-panel` to the first and exits.
 
-**The machine.** What the app does with the Mac it runs on is one Rust module each in `src-tauri/src/` (the pure
-parts are unit-tested; the plugin and OS calls are checked by hand, see the PR's manual checks) and `core/machine.rs`
-joins them to the snapshot. The settings the config does not hold (`shortcutError`, `autostart`, `cliInstalled`) are
-the `Host` the core keeps, read again on every panel show and each minute; the first-run memory ("start at login was
-switched on", "Live's script was installed", "Screen Recording was asked") is `AppState` in `app-state.json` beside the config.
+**The machine.** OS-specific integrations in `src-tauri/src/` are split behind `#[cfg(target_os = ...)]` modules (the
+pure parts are unit-tested; macOS-only dependencies — `tauri-nspanel`, `objc2*`, `block2`, `core-graphics`,
+`signal-hook`, and `tauri`'s `macos-private-api` feature — sit under `[target.'cfg(target_os = "macos")'.dependencies]`)
+and `core/machine.rs` joins them to the snapshot. The settings the config does not hold (`shortcutError`, `autostart`,
+`cliInstalled`) are the `Host` the core keeps, read again on every panel show and each minute; the first-run memory
+("start at login was switched on", "Live's script was installed", "Screen Recording was asked") is `AppState` in
+`app-state.json` beside the config.
+
+- _Panel and tray_ (`panel/{mod,macos,desktop}.rs`, `tray/{mod,macos,desktop}.rs`). On macOS, the panel is an
+  `NSPanel` anchored beneath the menu bar item and the tray icon uses template images (`arc.rs`). On Windows and Linux,
+  the panel is a borderless always-on-top popover anchored near the tray/taskbar that hides on `Focused(false)` (guarded
+  by `picking_folder` so native folder dialogs do not dismiss it), and the tray shows the platform icon (`icons/icon.ico`
+  on Windows) with a status tooltip. `main.rs` gates macOS's accessory activation policy under `#[cfg(target_os = "macos")]`
+  and handles shutdown signals across platforms; `core.rs` validates URL schemes before opening external links without
+  shell interpolation.
 
 - _Global shortcut_ (`shortcut.rs`, `tauri-plugin-global-shortcut`). `accelerator(recorded)` turns the recorder's
   string into the plugin's: modifiers in the order Ctrl, Alt, Shift, Super, then the key; `Mod`, `Cmd` and `Command`
@@ -1959,11 +1999,11 @@ switched on", "Live's script was installed", "Screen Recording was asked") is `A
   instance (`session_file`) and opens the file in the DAW (`daw_app.rs`, below); no such repo is the notice "Not
   tracked by dit on this computer.". `dit/checkout/<commit id>` shows the restore screen (see _Restore_ below);
   anything else is a notice.
-- _Opening in the DAW_ (`daw_app.rs`). The DAW module names its bundle identifiers (`Daw::bundle_ids`, Live's is
-  `com.ableton.live`); `NSWorkspace.URLForApplicationWithBundleIdentifier` finds the installed app and the file is
-  opened with `open -a <app> <file>`, so a set opens in the DAW that wrote it and not in whatever owns the extension.
-  A DAW that is not installed is the line "Live wasn't found. <file> is at <path>." Every Open-in-Live path (the
-  `session/<id>` link, the restore) goes through it.
+- _Opening in the DAW_ (`daw_app/{mod,macos,windows,linux}.rs`). On macOS, `NSWorkspace.URLForApplicationWithBundleIdentifier`
+  resolves `Daw::bundle_ids` (`com.ableton.live`) and opens sets with `open -a <app> <file>`. On Windows and Linux,
+  `daw_app` locates the installed Ableton Live executable and launches the set file directly so it opens in Live rather
+  than an arbitrary extension handler. A DAW that is not installed is the line "Live wasn't found. <file> is at <path>."
+  Every Open-in-Live path (the `session/<id>` link, the restore) goes through it.
 - _Renders_ (`core/renders.rs`, `renders.rs`). `start_daemon` gives the daemon `RenderOptions` from `UserConfig`
   (`max_upload_mb`, `watch_roots`, `excluded`; the ledger is `renders.json` beside the config), so the
   engine runs while a hub is attached and `Core.render_control` holds its `RenderControl` for as long: `accept_render`,
@@ -2007,12 +2047,14 @@ switched on", "Live's script was installed", "Screen Recording was asked") is `A
   `..`, empty or backslash segment (however percent-encoded) and a query of `w` and `format` alone is passed on; every
   failure is a bare 404, the response is `no-store`, and it allows any origin so the panel can read the pixels.
   `artUrl` in `src/ipc.ts` builds the URL.
-- _Screen Recording_ (`permissions.rs`). Asked once, on the first signed-in run; `request_screen_recording` asks the
-  first time and, once macOS has been asked, opens System Settings at the pane (macOS never prompts twice).
-  `Permissions.screenRecording` is read on each panel show and each minute.
-- _The dit command_ (`cli_install.rs`). `install_cli` runs `ln -sf` of the bundled `dit` (beside the app's own
-  executable) to `/usr/local/bin/dit` through `osascript`'s administrator prompt; `Settings.cliInstalled` is the link
-  path when it points at this bundle's `dit`. A development build refuses.
+- _Screen Recording_ (`permissions.rs`). macOS-only: asked once on the first signed-in run; `request_screen_recording`
+  asks the first time and, once macOS has been asked, opens System Settings at the pane (macOS never prompts twice).
+  `Permissions.screenRecording` is read on each panel show and each minute on macOS, and reports non-blocking/granted on
+  Windows and Linux.
+- _The dit command_ (`cli_install/{mod,macos,windows,linux}.rs`). On macOS, `install_cli` links the bundled `dit`
+  (beside the app's own executable) to `/usr/local/bin/dit` through `osascript`'s administrator prompt. On Windows, it
+  installs `%LOCALAPPDATA%\dit\bin\dit.exe` and updates the user `PATH`; on Linux, it links `~/.local/bin/dit`.
+  `Settings.cliInstalled` holds the installed path when it matches this bundle's `dit`. A development build refuses.
 - _Updates_ (`update.rs`, `tauri-plugin-updater` with its `rustls-tls` default, whose provider the app installs as ring).
   The feed is `plugins.updater` in `tauri.release.conf.json` alone: the endpoint
   `https://github.com/backshelf/projammr/releases/latest/download/latest.json`, the public half of the signing key
@@ -2039,8 +2081,9 @@ switched on", "Live's script was installed", "Screen Recording was asked") is `A
   made for the test, installing into a throwaway `Fake.app`. The panel's menu reads `Snapshot.update` through
   `UpdateProvider` (`update-offer.tsx`): "Update to 0.10.0" with the failure line under it, "Updating…" disabled, and
   nothing when there is no update. It shows signed out too.
-- _Waking and sleeping_ (`wake.rs`). An `NSWorkspaceDidWakeNotification` observer calls `Running::wake`, which beats
-  to the hub at once; an `NSWorkspaceWillSleepNotification` observer calls `Core::sleep`, which pauses a backfill run.
+- _Waking and sleeping_ (`wake/{mod,macos,windows,linux}.rs`). On macOS, `NSWorkspaceDidWakeNotification` calls
+  `Running::wake` (beating to the hub at once) and `NSWorkspaceWillSleepNotification` calls `Core::sleep` (pausing a
+  backfill run); Windows and Linux provide platform sleep/wake handling through the same interface.
 - _The backfill_ (`backfill.rs`, `backfill/`, `core/backfill.rs`, `backfill_window.rs`). Rust owns the run and the
   window's state; the window is a view. `Backfill` holds the roots, the folders `find_projects` and `project_facts` list
   as the walk finds them (`find.rs`), what Check read of each ticked folder (`check.rs`: `run::check` into each
@@ -2100,10 +2143,24 @@ track}` takes a choice's id or `new`; it makes the track (`POST /tracks {project
 
 **The dev identifier.** `tauri.dev.conf.json` sets the identifier `app.projammr.dit.dev`, so a `tauri dev` run keeps
 its own config folder (`config.toml`, `repos.toml`, `app-state.json` and its own `dit.sock`) and never starts at login;
-it can run beside an installed build without sharing its settings or socket, while still sharing the `dit` Keychain
+it can run beside an installed build without sharing its settings or socket, while still sharing the `dit` keyring
 service (`remote.rs` calls `dit_core::remote::system_tokens()`). The installed app's identifier is `app.projammr.dit`.
 
-**Signing.** A pull request's CI build is signed ad hoc (`signingIdentity "-"`), so every build has a new code identity
+**Signing and releases.** `.github/workflows/dit-app-package.yml` runs a 3-OS build matrix:
+- `darwin-aarch64` (`macos-15` on release, `macos-latest` on dispatch): `app,dmg` bundles (`dit-macos-arm64.dmg`,
+  `dit-macos-arm64.app.tar.gz`, `dit-macos-arm64.app.tar.gz.sig`).
+- `windows-x86_64` (`windows-latest`): NSIS installer and updater bundle (`dit-windows-x64-setup.exe`,
+  `dit-windows-x64-setup.exe.sig`).
+- `linux-x86_64` (`ubuntu-22.04`, installing Tauri 2 WebKitGTK / `libayatana-appindicator3-dev` / `librsvg2-dev` /
+  `patchelf` / `libxdo-dev` apt deps): AppImage updater bundle and Debian package (`dit-linux-x64.AppImage`,
+  `dit-linux-x64.AppImage.sig`, `dit-linux-x64.deb`).
+
+Each matrix leg uploads a target-scoped artifact (`dit-release-<target>` on release, `dit-package-<target>` otherwise).
+`.github/workflows/release.yml` (`draft` job) collects all three release artifacts, merges `darwin-aarch64`,
+`windows-x86_64`, and `linux-x86_64` into `latest.json`, computes `SHA256SUMS` over all five installers/bundles, and
+publishes them with the release.
+
+On macOS, a non-release build is signed ad hoc (`signingIdentity "-"`), so every build has a new code identity
 and the Keychain and the Screen Recording grant ask again after each rebuild. A release build is signed with one
 self-signed identity, `app.projammr.dit` (10 years, code-signing usage): `dit-app-package.yml` with `release: true`
 imports the p12 from the secrets `DIT_SIGNING_P12` and `DIT_SIGNING_P12_PASSWORD` into a temporary keychain, puts it on
@@ -2115,7 +2172,7 @@ Apple-named identities. The certificate is not trusted (`find-identity -v` lists
 name regardless. Every release carries the same identity, so an update keeps the Keychain item and the Screen
 Recording grant; a Mac's daily-driver build can import the same p12 and share
 them. Developer ID signing and notarisation are not set up, so the first open of a downloaded dmg needs Gatekeeper's
-Open Anyway. The update bundle has a second, separate signature: the minisign key made with
+Open Anyway. Every platform's update bundle carries a second, separate signature: the minisign key made with
 `bunx tauri signer generate`, whose public half is committed in `tauri.release.conf.json` (see _Updates_).
 
 Daily-driver local signing setup (once on the maintainer's Mac, using `~/.projammr-secrets/dit-signing/`):

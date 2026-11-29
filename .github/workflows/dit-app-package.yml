@@ -1,6 +1,6 @@
 name: dit app package
 
-# Not on pull requests: a macOS runner bills at ten times a Linux one.
+# Not on pull requests: multi-OS desktop builds run on demand or for a release.
 on:
   # A release (`release.yml`) calls this with `release: true`; a run started by
   # hand can do the same to rehearse one without a tag.
@@ -25,17 +25,52 @@ permissions:
   contents: read
 
 env:
-  # Both the signing identity's name and the bundle identifier; `codesign` finds
-  # the certificate in the temporary keychain by this name.
+  # Both the macOS signing identity's name and the bundle identifier; `codesign`
+  # finds the certificate in the temporary keychain by this name.
   SIGNING_IDENTITY: app.projammr.dit
 
 jobs:
   package:
-    # The release leg pins the runner image so a new macOS or Xcode never
-    # changes the signed build between two tags.
-    runs-on: ${{ inputs.release && 'macos-15' || 'macos-latest' }}
+    name: package (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-aarch64
+            os: macos
+            # The release leg pins macos-15 so a new macOS or Xcode never
+            # changes the signed build between two tags.
+            runner: macos-15
+            bundles: app,dmg
+          - target: windows-x86_64
+            os: windows
+            runner: windows-latest
+            bundles: nsis
+          - target: linux-x86_64
+            os: linux
+            runner: ubuntu-22.04
+            bundles: appimage,deb
+    runs-on: ${{ matrix.os == 'macos' && !inputs.release && 'macos-latest' || matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
+      - name: Install Linux Tauri dependencies
+        if: ${{ matrix.os == 'linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
       # The Rust toolchain and cache stay (the Tauri crate needs both); wasm-opt
       # is an x86_64 Linux binary and nothing here optimises WebAssembly.
       - uses: ./.github/actions/setup
@@ -45,8 +80,9 @@ jobs:
       # Throwaway values: nothing built here is served or shipped.
       - name: Generate throwaway server secrets
         run: |
-          echo "BETTER_AUTH_SECRET=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
-          echo "NOTES_MASTER_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          set -euo pipefail
+          echo "BETTER_AUTH_SECRET=$(bun -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))')" >> "$GITHUB_ENV"
+          echo "NOTES_MASTER_KEY=$(bun -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))')" >> "$GITHUB_ENV"
       - run: bun run typegen
       - name: Build and typecheck the panel
         working-directory: apps/dit-app
@@ -60,21 +96,21 @@ jobs:
       - name: Test the Rust shell
         working-directory: apps/dit-app
         run: cargo test --manifest-path src-tauri/Cargo.toml
-      # `tauri.conf.json` signs ad hoc (`signingIdentity "-"`): a pull request's
-      # build has a new code identity every time and no secrets.
-      - name: Package the app and the dmg
+      # Non-release builds need no signing secrets (`tauri.conf.json` signs
+      # macOS ad hoc with `signingIdentity "-"`).
+      - name: Package the app
         if: ${{ !inputs.release }}
         working-directory: apps/dit-app
-        run: bun run package
-      # The release is signed with a self-signed identity, `app.projammr.dit`, so
-      # every release has the same code identity and the Keychain item and the
-      # Screen Recording grant survive an update. Tauri's own certificate import
-      # (`APPLE_CERTIFICATE`) resolves only Apple-named identities, so the
-      # identity goes into a temporary keychain here and `APPLE_SIGNING_IDENTITY`
-      # names it. The secrets are named `DIT_SIGNING_*` so Tauri never sees an
-      # `APPLE_CERTIFICATE`.
+        run: bunx --no-install tauri build --bundles ${{ matrix.bundles }}
+      # The macOS release is signed with a self-signed identity,
+      # `app.projammr.dit`, so every release has the same code identity and the
+      # Keychain item and the Screen Recording grant survive an update. Tauri's
+      # own certificate import (`APPLE_CERTIFICATE`) resolves only Apple-named
+      # identities, so the identity goes into a temporary keychain here and
+      # `APPLE_SIGNING_IDENTITY` names it. The secrets are named `DIT_SIGNING_*`
+      # so Tauri never sees an `APPLE_CERTIFICATE`.
       - name: Import the signing identity
-        if: ${{ inputs.release }}
+        if: ${{ inputs.release && matrix.os == 'macos' }}
         env:
           P12: ${{ secrets.DIT_SIGNING_P12 }}
           P12_PASSWORD: ${{ secrets.DIT_SIGNING_P12_PASSWORD }}
@@ -97,32 +133,46 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           security find-identity -p codesigning "$keychain" | grep -F "$SIGNING_IDENTITY"
           echo "DIT_SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-      - name: Package the signed app, the dmg and the update bundle
+      - name: Package the release bundles and updater artefacts
         if: ${{ inputs.release }}
         working-directory: apps/dit-app
         env:
-          APPLE_SIGNING_IDENTITY: ${{ env.SIGNING_IDENTITY }}
+          APPLE_SIGNING_IDENTITY: ${{ matrix.os == 'macos' && env.SIGNING_IDENTITY || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: bun run package -c src-tauri/tauri.release.conf.json
-      - name: Assert the bundle
+        run: bunx --no-install tauri build --bundles ${{ matrix.bundles }} -c src-tauri/tauri.release.conf.json
+      - name: Assert the macOS bundle
+        if: ${{ matrix.os == 'macos' }}
         working-directory: apps/dit-app/src-tauri/target/release/bundle
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
+          set -euo pipefail
+          shopt -s nullglob
           apps=(macos/*.app)
+          test "${#apps[@]}" -eq 1
           app="${apps[0]}"
           echo "bundle: $app"
           test -x "$app/Contents/MacOS/dit-app"
           plist="$app/Contents/Info.plist"
           test "$(plutil -extract LSUIElement raw "$plist")" = "true"
           plutil -extract CFBundleURLTypes xml1 -o - "$plist" | grep -q projammr
-          ls dmg/*.dmg
+          dmgs=(dmg/*.dmg)
+          test "${#dmgs[@]}" -eq 1 && test -s "${dmgs[0]}"
+          if [ "$RELEASE" = "true" ]; then
+            tars=(macos/*.app.tar.gz)
+            sigs=(macos/*.app.tar.gz.sig)
+            test "${#tars[@]}" -eq 1 && test -s "${tars[0]}"
+            test "${#sigs[@]}" -eq 1 && test -s "${sigs[0]}"
+          fi
       # The app and the cli inside it carry the release identity, not an ad hoc
       # one, and the seal holds over every file.
-      - name: Assert the signature
-        if: ${{ inputs.release }}
+      - name: Assert the macOS signature
+        if: ${{ inputs.release && matrix.os == 'macos' }}
         working-directory: apps/dit-app/src-tauri/target/release/bundle
         run: |
           set -euo pipefail
+          shopt -s nullglob
           apps=(macos/*.app)
           app="${apps[0]}"
           for path in "$app" "$app/Contents/MacOS/dit"; do
@@ -131,20 +181,107 @@ jobs:
             grep -qx "Authority=$SIGNING_IDENTITY" <<< "$details"
           done
           codesign --verify --strict --deep --verbose=2 "$app"
+      - name: Assert the Windows bundle
+        if: ${{ matrix.os == 'windows' }}
+        working-directory: apps/dit-app/src-tauri/target/release/bundle
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          exes=(nsis/*-setup.exe)
+          test "${#exes[@]}" -eq 1 && test -s "${exes[0]}"
+          ls -lh "${exes[0]}"
+          if [ "$RELEASE" = "true" ]; then
+            sigs=(nsis/*-setup.exe.sig)
+            test "${#sigs[@]}" -eq 1 && test -s "${sigs[0]}"
+            ls -lh "${sigs[0]}"
+          fi
+      - name: Assert the Linux bundle
+        if: ${{ matrix.os == 'linux' }}
+        working-directory: apps/dit-app/src-tauri/target/release/bundle
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          appimages=(appimage/*.AppImage)
+          debs=(deb/*.deb)
+          test "${#appimages[@]}" -eq 1 && test -s "${appimages[0]}"
+          test "${#debs[@]}" -eq 1 && test -s "${debs[0]}"
+          ls -lh "${appimages[0]}" "${debs[0]}"
+          if [ "$RELEASE" = "true" ]; then
+            sigs=(appimage/*.AppImage.sig)
+            test "${#sigs[@]}" -eq 1 && test -s "${sigs[0]}"
+            ls -lh "${sigs[0]}"
+          fi
       # `latest/download/` addresses assets by name, so the names carry no
-      # version; `release.yml` builds `latest.json` from these three files.
+      # version; `release.yml` merges all three targets into `latest.json`.
       - name: Name the release assets
         if: ${{ inputs.release }}
         working-directory: apps/dit-app/src-tauri/target/release/bundle
+        env:
+          TARGET_OS: ${{ matrix.os }}
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/dit-release"
-          cp dmg/*.dmg "$RUNNER_TEMP/dit-release/dit-macos-arm64.dmg"
-          cp macos/*.app.tar.gz "$RUNNER_TEMP/dit-release/dit-macos-arm64.app.tar.gz"
-          cp macos/*.app.tar.gz.sig "$RUNNER_TEMP/dit-release/dit-macos-arm64.app.tar.gz.sig"
-          ls -l "$RUNNER_TEMP/dit-release"
+          shopt -s nullglob
+          mkdir -p "$RUNNER_TEMP/dit-release"
+          case "$TARGET_OS" in
+            macos)
+              dmgs=(dmg/*.dmg)
+              tars=(macos/*.app.tar.gz)
+              sigs=(macos/*.app.tar.gz.sig)
+              cp "${dmgs[0]}" "$RUNNER_TEMP/dit-release/dit-macos-arm64.dmg"
+              cp "${tars[0]}" "$RUNNER_TEMP/dit-release/dit-macos-arm64.app.tar.gz"
+              cp "${sigs[0]}" "$RUNNER_TEMP/dit-release/dit-macos-arm64.app.tar.gz.sig"
+              ;;
+            windows)
+              exes=(nsis/*-setup.exe)
+              sigs=(nsis/*-setup.exe.sig)
+              cp "${exes[0]}" "$RUNNER_TEMP/dit-release/dit-windows-x64-setup.exe"
+              cp "${sigs[0]}" "$RUNNER_TEMP/dit-release/dit-windows-x64-setup.exe.sig"
+              ;;
+            linux)
+              appimages=(appimage/*.AppImage)
+              sigs=(appimage/*.AppImage.sig)
+              debs=(deb/*.deb)
+              cp "${appimages[0]}" "$RUNNER_TEMP/dit-release/dit-linux-x64.AppImage"
+              cp "${sigs[0]}" "$RUNNER_TEMP/dit-release/dit-linux-x64.AppImage.sig"
+              cp "${debs[0]}" "$RUNNER_TEMP/dit-release/dit-linux-x64.deb"
+              ;;
+            *)
+              echo "::error::unexpected target os: $TARGET_OS"
+              exit 1
+              ;;
+          esac
+          ls -lh "$RUNNER_TEMP/dit-release"
+      - name: Stage package artefacts
+        if: ${{ !inputs.release }}
+        working-directory: apps/dit-app/src-tauri/target/release/bundle
+        env:
+          TARGET_OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p "$RUNNER_TEMP/dit-package"
+          case "$TARGET_OS" in
+            macos)
+              cp dmg/*.dmg "$RUNNER_TEMP/dit-package/"
+              ;;
+            windows)
+              cp nsis/*-setup.exe "$RUNNER_TEMP/dit-package/"
+              ;;
+            linux)
+              cp appimage/*.AppImage deb/*.deb "$RUNNER_TEMP/dit-package/"
+              ;;
+            *)
+              echo "::error::unexpected target os: $TARGET_OS"
+              exit 1
+              ;;
+          esac
+          ls -lh "$RUNNER_TEMP/dit-package"
       - name: Remove the signing keychain
-        if: ${{ always() && inputs.release }}
+        if: ${{ always() && inputs.release && matrix.os == 'macos' }}
         run: |
           if [ -n "${DIT_SIGNING_KEYCHAIN:-}" ]; then
             security delete-keychain "$DIT_SIGNING_KEYCHAIN" || true
@@ -152,12 +289,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !inputs.release }}
         with:
-          name: dit-dmg
-          path: apps/dit-app/src-tauri/target/release/bundle/dmg/*.dmg
+          name: dit-package-${{ matrix.target }}
+          path: ${{ runner.temp }}/dit-package/*
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: ${{ inputs.release }}
         with:
-          name: dit-release
+          name: dit-release-${{ matrix.target }}
           path: ${{ runner.temp }}/dit-release/*
           if-no-files-found: error
