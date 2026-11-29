@@ -4,10 +4,13 @@
 //! common `base` Live Set without corrupting Live's internal ID spaces or mutating opaque plugin
 //! blobs (`<ProcessorState>`, `<ControllerState>`, `<Buffer>`).
 //!
-//! Run from `packages/dit`:
-//!   cargo run --example merge_spike -p dit-daw-ableton
+//! Run synthetic 3-scenario suite from `packages/dit`:
+//!   cargo run --example merge_spike -p dit-daw-ableton [-- <out_dir>]
 //!
-//! Optionally pass an output directory as the first CLI argument (or via `MERGE_SPIKE_OUT`).
+//! Run against real Ableton Live `.als` files from `packages/dit`:
+//!   cargo run --example merge_spike -p dit-daw-ableton -- <base.als> <ours.als> <theirs.als> <out.als>
+//!
+//! Optionally pass an output directory via `MERGE_SPIKE_OUT` when running the synthetic suite.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
@@ -25,15 +28,34 @@ use regex::Regex;
 const DEFAULT_OUTPUT_DIR: &str = r"C:\Users\spenc\.gemini\antigravity\brain\2056ef17-eaf5-400a-b8b3-2f6778d434bf\scratch\merge-spike";
 
 const TRACK_TAGS: [&str; 4] = ["AudioTrack", "MidiTrack", "ReturnTrack", "GroupTrack"];
-const POINTEE_DEF_TAGS: [&str; 3] = ["Pointee", "AutomationTarget", "ModulationTarget"];
-const ROUTING_PARENT_TAGS: [&str; 4] = [
+const SECTION_TRACK_TAGS: [&str; 3] = ["MainTrack", "MasterTrack", "PreHearTrack"];
+const ROUTING_PARENT_TAGS: [&str; 5] = [
     "AudioOutputRouting",
     "AudioInputRouting",
     "MidiOutputRouting",
     "MidiInputRouting",
+    "Routable",
 ];
 const PLUGIN_HOST_TAGS: [&str; 3] = ["PluginDevice", "AuPluginDevice", "VstPluginDevice"];
 const BLOB_TAGS: [&str; 3] = ["Buffer", "ProcessorState", "ControllerState"];
+
+/// Returns `true` for every Ableton Live element whose `Id` attribute allocates from the
+/// document-wide `<LiveSet><NextPointeeId>` sequence:
+/// - `<Pointee Id="...">`
+/// - `<AutomationTarget Id="...">` (and any `*AutomationTarget`)
+/// - `<ModulationTarget Id="...">` and sequencer modulation targets such as
+///   `<VolumeModulationTarget>`, `<TranspositionModulationTarget>`,
+///   `<TransientEnvelopeModulationTarget>`, `<GrainSizeModulationTarget>`,
+///   `<FluxModulationTarget>`, `<SampleOffsetModulationTarget>`,
+///   `<ComplexProFormantsModulationTarget>`, and `<ComplexProEnvelopeModulationTarget>`
+/// - `<ControllerTargets.0 Id="...">` .. `<ControllerTargets.130 Id="...">` under
+///   `<MidiControllers>` on MIDI tracks
+fn is_pointee_def_tag(name: &str) -> bool {
+    name == "Pointee"
+        || name.ends_with("AutomationTarget")
+        || name.ends_with("ModulationTarget")
+        || name.starts_with("ControllerTargets.")
+}
 
 /// Matches Ableton cross-track routing targets such as:
 ///   AudioOut/Track.14
@@ -250,12 +272,6 @@ struct IdScan {
     pointee_ids: HashSet<i64>,
     max_pointee_id: i64,
     next_pointee_id: Option<i64>,
-    device_ids: HashSet<i64>,
-    max_device_id: i64,
-    arr_clip_ids: HashSet<i64>,
-    max_arr_clip_id: i64,
-    note_ids: HashSet<i64>,
-    max_note_id: i64,
 }
 
 /// Scans all Text leaves in a slice of parts, skipping Blob leaves completely.
@@ -278,72 +294,46 @@ fn scan_parts_ids(parts: &[Part], part_is_standalone_track: bool) -> Result<IdSc
                         self_closing,
                     } => {
                         // Opaque plugin/sample blobs are never LiveSet XML structures (matches `split.rs`).
-                        if stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str())) {
-                            return Ok(());
-                        }
+                        // Always push non-self-closing tags so closing tags keep `stack` balanced.
+                        let in_blob = stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str()));
+                        if !in_blob {
+                            let parent = stack.last().map(String::as_str);
+                            let grand_parent = stack
+                                .len()
+                                .checked_sub(2)
+                                .and_then(|i| stack.get(i))
+                                .map(String::as_str);
 
-                        let parent = stack.last().map(String::as_str);
-                        let grand_parent = stack
-                            .len()
-                            .checked_sub(2)
-                            .and_then(|i| stack.get(i))
-                            .map(String::as_str);
+                            if name == "NextPointeeId"
+                                && parent == Some("LiveSet")
+                                && let Some(v) = attr_span(&attrs, "Value")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                scan.next_pointee_id = Some(v);
+                            }
 
-                        if name == "NextPointeeId"
-                            && parent == Some("LiveSet")
-                            && let Some(v) =
-                                attr_span(&attrs, "Value").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            scan.next_pointee_id = Some(v);
-                        }
+                            let is_track = if part_is_standalone_track {
+                                stack.is_empty() && TRACK_TAGS.contains(&name.as_str())
+                            } else {
+                                parent == Some("Tracks")
+                                    && grand_parent == Some("LiveSet")
+                                    && TRACK_TAGS.contains(&name.as_str())
+                            };
+                            if is_track
+                                && let Some(id) = attr_span(&attrs, "Id")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                scan.track_ids.insert(id);
+                                scan.max_track_id = scan.max_track_id.max(id);
+                            }
 
-                        let is_track = if part_is_standalone_track {
-                            stack.is_empty() && TRACK_TAGS.contains(&name.as_str())
-                        } else {
-                            parent == Some("Tracks")
-                                && grand_parent == Some("LiveSet")
-                                && TRACK_TAGS.contains(&name.as_str())
-                        };
-                        if is_track
-                            && let Some(id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            scan.track_ids.insert(id);
-                            scan.max_track_id = scan.max_track_id.max(id);
-                        }
-
-                        if POINTEE_DEF_TAGS.contains(&name.as_str())
-                            && let Some(id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            scan.pointee_ids.insert(id);
-                            scan.max_pointee_id = scan.max_pointee_id.max(id);
-                        }
-
-                        if parent == Some("Devices")
-                            && let Some(id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            scan.device_ids.insert(id);
-                            scan.max_device_id = scan.max_device_id.max(id);
-                        }
-
-                        if matches!(name.as_str(), "MidiClip" | "AudioClip")
-                            && parent == Some("Events")
-                            && grand_parent == Some("ArrangerAutomation")
-                            && let Some(id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            scan.arr_clip_ids.insert(id);
-                            scan.max_arr_clip_id = scan.max_arr_clip_id.max(id);
-                        }
-
-                        if name == "MidiNoteEvent"
-                            && let Some(id) = attr_span(&attrs, "NoteId")
-                                .and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            scan.note_ids.insert(id);
-                            scan.max_note_id = scan.max_note_id.max(id);
+                            if is_pointee_def_tag(&name)
+                                && let Some(id) = attr_span(&attrs, "Id")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                scan.pointee_ids.insert(id);
+                                scan.max_pointee_id = scan.max_pointee_id.max(id);
+                            }
                         }
 
                         if !self_closing {
@@ -359,6 +349,92 @@ fn scan_parts_ids(parts: &[Part], part_is_standalone_track: bool) -> Result<IdSc
         }
     }
     Ok(scan)
+}
+
+/// Reads `<LiveSet><NextPointeeId Value="..." />` from a split tree's Gap parts without scanning
+/// track bodies.
+fn scan_header_next_pointee_id(parts: &[Part]) -> Result<Option<i64>, String> {
+    let mut stack: Vec<String> = Vec::new();
+    let mut found = None;
+    for part in parts {
+        if part.kind != PartKind::Gap {
+            continue;
+        }
+        for leaf in &part.leaves {
+            if leaf.kind != LeafKind::Text {
+                continue;
+            }
+            scan_xml_tags(&leaf.bytes, |ev| {
+                match ev {
+                    ScanEvent::Open {
+                        name,
+                        attrs,
+                        self_closing,
+                    } => {
+                        if name == "NextPointeeId"
+                            && stack.last().map(String::as_str) == Some("LiveSet")
+                            && let Some(v) =
+                                attr_span(&attrs, "Value").and_then(|a| a.value.parse::<i64>().ok())
+                        {
+                            found = Some(v);
+                        }
+                        if !self_closing {
+                            stack.push(name);
+                        }
+                    }
+                    ScanEvent::Close { .. } => {
+                        stack.pop();
+                    }
+                }
+                Ok(())
+            })?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Extracts a Track part's direct-child `<TrackGroupId Value="..." />` (returns `Some(gid)` for
+/// `gid >= 0`, `None` for `-1` or absent).
+fn extract_track_group_id(part: &Part) -> Result<Option<i64>, String> {
+    let mut stack: Vec<String> = Vec::new();
+    let mut found = None;
+    for leaf in &part.leaves {
+        if leaf.kind == LeafKind::Blob {
+            continue;
+        }
+        scan_xml_tags(&leaf.bytes, |ev| {
+            match ev {
+                ScanEvent::Open {
+                    name,
+                    attrs,
+                    self_closing,
+                } => {
+                    if stack.len() == 1
+                        && name == "TrackGroupId"
+                        && let Some(gid) =
+                            attr_span(&attrs, "Value").and_then(|a| a.value.parse::<i64>().ok())
+                        && gid >= 0
+                    {
+                        found = Some(gid);
+                    }
+                    if !self_closing {
+                        stack.push(name);
+                    }
+                }
+                ScanEvent::Close { .. } => {
+                    stack.pop();
+                }
+            }
+            Ok(())
+        })?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(found)
 }
 
 #[derive(Debug, Default)]
@@ -384,11 +460,11 @@ struct StitchOutput {
 struct RemapPlan {
     track_id_map: BTreeMap<i64, i64>,
     pointee_id_map: BTreeMap<i64, i64>,
-    /// Per-added-track device ID remap (keyed by track index in `theirs_added`, then device occurrence order).
+    /// Per-added-track device ID remap (container-local per `<Devices>`, occurrence order).
     device_id_maps: Vec<Vec<Option<i64>>>,
-    /// Per-added-track arrangement clip ID remap (keyed by track index, then clip occurrence order).
+    /// Per-added-track arrangement clip ID remap (container-local per `<Events>`, occurrence order).
     arr_clip_id_maps: Vec<Vec<Option<i64>>>,
-    /// Per-added-track, per-MidiClip note ID remap and updated NoteIdGenerator/NextId.
+    /// Per-added-track, per-MidiClip note ID remap (container-local per `<MidiClip>`) and next ID.
     clip_note_plans: Vec<Vec<ClipNotePlan>>,
     new_next_pointee_id: i64,
     device_id_remaps: usize,
@@ -396,7 +472,7 @@ struct RemapPlan {
     note_id_remaps: usize,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct ClipNotePlan {
     note_id_map: HashMap<i64, i64>,
     next_note_id: i64,
@@ -405,28 +481,29 @@ struct ClipNotePlan {
 /// Builds complete remap tables across all tracks added on `theirs` BEFORE rewriting any XML so
 /// forward references (e.g. `<AutomationEnvelopes>` preceding `<DeviceChain>`, or cross-track
 /// routing referencing a track appearing later in `<Tracks>`) resolve cleanly in Pass 2.
+///
+/// Global Live namespaces (`Track Id`, `PointeeId`) are deduplicated across the entire set,
+/// while container-local namespaces (`<Devices>`, `<ArrangerAutomation><Events>`, `<MidiClip>`
+/// `NoteId`) are deduplicated strictly within their enclosing container so untouched XML stays
+/// verbatim (Live itself reuses e.g. `<PluginDevice Id="2">` across separate tracks).
 fn build_remap_plan(
     ours_scan: &IdScan,
     theirs_added: &[&Part],
     theirs_scan: &IdScan,
+    theirs_header_next_pointee: Option<i64>,
 ) -> Result<RemapPlan, String> {
-    // Initialize every allocator strictly above BOTH `ours` and `theirs_added` to prevent
+    // Initialize global allocators strictly above BOTH `ours` and `theirs_added` to prevent
     // transitive collisions (where remapping A -> B would collide with an unmapped theirs ID B).
     let mut next_track_id = ours_scan.max_track_id.max(theirs_scan.max_track_id) + 1;
     let mut next_pointee_id = ours_scan
         .next_pointee_id
         .unwrap_or(0)
+        .max(theirs_header_next_pointee.unwrap_or(0))
         .max(ours_scan.max_pointee_id + 1)
         .max(theirs_scan.max_pointee_id + 1);
-    let mut next_device_id = ours_scan.max_device_id.max(theirs_scan.max_device_id) + 1;
-    let mut next_clip_id = ours_scan.max_arr_clip_id.max(theirs_scan.max_arr_clip_id) + 1;
-    let mut next_note_id = ours_scan.max_note_id.max(theirs_scan.max_note_id) + 1;
 
     let mut occupied_tracks = ours_scan.track_ids.clone();
     let mut occupied_pointees = ours_scan.pointee_ids.clone();
-    let mut occupied_devices = ours_scan.device_ids.clone();
-    let mut occupied_clips = ours_scan.arr_clip_ids.clone();
-    let mut occupied_notes = ours_scan.note_ids.clone();
 
     let mut track_id_map = BTreeMap::new();
     let mut pointee_id_map = BTreeMap::new();
@@ -442,7 +519,12 @@ fn build_remap_plan(
         let mut track_devices = Vec::new();
         let mut track_clips = Vec::new();
         let mut track_note_plans: Vec<ClipNotePlan> = Vec::new();
+
+        // Container-local scopes (supports nested <Devices> inside racks).
+        let mut device_scopes: Vec<(HashSet<i64>, i64)> = Vec::new();
+        let mut arr_clip_scope: Option<(HashSet<i64>, i64)> = None;
         let mut active_clip_idx: Option<usize> = None;
+        let mut active_clip_notes: HashSet<i64> = HashSet::new();
         let mut active_clip_max_note: i64 = 0;
 
         let mut stack: Vec<String> = Vec::new();
@@ -457,107 +539,116 @@ fn build_remap_plan(
                         attrs,
                         self_closing,
                     } => {
-                        // Opaque plugin/sample blobs are never LiveSet XML structures (matches `split.rs`).
-                        if stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str())) {
-                            return Ok(());
-                        }
+                        let in_blob = stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str()));
+                        if !in_blob {
+                            let parent = stack.last().map(String::as_str);
+                            let grand_parent = stack
+                                .len()
+                                .checked_sub(2)
+                                .and_then(|i| stack.get(i))
+                                .map(String::as_str);
 
-                        let parent = stack.last().map(String::as_str);
-                        let grand_parent = stack
-                            .len()
-                            .checked_sub(2)
-                            .and_then(|i| stack.get(i))
-                            .map(String::as_str);
-
-                        if stack.is_empty()
-                            && TRACK_TAGS.contains(&name.as_str())
-                            && let Some(old_id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            if occupied_tracks.contains(&old_id) {
-                                let new_id = next_track_id;
-                                next_track_id += 1;
-                                occupied_tracks.insert(new_id);
-                                track_id_map.insert(old_id, new_id);
-                            } else {
-                                occupied_tracks.insert(old_id);
+                            if stack.is_empty()
+                                && TRACK_TAGS.contains(&name.as_str())
+                                && let Some(old_id) = attr_span(&attrs, "Id")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                if occupied_tracks.contains(&old_id) {
+                                    let new_id = next_track_id;
+                                    next_track_id += 1;
+                                    occupied_tracks.insert(new_id);
+                                    track_id_map.insert(old_id, new_id);
+                                } else {
+                                    occupied_tracks.insert(old_id);
+                                }
                             }
-                        }
 
-                        if POINTEE_DEF_TAGS.contains(&name.as_str())
-                            && let Some(old_id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            if occupied_pointees.contains(&old_id) {
-                                let new_id = next_pointee_id;
-                                next_pointee_id += 1;
-                                occupied_pointees.insert(new_id);
-                                pointee_id_map.insert(old_id, new_id);
-                            } else {
-                                occupied_pointees.insert(old_id);
-                                next_pointee_id = next_pointee_id.max(old_id + 1);
+                            if is_pointee_def_tag(&name)
+                                && let Some(old_id) = attr_span(&attrs, "Id")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                if occupied_pointees.contains(&old_id) {
+                                    let new_id = next_pointee_id;
+                                    next_pointee_id += 1;
+                                    occupied_pointees.insert(new_id);
+                                    pointee_id_map.insert(old_id, new_id);
+                                } else {
+                                    occupied_pointees.insert(old_id);
+                                    next_pointee_id = next_pointee_id.max(old_id + 1);
+                                }
                             }
-                        }
 
-                        if parent == Some("Devices")
-                            && let Some(old_id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            if occupied_devices.contains(&old_id) {
-                                let new_id = next_device_id;
-                                next_device_id += 1;
-                                occupied_devices.insert(new_id);
-                                track_devices.push(Some(new_id));
-                                device_id_remaps += 1;
-                            } else {
-                                occupied_devices.insert(old_id);
-                                track_devices.push(None);
+                            if name == "Devices" && !self_closing {
+                                device_scopes.push((HashSet::new(), 0));
+                            } else if parent == Some("Devices")
+                                && let Some((seen, max_id)) = device_scopes.last_mut()
+                                && let Some(old_id) = attr_span(&attrs, "Id")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                if seen.contains(&old_id) {
+                                    let new_id = (*max_id + 1).max(old_id + 1);
+                                    *max_id = new_id;
+                                    seen.insert(new_id);
+                                    track_devices.push(Some(new_id));
+                                    device_id_remaps += 1;
+                                } else {
+                                    *max_id = (*max_id).max(old_id);
+                                    seen.insert(old_id);
+                                    track_devices.push(None);
+                                }
                             }
-                        }
 
-                        if matches!(name.as_str(), "MidiClip" | "AudioClip")
-                            && parent == Some("Events")
-                            && grand_parent == Some("ArrangerAutomation")
-                            && let Some(old_id) =
-                                attr_span(&attrs, "Id").and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            if occupied_clips.contains(&old_id) {
-                                let new_id = next_clip_id;
-                                next_clip_id += 1;
-                                occupied_clips.insert(new_id);
-                                track_clips.push(Some(new_id));
-                                clip_id_remaps += 1;
-                            } else {
-                                occupied_clips.insert(old_id);
-                                track_clips.push(None);
+                            if name == "Events"
+                                && parent == Some("ArrangerAutomation")
+                                && !self_closing
+                            {
+                                arr_clip_scope = Some((HashSet::new(), 0));
+                            } else if matches!(name.as_str(), "MidiClip" | "AudioClip")
+                                && parent == Some("Events")
+                                && grand_parent == Some("ArrangerAutomation")
+                                && let Some((seen, max_id)) = arr_clip_scope.as_mut()
+                                && let Some(old_id) = attr_span(&attrs, "Id")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                if seen.contains(&old_id) {
+                                    let new_id = (*max_id + 1).max(old_id + 1);
+                                    *max_id = new_id;
+                                    seen.insert(new_id);
+                                    track_clips.push(Some(new_id));
+                                    clip_id_remaps += 1;
+                                } else {
+                                    *max_id = (*max_id).max(old_id);
+                                    seen.insert(old_id);
+                                    track_clips.push(None);
+                                }
                             }
-                        }
 
-                        if name == "MidiClip" && !self_closing {
-                            track_note_plans.push(ClipNotePlan::default());
-                            active_clip_idx = Some(track_note_plans.len() - 1);
-                            active_clip_max_note = 0;
-                        }
+                            if name == "MidiClip" && !self_closing {
+                                track_note_plans.push(ClipNotePlan::default());
+                                active_clip_idx = Some(track_note_plans.len() - 1);
+                                active_clip_notes.clear();
+                                active_clip_max_note = 0;
+                            }
 
-                        if name == "MidiNoteEvent"
-                            && let Some(clip_idx) = active_clip_idx
-                            && let Some(old_note) = attr_span(&attrs, "NoteId")
-                                .and_then(|a| a.value.parse::<i64>().ok())
-                        {
-                            let assigned = if occupied_notes.contains(&old_note) {
-                                let new_note = next_note_id;
-                                next_note_id += 1;
-                                occupied_notes.insert(new_note);
-                                track_note_plans[clip_idx]
-                                    .note_id_map
-                                    .insert(old_note, new_note);
-                                note_id_remaps += 1;
-                                new_note
-                            } else {
-                                occupied_notes.insert(old_note);
-                                old_note
-                            };
-                            active_clip_max_note = active_clip_max_note.max(assigned);
+                            if name == "MidiNoteEvent"
+                                && let Some(clip_idx) = active_clip_idx
+                                && let Some(old_note) = attr_span(&attrs, "NoteId")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                            {
+                                let assigned = if active_clip_notes.contains(&old_note) {
+                                    let new_note = (active_clip_max_note + 1).max(old_note + 1);
+                                    active_clip_notes.insert(new_note);
+                                    track_note_plans[clip_idx]
+                                        .note_id_map
+                                        .insert(old_note, new_note);
+                                    note_id_remaps += 1;
+                                    new_note
+                                } else {
+                                    active_clip_notes.insert(old_note);
+                                    old_note
+                                };
+                                active_clip_max_note = active_clip_max_note.max(assigned);
+                            }
                         }
 
                         if !self_closing {
@@ -565,12 +656,26 @@ fn build_remap_plan(
                         }
                     }
                     ScanEvent::Close { name } => {
-                        if name == "MidiClip"
-                            && let Some(clip_idx) = active_clip_idx.take()
-                        {
-                            track_note_plans[clip_idx].next_note_id = active_clip_max_note + 1;
-                        }
+                        let in_blob = stack
+                            .iter()
+                            .take(stack.len().saturating_sub(1))
+                            .any(|tag| BLOB_TAGS.contains(&tag.as_str()));
                         stack.pop();
+                        if !in_blob {
+                            if name == "Devices" {
+                                device_scopes.pop();
+                            }
+                            if name == "Events"
+                                && stack.last().map(String::as_str) == Some("ArrangerAutomation")
+                            {
+                                arr_clip_scope = None;
+                            }
+                            if name == "MidiClip"
+                                && let Some(clip_idx) = active_clip_idx.take()
+                            {
+                                track_note_plans[clip_idx].next_note_id = active_clip_max_note + 1;
+                            }
+                        }
                     }
                 }
                 Ok(())
@@ -628,145 +733,144 @@ fn rewrite_added_track(
                     self_closing,
                 } => {
                     // Opaque plugin/sample blobs are never LiveSet XML structures (matches `split.rs`).
-                    if stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str())) {
-                        return Ok(());
-                    }
+                    let in_blob = stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str()));
+                    if !in_blob {
+                        let parent = stack.last().map(String::as_str);
+                        let grand_parent = stack
+                            .len()
+                            .checked_sub(2)
+                            .and_then(|i| stack.get(i))
+                            .map(String::as_str);
 
-                    let parent = stack.last().map(String::as_str);
-                    let grand_parent = stack
-                        .len()
-                        .checked_sub(2)
-                        .and_then(|i| stack.get(i))
-                        .map(String::as_str);
-
-                    // 1. Track root Id
-                    if stack.is_empty()
-                        && TRACK_TAGS.contains(&name.as_str())
-                        && let Some(span) = attr_span(&attrs, "Id")
-                        && let Ok(old_id) = span.value.parse::<i64>()
-                        && let Some(&new_id) = plan.track_id_map.get(&old_id)
-                    {
-                        let rep = new_id.to_string();
-                        new_part_id = Some(rep.clone());
-                        edits.push((span.val_start, span.val_end, rep));
-                    }
-
-                    // 2. Direct-child TrackGroupId
-                    if stack.len() == 1
-                        && name == "TrackGroupId"
-                        && let Some(span) = attr_span(&attrs, "Value")
-                        && let Ok(old_group) = span.value.parse::<i64>()
-                        && old_group >= 0
-                        && let Some(&new_group) = plan.track_id_map.get(&old_group)
-                    {
-                        edits.push((span.val_start, span.val_end, new_group.to_string()));
-                        stats.track_group_id_remaps += 1;
-                    }
-
-                    // 3. Cross-track audio/MIDI routing (track I/O and device sidechains)
-                    if name == "Target"
-                        && parent.is_some_and(|p| ROUTING_PARENT_TAGS.contains(&p))
-                        && let Some(span) = attr_span(&attrs, "Value")
-                        && let Some(caps) = ROUTING_TRACK_RE.captures(&span.value)
-                    {
-                        let prefix = &caps[1];
-                        let old_tid: i64 = caps[2].parse().unwrap_or(-1);
-                        let suffix = &caps[3];
-                        if let Some(&new_tid) = plan.track_id_map.get(&old_tid) {
-                            let new_target = format!("{prefix}/Track.{new_tid}{suffix}");
-                            stats
-                                .routing_target_remaps
-                                .push((span.value.clone(), new_target.clone()));
-                            edits.push((span.val_start, span.val_end, new_target));
-                        }
-                    }
-
-                    // 4. Pointee definitions (Pointee, AutomationTarget, ModulationTarget)
-                    if POINTEE_DEF_TAGS.contains(&name.as_str())
-                        && let Some(span) = attr_span(&attrs, "Id")
-                        && let Ok(old_id) = span.value.parse::<i64>()
-                        && let Some(&new_id) = plan.pointee_id_map.get(&old_id)
-                    {
-                        edits.push((span.val_start, span.val_end, new_id.to_string()));
-                    }
-
-                    // 5. Pointee references (EnvelopeTarget/PointeeId, MacroMapping/PointeeId, TargetId)
-                    if matches!(name.as_str(), "PointeeId" | "TargetId")
-                        && let Some(span) = attr_span(&attrs, "Value")
-                        && let Ok(old_id) = span.value.parse::<i64>()
-                        && old_id > 0
-                        && let Some(&new_id) = plan.pointee_id_map.get(&old_id)
-                    {
-                        edits.push((span.val_start, span.val_end, new_id.to_string()));
-                        if parent == Some("EnvelopeTarget") {
-                            stats.envelope_target_remaps += 1;
-                        }
-                    }
-
-                    // 6. Device IDs under <Devices>
-                    if parent == Some("Devices")
-                        && let Some(span) = attr_span(&attrs, "Id")
-                        && span.value.parse::<i64>().is_ok()
-                    {
-                        if let Some(Some(new_dev_id)) = plan
-                            .device_id_maps
-                            .get(track_idx)
-                            .and_then(|v| v.get(device_cursor))
+                        // 1. Track root Id
+                        if stack.is_empty()
+                            && TRACK_TAGS.contains(&name.as_str())
+                            && let Some(span) = attr_span(&attrs, "Id")
+                            && let Ok(old_id) = span.value.parse::<i64>()
+                            && let Some(&new_id) = plan.track_id_map.get(&old_id)
                         {
-                            edits.push((span.val_start, span.val_end, new_dev_id.to_string()));
+                            let rep = new_id.to_string();
+                            new_part_id = Some(rep.clone());
+                            edits.push((span.val_start, span.val_end, rep));
                         }
-                        device_cursor += 1;
-                    }
 
-                    // 7. Arrangement clip IDs under <ArrangerAutomation><Events>
-                    if matches!(name.as_str(), "MidiClip" | "AudioClip")
-                        && parent == Some("Events")
-                        && grand_parent == Some("ArrangerAutomation")
-                        && let Some(span) = attr_span(&attrs, "Id")
-                        && span.value.parse::<i64>().is_ok()
-                    {
-                        if let Some(Some(new_clip_id)) = plan
-                            .arr_clip_id_maps
-                            .get(track_idx)
-                            .and_then(|v| v.get(arr_clip_cursor))
+                        // 2. Direct-child TrackGroupId
+                        if stack.len() == 1
+                            && name == "TrackGroupId"
+                            && let Some(span) = attr_span(&attrs, "Value")
+                            && let Ok(old_group) = span.value.parse::<i64>()
+                            && old_group >= 0
+                            && let Some(&new_group) = plan.track_id_map.get(&old_group)
                         {
-                            edits.push((span.val_start, span.val_end, new_clip_id.to_string()));
+                            edits.push((span.val_start, span.val_end, new_group.to_string()));
+                            stats.track_group_id_remaps += 1;
                         }
-                        arr_clip_cursor += 1;
-                    }
 
-                    // 8. MIDI clip NoteId & NoteIdGenerator/NextId
-                    if name == "MidiClip" && !self_closing {
-                        active_midi_clip = Some(midi_clip_cursor);
-                        midi_clip_cursor += 1;
-                    }
+                        // 3. Cross-track audio/MIDI routing (track I/O and device <SideChain><RoutedInput><Routable>)
+                        if name == "Target"
+                            && parent.is_some_and(|p| ROUTING_PARENT_TAGS.contains(&p))
+                            && let Some(span) = attr_span(&attrs, "Value")
+                            && let Some(caps) = ROUTING_TRACK_RE.captures(&span.value)
+                        {
+                            let prefix = &caps[1];
+                            let old_tid: i64 = caps[2].parse().unwrap_or(-1);
+                            let suffix = &caps[3];
+                            if let Some(&new_tid) = plan.track_id_map.get(&old_tid) {
+                                let new_target = format!("{prefix}/Track.{new_tid}{suffix}");
+                                stats
+                                    .routing_target_remaps
+                                    .push((span.value.clone(), new_target.clone()));
+                                edits.push((span.val_start, span.val_end, new_target));
+                            }
+                        }
 
-                    if matches!(name.as_str(), "MidiNoteEvent" | "PerNoteEventList")
-                        && let Some(clip_idx) = active_midi_clip
-                        && let Some(span) = attr_span(&attrs, "NoteId")
-                        && let Ok(old_note) = span.value.parse::<i64>()
-                        && let Some(&new_note) = plan
-                            .clip_note_plans
-                            .get(track_idx)
-                            .and_then(|v| v.get(clip_idx))
-                            .and_then(|cp| cp.note_id_map.get(&old_note))
-                    {
-                        edits.push((span.val_start, span.val_end, new_note.to_string()));
-                    }
+                        // 4. Pointee definitions (Pointee, *AutomationTarget, *ModulationTarget, ControllerTargets.*)
+                        if is_pointee_def_tag(&name)
+                            && let Some(span) = attr_span(&attrs, "Id")
+                            && let Ok(old_id) = span.value.parse::<i64>()
+                            && let Some(&new_id) = plan.pointee_id_map.get(&old_id)
+                        {
+                            edits.push((span.val_start, span.val_end, new_id.to_string()));
+                        }
 
-                    if name == "NextId"
-                        && parent == Some("NoteIdGenerator")
-                        && let Some(clip_idx) = active_midi_clip
-                        && let Some(span) = attr_span(&attrs, "Value")
-                        && let Some(cp) = plan
-                            .clip_note_plans
-                            .get(track_idx)
-                            .and_then(|v| v.get(clip_idx))
-                    {
-                        let old_next = span.value.parse::<i64>().unwrap_or(1);
-                        let target_next = old_next.max(cp.next_note_id);
-                        if target_next != old_next {
-                            edits.push((span.val_start, span.val_end, target_next.to_string()));
+                        // 5. Pointee references (EnvelopeTarget/PointeeId, MacroMapping/PointeeId, TargetId)
+                        if matches!(name.as_str(), "PointeeId" | "TargetId")
+                            && let Some(span) = attr_span(&attrs, "Value")
+                            && let Ok(old_id) = span.value.parse::<i64>()
+                            && old_id > 0
+                            && let Some(&new_id) = plan.pointee_id_map.get(&old_id)
+                        {
+                            edits.push((span.val_start, span.val_end, new_id.to_string()));
+                            if parent == Some("EnvelopeTarget") {
+                                stats.envelope_target_remaps += 1;
+                            }
+                        }
+
+                        // 6. Device IDs under <Devices> (only rewritten on intra-container collision)
+                        if parent == Some("Devices")
+                            && let Some(span) = attr_span(&attrs, "Id")
+                            && span.value.parse::<i64>().is_ok()
+                        {
+                            if let Some(Some(new_dev_id)) = plan
+                                .device_id_maps
+                                .get(track_idx)
+                                .and_then(|v| v.get(device_cursor))
+                            {
+                                edits.push((span.val_start, span.val_end, new_dev_id.to_string()));
+                            }
+                            device_cursor += 1;
+                        }
+
+                        // 7. Arrangement clip IDs under <ArrangerAutomation><Events>
+                        if matches!(name.as_str(), "MidiClip" | "AudioClip")
+                            && parent == Some("Events")
+                            && grand_parent == Some("ArrangerAutomation")
+                            && let Some(span) = attr_span(&attrs, "Id")
+                            && span.value.parse::<i64>().is_ok()
+                        {
+                            if let Some(Some(new_clip_id)) = plan
+                                .arr_clip_id_maps
+                                .get(track_idx)
+                                .and_then(|v| v.get(arr_clip_cursor))
+                            {
+                                edits.push((span.val_start, span.val_end, new_clip_id.to_string()));
+                            }
+                            arr_clip_cursor += 1;
+                        }
+
+                        // 8. MIDI clip NoteId & NoteIdGenerator/NextId
+                        if name == "MidiClip" && !self_closing {
+                            active_midi_clip = Some(midi_clip_cursor);
+                            midi_clip_cursor += 1;
+                        }
+
+                        if matches!(name.as_str(), "MidiNoteEvent" | "PerNoteEventList")
+                            && let Some(clip_idx) = active_midi_clip
+                            && let Some(span) = attr_span(&attrs, "NoteId")
+                            && let Ok(old_note) = span.value.parse::<i64>()
+                            && let Some(&new_note) = plan
+                                .clip_note_plans
+                                .get(track_idx)
+                                .and_then(|v| v.get(clip_idx))
+                                .and_then(|cp| cp.note_id_map.get(&old_note))
+                        {
+                            edits.push((span.val_start, span.val_end, new_note.to_string()));
+                        }
+
+                        if name == "NextId"
+                            && parent == Some("NoteIdGenerator")
+                            && let Some(clip_idx) = active_midi_clip
+                            && let Some(span) = attr_span(&attrs, "Value")
+                            && let Some(cp) = plan
+                                .clip_note_plans
+                                .get(track_idx)
+                                .and_then(|v| v.get(clip_idx))
+                        {
+                            let old_next = span.value.parse::<i64>().unwrap_or(1);
+                            let target_next = old_next.max(cp.next_note_id);
+                            if target_next != old_next {
+                                edits.push((span.val_start, span.val_end, target_next.to_string()));
+                            }
                         }
                     }
 
@@ -775,7 +879,11 @@ fn rewrite_added_track(
                     }
                 }
                 ScanEvent::Close { name } => {
-                    if name == "MidiClip" {
+                    let in_blob = stack
+                        .iter()
+                        .take(stack.len().saturating_sub(1))
+                        .any(|tag| BLOB_TAGS.contains(&tag.as_str()));
+                    if !in_blob && name == "MidiClip" {
                         active_midi_clip = None;
                     }
                     stack.pop();
@@ -844,6 +952,39 @@ fn update_next_pointee_id(tree: &mut Tree, new_value: i64) -> Result<(), String>
     Err("could not locate <LiveSet><NextPointeeId> in ours header".to_string())
 }
 
+/// Finds the insertion index in `parts` immediately after the last contiguous member of
+/// `group_id` (including nested child groups), or `None` if `group_id` is not present.
+fn find_group_end_insert_idx(parts: &[Part], group_id: i64) -> Result<Option<usize>, String> {
+    let group_str = group_id.to_string();
+    let Some(group_idx) = parts.iter().position(|p| {
+        p.kind == PartKind::Track
+            && p.tag.as_deref() == Some("GroupTrack")
+            && p.id.as_deref() == Some(group_str.as_str())
+    }) else {
+        return Ok(None);
+    };
+    let mut active_groups: HashSet<i64> = HashSet::from([group_id]);
+    let mut insert_idx = group_idx + 1;
+    while insert_idx < parts.len() {
+        let p = &parts[insert_idx];
+        if p.kind != PartKind::Track {
+            break;
+        }
+        let member_gid = extract_track_group_id(p)?;
+        if member_gid.is_some_and(|g| active_groups.contains(&g)) {
+            if p.tag.as_deref() == Some("GroupTrack")
+                && let Some(nested_id) = p.id.as_deref().and_then(|s| s.parse::<i64>().ok())
+            {
+                active_groups.insert(nested_id);
+            }
+            insert_idx += 1;
+        } else {
+            break;
+        }
+    }
+    Ok(Some(insert_idx))
+}
+
 /// Stitches tracks added on `theirs` (relative to `base`) into `ours`.
 fn stitch_als(base_raw: &[u8], ours_raw: &[u8], theirs_raw: &[u8]) -> Result<StitchOutput, String> {
     let base_xml = Ableton
@@ -883,8 +1024,14 @@ fn stitch_als(base_raw: &[u8], ours_raw: &[u8], theirs_raw: &[u8]) -> Result<Sti
     let ours_scan = scan_parts_ids(&merged_tree.parts, false)?;
     let theirs_owned: Vec<Part> = theirs_added.iter().map(|p| (*p).clone()).collect();
     let theirs_scan = scan_parts_ids(&theirs_owned, true)?;
+    let theirs_header_next_pointee = scan_header_next_pointee_id(&theirs_tree.parts)?;
 
-    let plan = build_remap_plan(&ours_scan, &theirs_added, &theirs_scan)?;
+    let plan = build_remap_plan(
+        &ours_scan,
+        &theirs_added,
+        &theirs_scan,
+        theirs_header_next_pointee,
+    )?;
 
     let mut stats = StitchStats {
         theirs_tracks_added: theirs_added.len(),
@@ -909,8 +1056,38 @@ fn stitch_als(base_raw: &[u8], ours_raw: &[u8], theirs_raw: &[u8]) -> Result<Sti
         }
     }
 
-    // Splice regular/group tracks before the first ReturnTrack (keeping ReturnTracks at the end
-    // of <Tracks>, and preserving GroupTrack-immediately-before-members order).
+    // Track IDs of GroupTracks already present in `ours` (before stitching `theirs`).
+    let existing_group_ids: HashSet<i64> = merged_tree
+        .parts
+        .iter()
+        .filter(|p| p.kind == PartKind::Track && p.tag.as_deref() == Some("GroupTrack"))
+        .filter_map(|p| p.id.as_deref().and_then(|s| s.parse::<i64>().ok()))
+        .collect();
+
+    // Partition added regular/group tracks: tracks joining a pre-existing `ours` GroupTrack are
+    // inserted right after that group's contiguous member block; all other regular/group tracks
+    // (including newly added GroupTracks + their contiguous members) are spliced in order right
+    // before the first ReturnTrack (or before `</Tracks>`).
+    let mut into_existing_groups: Vec<(i64, Part)> = Vec::new();
+    let mut trailing_regular: Vec<Part> = Vec::new();
+    for part in rewritten_regular {
+        if let Some(gid) = extract_track_group_id(&part)?
+            && existing_group_ids.contains(&gid)
+        {
+            into_existing_groups.push((gid, part));
+        } else {
+            trailing_regular.push(part);
+        }
+    }
+
+    for (gid, part) in into_existing_groups {
+        if let Some(insert_idx) = find_group_end_insert_idx(&merged_tree.parts, gid)? {
+            merged_tree.parts.insert(insert_idx, part);
+        } else {
+            trailing_regular.push(part);
+        }
+    }
+
     let tracks_close_gap_idx = merged_tree
         .parts
         .iter()
@@ -929,11 +1106,10 @@ fn stitch_als(base_raw: &[u8], ours_raw: &[u8], theirs_raw: &[u8]) -> Result<Sti
         .find(|(_, p)| p.kind == PartKind::Track && p.tag.as_deref() == Some("ReturnTrack"))
         .map_or(tracks_close_gap_idx, |(i, _)| i);
 
-    // Insert regular/group tracks first, then return tracks before </Tracks>.
-    let regular_count = rewritten_regular.len();
+    let regular_count = trailing_regular.len();
     merged_tree
         .parts
-        .splice(first_return_idx..first_return_idx, rewritten_regular);
+        .splice(first_return_idx..first_return_idx, trailing_regular);
     let return_insert_idx = tracks_close_gap_idx + regular_count;
     merged_tree
         .parts
@@ -953,6 +1129,7 @@ struct ValidationExpectations<'a> {
     expected_tracks: usize,
     expected_regular_tracks: i64,
     expected_midi_clips: i64,
+    expected_audio_clips: Option<i64>,
     expected_automation_envelopes: usize,
     expected_clip_envelopes: usize,
     expected_routing_track_refs: usize,
@@ -965,8 +1142,12 @@ struct ValidationReport {
     max_pointee_id: i64,
     next_pointee_id: i64,
     automation_envelopes: usize,
+    main_envelopes: usize,
     clip_envelopes: usize,
     routing_track_refs: usize,
+    return_tracks: usize,
+    scenes: usize,
+    blob_count: usize,
     meta: SetMeta,
 }
 
@@ -1005,6 +1186,12 @@ fn validate_merged_als(
     if join(&tree) != xml {
         return Err(format!("[{}] join(split(xml)) != xml", exp.name));
     }
+    let blob_count = tree
+        .parts
+        .iter()
+        .flat_map(|p| &p.leaves)
+        .filter(|l| l.kind == LeafKind::Blob)
+        .count();
     let (masked, side) = dit_core::mask_tree(&Ableton, &tree);
     let unmasked = dit_core::unmask_tree(&Ableton, &masked, &side)
         .map_err(|e| format!("[{}] unmask_tree failed: {e}", exp.name))?;
@@ -1024,16 +1211,20 @@ fn validate_merged_als(
     let mut all_pointees: HashSet<i64> = HashSet::new();
     let mut max_pointee_id: i64 = 0;
 
-    // Per-track audit state
+    // Per-track & per-section-track (MainTrack / MasterTrack / PreHearTrack) audit state
     let mut tracks: Vec<TrackAudit> = Vec::new();
     let mut current_track: Option<TrackAudit> = None;
+    let mut section_tracks: Vec<SectionTrackAudit> = Vec::new();
+    let mut current_section_track: Option<SectionTrackAudit> = None;
 
-    let mut current_devices: Option<HashSet<i64>> = None;
+    let mut device_scopes: Vec<HashSet<i64>> = Vec::new();
     let mut current_arr_clips: Option<HashSet<i64>> = None;
     let mut current_clip_notes: Option<(HashSet<i64>, Vec<i64>, Option<i64>)> = None;
     let mut in_clip_envelope = false;
     let mut in_track_envelope = false;
     let mut plugin_hosts_found = 0usize;
+    let mut sends_pre_count: Option<usize> = None;
+    let mut scenes_count: Option<usize> = None;
 
     let mut ctx = AuditState {
         case_name: exp.name,
@@ -1041,12 +1232,15 @@ fn validate_merged_als(
         all_pointees: &mut all_pointees,
         max_pointee_id: &mut max_pointee_id,
         current_track: &mut current_track,
-        current_devices: &mut current_devices,
+        current_section_track: &mut current_section_track,
+        device_scopes: &mut device_scopes,
         current_arr_clips: &mut current_arr_clips,
         current_clip_notes: &mut current_clip_notes,
         in_clip_envelope: &mut in_clip_envelope,
         in_track_envelope: &mut in_track_envelope,
         plugin_hosts_found: &mut plugin_hosts_found,
+        sends_pre_count: &mut sends_pre_count,
+        scenes_count: &mut scenes_count,
     };
 
     loop {
@@ -1069,49 +1263,60 @@ fn validate_merged_als(
                         exp.name, popped
                     ));
                 }
-                if name == "Devices" {
-                    *ctx.current_devices = None;
-                }
-                if name == "Events"
-                    && stack.last().map(String::as_str) == Some("ArrangerAutomation")
-                {
-                    *ctx.current_arr_clips = None;
-                }
-                if name == "AutomationEnvelope" {
-                    *ctx.in_track_envelope = false;
-                }
-                if name == "ClipEnvelope" {
-                    *ctx.in_clip_envelope = false;
-                }
-                if name == "MidiClip"
-                    && let Some((notes, per_note_refs, next_id)) = ctx.current_clip_notes.take()
-                {
-                    for r in per_note_refs {
-                        if !notes.contains(&r) {
+                let in_blob = stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str()));
+                if !in_blob {
+                    if name == "Devices" {
+                        ctx.device_scopes.pop();
+                    }
+                    if name == "Events"
+                        && stack.last().map(String::as_str) == Some("ArrangerAutomation")
+                    {
+                        *ctx.current_arr_clips = None;
+                    }
+                    if name == "AutomationEnvelope" {
+                        *ctx.in_track_envelope = false;
+                    }
+                    if name == "ClipEnvelope" {
+                        *ctx.in_clip_envelope = false;
+                    }
+                    if name == "MidiClip"
+                        && let Some((notes, per_note_refs, next_id)) = ctx.current_clip_notes.take()
+                    {
+                        for r in per_note_refs {
+                            if !notes.contains(&r) {
+                                return Err(format!(
+                                    "[{}] PerNoteEventList references missing NoteId {r}",
+                                    exp.name
+                                ));
+                            }
+                        }
+                        if let Some(&max_n) = notes.iter().max()
+                            && let Some(gen_next) = next_id
+                            && gen_next <= max_n
+                        {
                             return Err(format!(
-                                "[{}] PerNoteEventList references missing NoteId {r}",
+                                "[{}] NoteIdGenerator/NextId ({gen_next}) <= max NoteId ({max_n})",
                                 exp.name
                             ));
                         }
                     }
-                    if let Some(&max_n) = notes.iter().max()
-                        && let Some(gen_next) = next_id
-                        && gen_next <= max_n
+                    if stack.len() == 3
+                        && stack[0] == "Ableton"
+                        && stack[1] == "LiveSet"
+                        && stack[2] == "Tracks"
+                        && TRACK_TAGS.contains(&name.as_str())
+                        && let Some(t) = ctx.current_track.take()
                     {
-                        return Err(format!(
-                            "[{}] NoteIdGenerator/NextId ({gen_next}) <= max NoteId ({max_n})",
-                            exp.name
-                        ));
+                        tracks.push(t);
                     }
-                }
-                if stack.len() == 3
-                    && stack[0] == "Ableton"
-                    && stack[1] == "LiveSet"
-                    && stack[2] == "Tracks"
-                    && TRACK_TAGS.contains(&name.as_str())
-                    && let Some(t) = ctx.current_track.take()
-                {
-                    tracks.push(t);
+                    if stack.len() == 2
+                        && stack[0] == "Ableton"
+                        && stack[1] == "LiveSet"
+                        && SECTION_TRACK_TAGS.contains(&name.as_str())
+                        && let Some(st) = ctx.current_section_track.take()
+                    {
+                        section_tracks.push(st);
+                    }
                 }
             }
             Ok(Event::Eof) => break,
@@ -1143,10 +1348,11 @@ fn validate_merged_als(
         ));
     }
 
-    // Check Track ID uniqueness, ordering (ReturnTracks last, GroupTracks contiguous before members).
+    // Check Track ID uniqueness, ordering (ReturnTracks last).
     let mut track_ids = HashSet::new();
     let mut group_ids = HashSet::new();
     let mut saw_return = false;
+    let mut return_tracks = 0usize;
     for t in &tracks {
         if !track_ids.insert(t.id) {
             return Err(format!("[{}] duplicate Track Id {}", exp.name, t.id));
@@ -1156,6 +1362,7 @@ fn validate_merged_als(
         }
         if t.kind == "ReturnTrack" {
             saw_return = true;
+            return_tracks += 1;
         } else if saw_return {
             return Err(format!(
                 "[{}] non-ReturnTrack {} Id={} appears after a ReturnTrack",
@@ -1164,9 +1371,53 @@ fn validate_merged_als(
         }
     }
 
-    // Verify GroupTrack membership & contiguity.
+    // Verify ReturnTrack <-> SendsPre <-> TrackSendHolder parity.
+    if let Some(sends_pre) = sends_pre_count
+        && sends_pre != return_tracks
+    {
+        return Err(format!(
+            "[{}] SendsPre has {sends_pre} SendPreBool(s), expected {return_tracks} (ReturnTrack count)",
+            exp.name
+        ));
+    }
+    for t in &tracks {
+        if t.kind != "ReturnTrack"
+            && let Some(sends) = t.send_holders
+            && sends != return_tracks
+        {
+            return Err(format!(
+                "[{}] Track {} has {sends} TrackSendHolder(s), expected {return_tracks} (ReturnTrack count)",
+                exp.name, t.id
+            ));
+        }
+    }
+
+    // Verify Scenes <-> ClipSlotList / GroupTrackSlot parity.
+    let scenes = scenes_count.unwrap_or(0);
+    if scenes > 0 {
+        for t in &tracks {
+            if let Some(slots) = t.main_clip_slots
+                && slots != scenes
+            {
+                return Err(format!(
+                    "[{}] Track {} MainSequencer has {slots} ClipSlot(s), expected {scenes} (Scenes count)",
+                    exp.name, t.id
+                ));
+            }
+            if let Some(gslots) = t.group_slots
+                && gslots != scenes
+            {
+                return Err(format!(
+                    "[{}] GroupTrack {} has {gslots} GroupTrackSlot(s), expected {scenes} (Scenes count)",
+                    exp.name, t.id
+                ));
+            }
+        }
+    }
+
+    // Verify GroupTrack membership & contiguity (supports both flat and nested groups).
     let mut closed_groups: HashSet<i64> = HashSet::new();
-    let mut active_group: Option<i64> = None;
+    let mut group_stack: Vec<i64> = Vec::new();
     for t in &tracks {
         if let Some(gid) = t.group_id {
             if !group_ids.contains(&gid) {
@@ -1181,23 +1432,30 @@ fn validate_merged_als(
                     exp.name, t.id
                 ));
             }
-            if active_group != Some(gid) {
+            while let Some(&top) = group_stack.last() {
+                if top == gid {
+                    break;
+                }
+                group_stack.pop();
+                closed_groups.insert(top);
+            }
+            if group_stack.last() != Some(&gid) {
                 return Err(format!(
                     "[{}] Track {} has TrackGroupId {gid} before GroupTrack {gid} opened",
                     exp.name, t.id
                 ));
             }
         } else {
-            if let Some(prev_g) = active_group.take() {
-                closed_groups.insert(prev_g);
+            for g in group_stack.drain(..) {
+                closed_groups.insert(g);
             }
-            if t.kind == "GroupTrack" {
-                active_group = Some(t.id);
-            }
+        }
+        if t.kind == "GroupTrack" {
+            group_stack.push(t.id);
         }
     }
 
-    // Verify EnvelopeTarget/PointeeId and Routing track references.
+    // Verify EnvelopeTarget/PointeeId and Routing track references on all tracks.
     let mut total_auto_envs = 0usize;
     let mut total_clip_envs = 0usize;
     let mut total_routing_refs = 0usize;
@@ -1249,6 +1507,26 @@ fn validate_merged_als(
         }
     }
 
+    // Verify MainTrack / MasterTrack / PreHearTrack EnvelopeTarget/PointeeId references.
+    let mut total_main_envs = 0usize;
+    for st in &section_tracks {
+        for &pid in &st.automation_env_refs {
+            if !all_pointees.contains(&pid) {
+                return Err(format!(
+                    "[{}] {} AutomationEnvelope references unknown PointeeId {pid}",
+                    exp.name, st.kind
+                ));
+            }
+            if !st.pointees.contains(&pid) {
+                return Err(format!(
+                    "[{}] {} AutomationEnvelope PointeeId {pid} points outside {}",
+                    exp.name, st.kind, st.kind
+                ));
+            }
+            total_main_envs += 1;
+        }
+    }
+
     // Verify expected counts & parsed SetMeta.
     if tracks.len() != exp.expected_tracks {
         return Err(format!(
@@ -1283,6 +1561,15 @@ fn validate_merged_als(
             exp.name, exp.expected_midi_clips
         ));
     }
+    if let Some(exp_audio) = exp.expected_audio_clips {
+        let audio_clips = structure.clips.as_ref().map_or(0, |c| c.audio);
+        if audio_clips != exp_audio {
+            return Err(format!(
+                "[{}] expected {exp_audio} audio clips, parsed {audio_clips}",
+                exp.name
+            ));
+        }
+    }
     if total_auto_envs != exp.expected_automation_envelopes {
         return Err(format!(
             "[{}] expected {} automation envelopes, found {total_auto_envs}",
@@ -1313,8 +1600,12 @@ fn validate_merged_als(
         max_pointee_id,
         next_pointee_id: next_pointee,
         automation_envelopes: total_auto_envs,
+        main_envelopes: total_main_envs,
         clip_envelopes: total_clip_envs,
         routing_track_refs: total_routing_refs,
+        return_tracks,
+        scenes,
+        blob_count,
         meta,
     })
 }
@@ -1328,6 +1619,16 @@ struct TrackAudit {
     automation_env_refs: Vec<i64>,
     clip_env_refs: Vec<i64>,
     routing_refs: Vec<(String, i64)>,
+    send_holders: Option<usize>,
+    main_clip_slots: Option<usize>,
+    group_slots: Option<usize>,
+}
+
+#[derive(Clone)]
+struct SectionTrackAudit {
+    kind: String,
+    pointees: HashSet<i64>,
+    automation_env_refs: Vec<i64>,
 }
 
 struct AuditState<'a> {
@@ -1336,12 +1637,15 @@ struct AuditState<'a> {
     all_pointees: &'a mut HashSet<i64>,
     max_pointee_id: &'a mut i64,
     current_track: &'a mut Option<TrackAudit>,
-    current_devices: &'a mut Option<HashSet<i64>>,
+    current_section_track: &'a mut Option<SectionTrackAudit>,
+    device_scopes: &'a mut Vec<HashSet<i64>>,
     current_arr_clips: &'a mut Option<HashSet<i64>>,
     current_clip_notes: &'a mut Option<(HashSet<i64>, Vec<i64>, Option<i64>)>,
     in_clip_envelope: &'a mut bool,
     in_track_envelope: &'a mut bool,
     plugin_hosts_found: &'a mut usize,
+    sends_pre_count: &'a mut Option<usize>,
+    scenes_count: &'a mut Option<usize>,
 }
 
 impl AuditState<'_> {
@@ -1371,6 +1675,26 @@ impl AuditState<'_> {
             *self.next_pointee_id = Some(val);
         }
 
+        if name == "SendsPre" && parent == Some("LiveSet") {
+            *self.sends_pre_count = Some(0);
+        } else if name == "SendPreBool"
+            && parent == Some("SendsPre")
+            && grand_parent == Some("LiveSet")
+            && let Some(count) = self.sends_pre_count.as_mut()
+        {
+            *count += 1;
+        }
+
+        if name == "Scenes" && parent == Some("LiveSet") {
+            *self.scenes_count = Some(0);
+        } else if name == "Scene"
+            && parent == Some("Scenes")
+            && grand_parent == Some("LiveSet")
+            && let Some(count) = self.scenes_count.as_mut()
+        {
+            *count += 1;
+        }
+
         if stack.len() == 3
             && stack[0] == "Ableton"
             && stack[1] == "LiveSet"
@@ -1389,10 +1713,26 @@ impl AuditState<'_> {
                 automation_env_refs: Vec::new(),
                 clip_env_refs: Vec::new(),
                 routing_refs: Vec::new(),
+                send_holders: None,
+                main_clip_slots: None,
+                group_slots: None,
             });
         }
 
-        if POINTEE_DEF_TAGS.contains(&name)
+        if stack.len() == 2
+            && stack[0] == "Ableton"
+            && stack[1] == "LiveSet"
+            && SECTION_TRACK_TAGS.contains(&name)
+            && !self_closing
+        {
+            *self.current_section_track = Some(SectionTrackAudit {
+                kind: name.to_owned(),
+                pointees: HashSet::new(),
+                automation_env_refs: Vec::new(),
+            });
+        }
+
+        if is_pointee_def_tag(name)
             && let Some(id) = quick_attr(e, "Id").and_then(|v| v.parse::<i64>().ok())
         {
             if !self.all_pointees.insert(id) {
@@ -1405,6 +1745,9 @@ impl AuditState<'_> {
             if let Some(track) = self.current_track.as_mut() {
                 track.pointees.insert(id);
             }
+            if let Some(st) = self.current_section_track.as_mut() {
+                st.pointees.insert(id);
+            }
         }
 
         if name == "TrackGroupId"
@@ -1414,6 +1757,41 @@ impl AuditState<'_> {
             && gid >= 0
         {
             track.group_id = Some(gid);
+        }
+
+        if let Some(track) = self.current_track.as_mut() {
+            if name == "Sends" && parent == Some("Mixer") && grand_parent == Some("DeviceChain") {
+                track.send_holders = Some(0);
+            } else if name == "TrackSendHolder"
+                && parent == Some("Sends")
+                && grand_parent == Some("Mixer")
+                && let Some(c) = track.send_holders.as_mut()
+            {
+                *c += 1;
+            }
+
+            if name == "ClipSlotList"
+                && parent == Some("MainSequencer")
+                && track.kind != "GroupTrack"
+            {
+                track.main_clip_slots = Some(0);
+            } else if name == "ClipSlot"
+                && parent == Some("ClipSlotList")
+                && grand_parent == Some("MainSequencer")
+                && let Some(c) = track.main_clip_slots.as_mut()
+            {
+                *c += 1;
+            }
+
+            if name == "Slots" && stack.len() == 4 && track.kind == "GroupTrack" {
+                track.group_slots = Some(0);
+            } else if name == "GroupTrackSlot"
+                && parent == Some("Slots")
+                && stack.len() == 5
+                && let Some(c) = track.group_slots.as_mut()
+            {
+                *c += 1;
+            }
         }
 
         if name == "Target"
@@ -1434,21 +1812,26 @@ impl AuditState<'_> {
         }
         if name == "PointeeId"
             && parent == Some("EnvelopeTarget")
-            && let Some(track) = self.current_track.as_mut()
             && let Some(pid) = quick_attr(e, "Value").and_then(|v| v.parse::<i64>().ok())
             && pid > 0
         {
-            if *self.in_clip_envelope {
-                track.clip_env_refs.push(pid);
-            } else if *self.in_track_envelope {
-                track.automation_env_refs.push(pid);
+            if let Some(track) = self.current_track.as_mut() {
+                if *self.in_clip_envelope {
+                    track.clip_env_refs.push(pid);
+                } else if *self.in_track_envelope {
+                    track.automation_env_refs.push(pid);
+                }
+            } else if let Some(st) = self.current_section_track.as_mut()
+                && *self.in_track_envelope
+            {
+                st.automation_env_refs.push(pid);
             }
         }
 
         if name == "Devices" && !self_closing {
-            *self.current_devices = Some(HashSet::new());
+            self.device_scopes.push(HashSet::new());
         } else if parent == Some("Devices")
-            && let Some(devs) = self.current_devices.as_mut()
+            && let Some(devs) = self.device_scopes.last_mut()
             && let Some(id) = quick_attr(e, "Id").and_then(|v| v.parse::<i64>().ok())
         {
             if !devs.insert(id) {
@@ -2970,6 +3353,7 @@ fn run_scenario_1(out_dir: &Path) -> Result<ScenarioResult, String> {
             expected_tracks: 6,
             expected_regular_tracks: 5,
             expected_midi_clips: 3,
+            expected_audio_clips: Some(0),
             expected_automation_envelopes: 0,
             expected_clip_envelopes: 0,
             expected_routing_track_refs: 0,
@@ -3285,6 +3669,7 @@ fn run_scenario_2(out_dir: &Path) -> Result<ScenarioResult, String> {
             expected_tracks: 5,
             expected_regular_tracks: 4,
             expected_midi_clips: 3,
+            expected_audio_clips: Some(0),
             expected_automation_envelopes: 3,
             expected_clip_envelopes: 1,
             expected_routing_track_refs: 0,
@@ -3676,6 +4061,7 @@ fn run_scenario_3(out_dir: &Path) -> Result<ScenarioResult, String> {
             expected_tracks: 10,
             expected_regular_tracks: 7,
             expected_midi_clips: 3,
+            expected_audio_clips: Some(0),
             expected_automation_envelopes: 0,
             expected_clip_envelopes: 0,
             expected_routing_track_refs: 6,
@@ -3838,6 +4224,7 @@ fn verify_plugin_blob_passthrough() -> Result<usize, String> {
             expected_tracks: 3,
             expected_regular_tracks: 2,
             expected_midi_clips: 0,
+            expected_audio_clips: Some(0),
             expected_automation_envelopes: 0,
             expected_clip_envelopes: 0,
             expected_routing_track_refs: 0,
@@ -3869,15 +4256,13 @@ fn write_report(
     md.push_str(
         "| ID / Reference Space | Definition Elements | Reference Elements | Scope & Ordering Invariant |\n\
          | --- | --- | --- | --- |\n\
-         | **Global Pointee IDs** | `<Pointee Id>`, `<AutomationTarget Id>`, `<ModulationTarget Id>` | `<EnvelopeTarget><PointeeId Value>`, `<MacroMapping><PointeeId Value>`, `<TargetId Value>` (value `0` = unset) | Strictly unique across the **entire** `<LiveSet>` (tracks, devices, clips, Master/MainTrack, PreHearTrack). `<LiveSet><NextPointeeId Value=\"N\" />` MUST satisfy `N > max(all PointeeIds)`. |\n\
+         | **Global Pointee IDs** | `<Pointee Id>`, `*AutomationTarget` (`<AutomationTarget Id>`), `*ModulationTarget` (`<ModulationTarget Id>`, `<VolumeModulationTarget Id>`, `<TranspositionModulationTarget Id>`, `<TransientEnvelopeModulationTarget Id>`, `<GrainSizeModulationTarget Id>`, `<FluxModulationTarget Id>`, `<SampleOffsetModulationTarget Id>`, `<ComplexProFormantsModulationTarget Id>`, `<ComplexProEnvelopeModulationTarget Id>`), and `<ControllerTargets.0..130 Id>` | `<EnvelopeTarget><PointeeId Value>`, `<MacroMapping><PointeeId Value>`, `<TargetId Value>` (value `0` = unset) | Strictly unique across the **entire** `<LiveSet>` (tracks, devices, clips, MainTrack/MasterTrack, PreHearTrack). `<LiveSet><NextPointeeId Value=\"N\" />` MUST satisfy `N > max(all PointeeIds)` and never regress below either branch's `NextPointeeId`. |\n\
          | **Forward References** | `<AutomationTarget Id>` inside `<DeviceChain>` | `<AutomationEnvelopes><Envelopes><AutomationEnvelope>` appearing **earlier** in the track XML | Single-pass streaming rewriters fail on forward refs. Production merge MUST run **2 passes**: collect all definition remaps across all added tracks first, then rewrite definitions + references in Pass 2. |\n\
-         | **Transitive Collision Avoidance** | All remapped ID allocators (`track`, `pointee`, `device`, `clip`, `note`) | Any remapped reference | Initialize every allocator strictly above `max(max_ours_id, max_theirs_id) + 1`. Otherwise remapping `theirs` ID `14 -> 17` can collide with an unmapped `theirs` ID `17`. |\n\
-         | **Track IDs & `<Tracks>` Ordering** | Direct children of `<LiveSet><Tracks>`: `AudioTrack`, `MidiTrack`, `GroupTrack`, `ReturnTrack` | Direct-child `<TrackGroupId Value=\"G\" />` (`-1` = top-level) and routing `<Target Value=\"(AudioOut|AudioIn|MidiOut|MidiIn)/Track.N[/.suffix]\" />` | Track `Id`s are unique across `<Tracks>`. Every `<GroupTrack Id=\"G\">` MUST precede its member tracks contiguously (no unrelated tracks interleaved). All `<ReturnTrack>`s MUST appear after all regular/group tracks. |\n\
-         | **Cross-Track & Sidechain Routing** | Track `Id` | `<Target Value>` inside `<AudioOutputRouting>`, `<AudioInputRouting>`, `<MidiOutputRouting>`, `<MidiInputRouting>` (both track I/O and device `<SideChain>`) | Remap prefix/suffix-preserving regex `^(AudioOut|AudioIn|MidiOut|MidiIn)/Track\\.([0-9]+)((?:[/.].*)?)$`. Group-relative `AudioOut/GroupTrack`, `AudioOut/Master`, `AudioOut/Main`, and external hardware strings have no numeric track ID and pass through unchanged. Live refreshes `<UpperDisplayString>` from `<Target>` on load. |\n\
-         | **Return Track Send Parity** | `<ReturnTrack>` count in `<Tracks>` | `<Mixer><Sends><TrackSendHolder Id=\"i\">` on every non-return track + `<LiveSet><SendsPre><SendPreBool Id=\"i\">` | If a branch adds a new `ReturnTrack`, production merge (Swarm D) must append a matching `<TrackSendHolder>` to all other non-return tracks and a `<SendPreBool>` to `<SendsPre>`. |\n\
-         | **Device IDs** | Direct children of `<Devices>` (`Id` attribute) | None (automation targets use PointeeIds, not Device IDs) | Must be unique within each `<Devices>` list (`[Non-unique list ids]`). Renumbering colliding device IDs keeps `dit` device pairing deterministic. |\n\
-         | **Clip IDs** | `<MidiClip Id>` / `<AudioClip Id>` under `<ArrangerAutomation><Events>` | None | Must be unique within `<Events>`. Session clips inside `<ClipSlot><ClipSlot><Value>` sit in their own single-child container (`Id=\"0\"`). |\n\
-         | **MIDI Note IDs & `NoteIdGenerator`** | `<MidiNoteEvent NoteId=\"N\" />` | `<PerNoteEventStore><EventLists><PerNoteEventList NoteId=\"N\">` (MPE) and `<NoteIdGenerator><NextId Value=\"M\" />` | Every `NoteId` must be unique within its `<MidiClip>`, MPE `PerNoteEventList` refs must remap with the same clip-local table, and `<NoteIdGenerator><NextId>` MUST be strictly `> max(NoteId)`. |\n\
+         | **Transitive Collision Avoidance** | Global remapped ID allocators (`track`, `pointee`) | Any remapped reference | Initialize every global allocator strictly above `max(max_ours_id, max_theirs_id) + 1`. Otherwise remapping `theirs` ID `14 -> 17` can collide with an unmapped `theirs` ID `17`. |\n\
+         | **Track IDs & `<Tracks>` Ordering** | Direct children of `<LiveSet><Tracks>`: `AudioTrack`, `MidiTrack`, `GroupTrack`, `ReturnTrack` | Direct-child `<TrackGroupId Value=\"G\" />` (`-1` = top-level) and routing `<Target Value=\"(AudioOut|AudioIn|MidiOut|MidiIn)/Track.N[/.suffix]\" />` | Track `Id`s are unique across `<Tracks>`. Every `<GroupTrack Id=\"G\">` MUST precede its member tracks contiguously (supporting nested groups; no unrelated tracks interleaved). Tracks joining an existing `ours` group splice at the end of that group's contiguous block. All `<ReturnTrack>`s MUST appear after all regular/group tracks. |\n\
+         | **Cross-Track & Sidechain Routing** | Track `Id` | `<Target Value>` inside `<AudioOutputRouting>`, `<AudioInputRouting>`, `<MidiOutputRouting>`, `<MidiInputRouting>`, AND `<SideChain><RoutedInput><Routable>` | Remap prefix/suffix-preserving regex `^(AudioOut|AudioIn|MidiOut|MidiIn)/Track\\.([0-9]+)((?:[/.].*)?)$`. Group-relative `AudioOut/GroupTrack`, `AudioOut/Master`, `AudioOut/Main`, and external hardware strings have no numeric track ID and pass through unchanged. Live refreshes `<UpperDisplayString>` from `<Target>` on load. |\n\
+         | **Return Track Send & Scene Slot Parity** | `<ReturnTrack>` count and `<Scene>` count | `<Mixer><Sends><TrackSendHolder Id=\"i\">` + `<LiveSet><SendsPre><SendPreBool Id=\"i\">`; `<MainSequencer><ClipSlotList><ClipSlot>` / `<GroupTrack><Slots><GroupTrackSlot>` | Every non-return track's `TrackSendHolder` count and `<SendsPre>` count MUST equal the `<ReturnTrack>` count. Every track's session slot count MUST equal the `<Scenes>` count. |\n\
+         | **Container-Local IDs (`Devices`, `Events`, `MidiClip`)** | Direct children of `<Devices>` (`Id`), `<ArrangerAutomation><Events>` clips (`Id`), `<MidiNoteEvent NoteId>` | `<PerNoteEventStore><EventLists><PerNoteEventList NoteId=\"N\">` (MPE) and `<NoteIdGenerator><NextId Value=\"M\" />` | Scoped strictly to their enclosing `<Devices>` (stacked for nested racks), `<Events>`, or `<MidiClip>` container. Live itself reuses e.g. `<PluginDevice Id=\"2\">` across tracks; preserving container-local IDs avoids gratuitous edits and protects device-tap routing. `<NoteIdGenerator><NextId>` MUST be `> max(NoteId)`. |\n\
          | **Automation Anchor Event** | `<FloatEvent Id=\"0\" Time=\"-63072000\" Value=\"...\" />` | `<Automation><Events>` | Live expects an initial sentinel breakpoint at `Time=\"-63072000\"` before beat-0 automation points. |\n\
          | **Opaque Plugin Blobs** | `<ProcessorState>`, `<ControllerState>`, `<Buffer>` (`LeafKind::Blob` from `Ableton::split`) | N/A | Skipping `LeafKind::Blob` leaves completely during both XML scan and span-edit passes guarantees **byte-for-byte verbatim pass-through** (including on remapped tracks) and prevents false matches inside hex/CDATA-like blob payloads. |\n\n",
     );
@@ -4035,8 +4420,486 @@ fn write_report(
     Ok(report_path)
 }
 
-fn resolve_output_dir() -> PathBuf {
-    if let Some(arg) = env::args().nth(1) {
+// ============================================================================
+// Real `.als` CLI runner & forced-collision verification
+// ============================================================================
+
+#[derive(Debug, Default)]
+struct PartSummary {
+    audio_clips: i64,
+    midi_clips: i64,
+    automation_envelopes: usize,
+    clip_envelopes: usize,
+    routing_track_refs: usize,
+}
+
+/// Counts clips, envelopes, and cross-track routing refs in a slice of `Part`s (skipping blobs).
+fn summarize_parts(parts: &[&Part]) -> Result<PartSummary, String> {
+    let mut summary = PartSummary::default();
+    for part in parts {
+        let mut stack: Vec<String> = Vec::new();
+        let mut in_track_env = false;
+        let mut in_clip_env = false;
+        for leaf in &part.leaves {
+            if leaf.kind == LeafKind::Blob {
+                continue;
+            }
+            scan_xml_tags(&leaf.bytes, |ev| {
+                match ev {
+                    ScanEvent::Open {
+                        name,
+                        attrs,
+                        self_closing,
+                    } => {
+                        let in_blob = stack.iter().any(|tag| BLOB_TAGS.contains(&tag.as_str()));
+                        if !in_blob {
+                            let parent = stack.last().map(String::as_str);
+                            if attr_span(&attrs, "Id").is_some() {
+                                match name.as_str() {
+                                    "AudioClip" => summary.audio_clips += 1,
+                                    "MidiClip" => summary.midi_clips += 1,
+                                    _ => {}
+                                }
+                            }
+                            if name == "AutomationEnvelope" && !self_closing {
+                                in_track_env = true;
+                            }
+                            if name == "ClipEnvelope" && !self_closing {
+                                in_clip_env = true;
+                            }
+                            if name == "PointeeId"
+                                && parent == Some("EnvelopeTarget")
+                                && let Some(pid) = attr_span(&attrs, "Value")
+                                    .and_then(|a| a.value.parse::<i64>().ok())
+                                && pid > 0
+                            {
+                                if in_clip_env {
+                                    summary.clip_envelopes += 1;
+                                } else if in_track_env {
+                                    summary.automation_envelopes += 1;
+                                }
+                            }
+                            if name == "Target"
+                                && parent.is_some_and(|p| ROUTING_PARENT_TAGS.contains(&p))
+                                && let Some(span) = attr_span(&attrs, "Value")
+                                && ROUTING_TRACK_RE.is_match(&span.value)
+                            {
+                                summary.routing_track_refs += 1;
+                            }
+                        }
+                        if !self_closing {
+                            stack.push(name);
+                        }
+                    }
+                    ScanEvent::Close { name } => {
+                        let in_blob = stack
+                            .iter()
+                            .take(stack.len().saturating_sub(1))
+                            .any(|tag| BLOB_TAGS.contains(&tag.as_str()));
+                        if !in_blob {
+                            if name == "AutomationEnvelope" {
+                                in_track_env = false;
+                            }
+                            if name == "ClipEnvelope" {
+                                in_clip_env = false;
+                            }
+                        }
+                        stack.pop();
+                    }
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(summary)
+}
+
+fn collect_blobs(parts: &[&Part]) -> Vec<(Option<String>, Vec<u8>)> {
+    parts
+        .iter()
+        .flat_map(|p| &p.leaves)
+        .filter(|l| l.kind == LeafKind::Blob)
+        .map(|l| (l.tag.clone(), l.bytes.clone()))
+        .collect()
+}
+
+/// Constructs an in-memory copy of `theirs_xml` whose added track IDs and PointeeIds are
+/// deliberately shifted to collide with `ours` so we can verify real Live 13 remapping even when
+/// two real files happened to allocate disjoint PointeeId ranges.
+fn force_theirs_collisions(
+    base_xml: &[u8],
+    ours_xml: &[u8],
+    theirs_xml: &[u8],
+) -> Result<Vec<u8>, String> {
+    let base_tree = Ableton.split(base_xml).map_err(|e| format!("{e}"))?;
+    let ours_tree = Ableton.split(ours_xml).map_err(|e| format!("{e}"))?;
+    let mut theirs_tree = Ableton.split(theirs_xml).map_err(|e| format!("{e}"))?;
+
+    let base_keys: HashSet<(Option<String>, Option<String>)> = base_tree
+        .parts
+        .iter()
+        .filter(|p| p.kind == PartKind::Track)
+        .map(|p| (p.tag.clone(), p.id.clone()))
+        .collect();
+
+    let ours_added: Vec<&Part> = ours_tree
+        .parts
+        .iter()
+        .filter(|p| p.kind == PartKind::Track)
+        .filter(|p| !base_keys.contains(&(p.tag.clone(), p.id.clone())))
+        .collect();
+    let theirs_added_indices: Vec<usize> = theirs_tree
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.kind == PartKind::Track)
+        .filter(|(_, p)| !base_keys.contains(&(p.tag.clone(), p.id.clone())))
+        .map(|(i, _)| i)
+        .collect();
+
+    if ours_added.is_empty() || theirs_added_indices.is_empty() {
+        return Ok(theirs_xml.to_vec());
+    }
+
+    let ours_added_owned: Vec<Part> = ours_added.iter().map(|p| (*p).clone()).collect();
+    let ours_added_scan = scan_parts_ids(&ours_added_owned, true)?;
+    let theirs_added_owned: Vec<Part> = theirs_added_indices
+        .iter()
+        .map(|&i| theirs_tree.parts[i].clone())
+        .collect();
+    let theirs_added_scan = scan_parts_ids(&theirs_added_owned, true)?;
+
+    let mut ours_track_ids: Vec<i64> = ours_added_scan.track_ids.into_iter().collect();
+    ours_track_ids.sort_unstable();
+    // Prefer colliding GroupTracks first so TrackGroupId reference remapping is also exercised.
+    let mut theirs_track_ids: Vec<i64> = theirs_added_indices
+        .iter()
+        .filter_map(|&i| {
+            let p = &theirs_tree.parts[i];
+            let id = p.id.as_deref()?.parse::<i64>().ok()?;
+            Some((p.tag.as_deref() != Some("GroupTrack"), id))
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect();
+    theirs_track_ids.sort_by_key(|&id| {
+        let is_group = theirs_added_indices.iter().any(|&i| {
+            theirs_tree.parts[i].tag.as_deref() == Some("GroupTrack")
+                && theirs_tree.parts[i].id.as_deref() == Some(id.to_string().as_str())
+        });
+        (!is_group, id)
+    });
+
+    let mut track_map = BTreeMap::new();
+    for (&old_tid, &target_tid) in theirs_track_ids.iter().zip(ours_track_ids.iter()) {
+        if old_tid != target_tid {
+            track_map.insert(old_tid, target_tid);
+        }
+    }
+
+    let mut ours_pointees: Vec<i64> = ours_added_scan.pointee_ids.into_iter().collect();
+    ours_pointees.sort_unstable();
+    let mut theirs_pointees: Vec<i64> = theirs_added_scan.pointee_ids.into_iter().collect();
+    theirs_pointees.sort_unstable();
+
+    let mut pointee_map = BTreeMap::new();
+    for (&old_pid, &target_pid) in theirs_pointees.iter().zip(ours_pointees.iter()) {
+        if old_pid != target_pid {
+            pointee_map.insert(old_pid, target_pid);
+        }
+    }
+
+    let forced_plan = RemapPlan {
+        track_id_map: track_map,
+        pointee_id_map: pointee_map,
+        device_id_maps: vec![Vec::new(); theirs_added_indices.len()],
+        arr_clip_id_maps: vec![Vec::new(); theirs_added_indices.len()],
+        clip_note_plans: vec![Vec::new(); theirs_added_indices.len()],
+        new_next_pointee_id: 0,
+        device_id_remaps: 0,
+        clip_id_remaps: 0,
+        note_id_remaps: 0,
+    };
+
+    let mut dummy_stats = StitchStats::default();
+    for (idx, &part_idx) in theirs_added_indices.iter().enumerate() {
+        let rewritten = rewrite_added_track(
+            &theirs_tree.parts[part_idx],
+            idx,
+            &forced_plan,
+            &mut dummy_stats,
+        )?;
+        theirs_tree.parts[part_idx] = rewritten;
+    }
+
+    let new_scan = scan_parts_ids(&theirs_tree.parts, false)?;
+    update_next_pointee_id(&mut theirs_tree, new_scan.max_pointee_id + 1)?;
+    Ok(join(&theirs_tree))
+}
+
+fn run_real_stitch(
+    base_path: &Path,
+    ours_path: &Path,
+    theirs_path: &Path,
+    out_path: &Path,
+) -> Result<(), String> {
+    let base_raw = fs::read(base_path).map_err(|e| format!("read {}: {e}", base_path.display()))?;
+    let ours_raw = fs::read(ours_path).map_err(|e| format!("read {}: {e}", ours_path.display()))?;
+    let theirs_raw =
+        fs::read(theirs_path).map_err(|e| format!("read {}: {e}", theirs_path.display()))?;
+
+    let base_xml = Ableton
+        .decode(&base_raw)
+        .map_err(|e| format!("decode base: {e}"))?;
+    let ours_xml = Ableton
+        .decode(&ours_raw)
+        .map_err(|e| format!("decode ours: {e}"))?;
+    let theirs_xml = Ableton
+        .decode(&theirs_raw)
+        .map_err(|e| format!("decode theirs: {e}"))?;
+
+    let base_tree = Ableton
+        .split(&base_xml)
+        .map_err(|e| format!("split base: {e}"))?;
+    let ours_tree = Ableton
+        .split(&ours_xml)
+        .map_err(|e| format!("split ours: {e}"))?;
+    let theirs_tree = Ableton
+        .split(&theirs_xml)
+        .map_err(|e| format!("split theirs: {e}"))?;
+
+    let base_meta = Ableton
+        .parse(&base_xml)
+        .map_err(|e| format!("parse base: {e}"))?;
+    let ours_meta = Ableton
+        .parse(&ours_xml)
+        .map_err(|e| format!("parse ours: {e}"))?;
+    let theirs_meta = Ableton
+        .parse(&theirs_xml)
+        .map_err(|e| format!("parse theirs: {e}"))?;
+
+    let base_keys: HashSet<(Option<String>, Option<String>)> = base_tree
+        .parts
+        .iter()
+        .filter(|p| p.kind == PartKind::Track)
+        .map(|p| (p.tag.clone(), p.id.clone()))
+        .collect();
+
+    let ours_tracks: Vec<&Part> = ours_tree
+        .parts
+        .iter()
+        .filter(|p| p.kind == PartKind::Track)
+        .collect();
+    let theirs_added: Vec<&Part> = theirs_tree
+        .parts
+        .iter()
+        .filter(|p| p.kind == PartKind::Track)
+        .filter(|p| !base_keys.contains(&(p.tag.clone(), p.id.clone())))
+        .collect();
+
+    let ours_summary = summarize_parts(&ours_tracks)?;
+    let theirs_added_summary = summarize_parts(&theirs_added)?;
+    let expected_tracks = ours_tracks.len() + theirs_added.len();
+    let expected_regular_tracks = ours_tracks
+        .iter()
+        .chain(theirs_added.iter())
+        .filter(|p| matches!(p.tag.as_deref(), Some("AudioTrack" | "MidiTrack")))
+        .count() as i64;
+
+    // Collect expected plugin blobs from `ours` (all parts) + `theirs_added` (tracks).
+    let ours_all_parts: Vec<&Part> = ours_tree.parts.iter().collect();
+    let mut expected_blobs = collect_blobs(&ours_all_parts);
+    expected_blobs.extend(collect_blobs(&theirs_added));
+
+    let stitched = stitch_als(&base_raw, &ours_raw, &theirs_raw)?;
+    let als_bytes = Ableton
+        .encode(&stitched.merged_xml)
+        .map_err(|e| format!("encode merged: {e}"))?;
+
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    fs::write(out_path, &als_bytes).map_err(|e| format!("write {}: {e}", out_path.display()))?;
+
+    let expectations = ValidationExpectations {
+        name: "real-merged",
+        expected_tracks,
+        expected_regular_tracks,
+        expected_midi_clips: ours_summary.midi_clips + theirs_added_summary.midi_clips,
+        expected_audio_clips: Some(ours_summary.audio_clips + theirs_added_summary.audio_clips),
+        expected_automation_envelopes: ours_summary.automation_envelopes
+            + theirs_added_summary.automation_envelopes,
+        expected_clip_envelopes: ours_summary.clip_envelopes + theirs_added_summary.clip_envelopes,
+        expected_routing_track_refs: ours_summary.routing_track_refs
+            + theirs_added_summary.routing_track_refs,
+        require_stock_only: false,
+    };
+    let report = validate_merged_als(&als_bytes, &expectations)?;
+
+    // Verify plugin blobs passed through verbatim byte-for-byte (order-independent multiset check
+    // in case a track spliced into an existing GroupTrack changed relative order).
+    let merged_tree = Ableton
+        .split(&stitched.merged_xml)
+        .map_err(|e| format!("split merged: {e}"))?;
+    let merged_all_parts: Vec<&Part> = merged_tree.parts.iter().collect();
+    let mut actual_blobs = collect_blobs(&merged_all_parts);
+    expected_blobs.sort();
+    actual_blobs.sort();
+    if actual_blobs != expected_blobs {
+        return Err(format!(
+            "[real-merged] blob verbatim mismatch: actual {} vs expected {}",
+            actual_blobs.len(),
+            expected_blobs.len()
+        ));
+    }
+
+    // Verify every track added in `ours` AND every track added in `theirs` appears in merged SetMeta.
+    let merged_tracks = &report
+        .meta
+        .structure
+        .as_ref()
+        .ok_or("merged SetMeta missing structure")?
+        .tracks;
+    if let Some(ours_st) = &ours_meta.structure {
+        for ot in &ours_st.tracks {
+            let found = merged_tracks
+                .iter()
+                .any(|mt| mt.id == ot.id && mt.kind == ot.kind && mt.devices == ot.devices);
+            if !found {
+                return Err(format!(
+                    "[real-merged] missing ours track {:?} ({:?}, devices={:?})",
+                    ot.id, ot.name, ot.devices
+                ));
+            }
+        }
+    }
+    if let Some(theirs_st) = &theirs_meta.structure {
+        let base_ids: HashSet<Option<i64>> = base_meta
+            .structure
+            .as_ref()
+            .map(|st| st.tracks.iter().map(|t| t.id).collect())
+            .unwrap_or_default();
+        for tt in &theirs_st.tracks {
+            if base_ids.contains(&tt.id) {
+                continue;
+            }
+            let expected_id = tt
+                .id
+                .map(|id| *stitched.stats.track_id_remaps.get(&id).unwrap_or(&id));
+            let found = merged_tracks
+                .iter()
+                .any(|mt| mt.id == expected_id && mt.kind == tt.kind && mt.devices == tt.devices);
+            if !found {
+                return Err(format!(
+                    "[real-merged] missing theirs track {:?} -> {:?} ({:?}, devices={:?})",
+                    tt.id, expected_id, tt.name, tt.devices
+                ));
+            }
+        }
+    }
+
+    println!("Stitched real Ableton Live `.als` successfully!");
+    println!(
+        "  base:   {} ({:?})",
+        base_path.display(),
+        base_meta.daw_version
+    );
+    println!(
+        "  ours:   {} ({:?})",
+        ours_path.display(),
+        ours_meta.daw_version
+    );
+    println!(
+        "  theirs: {} ({:?})",
+        theirs_path.display(),
+        theirs_meta.daw_version
+    );
+    println!(
+        "  output: {} ({} bytes gz, {} bytes xml)",
+        out_path.display(),
+        als_bytes.len(),
+        stitched.merged_xml.len()
+    );
+    println!(
+        "  stats:  +{} track(s) from theirs, {} track ID remaps {:?}, {} pointee remaps, {} env target remaps, {} group remaps, {} routing remaps",
+        stitched.stats.theirs_tracks_added,
+        stitched.stats.track_id_remaps.len(),
+        stitched.stats.track_id_remaps,
+        stitched.stats.pointee_id_remaps.len(),
+        stitched.stats.envelope_target_remaps,
+        stitched.stats.track_group_id_remaps,
+        stitched.stats.routing_target_remaps.len(),
+    );
+    println!(
+        "  audit:  {} unique PointeeIds (max={}, NextPointeeId={}), {} track env(s), {} main env(s), {} clip env(s), {} routing ref(s), {} return(s), {} scene(s), {} blob(s) byte-exact",
+        report.total_pointees,
+        report.max_pointee_id,
+        report.next_pointee_id,
+        report.automation_envelopes,
+        report.main_envelopes,
+        report.clip_envelopes,
+        report.routing_track_refs,
+        report.return_tracks,
+        report.scenes,
+        report.blob_count,
+    );
+    if let Some(st) = &report.meta.structure {
+        let clips = st.clips.as_ref();
+        println!(
+            "  meta:   tempo={} BPM, time_sig={}, key={} {}, clips(audio={}, midi={}), plugins={:?}",
+            report.meta.tempo.as_deref().unwrap_or("?"),
+            report.meta.time_signature.as_deref().unwrap_or("?"),
+            report.meta.root_note.as_deref().unwrap_or("?"),
+            report.meta.scale.as_deref().unwrap_or("?"),
+            clips.map_or(0, |c| c.audio),
+            clips.map_or(0, |c| c.midi),
+            st.plugins.as_ref().map(|p| p.keys().collect::<Vec<_>>()),
+        );
+        for t in &st.tracks {
+            println!(
+                "    - {:?} Id={:?} group={:?} name={:?} devices={:?}",
+                t.kind, t.id, t.group_id, t.name, t.devices
+            );
+        }
+    }
+
+    // In-memory forced-collision stress check on the real Live 13 inputs:
+    // proves PointeeId (including *ModulationTarget & ControllerTargets.*), TrackId, TrackGroupId,
+    // EnvelopeTarget, and VST3 blob pass-through all hold even when both branches collide head-on.
+    let collided_theirs_xml = force_theirs_collisions(&base_xml, &ours_xml, &theirs_xml)?;
+    let collided_theirs_raw = Ableton
+        .encode(&collided_theirs_xml)
+        .map_err(|e| format!("encode forced-collision theirs: {e}"))?;
+    let collided_stitched = stitch_als(&base_raw, &ours_raw, &collided_theirs_raw)?;
+    let collided_als = Ableton
+        .encode(&collided_stitched.merged_xml)
+        .map_err(|e| format!("encode forced-collision merged: {e}"))?;
+    let collided_report = validate_merged_als(
+        &collided_als,
+        &ValidationExpectations {
+            name: "real-merged-forced-collision",
+            ..expectations
+        },
+    )?;
+    println!(
+        "[PASS] forced-collision real-XML stress check: {} track remaps {:?}, {} pointee remaps, {} env target remaps, {} group remaps, NextPointeeId={} (max={})",
+        collided_stitched.stats.track_id_remaps.len(),
+        collided_stitched.stats.track_id_remaps,
+        collided_stitched.stats.pointee_id_remaps.len(),
+        collided_stitched.stats.envelope_target_remaps,
+        collided_stitched.stats.track_group_id_remaps,
+        collided_report.next_pointee_id,
+        collided_report.max_pointee_id,
+    );
+
+    Ok(())
+}
+
+fn resolve_output_dir(first_arg: Option<&str>) -> PathBuf {
+    if let Some(arg) = first_arg {
         return PathBuf::from(arg);
     }
     if let Ok(env_dir) = env::var("MERGE_SPIKE_OUT")
@@ -4048,7 +4911,24 @@ fn resolve_output_dir() -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out_dir = resolve_output_dir();
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.len() == 4 {
+        run_real_stitch(
+            Path::new(&args[0]),
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+        )?;
+        return Ok(());
+    }
+    if args.len() > 1 {
+        return Err(
+            "usage: merge_spike [<out_dir>] | merge_spike <base.als> <ours.als> <theirs.als> <out.als>"
+                .into(),
+        );
+    }
+
+    let out_dir = resolve_output_dir(args.first().map(String::as_str));
     fs::create_dir_all(&out_dir)?;
 
     println!("Running Ableton Live .als 2-lineage stitch spike...");
