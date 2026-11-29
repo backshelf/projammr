@@ -36,7 +36,7 @@ feature pulls in C code the wasm build must not reach.
 - `daw.rs`: the `Daw` trait a DAW module implements (`id`, `display_name`, `set_extensions`, `managed_subfolders`,
   `is_project_folder`, `find_sets`, `decode`/`encode` between file bytes and document, `split` into a `Tree`,
   `mask`/`unmask` of volatile values through a side list, `parse` into `SetMeta`, `sample_refs`, `list_backups`,
-  `describe_part_diff`, `extract_locators`, `merge_documents`), `Backup`, and
+  `describe_part_diff`, `blob_diff_digest`, `extract_locators`, `merge_documents`), `PartDiff`, `Backup`, and
   `DawError` (`Corrupt`, `Malformed`, `Unsupported`; strings only, so the wasm crate can map it to a numeric code).
   `Registry::new` takes `&'static dyn Daw` values and refuses a duplicate id or a duplicate extension (compared
   lowercase); `by_id`, `for_file` (extension, case-insensitive) and `for_project_folder` (asks each DAW's
@@ -497,9 +497,11 @@ scenes, DAW version, clips, sample files, replaced samples. Past five clauses th
 `and N more` (kind `more`).
 
 **Structured deep diffs (`dit-core/src/deep_diff.rs`).** `deep_diff(objects, daw, from_tree, from_meta, to_tree,
-to_meta, samples_replaced) -> Result<DeepDiff, StoreError>` (ungated on `store`, so `dit.wasm` and `Repo::deep_diff`
-run the exact same engine) reads **only** `Tree` objects and `LeafKind::Text` leaves; `LeafKind::Blob` leaves are
-substituted with `blob:<object-id>` markers and are never fetched from the store. It invokes `Daw::describe_part_diff`
+to_meta, samples_replaced) -> Result<DeepDiff, StoreError>` (ungated on `store`, so `dit.wasm` and server packs run
+with zero blob reads) reads **only** `Tree` objects and `LeafKind::Text` leaves; `LeafKind::Blob` leaves are
+substituted with `blob:<object-id>` markers and are never fetched from the store. Offline `Repo::deep_diff` uses
+`deep_diff_normalized`, which applies `Daw::blob_diff_digest` only to differing `Blob` leaves so untouched plugins with
+volatile runtime state are omitted. It invokes `Daw::diff_part`
 and `Daw::extract_locators` to produce camelCase JSON `DeepDiff { tracks, sections, samplesReplaced, truncated }` with
 per-track mixer (`volumeDb`, `pan`, `muted`, named `sends`), routing (`input`, `output`), `frozen`, devices (`status`,
 `isPlugin`, `bypassed`, named `params`, `moreParamsCount`, `blobChanged`, `rackChanged`), clips (`audio`|`midi`,
@@ -507,13 +509,25 @@ per-track mixer (`volumeDb`, `pan`, `muted`, named `sends`), routing (`input`, `
 `MAX_DEEP_TRACKS = 256`, `MAX_DEEP_SECTIONS = 64`, `MAX_DEEP_DEVICES_PER_PART = 64`, `MAX_DEEP_PARAMS_PER_DEVICE = 16`,
 `MAX_DEEP_CLIPS_PER_TRACK = 128`, `MAX_DEEP_AUTOMATION_PER_PART = 64`.
 
+**Diff-time plugin blob normalization (`dit-daw-ableton/src/blob_norm/`).** Stored `.dit/objects/` blobs remain strictly
+byte-exact (and `TREE_VERSION = 1` is unchanged). When two paired parts differ only in `LeafKind::Blob` leaves,
+`Repo::diff`, `Repo::describe_diff`, `Repo::deep_diff`, `Repo::same_effective_state` (`working_changed`, `commit`
+`NothingToCommit`), and `store_save`'s `view_only` check compare differing blobs through `Daw::blob_diff_digest`
+(zero-read fast path whenever `ObjectId`s match). `dit-daw-ableton/src/blob_norm/` dispatches through a modular
+normalizer registry: `vst3_controller` (ignores VST3 editor-only `<ControllerState>`), `plist_zip` (strips ZIP DOS
+timestamps and UT/NTFS extra fields in AU plists such as Phase Plant), `xfer` (strips `"hash"` and CBOR `lfophasor`
+inside `XferJson` zstd frames for Serum 2 / Serum 2 FX, behind the default-on `zstd` feature left off in `dit-wasm`),
+`kontakt` (masks volatile session blocks in NI Kontakt 6/8 `vstdata`), and `soundtoys` (hashes AU `<key>data</key>`
+parameter blocks while skipping volatile `soundtoys-data`).
+
 **Detailed diffs and AI commit messages.** `Repo::describe_diff(&Save, &Save) -> DetailedDiff` combines set metadata
 (full nested group ancestry, existing track chains, added/removed/renamed tracks, device deltas, scalars, clip deltas,
-samples) with per-part DAW inspection via `Daw::describe_part_diff(tag, before, after, &PartDiffContext)` and
-`Daw::extract_locators` (`dit-daw-ableton/src/diff_detail.rs` parses masked part XML with blob leaves substituted by
-`blob:<object-id>` markers — no blob reads — reporting mixer volume/pan/mute, sends named by return track, stock device
-bypass and parameter before → after values, per-plugin blob edits, clip/sample filenames, MIDI note shape — note delta,
-polyphonic chords vs monophonic line, pitch range — resolved automation target names, and arrangement locator sections).
+samples) with per-part DAW inspection via `Daw::describe_part_diff(tag, before, after, &PartDiffContext) -> PartDiff`
+and `Daw::extract_locators` (`dit-daw-ableton/src/diff_detail.rs` separates confirmed XML edits into `details` and
+opaque blob-only plugin diffs into `blob_only_plugins`, substituting normalized `blob:<digest>` markers only on
+differing blobs). In `DetailedDiff::to_prompt_text`, blob-only tracks are omitted whenever any concrete change exists
+and rendered under a dedicated low-confidence `Plugin state blobs changed (...)` section when a diff contains only
+unknown plugin blob changes.
 `dit_core::llm` sends `DetailedDiff::to_prompt_text` plus `Repo::recent_commit_messages` (last 5 user commits) to any
 OpenAI-compatible `/chat/completions` endpoint (presets: `openrouter`, `gemini`, `local`, `custom`, `off` in
 `UserConfig.llm`; API key stored in `TokenStore` under `llm-api-key`, never in `config.toml`), following the

@@ -193,6 +193,7 @@ Description rules:
 - Output ONLY the single commit message line. No quotes, no markdown, no bullets, no prefix like \"Commit message:\".
 - Lowercase, past tense (added, tightened, tweaked, rebalanced), no trailing period, under 72 characters.
 - Only describe changes present in the diff. Never invent changes.
+- When a diff only lists \"Plugin state blobs changed\", treat it as low-confidence: if 1-2 plugins on a clear track changed, summarize as a patch/sound tweak (e.g. sound(...): tweaked ...) without claiming specific parameter edits; never let blob-only plugin churn override concrete musical or mix edits.
 
 Examples:
 Diff:
@@ -830,6 +831,7 @@ mod tests {
                 devices_added: vec!["Glue Compressor".to_string()],
                 devices_removed: vec![],
                 details: vec!["tweaked Serum 2".to_string()],
+                blob_only_plugins: vec![],
             }],
             ..DetailedDiff::default()
         };
@@ -884,6 +886,7 @@ mod tests {
                 devices_added: vec!["Compressor".to_string()],
                 devices_removed: vec![],
                 details: vec![],
+                blob_only_plugins: vec![],
             }],
             ..DetailedDiff::default()
         };

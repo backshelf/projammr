@@ -13,12 +13,14 @@ use super::refs::MAIN_BRANCH;
 use super::samples::SampleCache;
 use super::{Repo, RepoError, io_error};
 use crate::daw::{DawError, mask_tree};
+use crate::deep_diff::trees_effectively_equal;
 use crate::materialise::{MaterialiseError, materialise_xml};
 use crate::meta::{SampleKind, SampleRef, SetMeta};
 use crate::store::{
     Batch, LeafEntry, ObjectId, ObjectKind, ObjectRead, PartEntry, StoreError, TreeObject,
-    encode_tree,
+    encode_tree, read_leaf, read_tree_object,
 };
+use crate::tree::{LeafKind, Tree};
 
 /// One recorded state of a set's file.
 ///
@@ -356,7 +358,8 @@ impl Repo {
                 leaves,
             });
         }
-        let tree_id = batch.put(ObjectKind::Tree, &encode_tree(&TreeObject { parts }))?;
+        let tree_object = TreeObject { parts };
+        let tree_id = batch.put(ObjectKind::Tree, &encode_tree(&tree_object))?;
         let side_id = batch.put(
             ObjectKind::Blob,
             &serde_json::to_vec(&side).map_err(json_error)?,
@@ -367,6 +370,13 @@ impl Repo {
             Err(_) => (None, true),
         };
         let samples = self.tracked_samples(batch, cache, xml);
+        let view_only = previous.is_some_and(|save| {
+            same_sample_bytes(&save.samples, &samples)
+                && (save.tree == Some(tree_id)
+                    || save.tree.as_ref().is_some_and(|prev_tree_id| {
+                        self.matches_stored_tree(prev_tree_id, &tree_object, &tree)
+                    }))
+        });
         let save = Save {
             set_id: set_id.to_string(),
             branch: branch.to_string(),
@@ -377,9 +387,7 @@ impl Repo {
             file_updated_at,
             machine: (self.machine)(),
             meta,
-            view_only: previous.is_some_and(|save| {
-                save.tree == Some(tree_id) && same_sample_bytes(&save.samples, &samples)
-            }),
+            view_only,
             unreadable,
             samples,
         };
@@ -388,6 +396,93 @@ impl Repo {
             &serde_json::to_vec(&save).map_err(json_error)?,
         )?;
         Ok((save_id, save))
+    }
+
+    /// Whether two durable saves represent the same effective state: exact [`Save::same_state`]
+    /// fast path, or same sample bytes with trees whose only differences are `LeafKind::Blob`
+    /// leaves that normalize to the same [`Daw::blob_diff_digest`].
+    pub fn same_effective_state(&self, a: &Save, b: &Save) -> Result<bool, RepoError> {
+        if a.same_state(b) {
+            return Ok(true);
+        }
+        if !same_sample_bytes(&a.samples, &b.samples) || a.raw.is_some() || b.raw.is_some() {
+            return Ok(false);
+        }
+        let (Some((a_tree, _)), Some((b_tree, _))) = (a.document(), b.document()) else {
+            return Ok(false);
+        };
+        Ok(trees_effectively_equal(
+            self.store(),
+            self.daw(),
+            a_tree,
+            b_tree,
+        )?)
+    }
+
+    /// Compares a previously persisted tree against an in-memory tree currently being staged in
+    /// a [`Batch`] (never reading uncommitted batch objects).
+    fn matches_stored_tree(
+        &self,
+        prev_tree_id: &ObjectId,
+        new_tree_obj: &TreeObject,
+        new_tree: &Tree,
+    ) -> bool {
+        let Ok(prev_tree) = read_tree_object(self.store(), prev_tree_id) else {
+            return false;
+        };
+        if prev_tree.parts.len() != new_tree_obj.parts.len() {
+            return false;
+        }
+        for ((prev_part, new_entry), new_part) in prev_tree
+            .parts
+            .iter()
+            .zip(&new_tree_obj.parts)
+            .zip(&new_tree.parts)
+        {
+            if prev_part.kind == new_entry.kind
+                && prev_part.tag == new_entry.tag
+                && prev_part.id == new_entry.id
+                && prev_part.leaves == new_entry.leaves
+            {
+                continue;
+            }
+            if prev_part.kind != new_entry.kind
+                || prev_part.tag != new_entry.tag
+                || prev_part.id != new_entry.id
+                || prev_part.leaves.len() != new_entry.leaves.len()
+            {
+                return false;
+            }
+            for ((pa, pb), raw_leaf) in prev_part
+                .leaves
+                .iter()
+                .zip(&new_entry.leaves)
+                .zip(&new_part.leaves)
+            {
+                if pa.kind != pb.kind || pa.tag != pb.tag {
+                    return false;
+                }
+                if pa.object == pb.object {
+                    continue;
+                }
+                match pa.kind {
+                    LeafKind::Text => return false,
+                    LeafKind::Blob => {
+                        let Ok(prev_bytes) = read_leaf(self.store(), &pa.object) else {
+                            return false;
+                        };
+                        if self.daw.blob_diff_digest(pa.tag.as_deref(), &prev_bytes)
+                            != self
+                                .daw
+                                .blob_diff_digest(pb.tag.as_deref(), &raw_leaf.bytes)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// Applies containment to the refs a set makes: a `Project` ref whose

@@ -11,7 +11,7 @@ use std::path::Path;
 use dit_core::{
     DeepAutomationDiff, DeepChangeStatus, DeepClipDiff, DeepClipKind, DeepDeviceDiff,
     DeepDeviceParamDiff, DeepMidiSummary, DeepMixerDiff, DeepPartDiff, DeepRoutingDiff,
-    DeepSendDiff, DeepValueChange, MAX_DEEP_PARAMS_PER_DEVICE, PartDiffContext,
+    DeepSendDiff, DeepValueChange, MAX_DEEP_PARAMS_PER_DEVICE, PartDiff, PartDiffContext,
 };
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -1301,25 +1301,23 @@ fn diff_automation(
     out
 }
 
-/// Compares two snapshots of one Ableton Track or Section part and returns compact, human-readable details,
-/// derived directly from [`diff_part`].
+/// Compares two snapshots of one Ableton Track or Section part and returns compact, human-readable details
+/// separated into confirmed XML edits and opaque plugin blob-only diffs, derived directly from [`diff_part`].
 pub(crate) fn describe(
     tag: Option<&str>,
     before: &[u8],
     after: &[u8],
     context: &PartDiffContext,
-) -> Vec<String> {
+) -> PartDiff {
     let structured = diff_part(tag, before, after, context);
     format_part_diff(tag, &structured, context)
 }
 
-/// Renders compact LLM prompt lines directly from a structured [`DeepPartDiff`].
-fn format_part_diff(
-    tag: Option<&str>,
-    part: &DeepPartDiff,
-    context: &PartDiffContext,
-) -> Vec<String> {
+/// Renders compact LLM prompt lines directly from a structured [`DeepPartDiff`], separating
+/// confirmed XML/parameter edits from opaque blob-only plugin changes.
+fn format_part_diff(tag: Option<&str>, part: &DeepPartDiff, context: &PartDiffContext) -> PartDiff {
     let mut out = Vec::new();
+    let mut blob_only_plugins = Vec::new();
 
     // Mute / freeze / routing.
     if let Some(mixer) = &part.mixer {
@@ -1414,8 +1412,10 @@ fn format_part_diff(
             } else {
                 out.push(format!("tweaked {} ({total_params} params)", dev.name));
             }
-        } else if dev.blob_changed || dev.rack_changed {
+        } else if dev.rack_changed {
             out.push(format!("tweaked {}", dev.name));
+        } else if dev.blob_changed && dev.bypassed.is_none() {
+            blob_only_plugins.push(dev.name.clone());
         }
     }
 
@@ -1426,7 +1426,10 @@ fn format_part_diff(
     format_automation(&part.automation, &mut out);
 
     out.extend(part.details.iter().cloned());
-    out
+    PartDiff {
+        details: out,
+        blob_only_plugins,
+    }
 }
 
 fn format_sends(sends: &[DeepSendDiff], return_names: &[String], out: &mut Vec<String>) {
@@ -1687,9 +1690,9 @@ mod tests {
             locators: vec![],
             beats_per_bar: None,
         };
-        let details = describe(Some("AudioTrack"), before, after, &ctx);
+        let part = describe(Some("AudioTrack"), before, after, &ctx);
         assert_eq!(
-            details,
+            part.details,
             vec![
                 "muted",
                 "volume 0.0 dB -> -6.0 dB",
@@ -1697,6 +1700,7 @@ mod tests {
                 "increased send to A Reverb",
             ]
         );
+        assert!(part.blob_only_plugins.is_empty());
 
         let structured = diff_part(Some("AudioTrack"), before, after, &ctx);
         let mixer = structured.mixer.expect("mixer diff");
@@ -1756,19 +1760,20 @@ mod tests {
             </Eq8>
         </Devices></DeviceChain></AudioTrack>"#;
 
-        let details = describe(
+        let part = describe(
             Some("AudioTrack"),
             before,
             after,
             &PartDiffContext::default(),
         );
         assert_eq!(
-            details,
+            part.details,
             vec![
                 "tweaked Glue Compressor (Makeup: 0 -> 3.5, Threshold: -10 -> -18)",
                 "bypassed EQ Eight",
             ]
         );
+        assert!(part.blob_only_plugins.is_empty());
 
         let structured = diff_part(
             Some("AudioTrack"),
@@ -1810,13 +1815,14 @@ mod tests {
             </Vst3PluginInfo></PluginDesc></PluginDevice>
         </Devices></DeviceChain></MidiTrack>"#;
 
-        let details = describe(
+        let part = describe(
             Some("MidiTrack"),
             before,
             after,
             &PartDiffContext::default(),
         );
-        assert_eq!(details, vec!["tweaked Serum 2"]);
+        assert!(part.details.is_empty());
+        assert_eq!(part.blob_only_plugins, vec!["Serum 2"]);
 
         let structured = diff_part(
             Some("MidiTrack"),
@@ -1873,14 +1879,15 @@ mod tests {
             locators: vec![(0.0, "Intro".to_string()), (64.0, "Chorus".to_string())],
             beats_per_bar: Some(4.0),
         };
-        let details = describe(Some("MidiTrack"), before, after, &ctx);
+        let part = describe(Some("MidiTrack"), before, after, &ctx);
         assert_eq!(
-            details,
+            part.details,
             vec![
                 "edited MIDI notes in \"Chorus Chords\" (+2 notes, polyphonic chords, C3-G3, in Chorus)",
                 "automated Volume",
             ]
         );
+        assert!(part.blob_only_plugins.is_empty());
 
         let structured = diff_part(Some("MidiTrack"), before, after, &ctx);
         assert_eq!(structured.clips.len(), 1);
@@ -1931,13 +1938,14 @@ mod tests {
             <Limiter Id="2"><On><Manual Value="true" /></On></Limiter>
         </Devices></DeviceChain></MainTrack>"#;
 
-        let details = describe(
+        let part = describe(
             Some("MainTrack"),
             before,
             after,
             &PartDiffContext::default(),
         );
-        assert_eq!(details, vec!["+Limiter", "\u{2212}EQ Eight"]);
+        assert_eq!(part.details, vec!["+Limiter", "\u{2212}EQ Eight"]);
+        assert!(part.blob_only_plugins.is_empty());
 
         let structured = diff_part(
             Some("MainTrack"),
@@ -2002,19 +2010,20 @@ mod tests {
         );
         assert_eq!(structured.devices[0].more_params_count, Some(3));
 
-        let details = describe(
+        let part = describe(
             Some("AudioTrack"),
             before.as_bytes(),
             after.as_bytes(),
             &PartDiffContext::default(),
         );
         assert_eq!(
-            details,
+            part.details,
             vec![
                 "froze track",
                 "changed routing",
                 &format!("tweaked EQ Eight ({total} params)"),
             ]
         );
+        assert!(part.blob_only_plugins.is_empty());
     }
 }

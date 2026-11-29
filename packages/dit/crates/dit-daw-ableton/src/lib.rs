@@ -5,11 +5,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use dit_core::{
-    Backup, Daw, DawError, DeepPartDiff, LogState, MergeOutcome, PartDiffContext, SampleRef,
-    ScriptKit, SetMeta, TitleHint, TrackPick, Tree,
+    Backup, Daw, DawError, DeepPartDiff, LogState, MergeOutcome, PartDiff, PartDiffContext,
+    SampleRef, ScriptKit, SetMeta, TitleHint, TrackPick, Tree,
 };
 
 mod backups;
+mod blob_norm;
 mod diff_detail;
 mod gzip;
 mod mask;
@@ -141,8 +142,12 @@ impl Daw for Ableton {
         before: &[u8],
         after: &[u8],
         context: &PartDiffContext,
-    ) -> Vec<String> {
+    ) -> PartDiff {
         diff_detail::describe(tag, before, after, context)
+    }
+
+    fn blob_diff_digest(&self, tag: Option<&str>, bytes: &[u8]) -> [u8; 32] {
+        blob_norm::blob_diff_digest(tag, bytes)
     }
 
     fn extract_locators(&self, gap_text: &[u8]) -> Vec<(f64, String)> {

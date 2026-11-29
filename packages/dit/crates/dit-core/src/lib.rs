@@ -25,7 +25,8 @@ pub mod store;
 pub mod tree;
 
 pub use daw::{
-    Backup, Daw, DawError, PartDiffContext, Registry, RegistryError, mask_tree, unmask_tree,
+    Backup, Daw, DawError, PartDiff, PartDiffContext, Registry, RegistryError, mask_tree,
+    unmask_tree,
 };
 pub use deep_diff::{
     DeepAutomationDiff, DeepChangeStatus, DeepClipDiff, DeepClipKind, DeepDeviceDiff,

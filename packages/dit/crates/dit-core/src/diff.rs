@@ -754,12 +754,33 @@ pub struct TrackChange {
     pub devices_added: Vec<String>,
     pub devices_removed: Vec<String>,
     pub details: Vec<String>,
+    /// Plugins whose only observed change was an opaque state blob diff (no bypass or named parameter change).
+    pub blob_only_plugins: Vec<String>,
+}
+
+impl TrackChange {
+    /// True when this track has no confirmed XML/metadata changes and only opaque plugin blob diffs.
+    pub fn is_blob_only(&self) -> bool {
+        self.renamed_from.is_none()
+            && self.devices_added.is_empty()
+            && self.devices_removed.is_empty()
+            && self.details.is_empty()
+            && !self.blob_only_plugins.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionChange {
     pub tag: String,
     pub details: Vec<String>,
+    /// Plugins on this section whose only observed change was an opaque state blob diff.
+    pub blob_only_plugins: Vec<String>,
+}
+
+impl SectionChange {
+    pub fn is_blob_only(&self) -> bool {
+        self.details.is_empty() && !self.blob_only_plugins.is_empty()
+    }
 }
 
 const MAX_PROMPT_TRACKS_ADDED: usize = 12;
@@ -840,9 +861,29 @@ impl DetailedDiff {
                 ));
             }
         }
-        if !self.tracks_changed.is_empty() {
+        let concrete_tracks: Vec<&TrackChange> = self
+            .tracks_changed
+            .iter()
+            .filter(|track| !track.is_blob_only())
+            .collect();
+        let concrete_sections: Vec<&SectionChange> = self
+            .sections_changed
+            .iter()
+            .filter(|section| !section.is_blob_only())
+            .collect();
+        let has_concrete = !self.scalars.is_empty()
+            || !self.tracks_added.is_empty()
+            || !self.tracks_removed.is_empty()
+            || !concrete_tracks.is_empty()
+            || !concrete_sections.is_empty()
+            || self.clip_deltas.is_some_and(|(a, m)| a != 0 || m != 0)
+            || !self.samples_added.is_empty()
+            || !self.samples_removed.is_empty()
+            || !self.samples_replaced.is_empty();
+
+        if !concrete_tracks.is_empty() {
             lines.push("Tracks changed:".to_string());
-            for track in self.tracks_changed.iter().take(MAX_PROMPT_TRACKS_CHANGED) {
+            for track in concrete_tracks.iter().take(MAX_PROMPT_TRACKS_CHANGED) {
                 let mut line = format!("- [{}] {}", kind_label(track.kind), track.name);
                 if let Some(old) = &track.renamed_from {
                     line.push_str(&format!(" (renamed from {old})"));
@@ -879,14 +920,14 @@ impl DetailedDiff {
                 line.push_str(&notes.join("; "));
                 lines.push(line);
             }
-            if self.tracks_changed.len() > MAX_PROMPT_TRACKS_CHANGED {
+            if concrete_tracks.len() > MAX_PROMPT_TRACKS_CHANGED {
                 lines.push(format!(
                     "- ... and {} more tracks changed",
-                    self.tracks_changed.len() - MAX_PROMPT_TRACKS_CHANGED
+                    concrete_tracks.len() - MAX_PROMPT_TRACKS_CHANGED
                 ));
             }
         }
-        for section in &self.sections_changed {
+        for section in &concrete_sections {
             if section.details.is_empty() {
                 lines.push(format!("Section changed: {}", section.tag));
             } else {
@@ -901,6 +942,46 @@ impl DetailedDiff {
                         .collect::<Vec<_>>()
                         .join("; ")
                 ));
+            }
+        }
+        if !has_concrete {
+            let blob_tracks: Vec<&TrackChange> = self
+                .tracks_changed
+                .iter()
+                .filter(|track| track.is_blob_only())
+                .collect();
+            let blob_sections: Vec<&SectionChange> = self
+                .sections_changed
+                .iter()
+                .filter(|section| section.is_blob_only())
+                .collect();
+            if !blob_tracks.is_empty() || !blob_sections.is_empty() {
+                lines.push(
+                    "Plugin state blobs changed (no mixer, clip, automation, or named parameter changes; may include untouched plugins with runtime state):"
+                        .to_string(),
+                );
+                for track in blob_tracks.iter().take(MAX_PROMPT_TRACKS_CHANGED) {
+                    let mut line = format!("- [{}] {}", kind_label(track.kind), track.name);
+                    if let Some(group) = &track.group {
+                        line.push_str(&format!(" (in group: {group})"));
+                    }
+                    line.push_str(": ");
+                    line.push_str(&track.blob_only_plugins.join(", "));
+                    lines.push(line);
+                }
+                if blob_tracks.len() > MAX_PROMPT_TRACKS_CHANGED {
+                    lines.push(format!(
+                        "- ... and {} more tracks with plugin blob changes",
+                        blob_tracks.len() - MAX_PROMPT_TRACKS_CHANGED
+                    ));
+                }
+                for section in blob_sections {
+                    lines.push(format!(
+                        "- [section] {}: {}",
+                        section.tag,
+                        section.blob_only_plugins.join(", ")
+                    ));
+                }
             }
         }
         if let Some((audio, midi)) = self.clip_deltas {
@@ -965,11 +1046,13 @@ mod repo_diff {
 
     use super::{
         Clause, DetailedDiff, DiffSummary, PartKey, SectionChange, TrackChange, TrackDetail,
-        device_counts, diff_trees, find_track, group_path, is_track_renumber, keyed, scalars,
-        section_name, summary_clauses, track_name, track_positions,
+        device_counts, find_track, group_path, is_track_renumber, keyed, scalars, section_name,
+        summary_clauses, track_name, track_positions,
     };
-    use crate::daw::PartDiffContext;
-    use crate::deep_diff::{DeepDiff, deep_diff, part_diff_bytes};
+    use crate::daw::{PartDiff, PartDiffContext};
+    use crate::deep_diff::{
+        DeepDiff, deep_diff_normalized, part_diff_bytes_paired, parts_effectively_equal,
+    };
     use crate::meta::{SetMeta, StructureTrack, TrackKind};
     use crate::repo::{CommitKind, Repo, RepoError, Save};
     use crate::store::{PartEntry, read_leaf, read_tree_object};
@@ -1014,26 +1097,73 @@ mod repo_diff {
     }
 
     impl Repo {
-        /// What changed from save `a` to save `b`: their trees are read as
-        /// objects (never their leaves) and compared with each save's meta, and
-        /// the samples whose bytes differ are named. A
-        /// save that holds its file whole has no tree: `RepoError::NoDocument`.
+        /// What changed from save `a` to save `b`: paired parts whose raw digest matches skip all
+        /// leaf reads; paired parts differing only in `LeafKind::Blob` leaves are normalized through
+        /// [`Daw::blob_diff_digest`] so volatile plugin runtime state is omitted. A save that holds
+        /// its file whole has no tree: `RepoError::NoDocument`.
         pub fn diff(&self, a: &Save, b: &Save) -> Result<DiffSummary, RepoError> {
-            let (a_tree, _) = a.document().ok_or(RepoError::NoDocument)?;
-            let (b_tree, _) = b.document().ok_or(RepoError::NoDocument)?;
-            let a_tree = read_tree_object(self.store(), a_tree)?;
-            let b_tree = read_tree_object(self.store(), b_tree)?;
-            let mut summary = diff_trees(&a_tree, a.meta.as_ref(), &b_tree, b.meta.as_ref());
+            let (a_tree_id, _) = a.document().ok_or(RepoError::NoDocument)?;
+            let (b_tree_id, _) = b.document().ok_or(RepoError::NoDocument)?;
+            let a_tree = read_tree_object(self.store(), a_tree_id)?;
+            let b_tree = read_tree_object(self.store(), b_tree_id)?;
+            let a_parts = keyed(&a_tree);
+            let b_parts = keyed(&b_tree);
+            let a_by_key: HashMap<&PartKey, (&[u8; 32], &PartEntry)> = a_parts
+                .iter()
+                .map(|p| (&p.key, (&p.digest, p.part)))
+                .collect();
+            let b_keys: HashSet<&PartKey> = b_parts.iter().map(|p| &p.key).collect();
+
+            let a_meta = a.meta.as_ref();
+            let b_meta = b.meta.as_ref();
+            let mut summary = DiffSummary::default();
+            for entry in &b_parts {
+                let before = a_by_key.get(&entry.key);
+                let differs = match before {
+                    None => true,
+                    Some((digest, _)) if *digest == &entry.digest => false,
+                    Some((_, earlier_part)) => !parts_effectively_equal(
+                        self.store(),
+                        self.daw(),
+                        earlier_part,
+                        entry.part,
+                    )?,
+                };
+                if entry.key.track {
+                    match before {
+                        None => summary.tracks_added.push(track_name(entry.part, b_meta)),
+                        Some(_) if differs => {
+                            summary.tracks_changed.push(track_name(entry.part, b_meta))
+                        }
+                        Some(_) => {}
+                    }
+                } else if differs {
+                    summary.sections_changed.push(section_name(entry.part));
+                }
+            }
+            for entry in &a_parts {
+                if b_keys.contains(&entry.key) {
+                    continue;
+                }
+                if entry.key.track {
+                    summary.tracks_removed.push(track_name(entry.part, a_meta));
+                } else {
+                    summary.sections_changed.push(section_name(entry.part));
+                }
+            }
+            if let (Some(am), Some(bm)) = (a_meta, b_meta) {
+                summary.scalars = scalars(am, bm);
+            }
             summary.samples_replaced = replaced_samples(a, b);
             Ok(summary)
         }
 
-        /// Structured deep diff from save `a` to save `b`, reading only Tree objects and masked Text leaves
-        /// (never Blob leaves).
+        /// Structured deep diff from save `a` to save `b`, applying [`Daw::blob_diff_digest`] to
+        /// differing `Blob` leaves so untouched plugins with volatile state are omitted.
         pub fn deep_diff(&self, a: &Save, b: &Save) -> Result<DeepDiff, RepoError> {
             let (a_tree, _) = a.document().ok_or(RepoError::NoDocument)?;
             let (b_tree, _) = b.document().ok_or(RepoError::NoDocument)?;
-            Ok(deep_diff(
+            Ok(deep_diff_normalized(
                 self.store(),
                 self.daw(),
                 *a_tree,
@@ -1173,7 +1303,16 @@ mod repo_diff {
 
             for entry in &b_parts {
                 let before = a_by_key.get(&entry.key);
-                let differs = before.is_none_or(|(digest, _)| *digest != &entry.digest);
+                let differs = match before {
+                    None => true,
+                    Some((digest, _)) if *digest == &entry.digest => false,
+                    Some((_, earlier_part)) => !parts_effectively_equal(
+                        self.store(),
+                        self.daw(),
+                        earlier_part,
+                        entry.part,
+                    )?,
+                };
                 if entry.key.track {
                     match before {
                         None => {
@@ -1232,9 +1371,13 @@ mod repo_diff {
                                     }
                                 }
                             }
-                            let before_bytes = part_diff_bytes(self.store(), earlier_part)?;
-                            let after_bytes = part_diff_bytes(self.store(), entry.part)?;
-                            let details = self.daw().describe_part_diff(
+                            let (before_bytes, after_bytes) = part_diff_bytes_paired(
+                                self.store(),
+                                self.daw(),
+                                earlier_part,
+                                entry.part,
+                            )?;
+                            let part_diff = self.daw().describe_part_diff(
                                 entry.part.tag.as_deref(),
                                 &before_bytes,
                                 &after_bytes,
@@ -1250,15 +1393,20 @@ mod repo_diff {
                                     .unwrap_or_default(),
                                 devices_added,
                                 devices_removed,
-                                details,
+                                details: part_diff.details,
+                                blob_only_plugins: part_diff.blob_only_plugins,
                             });
                         }
                         Some(_) => {}
                     }
                 } else if differs {
-                    let details = if let Some((_, earlier_part)) = before {
-                        let before_bytes = part_diff_bytes(self.store(), earlier_part)?;
-                        let after_bytes = part_diff_bytes(self.store(), entry.part)?;
+                    let part_diff = if let Some((_, earlier_part)) = before {
+                        let (before_bytes, after_bytes) = part_diff_bytes_paired(
+                            self.store(),
+                            self.daw(),
+                            earlier_part,
+                            entry.part,
+                        )?;
                         self.daw().describe_part_diff(
                             entry.part.tag.as_deref(),
                             &before_bytes,
@@ -1266,11 +1414,12 @@ mod repo_diff {
                             &part_ctx,
                         )
                     } else {
-                        Vec::new()
+                        PartDiff::default()
                     };
                     out.sections_changed.push(SectionChange {
                         tag: section_name(entry.part),
-                        details,
+                        details: part_diff.details,
+                        blob_only_plugins: part_diff.blob_only_plugins,
                     });
                 }
             }
@@ -1290,6 +1439,7 @@ mod repo_diff {
                     out.sections_changed.push(SectionChange {
                         tag: section_name(entry.part),
                         details: Vec::new(),
+                        blob_only_plugins: Vec::new(),
                     });
                 }
             }
@@ -2271,5 +2421,86 @@ mod tests {
             summary_line(&diff, Some(&a_meta), Some(&b_meta)),
             "\u{2212}1 track, 2 Audio \u{2192} 1 Vox, 3-Serum 2 \u{2192} Serum 2"
         );
+    }
+
+    #[test]
+    fn prompt_text_omits_blob_only_tracks_when_concrete_changes_exist() {
+        let diff = DetailedDiff {
+            tracks_changed: vec![
+                TrackChange {
+                    name: "Kick".to_string(),
+                    renamed_from: None,
+                    kind: Some(TrackKind::Audio),
+                    group: Some("DRUMS".to_string()),
+                    existing_devices: vec!["Compressor".to_string()],
+                    devices_added: vec![],
+                    devices_removed: vec![],
+                    details: vec!["volume -2.0 dB -> 0.0 dB".to_string()],
+                    blob_only_plugins: vec!["PhaseMistress".to_string()],
+                },
+                TrackChange {
+                    name: "9-Phase Plant".to_string(),
+                    renamed_from: None,
+                    kind: Some(TrackKind::Midi),
+                    group: Some("SYNTHS".to_string()),
+                    existing_devices: vec!["Phase Plant".to_string()],
+                    devices_added: vec![],
+                    devices_removed: vec![],
+                    details: vec![],
+                    blob_only_plugins: vec!["Phase Plant".to_string()],
+                },
+                TrackChange {
+                    name: "10-Serum 2".to_string(),
+                    renamed_from: None,
+                    kind: Some(TrackKind::Midi),
+                    group: Some("SYNTHS".to_string()),
+                    existing_devices: vec!["Serum 2".to_string()],
+                    devices_added: vec![],
+                    devices_removed: vec![],
+                    details: vec![],
+                    blob_only_plugins: vec!["Serum 2".to_string()],
+                },
+            ],
+            ..DetailedDiff::default()
+        };
+
+        let prompt = diff.to_prompt_text(Some("Song"));
+        assert!(prompt.contains("Tracks changed:"), "{prompt}");
+        assert!(prompt.contains("Kick"), "{prompt}");
+        assert!(prompt.contains("volume -2.0 dB -> 0.0 dB"), "{prompt}");
+        assert!(!prompt.contains("Phase Plant"), "{prompt}");
+        assert!(!prompt.contains("Serum 2"), "{prompt}");
+        assert!(!prompt.contains("PhaseMistress"), "{prompt}");
+        assert!(!prompt.contains("Plugin state blobs changed"), "{prompt}");
+    }
+
+    #[test]
+    fn prompt_text_uses_distinct_blob_only_section_when_only_plugin_blobs_changed() {
+        let diff = DetailedDiff {
+            tracks_changed: vec![TrackChange {
+                name: "9-Phase Plant".to_string(),
+                renamed_from: None,
+                kind: Some(TrackKind::Midi),
+                group: Some("SYNTHS".to_string()),
+                existing_devices: vec!["Phase Plant".to_string()],
+                devices_added: vec![],
+                devices_removed: vec![],
+                details: vec![],
+                blob_only_plugins: vec!["Phase Plant".to_string()],
+            }],
+            ..DetailedDiff::default()
+        };
+
+        let prompt = diff.to_prompt_text(Some("Song"));
+        assert!(
+            prompt.contains("Plugin state blobs changed (no mixer, clip, automation, or named parameter changes; may include untouched plugins with runtime state):"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("- [midi] 9-Phase Plant (in group: SYNTHS): Phase Plant"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("Tracks changed:"), "{prompt}");
+        assert!(!prompt.contains("tweaked Phase Plant"), "{prompt}");
     }
 }

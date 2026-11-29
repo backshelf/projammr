@@ -1216,9 +1216,13 @@ name = "dit-daw-ableton"
 version = "1.0.0"
 dependencies = [
  "dit-core",
+ "hex",
  "libz-sys",
  "quick-xml",
  "regex",
+ "serde_json",
+ "sha2 0.11.1",
+ "zstd",
 ]
 
 [[package]]

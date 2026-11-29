@@ -72,7 +72,7 @@ impl Repo {
         let head = self.read_ref(set_id, branch)?;
         if let Some(head_id) = &head {
             let head_commit = self.read_commit(head_id)?;
-            if self.read_save(&head_commit.save)?.same_state(&latest) {
+            if self.same_effective_state(&self.read_save(&head_commit.save)?, &latest)? {
                 return Err(RepoError::NothingToCommit {
                     since: head_commit.message,
                 });
@@ -158,9 +158,7 @@ impl Repo {
             return Ok(true);
         };
         let head_save = self.read_commit(&head)?.save;
-        Ok(!self
-            .read_save(&latest)?
-            .same_state(&self.read_save(&head_save)?))
+        Ok(!self.same_effective_state(&self.read_save(&latest)?, &self.read_save(&head_save)?)?)
     }
 
     /// Reads a stored Commit object.

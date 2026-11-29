@@ -57,7 +57,10 @@ pub fn generate_message(
     let head_save = repo
         .read_save(&head_commit.save)
         .map_err(|e| e.to_string())?;
-    if head_save.same_state(&latest_save) {
+    if repo
+        .same_effective_state(&head_save, &latest_save)
+        .map_err(|e| e.to_string())?
+    {
         return Err(format!(
             "Nothing to commit since '{}'.",
             head_commit.message

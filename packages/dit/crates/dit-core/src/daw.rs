@@ -3,12 +3,21 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::deep_diff::DeepPartDiff;
 use crate::meta::{SampleRef, SetMeta};
 use crate::openset::{LogState, ScriptKit, TitleHint};
 use crate::tree::{LeafKind, Tree};
+
+/// Compact, human-readable details of what changed inside one Track or Section part, separating
+/// XML-verified edits from opaque plugin blob-only diffs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PartDiff {
+    pub details: Vec<String>,
+    pub blob_only_plugins: Vec<String>,
+}
 
 /// Set-wide context passed into [`Daw::diff_part`] and [`Daw::describe_part_diff`] so per-part diffs
 /// can resolve return send names, arrangement section locators, and bar ranges.
@@ -131,15 +140,22 @@ pub trait Daw: Send + Sync {
         DeepPartDiff::default()
     }
     /// Compact, human-readable details of what changed inside one Track or Section part, given its masked
-    /// document text before and after (each `Blob` leaf substituted with its `blob:<object-id>` marker).
+    /// document text before and after (each `Blob` leaf substituted with its `blob:<digest>` marker),
+    /// separating confirmed XML edits from opaque plugin blob-only diffs.
     fn describe_part_diff(
         &self,
         _tag: Option<&str>,
         _before: &[u8],
         _after: &[u8],
         _context: &PartDiffContext,
-    ) -> Vec<String> {
-        Vec::new()
+    ) -> PartDiff {
+        PartDiff::default()
+    }
+    /// Canonical digest for comparing a `Blob` leaf across saves without mutating stored bytes.
+    /// `tag` is the leaf's XML element tag (e.g. `"Buffer"`, `"ProcessorState"`, `"ControllerState"`).
+    /// Defaults to SHA-256 of the raw bytes.
+    fn blob_diff_digest(&self, _tag: Option<&str>, bytes: &[u8]) -> [u8; 32] {
+        Sha256::digest(bytes).into()
     }
     /// Reads arrangement locators `(beat_time, name)` from non-track/non-section gap document bytes, sorted by
     /// beat time. Returns empty when the DAW has none or does not extract them.
