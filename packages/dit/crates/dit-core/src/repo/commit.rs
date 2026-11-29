@@ -1,5 +1,6 @@
-//! Commits: a save the producer named, kept linear on each branch.
+//! Commits: a save the producer named, forming a DAG per set.
 
+use std::collections::{HashSet, VecDeque};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,10 @@ pub struct Commit {
     /// The branch head this commit was made on top of; `None` for the first
     /// commit of a lineage.
     pub parent: Option<ObjectId>,
+    /// The second parent of a merge commit; omitted from JSON when `None` so
+    /// existing non-merge commit hashes never change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_parent: Option<ObjectId>,
     pub message: String,
     pub author: String,
     pub kind: CommitKind,
@@ -79,17 +84,54 @@ impl Repo {
             branch: branch.to_string(),
             save: latest_id,
             parent: head,
+            merge_parent: None,
             message: message.to_string(),
             author: author.to_string(),
             kind,
             at: epoch_millis(SystemTime::now()),
         };
-        let id = self.store.put(
-            ObjectKind::Commit,
-            &serde_json::to_vec(&commit).map_err(json_error)?,
-        )?;
+        let id = self.store_commit_unlocked(&commit)?;
         self.write_ref_unlocked(set_id, branch, &id)?;
         Ok(id)
+    }
+
+    /// Stores a `Commit` object in the object store. Caller holds the repo lock.
+    pub(super) fn store_commit_unlocked(&self, commit: &Commit) -> Result<ObjectId, RepoError> {
+        Ok(self.store.put(
+            ObjectKind::Commit,
+            &serde_json::to_vec(commit).map_err(json_error)?,
+        )?)
+    }
+
+    /// Builds a [`HistoryEntry`] for a single commit, gathering the saves of its
+    /// own branch's log after its first parent's save up to its own inclusive.
+    /// Falls back to the commit's own save when its save is absent from local logs.
+    pub(crate) fn history_entry_for(
+        &self,
+        id: ObjectId,
+        commit: Commit,
+    ) -> Result<HistoryEntry, RepoError> {
+        let parent = commit
+            .parent
+            .map(|parent_id| self.read_commit(&parent_id))
+            .transpose()?;
+        let log = self.log(&commit.set_id, &commit.branch)?;
+        let saves = match log.iter().position(|save| *save == commit.save) {
+            Some(end) => {
+                let start = parent
+                    .as_ref()
+                    .and_then(|parent| log.iter().position(|save| *save == parent.save))
+                    .map_or(0, |at| (at + 1).min(end + 1));
+                log[start..=end]
+                    .iter()
+                    .map(|save| self.read_save(save).map(|read| (*save, read)))
+                    .collect::<Result<Vec<_>, _>>()?
+            }
+            // A commit that came from the hub (`restore`) or a deleted branch whose
+            // log is gone: its save stands on its own.
+            None => vec![(commit.save, self.read_save(&commit.save)?)],
+        };
+        Ok(HistoryEntry { id, commit, saves })
     }
 
     /// How many saves of a branch were recorded after the one its head commit names: all of them with no head, or
@@ -132,39 +174,46 @@ impl Repo {
         }
     }
 
-    /// The commits reachable from a branch head, newest first, each with the
-    /// saves of its own branch's log after its parent's save up to its own. A
-    /// walk from a branch crosses into the commits it was checked out from.
+    /// The commits reachable from a branch head along first-parent links, newest
+    /// first, each with the saves of its own branch's log after its parent's save
+    /// up to its own. A walk from a branch crosses into the commits it was
+    /// checked out from. Cycle-safe.
     /// A commit whose save is in no log here (one restored from the hub) has that save alone.
     pub fn history(&self, set_id: &str, branch: &str) -> Result<Vec<HistoryEntry>, RepoError> {
         let mut entries = Vec::new();
-        let mut current = self
-            .read_ref(set_id, branch)?
-            .map(|id| self.read_commit(&id).map(|commit| (id, commit)))
-            .transpose()?;
-        while let Some((id, commit)) = current {
-            let parent = commit
-                .parent
-                .map(|id| self.read_commit(&id).map(|commit| (id, commit)))
-                .transpose()?;
-            let log = self.log(&commit.set_id, &commit.branch)?;
-            let saves = match log.iter().position(|save| *save == commit.save) {
-                Some(end) => {
-                    let start = parent
-                        .as_ref()
-                        .and_then(|(_, parent)| log.iter().position(|save| *save == parent.save))
-                        .map_or(0, |at| (at + 1).min(end + 1));
-                    log[start..=end]
-                        .iter()
-                        .map(|save| self.read_save(save).map(|read| (*save, read)))
-                        .collect::<Result<Vec<_>, _>>()?
+        let mut visited = HashSet::new();
+        let mut current = self.read_ref(set_id, branch)?;
+        while let Some(id) = current {
+            if !visited.insert(id) {
+                break;
+            }
+            let commit = self.read_commit(&id)?;
+            current = commit.parent;
+            entries.push(self.history_entry_for(id, commit)?);
+        }
+        Ok(entries)
+    }
+
+    /// Every commit reachable from a branch head across both `parent` and
+    /// `merge_parent` links, cycle-safe, ordered newest-first (breadth-first from
+    /// head, visiting `parent` before `merge_parent`).
+    pub fn history_dag(&self, set_id: &str, branch: &str) -> Result<Vec<HistoryEntry>, RepoError> {
+        let Some(head) = self.read_ref(set_id, branch)? else {
+            return Ok(Vec::new());
+        };
+        let mut entries = Vec::new();
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        visited.insert(head);
+        queue.push_back(head);
+        while let Some(id) = queue.pop_front() {
+            let commit = self.read_commit(&id)?;
+            for parent_id in commit.parent.into_iter().chain(commit.merge_parent) {
+                if visited.insert(parent_id) {
+                    queue.push_back(parent_id);
                 }
-                // A commit that came from the hub (`restore`): its save was never in a log here, so it stands on
-                // its own save.
-                None => vec![(commit.save, self.read_save(&commit.save)?)],
-            };
-            entries.push(HistoryEntry { id, commit, saves });
-            current = parent;
+            }
+            entries.push(self.history_entry_for(id, commit)?);
         }
         Ok(entries)
     }

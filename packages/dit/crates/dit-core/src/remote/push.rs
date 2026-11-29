@@ -410,6 +410,7 @@ fn push_sets(
                 batching,
                 &mut shared,
                 options.saves_only,
+                &mut report.branches,
             )?;
             if !options.saves_only {
                 push_lineage(
@@ -435,9 +436,7 @@ fn push_sets(
             } else {
                 None
             };
-            if push.saves > 0 || push.commits > 0 || push.lineage > 0 || !push.samples.is_empty() {
-                report.branches.push(push);
-            }
+            record_branch_push(&mut report.branches, push);
             if let Some(message) = refusal {
                 return Err(PushError::StorageLimit {
                     message,
@@ -704,10 +703,14 @@ fn branch_order(repo: &Repo, set_id: &str) -> Result<Vec<String>, PushError> {
 }
 
 /// The branch whose commit `branch` was checked out from: the branch of the first commit back from its head that is
-/// not on `branch`. `None` for a branch whose lineage never leaves it.
+/// not on `branch`. `None` for a branch whose lineage never leaves it. Cycle-safe.
 fn fork_of(repo: &Repo, set_id: &str, branch: &str) -> Result<Option<String>, RepoError> {
+    let mut visited = HashSet::new();
     let mut current = repo.read_ref(set_id, branch)?;
     while let Some(id) = current {
+        if !visited.insert(id) {
+            break;
+        }
         let commit = repo.read_commit(&id)?;
         if commit.branch != branch {
             return Ok(Some(commit.branch));
@@ -718,7 +721,8 @@ fn fork_of(repo: &Repo, set_id: &str, branch: &str) -> Result<Option<String>, Re
 }
 
 /// The commits of `history` the hub has not recorded on `branch`, oldest first: from the head back to the recorded
-/// commit, stopping at the first commit of another branch, which goes with its own branch.
+/// commit, skipping commits of other branches (such as a fast-forwarded head or the fork point, which go with their own
+/// branch).
 fn pending_commits<'h>(
     history: &'h [HistoryEntry],
     branch: &str,
@@ -726,10 +730,38 @@ fn pending_commits<'h>(
 ) -> Vec<&'h HistoryEntry> {
     let mut pending = history
         .iter()
-        .take_while(|entry| Some(entry.id) != recorded && entry.commit.branch == branch)
+        .take_while(|entry| Some(entry.id) != recorded)
+        .filter(|entry| entry.commit.branch == branch)
         .collect::<Vec<_>>();
     pending.reverse();
     pending
+}
+
+/// Merges `update` into an existing [`BranchPush`] for `(set_id, branch)` in
+/// `branches`, or appends it when `update` carried any activity.
+fn record_branch_push(branches: &mut Vec<BranchPush>, update: BranchPush) {
+    if update.saves == 0 && update.commits == 0 && update.lineage == 0 && update.samples.is_empty()
+    {
+        return;
+    }
+    if let Some(existing) = branches
+        .iter_mut()
+        .find(|b| b.set_id == update.set_id && b.branch == update.branch)
+    {
+        existing.saves += update.saves;
+        existing.commits += update.commits;
+        existing.objects_stored += update.objects_stored;
+        existing.objects_known += update.objects_known;
+        existing.objects_claimed += update.objects_claimed;
+        existing.segments += update.segments;
+        existing.lineage += update.lineage;
+        existing.samples.commits += update.samples.commits;
+        existing.samples.objects_stored += update.samples.objects_stored;
+        existing.samples.objects_known += update.samples.objects_known;
+        existing.samples.objects_claimed += update.samples.objects_claimed;
+    } else {
+        branches.push(update);
+    }
 }
 
 type Objects = Vec<(ObjectId, ObjectKind)>;
@@ -794,8 +826,11 @@ impl Run {
 }
 
 /// Pushes one branch's pending saves and time spans, then its pending commits run by run, recording each step the hub
-/// confirms; with `saves_only` it stops after the spans. Returns the branch's history as it was read before the push
-/// (empty for `saves_only`), which the lineage and sample phases go through.
+/// confirms; with `saves_only` it stops after the spans. Before pushing any merge commit whose `merge_parent` has not
+/// yet been uploaded, flushes the current run and pushes the merge parent's lineage first so the hub holds both parents
+/// before the merge commit arrives. Returns the branch's history as it was read before the push (empty for
+/// `saves_only`), which the lineage and sample phases go through.
+#[allow(clippy::too_many_arguments)]
 fn push_branch(
     repo: &Repo,
     hub: &HubRepo,
@@ -804,8 +839,11 @@ fn push_branch(
     batching: &Batching,
     shared: &mut Shared<'_>,
     saves_only: bool,
+    extra_branches: &mut Vec<BranchPush>,
 ) -> Result<Vec<HistoryEntry>, PushError> {
-    let (set_id, branch) = (push.set_id.as_str(), push.branch.as_str());
+    let set_id = push.set_id.clone();
+    let branch = push.branch.clone();
+    let (set_id, branch) = (set_id.as_str(), branch.as_str());
     // History before the log: every save a commit in this history covers is then in the log read after it. Read the
     // other way round, a save and commit recorded in between would reach the hub as a commit of an unsent save.
     let history = if saves_only {
@@ -858,6 +896,26 @@ fn push_branch(
 
     let mut run = Run::default();
     for entry in pending_commits(&history, branch, recorded) {
+        if let Some(merge_parent) = entry.commit.merge_parent
+            && !is_commit_pushed(repo, pushed, &merge_parent)?
+        {
+            if !run.commits.items.is_empty() {
+                send_run(repo, hub, pushed, push, &std::mem::take(&mut run), shared)?;
+            }
+            let mut visiting = HashSet::new();
+            visiting.insert(entry.id);
+            ensure_commit_pushed(
+                repo,
+                hub,
+                pushed,
+                set_id,
+                merge_parent,
+                batching,
+                shared,
+                extra_branches,
+                &mut visiting,
+            )?;
+        }
         let (item, objects) = commit_item(repo, entry, &mut shared.leaves)?;
         if !run.commits.fits(objects.len(), batching.run_objects) {
             send_run(repo, hub, pushed, push, &std::mem::take(&mut run), shared)?;
@@ -868,6 +926,216 @@ fn push_branch(
         send_run(repo, hub, pushed, push, &run, shared)?;
     }
     Ok(history)
+}
+
+/// Whether `commit_id` is already recorded on the hub according to `pushed`
+/// (cycle-safe walk along `parent` from its branch's pushed cursor).
+fn is_commit_pushed(
+    repo: &Repo,
+    pushed: &PushedSet,
+    commit_id: &ObjectId,
+) -> Result<bool, RepoError> {
+    let target = repo.read_commit(commit_id)?;
+    let Some(mut cursor) = pushed
+        .branches
+        .get(&target.branch)
+        .and_then(|state| state.commit)
+    else {
+        return Ok(false);
+    };
+    let mut visited = HashSet::new();
+    while visited.insert(cursor) {
+        if cursor == *commit_id {
+            return Ok(true);
+        }
+        let commit = repo.read_commit(&cursor)?;
+        if commit.branch != target.branch {
+            break;
+        }
+        match commit.parent {
+            Some(parent) => cursor = parent,
+            None => break,
+        }
+    }
+    Ok(false)
+}
+
+/// Ensures `target_id` and every unpushed ancestor across both `parent` and
+/// `merge_parent` links (with their saves, objects, commits, and lineage) are
+/// uploaded to the hub before a merge commit that references `target_id`.
+#[allow(clippy::too_many_arguments)]
+fn ensure_commit_pushed(
+    repo: &Repo,
+    hub: &HubRepo,
+    pushed: &mut PushedSet,
+    set_id: &str,
+    target_id: ObjectId,
+    batching: &Batching,
+    shared: &mut Shared<'_>,
+    extra_branches: &mut Vec<BranchPush>,
+    visiting: &mut HashSet<ObjectId>,
+) -> Result<(), PushError> {
+    if !visiting.insert(target_id) || is_commit_pushed(repo, pushed, &target_id)? {
+        return Ok(());
+    }
+
+    let target_commit = repo.read_commit(&target_id)?;
+    let target_branch = target_commit.branch.clone();
+    let recorded = pushed
+        .branches
+        .get(&target_branch)
+        .and_then(|state| state.commit);
+
+    let mut chain = Vec::new();
+    let mut seen_chain = HashSet::new();
+    let mut current = Some(target_id);
+    let mut fork_parent = None;
+    while let Some(id) = current {
+        if Some(id) == recorded || !seen_chain.insert(id) {
+            break;
+        }
+        let commit = repo.read_commit(&id)?;
+        if commit.branch != target_branch {
+            fork_parent = Some(id);
+            break;
+        }
+        current = commit.parent;
+        chain.push(repo.history_entry_for(id, commit)?);
+    }
+    chain.reverse();
+
+    if let Some(fork_id) = fork_parent
+        && !is_commit_pushed(repo, pushed, &fork_id)?
+    {
+        ensure_commit_pushed(
+            repo,
+            hub,
+            pushed,
+            set_id,
+            fork_id,
+            batching,
+            shared,
+            extra_branches,
+            visiting,
+        )?;
+    }
+
+    let mut sub_push = BranchPush {
+        set_id: set_id.to_string(),
+        branch: target_branch.clone(),
+        saves: 0,
+        commits: 0,
+        objects_stored: 0,
+        objects_known: 0,
+        objects_claimed: 0,
+        segments: 0,
+        lineage: 0,
+        samples: SamplesPush::default(),
+    };
+
+    // Upload any saves needed by `chain` that have not yet been sent for `target_branch`.
+    let mut sent: HashSet<ObjectId> = pushed
+        .branches
+        .get(&target_branch)
+        .into_iter()
+        .flat_map(|state| state.saves.iter().copied())
+        .collect();
+    let mut needed_saves = Vec::new();
+    for entry in &chain {
+        for (save_id, save) in &entry.saves {
+            if sent.insert(*save_id) {
+                needed_saves.push((*save_id, save.clone()));
+            }
+        }
+    }
+    let local_path = repo.root().to_string_lossy().into_owned();
+    for (chunk_idx, chunk) in needed_saves.chunks(batching.saves.max(1)).enumerate() {
+        shared.notify(PushProgress::Between)?;
+        let send_paths = chunk_idx == 0;
+        hub.push_saves(
+            set_id,
+            &target_branch,
+            chunk,
+            send_paths.then_some(local_path.as_str()),
+            None,
+        )?;
+        let ids: Vec<ObjectId> = chunk.iter().map(|(id, _)| *id).collect();
+        branch_state(pushed, &target_branch)
+            .saves
+            .extend_from_slice(&ids);
+        repo.write_pushed(set_id, pushed)?;
+        sub_push.saves += chunk.len();
+    }
+
+    let mut sub_run = Run::default();
+    for entry in &chain {
+        if let Some(mp) = entry.commit.merge_parent
+            && !is_commit_pushed(repo, pushed, &mp)?
+        {
+            if !sub_run.commits.items.is_empty() {
+                send_run(
+                    repo,
+                    hub,
+                    pushed,
+                    &mut sub_push,
+                    &std::mem::take(&mut sub_run),
+                    shared,
+                )?;
+            }
+            ensure_commit_pushed(
+                repo,
+                hub,
+                pushed,
+                set_id,
+                mp,
+                batching,
+                shared,
+                extra_branches,
+                visiting,
+            )?;
+        }
+        let (item, objects) = commit_item(repo, entry, &mut shared.leaves)?;
+        if !sub_run.commits.fits(objects.len(), batching.run_objects) {
+            send_run(
+                repo,
+                hub,
+                pushed,
+                &mut sub_push,
+                &std::mem::take(&mut sub_run),
+                shared,
+            )?;
+        }
+        sub_run.add(item, objects);
+    }
+    if !sub_run.commits.items.is_empty() {
+        send_run(repo, hub, pushed, &mut sub_push, &sub_run, shared)?;
+    }
+
+    // Also upload lineage for the pushed merge-parent chain so deleted merged
+    // branches still get their Save and Commit objects linked on the hub.
+    let lineage_cursor = branch_state(pushed, &target_branch).lineage;
+    let start_idx = lineage_cursor
+        .and_then(|cursor| chain.iter().position(|e| e.id == cursor).map(|i| i + 1))
+        .unwrap_or(0);
+    let mut lineage_batch = LineageBatch::default();
+    for entry in &chain[start_idx..] {
+        let (mut item, listed) = commit_item(repo, entry, &mut shared.leaves)?;
+        let lineage = lineage_of(entry);
+        item.lineage_objects = lineage.iter().map(|(id, _)| *id).collect();
+        if !lineage_batch
+            .commits
+            .fits(listed.len(), batching.run_objects)
+        {
+            lineage_batch.flush(repo, hub, pushed, &mut sub_push, shared)?;
+        }
+        lineage_batch.commits.add(item, listed.len());
+        lineage_batch.objects.extend(lineage);
+        lineage_batch.last = Some(entry.id);
+    }
+    lineage_batch.flush(repo, hub, pushed, &mut sub_push, shared)?;
+
+    record_branch_push(extra_branches, sub_push);
+    Ok(())
 }
 
 /// The most time spans one `POST /segments` carries.
@@ -1181,6 +1449,7 @@ fn commit_item(
         hash: entry.id,
         save_hash: commit.save,
         parent_hash: commit.parent,
+        merge_parent_hash: commit.merge_parent,
         message: commit.message.clone(),
         kind: commit.kind,
         committed_at: commit.at,

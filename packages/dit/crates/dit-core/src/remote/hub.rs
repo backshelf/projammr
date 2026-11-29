@@ -162,6 +162,8 @@ pub struct HubCommitRecord {
     #[serde(default)]
     pub parent_hash: Option<String>,
     #[serde(default)]
+    pub merge_parent_hash: Option<String>,
+    #[serde(default)]
     pub save_hash: Option<String>,
     pub message: String,
     pub kind: CommitKind,
@@ -188,6 +190,8 @@ pub struct HubSessionCommit {
     pub hash: String,
     #[serde(default)]
     pub parent_hash: Option<String>,
+    #[serde(default)]
+    pub merge_parent_hash: Option<String>,
     #[serde(default)]
     pub save_hash: Option<String>,
     pub branch: String,
@@ -473,6 +477,8 @@ pub(super) struct CommitItem {
     pub(super) hash: ObjectId,
     pub(super) save_hash: ObjectId,
     pub(super) parent_hash: Option<ObjectId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) merge_parent_hash: Option<ObjectId>,
     pub(super) message: String,
     pub(super) kind: CommitKind,
     pub(super) committed_at: i64,

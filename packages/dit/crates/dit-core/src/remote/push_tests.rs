@@ -2765,3 +2765,256 @@ fn backfilled_copies_that_shared_a_time_push_without_a_409() {
     assert_eq!(sent.len(), 4);
     assert_eq!(sent.iter().collect::<HashSet<_>>().len(), 4);
 }
+
+#[test]
+fn push_uploads_both_parent_lineages_and_merge_parent_hash_in_order() {
+    use crate::repo::{Commit, CommitKind};
+
+    let (_root, repo) = repo();
+    save_main(&repo, &xml(1, 2, "base"));
+    let set = set_id(&repo);
+    let c1 = user_commit(&repo, &set, "main", "base");
+
+    let feat_file = repo.checkout_new_branch(&c1, "feature").unwrap();
+    write_set(&feat_file, &xml(1, 2, "feature work"));
+    repo.record_save(&feat_file).unwrap().unwrap();
+    let f1 = user_commit(&repo, &set, "feature", "feature work");
+
+    save_main(&repo, &xml(1, 2, "main work"));
+    let c2 = user_commit(&repo, &set, "main", "main work");
+
+    let merge_save = save_main(&repo, &xml(1, 2, "merged work"));
+    let c2_commit = repo.read_commit(&c2).unwrap();
+    let merge_commit = Commit {
+        set_id: set.clone(),
+        branch: "main".into(),
+        save: merge_save,
+        parent: Some(c2),
+        merge_parent: Some(f1),
+        message: "Merge branch 'feature' into main".into(),
+        author: "Ada".into(),
+        kind: CommitKind::User,
+        at: c2_commit.at + 10,
+    };
+    let merge_id = repo
+        .store()
+        .put(
+            ObjectKind::Commit,
+            &serde_json::to_vec(&merge_commit).unwrap(),
+        )
+        .unwrap();
+    repo.write_ref(&set, "main", &merge_id).unwrap();
+
+    // Stateful hub mock that enforces parentHash, mergeParentHash, and save ordering.
+    let mut known_saves: HashSet<String> = HashSet::new();
+    let mut known_commits: HashSet<String> = HashSet::new();
+    let server = MockServer::route(move |request| match request.path_only() {
+        "/api/repos/3" => Reply::json(200, repo_state().1),
+        "/api/repos/3/saves" => {
+            let body = request.json();
+            let saves = body["saves"].as_array().unwrap();
+            for save in saves {
+                known_saves.insert(save["hash"].as_str().unwrap().to_string());
+            }
+            Reply::json(200, json!({ "saved": saves.len() }).to_string())
+        }
+        "/api/repos/3/objects/missing" => Reply::json(200, json!({ "missing": [] }).to_string()),
+        "/api/uploads/limits" => Reply::json(200, limits(1 << 20).1),
+        "/api/repos/3/commits" => {
+            let body = request.json();
+            let commits = body["commits"].as_array().unwrap();
+            for commit in commits {
+                let hash = commit["hash"].as_str().unwrap().to_string();
+                if known_commits.contains(&hash) {
+                    // Lineage replay of an already-recorded commit.
+                    continue;
+                }
+                if let Some(parent) = commit["parentHash"].as_str()
+                    && !known_commits.contains(parent)
+                {
+                    return Reply::json(409, refused(409, "missing parentHash").1);
+                }
+                if let Some(mp) = commit.get("mergeParentHash").and_then(|v| v.as_str())
+                    && !known_commits.contains(mp)
+                {
+                    return Reply::json(409, refused(409, "missing mergeParentHash").1);
+                }
+                for save in commit["saves"].as_array().unwrap() {
+                    let sh = save["hash"].as_str().unwrap();
+                    if !known_saves.contains(sh) {
+                        return Reply::json(409, refused(409, "missing save").1);
+                    }
+                }
+                known_commits.insert(hash);
+            }
+            Reply::json(200, json!({ "inserted": commits.len() }).to_string())
+        }
+        _ => Reply::json(200, json!({}).to_string()),
+    });
+    adopted(&repo, &server, &set);
+
+    let report = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
+
+    // Find the first commit post for the merge commit and verify mergeParentHash.
+    let commit_posts: Vec<Value> = server
+        .requests()
+        .iter()
+        .filter(|r| r.path_only() == "/api/repos/3/commits")
+        .map(|r| r.json())
+        .collect();
+    let merge_post = commit_posts
+        .iter()
+        .flat_map(|b| b["commits"].as_array().unwrap())
+        .find(|c| c["hash"] == json!(merge_id.to_string()))
+        .expect("merge commit must be posted");
+    assert_eq!(merge_post["parentHash"], json!(c2.to_string()));
+    assert_eq!(merge_post["mergeParentHash"], json!(f1.to_string()));
+
+    // Non-merge commits omit mergeParentHash.
+    let f1_post = commit_posts
+        .iter()
+        .flat_map(|b| b["commits"].as_array().unwrap())
+        .find(|c| c["hash"] == json!(f1.to_string()))
+        .expect("feature commit must be posted");
+    assert_eq!(f1_post["parentHash"], json!(c1.to_string()));
+    assert!(f1_post.get("mergeParentHash").is_none());
+
+    assert!(
+        report
+            .branches
+            .iter()
+            .any(|b| b.branch == "main" && b.commits == 3)
+    );
+    assert!(
+        report
+            .branches
+            .iter()
+            .any(|b| b.branch == "feature" && b.commits == 1)
+    );
+    assert_eq!(pending(&repo, None).unwrap(), []);
+}
+
+#[test]
+fn push_uploads_merge_parent_lineage_even_when_source_branch_was_deleted() {
+    use crate::repo::{Commit, CommitKind};
+
+    let (_root, repo) = repo();
+    save_main(&repo, &xml(1, 2, "base"));
+    let set = set_id(&repo);
+    let c1 = user_commit(&repo, &set, "main", "base");
+
+    let feat_file = repo.checkout_new_branch(&c1, "temp").unwrap();
+    write_set(&feat_file, &xml(1, 2, "temp work"));
+    repo.record_save(&feat_file).unwrap().unwrap();
+    let f1 = user_commit(&repo, &set, "temp", "temp work");
+
+    save_main(&repo, &xml(1, 2, "main work"));
+    let c2 = user_commit(&repo, &set, "main", "main work");
+
+    let merge_save = save_main(&repo, &xml(1, 2, "merged"));
+    let c2_commit = repo.read_commit(&c2).unwrap();
+    let merge_commit = Commit {
+        set_id: set.clone(),
+        branch: "main".into(),
+        save: merge_save,
+        parent: Some(c2),
+        merge_parent: Some(f1),
+        message: "Merge branch 'temp' into main".into(),
+        author: "Ada".into(),
+        kind: CommitKind::User,
+        at: c2_commit.at + 10,
+    };
+    let merge_id = repo
+        .store()
+        .put(
+            ObjectKind::Commit,
+            &serde_json::to_vec(&merge_commit).unwrap(),
+        )
+        .unwrap();
+    repo.write_ref(&set, "main", &merge_id).unwrap();
+
+    // Delete `temp` locally before pushing; objects remain in `.dit/objects/`.
+    repo.delete_branch(&set, "temp", true, |_| false).unwrap();
+
+    let mut known_commits: HashSet<String> = HashSet::new();
+    let server = MockServer::route(move |request| match request.path_only() {
+        "/api/repos/3" => Reply::json(200, repo_state().1),
+        "/api/repos/3/saves" => Reply::json(200, json!({ "saved": 1 }).to_string()),
+        "/api/repos/3/objects/missing" => Reply::json(200, json!({ "missing": [] }).to_string()),
+        "/api/uploads/limits" => Reply::json(200, limits(1 << 20).1),
+        "/api/repos/3/commits" => {
+            let body = request.json();
+            for commit in body["commits"].as_array().unwrap() {
+                let hash = commit["hash"].as_str().unwrap().to_string();
+                if known_commits.contains(&hash) {
+                    continue;
+                }
+                if let Some(parent) = commit["parentHash"].as_str()
+                    && !known_commits.contains(parent)
+                {
+                    return Reply::json(409, refused(409, "missing parentHash").1);
+                }
+                if let Some(mp) = commit.get("mergeParentHash").and_then(|v| v.as_str())
+                    && !known_commits.contains(mp)
+                {
+                    return Reply::json(409, refused(409, "missing mergeParentHash").1);
+                }
+                known_commits.insert(hash);
+            }
+            Reply::json(200, json!({ "inserted": 1 }).to_string())
+        }
+        _ => Reply::json(200, json!({}).to_string()),
+    });
+    adopted(&repo, &server, &set);
+
+    let report = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
+    assert!(
+        report
+            .branches
+            .iter()
+            .any(|b| b.branch == "temp" && b.commits == 1)
+    );
+    assert!(
+        report
+            .branches
+            .iter()
+            .any(|b| b.branch == "main" && b.commits == 3)
+    );
+}
+
+#[test]
+fn hub_commit_records_deserialize_merge_parent_hash() {
+    use super::{HubCommitRecord, HubSessionCommit};
+
+    let record: HubCommitRecord = serde_json::from_value(json!({
+        "id": 7,
+        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "parentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "mergeParentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "saveHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "message": "Merge branch 'feat' into main",
+        "kind": "user",
+        "committedAt": "2026-01-01T00:00:00Z",
+        "branch": "main",
+        "repoId": 3,
+        "sessionId": 11,
+    }))
+    .unwrap();
+    assert_eq!(
+        record.merge_parent_hash.as_deref(),
+        Some("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+    );
+
+    let row: HubSessionCommit = serde_json::from_value(json!({
+        "id": 8,
+        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "parentHash": null,
+        "mergeParentHash": null,
+        "branch": "main",
+        "message": "root",
+        "kind": "user",
+        "committedAt": "2026-01-01T00:00:00Z",
+    }))
+    .unwrap();
+    assert_eq!(row.merge_parent_hash, None);
+}

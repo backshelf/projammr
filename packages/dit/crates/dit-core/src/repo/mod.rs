@@ -23,7 +23,9 @@ mod commit;
 mod import;
 mod layout;
 mod lock;
+mod merge;
 mod pushed;
+mod rebase;
 mod refs;
 mod rename;
 mod samples;
@@ -36,7 +38,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use crate::daw::{Daw, DawError};
-use crate::store::{Store, StoreError};
+use crate::store::{ObjectId, Store, StoreError};
 
 pub use branch::{BranchInfo, DeletedBranch, RenamedBranch};
 pub use checkout::branch_file_name;
@@ -44,7 +46,9 @@ pub(crate) use checkout::write_new_file;
 pub use commit::{Commit, CommitKind, HistoryEntry};
 pub use import::{BROUGHT_IN, ImportReport, SetOutcome};
 pub use layout::{PushSamples, RemoteBinding};
+pub use merge::{MergeResult, MergeState};
 pub use pushed::{PushedBranch, PushedSet};
+pub use rebase::{RebaseResult, RebaseState};
 pub use refs::{BRANCH_NAME_MAX, check_branch_name};
 pub(crate) use refs::{MAIN_BRANCH, check_set_id};
 pub use rename::{RenamedSet, set_similarity};
@@ -96,6 +100,33 @@ pub enum RepoError {
     Locked(PathBuf),
     #[error("the repo's [remote] changed while dit was moving it; run the command again")]
     RemoteChanged,
+    #[error(
+        "{} is currently open in the DAW; close it before merging or rebasing",
+        path.display()
+    )]
+    FileOpenInDaw { path: PathBuf },
+    #[error("branches have no common ancestor")]
+    NoCommonAncestor,
+    #[error("a merge is already in progress; resolve and continue or abort it first")]
+    MergeInProgress,
+    #[error("no merge is in progress")]
+    NoMergeInProgress,
+    #[error("a rebase is already in progress; resolve and continue or abort it first")]
+    RebaseInProgress,
+    #[error("no rebase is in progress")]
+    NoRebaseInProgress,
+    #[error("unresolved conflicts remain: {}", keys.join(", "))]
+    UnresolvedConflicts { keys: Vec<String> },
+    #[error("no conflict with key `{0}`")]
+    UnknownConflictKey(String),
+    #[error("branch `{branch}` has uncommitted changes; commit them first")]
+    UncommittedChanges { branch: String },
+    #[error("branch `{0}` has no commits yet")]
+    BranchHasNoCommits(String),
+    #[error("cannot rebase merge commit {0}")]
+    CannotRebaseMergeCommit(ObjectId),
+    #[error("cannot merge or rebase branch `{0}` onto itself")]
+    SameBranch(String),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -154,6 +185,8 @@ fn io_error(error: std::io::Error) -> RepoError {
 mod branch_tests;
 #[cfg(test)]
 mod import_tests;
+#[cfg(test)]
+mod merge_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
