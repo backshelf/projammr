@@ -29,6 +29,19 @@ pub enum Input {
     Adopt(PathBuf),
     /// The producer declined the adopt offer for a project folder: do not offer it again.
     Decline(PathBuf),
+    /// The producer accepted a rename proposal: clear the pending proposal and stop tracking the vanish.
+    AcceptRename {
+        repo: PathBuf,
+        old_set_id: String,
+        new_file: PathBuf,
+    },
+    /// The producer declined a rename proposal: clear it, never re-propose this pair, and record the new file as
+    /// its own set if it is still on disk.
+    DeclineRename {
+        repo: PathBuf,
+        old_set_id: String,
+        new_file: PathBuf,
+    },
     /// Stop the worker.
     Stop,
 }
@@ -114,4 +127,12 @@ pub enum DaemonEvent {
     Launched,
     /// `Daemon::adopt` has finished processing `folder` (whether it succeeded or reported a `RepoError`).
     Adopted { folder: PathBuf },
+    /// A tracked main set vanished (settled) and a structurally similar untracked set settled in the same repo.
+    RenameProposal {
+        repo: PathBuf,
+        old_set_id: String,
+        old_file: PathBuf,
+        new_file: PathBuf,
+        confidence: f32,
+    },
 }

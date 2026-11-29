@@ -18,7 +18,9 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, UNIX_EPOCH};
 
-use dit_core::{Daw, DawError, LogState, ObjectId, Registry, Repo, RepoError, RepoList, Signal};
+use dit_core::{
+    Daw, DawError, LogState, ObjectId, Registry, Repo, RepoError, RepoList, SetMeta, Signal,
+};
 
 use crate::Clock;
 use crate::catchup;
@@ -26,6 +28,7 @@ use crate::checkpoint::{self, Outcome};
 use crate::event::{DaemonEvent, Input, OpenSetInfo, Origin};
 use crate::fswatch::{FsEvent, Fswatch, Subscription, strip_verbatim};
 use crate::openset::Chain;
+use crate::rename::{MatchOutcome, RenameProposal, RenameTracker};
 use crate::script::{ScriptEvent, ScriptMessage};
 use crate::segments::{Event as SegmentEvent, Key, Tracker, Upsert};
 use crate::settle::{Probe, Rule, Settle, Verdict};
@@ -92,6 +95,18 @@ struct Recorded {
     stop: Option<RecordStop>,
 }
 
+/// What evaluating a settled untracked set for a rename match decided.
+enum RenameCheck {
+    /// A rename proposal was emitted or is already pending; hold without registering a new set.
+    Hold,
+    /// The file was torn while decoding for comparison; retry on the settle ladder.
+    Torn,
+    /// The file disappeared between probe and read.
+    Gone,
+    /// No rename match (or unparseable metadata); proceed with normal recording.
+    Proceed,
+}
+
 pub struct Daemon {
     config: Config,
     events: Sender<DaemonEvent>,
@@ -100,6 +115,7 @@ pub struct Daemon {
     declined: HashSet<PathBuf>,
     offered: HashSet<PathBuf>,
     slots: HashMap<PathBuf, Slot>,
+    renames: RenameTracker,
     chain: Chain,
     tracker: Tracker,
     /// The repo each key the tracker has been told of belongs to.
@@ -128,6 +144,7 @@ impl Daemon {
             declined: HashSet::new(),
             offered: HashSet::new(),
             slots: HashMap::new(),
+            renames: RenameTracker::new(),
             chain: Chain::new(),
             tracker: Tracker::new(),
             key_repo: HashMap::new(),
@@ -209,21 +226,94 @@ impl Daemon {
             Input::AddRepo(path) => self.track(&path, Some(Origin::CatchUp)),
             Input::Adopt(folder) => self.adopt(&folder),
             Input::Decline(folder) => self.decline(&folder),
+            Input::AcceptRename {
+                repo,
+                old_set_id,
+                new_file,
+            } => {
+                self.accept_rename(&repo, &old_set_id, &new_file);
+            }
+            Input::DeclineRename {
+                repo,
+                old_set_id,
+                new_file,
+            } => {
+                self.decline_rename(&repo, &old_set_id, &new_file);
+            }
             Input::Stop => {}
         }
         self.refresh_open();
+    }
+
+    /// Accepts a pending rename proposal, clearing it and its vanished record.
+    pub fn accept_rename(
+        &mut self,
+        repo: &Path,
+        old_set_id: &str,
+        new_file: &Path,
+    ) -> Option<RenameProposal> {
+        let (root, file) = self.normalize_rename_paths(repo, new_file);
+        let accepted = self.renames.accept(&root, old_set_id, &file)?;
+        self.reindex(&root);
+        Some(accepted)
+    }
+
+    /// Declines a rename proposal, clearing it and avoiding re-proposing the same pair. If a
+    /// pending proposal was cleared and `new_file` is still an untracked file on disk, it is
+    /// recorded as its own set.
+    pub fn decline_rename(&mut self, repo: &Path, old_set_id: &str, new_file: &Path) -> bool {
+        let (root, file) = self.normalize_rename_paths(repo, new_file);
+        let was_pending = self.renames.decline(&root, old_set_id, &file);
+        if was_pending && file.exists() && self.is_untracked_set(&root, &file) {
+            let now = self.now();
+            let recorded = self.record(&root, &file, Kind::Set);
+            for (saved_file, id) in recorded.saved {
+                self.saved(&root, &saved_file, id, Origin::Watch);
+            }
+            match recorded.stop {
+                None => {}
+                Some(RecordStop::Torn | RecordStop::Locked) => {
+                    let mut settle = Settle::new(Rule::Decode, now);
+                    settle.defer(now + LOCKED_RETRY_MS);
+                    self.slots.insert(
+                        file,
+                        Slot {
+                            repo: root,
+                            kind: Kind::Set,
+                            settle,
+                            locked_since: None,
+                            told_busy: false,
+                        },
+                    );
+                }
+                Some(RecordStop::Failed(message)) => self.emit(DaemonEvent::RepoError {
+                    repo: root,
+                    message,
+                }),
+            }
+        }
+        was_pending
+    }
+
+    /// All rename proposals currently awaiting an explicit accept or decline.
+    pub fn pending_rename_proposals(&self) -> Vec<RenameProposal> {
+        self.renames.pending_proposals()
     }
 
     /// Looks at every path whose settle is due, writes the tracker's progress, and now and then checks the open
     /// sets for a checkpoint.
     pub fn tick(&mut self) {
         let now = self.now();
-        let due: Vec<PathBuf> = self
+        self.renames.prune(now);
+        let mut due: Vec<PathBuf> = self
             .slots
             .iter()
             .filter(|(_, slot)| slot.settle.due(now))
             .map(|(path, _)| path.clone())
             .collect();
+        // Settle absent paths before present ones so simultaneous rename events settle the old
+        // file's vanish before evaluating the newly settled file.
+        due.sort_by_key(|path| (path.exists(), path.clone()));
         for path in due {
             self.run_slot(&path, now);
         }
@@ -490,6 +580,9 @@ impl Daemon {
                 Kind::Sample
             }
         };
+        if kind == Kind::Set && !event.removed && canonical_path.exists() {
+            self.renames.note_present(&root, &canonical_path);
+        }
         self.arm(&root, &canonical_path, kind);
     }
 
@@ -536,9 +629,41 @@ impl Daemon {
             Verdict::Wait => {
                 self.slots.insert(path.to_path_buf(), slot);
             }
-            Verdict::Gone => {}
+            Verdict::Gone => {
+                if kind == Kind::Set {
+                    self.on_set_vanished(&slot.repo, path, now);
+                }
+            }
             Verdict::GaveUp => self.gave_up(&slot.repo, path),
             Verdict::Ready => {
+                if kind == Kind::Set {
+                    self.renames.note_present(&slot.repo, path);
+                    if self.is_untracked_set(&slot.repo, path) {
+                        // If a tracked main set in this repo is currently absent and finishing its
+                        // vanish settle window, let it settle before evaluating this new file.
+                        if let Some(wait_until) = self.pending_vanish_deadline(&slot.repo) {
+                            slot.settle.defer(wait_until.max(now + 1));
+                            self.slots.insert(path.to_path_buf(), slot);
+                            return;
+                        }
+                        if self.renames.has_activity_in(&slot.repo) {
+                            match self.check_rename_proposal(&slot.repo.clone(), path, now) {
+                                RenameCheck::Hold | RenameCheck::Gone => return,
+                                RenameCheck::Torn => match slot.settle.tear(now) {
+                                    Verdict::GaveUp => {
+                                        self.gave_up(&slot.repo, path);
+                                        return;
+                                    }
+                                    _ => {
+                                        self.slots.insert(path.to_path_buf(), slot);
+                                        return;
+                                    }
+                                },
+                                RenameCheck::Proceed => {}
+                            }
+                        }
+                    }
+                }
                 let recorded = self.record(&slot.repo.clone(), path, kind);
                 for (file, id) in recorded.saved {
                     self.saved(&slot.repo, &file, id, Origin::Watch);
@@ -582,6 +707,134 @@ impl Daemon {
             repo: root.to_path_buf(),
             file: path.to_path_buf(),
         });
+    }
+
+    // ---- rename detection
+
+    fn on_set_vanished(&mut self, root: &Path, path: &Path, now: i64) {
+        self.renames.note_new_file_gone(root, path);
+        let Some((set_id, meta)) = self.tracked_main_set_meta(root, path) else {
+            return;
+        };
+        self.renames
+            .record_vanished(root.to_path_buf(), set_id, path.to_path_buf(), meta, now);
+    }
+
+    fn check_rename_proposal(&mut self, root: &Path, path: &Path, now: i64) -> RenameCheck {
+        let Some(daw) = self.repos.get(root).map(|tracked| tracked.repo.daw()) else {
+            return RenameCheck::Proceed;
+        };
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return RenameCheck::Gone;
+            }
+            Err(_) => return RenameCheck::Torn,
+        };
+        let xml = match daw.decode(&bytes) {
+            Ok(xml) => xml,
+            Err(DawError::Corrupt(_)) => return RenameCheck::Torn,
+            Err(_) => return RenameCheck::Proceed,
+        };
+        let Ok(new_meta) = daw.parse(&xml) else {
+            return RenameCheck::Proceed;
+        };
+        match self
+            .renames
+            .match_new_set(root, path, &new_meta, now, Path::exists)
+        {
+            MatchOutcome::Proposed(proposal) => {
+                self.emit(DaemonEvent::RenameProposal {
+                    repo: proposal.repo,
+                    old_set_id: proposal.old_set_id,
+                    old_file: proposal.old_file,
+                    new_file: proposal.new_file,
+                    confidence: proposal.confidence,
+                });
+                RenameCheck::Hold
+            }
+            MatchOutcome::AlreadyPending => RenameCheck::Hold,
+            MatchOutcome::NoMatch => RenameCheck::Proceed,
+        }
+    }
+
+    /// The latest `next_check` among currently absent tracked main set slots in `root`, if any.
+    fn pending_vanish_deadline(&self, root: &Path) -> Option<i64> {
+        self.slots
+            .iter()
+            .filter(|(other_path, slot)| {
+                slot.repo == root
+                    && slot.kind == Kind::Set
+                    && !other_path.exists()
+                    && self.tracked_main_set_id(root, other_path).is_some()
+            })
+            .map(|(_, slot)| slot.settle.next_check())
+            .max()
+    }
+
+    fn relative_set_path(root: &Path, path: &Path) -> Option<String> {
+        let norm_root = strip_verbatim(root);
+        let norm_path = strip_verbatim(path);
+        let rel = norm_path.strip_prefix(&norm_root).ok()?;
+        let parts = rel
+            .components()
+            .map(|part| part.as_os_str().to_str())
+            .collect::<Option<Vec<_>>>()?;
+        Some(parts.join("/"))
+    }
+
+    fn tracked_main_set_id(&self, root: &Path, path: &Path) -> Option<String> {
+        let tracked = self.repos.get(root)?;
+        let rel = Self::relative_set_path(root, path)?;
+        tracked
+            .repo
+            .sets()
+            .ok()?
+            .into_iter()
+            .find_map(|(set_id, file)| (file == rel).then_some(set_id))
+    }
+
+    fn tracked_main_set_meta(&self, root: &Path, path: &Path) -> Option<(String, SetMeta)> {
+        let set_id = self.tracked_main_set_id(root, path)?;
+        let tracked = self.repos.get(root)?;
+        let log = tracked.repo.log(&set_id, "main").ok()?;
+        let meta = log
+            .iter()
+            .rev()
+            .find_map(|id| tracked.repo.read_save(id).ok().and_then(|save| save.meta))?;
+        Some((set_id, meta))
+    }
+
+    fn is_untracked_set(&self, root: &Path, path: &Path) -> bool {
+        let Some(tracked) = self.repos.get(root) else {
+            return false;
+        };
+        matches!(tracked.repo.working_file(path), Ok(None))
+    }
+
+    fn normalize_rename_paths(&self, repo: &Path, new_file: &Path) -> (PathBuf, PathBuf) {
+        let norm_repo = strip_verbatim(repo);
+        let root = if self.repos.contains_key(repo) {
+            repo.to_path_buf()
+        } else if let Some(found) = self
+            .repos
+            .keys()
+            .find(|root| strip_verbatim(root) == norm_repo)
+        {
+            found.clone()
+        } else {
+            repo.canonicalize().unwrap_or_else(|_| repo.to_path_buf())
+        };
+        let file = if new_file.is_relative() {
+            root.join(new_file)
+        } else if let Ok(rel) = strip_verbatim(new_file).strip_prefix(strip_verbatim(&root)) {
+            root.join(rel)
+        } else {
+            new_file
+                .canonicalize()
+                .unwrap_or_else(|_| new_file.to_path_buf())
+        };
+        (root, file)
     }
 
     /// Records a settled path: the set file itself, or every working file that references the sample.
@@ -1822,5 +2075,671 @@ mod tests {
             "expected SaveRecorded for stripped path {}, got {events:?}",
             stripped.display()
         );
+    }
+
+    mod rename_tests {
+        use std::collections::BTreeMap;
+
+        use dit_core::tree::{Leaf, LeafKind, Part, PartKind, Tree};
+        use dit_core::{
+            Backup, ClipCounts, PluginInfo, SampleRef, SetMeta, SetStructure, StructureTrack,
+            TrackKind,
+        };
+
+        use super::*;
+        use crate::rename::RENAME_WINDOW_MS;
+
+        const ALS_MARKER: &[u8] = b"ALS\n";
+
+        /// Test DAW using `.als` files whose document body is JSON-serialized [`SetMeta`].
+        struct MetaDaw;
+
+        static META_DAW: MetaDaw = MetaDaw;
+
+        impl Daw for MetaDaw {
+            fn id(&self) -> &'static str {
+                "meta-als"
+            }
+            fn display_name(&self) -> &'static str {
+                "MetaALS"
+            }
+            fn set_extensions(&self) -> &'static [&'static str] {
+                &["als"]
+            }
+            fn managed_subfolders(&self) -> &'static [&'static str] {
+                &["Samples", "Backup"]
+            }
+            fn is_project_folder(&self, dir: &Path) -> bool {
+                dir.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(" Project"))
+            }
+            fn find_sets(&self, project: &Path) -> std::io::Result<Vec<PathBuf>> {
+                let mut sets = Vec::new();
+                for entry in fs::read_dir(project)? {
+                    let path = entry?.path();
+                    if path.extension().is_some_and(|ext| ext == "als") && path.is_file() {
+                        sets.push(path);
+                    }
+                }
+                sets.sort();
+                Ok(sets)
+            }
+            fn decode(&self, file: &[u8]) -> Result<Vec<u8>, DawError> {
+                file.strip_prefix(ALS_MARKER)
+                    .map(<[u8]>::to_vec)
+                    .ok_or_else(|| DawError::Corrupt("missing als marker".into()))
+            }
+            fn encode(&self, doc: &[u8]) -> Result<Vec<u8>, DawError> {
+                Ok([ALS_MARKER, doc].concat())
+            }
+            fn split(&self, doc: &[u8]) -> Result<Tree, DawError> {
+                std::str::from_utf8(doc).map_err(|_| DawError::Malformed("not utf-8".into()))?;
+                Ok(Tree {
+                    parts: vec![Part {
+                        kind: PartKind::Gap,
+                        tag: None,
+                        id: None,
+                        leaves: vec![Leaf {
+                            kind: LeafKind::Text,
+                            tag: None,
+                            bytes: doc.to_vec(),
+                        }],
+                    }],
+                })
+            }
+            fn mask(&self, text: &[u8], _side: &mut Vec<String>) -> Vec<u8> {
+                text.to_vec()
+            }
+            fn unmask(&self, text: &[u8], _side: &[String]) -> Result<(Vec<u8>, usize), DawError> {
+                Ok((text.to_vec(), 0))
+            }
+            fn parse(&self, doc: &[u8]) -> Result<SetMeta, DawError> {
+                serde_json::from_slice(doc).map_err(|e| DawError::Malformed(e.to_string()))
+            }
+            fn sample_refs(&self, _doc: &[u8]) -> Result<Vec<SampleRef>, DawError> {
+                Ok(Vec::new())
+            }
+            fn list_backups(&self, _set: &Path) -> std::io::Result<Vec<Backup>> {
+                Ok(Vec::new())
+            }
+            fn project_roots(&self, home: &Path) -> std::io::Result<Vec<PathBuf>> {
+                Ok(vec![home.join("Projects")])
+            }
+            fn app_names(&self) -> &'static [&'static str] {
+                &["Live"]
+            }
+        }
+
+        fn track(id: i64, kind: TrackKind, name: &str, devices: &[&str]) -> StructureTrack {
+            StructureTrack {
+                kind,
+                name: name.to_string(),
+                devices: devices.iter().map(|d| (*d).to_string()).collect(),
+                id: Some(id),
+                group_id: None,
+                color: None,
+            }
+        }
+
+        fn house_meta() -> SetMeta {
+            let mut plugins = BTreeMap::new();
+            plugins.insert(
+                "Serum".to_string(),
+                PluginInfo {
+                    host: "vst3".to_string(),
+                    manufacturer: Some("Xfer".to_string()),
+                },
+            );
+            SetMeta {
+                tempo: Some("128".to_string()),
+                time_signature: Some("4/4".to_string()),
+                root_note: Some("F".to_string()),
+                scale: Some("Minor".to_string()),
+                tracks_count: Some(5),
+                scenes_count: Some(8),
+                daw_version: Some("12.1".to_string()),
+                sample_paths: None,
+                structure: Some(SetStructure {
+                    tracks: vec![
+                        track(1, TrackKind::Audio, "Kick", &["EQ Eight", "Compressor"]),
+                        track(2, TrackKind::Audio, "Snare", &["EQ Eight"]),
+                        track(3, TrackKind::Midi, "Sub Bass", &["Serum", "Saturator"]),
+                        track(4, TrackKind::Midi, "Lead Arp", &["Serum", "Reverb"]),
+                        track(5, TrackKind::Master, "Master", &["Limiter"]),
+                    ],
+                    clips: Some(ClipCounts {
+                        audio: 24,
+                        midi: 18,
+                    }),
+                    scenes: Some(8),
+                    plugins: Some(plugins),
+                    truncated: Some(false),
+                }),
+            }
+        }
+
+        fn house_meta_minor_edit() -> SetMeta {
+            let mut meta = house_meta();
+            meta.tempo = Some("129".to_string());
+            if let Some(structure) = &mut meta.structure {
+                structure.tracks.push(track(
+                    6,
+                    TrackKind::Audio,
+                    "Clap",
+                    &["EQ Eight", "Auto Filter"],
+                ));
+                structure.clips = Some(ClipCounts {
+                    audio: 26,
+                    midi: 18,
+                });
+            }
+            meta
+        }
+
+        fn unrelated_meta() -> SetMeta {
+            SetMeta {
+                tempo: Some("84".to_string()),
+                time_signature: Some("3/4".to_string()),
+                root_note: Some("C".to_string()),
+                scale: Some("Major".to_string()),
+                tracks_count: Some(4),
+                scenes_count: Some(3),
+                daw_version: Some("12.1".to_string()),
+                sample_paths: None,
+                structure: Some(SetStructure {
+                    tracks: vec![
+                        track(20, TrackKind::Audio, "Tape Loop", &["Utility"]),
+                        track(21, TrackKind::Midi, "Felt Piano", &["Kontakt", "Delay"]),
+                        track(22, TrackKind::Midi, "Strings", &["Spitfire"]),
+                        track(23, TrackKind::Master, "Master", &["Glue Compressor"]),
+                    ],
+                    clips: Some(ClipCounts { audio: 2, midi: 3 }),
+                    scenes: Some(3),
+                    plugins: None,
+                    truncated: Some(false),
+                }),
+            }
+        }
+
+        fn write_als(path: &Path, meta: &SetMeta, mtime_ms: i64) {
+            let json = serde_json::to_vec(meta).unwrap();
+            fs::write(path, [ALS_MARKER, &json].concat()).unwrap();
+            set_mtime(path, mtime_ms);
+        }
+
+        struct RenameHarness {
+            _root: tempfile::TempDir,
+            dir: PathBuf,
+            repo: Repo,
+            daemon: Daemon,
+            events: Receiver<DaemonEvent>,
+            clock: FakeClock,
+        }
+
+        impl RenameHarness {
+            fn new(initial_name: &str, initial_meta: &SetMeta) -> Self {
+                let root = tempfile::tempdir().unwrap();
+                let canonical_root = root.path().canonicalize().unwrap();
+                let dir = canonical_root.join("Song Project");
+                let home = canonical_root.join("home");
+                fs::create_dir_all(&dir).unwrap();
+                fs::create_dir_all(&home).unwrap();
+                let repo = Repo::init(&dir, &META_DAW).unwrap();
+                let initial_path = dir.join(initial_name);
+                write_als(&initial_path, initial_meta, T0 - 3_600_000);
+                repo.record_save(&initial_path).unwrap();
+
+                let repos_file = home.join("repos.toml");
+                RepoList::update(&repos_file, |list| {
+                    list.bootstrapped = true;
+                    list.add(&dir);
+                })
+                .unwrap();
+
+                let clock = FakeClock::default();
+                clock.set(T0);
+                let (events_tx, events) = mpsc::channel();
+                let registry = Registry::new(vec![&META_DAW]).unwrap();
+                let mut daemon = Daemon::new(
+                    Config {
+                        registry,
+                        home,
+                        repos_file,
+                        clock: Arc::new(clock.clone()),
+                        lock_wait: Duration::from_millis(50),
+                    },
+                    events_tx,
+                );
+                daemon.launch();
+                let harness = Self {
+                    _root: root,
+                    dir,
+                    repo,
+                    daemon,
+                    events,
+                    clock,
+                };
+                harness.drain();
+                harness
+            }
+
+            fn at(&self, offset_ms: i64) {
+                self.clock.set(T0 + offset_ms);
+            }
+
+            fn fs(&mut self, path: &Path, removed: bool) {
+                self.daemon.on_event(Input::Fs(FsEvent {
+                    path: path.to_path_buf(),
+                    removed,
+                }));
+            }
+
+            fn drain(&self) -> Vec<DaemonEvent> {
+                self.events.try_iter().collect()
+            }
+
+            fn set_id_of(&self, file_name: &str) -> String {
+                self.repo
+                    .sets()
+                    .unwrap()
+                    .into_iter()
+                    .find_map(|(id, rel)| (rel == file_name).then_some(id))
+                    .unwrap()
+            }
+
+            fn proposals(events: &[DaemonEvent]) -> Vec<RenameProposal> {
+                events
+                    .iter()
+                    .filter_map(|event| match event {
+                        DaemonEvent::RenameProposal {
+                            repo,
+                            old_set_id,
+                            old_file,
+                            new_file,
+                            confidence,
+                        } => Some(RenameProposal {
+                            repo: repo.clone(),
+                            old_set_id: old_set_id.clone(),
+                            old_file: old_file.clone(),
+                            new_file: new_file.clone(),
+                            confidence: *confidence,
+                        }),
+                        _ => None,
+                    })
+                    .collect()
+            }
+
+            fn has_save(events: &[DaemonEvent]) -> bool {
+                events
+                    .iter()
+                    .any(|event| matches!(event, DaemonEvent::SaveRecorded { .. }))
+            }
+        }
+
+        #[test]
+        fn live_atomic_save_never_triggers_rename_proposal() {
+            let mut h = RenameHarness::new("Song.als", &house_meta());
+            let song = h.dir.join("Song.als");
+
+            // Live moves Song.als away and recreates it at the same path within milliseconds.
+            h.at(0);
+            fs::remove_file(&song).unwrap();
+            h.fs(&song, true);
+
+            h.at(50);
+            write_als(&song, &house_meta_minor_edit(), T0 + 50);
+            h.fs(&song, false);
+
+            h.at(2_100);
+            h.daemon.tick();
+
+            let events = h.drain();
+            assert!(
+                RenameHarness::proposals(&events).is_empty(),
+                "atomic save must never emit RenameProposal: {events:?}"
+            );
+            assert!(h.daemon.pending_rename_proposals().is_empty());
+            assert!(events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, origin: Origin::Watch, .. } if file == "Song.als"
+            )));
+
+            // Even if a similar new file is created right after the atomic save, no vanish exists.
+            let copy = h.dir.join("Song Copy.als");
+            h.at(3_000);
+            write_als(&copy, &house_meta_minor_edit(), T0 + 3_000);
+            h.fs(&copy, false);
+            h.at(5_100);
+            h.daemon.tick();
+
+            let later = h.drain();
+            assert!(RenameHarness::proposals(&later).is_empty());
+            assert!(later.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, .. } if file == "Song Copy.als"
+            )));
+        }
+
+        #[test]
+        fn save_live_set_as_with_old_file_on_disk_never_triggers_rename_proposal() {
+            let mut h = RenameHarness::new("Song.als", &house_meta());
+            let old = h.dir.join("Song.als");
+            let save_as = h.dir.join("Song v2.als");
+
+            // Old file remains on disk while an identical copy is saved beside it.
+            h.at(0);
+            write_als(&save_as, &house_meta(), T0);
+            h.fs(&save_as, false);
+            h.at(2_100);
+            h.daemon.tick();
+
+            let events = h.drain();
+            assert!(old.exists());
+            assert!(
+                RenameHarness::proposals(&events).is_empty(),
+                "Save Live Set As must never propose a rename: {events:?}"
+            );
+            assert!(events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, .. } if file == "Song v2.als"
+            )));
+            assert_eq!(h.repo.sets().unwrap().len(), 2);
+
+            // Even if Song.als vanished and settled, reappearing before another new file settles
+            // must also prevent any rename proposal.
+            h.at(10_000);
+            fs::remove_file(&old).unwrap();
+            h.fs(&old, true);
+            h.at(12_100);
+            h.daemon.tick();
+            let vanish_events = h.drain();
+            assert!(
+                RenameHarness::proposals(&vanish_events).is_empty()
+                    && !RenameHarness::has_save(&vanish_events)
+            );
+
+            // Restore old file without even firing an FsEvent for it, then settle a similar copy.
+            write_als(&old, &house_meta(), T0 + 13_000);
+            let save_as_3 = h.dir.join("Song v3.als");
+            h.at(13_500);
+            write_als(&save_as_3, &house_meta(), T0 + 13_500);
+            h.fs(&save_as_3, false);
+            h.at(15_600);
+            h.daemon.tick();
+
+            let events = h.drain();
+            assert!(
+                RenameHarness::proposals(&events).is_empty(),
+                "reappeared old file must prevent RenameProposal: {events:?}"
+            );
+            assert_eq!(h.repo.sets().unwrap().len(), 3);
+        }
+
+        #[test]
+        fn unrelated_new_set_after_deleting_tracked_set_never_triggers_rename_proposal() {
+            let mut h = RenameHarness::new("House.als", &house_meta());
+            let old = h.dir.join("House.als");
+            let unrelated = h.dir.join("Ambient.als");
+
+            // Delete tracked set and let the vanish settle.
+            h.at(0);
+            fs::remove_file(&old).unwrap();
+            h.fs(&old, true);
+            h.at(2_100);
+            h.daemon.tick();
+            let vanish_events = h.drain();
+            assert!(
+                RenameHarness::proposals(&vanish_events).is_empty()
+                    && !RenameHarness::has_save(&vanish_events)
+            );
+
+            // Create a structurally unrelated set inside the correlation window.
+            h.at(5_000);
+            write_als(&unrelated, &unrelated_meta(), T0 + 5_000);
+            h.fs(&unrelated, false);
+            h.at(7_100);
+            h.daemon.tick();
+
+            let events = h.drain();
+            assert!(
+                RenameHarness::proposals(&events).is_empty(),
+                "low-similarity new set must never emit RenameProposal: {events:?}"
+            );
+            assert!(events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, .. } if file == "Ambient.als"
+            )));
+            assert_eq!(h.repo.sets().unwrap().len(), 2);
+        }
+
+        #[test]
+        fn genuine_rename_emits_rename_proposal_with_high_confidence() {
+            let mut h = RenameHarness::new("Song.als", &house_meta());
+            let old_id = h.set_id_of("Song.als");
+            let old = h.dir.join("Song.als");
+            let renamed = h.dir.join("Song Final.als");
+
+            // Simultaneous OS rename: old file removed and new file appears at the same instant.
+            h.at(0);
+            fs::remove_file(&old).unwrap();
+            write_als(&renamed, &house_meta_minor_edit(), T0);
+            h.fs(&old, true);
+            h.fs(&renamed, false);
+
+            // Nothing fires before the settle window completes.
+            h.at(1_500);
+            h.daemon.tick();
+            let early = h.drain();
+            assert!(
+                RenameHarness::proposals(&early).is_empty() && !RenameHarness::has_save(&early)
+            );
+
+            // Once settled, old vanish settles first and new similar file emits RenameProposal.
+            h.at(2_100);
+            h.daemon.tick();
+
+            let events = h.drain();
+            let proposals = RenameHarness::proposals(&events);
+            assert_eq!(
+                proposals.len(),
+                1,
+                "expected one RenameProposal: {events:?}"
+            );
+            assert_eq!(proposals[0].repo, h.dir);
+            assert_eq!(proposals[0].old_set_id, old_id);
+            assert_eq!(proposals[0].old_file, old);
+            assert_eq!(proposals[0].new_file, renamed);
+            assert!(
+                proposals[0].confidence >= 0.85,
+                "expected high confidence, got {}",
+                proposals[0].confidence
+            );
+            assert!(
+                !events
+                    .iter()
+                    .any(|e| matches!(e, DaemonEvent::SaveRecorded { .. })),
+                "pending rename must not prematurely register a duplicate set"
+            );
+            assert_eq!(h.repo.sets().unwrap().len(), 1);
+
+            // Editing the renamed file while the proposal is still pending must not spam duplicates.
+            h.at(5_000);
+            write_als(&renamed, &house_meta_minor_edit(), T0 + 5_000);
+            h.fs(&renamed, false);
+            h.at(7_100);
+            h.daemon.tick();
+            assert!(h.drain().is_empty());
+        }
+
+        #[test]
+        fn create_just_before_remove_defers_until_vanish_settles_and_proposes_rename() {
+            let mut h = RenameHarness::new("Song.als", &house_meta());
+            let old_id = h.set_id_of("Song.als");
+            let old = h.dir.join("Song.als");
+            let renamed = h.dir.join("Song Master.als");
+
+            // New file arrives 500 ms before the old file is deleted.
+            h.at(0);
+            write_als(&renamed, &house_meta(), T0);
+            h.fs(&renamed, false);
+
+            h.at(500);
+            fs::remove_file(&old).unwrap();
+            h.fs(&old, true);
+
+            // At 2_000 ms, renamed is due while old is still inside its vanish settle window.
+            h.at(2_000);
+            h.daemon.tick();
+            let early = h.drain();
+            assert!(
+                RenameHarness::proposals(&early).is_empty() && !RenameHarness::has_save(&early),
+                "must wait for old vanish to settle: {early:?}"
+            );
+
+            // At 2_600 ms, old settles as gone and renamed proposes cleanly.
+            h.at(2_600);
+            h.daemon.tick();
+            let proposals = RenameHarness::proposals(&h.drain());
+            assert_eq!(proposals.len(), 1);
+            assert_eq!(proposals[0].old_set_id, old_id);
+            assert_eq!(proposals[0].new_file, renamed);
+        }
+
+        #[test]
+        fn accept_rename_clears_pending_proposal_and_vanished_state() {
+            let mut h = RenameHarness::new("Song.als", &house_meta());
+            let old_id = h.set_id_of("Song.als");
+            let old = h.dir.join("Song.als");
+            let renamed = h.dir.join("Song Final.als");
+
+            h.at(0);
+            fs::remove_file(&old).unwrap();
+            write_als(&renamed, &house_meta(), T0);
+            h.fs(&old, true);
+            h.fs(&renamed, false);
+            h.at(2_100);
+            h.daemon.tick();
+            assert_eq!(RenameHarness::proposals(&h.drain()).len(), 1);
+            assert_eq!(h.daemon.pending_rename_proposals().len(), 1);
+
+            // Accept via Input using stripped paths to verify cross-platform normalization.
+            h.daemon.on_event(Input::AcceptRename {
+                repo: strip_verbatim(&h.dir),
+                old_set_id: old_id.clone(),
+                new_file: strip_verbatim(&renamed),
+            });
+            assert!(h.daemon.pending_rename_proposals().is_empty());
+
+            // A subsequent similar file must not re-match the already-accepted vanished set.
+            let another = h.dir.join("Song Another.als");
+            h.at(4_000);
+            write_als(&another, &house_meta(), T0 + 4_000);
+            h.fs(&another, false);
+            h.at(6_100);
+            h.daemon.tick();
+            let events = h.drain();
+            assert!(RenameHarness::proposals(&events).is_empty());
+            assert!(events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, .. } if file == "Song Another.als"
+            )));
+        }
+
+        #[test]
+        fn decline_rename_clears_proposal_avoids_reproposing_and_records_new_set() {
+            let mut h = RenameHarness::new("Song.als", &house_meta());
+            let old_id = h.set_id_of("Song.als");
+            let old = h.dir.join("Song.als");
+            let candidate = h.dir.join("Song Alt.als");
+
+            h.at(0);
+            fs::remove_file(&old).unwrap();
+            h.fs(&old, true);
+            h.at(2_100);
+            h.daemon.tick();
+            let vanish_events = h.drain();
+            assert!(
+                RenameHarness::proposals(&vanish_events).is_empty()
+                    && !RenameHarness::has_save(&vanish_events)
+            );
+
+            h.at(3_000);
+            write_als(&candidate, &house_meta(), T0 + 3_000);
+            h.fs(&candidate, false);
+            h.at(5_100);
+            h.daemon.tick();
+            assert_eq!(RenameHarness::proposals(&h.drain()).len(), 1);
+
+            // Decline the proposal: clears pending state and records candidate as its own set.
+            h.at(6_000);
+            h.daemon.on_event(Input::DeclineRename {
+                repo: h.dir.clone(),
+                old_set_id: old_id.clone(),
+                new_file: candidate.clone(),
+            });
+            assert!(h.daemon.pending_rename_proposals().is_empty());
+            let after_decline = h.drain();
+            assert!(after_decline.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, .. } if file == "Song Alt.als"
+            )));
+
+            // Subsequent saves of the declined file never re-propose the same pair.
+            h.at(8_000);
+            write_als(&candidate, &house_meta_minor_edit(), T0 + 8_000);
+            h.fs(&candidate, false);
+            h.at(10_100);
+            h.daemon.tick();
+            assert!(RenameHarness::proposals(&h.drain()).is_empty());
+
+            // A different similar file in the same correlation window can still propose for old_id.
+            let actual_rename = h.dir.join("Song Renamed.als");
+            h.at(12_000);
+            write_als(&actual_rename, &house_meta(), T0 + 12_000);
+            h.fs(&actual_rename, false);
+            h.at(14_100);
+            h.daemon.tick();
+            let proposals = RenameHarness::proposals(&h.drain());
+            assert_eq!(proposals.len(), 1);
+            assert_eq!(proposals[0].old_set_id, old_id);
+            assert_eq!(proposals[0].new_file, actual_rename);
+        }
+
+        #[test]
+        fn vanished_set_expires_after_rename_correlation_window() {
+            let mut h = RenameHarness::new("Song.als", &house_meta());
+            let old = h.dir.join("Song.als");
+            let late = h.dir.join("Song Late.als");
+
+            h.at(0);
+            fs::remove_file(&old).unwrap();
+            h.fs(&old, true);
+            h.at(2_000);
+            h.daemon.tick();
+            let vanish_events = h.drain();
+            assert!(
+                RenameHarness::proposals(&vanish_events).is_empty()
+                    && !RenameHarness::has_save(&vanish_events)
+            );
+
+            // Advance past the correlation window before creating a similar file.
+            let after_window = 2_000 + RENAME_WINDOW_MS + 1_000;
+            h.at(after_window);
+            write_als(&late, &house_meta(), T0 + after_window);
+            h.fs(&late, false);
+            h.at(after_window + 2_100);
+            h.daemon.tick();
+
+            let events = h.drain();
+            assert!(
+                RenameHarness::proposals(&events).is_empty(),
+                "expired vanish must not emit RenameProposal: {events:?}"
+            );
+            assert!(events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded { file, .. } if file == "Song Late.als"
+            )));
+        }
     }
 }

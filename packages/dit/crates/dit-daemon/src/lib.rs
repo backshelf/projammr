@@ -17,6 +17,7 @@ pub mod fswatch;
 mod jsonfile;
 pub mod openset;
 pub mod queue;
+pub mod rename;
 pub mod renders;
 pub mod route;
 pub mod runner;
@@ -32,6 +33,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use daemon::{Config, Daemon};
 pub use event::{DaemonEvent, Input};
+pub use rename::RenameProposal;
 pub use renders::{RenderEvent, RenderState};
 
 /// Milliseconds since the epoch. Injected so tests own the time.
