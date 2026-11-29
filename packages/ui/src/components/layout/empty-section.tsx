@@ -35,8 +35,8 @@ const SectionRevealedContext = createContext(false);
  */
 export const useSectionRevealed = () => use(SectionRevealedContext);
 
-/** A quiet text action in `--art`, the shape every action on the add line
- *  takes. Takes any button props, so it can be the trigger of a dialog. */
+/** A restrained hairline studio chip used on the add line. Takes any button
+ *  props, so it can be the trigger of a dialog. */
 export function SectionAction({
   className,
   ...props
@@ -45,7 +45,9 @@ export function SectionAction({
     <button
       type={"button"}
       className={cn(
-        "rounded-sm text-small text-art outline-none hover:underline",
+        "inline-flex h-7 cursor-pointer items-center gap-1 rounded-sm border border-rule-strong",
+        "bg-[color-mix(in_oklab,var(--paper-sunk)_45%,transparent)] px-2.5 font-mono text-micro text-ink-soft motion-ink",
+        "outline-none hover:border-art/65 hover:text-ink",
         "focus-visible:ring-2 focus-visible:ring-ring/30 coarse:min-h-11",
         className
       )}
@@ -59,7 +61,9 @@ export function SectionAction({
 export function SectionAdd({ children, ...props }: ComponentProps<"button">) {
   return (
     <SectionAction {...props}>
-      <span aria-hidden>+ </span>
+      <span aria-hidden className="text-art">
+        {"+ "}
+      </span>
       <span className={"sr-only"}>Add </span>
       {children}
     </SectionAction>
@@ -173,30 +177,33 @@ export function AddLine({ label }: { label: string }) {
       role={"group"}
       aria-labelledby={labelId}
       data-slot={"add-line"}
-      className={"flex flex-wrap items-baseline gap-x-3 gap-y-1"}
+      className={"flex flex-col gap-2.5 border-t border-rule pt-4"}
     >
-      <h2 id={labelId} className={cn(sectionTitle(), "mr-3")}>
-        {label}
+      <h2
+        id={labelId}
+        className={cn(sectionTitle(), "flex items-center gap-1.5")}
+      >
+        <span aria-hidden className="text-art">
+          +
+        </span>
+        <span>{label}</span>
       </h2>
-      <AnimatePresence initial={false}>
-        {actions.map(({ key, node }, index) => (
-          <m.span
-            key={key}
-            variants={OPTICAL}
-            initial={"hidden"}
-            animate={"shown"}
-            exit={"leaving"}
-            className={"contents"}
-          >
-            {index > 0 && (
-              <span aria-hidden className={"text-small text-ink-soft"}>
-                ·
-              </span>
-            )}
-            {node}
-          </m.span>
-        ))}
-      </AnimatePresence>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <AnimatePresence initial={false}>
+          {actions.map(({ key, node }) => (
+            <m.span
+              key={key}
+              variants={OPTICAL}
+              initial={"hidden"}
+              animate={"shown"}
+              exit={"leaving"}
+              className={"contents"}
+            >
+              {node}
+            </m.span>
+          ))}
+        </AnimatePresence>
+      </div>
     </div>
   );
 }

@@ -18,7 +18,7 @@ export function DuplicateFlag({
     <StatusChip
       flag
       colour="var(--ink-soft)"
-      className={cn("tabular-nums", className)}
+      className={cn("rounded-sm tabular-nums", className)}
     >
       {duplicateFlagLabel(version)}
     </StatusChip>

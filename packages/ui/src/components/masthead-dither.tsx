@@ -2,11 +2,18 @@
 
 import { useAppearance } from "@workspace/ui/lib/appearance";
 import {
+  configureDitherAnalyser,
+  createDitherEnvelope,
   DITHER_SAMPLE_H,
   DITHER_SAMPLE_W,
+  type DitherAudioEnergy,
   evaluateDitherCell,
+  fadeDitherEnvelope,
   glyphTierFor,
+  IDLE_AUDIO_ENERGY,
+  readAnalyserBands,
   sampleLuminanceGrid,
+  stepDitherEnvelope,
 } from "@workspace/ui/lib/dither";
 import { useReducedMotion } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
@@ -17,6 +24,12 @@ export interface MastheadDitherProps {
   imageUrl?: string | null;
   /** Compact density for narrower surfaces such as the dit menu bar panel. */
   compact?: boolean;
+  /** Full-viewport backdrop mode (e.g. NowPlaying full-screen player). */
+  fullBleed?: boolean;
+  /** Live Web Audio analyser node driving bass/mid/high/kick reactivity while playing. */
+  analyser?: AnalyserNode | null;
+  /** Whether audio is currently playing for this surface. */
+  playing?: boolean;
   className?: string;
 }
 
@@ -57,7 +70,9 @@ function drawGlyphMatrix(
   dark: boolean,
   subtle: boolean,
   compact: boolean,
-  phase: number
+  fullBleed: boolean,
+  phase: number,
+  audio: DitherAudioEnergy
 ) {
   const rect = canvas.getBoundingClientRect();
   const width = Math.round(rect.width);
@@ -78,11 +93,13 @@ function drawGlyphMatrix(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
-  const cell = compact ? 10 : subtle ? 14 : 12;
+  const cell = compact ? 10 : fullBleed ? (subtle ? 18 : 15) : subtle ? 14 : 12;
   const cols = Math.ceil(width / cell);
   const rows = Math.ceil(height / cell);
   const [r, g, b] = rgb;
-  const strokeW = compact ? 1.05 : 1.2;
+  const strokeW = compact ? 1.05 : fullBleed ? 1.25 : 1.2;
+  const kickScale = 1 + audio.kick * 0.16;
+  const alphaBoost = audio.bass * 0.12 + audio.kick * 0.1;
 
   ctx.lineWidth = strokeW;
 
@@ -97,6 +114,8 @@ function drawGlyphMatrix(
         row,
         phase,
         subtle,
+        fullBleed,
+        audio,
         grid,
         gridWidth: grid ? DITHER_SAMPLE_W : 0,
         gridHeight: grid ? DITHER_SAMPLE_H : 0,
@@ -106,15 +125,15 @@ function drawGlyphMatrix(
       if (tier === -1) continue;
 
       const alpha = dark
-        ? Math.min(0.72, 0.12 + val * 0.56)
-        : Math.min(0.54, 0.1 + val * 0.42);
+        ? Math.min(0.8, 0.12 + val * 0.56 + alphaBoost)
+        : Math.min(0.62, 0.1 + val * 0.42 + alphaBoost * 0.8);
       const color = `rgba(${r},${g},${b},${alpha.toFixed(2)})`;
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
 
       const cx = col * cell + cell * 0.5;
       const cy = row * cell + cell * 0.5;
-      const scale = compact ? 0.82 : 1;
+      const scale = (compact ? 0.82 : fullBleed ? 1.08 : 1) * kickScale;
 
       if (tier === 0) {
         // Tier 0: micro dot ·
@@ -159,15 +178,19 @@ function drawGlyphMatrix(
 
 /**
  * Cover-sampled Marathon glyph-dither matrix (`· / × ◎ □ ■`) dissolved over
- * the masthead artwork field. Downsamples the active cover image onto a cached
- * `48×24` offscreen canvas (falling back seamlessly to procedural organic
- * lobes when no cover is available), tints strictly in `--art`, and gently
- * modulates while its ancestor carries `data-playing` (respecting
- * `prefers-reduced-motion` and `data-ambient="off"`).
+ * the masthead or full-screen player artwork field. Downsamples the active
+ * cover image onto a cached `48×24` offscreen canvas (falling back seamlessly
+ * to procedural organic lobes when no cover is available), tints strictly in
+ * `--art`, and reacts live to Web Audio `AnalyserNode` bands (bass, mid, high,
+ * kick transients) while playing. Settles smoothly to a still halftone when
+ * paused or under reduced motion / `data-ambient="off"`.
  */
 export function MastheadDither({
   imageUrl,
   compact = false,
+  fullBleed = false,
+  analyser = null,
+  playing = false,
   className,
 }: MastheadDitherProps) {
   const ditherMode = useAppearance("dither");
@@ -177,45 +200,51 @@ export function MastheadDither({
   const gridRef = useRef<Float32Array | null>(
     imageUrl ? (luminanceCache.get(imageUrl) ?? null) : null
   );
+  const envelopeRef = useRef(createDitherEnvelope());
+  const phaseRef = useRef(0);
+  const visibleRef = useRef(true);
+  const styleRef = useRef<{ dark: boolean; rgb: [number, number, number] }>({
+    dark: true,
+    rgb: [180, 180, 180],
+  });
 
+  // Load and cache cover artwork luminance grid when imageUrl changes.
   useEffect(() => {
     if (ditherMode === "off") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     let cancelled = false;
-    let rafId = 0;
-    let phase = 0;
-    let lastTick = 0;
-
     const subtle = ditherMode === "subtle";
-    const allowMotion = !reducedMotion && ambientMode !== "off";
 
-    const readThemeAndDraw = () => {
+    const syncStyleAndDraw = () => {
       if (cancelled) return;
-      const dark = document.documentElement.classList.contains("dark");
-      const rgb = readArtRgb(canvas);
+      styleRef.current = {
+        dark: document.documentElement.classList.contains("dark"),
+        rgb: readArtRgb(canvas),
+      };
       drawGlyphMatrix(
         canvas,
         gridRef.current,
-        rgb,
-        dark,
+        styleRef.current.rgb,
+        styleRef.current.dark,
         subtle,
         compact,
-        phase
+        fullBleed,
+        phaseRef.current,
+        IDLE_AUDIO_ENERGY
       );
     };
 
-    // Sample cover artwork if provided and not yet cached
     if (!imageUrl) {
       gridRef.current = null;
-      readThemeAndDraw();
+      syncStyleAndDraw();
     } else if (luminanceCache.has(imageUrl)) {
       gridRef.current = luminanceCache.get(imageUrl) ?? null;
-      readThemeAndDraw();
+      syncStyleAndDraw();
     } else {
       gridRef.current = null;
-      readThemeAndDraw();
+      syncStyleAndDraw();
 
       const img = new Image();
       img.decoding = "async";
@@ -242,7 +271,7 @@ export function MastheadDither({
             );
             cacheLuminance(imageUrl, sampled);
             gridRef.current = sampled;
-            readThemeAndDraw();
+            syncStyleAndDraw();
           }
         } catch {
           // Cross-origin or decoding fallback: stay on procedural organic lobes
@@ -251,64 +280,134 @@ export function MastheadDither({
       img.src = imageUrl;
     }
 
-    const ro = new ResizeObserver(() => readThemeAndDraw());
+    const ro = new ResizeObserver(() => syncStyleAndDraw());
     ro.observe(canvas);
 
-    // Watch root dark-mode class and ancestor style/data-playing changes
-    const rootObserver = new MutationObserver(() => readThemeAndDraw());
+    const rootObserver = new MutationObserver(() => syncStyleAndDraw());
     rootObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "style"],
+      attributeFilter: ["class", "data-dither", "data-ambient"],
     });
 
-    const playHost =
-      canvas.closest<HTMLElement>("[style*='--art-light'], .art-scope") ??
-      canvas.parentElement;
-    const isPlaying = () => Boolean(canvas.closest("[data-playing]"));
-
-    const tick = (now: number) => {
-      if (cancelled || !allowMotion || !isPlaying()) {
-        rafId = 0;
-        return;
-      }
-      // Low-rate gentle breath (~12fps, <0.2Hz drift) — zero flashing, low CPU
-      if (now - lastTick >= 84) {
-        lastTick = now;
-        phase += 0.045;
-        readThemeAndDraw();
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    const syncPlayback = () => {
-      if (allowMotion && isPlaying()) {
-        if (rafId === 0) rafId = window.requestAnimationFrame(tick);
-      } else if (rafId !== 0) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-    };
-
-    const hostObserver = new MutationObserver(() => {
-      readThemeAndDraw();
-      syncPlayback();
-    });
-    if (playHost) {
-      hostObserver.observe(playHost, {
+    const parent = canvas.parentElement;
+    const parentObserver = parent
+      ? new MutationObserver(() => syncStyleAndDraw())
+      : null;
+    if (parent && parentObserver) {
+      parentObserver.observe(parent, {
         attributes: true,
-        attributeFilter: ["style", "data-playing"],
+        attributeFilter: ["style"],
       });
     }
-    syncPlayback();
+
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver((entries) => {
+            const entry = entries[0];
+            if (entry) visibleRef.current = entry.isIntersecting;
+          })
+        : null;
+    io?.observe(canvas);
 
     return () => {
       cancelled = true;
-      if (rafId !== 0) window.cancelAnimationFrame(rafId);
       ro.disconnect();
       rootObserver.disconnect();
-      hostObserver.disconnect();
+      parentObserver?.disconnect();
+      io?.disconnect();
     };
-  }, [imageUrl, ditherMode, ambientMode, reducedMotion, compact]);
+  }, [imageUrl, ditherMode, compact, fullBleed]);
+
+  // Audio-reactive rAF loop driven by Web Audio AnalyserNode when playing;
+  // eases smoothly back to resting stillness on pause and stops when settled.
+  useEffect(() => {
+    if (ditherMode === "off") return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const subtle = ditherMode === "subtle";
+    const allowMotion = !reducedMotion && ambientMode !== "off";
+
+    if (!allowMotion || !analyser) {
+      drawGlyphMatrix(
+        canvas,
+        gridRef.current,
+        styleRef.current.rgb,
+        styleRef.current.dark,
+        subtle,
+        compact,
+        fullBleed,
+        phaseRef.current,
+        IDLE_AUDIO_ENERGY
+      );
+      return;
+    }
+
+    if (playing) {
+      // Align with LavaField's FFT configuration so both readers share one node cleanly.
+      configureDitherAnalyser(analyser);
+    }
+
+    const bins = playing ? new Uint8Array(analyser.frequencyBinCount) : null;
+    const minFrameMs = fullBleed ? 20 : 28; // ~50fps in NowPlaying, ~35fps on masthead
+    let rafId = 0;
+    let lastTick = performance.now();
+    let lastDraw = 0;
+
+    const tick = (now: number) => {
+      const dt = Math.max(0, now - lastTick);
+      lastTick = now;
+
+      let energy: DitherAudioEnergy;
+      let settled = false;
+
+      if (bins && playing) {
+        analyser.getByteFrequencyData(bins);
+        const raw = readAnalyserBands(bins);
+        energy = stepDitherEnvelope(envelopeRef.current, raw, dt);
+        phaseRef.current =
+          (phaseRef.current +
+            dt * (0.00045 + energy.mid * 0.0024 + energy.kick * 0.004)) %
+          (Math.PI * 200);
+      } else {
+        const res = fadeDitherEnvelope(envelopeRef.current, dt);
+        energy = res.energy;
+        settled = res.settled;
+      }
+
+      if (visibleRef.current && (now - lastDraw >= minFrameMs || settled)) {
+        lastDraw = now;
+        drawGlyphMatrix(
+          canvas,
+          gridRef.current,
+          styleRef.current.rgb,
+          styleRef.current.dark,
+          subtle,
+          compact,
+          fullBleed,
+          phaseRef.current,
+          energy
+        );
+      }
+
+      if (!settled) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [
+    analyser,
+    playing,
+    ditherMode,
+    ambientMode,
+    reducedMotion,
+    compact,
+    fullBleed,
+  ]);
 
   if (ditherMode === "off") return null;
 
@@ -318,7 +417,10 @@ export function MastheadDither({
       aria-hidden="true"
       data-slot="masthead-dither"
       className={cn(
-        "masthead__dither pointer-events-none absolute inset-x-0 top-0 z-0 h-(--masthead-h,var(--masthead-band)) w-full",
+        "masthead__dither pointer-events-none absolute w-full",
+        fullBleed
+          ? "inset-0 -z-1 h-full"
+          : "inset-x-0 top-0 z-0 h-(--masthead-h,var(--masthead-band))",
         className
       )}
     />

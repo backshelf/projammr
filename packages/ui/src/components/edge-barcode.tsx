@@ -22,8 +22,8 @@ export interface EdgeBarcodeProps {
 
 /**
  * Frameless edge-bleeding corner barcode hanging flush from `top: 0, right: 0`.
- * Pure vertical bars carved straight out of the masthead artwork field in
- * `--paper` (`shape-rendering: crispEdges`, contiguous runs merged, zero
+ * Pure vertical bars printed straight onto the masthead artwork field in
+ * adaptive `--ink` (`shape-rendering: crispEdges`, contiguous runs merged, zero
  * horizontal connecting line, zero border, zero edge margin).
  */
 export function EdgeBarcode({
@@ -81,7 +81,7 @@ export function EdgeBarcode({
         aria-label={tooltip}
         className={cn(
           "group flex flex-col items-end bg-transparent p-0 text-right",
-          "opacity-95 motion-reveal hover:opacity-100",
+          "text-[color-mix(in_oklab,var(--ink)_78%,transparent)] motion-ink hover:text-ink",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-art"
         )}
       >
@@ -89,7 +89,7 @@ export function EdgeBarcode({
           viewBox={`0 0 ${width} ${height}`}
           width={width}
           height={height}
-          fill="var(--paper)"
+          fill="currentColor"
           aria-hidden="true"
           shapeRendering="crispEdges"
           className="block"
@@ -105,7 +105,7 @@ export function EdgeBarcode({
           ))}
         </svg>
         {showDigits && (
-          <span className="mt-0.5 pr-1 font-mono text-micro tracking-[0.2em] text-ink-soft/80 tabular-nums">
+          <span className="mt-1 rounded-xs bg-[color-mix(in_oklab,var(--paper)_58%,transparent)] px-1.5 py-0.5 font-mono text-micro tracking-[0.2em] text-ink/90 tabular-nums backdrop-blur-[2px]">
             {copied ? "COPIED" : encoded.display}
           </span>
         )}

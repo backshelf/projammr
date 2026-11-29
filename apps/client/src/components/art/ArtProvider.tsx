@@ -9,6 +9,7 @@ import {
   ArrivalRoot,
   useArrivalKind,
 } from "@workspace/ui/components/motion/arrival";
+import { LiveMastheadDither } from "@/components/art/LiveMastheadDither";
 import { MastheadArt, MastheadScrim } from "@/components/art/MastheadArt";
 import { PageWash } from "@/components/art/PageWash";
 import { PlayingLight } from "@/components/art/PlayingLight";
@@ -17,7 +18,6 @@ import { useRailCollapsed } from "@/components/layout/rail-state";
 import { MastheadArtMorph } from "@/components/motion/ArtMorph";
 import { CanvasScrollProvider } from "@/components/motion/canvas-scroll";
 import { imageUrl } from "@/lib/utils";
-import { MastheadDither } from "@workspace/ui/components/masthead-dither";
 
 /**
  * Wraps a page subtree and exposes the resolved artwork accent as
@@ -72,7 +72,7 @@ export function ArtProvider({
             <MastheadArt />
           </MastheadArtMorph>
           <MastheadScrim />
-          <MastheadDither imageUrl={coverUrl} />
+          <LiveMastheadDither imageUrl={coverUrl} playing={playing} />
           {children}
         </CanvasScrollProvider>
       </CanvasRootProvider>

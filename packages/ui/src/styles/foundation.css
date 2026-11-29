@@ -104,7 +104,7 @@
 
   --measure: 68ch;
   --column: 52rem;
-  --rail: 20rem;
+  --rail: 18.5rem;
   --gutter: clamp(1rem, 3vw, 2.5rem);
   /* The factor a row's vertical spacing is scaled by: entity-table rows and
      the hairline `Row`. `data-density` sets it (Appearance, at the end). */
@@ -124,8 +124,8 @@
   /* An entity page's masthead: the band its art fills and fades within
        (`--masthead-h` on the art and the scrim), and the header's floor. The
        phone tier shortens both, as `data-masthead="short"` does. */
-  --masthead-band: 62vh;
-  --masthead-head: 28vh;
+  --masthead-band: 74vh;
+  --masthead-head: 36vh;
 
   /* The body face: Geist sans by default for UI chrome and prose, or mono /
        platform serif when `data-font` overrides it. Tables, studio readouts,
@@ -200,8 +200,8 @@
 
 @media (width < 768px) {
   :root {
-    --masthead-band: 44vh;
-    --masthead-head: 22vh;
+    --masthead-band: 52vh;
+    --masthead-head: 26vh;
   }
 
   /* Declared on body, not :root, because a var() is substituted on the element
@@ -369,7 +369,7 @@
 @supports (color: oklch(from white l c h)) {
   [style*="--art-fallback:"] {
     --art-fallback-light: oklch(
-      from var(--art-fallback) 0.50 min(c * 1.3, 0.19) h
+      from var(--art-fallback) 0.5 min(c * 1.3, 0.19) h
     );
     --art-fallback-glow-light: oklch(
       from var(--art-fallback) 0.72 min(c, 0.14) h
@@ -515,7 +515,8 @@
    open. Movement, so reduced motion makes it instant. */
 @utility motion-move {
   transition-property:
-    transform, translate, scale, rotate, opacity, grid-template-rows;
+    transform, translate, scale, rotate, opacity, grid-template-rows,
+    grid-template-columns;
   transition-duration: var(--dur-move);
   transition-timing-function: var(--ease-arrive);
   @variant motion-reduce {
@@ -738,14 +739,14 @@
 
 /* Masthead height: the art band and the header's floor, at both tiers. */
 :root[data-masthead="short"] {
-  --masthead-band: 46vh;
-  --masthead-head: 20vh;
+  --masthead-band: 54vh;
+  --masthead-head: 24vh;
 }
 
 @media (width < 768px) {
   :root[data-masthead="short"] {
-    --masthead-band: 36vh;
-    --masthead-head: 18vh;
+    --masthead-band: 40vh;
+    --masthead-head: 20vh;
   }
 }
 

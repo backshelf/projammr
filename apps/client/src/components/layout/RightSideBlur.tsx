@@ -11,7 +11,32 @@ import { RailMore } from "@workspace/ui/components/layout/rail-more";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
 import { m } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import type { PropsWithChildren, ReactNode } from "react";
+import {
+  useSyncExternalStore,
+  type PropsWithChildren,
+  type ReactNode,
+} from "react";
+
+const STACK_QUERY = "(width <= 1180px)";
+
+const subscribeStacked = (onChange: () => void) => {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const mq = window.matchMedia(STACK_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+
+const getStackedSnapshot = () =>
+  typeof window !== "undefined" &&
+  Boolean(window.matchMedia?.(STACK_QUERY).matches);
+
+function useIsStacked(): boolean {
+  return useSyncExternalStore(
+    subscribeStacked,
+    getStackedSnapshot,
+    () => false
+  );
+}
 
 /** Desktop collapse trigger mounted inside the right rail's header. */
 export function RailCollapseButton({ className }: { className?: string }) {
@@ -43,15 +68,19 @@ export function RailCollapseButton({ className }: { className?: string }) {
  */
 function RailColumn({
   collapsed,
+  desktopHidden,
   children,
-}: PropsWithChildren<{ collapsed: boolean }>) {
+}: PropsWithChildren<{ collapsed: boolean; desktopHidden: boolean }>) {
   return (
     <aside
       id={"rightside"}
       aria-label={"Details"}
+      aria-hidden={desktopHidden || undefined}
+      inert={desktopHidden || undefined}
+      data-collapsed={collapsed ? "true" : undefined}
       className={cn(
-        "relative z-3 [grid-area:rail]",
-        collapsed && "hidden stack:block"
+        "relative z-3 overflow-x-clip [grid-area:rail] stack:overflow-visible",
+        collapsed && "pointer-events-none stack:pointer-events-auto"
       )}
     >
       {children}
@@ -64,7 +93,11 @@ function RailColumn({
  * above the canvas (`--menubar`) so the identity block at its head is never
  * clipped, and scrolls internally when it outgrows the viewport.
  */
-function Rail({ children, more }: RailProps) {
+function Rail({
+  children,
+  more,
+  collapsed,
+}: RailProps & { collapsed: boolean }) {
   return (
     <RailMorph>
       <m.div
@@ -73,13 +106,17 @@ function Rail({ children, more }: RailProps) {
           // `rail` is the hook globals.css keys the status pie fill on, which
           // runs only inside it. The blocks space themselves with the hairline
           // rule that divides them, so the column itself adds no gap.
-          "rail sticky top-0 flex h-[calc(100dvh-var(--menubar,0px))] flex-col gap-0 overflow-y-auto",
-          "border-l border-glass-edge bg-glass p-5 pb-12 backdrop-blur-[20px] backdrop-saturate-[1.2]",
+          "rail sticky top-0 flex h-[calc(100dvh-var(--menubar,0px))] w-(--rail) flex-col gap-0 overflow-y-auto",
+          "border-l border-glass-edge bg-glass px-4 py-3 pb-10 backdrop-blur-[20px] backdrop-saturate-[1.2]",
+          "motion-move duration-(--dur-settle)",
+          collapsed
+            ? "translate-x-full opacity-0"
+            : "translate-x-0 opacity-100",
           // Below the layout breakpoint it unsticks into a metadata grid under
           // the content, and the glass drops for a flat surface.
-          "stack:static stack:h-auto stack:max-h-none stack:overflow-visible",
+          "stack:static stack:h-auto stack:max-h-none stack:w-auto stack:translate-x-0 stack:overflow-visible stack:opacity-100",
           "stack:grid stack:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] stack:items-start",
-          "stack:gap-x-6 stack:gap-y-5 stack:px-(--gutter) stack:py-5",
+          "stack:gap-x-6 stack:gap-y-4 stack:px-(--gutter) stack:py-4",
           "stack:border-t stack:border-b stack:border-l-0 stack:border-rule",
           "stack:bg-paper-sunk stack:backdrop-filter-none"
         )}
@@ -103,10 +140,14 @@ type RailProps = {
  */
 export default function RightSideBlur({ children, more }: RailProps) {
   const collapsed = useRailCollapsed();
+  const stacked = useIsStacked();
+  const desktopHidden = collapsed && !stacked;
 
   return (
-    <RailColumn collapsed={collapsed}>
-      <Rail more={more}>{children}</Rail>
+    <RailColumn collapsed={collapsed} desktopHidden={desktopHidden}>
+      <Rail more={more} collapsed={collapsed}>
+        {children}
+      </Rail>
     </RailColumn>
   );
 }

@@ -40,13 +40,16 @@ export function ImageUploader({
   kind,
   parentId,
   currentImage,
+  fallbackImage,
   variant = "card",
 }: {
   kind: ParentKind;
   parentId: number;
   currentImage?: string | null;
-  /** `"thumb"` renders a compact 48×48 interactive cover tile for `RailIdentity` and collapsed mastheads. */
-  variant?: "card" | "thumb";
+  /** Inherited artwork path (e.g. a track showing its collection cover until overridden). */
+  fallbackImage?: string | null;
+  /** `"thumb"` renders a compact 48×48 tile for `RailIdentity`; `"sleeve"` renders a hero masthead cover sleeve. */
+  variant?: "card" | "thumb" | "sleeve";
 }) {
   const { id: projectId } = useProject();
   const canEdit = useProjectRole()?.can?.("editor") ?? true;
@@ -124,6 +127,133 @@ export function ImageUploader({
     onFiles: ([file]) => file && void handleUpload(file),
     disabled: uploading,
   });
+
+  const displayImage = currentImage ?? fallbackImage ?? null;
+
+  if (variant === "sleeve") {
+    const sleeveFrame = cn(
+      "relative size-36 shrink-0 overflow-hidden rounded-md shadow-float phone:size-22",
+      displayImage
+        ? "bg-paper-sunk ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)]"
+        : "border border-dashed border-[color-mix(in_oklab,var(--ink)_26%,transparent)] bg-[color-mix(in_oklab,var(--paper)_28%,transparent)] backdrop-blur-xs",
+      uploading && "shimmer-surface"
+    );
+
+    if (!canEdit) {
+      if (!displayImage) return null;
+      return (
+        <div className={sleeveFrame}>
+          <Image
+            src={imageUrl(displayImage, 1024)}
+            alt={`${kind} cover`}
+            fill
+            sizes="(max-width: 767px) 5.5rem, 9rem"
+            style={{ objectFit: "cover" }}
+            priority
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div
+        data-slot="masthead-cover-uploader"
+        data-state={uploading ? "uploading" : undefined}
+        data-drag={dragging || undefined}
+        onDragOver={rootProps.onDragOver}
+        onDragLeave={rootProps.onDragLeave}
+        onDrop={rootProps.onDrop}
+        className={cn(
+          "group/art motion-ink",
+          sleeveFrame,
+          "hover:border-[color-mix(in_oklab,var(--art)_65%,var(--rule-strong))]",
+          "data-[drag]:border-[color-mix(in_oklab,var(--art)_75%,var(--rule-strong))]"
+        )}
+      >
+        <button
+          type="button"
+          onClick={open}
+          disabled={uploading}
+          title={
+            currentImage ? `Replace ${kind} cover` : `Upload ${kind} cover`
+          }
+          aria-label={
+            uploading
+              ? (label ?? `Uploading ${kind} image`)
+              : currentImage
+                ? `Replace ${kind} cover`
+                : `Upload ${kind} cover`
+          }
+          className="group/replace relative flex size-full cursor-pointer flex-col items-center justify-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-default"
+        >
+          {displayImage ? (
+            <Image
+              src={imageUrl(displayImage, 1024)}
+              alt={`${kind} cover`}
+              fill
+              sizes="(max-width: 767px) 5.5rem, 9rem"
+              style={{ objectFit: "cover" }}
+              priority
+            />
+          ) : (
+            <>
+              <Photo className="size-5 text-ink-soft/80" aria-hidden />
+              <span className="font-sub text-micro tracking-[0.08em] text-ink-soft/90 uppercase phone:hidden">
+                Add cover
+              </span>
+            </>
+          )}
+          <span
+            className={cn(
+              "absolute inset-0 z-1 flex flex-col items-center justify-center gap-1 opacity-0 motion-reveal",
+              "bg-[color-mix(in_oklab,var(--ink)_62%,transparent)] text-paper",
+              "group-hover/art:opacity-100 group-focus-visible/replace:opacity-100 group-data-[drag]/art:opacity-100",
+              uploading && "opacity-100"
+            )}
+          >
+            {uploading ? (
+              <Loader className="size-5 animate-spin" aria-hidden />
+            ) : (
+              <>
+                <Upload className="size-4" aria-hidden />
+                <span className="font-sub text-micro tracking-[0.08em] uppercase phone:hidden">
+                  {currentImage ? "Replace" : "Upload"}
+                </span>
+              </>
+            )}
+          </span>
+        </button>
+        {currentImage && !uploading && (
+          <button
+            type="button"
+            className={cn(
+              "absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
+              "bg-[color-mix(in_oklab,var(--ink)_68%,transparent)] text-paper opacity-0 motion-reveal",
+              "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/40",
+              "group-focus-within/art:opacity-100 group-hover/art:opacity-100 coarse:opacity-100"
+            )}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (coarsePointer) setConfirmRemoveOpen(true);
+              else void removeCover();
+            }}
+            aria-label={`Remove ${kind} cover`}
+          >
+            <X className="size-3" aria-hidden />
+          </button>
+        )}
+        <input {...inputProps} accept={IMAGE_ACCEPT} />
+        <ConfirmDeleteDialog
+          open={confirmRemoveOpen}
+          onOpenChange={setConfirmRemoveOpen}
+          title={`Remove ${kind} cover?`}
+          description="The artwork will be unlinked from this page."
+          confirmLabel="Remove"
+          onConfirm={removeCover}
+        />
+      </div>
+    );
+  }
 
   if (variant === "thumb") {
     const thumbSurface = cn(

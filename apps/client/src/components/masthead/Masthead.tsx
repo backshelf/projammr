@@ -56,7 +56,7 @@ export function Masthead({
   byline,
   barcode,
   collapsedStatus,
-  coverThumb,
+  cover,
   hasRail = false,
   compact = false,
   className,
@@ -71,8 +71,8 @@ export function Masthead({
   barcode?: { value: string; kind?: string };
   /** Status chip shown in the masthead byline while the desktop right rail is collapsed. */
   collapsedStatus?: ReactNode;
-  /** Compact interactive cover thumb shown when the rail is collapsed or stacked on narrow viewports. */
-  coverThumb?: ReactNode;
+  /** Square cover art sleeve displayed prominently beside the title on the left. */
+  cover?: ReactNode;
   /** Whether this page has a collapsible desktop right rail (renders the reopen trigger while collapsed). */
   hasRail?: boolean;
   /** Render the title at the compact size — used where titles run long. */
@@ -120,24 +120,15 @@ export function Masthead({
         )}
 
         <m.div style={headScroll} className={cn("mt-auto", COLUMN)}>
-          <div className="flex items-end gap-4">
-            {coverThumb && (
-              <div
-                className={cn(
-                  "shrink-0 pb-1",
-                  railCollapsed ? "block" : "hidden stack:block"
-                )}
-              >
-                {coverThumb}
-              </div>
-            )}
+          <div className="flex items-end gap-5 phone:gap-3.5">
+            {cover && <div className="shrink-0 pb-0.5">{cover}</div>}
             <div className="min-w-0 flex-1">
               {eyebrow && (
                 <m.div
                   {...eyebrowArrival}
                   className={cn(
                     EYEBROW,
-                    "on-art-soft flex flex-wrap items-center gap-1.5"
+                    "flex flex-wrap items-center gap-1.5 text-ink/85 [text-shadow:0_1px_6px_color-mix(in_oklab,var(--paper)_80%,transparent)]"
                   )}
                 >
                   <span aria-hidden="true" className="text-art">
@@ -145,10 +136,7 @@ export function Masthead({
                   </span>
                   <span>{eyebrow}</span>
                   {barcode && (
-                    <span
-                      aria-hidden="true"
-                      className="font-mono text-ink-soft/75"
-                    >
+                    <span aria-hidden="true" className="font-mono text-ink/75">
                       {"// "}
                       {barcode.value}
                     </span>

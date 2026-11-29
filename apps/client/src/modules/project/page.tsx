@@ -157,12 +157,12 @@ export default async function ProjectPage({
       <Masthead
         className={MASTHEAD_AREA}
         hasRail
-        coverThumb={
+        cover={
           <ImageUploader
             kind={"project"}
             parentId={projectId}
             currentImage={project.image}
-            variant="thumb"
+            variant="sleeve"
           />
         }
         crumbs={<Breadcrumbs crumbs={createBreadcrumbs(project)} />}
@@ -370,28 +370,12 @@ export default async function ProjectPage({
           fallback={
             <RailIdentity
               title={project.name}
-              cover={
-                <ImageUploader
-                  kind={"project"}
-                  parentId={projectId}
-                  currentImage={project.image}
-                  variant="thumb"
-                />
-              }
               action={<RailCollapseButton />}
             />
           }
         >
           <ProjectRailCounts
             name={project.name}
-            cover={
-              <ImageUploader
-                kind={"project"}
-                parentId={projectId}
-                currentImage={project.image}
-                variant="thumb"
-              />
-            }
             action={<RailCollapseButton />}
             collectionsPromise={collectionsPromise}
             trackCountPromise={trackCountPromise}

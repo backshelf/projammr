@@ -44,6 +44,7 @@ import {
   DotsVertical,
   Download as DownloadIcon,
   PinFilled,
+  Upload,
 } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import {
@@ -92,7 +93,7 @@ function VersionOverflowMenu({
           <button
             type="button"
             aria-label="More version actions"
-            className={cn(AUDIO_PILL, "px-1.5")}
+            className={cn(AUDIO_PILL, "size-7 justify-center px-0")}
           >
             <DotsVertical aria-hidden />
           </button>
@@ -362,120 +363,151 @@ export function TrackAudioSection({
             )}
           </div>
 
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-2 text-micro text-ink-soft">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 font-mono">
-              <TrackAudioDropdown
-                audios={audios}
-                selectedAudioId={selected.id}
-                onSelect={handleSelect}
-                onManage={canEdit ? () => setManageOpen(true) : undefined}
-              >
-                <button
-                  type="button"
-                  className={cn(VERSION_TRIGGER, "group min-w-0")}
-                  aria-label={`${selected.version == null ? "—" : `v${selected.version}`} ${selected.asset.name} — Choose a version`}
+          <div className="mt-2.5 flex flex-col gap-1.5 border-t border-rule pt-2.5 text-micro text-ink-soft">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2 font-mono">
+                <TrackAudioDropdown
+                  audios={audios}
+                  selectedAudioId={selected.id}
+                  onSelect={handleSelect}
+                  onManage={canEdit ? () => setManageOpen(true) : undefined}
                 >
-                  <ChevronRight className={VERSION_CHEVRON} />
-                  <VersionBadge version={selected.version} active />{" "}
-                  <span className="min-w-0 truncate phone:hidden">
-                    {selected.asset.name}
-                  </span>
-                </button>
-              </TrackAudioDropdown>
-
-              {selected.isPrimary && selected.primaryPinned && (
-                <span
-                  role="img"
-                  title="Pinned as primary — newer bounces will not replace it"
-                  aria-label="Pinned as primary"
-                  className="inline-flex shrink-0 items-center text-ink-soft"
-                >
-                  <PinFilled className="size-3" aria-hidden />
-                </span>
-              )}
-
-              {duplicateVersion != null && (
-                <DuplicateFlag
-                  version={duplicateVersion}
-                  className="flex-none"
-                />
-              )}
-
-              <span
-                aria-hidden="true"
-                className="text-rule-strong phone:hidden"
-              >
-                /
-              </span>
-
-              <LoudnessLabel
-                lufs={selected.lufs}
-                truePeakDb={selected.truePeakDb}
-              />
-              <FromCommitLink audio={selected} trackId={trackId} />
-              {analysisOutstanding(selected) && (
-                <AudioAnalysisWatcher key={selected.id} eachJob />
-              )}
-
-              {viewingHistory && primaryAudio && (
-                <button
-                  type="button"
-                  className={AUDIO_PILL}
-                  onClick={() => handleSelect(primaryAudio.id)}
-                >
-                  Back to primary
-                </button>
-              )}
-            </div>
-
-            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5 border-l border-rule pl-3 phone:ml-0 phone:border-l-0 phone:pl-0">
-              {durationMs > 0 && (
-                <button
-                  type="button"
-                  aria-expanded={analysisOpen}
-                  onClick={() => setAnalysisOpen((prev) => !prev)}
-                  className={cn(
-                    AUDIO_PILL,
-                    analysisOpen && "border-ink-faint text-ink"
-                  )}
-                >
-                  {(analysisOpen || selectedStrips.length > 0) && (
-                    <i aria-hidden className="size-1.5 rounded-full bg-art" />
-                  )}
-                  <span>Analysis</span>
-                  {selectedStrips.length > 0 && (
-                    <span className="text-ink-faint tabular-nums">
-                      {selectedStrips.length}
+                  <button
+                    type="button"
+                    className={cn(VERSION_TRIGGER, "group min-w-0 shrink")}
+                    aria-label={`${selected.version == null ? "—" : `v${selected.version}`} ${selected.asset.name} — Choose a version`}
+                  >
+                    <ChevronRight className={VERSION_CHEVRON} />
+                    <VersionBadge version={selected.version} active />{" "}
+                    <span className="min-w-0 truncate phone:hidden">
+                      {selected.asset.name}
                     </span>
-                  )}
-                </button>
-              )}
+                  </button>
+                </TrackAudioDropdown>
 
-              <AudioCompareControls
-                audios={audios}
-                selected={selected}
-                toPlayable={toPlayable}
-                comparing={comparing}
-                onEnd={handleEndCompare}
-              />
-              <AudioCommentPanel />
-              <VersionOverflowMenu
-                trackId={trackId}
-                title={title}
-                playable={selectedPlayable}
-                canEdit={canEdit}
-                onManage={() => setManageOpen(true)}
-              />
+                {selected.isPrimary && selected.primaryPinned && (
+                  <span
+                    role="img"
+                    title="Pinned as primary — newer bounces will not replace it"
+                    aria-label="Pinned as primary"
+                    className="inline-flex shrink-0 items-center text-ink-soft"
+                  >
+                    <PinFilled className="size-3" aria-hidden />
+                  </span>
+                )}
+
+                {duplicateVersion != null && (
+                  <DuplicateFlag
+                    version={duplicateVersion}
+                    className="flex-none"
+                  />
+                )}
+
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-rule-strong phone:hidden"
+                >
+                  /
+                </span>
+
+                <span className="shrink-0">
+                  <LoudnessLabel
+                    lufs={selected.lufs}
+                    truePeakDb={selected.truePeakDb}
+                  />
+                </span>
+
+                {analysisOutstanding(selected) && (
+                  <AudioAnalysisWatcher key={selected.id} eachJob />
+                )}
+
+                {viewingHistory && primaryAudio && (
+                  <button
+                    type="button"
+                    className={cn(AUDIO_PILL, "shrink-0")}
+                    onClick={() => handleSelect(primaryAudio.id)}
+                  >
+                    Back to primary
+                  </button>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:border-l-0 phone:pl-0">
+                {durationMs > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={analysisOpen}
+                    onClick={() => setAnalysisOpen((prev) => !prev)}
+                    className={cn(
+                      AUDIO_PILL,
+                      analysisOpen && "border-ink-faint text-ink"
+                    )}
+                  >
+                    {(analysisOpen || selectedStrips.length > 0) && (
+                      <i aria-hidden className="size-1.5 rounded-full bg-art" />
+                    )}
+                    <span>Analysis</span>
+                    {selectedStrips.length > 0 && (
+                      <span className="text-ink-faint tabular-nums">
+                        {selectedStrips.length}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                <AudioCompareControls
+                  audios={audios}
+                  selected={selected}
+                  toPlayable={toPlayable}
+                  comparing={comparing}
+                  onEnd={handleEndCompare}
+                />
+                <AudioCommentPanel />
+                <VersionOverflowMenu
+                  trackId={trackId}
+                  title={title}
+                  playable={selectedPlayable}
+                  canEdit={canEdit}
+                  onManage={() => setManageOpen(true)}
+                />
+              </div>
             </div>
+
+            {selected.bouncedFrom?.commit?.message && (
+              <div className="flex min-w-0 items-center font-mono text-micro text-ink-soft/85">
+                <FromCommitLink audio={selected} trackId={trackId} />
+              </div>
+            )}
           </div>
         </>
       ) : canEdit ? (
         <button
           type="button"
-          className={AUDIO_PILL}
           onClick={() => setManageOpen(true)}
+          className={cn(
+            "group flex w-full cursor-pointer items-center justify-between gap-4 rounded-sm",
+            "border border-dashed border-[color-mix(in_oklab,var(--ink)_24%,transparent)]",
+            "bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] px-4 py-3.5 text-left backdrop-blur-xs motion-ink",
+            "hover:border-art/70 hover:bg-[color-mix(in_oklab,var(--paper)_60%,transparent)]",
+            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-art"
+          )}
         >
-          Add a track audio
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-rule-strong bg-paper-sunk/70 text-ink-soft motion-ink group-hover:border-art/60 group-hover:text-ink">
+              <Upload className="size-4" aria-hidden />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-small font-medium text-ink">
+                Add a track audio
+              </span>
+              <span className="block truncate font-mono text-micro text-ink-soft">
+                WAV · FLAC · MP3 · AIFF — loudness, key, BPM &amp; spectrogram
+              </span>
+            </span>
+          </span>
+          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-rule-strong px-2.5 font-mono text-micro text-ink-soft motion-ink group-hover:border-ink-faint group-hover:text-ink phone:hidden">
+            Upload
+          </span>
         </button>
       ) : null}
 

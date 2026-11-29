@@ -21,11 +21,13 @@ export const RailIdentity = ({
   /** Optional trailing action button (e.g. desktop rail collapse toggle). */
   action?: React.ReactNode;
 }) => (
-  <div className={"flex min-h-18 items-center gap-3 pt-2 pb-4.5 stack:hidden"}>
+  <div
+    className={"flex min-h-10 items-center gap-2.5 pt-0.5 pb-2.5 stack:hidden"}
+  >
     {cover ?? (
       <div
         className={
-          "size-12 shrink-0 rounded-md bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center"
+          "size-8 shrink-0 rounded-sm bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center ring-1 ring-rule"
         }
         aria-hidden={"true"}
       />
@@ -34,7 +36,7 @@ export const RailIdentity = ({
     <span className={"min-w-0 flex-1"}>
       <span
         className={
-          "block truncate font-sub text-small/[1.35] tracking-[0.08em] uppercase"
+          "block truncate font-sub text-micro/[1.3] tracking-[0.08em] uppercase"
         }
       >
         {title}
@@ -81,9 +83,9 @@ export const RailBlock = ({
       // block still needs both halves, so it claims the full row there
       // instead of being squeezed into one auto-fit column and splitting
       // that in two again.
-      grid && "grid grid-cols-2 gap-x-4 gap-y-3.5 stack:col-span-full",
-      rows && "flex flex-col gap-3.5",
-      "rail-seam:mt-[1.125rem] rail-seam:border-t rail-seam:border-rule rail-seam:pt-[1.125rem]",
+      grid && "grid grid-cols-2 gap-x-3 gap-y-2 stack:col-span-full",
+      rows && "flex flex-col gap-2",
+      "rail-seam:mt-3 rail-seam:border-t rail-seam:border-rule rail-seam:pt-3",
       "stack:rail-seam:mt-0 stack:rail-seam:border-t-0 stack:rail-seam:pt-0",
       className
     )}
@@ -102,7 +104,7 @@ export const RailLabel = ({
   <div
     className={cn(
       LABEL,
-      "mb-1.5 flex items-center justify-between gap-2 text-ink-soft"
+      "mb-1 flex items-center justify-between gap-2 text-ink-soft"
     )}
   >
     <span>{children}</span>

@@ -7,8 +7,8 @@ import { cn } from "@workspace/ui/lib/utils";
  * a row of them stays quieter than the waveform above.
  */
 export const AUDIO_PILL = cn(
-  "inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-rule-strong",
-  "bg-transparent px-2 py-[0.1875rem] font-mono text-micro text-ink-soft motion-ink coarse:min-h-11",
+  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-rule-strong",
+  "bg-transparent px-2.5 font-mono text-micro text-ink-soft motion-ink coarse:min-h-11",
   "hover:border-ink-faint hover:text-ink",
   "aria-expanded:border-ink-faint aria-expanded:text-ink",
   "[&_svg]:size-[0.8125rem]"

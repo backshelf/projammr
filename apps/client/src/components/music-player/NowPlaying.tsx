@@ -9,11 +9,14 @@ import { CurrentTrackRow } from "@/components/music-player/CurrentTrackRow";
 import { useNowPlaying } from "@/components/music-player/now-playing-context";
 import { ownerRoute } from "@/components/music-player/owners";
 import {
+  useAnalyser,
   useAnalysis,
   useCurrentArt,
   useCurrentTrack,
+  useIsPlaying,
   useLabAltering,
   usePlayerActions,
+  useRouted,
   useRoutedNotice,
   useUpcoming,
   useVolumeControllable,
@@ -59,6 +62,7 @@ import {
 } from "@workspace/ui/components/dropdown-menu";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Logo } from "@workspace/ui/components/logo";
+import { MastheadDither } from "@workspace/ui/components/masthead-dither";
 import {
   Sheet,
   SheetContent,
@@ -108,7 +112,7 @@ const SHEET =
  * transport don't stretch across a desktop-width background.
  */
 const CONTENT = cn(
-  "mx-auto flex h-full min-h-0 w-full flex-col gap-3 px-(--gutter)",
+  "relative z-1 mx-auto flex h-full min-h-0 w-full flex-col gap-3 px-(--gutter)",
   "pb-[calc(env(safe-area-inset-bottom)+1rem)] md:max-w-lg md:px-4 md:pb-4 lg:max-w-4xl"
 );
 
@@ -546,6 +550,25 @@ function NowPlayingScope({ open }: { open: boolean }) {
   return null;
 }
 
+/** Cover-sampled audio-reactive glyph dither layered across the full-screen player. */
+function NowPlayingDither({ cover }: { cover: string | null }) {
+  useAnalysis();
+  const routed = useRouted();
+  const analyser = useAnalyser();
+  const playing = useIsPlaying();
+  const coverUrl = cover ? imageUrl(cover, 256) : null;
+
+  return (
+    <MastheadDither
+      fullBleed
+      imageUrl={coverUrl}
+      analyser={routed ? analyser : null}
+      playing={playing}
+      className="z-0"
+    />
+  );
+}
+
 /**
  * The playing track at full size: its artwork as the ground, the transport a
  * thumb can reach, and the queue behind a toggle. One tree for every width —
@@ -611,6 +634,7 @@ export default function NowPlaying() {
             field={lavaField ? <LavaField /> : undefined}
           />
         )}
+        <NowPlayingDither cover={current?.cover ?? null} />
 
         <div className={cn(CONTENT, !bare && "on-art")}>
           <header className={"flex h-12 shrink-0 items-center gap-1"}>

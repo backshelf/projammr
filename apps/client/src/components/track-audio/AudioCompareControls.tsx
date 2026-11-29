@@ -144,7 +144,7 @@ export function AudioCompareControls({
       <button
         type="button"
         aria-label="End comparison"
-        className={cn(AUDIO_PILL, "px-[0.1875rem]")}
+        className={cn(AUDIO_PILL, "size-7 justify-center px-0")}
         onClick={onEnd}
       >
         <X />

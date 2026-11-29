@@ -12,8 +12,8 @@ import * as React from "react";
  * this one shape.
  */
 const TOGGLE_PILL = cn(
-  "inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-rule-strong",
-  "bg-transparent px-2.5 py-1 text-micro text-ink-soft motion-ink coarse:min-h-11",
+  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-rule-strong",
+  "bg-transparent px-2.5 font-mono text-micro text-ink-soft motion-ink coarse:min-h-11",
   "hover:border-ink-faint hover:text-ink",
   "data-pressed:border-art data-pressed:bg-art data-pressed:text-paper",
   "disabled:pointer-events-none disabled:opacity-50",

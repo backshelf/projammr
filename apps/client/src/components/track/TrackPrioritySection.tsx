@@ -37,7 +37,7 @@ export function TrackPrioritySection({
 
   if (!canEdit) {
     return (
-      <div className="mb-2 flex items-center py-0.5">
+      <div className="flex items-center py-0.5">
         <PriorityBadge level={level} />
       </div>
     );
@@ -62,7 +62,7 @@ export function TrackPrioritySection({
         <button
           type="button"
           disabled={saving}
-          className="-mx-1 mb-2 flex w-full items-center rounded-md px-1 py-0.5 motion-ink hover:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden disabled:opacity-50 coarse:min-h-11"
+          className="-mx-1 flex w-full items-center rounded-md px-1 py-0.5 motion-ink hover:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden disabled:opacity-50 coarse:min-h-11"
         >
           <PriorityBadge level={level} />
         </button>

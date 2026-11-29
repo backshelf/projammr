@@ -194,12 +194,13 @@ export default async function CollectionPage({
       <Masthead
         className={MASTHEAD_AREA}
         hasRail
-        coverThumb={
+        cover={
           <ImageUploader
             kind={"collection"}
             parentId={collectionId}
             currentImage={collection.image}
-            variant="thumb"
+            fallbackImage={collection.artwork?.assetPath}
+            variant="sleeve"
           />
         }
         collapsedStatus={
@@ -460,14 +461,6 @@ export default async function CollectionPage({
       >
         <RailIdentity
           title={collection.title}
-          cover={
-            <ImageUploader
-              kind={"collection"}
-              parentId={collectionId}
-              currentImage={collection.image}
-              variant="thumb"
-            />
-          }
           action={<RailCollapseButton />}
           subtitle={[
             pluralizeCount(trackCount, "track"),

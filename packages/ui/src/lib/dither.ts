@@ -1,7 +1,8 @@
 /**
  * Pure math helpers for the Marathon-inspired cover-sampled glyph-dither
- * lattice (`· / × ◎ □ ■`). Kept DOM-free so luminance sampling, tier mapping,
- * and procedural fallback are deterministically unit-testable.
+ * lattice (`· / × ◎ □ ■`) and its Web Audio frequency-band envelope tracker.
+ * Kept DOM-free so luminance sampling, tier mapping, calm zones, and audio
+ * reactivity are deterministically unit-testable.
  */
 
 export const DITHER_GLYPHS = ["·", "/", "×", "◎", "□", "■"] as const;
@@ -9,6 +10,209 @@ export type DitherGlyphTier = 0 | 1 | 2 | 3 | 4 | 5;
 
 export const DITHER_SAMPLE_W = 48;
 export const DITHER_SAMPLE_H = 24;
+
+/** Live musical energy driving the glyph lattice (`0..1` per band). */
+export interface DitherAudioEnergy {
+  /** Sub + bass punch (`0..1`): boosts bright cover lobes and glyph scale. */
+  bass: number;
+  /** Midrange body (`0..1`): drives traveling harmonic ripple across cells. */
+  mid: number;
+  /** High-frequency air (`0..1`): shimmers perimeter `· /` cells on hats/transients. */
+  high: number;
+  /** Momentary onset lift (`0..1`): sharp kick/snare hit over the section average. */
+  kick: number;
+}
+
+export const IDLE_AUDIO_ENERGY: DitherAudioEnergy = {
+  bass: 0,
+  mid: 0,
+  high: 0,
+  kick: 0,
+};
+
+interface BandTracker {
+  fast: number;
+  slow: number;
+  peak: number;
+  env: number;
+}
+
+/** Envelope state for the three musical bands (bass, mid, high) + onset kick. */
+export interface DitherEnvelopeState {
+  bass: BandTracker;
+  mid: BandTracker;
+  high: BandTracker;
+  kick: number;
+}
+
+const DB = 1 / 90; // AnalyserNode spans -90..0 dBFS
+const PEAK_FLOOR = 24 * DB;
+const BASE_RANGE = 18 * DB;
+const ACCENT_RANGE = 6 * DB;
+const FAST_ATTACK = 0.55;
+const FAST_RELEASE = 0.22;
+const SLOW_RATE = 0.02;
+const PEAK_DECAY = 0.65 * DB;
+const DISPLAY_ATTACK = 0.55;
+const DISPLAY_RELEASE = 0.16;
+const PAUSE_FADE = 0.04;
+const REF_FRAME_MS = 1000 / 60;
+const MAX_DT_MS = 100;
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+function frameScale(dtMs: number): number {
+  if (!Number.isFinite(dtMs) || dtMs <= 0) return 0;
+  return Math.min(dtMs, MAX_DT_MS) / REF_FRAME_MS;
+}
+
+function stepRate(ratePerFrame: number, scale: number): number {
+  return scale <= 0 ? 0 : 1 - Math.pow(1 - ratePerFrame, scale);
+}
+
+function createTracker(): BandTracker {
+  return { fast: 0, slow: 0, peak: PEAK_FLOOR, env: 0 };
+}
+
+export function createDitherEnvelope(): DitherEnvelopeState {
+  return {
+    bass: createTracker(),
+    mid: createTracker(),
+    high: createTracker(),
+    kick: 0,
+  };
+}
+
+/** Configures an AnalyserNode to match the 512-point / -90..0 dBFS bands expected by `readAnalyserBands`. */
+export function configureDitherAnalyser(analyser: AnalyserNode): void {
+  if (analyser.fftSize !== 512) analyser.fftSize = 512;
+  analyser.minDecibels = -90;
+  analyser.maxDecibels = 0;
+  analyser.smoothingTimeConstant = 0.5;
+}
+
+/**
+ * Averages an `AnalyserNode.getByteFrequencyData()` buffer (512-point FFT,
+ * ~86 Hz/bin at 44.1 kHz) into normalized bass, mid, and high levels (`0..1`).
+ */
+export function readAnalyserBands(data: Uint8Array): {
+  bass: number;
+  mid: number;
+  high: number;
+} {
+  const mean = (from: number, to: number) => {
+    const end = Math.min(to, data.length);
+    if (end <= from) return 0;
+    let sum = 0;
+    for (let i = from; i < end; i++) sum += data[i] ?? 0;
+    return sum / ((end - from) * 255);
+  };
+  return {
+    bass: mean(0, 4), // 0–345 Hz (sub + kick + bass)
+    mid: mean(4, 30), // 345 Hz–2.6 kHz (vocals, snares, guitars, synths)
+    high: mean(30, 140), // 2.6–12 kHz (hats, air, presence)
+  };
+}
+
+function updateBand(
+  tracker: BandTracker,
+  raw: number,
+  scale: number
+): { env: number; accent: number } {
+  const level = clamp01(raw);
+  const fastK = stepRate(
+    level > tracker.fast ? FAST_ATTACK : FAST_RELEASE,
+    scale
+  );
+  tracker.fast += (level - tracker.fast) * fastK;
+
+  const slowK = stepRate(SLOW_RATE, scale);
+  tracker.slow += (tracker.fast - tracker.slow) * slowK;
+
+  tracker.peak = Math.max(
+    PEAK_FLOOR,
+    tracker.peak - PEAK_DECAY * scale,
+    tracker.fast
+  );
+
+  const section = clamp01(1 - (tracker.peak - tracker.slow) / BASE_RANGE);
+  const accent = clamp01((tracker.fast - tracker.slow) / ACCENT_RANGE);
+  const target = clamp01(section * 0.48 + accent * 0.52);
+
+  const dispK = stepRate(
+    target > tracker.env ? DISPLAY_ATTACK : DISPLAY_RELEASE,
+    scale
+  );
+  tracker.env += (target - tracker.env) * dispK;
+  return { env: tracker.env, accent };
+}
+
+/** Steps the 3-band envelope from one FFT snapshot and returns display energy. */
+export function stepDitherEnvelope(
+  state: DitherEnvelopeState,
+  raw: { bass: number; mid: number; high: number },
+  dtMs: number
+): DitherAudioEnergy {
+  const scale = frameScale(dtMs);
+  const bassRes = updateBand(state.bass, raw.bass, scale);
+  const midRes = updateBand(state.mid, raw.mid, scale);
+  const highRes = updateBand(state.high, raw.high, scale);
+
+  const kickTarget = clamp01(bassRes.accent * 0.75 + midRes.accent * 0.25);
+  const kickK = stepRate(kickTarget > state.kick ? 0.65 : 0.14, scale);
+  state.kick += (kickTarget - state.kick) * kickK;
+
+  return {
+    bass: bassRes.env,
+    mid: midRes.env,
+    high: highRes.env,
+    kick: state.kick,
+  };
+}
+
+/**
+ * Eases all bands back toward resting stillness when paused. Returns `settled`
+ * once every band has decayed below the perceptual threshold so the caller can
+ * halt its animation loop.
+ */
+export function fadeDitherEnvelope(
+  state: DitherEnvelopeState,
+  dtMs: number
+): { energy: DitherAudioEnergy; settled: boolean } {
+  const scale = frameScale(dtMs);
+  const k = stepRate(PAUSE_FADE, scale);
+  for (const tracker of [state.bass, state.mid, state.high]) {
+    tracker.fast *= 1 - k;
+    tracker.slow *= 1 - k;
+    tracker.env *= 1 - k;
+    tracker.peak = Math.max(PEAK_FLOOR, tracker.peak - PEAK_DECAY * scale);
+  }
+  state.kick *= 1 - k;
+
+  const maxEnv = Math.max(
+    state.bass.env,
+    state.mid.env,
+    state.high.env,
+    state.kick
+  );
+  if (maxEnv < 0.008) {
+    state.bass.env = 0;
+    state.mid.env = 0;
+    state.high.env = 0;
+    state.kick = 0;
+    return { energy: IDLE_AUDIO_ENERGY, settled: true };
+  }
+
+  return {
+    energy: {
+      bass: state.bass.env,
+      mid: state.mid.env,
+      high: state.high.env,
+      kick: state.kick,
+    },
+    settled: false,
+  };
+}
 
 function deterministicHash(x: number, y: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -55,8 +259,7 @@ export function sampleLuminanceGrid(
 
 /**
  * Procedural organic energy lobes used when no cover image is present or when
- * cover decoding is unavailable. Matches the upper-right composition and calm
- * title zone of the approved Marathon v2 concept.
+ * cover decoding is unavailable.
  */
 export function proceduralField(
   nx: number,
@@ -80,12 +283,20 @@ export function proceduralField(
   return Math.max(0, lobe1 + lobe2 + wave + jitter);
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Computes the final shaped dither value for one lattice cell at normalized
  * `(nx, ny)` in `[0, 1]`, combining either a sampled cover grid or the
  * procedural fallback with:
- * - calmer bottom-left title zone so `<h1>` keeps WCAG AA+ legibility,
- * - vertical dissolve into `--paper` toward the bottom seam,
+ * - smooth organic calm zones (top breadcrumbs, bottom-left title/sleeve,
+ *   barcode digits, and lower waveform/spectrogram axis in masthead mode;
+ *   gentle center-stage calm in full-bleed player mode) with zero hard edges,
+ * - live audio modulation (bass/kick punch, mid harmonic wave, high shimmer),
+ * - vertical dissolve into `--paper` toward the masthead bottom seam,
  * - subtle density scaling for `data-dither="subtle"`.
  */
 export function evaluateDitherCell(options: {
@@ -95,12 +306,34 @@ export function evaluateDitherCell(options: {
   row: number;
   phase: number;
   subtle: boolean;
+  fullBleed?: boolean;
+  audio?: DitherAudioEnergy;
   grid: Float32Array | null;
   gridWidth: number;
   gridHeight: number;
 }): number {
-  const { nx, ny, col, row, phase, subtle, grid, gridWidth, gridHeight } =
-    options;
+  const {
+    nx,
+    ny,
+    col,
+    row,
+    phase,
+    subtle,
+    fullBleed = false,
+    audio = IDLE_AUDIO_ENERGY,
+    grid,
+    gridWidth,
+    gridHeight,
+  } = options;
+
+  const bassBoost = 1 + audio.bass * 0.38 + audio.kick * 0.42;
+  const waveAmp = 0.04 + audio.mid * 0.22 + audio.kick * 0.08;
+  const sparkle =
+    audio.high > 0.02
+      ? (deterministicHash(col + Math.floor(phase * 3), row) - 0.35) *
+        audio.high *
+        0.24
+      : 0;
 
   let raw: number;
   if (grid && gridWidth > 0 && gridHeight > 0) {
@@ -111,21 +344,55 @@ export function evaluateDitherCell(options: {
     );
     const sample = grid[gy * gridWidth + gx] ?? 0;
     const ripple =
-      Math.sin(nx * 8.5 + phase) * Math.cos(ny * 6.5 - phase * 0.6) * 0.08;
-    const jitter = (deterministicHash(col, row) - 0.5) * 0.16;
-    // Slight upper-right weight so the matrix drapes naturally around the title and barcode
-    const spatialBias = 0.65 + 0.45 * nx;
-    raw = (sample * spatialBias + ripple + jitter) * 0.95;
+      Math.sin(nx * 8.5 + phase) * Math.cos(ny * 6.5 - phase * 0.6) * waveAmp;
+    const jitter = (deterministicHash(col, row) - 0.5) * 0.14;
+    const spatialBias = fullBleed ? 0.88 : 0.62 + 0.42 * nx;
+    raw = (sample * spatialBias * bassBoost + ripple + jitter + sparkle) * 0.9;
   } else {
-    raw = proceduralField(nx, ny, col, row, phase);
+    raw = proceduralField(nx, ny, col, row, phase) * bassBoost + sparkle;
   }
 
-  // Keep the bottom-left title zone calmer for display typography legibility
-  const titleCalm = nx < 0.54 && ny > 0.36 ? 0.38 : 1.0;
-  // Vertical dissolve into paper near the bottom edge
-  const verticalDissolve = Math.max(0, 1 - Math.pow(ny, 2.15));
+  let val: number;
+  if (fullBleed) {
+    // Full-screen player: frame the outer field vibrantly while keeping the
+    // central cover art and bottom transport calm and legible.
+    const cx = (nx - 0.5) * 1.45;
+    const cy = (ny - 0.48) * 1.35;
+    const centerDist = Math.sqrt(cx * cx + cy * cy);
+    const centerCalm = 0.34 + 0.66 * smoothstep(0.18, 0.72, centerDist);
+    const transportCalm = 1 - 0.66 * smoothstep(0.74, 0.94, ny);
+    val = raw * centerCalm * transportCalm;
+  } else {
+    // Masthead: smooth Gaussian/smoothstep calm zones so text, cover sleeve,
+    // spectrogram axis labels, and barcode digits stay readable with zero hard
+    // rectangular edges anywhere in the lattice.
+    const topStripCalm = 0.32 + 0.68 * smoothstep(0.03, 0.18, ny);
 
-  let val = raw * titleCalm * verticalDissolve;
+    // Smooth elliptical calm around the left/bottom-left title & cover zone
+    const tx = (nx - 0.24) / 0.42;
+    const ty = (ny - 0.56) / 0.38;
+    const titleCalm = 1 - 0.68 * Math.exp(-(tx * tx + ty * ty) * 1.6);
+
+    // Gentle softening behind the right-hand waveform/spectrogram controls & axis
+    const sx = (nx - 0.84) / 0.32;
+    const sy = (ny - 0.66) / 0.28;
+    const specCalm = 1 - 0.48 * Math.exp(-(sx * sx + sy * sy) * 1.8);
+
+    // Soft calm behind the top-right barcode digits pill
+    const bx = (nx - 0.88) / 0.18;
+    const by = (ny - 0.16) / 0.11;
+    const barcodeCalm = 1 - 0.52 * Math.exp(-(bx * bx + by * by) * 2.0);
+
+    const verticalDissolve = Math.max(0, 1 - Math.pow(ny, 2.0));
+    val =
+      raw *
+      topStripCalm *
+      titleCalm *
+      specCalm *
+      barcodeCalm *
+      verticalDissolve;
+  }
+
   if (subtle) val *= 0.62;
   return Math.max(0, val);
 }

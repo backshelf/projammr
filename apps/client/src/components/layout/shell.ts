@@ -30,7 +30,8 @@ export const CANVAS = [
   // (a track's audio strips) spill over the first section.
   "grid-cols-[minmax(0,1fr)_var(--rail)] grid-rows-[max-content_1fr]",
   "[grid-template-areas:'head_rail'_'body_rail']",
-  "data-[rail-collapsed=true]:grid-cols-[minmax(0,1fr)] data-[rail-collapsed=true]:[grid-template-areas:'head'_'body']",
+  "motion-move duration-(--dur-settle)",
+  "data-[rail-collapsed=true]:grid-cols-[minmax(0,1fr)_0px]",
   // Below the layout breakpoint the rail leaves its column and sits between
   // the title and the content, where the status and the property editors are
   // in reach instead of buried under the tables and the comments. Explicit
@@ -38,6 +39,7 @@ export const CANVAS = [
   // from overlapping the stacked rail.
   "stack:grid-cols-[minmax(0,1fr)] stack:grid-rows-[max-content_max-content_1fr]",
   "stack:[grid-template-areas:'head'_'rail'_'body']",
+  "stack:data-[rail-collapsed=true]:grid-cols-[minmax(0,1fr)]",
 ].join(" ");
 
 /** The masthead's cell in {@link CANVAS}. */

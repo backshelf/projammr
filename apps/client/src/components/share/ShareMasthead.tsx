@@ -150,42 +150,58 @@ export function ShareMasthead() {
           className="hidden phone:flex"
         />
         <m.div style={headScroll} className={cn("mt-auto", COLUMN)}>
-          <m.div
-            {...eyebrowArrival}
-            className={cn(EYEBROW, "flex flex-wrap items-center gap-1.5")}
-          >
-            <span aria-hidden="true" className="text-art">
-              +
-            </span>
-            <span>{shareFacts(sharelink)}</span>
-          </m.div>
-          <m.h1 {...titleArrival} className={mastheadTitle(false)}>
-            {shareTitle(sharelink)}
-          </m.h1>
-          {(showActiveTrack || byline) && (
-            <m.div
-              {...bylineArrival}
-              className={cn(
-                "flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-soft",
-                onArt && "on-art-soft"
+          <div className="flex items-end gap-5 phone:gap-3.5">
+            {artwork && (
+              <div className="relative size-32 shrink-0 overflow-hidden rounded-md bg-paper-sunk shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)] phone:size-20">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`${artwork.assetPath}?w=1024`}
+                  alt=""
+                  className="size-full object-cover"
+                />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <m.div
+                {...eyebrowArrival}
+                className={cn(EYEBROW, "flex flex-wrap items-center gap-1.5")}
+              >
+                <span aria-hidden="true" className="text-art">
+                  +
+                </span>
+                <span>{shareFacts(sharelink)}</span>
+              </m.div>
+              <m.h1 {...titleArrival} className={mastheadTitle(false)}>
+                {shareTitle(sharelink)}
+              </m.h1>
+              {(showActiveTrack || byline) && (
+                <m.div
+                  {...bylineArrival}
+                  className={cn(
+                    "flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-soft",
+                    onArt && "on-art-soft"
+                  )}
+                >
+                  {showActiveTrack && (
+                    <span className={"font-medium text-ink"}>
+                      {entry.title}
+                    </span>
+                  )}
+                  {byline}
+                </m.div>
               )}
-            >
-              {showActiveTrack && (
-                <span className={"font-medium text-ink"}>{entry.title}</span>
+              {sharelink.description && (
+                <p
+                  className={cn(
+                    "mt-3 max-w-[60ch] text-body/[1.7] text-pretty whitespace-pre-wrap text-ink-soft",
+                    onArt && "on-art-soft"
+                  )}
+                >
+                  {sharelink.description}
+                </p>
               )}
-              {byline}
-            </m.div>
-          )}
-          {sharelink.description && (
-            <p
-              className={cn(
-                "mt-3 max-w-[60ch] text-body/[1.7] text-pretty whitespace-pre-wrap text-ink-soft",
-                onArt && "on-art-soft"
-              )}
-            >
-              {sharelink.description}
-            </p>
-          )}
+            </div>
+          </div>
         </m.div>
       </header>
 

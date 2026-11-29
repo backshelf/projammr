@@ -36,17 +36,17 @@ export function TrackExplicitToggle({
     });
 
   return (
-    <RailLabel
-      action={
+    <div>
+      <RailLabel>EXPLICIT</RailLabel>
+      <label className="inline-flex cursor-pointer items-center gap-2 py-0.5 text-small text-ink-soft select-none hover:text-ink">
         <Checkbox
           aria-label="Explicit"
           checked={checked}
           disabled={pending}
           onChange={(e) => onChange(e.target.checked)}
         />
-      }
-    >
-      EXPLICIT
-    </RailLabel>
+        <span>{checked ? "Yes" : "No"}</span>
+      </label>
+    </div>
   );
 }

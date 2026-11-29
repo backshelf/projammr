@@ -12,7 +12,7 @@ describe("EdgeBarcode", () => {
     );
     const svg = container.querySelector("svg");
     expect(svg).not.toBeNull();
-    expect(svg?.getAttribute("fill")).toBe("var(--paper)");
+    expect(svg?.getAttribute("fill")).toBe("currentColor");
     expect(svg?.getAttribute("shape-rendering")).toBe("crispEdges");
 
     const rects = [...container.querySelectorAll("rect")];

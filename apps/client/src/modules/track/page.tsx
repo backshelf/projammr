@@ -173,12 +173,13 @@ export default async function TrackPage({
           <Masthead
             className={MASTHEAD_AREA}
             hasRail
-            coverThumb={
+            cover={
               <ImageUploader
                 kind={"track"}
                 parentId={trackId}
                 currentImage={track.image}
-                variant="thumb"
+                fallbackImage={track.artwork?.assetPath}
+                variant="sleeve"
               />
             }
             collapsedStatus={
@@ -443,14 +444,6 @@ export default async function TrackPage({
             <RailIdentity
               title={track.title}
               subtitle={railSubtitle}
-              cover={
-                <ImageUploader
-                  kind={"track"}
-                  parentId={trackId}
-                  currentImage={track.image}
-                  variant="thumb"
-                />
-              }
               action={<RailCollapseButton />}
             />
             <RailBlock>
@@ -464,22 +457,22 @@ export default async function TrackPage({
                 variant={"icon-title"}
               />
             </RailBlock>
-            <RailBlock>
-              <RailLabel>PRIORITY</RailLabel>
-              <TrackPrioritySection
-                trackId={trackId}
-                level={track.priority}
-                levels={priorityLevels}
-              />
-            </RailBlock>
-            {canEdit && (
-              <RailBlock>
+            <RailBlock grid={canEdit}>
+              <div>
+                <RailLabel>PRIORITY</RailLabel>
+                <TrackPrioritySection
+                  trackId={trackId}
+                  level={track.priority}
+                  levels={priorityLevels}
+                />
+              </div>
+              {canEdit && (
                 <TrackExplicitToggle
                   trackId={trackId}
                   explicit={track.explicit}
                 />
-              </RailBlock>
-            )}
+              )}
+            </RailBlock>
             <RailBlock>
               <RailLabel
                 action={

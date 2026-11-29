@@ -36,18 +36,22 @@ export const Breadcrumbs = ({ crumbs }: { crumbs: Crumb[] }) => {
   );
 
   return (
-    <Breadcrumb
-      asChild
-      className={cn(
-        // The trail takes its left edge from the head it sits in, which is the
-        // title's, rather than centring a measure of its own.
-        "mb-3 flex flex-wrap items-center",
-        "gap-[0.4375rem] text-micro text-ink"
-      )}
-    >
-      <m.nav {...useArrival("crumbs")} style={useMastheadScroll("crumbs")}>
-        <BreadcrumbList>{trail}</BreadcrumbList>
-      </m.nav>
-    </Breadcrumb>
+    <m.div style={useMastheadScroll("crumbs")}>
+      <Breadcrumb
+        asChild
+        className={cn(
+          // The trail takes its left edge from the head it sits in, which is the
+          // title's, rather than centring a measure of its own.
+          "mb-3 flex flex-wrap items-center",
+          "gap-[0.4375rem] text-micro text-ink"
+        )}
+      >
+        <m.nav {...useArrival("crumbs")}>
+          <BreadcrumbList className="text-ink/85 [text-shadow:0_1px_6px_color-mix(in_oklab,var(--paper)_82%,transparent)]">
+            {trail}
+          </BreadcrumbList>
+        </m.nav>
+      </Breadcrumb>
+    </m.div>
   );
 };
