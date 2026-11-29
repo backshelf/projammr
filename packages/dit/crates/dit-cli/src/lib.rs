@@ -5,7 +5,9 @@
 //! the process's own. The terminal's `dit` is [`main_process`]: it hands the command line to a running app over
 //! the socket and runs it itself only when none answers.
 
+mod adopt;
 mod backfill;
+mod branch;
 mod commands;
 mod config;
 mod context;
@@ -18,19 +20,20 @@ mod remote;
 mod renders;
 mod restore;
 mod script;
+mod sync;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use dit_core::remote::CoverTarget;
+use dit_core::remote::{CoverTarget, SetTarget};
 use dit_daemon::backfill::{BackfillControl, TrackMatchPolicy};
 use dit_daemon::renders::RenderControl;
 use serde::Serialize;
 
 use commands::CliError;
-pub use context::{Context, Env, RemoteSource, SystemRemote};
+pub use context::{Context, Env, IsOpenFn, OpenInDawFn, RemoteSource, SystemRemote};
 
 #[derive(Parser)]
 #[command(
@@ -49,7 +52,28 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Make the current project folder a repo and record a save of every set.
-    Init,
+    Init {
+        /// Bind this repo to the named project on the instance.
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// Adopt this repo and its sets onto the instance.
+    Adopt {
+        /// A set file name, with or without its extension; every set when left out.
+        set: Option<String>,
+        /// The project to adopt into; your only project (or the repo's bound project) when left out.
+        #[arg(long)]
+        project: Option<String>,
+        /// Adopt the set into this existing hub session id.
+        #[arg(long, value_name = "ID", conflicts_with_all = ["track", "new_track"])]
+        session: Option<i64>,
+        /// Adopt into a new session on this existing hub track id.
+        #[arg(long, value_name = "ID", conflicts_with_all = ["session", "new_track"])]
+        track: Option<i64>,
+        /// Create a new track with this title and adopt into it.
+        #[arg(long, value_name = "TITLE", conflicts_with_all = ["session", "track"])]
+        new_track: Option<String>,
+    },
     /// Record a save of each set that changed and report what is waiting to be committed.
     Status {
         /// A set file name, with or without its extension.
@@ -59,6 +83,9 @@ pub enum Command {
     Log {
         /// A set file name, with or without its extension.
         set: Option<String>,
+        /// Show history for this branch.
+        #[arg(short, long, value_name = "NAME")]
+        branch: Option<String>,
     },
     /// Commit a set's latest save.
     Commit {
@@ -71,8 +98,66 @@ pub enum Command {
         /// Keep the commit here: do not push it to the instance afterwards.
         #[arg(long)]
         no_push: bool,
+        /// Link this set's hub session to the track with this title (creating it when absent).
+        #[arg(long, value_name = "TITLE")]
+        track: Option<String>,
+        /// Record this set as a rename of an existing tracked set file, preserving lineage.
+        #[arg(long = "rename-of", value_name = "FILE")]
+        rename_of: Option<String>,
         /// A set file name, with or without its extension.
         set: Option<String>,
+    },
+    /// List, create, rename or delete branches of a set.
+    Branch {
+        /// Create a new branch with this name (lists branches when omitted).
+        #[arg(conflicts_with_all = ["delete", "rename"])]
+        name: Option<String>,
+        /// Delete the named branch (refuses `main` and open files).
+        #[arg(
+            short = 'd',
+            long = "delete",
+            value_name = "NAME",
+            conflicts_with_all = ["name", "rename", "from"]
+        )]
+        delete: Option<String>,
+        /// Rename a branch: `-m <old> <new>`.
+        #[arg(
+            short = 'm',
+            long = "rename",
+            num_args = 2,
+            value_names = ["OLD", "NEW"],
+            conflicts_with_all = ["name", "delete", "from"]
+        )]
+        rename: Option<Vec<String>>,
+        /// Target set file name, with or without its extension.
+        #[arg(long, value_name = "SET")]
+        set: Option<String>,
+        /// Create the new branch from this commit id prefix instead of `main`'s head.
+        #[arg(long, value_name = "COMMIT", conflicts_with_all = ["delete", "rename"])]
+        from: Option<String>,
+        /// Keep the branch's `.als` file on disk when deleting the branch.
+        #[arg(long, requires = "delete")]
+        keep_file: bool,
+    },
+    /// Clone a repo from the instance into a new local project folder.
+    Clone {
+        /// Hub repo URL (e.g. https://<host>/repos/<id>) or numeric repo id.
+        url: String,
+        /// Destination folder; `<Repo Name> Project` inside the current directory when omitted.
+        dir: Option<PathBuf>,
+    },
+    /// Fetch remote branch refs and missing objects from the instance without modifying working files.
+    Fetch {
+        /// A set file name, with or without its extension; every set when left out.
+        set: Option<String>,
+    },
+    /// Fetch updates from the instance and apply them safely without overwriting local work.
+    Pull {
+        /// A set file name, with or without its extension; every set when left out.
+        set: Option<String>,
+        /// Pull only this branch; every branch when left out.
+        #[arg(short, long, value_name = "NAME")]
+        branch: Option<String>,
     },
     /// Send a set's saves and commits to the instance; every set when none is named.
     Push {
@@ -82,10 +167,13 @@ pub enum Command {
         #[arg(long)]
         project: Option<String>,
     },
-    /// The instance this repo pushes to.
+    /// Show or update the instance this repo pushes to.
     Remote {
+        /// Show the bound instance URL and hub repo id.
+        #[arg(short = 'v', long = "verbose")]
+        verbose: bool,
         #[command(subcommand)]
-        command: RemoteCommand,
+        command: Option<RemoteCommand>,
     },
     /// This repo's settings on its instance.
     Config {
@@ -109,13 +197,19 @@ pub enum Command {
         /// A set file name, with or without its extension.
         set: Option<String>,
     },
-    /// Write a commit out as the working file of a new branch.
+    /// Open an existing branch in Live, or with `-b <name>` write a commit out as a new branch.
     Checkout {
-        /// A commit id prefix (at least 4 hex characters).
-        commit: String,
-        /// The new branch's name.
-        #[arg(short = 'b', value_name = "NAME", required = true)]
-        branch: String,
+        /// An existing branch name to open in Live, or a commit id prefix when `-b` is given.
+        target: String,
+        /// Create a new branch with this name from the given commit id prefix.
+        #[arg(short = 'b', value_name = "NAME")]
+        branch: Option<String>,
+        /// Target set file name when opening an existing branch.
+        #[arg(long, value_name = "SET", conflicts_with = "branch")]
+        set: Option<String>,
+        /// Print the branch file path without launching Live.
+        #[arg(long, conflicts_with = "branch")]
+        no_open: bool,
     },
     /// Bring a commit the instance holds, such as one made on another computer, in as a new branch of the repo
     /// that tracks it.
@@ -318,6 +412,7 @@ pub enum Toggle {
 
 /// What a command printed, and the line for stderr that fails it after that output: the part of a push that went
 /// through is shown, then the hub's refusal ends it with a non-zero exit.
+#[derive(Debug)]
 pub struct Done {
     pub text: String,
     pub refusal: Option<String>,
@@ -327,35 +422,137 @@ pub struct Done {
 pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
     let mut refusal = None;
     let text = match cli.command {
-        Command::Init => render(cli.json, &commands::init(cx, cwd)?, output::init),
+        Command::Init { project } => render(
+            cli.json,
+            &commands::init(cx, cwd, project.as_deref())?,
+            output::init,
+        ),
+        Command::Adopt {
+            set,
+            project,
+            session,
+            track,
+            new_track,
+        } => {
+            let target = session
+                .map(SetTarget::Session)
+                .or_else(|| track.map(SetTarget::Track))
+                .or_else(|| new_track.map(SetTarget::NewTrack));
+            let result = adopt::adopt(
+                cx,
+                cwd,
+                adopt::AdoptOptions {
+                    set: set.as_deref(),
+                    project: project.as_deref(),
+                    target,
+                },
+            )?;
+            refusal = result.refusal.clone();
+            render(cli.json, &result, output::adopt)
+        }
         Command::Status { set } => render(
             cli.json,
             &commands::status(cx, cwd, set.as_deref())?,
             output::status,
         ),
-        Command::Log { set } => render(
+        Command::Log { set, branch } => render(
             cli.json,
-            &commands::log(cx, cwd, set.as_deref())?,
+            &commands::log(cx, cwd, set.as_deref(), branch.as_deref())?,
             output::log,
         ),
         Command::Commit {
             message,
             ai,
             no_push,
+            track,
+            rename_of,
             set,
-        } => render(
+        } => {
+            let result = commands::commit(
+                cx,
+                cwd,
+                commands::CommitOptions {
+                    message: message.as_deref(),
+                    ai,
+                    set: set.as_deref(),
+                    no_push,
+                    track: track.as_deref(),
+                    rename_of: rename_of.as_deref(),
+                },
+            )?;
+            refusal = result.refusal.clone();
+            render(cli.json, &result, output::commit)
+        }
+        Command::Branch {
+            name,
+            delete,
+            rename,
+            set,
+            from,
+            keep_file,
+        } => {
+            if let Some(target_name) = delete {
+                render(
+                    cli.json,
+                    &branch::delete(cx, cwd, &target_name, set.as_deref(), keep_file)?,
+                    output::branch_deleted,
+                )
+            } else if let Some(pair) = rename {
+                let old = pair
+                    .first()
+                    .ok_or_else(|| CliError("Missing old branch name.".to_string()))?;
+                let new = pair
+                    .get(1)
+                    .ok_or_else(|| CliError("Missing new branch name.".to_string()))?;
+                render(
+                    cli.json,
+                    &branch::rename(cx, cwd, old, new, set.as_deref())?,
+                    output::branch_renamed,
+                )
+            } else if let Some(new_name) = name {
+                render(
+                    cli.json,
+                    &branch::create(cx, cwd, &new_name, set.as_deref(), from.as_deref())?,
+                    output::branch_created,
+                )
+            } else {
+                render(
+                    cli.json,
+                    &branch::list(cx, cwd, set.as_deref())?,
+                    output::branch_list,
+                )
+            }
+        }
+        Command::Clone { url, dir } => render(
             cli.json,
-            &commands::commit(cx, cwd, message.as_deref(), ai, set.as_deref(), no_push)?,
-            output::commit,
+            &sync::clone(cx, cwd, &url, dir.as_deref())?,
+            output::clone,
+        ),
+        Command::Fetch { set } => render(
+            cli.json,
+            &sync::fetch(cx, cwd, set.as_deref())?,
+            output::fetch,
+        ),
+        Command::Pull { set, branch } => render(
+            cli.json,
+            &sync::pull(cx, cwd, set.as_deref(), branch.as_deref())?,
+            output::pull,
         ),
         Command::Push { set, project } => {
             let result = push::push(cx, cwd, set.as_deref(), project.as_deref())?;
             refusal = result.refused.as_deref().map(output::push_refusal);
             render(cli.json, &result, output::push)
         }
-        Command::Remote {
-            command: RemoteCommand::Set { url },
-        } => render(cli.json, &remote::set(cx, cwd, &url)?, output::remote_set),
+        Command::Remote { verbose, command } => match command {
+            None => render(
+                cli.json,
+                &remote::show(cx, cwd, verbose)?,
+                output::remote_show,
+            ),
+            Some(RemoteCommand::Set { url }) => {
+                render(cli.json, &remote::set(cx, cwd, &url)?, output::remote_set)
+            }
+        },
         Command::Config {
             command: ConfigCommand::PushSamples { value },
         } => render(
@@ -373,11 +570,23 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
             &commands::save(cx, cwd, set.as_deref())?,
             output::save,
         ),
-        Command::Checkout { commit, branch } => render(
-            cli.json,
-            &commands::checkout(cx, cwd, &commit, &branch)?,
-            output::checkout,
-        ),
+        Command::Checkout {
+            target,
+            branch,
+            set,
+            no_open,
+        } => match branch {
+            Some(new_branch) => render(
+                cli.json,
+                &commands::checkout(cx, cwd, &target, &new_branch)?,
+                output::checkout,
+            ),
+            None => render(
+                cli.json,
+                &commands::checkout_branch(cx, cwd, &target, set.as_deref(), no_open)?,
+                output::checkout,
+            ),
+        },
         Command::Restore { commit, name } => render(
             cli.json,
             &restore::restore(cx, cwd, commit, name.as_deref())?,

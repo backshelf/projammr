@@ -3,21 +3,27 @@
 use serde::Serialize;
 
 use dit_core::format_span;
-use dit_core::remote::{Logout, Rebound, SignedIn};
+use dit_core::remote::{CloneReport, Logout, PullOutcome, Rebound, SiblingReason, SignedIn};
 use dit_daemon::renders::driver::UploadEnd;
 use dit_daemon::renders::scan::{AddedRender, ScanMatchStatus, ScanResult};
 use dit_daemon::{RenderEvent, RenderState};
 
+use crate::adopt::{AdoptResult, AdoptStatus};
 use crate::backfill::{Brought, Ending, Found, Listed as Folders};
+use crate::branch::{
+    BranchCreatedResult, BranchDeletedResult, BranchListResult, BranchRenamedResult, BranchRow,
+};
 use crate::commands::{
     CheckoutResult, CommitResult, DiffResult, InitResult, LogResult, SaveResult, StatusResult,
-    TimeResult,
+    TimeResult, rel_path,
 };
 use crate::config::{PushSamplesResult, SamplesMode};
 use crate::cover::CoverSetResult;
 use crate::push::PushResult;
+use crate::remote::RemoteShowResult;
 use crate::renders::{Accepted, Listed, Rejected, STALE_LINE};
 use crate::script::ScriptResult;
+use crate::sync::{FetchResult, PullResult};
 
 /// The hex characters of an id shown in text.
 const SHORT_ID: usize = 8;
@@ -40,6 +46,43 @@ pub fn init(result: &InitResult) -> String {
         "main" => format!("  {}", set.file),
         branch => format!("  {} ({branch})", set.file),
     }));
+    if let Some(bound) = &result.bound {
+        match &result.host {
+            Some(host) => lines.push(format!("Bound this repo to {} on {host}.", bound.project)),
+            None => lines.push(format!("Bound this repo to {}.", bound.project)),
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn adopt(result: &AdoptResult) -> String {
+    let mut lines = Vec::new();
+    if result.bound_now {
+        lines.push(format!(
+            "Bound this repo to {} on {}.",
+            result.project, result.host
+        ));
+    }
+    if result.sets.is_empty() {
+        lines.push("No sets in this repo.".to_string());
+    } else {
+        for set in &result.sets {
+            let detail = match set.status {
+                AdoptStatus::Adopted => {
+                    format!("adopted as session #{}", set.session_id.unwrap_or_default())
+                }
+                AdoptStatus::AlreadyAdopted => format!(
+                    "already adopted (session #{})",
+                    set.session_id.unwrap_or_default()
+                ),
+                AdoptStatus::Taken => format!(
+                    "refused — {}",
+                    set.error.as_deref().unwrap_or("session already taken")
+                ),
+            };
+            lines.push(format!("{}: {detail}", set.file));
+        }
+    }
     lines.join("\n")
 }
 
@@ -117,11 +160,27 @@ pub fn commit(result: &CommitResult) -> String {
         short(&result.id),
         result.message
     )];
+    if let Some(old_rel) = &result.renamed_from {
+        lines.push(format!("Renamed from {old_rel} (lineage preserved)."));
+    }
     if let Some(pushed) = &result.pushed {
         lines.extend(bound_line(pushed));
         lines.push(format!("Pushed to {}.", pushed.host));
         if result.samples_pending {
             lines.push("samples pending, run dit push".to_string());
+        }
+    }
+    if let Some(track) = &result.track {
+        if track.created {
+            lines.push(format!(
+                "Created and linked to track '{}' (#{}).",
+                track.title, track.track_id
+            ));
+        } else {
+            lines.push(format!(
+                "Linked to track '{}' (#{}).",
+                track.title, track.track_id
+            ));
         }
     }
     if let Some(error) = &result.push_error {
@@ -200,6 +259,23 @@ pub fn push_refusal(message: &str) -> String {
     format!("{message} The commits are on the hub; dit push sends the samples when there is room.")
 }
 
+pub fn remote_show(result: &RemoteShowResult) -> String {
+    if !result.bound {
+        return "No remote configured. Run dit push or dit init --project <name>.".to_string();
+    }
+    let name = result.name.as_deref().unwrap_or("hub");
+    if result.verbose {
+        let url = result
+            .url
+            .as_deref()
+            .or(result.instance.as_deref())
+            .unwrap_or_default();
+        format!("{name}\t{url} (fetch)\n{name}\t{url} (push)")
+    } else {
+        name.to_string()
+    }
+}
+
 pub fn remote_set(result: &Rebound) -> String {
     if result.from == result.to {
         return format!("This repo already pushes to {}.", result.to);
@@ -210,6 +286,239 @@ pub fn remote_set(result: &Rebound) -> String {
         result.from,
         plural(result.sets, "set")
     )
+}
+
+fn branch_row_line(row: &BranchRow, indent: &str) -> String {
+    let marker = if row.open { "*" } else { " " };
+    let head = row.head.as_deref().map(short).unwrap_or("no commits");
+    let mut tags = Vec::new();
+    if row.working_changed {
+        tags.push("modified");
+    }
+    if row.open {
+        tags.push("open");
+    }
+    let suffix = if tags.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", tags.join(", "))
+    };
+    format!(
+        "{indent}{marker} {}  {head}  {}{suffix}",
+        row.name, row.file
+    )
+}
+
+pub fn branch_list(result: &BranchListResult) -> String {
+    if result.sets.is_empty() {
+        return "No sets in this repo.".to_string();
+    }
+    let mut lines = Vec::new();
+    let multi = result.sets.len() > 1;
+    for set in &result.sets {
+        if multi {
+            lines.push(format!("{}:", set.file));
+        }
+        let indent = if multi { "  " } else { "" };
+        for branch in &set.branches {
+            lines.push(branch_row_line(branch, indent));
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn branch_created(result: &BranchCreatedResult) -> String {
+    format!("Created branch {}: {}", result.branch, result.file)
+}
+
+pub fn branch_deleted(result: &BranchDeletedResult) -> String {
+    let file_note = if result.file_removed {
+        "file removed"
+    } else {
+        "file kept"
+    };
+    let hub_note = if result.hub_synced {
+        " Synced to hub."
+    } else {
+        ""
+    };
+    format!("Deleted branch {} ({file_note}).{hub_note}", result.branch)
+}
+
+pub fn branch_renamed(result: &BranchRenamedResult) -> String {
+    let hub_note = if result.hub_synced {
+        " Synced to hub."
+    } else {
+        ""
+    };
+    format!(
+        "Renamed branch {} \u{2192} {} ({}).{hub_note}",
+        result.old_name, result.new_name, result.new_file
+    )
+}
+
+pub fn clone(result: &CloneReport) -> String {
+    let mut lines = vec![format!(
+        "Cloned {} into {}",
+        result.repo_name,
+        result.path.display()
+    )];
+    for set in &result.sets {
+        let branches: Vec<&str> = set.branches.iter().map(|b| b.name.as_str()).collect();
+        if branches.is_empty() {
+            lines.push(format!("  {}", set.relative_path));
+        } else {
+            lines.push(format!("  {} ({})", set.relative_path, branches.join(", ")));
+        }
+    }
+    if result.samples_materialized > 0 {
+        lines.push(format!(
+            "{} materialized.",
+            plural(result.samples_materialized, "sample")
+        ));
+    }
+    lines.join("\n")
+}
+
+pub fn fetch(result: &FetchResult) -> String {
+    if result.report.updated_refs.is_empty() {
+        return "Already up to date.".to_string();
+    }
+    let mut lines: Vec<String> = result
+        .report
+        .updated_refs
+        .iter()
+        .map(|updated| {
+            let name = result
+                .files
+                .get(&updated.set_id)
+                .map_or(updated.set_id.as_str(), String::as_str);
+            let old = updated
+                .old_commit
+                .as_ref()
+                .map(|id| short(&id.to_string()).to_string())
+                .unwrap_or_else(|| "new".to_string());
+            let new_hex = updated.new_commit.to_string();
+            format!(
+                "{name} ({}): {old} \u{2192} {}",
+                updated.branch,
+                short(&new_hex)
+            )
+        })
+        .collect();
+    if result.report.objects_fetched > 0 {
+        lines.push(format!(
+            "Fetched {} ({} updated).",
+            plural(result.report.objects_fetched, "object"),
+            plural(result.report.updated_refs.len(), "ref")
+        ));
+    }
+    lines.join("\n")
+}
+
+fn sibling_reason(reason: SiblingReason) -> &'static str {
+    match reason {
+        SiblingReason::LocalEdits => "local edits",
+        SiblingReason::Diverged => "diverged",
+        SiblingReason::OpenInDaw => "open in Live",
+        SiblingReason::FileExists => "file already exists",
+    }
+}
+
+pub fn pull(result: &PullResult) -> String {
+    let all_up_to_date = result
+        .report
+        .outcomes
+        .iter()
+        .all(|o| matches!(o, PullOutcome::UpToDate { .. }));
+    if result.report.outcomes.is_empty() || all_up_to_date {
+        return "Already up to date.".to_string();
+    }
+    let mut lines = Vec::new();
+    for outcome in &result.report.outcomes {
+        match outcome {
+            PullOutcome::UpToDate {
+                set_id,
+                branch,
+                commit,
+            } => {
+                let name = result
+                    .files
+                    .get(set_id)
+                    .map_or(set_id.as_str(), String::as_str);
+                let hex = commit.to_string();
+                lines.push(format!("{name} ({branch}): up to date ({})", short(&hex)));
+            }
+            PullOutcome::Ahead {
+                set_id,
+                branch,
+                local,
+                ..
+            } => {
+                let name = result
+                    .files
+                    .get(set_id)
+                    .map_or(set_id.as_str(), String::as_str);
+                let hex = local.to_string();
+                lines.push(format!(
+                    "{name} ({branch}): ahead of hub ({}; run dit push)",
+                    short(&hex)
+                ));
+            }
+            PullOutcome::Created {
+                branch,
+                file,
+                commit,
+                ..
+            } => {
+                let hex = commit.to_string();
+                lines.push(format!(
+                    "{} ({branch}): created ({})",
+                    rel_path(&result.root, file),
+                    short(&hex)
+                ));
+            }
+            PullOutcome::FastForwarded {
+                branch,
+                file,
+                from,
+                to,
+                ..
+            } => {
+                let from_short = from
+                    .as_ref()
+                    .map(|id| short(&id.to_string()).to_string())
+                    .unwrap_or_else(|| "none".to_string());
+                let to_hex = to.to_string();
+                lines.push(format!(
+                    "{} ({branch}): fast-forwarded {from_short} \u{2192} {}",
+                    rel_path(&result.root, file),
+                    short(&to_hex)
+                ));
+            }
+            PullOutcome::SiblingWritten {
+                branch,
+                file,
+                sibling,
+                reason,
+                ..
+            } => {
+                lines.push(format!(
+                    "{} ({branch}): preserved local file ({}); wrote hub version to {}",
+                    rel_path(&result.root, file),
+                    sibling_reason(*reason),
+                    rel_path(&result.root, sibling)
+                ));
+            }
+        }
+    }
+    if result.report.samples_materialized > 0 {
+        lines.push(format!(
+            "{} materialized.",
+            plural(result.report.samples_materialized, "sample")
+        ));
+    }
+    lines.join("\n")
 }
 
 /// The summary line, then one line per non-empty list.
@@ -250,7 +559,11 @@ pub fn save(result: &SaveResult) -> String {
 }
 
 pub fn checkout(result: &CheckoutResult) -> String {
-    result.file.clone()
+    match result.opened {
+        None => result.file.clone(),
+        Some(true) => format!("Opened {} (branch {}).", result.file, result.branch),
+        Some(false) => format!("{} (branch {})", result.file, result.branch),
+    }
 }
 
 pub fn restore(result: &dit_core::remote::Restored) -> String {
@@ -841,10 +1154,14 @@ mod tests {
             message: "idea".to_string(),
             diff: None,
             branch: "main".to_string(),
+            renamed_from: None,
+            track: None,
+            track_error: None,
             pushed: Some(pushed(1, 0, None)),
             push_error: None,
             push_error_needs_note: false,
             samples_pending: true,
+            refusal: None,
         };
         assert!(
             commit(&result).ends_with("Pushed to hub.example.com.\nsamples pending, run dit push")

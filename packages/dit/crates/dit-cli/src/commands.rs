@@ -2,9 +2,9 @@
 //! result `output` can print as text or JSON; no repo logic lives here.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use dit_core::remote::{self, Pending, PushOptions};
+use dit_core::remote::{self, AssignedTrack, Bound, Pending, PushOptions};
 use dit_core::{
     Commit, CommitKind, DiffSummary, ObjectId, Repo, RepoError, RepoList, Save, summary_line,
 };
@@ -59,6 +59,10 @@ pub struct InitResult {
     pub root: String,
     pub daw: String,
     pub sets: Vec<WorkingFile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bound: Option<Bound>,
+    #[serde(skip)]
+    pub host: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -126,6 +130,15 @@ pub struct CommitResult {
     pub diff: Option<DiffSummary>,
     #[serde(skip)]
     pub branch: String,
+    /// The old repo-relative file path when `--rename-of` renamed this set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renamed_from: Option<String>,
+    /// The hub track this set's session was linked to when `--track` was passed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track: Option<AssignedTrack>,
+    /// Why `--track` could not link the session on the hub, when linking failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track_error: Option<String>,
     /// The push after the commit; `None` with `--no-push` or when it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pushed: Option<PushResult>,
@@ -138,6 +151,19 @@ pub struct CommitResult {
     /// The push sent the commit but not its samples, which the repo's setting asks for: `dit push` sends them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub samples_pending: bool,
+    /// Non-zero refusal line (e.g. explicit `--track` failed after the commit was recorded).
+    #[serde(skip)]
+    pub refusal: Option<String>,
+}
+
+/// Options for [`commit`].
+pub struct CommitOptions<'a> {
+    pub message: Option<&'a str>,
+    pub ai: bool,
+    pub set: Option<&'a str>,
+    pub no_push: bool,
+    pub track: Option<&'a str>,
+    pub rename_of: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -149,10 +175,13 @@ pub struct SaveResult {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckoutResult {
-    /// The new branch's working file, relative to the project folder.
+    /// The branch's working file, relative to the project folder.
     pub file: String,
     pub branch: String,
     pub set_id: String,
+    /// Present when opening an existing branch (`dit checkout <branch>`); absent for `-b`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -185,8 +214,9 @@ pub struct TimeResult {
 
 /// Makes the current folder, or its parent when that is the project folder, a
 /// repo and records a save of every set in it. Safe to run again: it opens the
-/// repo that is there and records what changed.
-pub fn init(cx: &mut Context, cwd: &Path) -> Result<InitResult, CliError> {
+/// repo that is there and records what changed. When `project` is given, binds
+/// the repo to that project on the signed-in instance.
+pub fn init(cx: &mut Context, cwd: &Path, project: Option<&str>) -> Result<InitResult, CliError> {
     let registry = registry();
     let (dir, daw) = std::iter::once(cwd)
         .chain(cwd.parent())
@@ -202,10 +232,21 @@ pub fn init(cx: &mut Context, cwd: &Path) -> Result<InitResult, CliError> {
             list.add(repo.root())
         });
     }
+    let (bound, host) = match project {
+        Some(project_name) => {
+            let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
+            let host = remote.client().instance().host().to_string();
+            let bound = remote::bind_to_project(&repo, &remote, Some(project_name))?;
+            (Some(bound), Some(host))
+        }
+        None => (None, None),
+    };
     Ok(InitResult {
         root: repo.root().display().to_string(),
         daw: daw.id().to_string(),
         sets: working_files(&repo)?,
+        bound,
+        host,
     })
 }
 
@@ -244,11 +285,22 @@ pub fn status(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<StatusR
 
 /// The commits of a set's branch, newest first, with the saves folded under
 /// each.
-pub fn log(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<LogResult, CliError> {
+pub fn log(
+    cx: &mut Context,
+    cwd: &Path,
+    set: Option<&str>,
+    branch: Option<&str>,
+) -> Result<LogResult, CliError> {
     let repo = open(cx, cwd)?;
-    let file = target(cx, &repo, set, false)?;
+    let (set_id, branch_name) = match branch {
+        None => {
+            let file = target(cx, &repo, set, false)?;
+            (file.set_id, file.branch)
+        }
+        Some(branch_name) => resolve_set_and_branch(cx, &repo, set, branch_name)?,
+    };
     let commits = repo
-        .history(&file.set_id, &file.branch)?
+        .history(&set_id, &branch_name)?
         .into_iter()
         .map(|entry| LogCommit {
             id: entry.id.to_string(),
@@ -272,27 +324,42 @@ pub fn log(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<LogResult,
 
 /// Records a save of the set, then commits its latest one. With no message the
 /// summary line of what changed since the branch head names the commit (or an
-/// LLM generates it when `ai` is set).
+/// LLM generates it when `ai` is set). Supports `--rename-of <file>` to keep
+/// set lineage across a file rename and `--track <title>` to link the session
+/// to a track on the hub.
 pub fn commit(
     cx: &mut Context,
     cwd: &Path,
-    message: Option<&str>,
-    ai: bool,
-    set: Option<&str>,
-    no_push: bool,
+    options: CommitOptions<'_>,
 ) -> Result<CommitResult, CliError> {
     let repo = open(cx, cwd)?;
-    let file = target(cx, &repo, set, true)?;
+    let (file, renamed_from) = match options.rename_of {
+        Some(old_file) => {
+            let (old_set_id, _) = resolve_main_set(&repo, old_file)?;
+            let new_path = resolve_rename_target(&repo, options.set, old_file)?;
+            let renamed = repo.rename_set(&old_set_id, &new_path, false)?;
+            record(cx, &repo, &repo.root().join(&renamed.new_rel))?;
+            (
+                WorkingFile {
+                    set_id: renamed.set_id,
+                    file: renamed.new_rel,
+                    branch: "main".to_string(),
+                },
+                Some(renamed.old_rel),
+            )
+        }
+        None => (target(cx, &repo, options.set, true)?, None),
+    };
     let latest = latest_save(&repo, &file)?;
     let head_commit = head(&repo, &file)?;
     let compared = match (&head_commit, &latest) {
         (Some((_, head_save)), Some((_, latest_save))) => compare(&repo, head_save, latest_save)?,
         _ => None,
     };
-    let message = if ai {
+    let message = if options.ai {
         generate_ai_message(cx, &repo, &file, head_commit.as_ref(), latest.as_ref())?
     } else {
-        match (message, &compared, &head_commit) {
+        match (options.message, &compared, &head_commit) {
             (Some(message), _, _) => message.to_string(),
             (None, Some((_, line)), _) => line.clone(),
             (None, None, Some(_)) => "Unreadable save".to_string(),
@@ -307,17 +374,49 @@ pub fn commit(
         &cx.author(),
         CommitKind::User,
     )?;
+
     let (mut pushed, mut push_error, mut push_error_needs_note) = (None, None, false);
     let mut samples_pending = false;
-    if !no_push {
-        let options = PushOptions {
+    if !options.no_push {
+        // When renaming an already-pushed set, notify the hub before pushing the new commit
+        // so the session name and local path stay updated under the same `ditSetId`.
+        if renamed_from.is_some()
+            && let Some(binding) = repo.remote_binding()?
+            && repo.pushed_to(&file.set_id, &binding)?.is_some()
+        {
+            match cx.remote.open() {
+                Ok(remote) => {
+                    let file_name = file.file.rsplit('/').next().unwrap_or(&file.file);
+                    let local_filepath =
+                        repo.root().join(&file.file).to_string_lossy().into_owned();
+                    if let Err(error) = remote::rename_set(
+                        &remote,
+                        binding.repo,
+                        &file.set_id,
+                        file_name,
+                        Some(&local_filepath),
+                    ) {
+                        cx.say(format_args!(
+                            "warning: renamed locally, but could not sync rename to hub: {error}"
+                        ));
+                    }
+                }
+                Err(error) => {
+                    cx.say(format_args!(
+                        "warning: renamed locally, but could not sync rename to hub: {error}"
+                    ));
+                }
+            }
+        }
+
+        let push_opts = PushOptions {
             set: Some(file.set_id.clone()),
             project: None,
             // The commit is what the push is for; its samples can take a long time.
             skip_samples: true,
             saves_only: false,
         };
-        match push_to_hub(cx, &repo, &options) {
+        match push_to_hub(cx, &repo, &push_opts) {
             Ok(result) => {
                 samples_pending = remote::pending(&repo, Some(&file.set_id))?
                     .iter()
@@ -330,15 +429,43 @@ pub fn commit(
             }
         }
     }
+
+    let (mut track, mut track_error, mut refusal) = (None, None, None);
+    if let Some(title) = options.track {
+        if let Some(err) = &push_error {
+            track_error = Some(err.clone());
+        } else {
+            let linked = cx
+                .remote
+                .open()
+                .map_err(|e| e.to_string())
+                .and_then(|remote| {
+                    remote::link_set_track(&repo, &remote, &file.set_id, title)
+                        .map_err(|e| e.to_string())
+                });
+            match linked {
+                Ok(assigned) => track = Some(assigned),
+                Err(err) => {
+                    refusal = Some(err.clone());
+                    track_error = Some(err);
+                }
+            }
+        }
+    }
+
     Ok(CommitResult {
         id: id.to_string(),
         message,
         diff,
         branch: file.branch,
+        renamed_from,
+        track,
+        track_error,
         pushed,
         push_error,
         push_error_needs_note,
         samples_pending,
+        refusal,
     })
 }
 
@@ -415,6 +542,44 @@ pub fn checkout(
         file,
         branch: branch.to_string(),
         set_id,
+        opened: None,
+    })
+}
+
+/// Opens an existing branch's working file in the DAW (`dit checkout <branch>`).
+pub fn checkout_branch(
+    cx: &mut Context,
+    cwd: &Path,
+    branch: &str,
+    set: Option<&str>,
+    no_open: bool,
+) -> Result<CheckoutResult, CliError> {
+    let repo = open(cx, cwd)?;
+    let (set_id, stored_branch) = resolve_set_and_branch(cx, &repo, set, branch)?;
+    let abs_path = repo
+        .branch_file_path(&set_id, &stored_branch)?
+        .ok_or_else(|| RepoError::BranchNotFound(branch.to_string()))?;
+    let rel_file = rel_path(repo.root(), &abs_path);
+    if !abs_path.is_file() {
+        return Err(CliError(format!("{rel_file} is missing on disk.")));
+    }
+    let opened = if no_open {
+        false
+    } else {
+        match cx.open_file(&abs_path) {
+            Ok(()) => true,
+            Err(error) if cx.open_in_daw.is_some() => return Err(CliError(error)),
+            Err(error) => {
+                cx.say(format_args!("warning: could not open {rel_file}: {error}"));
+                false
+            }
+        }
+    };
+    Ok(CheckoutResult {
+        file: rel_file,
+        branch: stored_branch,
+        set_id,
+        opened: Some(opened),
     })
 }
 
@@ -491,10 +656,149 @@ pub(crate) fn resolve(files: &[WorkingFile], name: &str) -> Result<WorkingFile, 
     }
 }
 
+/// Repo-relative `/`-separated path for `path` (falling back to its display string).
+pub(crate) fn rel_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Resolves `(set_id, stored_branch_name)` for commands that take a `--branch` or positional `<branch>`.
+/// When `set` is given, verifies that `branch` exists on that set. Otherwise picks the unique set that
+/// holds `branch`, falling back to the default target set when multiple sets share the branch (e.g. `main`).
+pub(crate) fn resolve_set_and_branch(
+    cx: &mut Context,
+    repo: &Repo,
+    set: Option<&str>,
+    branch: &str,
+) -> Result<(String, String), CliError> {
+    let find_on_set = |set_id: &str| -> Result<Option<String>, CliError> {
+        if branch.eq_ignore_ascii_case("main") {
+            return Ok(Some("main".to_string()));
+        }
+        let branches = repo.branch_files(set_id)?;
+        if branches.contains_key(branch) {
+            return Ok(Some(branch.to_string()));
+        }
+        let folded = branch.to_lowercase();
+        Ok(branches
+            .keys()
+            .find(|k| k.to_lowercase() == folded)
+            .cloned())
+    };
+
+    if let Some(set_name) = set {
+        let file = resolve(&working_files(repo)?, set_name)?;
+        let stored = find_on_set(&file.set_id)?
+            .ok_or_else(|| RepoError::BranchNotFound(branch.to_string()))?;
+        return Ok((file.set_id, stored));
+    }
+
+    let sets = repo.sets()?;
+    if sets.is_empty() {
+        return Err(CliError("No sets in this repo.".to_string()));
+    }
+    let mut matches = Vec::new();
+    for set_id in sets.keys() {
+        if let Some(stored) = find_on_set(set_id)? {
+            matches.push((set_id.clone(), stored));
+        }
+    }
+    match matches.len() {
+        0 => Err(RepoError::BranchNotFound(branch.to_string()).into()),
+        1 => Ok(matches.into_iter().next().expect("one match")),
+        _ => {
+            let file = target(cx, repo, None, false)?;
+            let stored = find_on_set(&file.set_id)?
+                .ok_or_else(|| RepoError::BranchNotFound(branch.to_string()))?;
+            Ok((file.set_id, stored))
+        }
+    }
+}
+
+/// Resolves a tracked main set in `sets.toml` matching `name` (by relative path, file name, or stem).
+fn resolve_main_set(repo: &Repo, name: &str) -> Result<(String, String), CliError> {
+    let normalised = name.replace('\\', "/");
+    let sets = repo.sets()?;
+    let mut matches = sets.iter().filter(|(_, rel)| {
+        let path = Path::new(rel);
+        rel.as_str() == normalised
+            || path.file_name().is_some_and(|full| full == name)
+            || path.file_stem().is_some_and(|stem| stem == name)
+    });
+    match (matches.next(), matches.next()) {
+        (Some((set_id, rel)), None) => Ok((set_id.clone(), rel.clone())),
+        (Some(_), Some(_)) => Err(CliError(format!("`{name}` matches more than one set."))),
+        (None, _) => Err(CliError(format!("No tracked set named `{name}`."))),
+    }
+}
+
+/// Resolves the target file path for `dit commit --rename-of <old_file> [<new_file>]`.
+fn resolve_rename_target(
+    repo: &Repo,
+    set: Option<&str>,
+    old_file: &str,
+) -> Result<PathBuf, CliError> {
+    if let Some(name) = set {
+        let candidate = Path::new(name);
+        let direct = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            repo.root().join(candidate)
+        };
+        if direct.is_file() || direct.extension().is_some() {
+            return Ok(direct);
+        }
+        // Try appending a known DAW extension when given a bare stem like `"Song v2"`.
+        for ext in repo.daw().set_extensions() {
+            let with_ext = repo.root().join(format!("{name}.{ext}"));
+            if with_ext.is_file() {
+                return Ok(with_ext);
+            }
+        }
+        if let Some(ext) = repo.daw().set_extensions().first() {
+            return Ok(repo.root().join(format!("{name}.{ext}")));
+        }
+        return Ok(direct);
+    }
+
+    // No explicit target: pick the untracked DAW set file on disk (newest mtime if several).
+    let tracked: std::collections::HashSet<String> =
+        working_files(repo)?.into_iter().map(|wf| wf.file).collect();
+    let mut untracked: Vec<PathBuf> = repo
+        .daw()
+        .find_sets(repo.root())?
+        .into_iter()
+        .filter(|path| !tracked.contains(&rel_path(repo.root(), path)))
+        .collect();
+    match untracked.len() {
+        0 => Err(CliError(format!(
+            "No new set file found to rename from `{old_file}`. Pass the new set file name."
+        ))),
+        1 => Ok(untracked.remove(0)),
+        _ => untracked
+            .into_iter()
+            .filter_map(|path| {
+                let modified = std::fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .ok()?;
+                Some((modified, path))
+            })
+            .max_by_key(|(modified, _)| *modified)
+            .map(|(_, path)| path)
+            .ok_or_else(|| {
+                CliError(format!(
+                    "No new set file found to rename from `{old_file}`. Pass the new set file name."
+                ))
+            }),
+    }
+}
+
 /// The working file a command acts on: the one named, else the only one, else
 /// the one whose latest save has the greatest `fileUpdatedAt`. With
 /// `record_first` the candidates are saved before they are compared.
-fn target(
+pub(crate) fn target(
     cx: &mut Context,
     repo: &Repo,
     name: Option<&str>,
@@ -568,7 +872,7 @@ fn latest_of(repo: &Repo, file: &WorkingFile) -> Result<Save, CliError> {
 
 /// The ids an id prefix is looked up among.
 #[derive(Clone, Copy, PartialEq)]
-enum Scope {
+pub(crate) enum Scope {
     /// Commits and saves.
     Any,
     Commits,
@@ -586,7 +890,11 @@ fn resolve_id(repo: &Repo, prefix: &str) -> Result<Save, CliError> {
 /// The id `prefix` (lowercase hex, at least `MIN_PREFIX` characters) starts,
 /// with the save it names: a commit's own save, a save itself. A commit and the
 /// save it names are two ids, so a prefix both start is ambiguous.
-fn resolve_prefix(repo: &Repo, prefix: &str, scope: Scope) -> Result<(ObjectId, Save), CliError> {
+pub(crate) fn resolve_prefix(
+    repo: &Repo,
+    prefix: &str,
+    scope: Scope,
+) -> Result<(ObjectId, Save), CliError> {
     let prefix = prefix.to_ascii_lowercase();
     if prefix.len() < MIN_PREFIX {
         return Err(CliError(format!("Id prefix `{prefix}` is too short.")));
@@ -705,7 +1013,7 @@ fn record_working(cx: &mut Context, repo: &Repo, file: &WorkingFile) -> Result<(
 /// Records a save of the file. A file that is missing or that Live is still
 /// writing is a warning on stderr, so the command can go on with the saves
 /// already recorded.
-fn record(cx: &mut Context, repo: &Repo, path: &Path) -> Result<(), CliError> {
+pub(crate) fn record(cx: &mut Context, repo: &Repo, path: &Path) -> Result<(), CliError> {
     let name = path.strip_prefix(repo.root()).unwrap_or(path).display();
     if !path.is_file() {
         cx.say(format_args!("warning: {name}: file is missing"));

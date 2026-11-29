@@ -1,0 +1,276 @@
+//! `dit clone`, `dit fetch`, and `dit pull` over `dit_core::remote::{clone, fetch, pull}`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use dit_core::RepoList;
+use dit_core::remote::{
+    self, CloneReport, FetchReport, Instance, PullOptions, PullReport, SyncError, SyncProgress,
+};
+use dit_daws::registry;
+use serde::Serialize;
+
+use crate::commands::{CliError, open, resolve, working_files};
+use crate::context::Context;
+
+impl From<SyncError> for CliError {
+    fn from(error: SyncError) -> Self {
+        CliError(error.to_string())
+    }
+}
+
+/// Parsed target of `dit clone <url-or-id>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloneTarget {
+    pub instance: Option<Instance>,
+    pub repo_id: i64,
+}
+
+/// Parses a hub repo reference: either a positive numeric repo id (`42`) or an instance URL
+/// naming the repo (`/repos/42`, `/api/repos/42`, `/project/1/repos/42`, `/projects/1/repo/42`).
+pub fn parse_clone_target(raw: &str) -> Result<CloneTarget, CliError> {
+    let trimmed = raw.trim();
+    if let Some(id) = parse_positive_id(trimmed) {
+        return Ok(CloneTarget {
+            instance: None,
+            repo_id: id,
+        });
+    }
+
+    let invalid = || {
+        CliError(format!(
+            "Could not parse hub repo from `{trimmed}`. Pass a repo URL (e.g. https://<host>/repos/<id>) or numeric repo id."
+        ))
+    };
+
+    let (scheme, rest) = trimmed.split_once("://").ok_or_else(invalid)?;
+    let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
+    let rest = rest.split_once('?').map_or(rest, |(before, _)| before);
+    let (authority, path) = rest.split_once('/').ok_or_else(invalid)?;
+    let instance = Instance::parse(&format!("{scheme}://{authority}")).map_err(|_| invalid())?;
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+
+    let id_str = match segments.as_slice() {
+        ["api", "repos", id] | ["repos", id] | ["repo", id] => *id,
+        ["project", _, "repos", id]
+        | ["project", _, "repo", id]
+        | ["projects", _, "repos", id]
+        | ["projects", _, "repo", id] => *id,
+        _ => return Err(invalid()),
+    };
+    let repo_id = parse_positive_id(id_str).ok_or_else(invalid)?;
+    Ok(CloneTarget {
+        instance: Some(instance),
+        repo_id,
+    })
+}
+
+fn parse_positive_id(raw: &str) -> Option<i64> {
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<i64>().ok().filter(|id| *id > 0)
+}
+
+/// Clones a hub repo into `dir` (or `<RepoName> Project` inside `cwd` when `dir` is omitted).
+pub fn clone(
+    cx: &mut Context,
+    cwd: &Path,
+    url_or_id: &str,
+    dir: Option<&Path>,
+) -> Result<CloneReport, CliError> {
+    let target = parse_clone_target(url_or_id)?;
+    let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
+    if let Some(expected) = &target.instance
+        && expected != remote.client().instance()
+    {
+        return Err(CliError(format!(
+            "That repo is on {}; dit is signed in to {}. Run dit login {}.",
+            expected.url(),
+            remote.client().instance().url(),
+            expected.url()
+        )));
+    }
+
+    let destination: PathBuf = match dir {
+        Some(path) if path.is_absolute() => path.to_path_buf(),
+        Some(path) => cwd.join(path),
+        None => {
+            let hub_repo =
+                remote::get_repo(&remote, target.repo_id).map_err(|e| CliError(e.to_string()))?;
+            remote::default_clone_dir(cwd, &hub_repo.name)
+        }
+    };
+
+    let registry = registry();
+    let daw = registry
+        .by_id("ableton")
+        .or_else(|| registry.all().first().copied())
+        .ok_or_else(|| CliError("No DAW modules registered.".to_string()))?;
+
+    let mut last = None;
+    let report = remote::clone(&remote, target.repo_id, &destination, daw, &mut |step| {
+        emit_progress(cx, &mut last, step, "Writing files…");
+    })?;
+
+    // Register the cloned repo in `repos.toml` so the dit app tracks it (best-effort).
+    if let Ok(config) = cx.remote.config_path() {
+        let _ = RepoList::update(&config.with_file_name("repos.toml"), |list| {
+            list.add(&report.path)
+        });
+    }
+
+    Ok(report)
+}
+
+/// Wrapper around [`FetchReport`] carrying main file names for human-readable output.
+#[derive(Serialize)]
+pub struct FetchResult {
+    #[serde(flatten)]
+    pub report: FetchReport,
+    #[serde(skip)]
+    pub files: BTreeMap<String, String>,
+}
+
+/// Fetches remote refs and missing objects from the hub without touching working files.
+pub fn fetch(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<FetchResult, CliError> {
+    let repo = open(cx, cwd)?;
+    let set_id = match set {
+        Some(name) => Some(resolve(&working_files(&repo)?, name)?.set_id),
+        None => None,
+    };
+    let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
+    let mut last = None;
+    let report = remote::fetch(&repo, &remote, set_id.as_deref(), &mut |step| {
+        emit_progress(cx, &mut last, step, "Writing objects…");
+    })?;
+    let files = repo.sets()?;
+    Ok(FetchResult { report, files })
+}
+
+/// Wrapper around [`PullReport`] carrying repo root and file names for human-readable output.
+#[derive(Serialize)]
+pub struct PullResult {
+    #[serde(flatten)]
+    pub report: PullReport,
+    #[serde(skip)]
+    pub root: PathBuf,
+    #[serde(skip)]
+    pub files: BTreeMap<String, String>,
+}
+
+/// Fetches updates and applies them safely: clean, closed branches fast-forward in place,
+/// while open or modified branches preserve local work and write `@hub-<date>.als`.
+pub fn pull(
+    cx: &mut Context,
+    cwd: &Path,
+    set: Option<&str>,
+    branch: Option<&str>,
+) -> Result<PullResult, CliError> {
+    let repo = open(cx, cwd)?;
+    let set_id = match set {
+        Some(name) => Some(resolve(&working_files(&repo)?, name)?.set_id),
+        None => None,
+    };
+    let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
+    let options = PullOptions {
+        set: set_id,
+        branch: branch.map(str::to_string),
+        date_override: None,
+    };
+
+    // Read the DAW's open-set state once up front (or copy the injected test callback) so
+    // the progress callback can borrow `cx` mutably without aliasing.
+    let is_open_override = cx.is_open;
+    let log_open_path = if is_open_override.is_none() {
+        crate::context::home_dir()
+            .and_then(|home| repo.daw().log_open_set(&home).ok())
+            .filter(|state| state.running)
+            .and_then(|state| state.set)
+    } else {
+        None
+    };
+
+    let mut last = None;
+    let report = remote::pull(
+        &repo,
+        &remote,
+        &options,
+        |path| {
+            if let Some(check) = is_open_override {
+                check(path)
+            } else {
+                log_open_path
+                    .as_deref()
+                    .is_some_and(|open| crate::context::paths_match(open, path))
+            }
+        },
+        &mut |step| {
+            emit_progress(cx, &mut last, step, "Updating files…");
+        },
+    )?;
+    let files = repo.sets()?;
+    Ok(PullResult {
+        report,
+        root: repo.root().to_path_buf(),
+        files,
+    })
+}
+
+fn emit_progress(
+    cx: &mut Context,
+    last: &mut Option<SyncProgress>,
+    step: SyncProgress,
+    writing_msg: &str,
+) {
+    let line = match step {
+        SyncProgress::Fetching { .. } if last.is_none() => Some("Fetching from the hub…"),
+        SyncProgress::Writing => Some(writing_msg),
+        SyncProgress::Fetching { .. } => None,
+    };
+    *last = Some(step);
+    if let Some(line) = line {
+        cx.say(line);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_numeric_repo_ids_and_hub_urls() {
+        let bare = parse_clone_target("42").unwrap();
+        assert_eq!(bare.instance, None);
+        assert_eq!(bare.repo_id, 42);
+
+        for url in [
+            "https://hub.example.com/repos/7",
+            "https://hub.example.com/repos/7/",
+            "https://hub.example.com/api/repos/7",
+            "https://hub.example.com/project/3/repos/7",
+            "https://hub.example.com/project/3/repo/7?tab=sets#top",
+            "https://hub.example.com/projects/3/repos/7",
+            "http://127.0.0.1:8080/repos/7",
+        ] {
+            let parsed = parse_clone_target(url).unwrap();
+            assert_eq!(parsed.repo_id, 7, "{url}");
+            assert!(parsed.instance.is_some(), "{url}");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_clone_targets() {
+        for raw in [
+            "",
+            "0",
+            "-5",
+            "not-a-url",
+            "https://hub.example.com/",
+            "https://hub.example.com/repos/abc",
+            "https://hub.example.com/tracks/7",
+        ] {
+            assert!(parse_clone_target(raw).is_err(), "{raw:?}");
+        }
+    }
+}

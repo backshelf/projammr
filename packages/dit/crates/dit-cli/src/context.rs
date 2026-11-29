@@ -2,12 +2,14 @@
 //! warnings go to and where it gets a signed-in connection. The terminal's `dit` and the app answering for it
 //! build a context each, so a command never reaches for the process's own stderr, environment or Keychain.
 
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use dit_core::machine;
 use dit_core::remote::{self, Remote, RemoteError, TokenStore, UserConfig};
+use dit_core::{Daw, machine};
 use dit_daemon::backfill::BackfillControl;
 use dit_daemon::renders::RenderControl;
 pub use dit_ipc::Env;
@@ -56,6 +58,12 @@ impl RemoteSource for SystemRemote {
     }
 }
 
+/// Callback used to check whether a set file is currently open in the DAW.
+pub type IsOpenFn<'a> = dyn Fn(&Path) -> bool + Sync + 'a;
+
+/// Callback used to open a set file in the DAW.
+pub type OpenInDawFn<'a> = dyn Fn(&Path) -> Result<(), String> + Sync + 'a;
+
 /// One command's surroundings.
 pub struct Context<'a> {
     /// The variables the command reads, which are the requester's, not necessarily this process's.
@@ -69,6 +77,12 @@ pub struct Context<'a> {
     /// The dit app's backfill run, when the command is being run by the app: `dit backfill` brings folders in through
     /// it, so the app's window and the terminal are one run. With none, the run is the terminal's own.
     pub backfill: Option<&'a dyn BackfillControl>,
+    /// Optional override for detecting whether a set file is currently open in the DAW (used by tests).
+    /// When `None`, falls back to reading the DAW's own log under [`home_dir`].
+    pub is_open: Option<&'a IsOpenFn<'a>>,
+    /// Optional override for opening a set file in the DAW (used by tests).
+    /// When `None`, launches the file via the platform's opener.
+    pub open_in_daw: Option<&'a OpenInDawFn<'a>>,
     /// What a repo's machine-name lookup has to say, held until [`Context::flush_notes`]: the lookup runs inside a
     /// save, which cannot borrow `err`.
     notes: Arc<Mutex<Vec<String>>>,
@@ -82,8 +96,37 @@ impl<'a> Context<'a> {
             remote,
             renders: None,
             backfill: None,
+            is_open: None,
+            open_in_daw: None,
             notes: Arc::default(),
         }
+    }
+
+    /// Whether `path` appears to be currently open in `daw` (checking the injected test override first,
+    /// otherwise the DAW's own log under [`home_dir`]).
+    pub(crate) fn is_file_open(&self, daw: &dyn Daw, path: &Path) -> bool {
+        if let Some(check) = self.is_open {
+            return check(path);
+        }
+        let Some(home) = home_dir() else {
+            return false;
+        };
+        let Ok(state) = daw.log_open_set(&home) else {
+            return false;
+        };
+        state.running
+            && state
+                .set
+                .as_deref()
+                .is_some_and(|open| paths_match(open, path))
+    }
+
+    /// Launches `path` in the DAW (using the injected override when set, otherwise the OS file opener).
+    pub(crate) fn open_file(&self, path: &Path) -> Result<(), String> {
+        if let Some(open) = self.open_in_daw {
+            return open(path);
+        }
+        launch_in_os(path)
     }
 
     /// A line on stderr. A stderr that cannot be written to is not a reason to fail the command.
@@ -163,6 +206,69 @@ fn one_line(error: &str) -> String {
         .map(str::trim)
         .collect::<Vec<_>>()
         .join(": ")
+}
+
+/// Compares two filesystem paths, canonicalising when possible and normalising separators,
+/// Windows verbatim prefixes (`\\?\`), and platform case-sensitivity.
+pub(crate) fn paths_match(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        let resolved = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let text = resolved.to_string_lossy();
+        let stripped = text
+            .strip_prefix(r"\\?\UNC\")
+            .map(|rest| format!(r"\\{rest}"))
+            .or_else(|| text.strip_prefix(r"\\?\").map(str::to_string))
+            .unwrap_or_else(|| text.into_owned());
+        let unified = stripped.replace('\\', "/");
+        if cfg!(any(target_os = "windows", target_os = "macos")) {
+            unified.to_lowercase()
+        } else {
+            unified
+        }
+    };
+    norm(a) == norm(b)
+}
+
+/// Opens `path` using the platform's file opener so the associated DAW opens the set.
+fn launch_in_os(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("open")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|error| error.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("open exited with {status}"))
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // `explorer.exe` launches `.als` with its registered DAW without invoking `cmd.exe`.
+        let _child = Command::new("explorer.exe")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _child = Command::new("xdg-open")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -829,7 +829,12 @@ fn checkout_onto_an_existing_branch_or_a_missing_b_writes_nothing() {
     assert_eq!(files(&fixture), before);
 
     let output = fixture.dit(&["checkout", &first[..8]]);
-    assert_eq!(output.status.code(), Some(2), "clap refuses a missing -b");
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "a commit prefix without -b is treated as an unknown branch"
+    );
+    assert!(stderr(&output).contains(&first[..8]), "{}", stderr(&output));
     assert_eq!(files(&fixture), before);
 }
 
@@ -1736,4 +1741,54 @@ fn commit_with_ai_uses_the_configured_openai_compatible_endpoint() {
         log["commits"][0]["message"],
         "structure: bumped tempo to 128"
     );
+}
+
+#[test]
+fn branch_delete_refuses_file_reported_open_in_live_log() {
+    let fixture = Fixture::new();
+    fixture.dit(&["init"]);
+    fixture.dit(&["commit", "--no-push", "-m", "base", EMPTY]);
+    let created = fixture.json(&["branch", "live-open", "--set", EMPTY]);
+    assert_eq!(created["file"], "Empty Set @live-open.als");
+
+    let branch_file = fixture.dir.join("Empty Set @live-open.als");
+    let prefs_dir = if cfg!(target_os = "macos") {
+        fixture.home.join("Library/Preferences/Ableton/Live 12.4.0")
+    } else if cfg!(target_os = "windows") {
+        fixture
+            .home
+            .join("AppData/Roaming/Ableton/Live 12.4.0/Preferences")
+    } else {
+        fixture.home.join(".config/Ableton/Live 12.4.0")
+    };
+    fs::create_dir_all(&prefs_dir).unwrap();
+    let log_text = format!(
+        "2026-11-29T10:00:00.000000: info: Started: Live 12.4.0 Build: 2026-01-01\n\
+         2026-11-29T10:00:01.000000: info: Loading document \"{}\"\n",
+        branch_file.display()
+    );
+    fs::write(prefs_dir.join("Log.txt"), log_text).unwrap();
+
+    // While Live's Log.txt reports the branch file open, `dit branch -d` refuses!
+    let refused = fixture.dit(&["branch", "-d", "live-open"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(
+        stderr(&refused).contains("open in the DAW"),
+        "{}",
+        stderr(&refused)
+    );
+    assert!(branch_file.is_file());
+
+    // Once Live exits in Log.txt, `dit branch -d` succeeds and removes the file.
+    let closed_log = format!(
+        "2026-11-29T10:00:00.000000: info: Started: Live 12.4.0 Build: 2026-01-01\n\
+         2026-11-29T10:00:01.000000: info: Loading document \"{}\"\n\
+         2026-11-29T10:05:00.000000: info: Live App: GlobalExit(): Start\n",
+        branch_file.display()
+    );
+    fs::write(prefs_dir.join("Log.txt"), closed_log).unwrap();
+
+    let deleted = fixture.dit(&["branch", "-d", "live-open"]);
+    assert!(deleted.status.success(), "{}", stderr(&deleted));
+    assert!(!branch_file.exists());
 }
