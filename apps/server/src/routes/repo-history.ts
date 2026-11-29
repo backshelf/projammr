@@ -28,7 +28,12 @@ import {
   recordSegments,
   segmentsPushedSchema,
 } from "../db/queries/segments.js";
-import { diffStates, saveDiffSchema } from "../lib/save-diff.js";
+import {
+  deepDiffResponseSchema,
+  deepDiffStates,
+  diffStates,
+  saveDiffSchema,
+} from "../lib/save-diff.js";
 import {
   describer,
   errors,
@@ -307,6 +312,32 @@ export function sessionHistoryRoutes(): Hono<AuthedEnv> {
         c,
         saveDiffSchema,
         await diffStates(c.req.valid("param").id, from, to)
+      );
+    }
+  );
+
+  app.get(
+    "/:id/deep-diff",
+    describe(
+      "Compute a structured deep diff between two states of a session from " +
+        "their stored dit trees and Text leaves (never reading opaque Blob " +
+        "leaves). Each of `from` and `to` is `save:<id>` or `commit:<id>`. " +
+        'Returns `status: "ok"` with the `DeepDiff`, `status: "pruned"` ' +
+        'when either save\'s content is not stored, or `status: "unavailable"` ' +
+        "when a save is unreadable or has no structured tree. A reference " +
+        "outside the session is a 404.",
+      { schema: deepDiffResponseSchema, description: "Deep diff computed" },
+      400,
+      404
+    ),
+    idParam(),
+    validator("query", diffQuerySchema),
+    async (c) => {
+      const { from, to } = c.req.valid("query");
+      return respond(
+        c,
+        deepDiffResponseSchema,
+        await deepDiffStates(c.req.valid("param").id, from, to)
       );
     }
   );

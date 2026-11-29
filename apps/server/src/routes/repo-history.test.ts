@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { zstdCompressSync } from "node:zlib";
 import { repoObjects, saveObjects } from "../db/schema/objects.js";
 import { saveFile } from "../lib/dit.js";
+import { clearDeepDiffCache } from "../lib/save-diff.js";
 import { objectKey, storedFilePath } from "../lib/storage.js";
 import { saves } from "../db/schema/saves.js";
 import { sessions } from "../db/schema/sessions.js";
@@ -1513,6 +1514,495 @@ describe("repo history", () => {
       await expectAccess(
         "GET",
         `/sessions/${set.sessionId}/diff?from=save:${saveA!.id}&to=save:${saveB!.id}`,
+        { viewer: 200, editor: 200, owner: 200 }
+      );
+    });
+  });
+
+  describe("GET /sessions/:id/deep-diff", () => {
+    const enc = new TextEncoder();
+
+    const encodeU32 = (value: number) => {
+      const buf = new Uint8Array(4);
+      new DataView(buf.buffer).setUint32(0, value, true);
+      return buf;
+    };
+
+    const encodeOptStr = (value?: string) => {
+      if (value === undefined) return Uint8Array.of(0);
+      const bytes = enc.encode(value);
+      return Buffer.concat([
+        Uint8Array.of(1),
+        encodeU32(bytes.byteLength),
+        bytes,
+      ]);
+    };
+
+    const encodeTree = (
+      parts: {
+        kind: 0 | 1 | 2;
+        tag?: string;
+        id?: string;
+        leaves: { kind: 0 | 1; tag?: string; hash: string }[];
+      }[]
+    ) =>
+      Buffer.concat([
+        Uint8Array.of(1),
+        encodeU32(parts.length),
+        ...parts.map((part) =>
+          Buffer.concat([
+            Uint8Array.of(part.kind),
+            encodeOptStr(part.tag),
+            encodeOptStr(part.id),
+            encodeU32(part.leaves.length),
+            ...part.leaves.map((leaf) =>
+              Buffer.concat([
+                Uint8Array.of(leaf.kind),
+                encodeOptStr(leaf.tag),
+                Buffer.from(leaf.hash, "hex"),
+              ])
+            ),
+          ])
+        ),
+      ]);
+
+    const deepMeta = (trackName: string, kickObjectHash: string) => ({
+      tempo: "124",
+      timeSignature: "4/4",
+      rootNote: "C",
+      scale: "Minor",
+      tracksCount: 3,
+      scenesCount: 4,
+      dawVersion: "12.1",
+      samplePaths: ["Samples/Imported/kick.wav"],
+      structure: {
+        tracks: [
+          { id: 10, kind: "group", name: "SYNTHS", devices: [] },
+          {
+            id: 1,
+            groupId: 10,
+            kind: "midi",
+            name: trackName,
+            devices: ["Glue Compressor", "Serum 2"],
+          },
+          { id: 20, kind: "return", name: "A Reverb", devices: [] },
+        ],
+      },
+      samples: [
+        {
+          path: "Samples/Imported/kick.wav",
+          kind: "project" as const,
+          relative: "Samples/Imported/kick.wav",
+          object: kickObjectHash,
+          size: 1024,
+        },
+      ],
+    });
+
+    it("computes DeepDiff via dit.wasm v2 without reading Blob leaves and caches hits in the LRU", async () => {
+      requireProject();
+      clearDeepDiffCache();
+      const set = await adoptNewSet(suite, "Deep diff e2e");
+
+      const gap = objectRecord(
+        `<LiveSet><Locators><Locators><Locator Id="0"><Time Value="0" /><Name Value="Intro" /></Locator><Locator Id="1"><Time Value="64" /><Name Value="Chorus" /></Locator></Locators></Locators></LiveSet>`,
+        1
+      );
+      const beforeHeadChunk1 = objectRecord(
+        `<MidiTrack Id="1"><DeviceChain><Mixer><Speaker><Manual Value="true" /></Speaker><Volume><Manual Value="1.0" /></Volume><Pan><Manual Value="0.0" /></Pan><Sends><TrackSendHolder Id="0"><Send><Manual Value="0.0" /></Send></TrackSendHolder></Sends></Mixer><Devices><GlueCompressor Id="1"><On><Manual Value="true" /></On><Threshold><Manual Value="-10" /></Threshold></GlueCompressor>`,
+        1
+      );
+      const beforeHeadChunk2 = objectRecord(
+        `<PluginDevice Id="2"><PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" /><Preset><Vst3Preset Id=""><ProcessorState>`,
+        1
+      );
+      const beforeHeadChunked = objectRecord(
+        Buffer.concat([
+          Buffer.from(beforeHeadChunk1.hash, "hex"),
+          Buffer.from(beforeHeadChunk2.hash, "hex"),
+        ]),
+        2
+      );
+      const beforeTail = objectRecord(
+        `</ProcessorState></Vst3Preset></Preset></Vst3PluginInfo></PluginDesc></PluginDevice></Devices><MainSequencer><ClipSlotList><ClipSlot Id="0"><Value><MidiClip Id="1"><Name Value="Chorus Chords" /><CurrentStart Value="64" /><CurrentEnd Value="80" /><Notes><KeyTracks><KeyTrack Id="0"><Notes><MidiNoteEvent Time="0" Duration="1" Velocity="100" /></Notes><MidiKey Value="60" /></KeyTrack></KeyTracks></Notes></MidiClip></Value></ClipSlot></ClipSlotList></MainSequencer></DeviceChain></MidiTrack>`,
+        1
+      );
+
+      const afterHead = objectRecord(
+        `<MidiTrack Id="1"><DeviceChain><Mixer><Speaker><Manual Value="false" /></Speaker><Volume><Manual Value="0.501187" /></Volume><Pan><Manual Value="0.5" /></Pan><Sends><TrackSendHolder Id="0"><Send><Manual Value="0.4" /></Send></TrackSendHolder></Sends></Mixer><Devices><GlueCompressor Id="1"><On><Manual Value="false" /></On><Threshold><Manual Value="-18" /></Threshold></GlueCompressor><PluginDevice Id="2"><PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" /><Preset><Vst3Preset Id=""><ProcessorState>`,
+        1
+      );
+      const afterTail = objectRecord(
+        `</ProcessorState></Vst3Preset></Preset></Vst3PluginInfo></PluginDesc></PluginDevice></Devices><MainSequencer><ClipSlotList><ClipSlot Id="0"><Value><MidiClip Id="1"><Name Value="Chorus Chords" /><CurrentStart Value="64" /><CurrentEnd Value="80" /><Notes><KeyTracks><KeyTrack Id="0"><Notes><MidiNoteEvent Time="0" Duration="2" Velocity="100" /></Notes><MidiKey Value="60" /></KeyTrack><KeyTrack Id="1"><Notes><MidiNoteEvent Time="0" Duration="2" Velocity="100" /></Notes><MidiKey Value="64" /></KeyTrack><KeyTrack Id="2"><Notes><MidiNoteEvent Time="0" Duration="2" Velocity="100" /></Notes><MidiKey Value="67" /></KeyTrack></KeyTracks></Notes></MidiClip></Value></ClipSlot></ClipSlotList></MainSequencer></DeviceChain></MidiTrack>`,
+        1
+      );
+
+      const masterBefore = objectRecord(
+        `<MainTrack><DeviceChain><Devices><Eq8 Id="1"><On><Manual Value="true" /></On></Eq8></Devices></DeviceChain></MainTrack>`,
+        1
+      );
+      const masterAfter = objectRecord(
+        `<MainTrack><DeviceChain><Devices><Limiter Id="2"><On><Manual Value="true" /></On></Limiter></Devices></DeviceChain></MainTrack>`,
+        1
+      );
+
+      const blobBefore = objectRecord("opaque-vst3-plugin-state-v1", 1);
+      const blobAfter = objectRecord("opaque-vst3-plugin-state-v2", 1);
+      const sideBefore = objectRecord("side-before", 1);
+      const sideAfter = objectRecord("side-after", 1);
+
+      const fromTree = objectRecord(
+        encodeTree([
+          { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
+          {
+            kind: 1,
+            tag: "MidiTrack",
+            id: "1",
+            leaves: [
+              { kind: 0, hash: beforeHeadChunked.hash },
+              { kind: 1, tag: "ProcessorState", hash: blobBefore.hash },
+              { kind: 0, hash: beforeTail.hash },
+            ],
+          },
+          {
+            kind: 2,
+            tag: "MainTrack",
+            leaves: [{ kind: 0, hash: masterBefore.hash }],
+          },
+        ]),
+        3
+      );
+      const toTree = objectRecord(
+        encodeTree([
+          { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
+          {
+            kind: 1,
+            tag: "MidiTrack",
+            id: "1",
+            leaves: [
+              { kind: 0, hash: afterHead.hash },
+              { kind: 1, tag: "ProcessorState", hash: blobAfter.hash },
+              { kind: 0, hash: afterTail.hash },
+            ],
+          },
+          {
+            kind: 2,
+            tag: "MainTrack",
+            leaves: [{ kind: 0, hash: masterAfter.hash }],
+          },
+        ]),
+        3
+      );
+
+      const allRecords = [
+        gap,
+        beforeHeadChunk1,
+        beforeHeadChunk2,
+        beforeHeadChunked,
+        beforeTail,
+        afterHead,
+        afterTail,
+        masterBefore,
+        masterAfter,
+        blobBefore,
+        blobAfter,
+        sideBefore,
+        sideAfter,
+        fromTree,
+        toTree,
+      ];
+
+      try {
+        for (const rec of allRecords) {
+          await acceptRecord(set.repoId, owner.userId, rec);
+        }
+
+        const saveA = savePayload("dd-a", T0, {
+          tree: fromTree.hash,
+          side: sideBefore.hash,
+          meta: deepMeta("Synth 1", hashOf("kick-v1")),
+          samples: deepMeta("Synth 1", hashOf("kick-v1")).samples,
+        });
+        const saveB = savePayload("dd-b", T0 + MINUTE, {
+          tree: toTree.hash,
+          side: sideAfter.hash,
+          meta: deepMeta("Lead", hashOf("kick-v2")),
+          samples: deepMeta("Lead", hashOf("kick-v2")).samples,
+        });
+        expect((await pushSaves(suite, set, "main", [saveA])).status).toBe(200);
+        expect((await pushSaves(suite, set, "idea", [saveB])).status).toBe(200);
+
+        const cA = commitPayload("dd-ca", null, [saveA], {
+          saves: [
+            {
+              hash: saveA.hash,
+              objects: [
+                fromTree.hash,
+                sideBefore.hash,
+                gap.hash,
+                beforeHeadChunked.hash,
+                beforeHeadChunk1.hash,
+                beforeHeadChunk2.hash,
+                blobBefore.hash,
+                beforeTail.hash,
+                masterBefore.hash,
+              ],
+            },
+          ],
+        });
+        const cB = commitPayload("dd-cb", cA.hash, [saveB], {
+          saves: [
+            {
+              hash: saveB.hash,
+              objects: [
+                toTree.hash,
+                sideAfter.hash,
+                gap.hash,
+                afterHead.hash,
+                blobAfter.hash,
+                afterTail.hash,
+                masterAfter.hash,
+              ],
+            },
+          ],
+        });
+        expect((await pushCommits(suite, set, "main", [cA])).status).toBe(201);
+        expect((await pushCommits(suite, set, "idea", [cB])).status).toBe(201);
+
+        const [rowA, rowB] = await savesOf(set.sessionId);
+        const [commitB] = await db
+          .select({ id: commits.id })
+          .from(commits)
+          .where(eq(commits.hash, cB.hash));
+
+        // Prove LeafKind::Blob objects are NEVER read: delete both Blob files
+        // from disk before requesting the deep diff.
+        await rm(storedFilePath(objectKey(blobBefore.hash)), { force: true });
+        await rm(storedFilePath(objectKey(blobAfter.hash)), { force: true });
+
+        const url = `/sessions/${set.sessionId}/deep-diff?from=save:${rowA!.id}&to=commit:${commitB!.id}`;
+        const res = await request("viewer", url);
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body).toMatchObject({
+          status: "ok",
+          fromSaveId: rowA!.id,
+          toSaveId: rowB!.id,
+          diff: {
+            truncated: false,
+            samplesReplaced: ["kick.wav"],
+          },
+        });
+        expect(body.diff.tracks).toHaveLength(1);
+        expect(body.diff.tracks[0]).toMatchObject({
+          id: 1,
+          name: "Lead",
+          previousName: "Synth 1",
+          kind: "midi",
+          status: "changed",
+          groupPath: ["SYNTHS"],
+          mixer: {
+            volumeDb: { from: 0, to: -6 },
+            pan: { from: 0, to: 0.5 },
+            muted: { from: false, to: true },
+            sends: [{ target: "A Reverb", fromDb: null, toDb: -8 }],
+          },
+          devices: [
+            {
+              name: "Glue Compressor",
+              tag: "GlueCompressor",
+              status: "changed",
+              isPlugin: false,
+              bypassed: { from: false, to: true },
+              params: [{ name: "Threshold", from: "-10", to: "-18" }],
+              blobChanged: false,
+              rackChanged: false,
+            },
+            {
+              name: "Serum 2",
+              tag: "PluginDevice",
+              status: "changed",
+              isPlugin: true,
+              params: [],
+              blobChanged: true,
+              rackChanged: false,
+            },
+          ],
+          clips: [
+            {
+              kind: "midi",
+              name: "Chorus Chords",
+              status: "changed",
+              barRange: [17, 21],
+              locator: "Chorus",
+              contentChanged: true,
+              midiSummary: {
+                noteCountBefore: 1,
+                noteCountAfter: 3,
+                minKey: 60,
+                maxKey: 67,
+                maxPolyphony: 3,
+              },
+            },
+          ],
+        });
+        expect(body.diff.sections).toEqual([
+          {
+            tag: "MainTrack",
+            status: "changed",
+            devices: [
+              {
+                name: "Limiter",
+                tag: "Limiter",
+                status: "added",
+                isPlugin: false,
+                params: [],
+                blobChanged: false,
+                rackChanged: false,
+              },
+              {
+                name: "EQ Eight",
+                tag: "Eq8",
+                status: "removed",
+                isPlugin: false,
+                params: [],
+                blobChanged: false,
+                rackChanged: false,
+              },
+            ],
+            automation: [],
+            details: [],
+          },
+        ]);
+
+        // Prove LRU cache hit: remove a required Text leaf file from disk; the
+        // cached (fromSaveId, toSaveId) response still returns "ok" without
+        // touching disk, whereas clearing the cache causes a reload attempt
+        // that degrades cleanly to "unavailable".
+        await rm(storedFilePath(objectKey(afterHead.hash)), { force: true });
+        const cached = await request("viewer", url);
+        expect(cached.status).toBe(200);
+        expect(await cached.json()).toEqual(body);
+
+        clearDeepDiffCache();
+        const uncached = await request("viewer", url);
+        expect(uncached.status).toBe(200);
+        expect(await uncached.json()).toEqual({
+          status: "unavailable",
+          fromSaveId: rowA!.id,
+          toSaveId: rowB!.id,
+          reason: expect.any(String),
+          diff: null,
+        });
+      } finally {
+        clearDeepDiffCache();
+        await removeObjects(allRecords.map((r) => r.hash));
+      }
+    });
+
+    it("returns pruned when either save has contentState !== stored without reading objects", async () => {
+      requireProject();
+      clearDeepDiffCache();
+      const set = await adoptNewSet(suite, "Deep diff pruned");
+      const a = savePayload("ddp-a", T0);
+      const b = savePayload("ddp-b", T0 + MINUTE);
+      await pushSaves(suite, set, "main", [a, b]);
+      const [saveA, saveB] = await savesOf(set.sessionId);
+
+      // Both saves have contentState = "none".
+      const noneRes = await request(
+        "viewer",
+        `/sessions/${set.sessionId}/deep-diff?from=save:${saveA!.id}&to=save:${saveB!.id}`
+      );
+      expect(noneRes.status).toBe(200);
+      expect(await noneRes.json()).toEqual({
+        status: "pruned",
+        fromSaveId: saveA!.id,
+        toSaveId: saveB!.id,
+        reason: expect.any(String),
+        diff: null,
+      });
+
+      // Mark saveA stored and saveB explicitly pruned.
+      await db
+        .update(saves)
+        .set({ contentState: "stored" })
+        .where(eq(saves.id, saveA!.id));
+      await db
+        .update(saves)
+        .set({ contentState: "pruned" })
+        .where(eq(saves.id, saveB!.id));
+
+      const prunedRes = await request(
+        "viewer",
+        `/sessions/${set.sessionId}/deep-diff?from=save:${saveA!.id}&to=save:${saveB!.id}`
+      );
+      expect(prunedRes.status).toBe(200);
+      expect(await prunedRes.json()).toEqual({
+        status: "pruned",
+        fromSaveId: saveA!.id,
+        toSaveId: saveB!.id,
+        reason: expect.stringContaining("pruned"),
+        diff: null,
+      });
+    });
+
+    it("returns unavailable for unreadable or raw saves and 400/404 for bad refs and access control", async () => {
+      requireProject();
+      clearDeepDiffCache();
+      const set = await adoptNewSet(suite, "Deep diff unavailable");
+      const other = await adoptNewSet(suite, "Deep diff foreign");
+      const a = savePayload("ddu-a", T0);
+      const raw = savePayload("ddu-raw", T0 + MINUTE, {
+        tree: null,
+        side: null,
+        raw: hashOf("raw-leaf"),
+        unreadable: true,
+      });
+      const foreign = savePayload("ddu-foreign", T0);
+      await pushSaves(suite, set, "main", [a, raw]);
+      await pushSaves(suite, other, "main", [foreign]);
+      const [saveA, saveRaw] = await savesOf(set.sessionId);
+      const [saveForeign] = await savesOf(other.sessionId);
+
+      await db
+        .update(saves)
+        .set({ contentState: "stored" })
+        .where(inArray(saves.id, [saveA!.id, saveRaw!.id]));
+
+      const unavail = await request(
+        "viewer",
+        `/sessions/${set.sessionId}/deep-diff?from=save:${saveA!.id}&to=save:${saveRaw!.id}`
+      );
+      expect(unavail.status).toBe(200);
+      expect(await unavail.json()).toEqual({
+        status: "unavailable",
+        fromSaveId: saveA!.id,
+        toSaveId: saveRaw!.id,
+        reason: expect.any(String),
+        diff: null,
+      });
+
+      expect(
+        (
+          await request(
+            "viewer",
+            `/sessions/${set.sessionId}/deep-diff?from=bad&to=save:${saveA!.id}`
+          )
+        ).status
+      ).toBe(400);
+      expect(
+        (
+          await request(
+            "viewer",
+            `/sessions/${set.sessionId}/deep-diff?from=save:${saveA!.id}&to=save:${saveForeign!.id}`
+          )
+        ).status
+      ).toBe(404);
+
+      await expectAccess(
+        "GET",
+        `/sessions/${set.sessionId}/deep-diff?from=save:${saveA!.id}&to=save:${saveRaw!.id}`,
         { viewer: 200, editor: 200, owner: 200 }
       );
     });

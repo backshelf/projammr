@@ -11,7 +11,12 @@ import {
   stateRefSchema,
 } from "../../db/queries/commits.js";
 import { savesQuerySchema } from "../../db/queries/pagination.js";
-import { diffStates, saveDiffSchema } from "../../lib/save-diff.js";
+import {
+  deepDiffResponseSchema,
+  deepDiffStates,
+  diffStates,
+  saveDiffSchema,
+} from "../../lib/save-diff.js";
 import {
   getRepo,
   listRepos,
@@ -157,18 +162,32 @@ const diffCommitsTool = defineTool({
   title: "Diff two states of a session",
   description:
     "What changed between two states of a session, across branches, in the shape the web's diff draws " +
-    "(chips, readouts, tracks, samples). `from` and `to` are `save:<id>` or `commit:<id>`; a commit stands for the save it names.",
+    "(chips, readouts, tracks, samples). `from` and `to` are `save:<id>` or `commit:<id>`; a commit stands for the save it names. " +
+    "Pass `deep: true` to also include structured deep diff detail (mixer, devices, parameters, clips, automation) or its pruned/unavailable status.",
   scope: "read",
   idempotent: true,
   input: z.object({
     sessionId: z.number().int(),
     from: stateRefSchema,
     to: stateRefSchema,
+    deep: z
+      .boolean()
+      .optional()
+      .describe(
+        "Include structured deep diff detail computed from stored save trees, or pruned/unavailable status."
+      ),
   }),
-  output: saveDiffSchema,
-  run: async (actor, { sessionId, from, to }) => {
+  output: saveDiffSchema.extend({
+    deep: deepDiffResponseSchema.optional(),
+  }),
+  run: async (actor, { sessionId, from, to, deep }) => {
     await requireEntity(actor, "session", sessionId, "viewer");
-    return diffStates(sessionId, from, to);
+    const summary = await diffStates(sessionId, from, to);
+    if (!deep) return summary;
+    return {
+      ...summary,
+      deep: await deepDiffStates(sessionId, from, to),
+    };
   },
 });
 

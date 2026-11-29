@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { rm } from "node:fs/promises";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { commits } from "../../db/schema/repos.js";
 import { saves } from "../../db/schema/saves.js";
+import { clearDeepDiffCache } from "../../lib/save-diff.js";
+import { objectKey, storedFilePath } from "../../lib/storage.js";
 import {
   adoptNewSet,
   commitPayload,
@@ -14,6 +17,11 @@ import {
   savePayload,
   trackSeeds,
 } from "../../test/dit-history.js";
+import {
+  acceptRecord,
+  objectRecord,
+  removeObjects,
+} from "../../test/dit-objects.js";
 import { setupSuite } from "../../test/fixtures.js";
 import {
   callTool,
@@ -270,6 +278,32 @@ describe("repo tools over /api/mcp", () => {
     expect(diff.changed).toBe(true);
     expect(diff.chips.map((chip) => chip.label)).toContain("tempo 120 → 128");
     expect(diff.samples.added).toEqual(["kick.wav"]);
+    expect(diff).not.toHaveProperty("deep");
+
+    // Passing deep: true on an un-stored save attaches pruned status cleanly.
+    const prunedDeep = await callTool(token, "diff_commits", {
+      sessionId: set.sessionId,
+      from: `commit:${commitA!.id}`,
+      to: `save:${saveB!.id}`,
+      deep: true,
+    });
+    expect(
+      contentOf<{
+        deep?: {
+          status: string;
+          fromSaveId: number;
+          toSaveId: number;
+          reason?: string;
+          diff: unknown;
+        };
+      }>(prunedDeep.body).deep
+    ).toEqual({
+      status: "pruned",
+      fromSaveId: expect.any(Number),
+      toSaveId: saveB!.id,
+      reason: expect.any(String),
+      diff: null,
+    });
 
     const refused = await callTool(token, "diff_commits", {
       sessionId: set.sessionId,
@@ -277,6 +311,241 @@ describe("repo tools over /api/mcp", () => {
       to: `save:${foreignSave!.id}`,
     });
     expect((refused.body as ToolResult).result.isError).toBe(true);
+  });
+
+  it("diff_commits with deep: true attaches structured DeepDiff without reading Blob leaves", async () => {
+    suite.requireProject();
+    clearDeepDiffCache();
+    const enc = new TextEncoder();
+    const encodeU32 = (value: number) => {
+      const buf = new Uint8Array(4);
+      new DataView(buf.buffer).setUint32(0, value, true);
+      return buf;
+    };
+    const encodeOptStr = (value?: string) => {
+      if (value === undefined) return Uint8Array.of(0);
+      const bytes = enc.encode(value);
+      return Buffer.concat([
+        Uint8Array.of(1),
+        encodeU32(bytes.byteLength),
+        bytes,
+      ]);
+    };
+    const encodeTree = (
+      parts: {
+        kind: 0 | 1 | 2;
+        tag?: string;
+        id?: string;
+        leaves: { kind: 0 | 1; tag?: string; hash: string }[];
+      }[]
+    ) =>
+      Buffer.concat([
+        Uint8Array.of(1),
+        encodeU32(parts.length),
+        ...parts.map((part) =>
+          Buffer.concat([
+            Uint8Array.of(part.kind),
+            encodeOptStr(part.tag),
+            encodeOptStr(part.id),
+            encodeU32(part.leaves.length),
+            ...part.leaves.map((leaf) =>
+              Buffer.concat([
+                Uint8Array.of(leaf.kind),
+                encodeOptStr(leaf.tag),
+                Buffer.from(leaf.hash, "hex"),
+              ])
+            ),
+          ])
+        ),
+      ]);
+
+    const set = await adoptNewSet(suite, "MCP deep diff");
+    const gap = objectRecord(`<LiveSet/>`, 1);
+    const beforeHead = objectRecord(
+      `<MidiTrack Id="1"><DeviceChain><Mixer><Volume><Manual Value="1.0" /></Volume></Mixer><Devices><PluginDevice Id="2"><PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" /><Preset><Vst3Preset Id=""><ProcessorState>`,
+      1
+    );
+    const afterHead = objectRecord(
+      `<MidiTrack Id="1"><DeviceChain><Mixer><Volume><Manual Value="0.501187" /></Volume></Mixer><Devices><PluginDevice Id="2"><PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" /><Preset><Vst3Preset Id=""><ProcessorState>`,
+      1
+    );
+    const tail = objectRecord(
+      `</ProcessorState></Vst3Preset></Preset></Vst3PluginInfo></PluginDesc></PluginDevice></Devices></DeviceChain></MidiTrack>`,
+      1
+    );
+    const blobBefore = objectRecord("mcp-blob-v1", 1);
+    const blobAfter = objectRecord("mcp-blob-v2", 1);
+    const sideBefore = objectRecord("mcp-side-1", 1);
+    const sideAfter = objectRecord("mcp-side-2", 1);
+
+    const fromTree = objectRecord(
+      encodeTree([
+        { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
+        {
+          kind: 1,
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: 0, hash: beforeHead.hash },
+            { kind: 1, tag: "ProcessorState", hash: blobBefore.hash },
+            { kind: 0, hash: tail.hash },
+          ],
+        },
+      ]),
+      3
+    );
+    const toTree = objectRecord(
+      encodeTree([
+        { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
+        {
+          kind: 1,
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: 0, hash: afterHead.hash },
+            { kind: 1, tag: "ProcessorState", hash: blobAfter.hash },
+            { kind: 0, hash: tail.hash },
+          ],
+        },
+      ]),
+      3
+    );
+
+    const records = [
+      gap,
+      beforeHead,
+      afterHead,
+      tail,
+      blobBefore,
+      blobAfter,
+      sideBefore,
+      sideAfter,
+      fromTree,
+      toTree,
+    ];
+
+    try {
+      for (const rec of records) {
+        await acceptRecord(set.repoId, owner.userId, rec);
+      }
+      const meta = (tempo: string) => ({
+        tempo,
+        timeSignature: "4/4",
+        rootNote: null,
+        scale: null,
+        tracksCount: 1,
+        scenesCount: 0,
+        dawVersion: "12.1",
+        structure: {
+          tracks: [{ id: 1, kind: "midi", name: "Lead", devices: ["Serum 2"] }],
+        },
+        samplePaths: [],
+      });
+      const a = savePayload("mcp-dd-a", T0, {
+        tree: fromTree.hash,
+        side: sideBefore.hash,
+        meta: meta("120"),
+      });
+      const b = savePayload("mcp-dd-b", T0 + MINUTE, {
+        tree: toTree.hash,
+        side: sideAfter.hash,
+        meta: meta("124"),
+      });
+      await pushSaves(suite, set, "main", [a, b]);
+      const cA = commitPayload("mcp-dd-ca", null, [a], {
+        saves: [
+          {
+            hash: a.hash,
+            objects: [
+              fromTree.hash,
+              sideBefore.hash,
+              gap.hash,
+              beforeHead.hash,
+              blobBefore.hash,
+              tail.hash,
+            ],
+          },
+        ],
+      });
+      const cB = commitPayload("mcp-dd-cb", cA.hash, [b], {
+        saves: [
+          {
+            hash: b.hash,
+            objects: [
+              toTree.hash,
+              sideAfter.hash,
+              gap.hash,
+              afterHead.hash,
+              blobAfter.hash,
+              tail.hash,
+            ],
+          },
+        ],
+      });
+      expect((await pushCommits(suite, set, "main", [cA, cB])).status).toBe(
+        201
+      );
+
+      // Delete Blob files on disk to verify MCP deep diff never reads them.
+      await rm(storedFilePath(objectKey(blobBefore.hash)), { force: true });
+      await rm(storedFilePath(objectKey(blobAfter.hash)), { force: true });
+
+      const saveA = await saveOf(set.sessionId, a.hash);
+      const saveB = await saveOf(set.sessionId, b.hash);
+      const token = await mintMcpToken(owner, ["read"]);
+      const { body } = await callTool(token, "diff_commits", {
+        sessionId: set.sessionId,
+        from: `save:${saveA!.id}`,
+        to: `save:${saveB!.id}`,
+        deep: true,
+      });
+
+      const result = contentOf<{
+        from: number;
+        to: number;
+        changed: boolean;
+        deep: {
+          status: string;
+          fromSaveId: number;
+          toSaveId: number;
+          diff: {
+            tracks: {
+              name: string;
+              mixer?: { volumeDb?: { from: number | null; to: number | null } };
+              devices: { name: string; blobChanged: boolean }[];
+            }[];
+          };
+        };
+      }>(body);
+      expect(result.from).toBe(saveA!.id);
+      expect(result.to).toBe(saveB!.id);
+      expect(result.changed).toBe(true);
+      expect(result.deep).toMatchObject({
+        status: "ok",
+        fromSaveId: saveA!.id,
+        toSaveId: saveB!.id,
+        diff: {
+          truncated: false,
+          tracks: [
+            {
+              id: 1,
+              name: "Lead",
+              mixer: { volumeDb: { from: 0, to: -6 } },
+              devices: [
+                expect.objectContaining({
+                  name: "Serum 2",
+                  isPlugin: true,
+                  blobChanged: true,
+                }),
+              ],
+            },
+          ],
+        },
+      });
+    } finally {
+      clearDeepDiffCache();
+      await removeObjects(records.map((r) => r.hash));
+    }
   });
 
   it("get_commit answers one commit with the saves it covers and their meta", async () => {
