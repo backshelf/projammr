@@ -25,6 +25,12 @@ export function artUrl(assetPath: string, width?: number): string {
   return `dit-art://localhost/static/${path}${query}`;
 }
 
+/** The host operating system running the dit app. */
+export type Platform = "macos" | "windows" | "linux";
+
+/** Host facts supplied by the Rust side so the panel adapts shortcuts, copy, and OS-specific controls. */
+export type Host = { platform: Platform };
+
 export type AuthState =
   /** No sign-in stored. */
   | "signed-out"
@@ -33,7 +39,7 @@ export type AuthState =
   | "signed-in"
   /** The hub refused the stored sign-in. */
   | "revoked"
-  /** The Keychain would not give the token up. */
+  /** The OS credential store would not give the token up. */
   | "keychain-locked";
 
 export type Auth = {
@@ -264,7 +270,7 @@ export type Settings = {
   autostart: boolean;
   /** The configured machine name; the computer's name until one is chosen. */
   machineName: string;
-  /** Where `dit` is linked on the PATH (`/usr/local/bin/dit`) once it points at this app's cli; null before. */
+  /** Where `dit` is installed on the PATH once it points at this app's cli; null before. */
   cliInstalled: string | null;
   /** What the render watcher never looks in, whatever the person says: names and kinds of name. Read-only. */
   builtInExcluded: string[];
@@ -405,6 +411,7 @@ export type BackfillStanding = { state: "running" | "paused" };
 
 /** The whole of what the panel shows. The Rust side owns it; the panel derives its screen from it. */
 export type Snapshot = {
+  host: Host;
   auth: Auth;
   machine: Machine;
   connection: Connection;

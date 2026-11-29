@@ -1,4 +1,5 @@
 import type { Snapshot } from "../ipc";
+import { platformMeta } from "../platform";
 
 /** One line the set screen holds while a state lasts. */
 export type StatusLine = {
@@ -28,16 +29,19 @@ function stopped(text: string): string {
  * Live runs without dit's script, so nothing changes in the skyline before a save.
  */
 export function liveLines(
-  snapshot: Pick<Snapshot, "live" | "script">
+  snapshot: Pick<Snapshot, "live" | "script"> & Partial<Pick<Snapshot, "host">>
 ): StatusLine[] {
   if (!snapshot.live) {
     return [{ key: "live", text: "Live isn't running.", tone: "info" }];
   }
   if (snapshot.script.state !== "connected") {
+    const menu = platformMeta(
+      snapshot.host?.platform ?? "macos"
+    ).liveSettingsMenu;
     return [
       {
         key: "script",
-        text: "Live\u2019s dit script isn\u2019t enabled. Enable it in Live \u203a Settings \u203a Link, Tempo & MIDI for live changes.",
+        text: `Live\u2019s dit script isn\u2019t enabled. Enable it in ${menu} for live changes.`,
         tone: "info",
       },
     ];

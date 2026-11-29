@@ -36,6 +36,7 @@ import { ErrorLine } from "../error-line";
 import type {
   LlmProvider,
   LlmSettings,
+  Platform,
   SettingChange,
   Settings as SettingsValues,
   SettingValues,
@@ -45,6 +46,7 @@ import type {
 import type { SettingsTab } from "../panel-actions";
 import { PanelHead } from "../panel-head";
 import { PanelInput } from "../panel-input";
+import { platformMeta } from "../platform";
 import { ForgetList } from "../settings/forget-list";
 import { PathList } from "../settings/path-list";
 import { humanizeFingerprint, shortenHome } from "../settings/paths";
@@ -71,7 +73,7 @@ function useSetting<K extends WritableSettingKey>(
   return { set, error };
 }
 
-/** Everything the app lets the person change, grouped into three compact tabs inside the 400px popover. */
+/** Everything the app lets the person change, grouped into compact tabs inside the 400px popover. */
 export function Settings({
   snapshot,
   initialTab = "general",
@@ -79,12 +81,14 @@ export function Settings({
 }: {
   snapshot: Pick<
     Snapshot,
-    "auth" | "machine" | "settings" | "script" | "permissions"
+    "host" | "auth" | "machine" | "settings" | "script" | "permissions"
   >;
   initialTab?: SettingsTab;
   flushTop?: boolean;
 }): JSX.Element {
   const { settings } = snapshot;
+  const platform = snapshot.host.platform;
+  const meta = platformMeta(platform);
   const [tabState, setTabState] = useState<{
     initial: SettingsTab;
     tab: SettingsTab;
@@ -137,8 +141,9 @@ export function Settings({
         <ShortcutSetting
           shortcut={settings.shortcut}
           error={settings.shortcutError}
+          platform={platform}
         />
-        <CliSetting installedAt={settings.cliInstalled} />
+        <CliSetting installedAt={settings.cliInstalled} platform={platform} />
       </TabsContent>
 
       <TabsContent value="bounces" className="flex flex-col">
@@ -148,7 +153,7 @@ export function Settings({
           label="Watch for bounces in"
           paths={settings.watchRoots}
           home={settings.home}
-          emptyNotice="Watching entire home folder (~/). Add folders to narrow where dit looks."
+          emptyNotice={meta.emptyWatchRootsNotice}
         />
         <ExcludedSetting
           builtIn={settings.builtInExcluded}
@@ -165,14 +170,20 @@ export function Settings({
       </TabsContent>
 
       <TabsContent value="live" className="flex flex-col">
-        <ScriptSetting script={snapshot.script} home={settings.home} />
-        <PermissionsSetting
-          screenRecording={snapshot.permissions.screenRecording}
+        <ScriptSetting
+          script={snapshot.script}
+          home={settings.home}
+          platform={platform}
         />
+        {meta.hasMacPermissions && (
+          <PermissionsSetting
+            screenRecording={snapshot.permissions.screenRecording}
+          />
+        )}
       </TabsContent>
 
       <TabsContent value="ai" className="flex flex-col">
-        <LlmSettingsSection llm={settings.llm} />
+        <LlmSettingsSection llm={settings.llm} platform={platform} />
       </TabsContent>
     </Tabs>
   );
@@ -319,10 +330,12 @@ function AutostartSetting({ autostart }: { autostart: boolean }): JSX.Element {
 function ShortcutSetting({
   shortcut,
   error: unregistered,
+  platform,
 }: {
   shortcut: string | null;
   /** Why the app could not register `shortcut`, when it could not. */
   error: string | null;
+  platform: Platform;
 }): JSX.Element {
   const id = useId();
   const { set, error } = useSetting("shortcut");
@@ -337,6 +350,7 @@ function ShortcutSetting({
         <ShortcutRecorder
           id={`${id}-recorder`}
           accelerator={shortcut}
+          platform={platform}
           onCapture={(accelerator) => void set(accelerator)}
           onClear={() => void set(null)}
           onRefusal={setRefusal}
@@ -605,11 +619,15 @@ function NeverHereSetting({
 }
 
 /** What the script row says for each state of the script, and what its button is called. */
-function scriptRow(script: Snapshot["script"]): {
+function scriptRow(
+  script: Snapshot["script"],
+  platform: Platform
+): {
   facts: string;
   description: string;
   action: "Install" | "Reinstall";
 } {
+  const menu = platformMeta(platform).liveSettingsMenu;
   switch (script.state) {
     case "connected":
       return {
@@ -620,15 +638,13 @@ function scriptRow(script: Snapshot["script"]): {
     case "installed":
       return {
         facts: "Installed · Not connected",
-        description:
-          "Live's dit script isn't enabled. Enable it in Live › Settings › Link, Tempo & MIDI for live changes.",
+        description: `Live's dit script isn't enabled. Enable it in ${menu} for live changes.`,
         action: "Reinstall",
       };
     case "not-installed":
       return {
         facts: "Not installed",
-        description:
-          "Install dit's script into Live's User Library, then enable it in Live › Settings › Link, Tempo & MIDI.",
+        description: `Install dit's script into Live's User Library, then enable it in ${menu}.`,
         action: "Install",
       };
     case "live-not-found":
@@ -644,13 +660,15 @@ function scriptRow(script: Snapshot["script"]): {
 function ScriptSetting({
   script,
   home,
+  platform,
 }: {
   script: Snapshot["script"];
   home: string;
+  platform: Platform;
 }): JSX.Element {
   const id = useId();
   const { run, pending, error } = useCommand();
-  const { facts, description, action } = scriptRow(script);
+  const { facts, description, action } = scriptRow(script, platform);
 
   return (
     <SettingRow
@@ -684,8 +702,10 @@ function ScriptSetting({
 
 function CliSetting({
   installedAt,
+  platform,
 }: {
   installedAt: string | null;
+  platform: Platform;
 }): JSX.Element {
   const id = useId();
   const { run, pending, error } = useCommand();
@@ -695,8 +715,11 @@ function CliSetting({
       <SettingRow
         id={id}
         label="Command-line tool"
-        control={
-          <span className="font-mono text-micro text-ink-soft">
+        description={
+          <span
+            title={installedAt}
+            className="font-mono [overflow-wrap:anywhere]"
+          >
             Installed at {installedAt}
           </span>
         }
@@ -709,7 +732,7 @@ function CliSetting({
     <SettingRow
       id={id}
       label="Install the dit command"
-      description="Links dit into /usr/local/bin so a terminal can run it. macOS asks for an administrator once."
+      description={platformMeta(platform).cliInstallDescription}
       control={
         <Button
           variant="outline"
@@ -802,7 +825,14 @@ const LLM_PROVIDER_DEFAULTS: Record<
   },
 };
 
-function LlmSettingsSection({ llm }: { llm: LlmSettings }): JSX.Element {
+function LlmSettingsSection({
+  llm,
+  platform,
+}: {
+  llm: LlmSettings;
+  platform: Platform;
+}): JSX.Element {
+  const meta = platformMeta(platform);
   const providerId = useId();
   const modelId = useId();
   const urlId = useId();
@@ -955,10 +985,14 @@ function LlmSettingsSection({ llm }: { llm: LlmSettings }): JSX.Element {
             labelFor={`${keyId}-input`}
             description={
               preset.requiresKey
-                ? "Stored in macOS Keychain, never written to config.toml."
-                : "Optional for local servers. Stored in macOS Keychain when set."
+                ? `Stored in ${meta.credentialStoreDescription}, never written to config.toml.`
+                : `Optional for local servers. Stored in ${meta.credentialStoreDescription} when set.`
             }
-            facts={llm.hasApiKey ? "Stored in Keychain" : undefined}
+            facts={
+              llm.hasApiKey
+                ? `Stored in ${meta.credentialStoreShort}`
+                : undefined
+            }
             error={keyCommand.error}
           >
             <div className="flex items-center gap-1.5">

@@ -370,4 +370,39 @@ describe("Panel", () => {
     });
     await waitFor(() => expect(document.activeElement).toBe(commitBox));
   });
+
+  test("renders platform-specific Settings shortcut in menu and responds to Ctrl+, on Windows and Linux", async () => {
+    for (const spec of [
+      {
+        platform: "macos" as const,
+        shortcut: "⌘,",
+        eventInit: { key: ",", metaKey: true },
+      },
+      {
+        platform: "windows" as const,
+        shortcut: "Ctrl+,",
+        eventInit: { key: ",", ctrlKey: true },
+      },
+      {
+        platform: "linux" as const,
+        shortcut: "Ctrl+,",
+        eventInit: { key: ",", ctrlKey: true },
+      },
+    ]) {
+      mockApp(signedIn({ host: { platform: spec.platform } }));
+      showPanel();
+      await screen.findByRole("heading", { name: "science123" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+      const settingsItem = await screen.findByRole("menuitem", {
+        name: /^Settings/,
+      });
+      expect(settingsItem.textContent).toContain(spec.shortcut);
+      fireEvent.keyDown(window, { key: "Escape" });
+
+      fireEvent.keyDown(window, spec.eventInit);
+      await screen.findByRole("heading", { name: "Settings" });
+      await teardown();
+    }
+  });
 });

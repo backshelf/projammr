@@ -8,13 +8,26 @@ import {
 } from "react";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 
-/** What a screen with something to commit hands the panel: take `⌘↩`, and let go of it when the screen goes. */
+import type { Platform } from "./ipc";
+import { ariaModShortcut, formatModShortcut } from "./platform";
+
+/** What a screen with something to commit hands the panel: take `mod+Enter`, and let go of it when the screen goes. */
 export type ClaimCommit = (run: () => void) => () => void;
 
+/** Display badge for the commit shortcut (`⌘↩` on macOS, `Ctrl+Enter` on Windows & Linux). */
+export function commitShortcutLabel(platform: Platform): string {
+  return formatModShortcut("Enter", platform);
+}
+
+/** `aria-keyshortcuts` value for the commit shortcut (`Meta+Enter` on macOS, `Control+Enter` on Windows & Linux). */
+export function commitShortcutAria(platform: Platform): string {
+  return ariaModShortcut("Enter", platform);
+}
+
 /**
- * Holds the one handler `⌘↩` runs. The panel owns the window's single keymap, which treats a key it matched as
- * handled, so the commit box cannot listen for the key itself: it claims the key here, and the panel runs the claim.
- * Returns the claim to provide below and the function the keymap's `commit` command calls.
+ * Holds the one handler `mod+Enter` (`⌘↩` / `Ctrl+Enter`) runs. The panel owns the window's single keymap, which
+ * treats a key it matched as handled, so the commit box cannot listen for the key itself: it claims the key here, and
+ * the panel runs the claim. Returns the claim to provide below and the function the keymap's `commit` command calls.
  */
 export function useCommitShortcutSlot(): {
   claim: ClaimCommit;
@@ -40,7 +53,7 @@ const CommitShortcutContext = createContext<ClaimCommit | null>(null);
 /** Provides the claim `useCommitShortcutSlot` returned to every screen below it. */
 export const CommitShortcutProvider = CommitShortcutContext.Provider;
 
-/** Makes `⌘↩` run `run` for as long as the caller is mounted. */
+/** Makes `mod+Enter` (`⌘↩` / `Ctrl+Enter`) run `run` for as long as the caller is mounted. */
 export function useCommitShortcut(run: () => void): void {
   const claim = use(CommitShortcutContext);
   if (!claim) throw new Error("CommitShortcutProvider is missing.");

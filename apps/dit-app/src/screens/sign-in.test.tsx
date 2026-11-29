@@ -52,6 +52,30 @@ describe("SignIn", () => {
     expect(
       screen.getByText("dit can't read its sign-in from the Keychain.")
     ).toBeTruthy();
+
+    await teardown();
+    mockApp(base);
+    renderScreen(
+      <SignIn auth={auth({ state: "keychain-locked" })} platform="windows" />,
+      "home",
+      "windows"
+    );
+    expect(
+      screen.getByText(
+        "dit can't read its sign-in from Windows Credential Manager."
+      )
+    ).toBeTruthy();
+
+    await teardown();
+    mockApp(base);
+    renderScreen(
+      <SignIn auth={auth({ state: "keychain-locked" })} platform="linux" />,
+      "home",
+      "linux"
+    );
+    expect(
+      screen.getByText("dit can't read its sign-in from the system keyring.")
+    ).toBeTruthy();
   });
 
   test("handles device-code signing-in state (copy, reopen, cancel) and limits menu to Quit", async () => {

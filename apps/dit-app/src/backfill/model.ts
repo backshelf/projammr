@@ -12,6 +12,8 @@ import type {
   BackfillTarget,
   BackfillView,
 } from "../backfill-ipc";
+import type { Platform } from "../ipc";
+import { formatModShortcut } from "../platform";
 import type { PickerOption } from "./picker";
 
 /** "1 set", "8 sets"; with `format`, the number in the viewer's grouping ("3,412 saves"). */
@@ -131,15 +133,17 @@ export function setDoubtLine(set: BackfillSet): string | null {
 /** The storage line in the Check footer. */
 export function storageLine(
   storage: BackfillStorage,
-  format: Formatters
+  format: Formatters,
+  platform: Platform = "macos"
 ): string {
   const needs = format.bytes(storage.bytes, 1);
   if (storage.remaining === null) {
     return `Needs ${needs}. No storage limit on this instance.`;
   }
   const left = format.bytes(storage.remaining, 1);
+  const backKey = formatModShortcut("[", platform);
   return storage.bytes > storage.remaining
-    ? `These folders need ${needs} and you have ${left} left. Go back (⌘[) to untick folders until they fit.`
+    ? `These folders need ${needs} and you have ${left} left. Go back (${backKey}) to untick folders until they fit.`
     : `Needs ${needs} of your ${left} left.`;
 }
 

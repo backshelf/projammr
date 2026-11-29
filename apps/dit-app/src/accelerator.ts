@@ -1,8 +1,11 @@
 /**
  * The global shortcut as the app registers it: modifiers in the order Ctrl, Alt, Shift, Super, then the key, joined
  * with `+` ("Alt+Shift+D"). The key is named from the physical key (`KeyboardEvent.code`), so Option's alternate
- * characters on a Mac cannot change what was pressed.
+ * characters on macOS cannot change what was pressed.
  */
+
+import type { Platform } from "./ipc";
+import { platformMeta } from "./platform";
 
 /** The press a recorder reads off a keydown: a shortcut, or why this press cannot be one. */
 export type Capture = { accelerator: string } | { refusal: string };
@@ -43,9 +46,10 @@ const LETTER = /^Key([A-Z])$/;
 const DIGIT = /^Digit([0-9])$/;
 const FUNCTION_KEY = /^F([1-9]|1[0-9]|2[0-4])$/;
 
-/** What a shortcut needs besides its key, said in the keys' own glyphs. */
-export const NEEDS_A_MODIFIER =
-  "A shortcut needs ⌃, ⌥ or ⌘ held with the key, or it would fire while you type.";
+/** What a shortcut needs besides its key, phrased in the host platform's modifier labels. */
+export function needsModifierMessage(platform: Platform = "macos"): string {
+  return platformMeta(platform).needsModifierMessage;
+}
 
 function keyOf(code: string): string | null {
   const letter = LETTER.exec(code);
@@ -61,7 +65,10 @@ function keyOf(code: string): string | null {
  * is still reaching for the rest, and a refusal for a press that would fire while typing: a global shortcut needs
  * Ctrl, Alt or Super (F1 to F24 excepted), and Shift alone is a capital letter.
  */
-export function captureShortcut(press: PressLike): Capture | null {
+export function captureShortcut(
+  press: PressLike,
+  platform: Platform = "macos"
+): Capture | null {
   const key = keyOf(press.code);
   if (key === null) return null;
   if (
@@ -70,7 +77,7 @@ export function captureShortcut(press: PressLike): Capture | null {
     !press.metaKey &&
     !FUNCTION_KEY.test(key)
   ) {
-    return { refusal: NEEDS_A_MODIFIER };
+    return { refusal: needsModifierMessage(platform) };
   }
   const parts = [
     press.ctrlKey && "Ctrl",
@@ -82,19 +89,11 @@ export function captureShortcut(press: PressLike): Capture | null {
   return { accelerator: parts.join("+") };
 }
 
-const GLYPHS: Readonly<Record<string, string>> = {
-  Ctrl: "⌃",
-  Alt: "⌥",
-  Shift: "⇧",
-  Super: "⌘",
+const SHARED_KEY_CAPS: Readonly<Record<string, string>> = {
   Up: "↑",
   Down: "↓",
   Left: "←",
   Right: "→",
-  Enter: "↵",
-  Backspace: "⌫",
-  Space: "space",
-  Delete: "del",
   Comma: ",",
   Period: ".",
   Slash: "/",
@@ -108,7 +107,50 @@ const GLYPHS: Readonly<Record<string, string>> = {
   Backquote: "`",
 };
 
-/** An accelerator as the key caps that print it: "Alt+Shift+D" is ⌥, ⇧, D. */
-export function shortcutCaps(accelerator: string): string[] {
-  return accelerator.split("+").map((part) => GLYPHS[part] ?? part);
+const APPLE_KEY_CAPS: Readonly<Record<string, string>> = {
+  ...SHARED_KEY_CAPS,
+  Enter: "↵",
+  Backspace: "⌫",
+  Space: "space",
+  Delete: "del",
+};
+
+const PC_KEY_CAPS: Readonly<Record<string, string>> = {
+  ...SHARED_KEY_CAPS,
+  Enter: "Enter",
+  Backspace: "Backspace",
+  Space: "Space",
+  Delete: "Del",
+};
+
+/**
+ * An accelerator as the key caps that print it on `platform`:
+ * `"Alt+Shift+D"` is `["⌥", "⇧", "D"]` on macOS and `["Alt", "Shift", "D"]` on Windows & Linux.
+ */
+export function shortcutCaps(
+  accelerator: string,
+  platform: Platform = "macos"
+): string[] {
+  const meta = platformMeta(platform);
+  const keys = meta.appleShortcuts ? APPLE_KEY_CAPS : PC_KEY_CAPS;
+  return accelerator.split("+").map((part) => {
+    if (
+      part === "Ctrl" ||
+      part === "Alt" ||
+      part === "Shift" ||
+      part === "Super"
+    ) {
+      return meta.modifiers[part];
+    }
+    return keys[part] ?? part;
+  });
+}
+
+/** Formats an accelerator as a single display string: `"⌥⇧D"` on macOS, `"Alt+Shift+D"` on Windows & Linux. */
+export function formatShortcut(
+  accelerator: string,
+  platform: Platform = "macos"
+): string {
+  const caps = shortcutCaps(accelerator, platform);
+  return platformMeta(platform).appleShortcuts ? caps.join("") : caps.join("+");
 }

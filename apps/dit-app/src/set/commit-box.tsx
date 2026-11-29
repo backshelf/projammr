@@ -7,11 +7,16 @@ import { Textarea } from "@workspace/ui/components/textarea";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 
 import { call } from "../bridge";
-import { useCommitShortcut } from "../commit-shortcut";
+import {
+  commitShortcutAria,
+  commitShortcutLabel,
+  useCommitShortcut,
+} from "../commit-shortcut";
 import { ErrorLine } from "../error-line";
 import { useFocusTarget } from "../focus-target";
-import type { Clause, LlmSettings } from "../ipc";
+import type { Clause, LlmSettings, Platform } from "../ipc";
 import { useOptionalPanelActions } from "../panel-actions";
+import { usePlatform } from "../platform";
 import { describeFailure, useCommand } from "../use-command";
 import {
   following,
@@ -31,7 +36,7 @@ function startingBox(clauses: readonly Clause[], appDraft: string): Composer {
 /**
  * The commit box: the message in a textarea, the suggestion's clauses as chips that drop their words from it and put
  * them back, an optional on-demand AI generate button, the line that says what a commit is for, the refusal when the
- * commit is turned down, and the button (`⌘↩` does the same). Key it by the set and its head commit: its draft
+ * commit is turned down, and the button (`mod+Enter` does the same). Key it by the set and its head commit: its draft
  * belongs to the app (`set_draft` / `Snapshot.draft`), so screen changes keep what was written and any commit (from
  * the panel or the cli) clears it. Until the person types, the text is the suggestion and follows it as saves arrive;
  * once they have, the text is theirs.
@@ -42,6 +47,7 @@ export function CommitBox({
   appDraft,
   firstCommit,
   llm,
+  platform,
 }: {
   /** The set file's path, which names the draft and the commit. */
   set: string;
@@ -50,11 +56,14 @@ export function CommitBox({
   appDraft: string;
   firstCommit: boolean;
   llm: LlmSettings;
+  platform?: Platform;
 }): JSX.Element {
   const helpId = useId();
   const errorId = useId();
   const focusTarget = useFocusTarget();
   const actions = useOptionalPanelActions();
+  const hostPlatform = usePlatform();
+  const resolvedPlatform = platform ?? hostPlatform;
   const { run, pending, error } = useCommand();
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -163,11 +172,12 @@ export function CommitBox({
         <Button
           size="lg"
           disabled={pending || generating}
+          aria-keyshortcuts={commitShortcutAria(resolvedPlatform)}
           onClick={() => void commit()}
         >
           {pending ? "Committing\u2026" : "Commit"}
-          <Kbd variant="bare" className="text-inherit opacity-70">
-            {"\u2318\u21a9"}
+          <Kbd variant="bare" aria-hidden className="text-inherit opacity-70">
+            {commitShortcutLabel(resolvedPlatform)}
           </Kbd>
         </Button>
       </div>

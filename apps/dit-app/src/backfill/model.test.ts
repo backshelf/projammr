@@ -101,6 +101,16 @@ describe("backfill model", () => {
     expect(storageLine({ bytes: 14.2 * GB, remaining: 9.8 * GB }, format)).toBe(
       "These folders need 14.2 GB and you have 9.8 GB left. Go back (⌘[) to untick folders until they fit."
     );
+    expect(
+      storageLine({ bytes: 14.2 * GB, remaining: 9.8 * GB }, format, "windows")
+    ).toBe(
+      "These folders need 14.2 GB and you have 9.8 GB left. Go back (Ctrl+[) to untick folders until they fit."
+    );
+    expect(
+      storageLine({ bytes: 14.2 * GB, remaining: 9.8 * GB }, format, "linux")
+    ).toBe(
+      "These folders need 14.2 GB and you have 9.8 GB left. Go back (Ctrl+[) to untick folders until they fit."
+    );
     expect(storageLine({ bytes: 14.2 * GB, remaining: null }, format)).toBe(
       "Needs 14.2 GB. No storage limit on this instance."
     );

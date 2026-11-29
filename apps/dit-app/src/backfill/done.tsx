@@ -14,6 +14,7 @@ import { m, OPTICAL, useReducedMotion } from "@workspace/ui/lib/motion";
 
 import type { BackfillView } from "../backfill-ipc";
 import { ErrorLine } from "../error-line";
+import { ariaModShortcut, formatModShortcut, usePlatform } from "../platform";
 import type { BackfillActions } from "./actions";
 import { useReported } from "./reported";
 import { failedFolders, readout } from "./model";
@@ -56,6 +57,7 @@ export function Done({
   actions: BackfillActions;
 }): JSX.Element {
   const format = useFormat();
+  const platform = usePlatform();
   const reported = useReported();
   const readoutId = useId();
   const failed = failedFolders(view.folders);
@@ -116,13 +118,13 @@ export function Done({
         <Button
           size="lg"
           autoFocus
-          aria-keyshortcuts="Meta+Enter"
+          aria-keyshortcuts={ariaModShortcut("Enter", platform)}
           aria-describedby={readoutId}
           onClick={() => void actions.close()}
         >
           Done
           <Kbd variant="bare" aria-hidden className="text-inherit opacity-70">
-            {"\u2318\u21a9"}
+            {formatModShortcut("Enter", platform)}
           </Kbd>
         </Button>
       </footer>

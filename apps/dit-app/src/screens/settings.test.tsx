@@ -347,4 +347,108 @@ describe("Settings", () => {
     ]);
     expect(argsOf(calls, "test_llm")).toHaveLength(1);
   });
+
+  test("adapts shortcuts, CLI install, permissions visibility, Live menu path, and credential store copy per platform", async () => {
+    for (const spec of [
+      {
+        platform: "macos" as const,
+        shortcutText: "⌥⇧D",
+        refusalText: /⌃, ⌥ or ⌘/,
+        cliText: /\/usr\/local\/bin/,
+        watchEmpty: /home folder \(~\/\)/,
+        liveMenu: /Live › Settings › Link, Tempo & MIDI/,
+        hasPermissions: true,
+        keyDesc: "Stored in macOS Keychain, never written to config.toml.",
+        keyFact: "Stored in Keychain",
+      },
+      {
+        platform: "windows" as const,
+        shortcutText: "Alt+Shift+D",
+        refusalText: /Ctrl, Alt or Win/,
+        cliText: /%LOCALAPPDATA%\\dit\\bin/,
+        watchEmpty: /^Watching entire home folder\. Add folders/,
+        liveMenu: /Options › Settings › Link, Tempo & MIDI/,
+        hasPermissions: false,
+        keyDesc:
+          "Stored in Windows Credential Manager, never written to config.toml.",
+        keyFact: "Stored in Windows Credential Manager",
+      },
+      {
+        platform: "linux" as const,
+        shortcutText: "Alt+Shift+D",
+        refusalText: /Ctrl, Alt or Super/,
+        cliText: /~\/\.local\/bin/,
+        watchEmpty: /home folder \(~\/\)/,
+        liveMenu: /Options › Settings › Link, Tempo & MIDI/,
+        hasPermissions: false,
+        keyDesc: "Stored in the system keyring, never written to config.toml.",
+        keyFact: "Stored in system keyring",
+      },
+    ]) {
+      const snapshot = settingsOf(
+        {
+          shortcut: "Alt+Shift+D",
+          cliInstalled: null,
+          watchRoots: [],
+          llm: {
+            provider: "openrouter",
+            baseUrl: "",
+            model: "",
+            hasApiKey: true,
+            ready: true,
+          },
+        },
+        {
+          host: { platform: spec.platform },
+          script: { state: "not-installed", live: null, path: null },
+          permissions: { screenRecording: false },
+        }
+      );
+      mockApp(snapshot);
+      renderScreen(
+        <Settings snapshot={snapshot} initialTab="general" />,
+        "settings",
+        spec.platform
+      );
+
+      const shortcutBtn = screen.getByRole("button", {
+        name: /^Global shortcut:/,
+      });
+      expect(shortcutBtn.textContent).toBe(spec.shortcutText);
+      fireEvent.click(shortcutBtn);
+      fireEvent.keyDown(
+        screen.getByRole("button", {
+          name: "Press the new keys for the global shortcut",
+        }),
+        { key: "d", code: "KeyD" }
+      );
+      expect(screen.getByRole("alert").textContent).toMatch(spec.refusalText);
+      expect(screen.getByText(spec.cliText)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("tab", { name: "Bounces" }));
+      expect(screen.getByText(spec.watchEmpty)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("tab", { name: "Live" }));
+      expect(screen.getByText(spec.liveMenu)).toBeTruthy();
+      if (spec.hasPermissions) {
+        expect(screen.getByText(/Screen Recording:/)).toBeTruthy();
+        expect(screen.getByText(/macOS asks before dit reads/)).toBeTruthy();
+        expect(
+          screen.getByRole("button", { name: "Open System Settings" })
+        ).toBeTruthy();
+      } else {
+        expect(screen.queryByText(/Screen Recording/)).toBeNull();
+        expect(screen.queryByText(/macOS asks before dit reads/)).toBeNull();
+        expect(
+          screen.queryByRole("button", { name: "Open System Settings" })
+        ).toBeNull();
+      }
+
+      fireEvent.click(screen.getByRole("tab", { name: "AI" }));
+      expect(screen.getByText(spec.keyDesc)).toBeTruthy();
+      expect(screen.getByText(spec.keyFact)).toBeTruthy();
+
+      await teardown();
+    }
+  });
 });

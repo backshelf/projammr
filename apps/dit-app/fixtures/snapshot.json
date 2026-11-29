@@ -1,4 +1,7 @@
 {
+  "host": {
+    "platform": "macos"
+  },
   "auth": {
     "state": "signing-in",
     "host": "https://projammr.example",

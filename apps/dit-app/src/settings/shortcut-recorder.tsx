@@ -1,10 +1,12 @@
-import { useState, type JSX, type KeyboardEvent } from "react";
+import { Fragment, useState, type JSX, type KeyboardEvent } from "react";
 import { IconX } from "@tabler/icons-react";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Kbd } from "@workspace/ui/components/kbd";
 
-import { captureShortcut, shortcutCaps } from "../accelerator";
+import { captureShortcut, formatShortcut, shortcutCaps } from "../accelerator";
+import type { Platform } from "../ipc";
+import { platformMeta, usePlatform } from "../platform";
 
 /**
  * Records the panel's global shortcut by pressing it. While recording the button takes every key (only Tab passes,
@@ -17,6 +19,7 @@ import { captureShortcut, shortcutCaps } from "../accelerator";
 export function ShortcutRecorder({
   id,
   accelerator,
+  platform,
   onCapture,
   onClear,
   onRefusal,
@@ -24,12 +27,16 @@ export function ShortcutRecorder({
 }: {
   id: string;
   accelerator: string | null;
+  platform?: Platform;
   onCapture: (accelerator: string) => void;
   onClear: () => void;
   /** Why the last press cannot be a shortcut; null once recording ends. */
   onRefusal: (refusal: string | null) => void;
   describedBy?: string;
 }): JSX.Element {
+  const hostPlatform = usePlatform();
+  const resolvedPlatform = platform ?? hostPlatform;
+  const apple = platformMeta(resolvedPlatform).appleShortcuts;
   const [recording, setRecording] = useState(false);
 
   function stop(): void {
@@ -46,7 +53,7 @@ export function ShortcutRecorder({
       stop();
       return;
     }
-    const capture = captureShortcut(event);
+    const capture = captureShortcut(event, resolvedPlatform);
     if (capture === null) return;
     if ("refusal" in capture) {
       onRefusal(capture.refusal);
@@ -55,6 +62,13 @@ export function ShortcutRecorder({
     stop();
     onCapture(capture.accelerator);
   }
+
+  const spokenShortcut =
+    accelerator === null
+      ? "none"
+      : apple
+        ? accelerator
+        : formatShortcut(accelerator, resolvedPlatform);
 
   return (
     <div className="flex items-center gap-1">
@@ -65,7 +79,7 @@ export function ShortcutRecorder({
         aria-label={
           recording
             ? "Press the new keys for the global shortcut"
-            : `Global shortcut: ${accelerator ?? "none"}. Press to change it.`
+            : `Global shortcut: ${spokenShortcut}. Press to change it.`
         }
         onClick={() => setRecording(true)}
         onKeyDown={onKeyDown}
@@ -76,10 +90,15 @@ export function ShortcutRecorder({
           <span className="text-ink-soft">Press keys…</span>
         ) : accelerator ? (
           <span className="flex items-center gap-0.5">
-            {shortcutCaps(accelerator).map((cap) => (
-              <Kbd key={cap} variant="bare">
-                {cap}
-              </Kbd>
+            {shortcutCaps(accelerator, resolvedPlatform).map((cap, index) => (
+              <Fragment key={cap}>
+                {index > 0 && !apple && (
+                  <span aria-hidden className="text-ink-soft">
+                    +
+                  </span>
+                )}
+                <Kbd variant="bare">{cap}</Kbd>
+              </Fragment>
             ))}
           </span>
         ) : (

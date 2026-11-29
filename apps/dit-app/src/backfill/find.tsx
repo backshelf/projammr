@@ -7,6 +7,7 @@ import { Input } from "@workspace/ui/components/input";
 import { Kbd } from "@workspace/ui/components/kbd";
 
 import type { BackfillView } from "../backfill-ipc";
+import { ariaModShortcut, formatModShortcut, usePlatform } from "../platform";
 import type { BackfillActions } from "./actions";
 import { Frame } from "./frame";
 import { FolderList, type FolderListRow } from "./folder-list";
@@ -21,6 +22,7 @@ function Roots({
   roots: readonly string[];
   actions: BackfillActions;
 }): JSX.Element {
+  const platform = usePlatform();
   return (
     <div className="flex flex-col gap-2 border-b border-rule p-3">
       {roots.length > 0 && (
@@ -44,14 +46,14 @@ function Roots({
         variant="outline"
         size="lg"
         autoFocus
-        aria-keyshortcuts="Meta+O"
+        aria-keyshortcuts={ariaModShortcut("O", platform)}
         className="self-start"
         onClick={() => void actions.chooseRoots(roots)}
       >
         <IconFolderPlus />
         Choose folders…
         <Kbd variant="bare" aria-hidden className="text-inherit opacity-70">
-          ⌘O
+          {formatModShortcut("O", platform)}
         </Kbd>
       </Button>
     </div>
@@ -87,6 +89,7 @@ export function Find({
   actions: BackfillActions;
 }): JSX.Element {
   const format = useFormat();
+  const platform = usePlatform();
   const [filter, setFilter] = useState("");
   const tickableFolders = useMemo(() => tickable(view.folders), [view.folders]);
   const ticked = useMemo(
@@ -194,12 +197,12 @@ export function Find({
         <Button
           size="lg"
           disabled={ticked.length === 0}
-          aria-keyshortcuts="Meta+Enter"
+          aria-keyshortcuts={ariaModShortcut("Enter", platform)}
           onClick={next}
         >
           Next
           <Kbd variant="bare" aria-hidden className="text-inherit opacity-70">
-            {"\u2318\u21a9"}
+            {formatModShortcut("Enter", platform)}
           </Kbd>
         </Button>
       }

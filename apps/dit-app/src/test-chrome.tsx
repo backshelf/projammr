@@ -7,23 +7,27 @@ import {
 } from "./commit-shortcut";
 import { ErrorLine } from "./error-line";
 import { FocusTargetProvider, useFocusOnShow } from "./focus-target";
+import type { Platform } from "./ipc";
 import {
   PanelActionsProvider,
   type PanelActions,
   type SettingsTab,
 } from "./panel-actions";
 import { usePanelKeys } from "./keymap";
+import { PlatformProvider } from "./platform";
 import type { Nav } from "./screen";
 
 /**
- * The panel's navigation and its `⌘↩`, as the panel holds them, for a screen rendered on its own: a key pressed in
- * the screen reaches the same keymap the panel installs.
+ * The panel's navigation and its `mod+Enter`, as the panel holds them, for a screen rendered on its own: a key pressed
+ * in the screen reaches the same keymap the panel installs.
  */
 export function Chrome({
   nav: start,
+  platform = "macos",
   children,
 }: {
   nav: Nav;
+  platform?: Platform;
   children: ReactElement;
 }): ReactElement {
   const [nav, setNav] = useState<Nav>(start);
@@ -48,14 +52,16 @@ export function Chrome({
   );
   return (
     <MotionProvider>
-      <FocusTargetProvider value={focusTarget}>
-        <CommitShortcutProvider value={commitShortcut.claim}>
-          <PanelActionsProvider value={actions}>
-            <ErrorLine error={reported} />
-            {children}
-          </PanelActionsProvider>
-        </CommitShortcutProvider>
-      </FocusTargetProvider>
+      <PlatformProvider value={platform}>
+        <FocusTargetProvider value={focusTarget}>
+          <CommitShortcutProvider value={commitShortcut.claim}>
+            <PanelActionsProvider value={actions}>
+              <ErrorLine error={reported} />
+              {children}
+            </PanelActionsProvider>
+          </CommitShortcutProvider>
+        </FocusTargetProvider>
+      </PlatformProvider>
     </MotionProvider>
   );
 }

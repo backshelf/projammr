@@ -221,5 +221,15 @@ describe("Check", () => {
       expect(argsOf(calls, "backfill_back")).toHaveLength(2);
       expect(argsOf(calls, "backfill_close")).toHaveLength(1);
     });
+
+    await teardown();
+    mockBackfillApp(checkView());
+    renderWindow(checkView(), "windows");
+    const backBtn = screen.getByRole("button", { name: "Back" });
+    const startBtn = screen.getByRole("button", { name: "Start" });
+    expect(backBtn.textContent).toContain("Ctrl+[");
+    expect(backBtn.getAttribute("aria-keyshortcuts")).toBe("Control+[");
+    expect(startBtn.textContent).toContain("Ctrl+Enter");
+    expect(startBtn.getAttribute("aria-keyshortcuts")).toBe("Control+Enter");
   });
 });

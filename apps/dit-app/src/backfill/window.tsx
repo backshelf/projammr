@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import type { BackfillFolder, BackfillView } from "../backfill-ipc";
+import { detectPlatform, PlatformProvider } from "../platform";
 import { useBackfillActions } from "./actions";
 import { Check } from "./check";
 import { Done } from "./done";
@@ -103,5 +104,9 @@ export function BackfillRoot({
       </p>
     );
   }
-  return <BackfillWindow view={view} />;
+  return (
+    <PlatformProvider value={detectPlatform()}>
+      <BackfillWindow view={view} />
+    </PlatformProvider>
+  );
 }

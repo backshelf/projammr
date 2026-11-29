@@ -5,21 +5,22 @@ import { Field, FieldLabel } from "@workspace/ui/components/field";
 
 import { call } from "../bridge";
 import { ErrorLine } from "../error-line";
-import type { Auth } from "../ipc";
+import type { Auth, Platform } from "../ipc";
 import { PanelHead } from "../panel-head";
 import { PanelInput } from "../panel-input";
+import { platformMeta, usePlatform } from "../platform";
 import { useFocusTarget } from "../focus-target";
 import { useCommand } from "../use-command";
 
 /** What the head says of each state before the person is signed in; the waiting state speaks in the body. */
-function ledeOf(auth: Auth): string | null {
+function ledeOf(auth: Auth, platform: Platform): string | null {
   switch (auth.state) {
     case "signed-out":
       return "Not signed in.";
     case "revoked":
       return `Signed out of ${auth.host ?? "the instance"}. Sign in to keep pushing.`;
     case "keychain-locked":
-      return "dit can't read its sign-in from the Keychain.";
+      return `dit can't read its sign-in from ${platformMeta(platform).credentialStoreInSentence}.`;
     case "signing-in":
     case "signed-in":
       return null;
@@ -31,12 +32,24 @@ function ledeOf(auth: Auth): string | null {
  * code and Open again, and the two reasons a sign-in that existed is gone. Approval happens in the browser; this
  * screen never sees a credential.
  */
-export function SignIn({ auth }: { auth: Auth }): JSX.Element {
+export function SignIn({
+  auth,
+  platform,
+}: {
+  auth: Auth;
+  platform?: Platform;
+}): JSX.Element {
+  const hostPlatform = usePlatform();
+  const resolvedPlatform = platform ?? hostPlatform;
   const waiting = auth.state === "signing-in";
 
   return (
     <div className="flex flex-col gap-4">
-      <PanelHead title="Sign in" lede={ledeOf(auth)} signedIn={false} />
+      <PanelHead
+        title="Sign in"
+        lede={ledeOf(auth, resolvedPlatform)}
+        signedIn={false}
+      />
       {waiting ? <Waiting auth={auth} /> : <InstanceForm auth={auth} />}
     </div>
   );

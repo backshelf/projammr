@@ -3,7 +3,7 @@ import { cleanup, render, type RenderResult } from "@testing-library/react";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import fixture from "../fixtures/snapshot.json";
-import type { Auth, Snapshot } from "./ipc";
+import type { Auth, Platform, Snapshot } from "./ipc";
 import { Chrome } from "./test-chrome";
 import type { Nav } from "./screen";
 
@@ -73,7 +73,12 @@ export function argsOf(calls: Call[], command: string): unknown[] {
 /** Renders one screen with the providers the panel gives it. */
 export function renderScreen(
   screen: ReactElement,
-  nav: Nav = "home"
+  nav: Nav = "home",
+  platform: Platform = "macos"
 ): RenderResult {
-  return render(<Chrome nav={nav}>{screen}</Chrome>);
+  return render(
+    <Chrome nav={nav} platform={platform}>
+      {screen}
+    </Chrome>
+  );
 }

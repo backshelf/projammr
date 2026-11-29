@@ -17,6 +17,7 @@ import {
   usePanelActions,
   useUpdateState,
 } from "./panel-actions";
+import { formatModShortcut, usePlatform } from "./platform";
 import { UpdateItem } from "./update-offer";
 import { describeFailure } from "./use-command";
 
@@ -33,6 +34,7 @@ export function PanelMenu({
   blocking?: boolean;
 }): JSX.Element {
   const { nav, screen, go, report } = usePanelActions();
+  const platform = usePlatform();
   const update = useUpdateState();
   const backfill = useBackfillStanding();
 
@@ -91,7 +93,9 @@ export function PanelMenu({
             {!isBlocking && !onSettings && (
               <DropdownMenuItem onClick={() => go("settings")}>
                 Settings
-                <DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
+                <DropdownMenuShortcut>
+                  {formatModShortcut(",", platform)}
+                </DropdownMenuShortcut>
               </DropdownMenuItem>
             )}
             {!isBlocking && !onRepos && (

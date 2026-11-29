@@ -9,6 +9,7 @@ import {
   type BackfillFolderState,
   type BackfillView,
 } from "../backfill-ipc";
+import type { Platform } from "../ipc";
 import { WindowOf } from "./test-window";
 
 export { argsOf, teardown } from "../test-support";
@@ -121,6 +122,9 @@ export function mockBackfillApp(
 }
 
 /** Renders the window on `view`. */
-export function renderWindow(view: BackfillView): RenderResult {
-  return render(createElement(WindowOf, { view }));
+export function renderWindow(
+  view: BackfillView,
+  platform: Platform = "macos"
+): RenderResult {
+  return render(createElement(WindowOf, { view, platform }));
 }

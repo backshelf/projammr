@@ -11,6 +11,7 @@ import type {
   BackfillSet,
   BackfillView,
 } from "../backfill-ipc";
+import { ariaModShortcut, formatModShortcut, usePlatform } from "../platform";
 import type { BackfillActions } from "./actions";
 import { Frame } from "./frame";
 import { FolderList, type FolderListRow } from "./folder-list";
@@ -288,6 +289,7 @@ export function Check({
   actions: BackfillActions;
 }): JSX.Element {
   const format = useFormat();
+  const platform = usePlatform();
   const rows = useMemo<FolderListRow[]>(
     () =>
       view.folders.map((folder) => ({
@@ -314,7 +316,7 @@ export function Check({
         </Button>
       </span>
     ) : view.storage !== null && !isReading(view.folders) ? (
-      storageLine(view.storage, format)
+      storageLine(view.storage, format, platform)
     ) : null;
 
   return (
@@ -337,23 +339,23 @@ export function Check({
           <Button
             variant="outline"
             size="lg"
-            aria-keyshortcuts="Meta+["
+            aria-keyshortcuts={ariaModShortcut("[", platform)}
             onClick={() => void actions.back()}
           >
             Back
             <Kbd variant="bare" aria-hidden className="text-inherit opacity-70">
-              ⌘[
+              {formatModShortcut("[", platform)}
             </Kbd>
           </Button>
           <Button
             size="lg"
             disabled={!view.canStart}
-            aria-keyshortcuts="Meta+Enter"
+            aria-keyshortcuts={ariaModShortcut("Enter", platform)}
             onClick={start}
           >
             Start
             <Kbd variant="bare" aria-hidden className="text-inherit opacity-70">
-              {"\u2318\u21a9"}
+              {formatModShortcut("Enter", platform)}
             </Kbd>
           </Button>
         </>

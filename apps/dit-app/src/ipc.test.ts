@@ -6,6 +6,7 @@ import {
   type Clause,
   type Commands,
   type LlmProvider,
+  type Platform,
   type RenderState,
   type RestoreState,
   type SettingChange,
@@ -63,6 +64,7 @@ const _wrongValueSetting: SettingChange = { key: "maxUploadMb", value: "25" };
 void _readOnlySetting;
 void _wrongValueSetting;
 
+const PLATFORMS: Platform[] = ["macos", "windows", "linux"];
 const AUTH: Snapshot["auth"]["state"][] = [
   "signed-out",
   "signing-in",
@@ -131,6 +133,7 @@ const TRACK_KINDS: StructureTrack["kind"][] = [
 
 describe("IPC snapshot contract & artUrl", () => {
   test("fixtures/snapshot.json matches the Snapshot schema and union values", () => {
+    expect(PLATFORMS).toContain(fixture.host.platform as Platform);
     expect(AUTH).toContain(fixture.auth.state as Snapshot["auth"]["state"]);
     expect(CONNECTION).toContain(fixture.connection as Snapshot["connection"]);
     expect(["script", "log", "title", "saves"]).toContain(fixture.open.signal);

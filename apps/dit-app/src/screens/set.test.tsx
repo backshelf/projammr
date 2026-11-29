@@ -470,4 +470,50 @@ describe("SetScreen", () => {
       "Couldn't reach the LLM endpoint: connection refused"
     );
   });
+
+  test("adapts commit shortcut badge, Ctrl+Enter commit, and Live menu path across platforms", async () => {
+    for (const spec of [
+      {
+        platform: "macos" as const,
+        badge: "⌘↩",
+        aria: "Meta+Enter",
+        eventInit: { key: "Enter", metaKey: true },
+        menu: /Live › Settings › Link, Tempo & MIDI/,
+      },
+      {
+        platform: "windows" as const,
+        badge: "Ctrl+Enter",
+        aria: "Control+Enter",
+        eventInit: { key: "Enter", ctrlKey: true },
+        menu: /Options › Settings › Link, Tempo & MIDI/,
+      },
+      {
+        platform: "linux" as const,
+        badge: "Ctrl+Enter",
+        aria: "Control+Enter",
+        eventInit: { key: "Enter", ctrlKey: true },
+        menu: /Options › Settings › Link, Tempo & MIDI/,
+      },
+    ]) {
+      const snapshot = quiet({
+        host: { platform: spec.platform },
+        script: { state: "installed", live: null, path: "/path/to/dit" },
+      });
+      const calls = mockApp(snapshot);
+      renderScreen(
+        <SetScreen snapshot={snapshot} open={snapshot.open as OpenSet} />,
+        "home",
+        spec.platform
+      );
+
+      const commitBtn = screen.getByRole("button", { name: /^Commit/ });
+      expect(commitBtn.textContent).toContain(spec.badge);
+      expect(commitBtn.getAttribute("aria-keyshortcuts")).toBe(spec.aria);
+      expect(screen.getByText(spec.menu)).toBeTruthy();
+
+      fireEvent.keyDown(message(), spec.eventInit);
+      await waitFor(() => expect(argsOf(calls, "commit")).toHaveLength(1));
+      await teardown();
+    }
+  });
 });

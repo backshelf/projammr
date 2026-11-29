@@ -24,6 +24,7 @@ import {
   type PanelActions,
   type SettingsTab,
 } from "./panel-actions";
+import { PlatformProvider } from "./platform";
 import { isRestoring, screenOf, type Nav, type Screen } from "./screen";
 import { Adopt } from "./screens/adopt";
 import { Adopting } from "./screens/adopting";
@@ -122,7 +123,7 @@ export function Panel(): JSX.Element {
           >
             <div ref={contentRef} className="flex min-h-56 flex-col gap-4 p-4">
               {snapshot && screen ? (
-                <>
+                <PlatformProvider value={snapshot.host.platform}>
                   {screen.kind !== "machine-name" && (
                     <Notices notices={snapshot.notices} />
                   )}
@@ -137,7 +138,7 @@ export function Panel(): JSX.Element {
                       />
                     </BackfillProvider>
                   </UpdateProvider>
-                </>
+                </PlatformProvider>
               ) : (
                 <p className="text-small text-ink-soft">
                   {error ?? "Waiting for the app…"}
@@ -164,7 +165,7 @@ function ScreenView({
 }): JSX.Element {
   switch (screen.kind) {
     case "sign-in":
-      return <SignIn auth={snapshot.auth} />;
+      return <SignIn auth={snapshot.auth} platform={snapshot.host.platform} />;
     case "machine-name":
       return (
         <MachineName
