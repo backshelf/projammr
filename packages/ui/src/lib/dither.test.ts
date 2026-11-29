@@ -68,6 +68,17 @@ describe("glyph-dither engine", () => {
       gridWidth: 2,
       gridHeight: 2,
     });
+    const nearBottom = evaluateDitherCell({
+      nx: 0.8,
+      ny: 0.93,
+      col: 10,
+      row: 11,
+      phase: 0,
+      subtle: false,
+      grid,
+      gridWidth: 2,
+      gridHeight: 2,
+    });
     const bottomSeam = evaluateDitherCell({
       nx: 0.8,
       ny: 1.0,
@@ -82,6 +93,7 @@ describe("glyph-dither engine", () => {
 
     expect(openField).toBeGreaterThan(topBreadcrumbs);
     expect(openField).toBeGreaterThan(titleZone);
+    expect(nearBottom).toBe(0);
     expect(bottomSeam).toBe(0);
   });
 

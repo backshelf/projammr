@@ -416,6 +416,7 @@ export function MastheadDither({
       ref={canvasRef}
       aria-hidden="true"
       data-slot="masthead-dither"
+      data-full-bleed={fullBleed ? "" : undefined}
       className={cn(
         "masthead__dither pointer-events-none absolute w-full",
         fullBleed

@@ -32,12 +32,14 @@ export function LoudnessStrip({
   durationSeconds,
   getSeconds,
   onSeek,
+  hideHeader = false,
 }: {
   trackAudioId: number;
   curve: readonly (number | null)[];
   durationSeconds: number;
   getSeconds: () => number;
   onSeek: (seconds: number) => void;
+  hideHeader?: boolean;
 }) {
   const { loudnessReferenceLufs } = useVisualsPolicy();
   const clipping = useTrackAudioMeasure<ClippedBin[]>(trackAudioId, "clipping");
@@ -87,7 +89,8 @@ export function LoudnessStrip({
       durationSeconds={durationSeconds}
       getSeconds={getSeconds}
       onSeek={onSeek}
-      className="h-14 phone:h-12"
+      hideHeader={hideHeader}
+      className="h-16 phone:h-14"
       renderHoverReadout={(hover) => {
         const time = formatSeconds(hover.seconds);
         if (curve.length === 0) return time;

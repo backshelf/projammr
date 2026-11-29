@@ -120,13 +120,27 @@ export function SpectrogramStrip({
   durationSeconds,
   getSeconds,
   onSeek,
+  expanded: controlledExpanded,
+  onExpandedChange,
+  hideHeader = false,
 }: {
   spectrogramKey: string;
   durationSeconds: number;
   getSeconds: () => number;
   onSeek: (seconds: number) => void;
+  /** Controlled height state when the parent bay header owns the Expand toggle. */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
+  /** Omit the row's own label/expand header when the bay header carries it. */
+  hideHeader?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false);
+  const expanded = controlledExpanded ?? uncontrolledExpanded;
+  const toggleExpanded = () => {
+    const next = !expanded;
+    if (onExpandedChange) onExpandedChange(next);
+    else setUncontrolledExpanded(next);
+  };
   const [decoded, setDecoded] = useState<DecodedSpectrogram | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
@@ -238,12 +252,17 @@ export function SpectrogramStrip({
       durationSeconds={durationSeconds}
       getSeconds={getSeconds}
       onSeek={onSeek}
-      className={expanded ? "h-44" : "h-24 phone:h-20"}
+      hideHeader={hideHeader}
+      className={
+        expanded
+          ? "h-52 overflow-hidden rounded-xs bg-[color-mix(in_oklab,var(--paper)_48%,transparent)]"
+          : "h-28 overflow-hidden rounded-xs bg-[color-mix(in_oklab,var(--paper)_48%,transparent)] phone:h-22"
+      }
       eyebrow={
         <button
           type="button"
           aria-pressed={expanded}
-          onClick={() => setExpanded((prev) => !prev)}
+          onClick={toggleExpanded}
           className="inline-flex cursor-pointer items-center gap-1 text-micro text-ink-soft motion-ink hover:text-ink"
         >
           {expanded ? (

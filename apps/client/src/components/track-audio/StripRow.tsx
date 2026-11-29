@@ -88,6 +88,7 @@ export function StripRow({
   onSeek,
   eyebrow,
   footer,
+  hideHeader = false,
   renderHoverReadout,
   renderOverlay,
   live = false,
@@ -103,6 +104,8 @@ export function StripRow({
   onSeek: (seconds: number) => void;
   eyebrow?: ReactNode;
   footer?: ReactNode;
+  /** Omit the row's label bar when a single-strip bay header already names it. */
+  hideHeader?: boolean;
   renderHoverReadout?: (hover: TimelineHover) => ReactNode;
   renderOverlay?: (hover: TimelineHover | null) => ReactNode;
   /** Used when rendered standalone outside `MeasureStack` (e.g. `CompareChangeStrip`). */
@@ -112,6 +115,7 @@ export function StripRow({
 }) {
   const playback = usePlaybackPolicy();
   const registerPlayhead = use(PlayheadRegistryContext);
+  const inBay = registerPlayhead !== null;
   const sliderRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLElement>(null);
 
@@ -140,15 +144,29 @@ export function StripRow({
     onSeek(target);
   };
 
+  const padX = inBay ? "px-3" : "px-2";
+
   return (
-    <div className="border-t border-rule py-1.5 first:border-t-0">
-      <div className="mb-1 flex h-4 items-center justify-between gap-2 px-2">
-        <span className={cn(LABEL, "min-w-0 truncate text-ink-soft")}>
-          {label}
-        </span>
-        {eyebrow}
-      </div>
-      <div className="px-2">
+    <div
+      className={cn(
+        "border-t border-rule first:border-t-0",
+        inBay ? "py-2.5" : "py-1.5"
+      )}
+    >
+      {!hideHeader && (
+        <div
+          className={cn(
+            "mb-1.5 flex h-4 items-center justify-between gap-2",
+            padX
+          )}
+        >
+          <span className={cn(LABEL, "min-w-0 truncate text-ink-soft")}>
+            {label}
+          </span>
+          {eyebrow}
+        </div>
+      )}
+      <div className={padX}>
         <div
           ref={sliderRef}
           role="slider"
@@ -205,7 +223,7 @@ export function StripRow({
           )}
         </div>
       </div>
-      {footer && <div className="mt-1 px-2">{footer}</div>}
+      {footer && <div className={cn("mt-1.5", padX)}>{footer}</div>}
     </div>
   );
 }

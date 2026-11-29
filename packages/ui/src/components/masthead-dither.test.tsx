@@ -28,5 +28,6 @@ describe("MastheadDither", () => {
     const canvas = container.querySelector("canvas");
     expect(canvas?.className).toContain("inset-0");
     expect(canvas?.className).toContain("h-full");
+    expect(canvas?.hasAttribute("data-full-bleed")).toBe(true);
   });
 });

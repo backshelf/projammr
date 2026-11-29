@@ -413,7 +413,7 @@ title and the content on narrower screens.
 | `--radius`                                | `{rounded.lg}`                                       | base; `--radius-sm…4xl` derive from it                                      |
 | `--density`                               | 1                                                    | factor on `--table-row-h` and the vertical padding of `Row`                 |
 | `--table-row-h`                           | `round(calc(2.75rem * var(--density)), 1px)`         | uniform entity-table body row height (44px default)                         |
-| `--masthead-band` / `--masthead-head`     | 62vh / 28vh (44vh / 22vh on phones)                  | an entity masthead's art band and its header's floor                        |
+| `--masthead-band` / `--masthead-head`     | 92vh / 40vh (62vh / 28vh on phones)                  | an entity masthead's art band and its upper hero floor                      |
 | `--tabbar-height` / `--miniplayer-height` | 3.5rem / 4rem                                        | phone dock rows (`--tabbar`, `--miniplayer`, and `--dock` zero on `body[data-keyboard]`) |
 
 Sections on a page are separated by `{spacing.section}` (`gap-11`) from the page's flex gap, never by margins on
@@ -450,7 +450,7 @@ ArtProvider image={resolveArtwork(…)}        ← arrival root + art vars + scr
      RailIdentity (interactive cover uploader + collapse button) → RailBlock… (status, progress, property editors, grid pairs)
 ```
 
-**Masthead.** `min-h-(--masthead-head)` (28vh desktop, 22vh on phones), content bottom-aligned inside `COLUMN`. The art, scrim, and cover-sampled `<MastheadDither />` (`· / × ◎ □ ■` tinted in `--art`, controlled by `data-dither`) are siblings of the columns in `ArtProvider`, while `<EdgeBarcode />` hangs flush from `top: 0, right: 0` with zero margin or horizontal connecting line (real UPC-A/EAN-13/Code-128 ISRC or deterministic catalogue ID).
+**Masthead.** The upper hero zone (breadcrumbs, open listening sky, cover sleeve, eyebrow, title, and byline) holds `min-h-(--masthead-head)` (40vh desktop, 28vh on phones) with content bottom-aligned inside `COLUMN`, while entity-specific controls (track waveform/version bar and recessed Analysis bay, collection Play, project readout) flow below it so expanding controls never jostle the title into the top edge. The art, scrim, and cover-sampled `<MastheadDither />` (`· / × ◎ □ ■` tinted in `--art`, controlled by `data-dither`, masked smoothly out before the band edge) are siblings of the columns in `ArtProvider`, while `<EdgeBarcode />` hangs flush from `top: 0, right: 0` with zero margin or horizontal connecting line (real UPC-A/EAN-13/Code-128 ISRC or deterministic catalogue ID).
 
 **Brand mark & icons.** The canonical logo is `R3` ("Registration P", chamfered geometric P + bottom-right vinyl crop-mark L-bracket) in `packages/ui/src/lib/logo-paths.ts`. UI iconography comes from `@backshelf/icons` (`20×20`, `1.6px` stroke, sharp 90°/45° industrial geometry). Work heatmaps render save density as Marathon glyphs (`· / × ◎ □ ■`) in `--art`.
 
@@ -590,14 +590,14 @@ popovers, sheets), and they share one treatment.
   sides and 64px above (48px on phones), as tall as its band (`--masthead-h`) plus that bleed, faded out by a mask.
   The frame (bleed and mask) is `.masthead__art` in `packages/ui/src/styles/atmosphere.css` and the blur, saturation
   and drift are in `motion.css`, shared by the client and the site; each surface sets only `--masthead-h` (on an
-  entity page the token `--masthead-band`: 82vh, 52vh on phones). Three layers: `.masthead__art` holds the mask, opacity and bloom; `.masthead__tone`
+  entity page the token `--masthead-band`: 92vh, 62vh on phones). Three layers: `.masthead__art` holds the mask (reaching transparent at 86% so `scale(1.15)` never hits `ArtMorph`'s clip box), opacity and bloom; `.masthead__tone`
   clips to it and carries the static blur and saturation filter; `.masthead__field`, 150% each way, holds the image
   and drifts by `translate`, so the ambient motion never repaints the blurred field. Opacity `--art-opacity` 0.85 (0.7 dark). While the page's own record is playing
   (`data-playing` on the `ArtProvider` container, set by `PlayingLight`), `--art-opacity` steps up to 1 (0.85
   dark) and eases there — the artwork is the room's only light source, so the light answering playback is that
   opacity rising.
 - **Masthead scrim** (`MastheadScrim` in the client; `.masthead__scrim` in `atmosphere.css`, both themes' gradients,
-  ending at `--masthead-h`): a legibility floor that is **not flat**: a paper mix of 48% → 48% → 52% → 60% → 64% → 50%, then transparent at 86% in light (`46% → 46% → 50% → 58% → 62% → 48%` to transparent at `86%` in dark). It lifts for breadcrumb contrast at the top, holds legibility behind the title, and fades fully out rather than ending on a line.
+  ending at `--masthead-h`): a legibility floor that is **not flat**: a paper mix of 44% → 44% → 48% → 54% → 52% → 34% → 14% → 4%, then transparent at 88% in light (`42% → 42% → 46% → 52% → 50% → 32% → 12% → 3%` to transparent at `88%` in dark). It lifts for breadcrumb contrast at the top, holds legibility behind the title, and fades smoothly out in sync with the art rather than ending on a line.
 - **Page wash** (`PageWash`, styled as `.wash`): the light the artwork throws on the page. One key light off the
   top edge, wide and low over the title, with a cooler lobe at the top right under the rail, and two faint tilted
   ellipses lower down that drift on slow, coprime loops (67s and 103s). Its three tones are one hue at three

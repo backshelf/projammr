@@ -21,6 +21,7 @@ import {
   useTrackAudioDiff,
   useTrackAudioMeasure,
 } from "@/components/track-audio/measures";
+import { ArrowsMaximize, ArrowsMinimize } from "@backshelf/icons";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 import {
   Tooltip,
@@ -120,6 +121,7 @@ export function MeasureStack({
   const has = (id: StripId) => selectedIds.includes(id);
   const isPhone = useIsMobile();
   const [phoneStrip, setPhoneStrip] = useState<StripId | null>(null);
+  const [spectrogramExpanded, setSpectrogramExpanded] = useState(false);
 
   const availableStrips = STRIP_IDS.filter((id) => {
     if (id === "spectrogram") return spectrogramKey !== null;
@@ -209,72 +211,126 @@ export function MeasureStack({
     show("change") ? trackAudioId : null
   );
 
+  const showLoudness = show("loudness") && Boolean(loudnessCurve);
+  const showSpectrogram = show("spectrogram") && Boolean(spectrogramKey);
+  const showChange = show("change") && Boolean(diff);
+  const visibleCount =
+    Number(showLoudness) + Number(showSpectrogram) + Number(showChange);
+  const singleStrip = visibleCount === 1;
+  const headerOwnsSpecExpand = singleStrip && showSpectrogram;
+  const anyStripRequested = availableStrips.some((id) => show(id));
+
   return (
     <PlayheadRegistryContext value={registerPlayhead}>
-      <div className="mt-2 flex flex-col">
-        {isPhone ? (
-          availableStrips.length > 0 && (
+      <div
+        data-slot="analysis-bay"
+        className="mt-3 overflow-hidden rounded-md border border-rule bg-[color-mix(in_oklab,var(--paper-sunk)_78%,transparent)] backdrop-blur-sm"
+      >
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-2 px-3 py-2",
+            (visibleCount > 0 || !anyStripRequested) && "border-b border-rule"
+          )}
+        >
+          {isPhone ? (
+            availableStrips.length > 0 && (
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label="Analysis strip"
+              >
+                {availableStrips.map((id) => (
+                  <StripPill
+                    key={id}
+                    id={id}
+                    label={PHONE_STRIP_LABELS[id]}
+                    pressed={activePhoneStrip === id}
+                    onPressedChange={() => handlePhonePress(id)}
+                  />
+                ))}
+              </div>
+            )
+          ) : (
             <div
-              className="flex flex-wrap gap-1.5 px-2 pb-2"
+              className="flex flex-wrap gap-1.5"
               role="group"
-              aria-label="Analysis strip"
+              aria-label="Strips"
             >
               {availableStrips.map((id) => (
                 <StripPill
                   key={id}
                   id={id}
-                  label={PHONE_STRIP_LABELS[id]}
-                  pressed={activePhoneStrip === id}
-                  onPressedChange={() => handlePhonePress(id)}
+                  pressed={has(id)}
+                  onPressedChange={() => onToggle(id)}
                 />
               ))}
             </div>
-          )
+          )}
+
+          {headerOwnsSpecExpand && (
+            <button
+              type="button"
+              aria-pressed={spectrogramExpanded}
+              onClick={() => setSpectrogramExpanded((prev) => !prev)}
+              className="inline-flex cursor-pointer items-center gap-1 font-mono text-micro text-ink-soft motion-ink hover:text-ink"
+            >
+              {spectrogramExpanded ? (
+                <>
+                  <ArrowsMinimize className="size-3" aria-hidden />
+                  Collapse
+                </>
+              ) : (
+                <>
+                  <ArrowsMaximize className="size-3" aria-hidden />
+                  Expand
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {!anyStripRequested ? (
+          <p className="px-3 py-4 text-center font-mono text-micro text-ink-faint">
+            Select a strip above to inspect loudness, frequency energy, or
+            version changes.
+          </p>
         ) : (
-          <div
-            className="flex flex-wrap gap-1.5 px-2 pb-2"
-            role="group"
-            aria-label="Strips"
-          >
-            {availableStrips.map((id) => (
-              <StripPill
-                key={id}
-                id={id}
-                pressed={has(id)}
-                onPressedChange={() => onToggle(id)}
+          <div className="flex flex-col">
+            {show("loudness") && loudnessCurve && (
+              <LoudnessStrip
+                trackAudioId={trackAudioId}
+                curve={loudnessCurve}
+                durationSeconds={durationSeconds}
+                getSeconds={getSeconds}
+                onSeek={onSeek}
+                hideHeader={singleStrip}
               />
-            ))}
+            )}
+            {show("spectrogram") && spectrogramKey && (
+              <SpectrogramStrip
+                spectrogramKey={spectrogramKey}
+                durationSeconds={durationSeconds}
+                getSeconds={getSeconds}
+                onSeek={onSeek}
+                expanded={spectrogramExpanded}
+                onExpandedChange={setSpectrogramExpanded}
+                hideHeader={headerOwnsSpecExpand}
+              />
+            )}
+            {show("change") && diff && (
+              <ChangeStrip
+                vsVersion={previousVersion}
+                aligned={diff.aligned}
+                offsetMs={diff.offsetMs}
+                change={diff.change}
+                loudnessDelta={diff.loudnessDelta}
+                summary={diff.summary}
+                durationSeconds={durationSeconds}
+                getSeconds={getSeconds}
+                onSeek={onSeek}
+              />
+            )}
           </div>
-        )}
-        {show("loudness") && loudnessCurve && (
-          <LoudnessStrip
-            trackAudioId={trackAudioId}
-            curve={loudnessCurve}
-            durationSeconds={durationSeconds}
-            getSeconds={getSeconds}
-            onSeek={onSeek}
-          />
-        )}
-        {show("spectrogram") && spectrogramKey && (
-          <SpectrogramStrip
-            spectrogramKey={spectrogramKey}
-            durationSeconds={durationSeconds}
-            getSeconds={getSeconds}
-            onSeek={onSeek}
-          />
-        )}
-        {show("change") && diff && (
-          <ChangeStrip
-            vsVersion={previousVersion}
-            aligned={diff.aligned}
-            offsetMs={diff.offsetMs}
-            change={diff.change}
-            loudnessDelta={diff.loudnessDelta}
-            summary={diff.summary}
-            durationSeconds={durationSeconds}
-            getSeconds={getSeconds}
-            onSeek={onSeek}
-          />
         )}
       </div>
     </PlayheadRegistryContext>

@@ -305,11 +305,9 @@ export function TrackAudioSection({
   );
 
   return (
-    <m.div {...useArrival("audio")} className="group/track-play mt-6">
+    <m.div {...useArrival("audio")} className="group/track-play mt-7">
       {selected && selectedPlayable ? (
         <>
-          {/* `PlayAffordance` owns column 1 alone so opening the Analysis
-              drawer or toggling strips never shifts the waveform horizontally. */}
           <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5">
             <PlayAffordance
               kind="track"
@@ -341,31 +339,11 @@ export function TrackAudioSection({
                 />
               </div>
             )}
-
-            {durationMs > 0 && (
-              <div className="col-start-2 min-w-0">
-                <HeightReveal open={analysisOpen}>
-                  <MeasureStack
-                    trackAudioId={selected.id}
-                    previousAudioId={previousAudioId}
-                    previousVersion={previousVersion}
-                    durationSeconds={durationSeconds}
-                    spectrogramKey={selected.spectrogramKey}
-                    selectedIds={selectedStrips}
-                    onToggle={toggleStrip}
-                    onClear={clearStrips}
-                    getSeconds={getSeconds}
-                    onSeek={seekTo}
-                    live={isActiveAsset}
-                  />
-                </HeightReveal>
-              </div>
-            )}
           </div>
 
           <div className="mt-2.5 flex flex-col gap-1.5 border-t border-rule pt-2.5 text-micro text-ink-soft">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <div className="flex min-w-0 flex-1 items-center gap-2 font-mono">
+              <div className="flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 font-mono phone:flex-none phone:basis-full phone:flex-wrap">
                 <TrackAudioDropdown
                   audios={audios}
                   selectedAudioId={selected.id}
@@ -432,7 +410,7 @@ export function TrackAudioSection({
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:border-l-0 phone:pl-0">
+              <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:flex-wrap phone:border-l-0 phone:pl-0">
                 {durationMs > 0 && (
                   <button
                     type="button"
@@ -479,6 +457,24 @@ export function TrackAudioSection({
               </div>
             )}
           </div>
+
+          {durationMs > 0 && (
+            <HeightReveal open={analysisOpen}>
+              <MeasureStack
+                trackAudioId={selected.id}
+                previousAudioId={previousAudioId}
+                previousVersion={previousVersion}
+                durationSeconds={durationSeconds}
+                spectrogramKey={selected.spectrogramKey}
+                selectedIds={selectedStrips}
+                onToggle={toggleStrip}
+                onClear={clearStrips}
+                getSeconds={getSeconds}
+                onSeek={seekTo}
+                live={isActiveAsset}
+              />
+            </HeightReveal>
+          )}
         </>
       ) : canEdit ? (
         <button

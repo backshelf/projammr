@@ -89,9 +89,10 @@ export function Masthead({
       <header
         className={cn(
           // `masthead` scopes the status pie fill in globals.css to this
-          // header. Its floor is `--masthead-head`, which the phone tier and
-          // `data-masthead` step.
-          "masthead on-art relative flex min-h-(--masthead-head) flex-col p-(--gutter) pb-6",
+          // header. The upper hero zone holds `--masthead-head` on its own so
+          // the listening sky above the cover + title stays calm and never
+          // collapses or jumps when a track's audio/analysis slot expands below.
+          "masthead on-art relative flex flex-col p-(--gutter) pb-6",
           "phone:pt-4",
           className
         )}
@@ -113,74 +114,88 @@ export function Masthead({
           </>
         )}
 
-        {crumbs && (
-          <div className={cn(COLUMN, barcode && "pr-60 phone:pr-36")}>
-            {crumbs}
-          </div>
-        )}
-
-        <m.div style={headScroll} className={cn("mt-auto", COLUMN)}>
-          <div className="flex items-end gap-5 phone:gap-3.5">
-            {cover && <div className="shrink-0 pb-0.5">{cover}</div>}
-            <div className="min-w-0 flex-1">
-              {eyebrow && (
-                <m.div
-                  {...eyebrowArrival}
-                  className={cn(
-                    EYEBROW,
-                    "flex flex-wrap items-center gap-1.5 text-ink/85 [text-shadow:0_1px_6px_color-mix(in_oklab,var(--paper)_80%,transparent)]"
-                  )}
-                >
-                  <span aria-hidden="true" className="text-art">
-                    +
-                  </span>
-                  <span>{eyebrow}</span>
-                  {barcode && (
-                    <span aria-hidden="true" className="font-mono text-ink/75">
-                      {"// "}
-                      {barcode.value}
-                    </span>
-                  )}
-                </m.div>
-              )}
-              {typeof title === "string" ? (
-                <m.h1 {...titleArrival} className={mastheadTitle(compact)}>
-                  {title}
-                </m.h1>
-              ) : (
-                title
-              )}
-              {(byline || (railCollapsed && (collapsedStatus || hasRail))) && (
-                <m.div
-                  {...bylineArrival}
-                  className={
-                    "on-art-soft flex flex-wrap items-center gap-3 text-body"
-                  }
-                >
-                  {railCollapsed && collapsedStatus && (
-                    <span className="stack:hidden">{collapsedStatus}</span>
-                  )}
-                  {byline}
-                  {railCollapsed && hasRail && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={toggleRailCollapsed}
-                      aria-label="Open details rail"
-                      title="Open details rail (⌘])"
-                      className="ml-auto h-7 gap-1.5 border-rule-strong bg-glass px-2 font-sub text-micro tracking-[0.08em] text-ink uppercase backdrop-blur-sm stack:hidden"
-                    >
-                      <PanelRightOpen className="size-3.5" aria-hidden />
-                      <span>Details</span>
-                    </Button>
-                  )}
-                </m.div>
-              )}
+        <div className="flex min-h-(--masthead-head) flex-col">
+          {crumbs && (
+            <div className={cn(COLUMN, barcode && "pr-60 phone:pr-36")}>
+              {crumbs}
             </div>
-          </div>
-          {children}
-        </m.div>
+          )}
+
+          <m.div
+            style={headScroll}
+            className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}
+          >
+            <div className="flex items-end gap-5 phone:gap-3.5">
+              {cover && <div className="shrink-0 pb-0.5">{cover}</div>}
+              <div className="min-w-0 flex-1">
+                {eyebrow && (
+                  <m.div
+                    {...eyebrowArrival}
+                    className={cn(
+                      EYEBROW,
+                      "flex flex-wrap items-center gap-1.5 text-ink/85 [text-shadow:0_1px_6px_color-mix(in_oklab,var(--paper)_80%,transparent)]"
+                    )}
+                  >
+                    <span aria-hidden="true" className="text-art">
+                      +
+                    </span>
+                    <span>{eyebrow}</span>
+                    {barcode && (
+                      <span
+                        aria-hidden="true"
+                        className="font-mono text-ink/75"
+                      >
+                        {"// "}
+                        {barcode.value}
+                      </span>
+                    )}
+                  </m.div>
+                )}
+                {typeof title === "string" ? (
+                  <m.h1 {...titleArrival} className={mastheadTitle(compact)}>
+                    {title}
+                  </m.h1>
+                ) : (
+                  title
+                )}
+                {(byline ||
+                  (railCollapsed && (collapsedStatus || hasRail))) && (
+                  <m.div
+                    {...bylineArrival}
+                    className={
+                      "on-art-soft flex flex-wrap items-center gap-3 text-body"
+                    }
+                  >
+                    {railCollapsed && collapsedStatus && (
+                      <span className="stack:hidden">{collapsedStatus}</span>
+                    )}
+                    {byline}
+                    {railCollapsed && hasRail && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={toggleRailCollapsed}
+                        aria-label="Open details rail"
+                        title="Open details rail (⌘])"
+                        className="ml-auto h-7 gap-1.5 border-rule-strong bg-glass px-2 font-sub text-micro tracking-[0.08em] text-ink uppercase backdrop-blur-sm stack:hidden"
+                      >
+                        <PanelRightOpen className="size-3.5" aria-hidden />
+                        <span>Details</span>
+                      </Button>
+                    )}
+                  </m.div>
+                )}
+              </div>
+            </div>
+          </m.div>
+        </div>
+
+        {children && (
+          <m.div style={headScroll} className={COLUMN}>
+            {children}
+          </m.div>
+        )}
       </header>
     </MastheadMorph>
   );

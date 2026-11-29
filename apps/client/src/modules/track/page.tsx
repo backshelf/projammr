@@ -244,13 +244,11 @@ export default async function TrackPage({
               </>
             }
           >
-            <div className={"mt-6"}>
-              <TrackAudioSection
-                trackId={trackId}
-                title={track.title}
-                artists={track.artists}
-              />
-            </div>
+            <TrackAudioSection
+              trackId={trackId}
+              title={track.title}
+              artists={track.artists}
+            />
           </Masthead>
           {/* The listening block above carries the page, so the paperwork
             below starts a section's gap further down than its own rhythm. */}

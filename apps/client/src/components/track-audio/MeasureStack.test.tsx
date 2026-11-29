@@ -250,4 +250,27 @@ describe("MeasureStack", () => {
     await screen.findByRole("slider", { name: /loudness/i });
     expect(screen.queryByRole("slider", { name: /change/i })).toBeNull();
   });
+
+  it("hoists Spectrogram Expand into the single-strip bay header and shows an empty hint when no strips are selected", () => {
+    stubViewport(false);
+    const { unmount } = renderStack({
+      trackAudioId: 601,
+      selectedIds: ["spectrogram"],
+    });
+
+    expect(screen.getByRole("slider", { name: /spectrogram/i })).toBeTruthy();
+    // Single-strip spectrogram hoists Expand into the bay header without duplicating a "Spectrogram" sub-heading.
+    expect(screen.getAllByText(/^Spectrogram$/i)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
+
+    unmount();
+    renderStack({
+      trackAudioId: 602,
+      selectedIds: [],
+    });
+    expect(
+      screen.getByText(/Select a strip above to inspect loudness/i)
+    ).toBeTruthy();
+  });
 });

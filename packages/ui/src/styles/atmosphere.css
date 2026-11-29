@@ -47,14 +47,18 @@
    saturation and drift inside the art are in motion.css. */
 .masthead__art {
   --bleed: 64px;
+  /* Reaches true transparent at 86% so even under `scale(1.15)` around center
+     the art finishes dissolving well inside `ArtMorph`'s clip box and never
+     hits a hard horizontal seam. */
   --fade: linear-gradient(
     to bottom,
     #000 0%,
-    #000 calc(var(--bleed) + 8%),
-    rgb(0 0 0 / 0.9) 43%,
-    rgb(0 0 0 / 0.31) 62%,
-    rgb(0 0 0 / 0.09) 82%,
-    transparent 96%
+    #000 calc(var(--bleed) + 10%),
+    rgb(0 0 0 / 0.84) 36%,
+    rgb(0 0 0 / 0.44) 54%,
+    rgb(0 0 0 / 0.16) 68%,
+    rgb(0 0 0 / 0.04) 78%,
+    transparent 86%
   );
   position: absolute;
   inset-inline: -12%;
@@ -73,26 +77,30 @@
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    color-mix(in oklab, var(--paper) 48%, transparent) 0%,
-    color-mix(in oklab, var(--paper) 48%, transparent) 10%,
-    color-mix(in oklab, var(--paper) 52%, transparent) 24%,
-    color-mix(in oklab, var(--paper) 60%, transparent) 38%,
-    color-mix(in oklab, var(--paper) 64%, transparent) 52%,
-    color-mix(in oklab, var(--paper) 50%, transparent) 66%,
-    transparent 86%
+    color-mix(in oklab, var(--paper) 44%, transparent) 0%,
+    color-mix(in oklab, var(--paper) 44%, transparent) 10%,
+    color-mix(in oklab, var(--paper) 48%, transparent) 24%,
+    color-mix(in oklab, var(--paper) 54%, transparent) 38%,
+    color-mix(in oklab, var(--paper) 52%, transparent) 50%,
+    color-mix(in oklab, var(--paper) 34%, transparent) 62%,
+    color-mix(in oklab, var(--paper) 14%, transparent) 74%,
+    color-mix(in oklab, var(--paper) 4%, transparent) 82%,
+    transparent 88%
   );
 }
 
 .dark .masthead__scrim {
   background: linear-gradient(
     to bottom,
-    color-mix(in oklab, var(--paper) 46%, transparent) 0%,
-    color-mix(in oklab, var(--paper) 46%, transparent) 10%,
-    color-mix(in oklab, var(--paper) 50%, transparent) 24%,
-    color-mix(in oklab, var(--paper) 58%, transparent) 38%,
-    color-mix(in oklab, var(--paper) 62%, transparent) 52%,
-    color-mix(in oklab, var(--paper) 48%, transparent) 66%,
-    transparent 86%
+    color-mix(in oklab, var(--paper) 42%, transparent) 0%,
+    color-mix(in oklab, var(--paper) 42%, transparent) 10%,
+    color-mix(in oklab, var(--paper) 46%, transparent) 24%,
+    color-mix(in oklab, var(--paper) 52%, transparent) 38%,
+    color-mix(in oklab, var(--paper) 50%, transparent) 50%,
+    color-mix(in oklab, var(--paper) 32%, transparent) 62%,
+    color-mix(in oklab, var(--paper) 12%, transparent) 74%,
+    color-mix(in oklab, var(--paper) 3%, transparent) 82%,
+    transparent 88%
   );
 }
 
@@ -396,7 +404,31 @@
 }
 
 /* Glyph dither (`data-dither` on <html>): cover-sampled symbol matrix over the
-   masthead. `subtle` reduces density and opacity; `off` removes the layer. */
+   masthead. Masthead instances carry a soft bottom fade mask so trailing micro
+   glyphs evaporate cleanly into the page wash rather than stopping on a line;
+   full-bleed player backdrops opt out via `data-full-bleed`. `subtle` reduces
+   density and opacity; `off` removes the layer. */
+.masthead__dither:not([data-full-bleed]) {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 40%,
+    rgb(0 0 0 / 0.56) 60%,
+    rgb(0 0 0 / 0.16) 76%,
+    rgb(0 0 0 / 0.03) 86%,
+    transparent 93%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 40%,
+    rgb(0 0 0 / 0.56) 60%,
+    rgb(0 0 0 / 0.16) 76%,
+    rgb(0 0 0 / 0.03) 86%,
+    transparent 93%
+  );
+}
+
 :root[data-dither="subtle"] .masthead__dither {
   opacity: 0.65;
 }

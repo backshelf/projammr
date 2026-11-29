@@ -363,27 +363,30 @@ export function evaluateDitherCell(options: {
     const transportCalm = 1 - 0.66 * smoothstep(0.74, 0.94, ny);
     val = raw * centerCalm * transportCalm;
   } else {
-    // Masthead: smooth Gaussian/smoothstep calm zones so text, cover sleeve,
-    // spectrogram axis labels, and barcode digits stay readable with zero hard
-    // rectangular edges anywhere in the lattice.
-    const topStripCalm = 0.32 + 0.68 * smoothstep(0.03, 0.18, ny);
+    // Masthead: smooth Gaussian/smoothstep calm zones so breadcrumbs, cover
+    // sleeve + title, barcode digits, and the lower audio controls stay legible
+    // while leaving the open atmospheric sky above the title vivid.
+    const topStripCalm = 0.36 + 0.64 * smoothstep(0.02, 0.12, ny);
 
-    // Smooth elliptical calm around the left/bottom-left title & cover zone
-    const tx = (nx - 0.24) / 0.42;
-    const ty = (ny - 0.56) / 0.38;
-    const titleCalm = 1 - 0.68 * Math.exp(-(tx * tx + ty * ty) * 1.6);
+    // Smooth elliptical calm around the cover & display title sitting in the
+    // lower half of the hero zone
+    const tx = (nx - 0.26) / 0.42;
+    const ty = (ny - 0.44) / 0.28;
+    const titleCalm = 1 - 0.66 * Math.exp(-(tx * tx + ty * ty) * 1.6);
 
-    // Gentle softening behind the right-hand waveform/spectrogram controls & axis
-    const sx = (nx - 0.84) / 0.32;
-    const sy = (ny - 0.66) / 0.28;
-    const specCalm = 1 - 0.48 * Math.exp(-(sx * sx + sy * sy) * 1.8);
+    // Gentle softening behind the right-hand waveform & toolbar controls
+    const sx = (nx - 0.78) / 0.34;
+    const sy = (ny - 0.62) / 0.26;
+    const specCalm = 1 - 0.44 * Math.exp(-(sx * sx + sy * sy) * 1.8);
 
     // Soft calm behind the top-right barcode digits pill
     const bx = (nx - 0.88) / 0.18;
-    const by = (ny - 0.16) / 0.11;
+    const by = (ny - 0.1) / 0.1;
     const barcodeCalm = 1 - 0.52 * Math.exp(-(bx * bx + by * by) * 2.0);
 
-    const verticalDissolve = Math.max(0, 1 - Math.pow(ny, 2.0));
+    // Smooth S-curve dissolve reaching zero well before the canvas bottom so
+    // the lattice tapers naturally through glyph tiers with no hard horizon.
+    const verticalDissolve = 1 - smoothstep(0.32, 0.92, ny);
     val =
       raw *
       topStripCalm *

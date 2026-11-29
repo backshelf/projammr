@@ -122,10 +122,11 @@
   --player-card: 8.5rem;
 
   /* An entity page's masthead: the band its art fills and fades within
-       (`--masthead-h` on the art and the scrim), and the header's floor. The
-       phone tier shortens both, as `data-masthead="short"` does. */
-  --masthead-band: 74vh;
-  --masthead-head: 36vh;
+       (`--masthead-h` on the art, scrim, and dither), and the hero zone's
+       floor above the title's children slot. The phone tier shortens both, as
+       `data-masthead="short"` does. */
+  --masthead-band: 92vh;
+  --masthead-head: 40vh;
 
   /* The body face: Geist sans by default for UI chrome and prose, or mono /
        platform serif when `data-font` overrides it. Tables, studio readouts,
@@ -200,8 +201,8 @@
 
 @media (width < 768px) {
   :root {
-    --masthead-band: 52vh;
-    --masthead-head: 26vh;
+    --masthead-band: 62vh;
+    --masthead-head: 28vh;
   }
 
   /* Declared on body, not :root, because a var() is substituted on the element
@@ -739,13 +740,13 @@
 
 /* Masthead height: the art band and the header's floor, at both tiers. */
 :root[data-masthead="short"] {
-  --masthead-band: 54vh;
+  --masthead-band: 68vh;
   --masthead-head: 24vh;
 }
 
 @media (width < 768px) {
   :root[data-masthead="short"] {
-    --masthead-band: 40vh;
+    --masthead-band: 48vh;
     --masthead-head: 20vh;
   }
 }

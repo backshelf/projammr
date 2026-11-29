@@ -149,7 +149,10 @@ export function ShareMasthead() {
           showDigits={false}
           className="hidden phone:flex"
         />
-        <m.div style={headScroll} className={cn("mt-auto", COLUMN)}>
+        <m.div
+          style={headScroll}
+          className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}
+        >
           <div className="flex items-end gap-5 phone:gap-3.5">
             {artwork && (
               <div className="relative size-32 shrink-0 overflow-hidden rounded-md bg-paper-sunk shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)] phone:size-20">
