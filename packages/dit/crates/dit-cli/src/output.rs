@@ -1,9 +1,11 @@
 //! Text and JSON renderings of the command results. Text is plain and git-like.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
-use dit_core::format_span;
 use dit_core::remote::{CloneReport, Logout, PullOutcome, Rebound, SiblingReason, SignedIn};
+use dit_core::{MergeReport, TrackConflict, TrackPick, TrackSideSummary, format_span};
 use dit_daemon::renders::driver::UploadEnd;
 use dit_daemon::renders::scan::{AddedRender, ScanMatchStatus, ScanResult};
 use dit_daemon::{RenderEvent, RenderState};
@@ -19,6 +21,7 @@ use crate::commands::{
 };
 use crate::config::{PushSamplesResult, SamplesMode};
 use crate::cover::CoverSetResult;
+use crate::merge::{MergeOutput, RebaseOutput};
 use crate::push::PushResult;
 use crate::remote::RemoteShowResult;
 use crate::renders::{Accepted, Listed, Rejected, STALE_LINE};
@@ -355,6 +358,202 @@ pub fn branch_renamed(result: &BranchRenamedResult) -> String {
         "Renamed branch {} \u{2192} {} ({}).{hub_note}",
         result.old_name, result.new_name, result.new_file
     )
+}
+
+pub fn merge_refusal(result: &MergeOutput) -> Option<String> {
+    match result {
+        MergeOutput::Conflicts(state) => Some(format!(
+            "Merge paused on {}.",
+            plural(state.conflicts.len(), "conflict")
+        )),
+        _ => None,
+    }
+}
+
+pub fn rebase_refusal(result: &RebaseOutput) -> Option<String> {
+    match result {
+        RebaseOutput::Conflicts(state) => Some(format!(
+            "Rebase paused at step {}/{} on {}.",
+            state.step,
+            state.total,
+            plural(state.conflicts.len(), "conflict")
+        )),
+        _ => None,
+    }
+}
+
+pub fn merge(result: &MergeOutput) -> String {
+    match result {
+        MergeOutput::UpToDate {
+            target_branch,
+            head,
+            ..
+        } => format!("Already up to date ({target_branch} at {}).", short(head)),
+        MergeOutput::FastForward {
+            target_branch,
+            source_branch,
+            head,
+            ..
+        } => format!(
+            "Fast-forwarded {target_branch} to {source_branch} ({}).",
+            short(head)
+        ),
+        MergeOutput::Merged {
+            target_branch,
+            source_branch,
+            commit,
+            report,
+            ..
+        } => {
+            let mut lines = vec![format!(
+                "Merged {source_branch} into {target_branch} ({}).",
+                short(commit)
+            )];
+            append_merge_report_lines(&mut lines, report);
+            lines.join("\n")
+        }
+        MergeOutput::Conflicts(state) => {
+            let mut lines = vec![format!(
+                "Merge conflict merging {} into {} ({}):",
+                state.source_branch,
+                state.target_branch,
+                plural(state.conflicts.len(), "conflict")
+            )];
+            append_conflict_lines(&mut lines, &state.conflicts, &state.picks, "merge");
+            lines.join("\n")
+        }
+        MergeOutput::Aborted {
+            target_branch,
+            source_branch,
+            ..
+        } => format!("Aborted merge of {source_branch} into {target_branch}."),
+    }
+}
+
+pub fn rebase(result: &RebaseOutput) -> String {
+    match result {
+        RebaseOutput::UpToDate {
+            target_branch,
+            head,
+            ..
+        } => format!("Already up to date ({target_branch} at {}).", short(head)),
+        RebaseOutput::FastForward {
+            target_branch,
+            onto_branch,
+            head,
+            ..
+        } => format!(
+            "Fast-forwarded {target_branch} onto {onto_branch} ({}).",
+            short(head)
+        ),
+        RebaseOutput::Rebased {
+            target_branch,
+            onto_branch,
+            head,
+            total,
+            ..
+        } => format!(
+            "Rebased {target_branch} onto {onto_branch} ({} replayed, head {}).",
+            plural(*total, "commit"),
+            short(head)
+        ),
+        RebaseOutput::Conflicts(state) => {
+            let mut lines = vec![format!(
+                "Rebase conflict rebasing {} onto {} (step {}/{}, commit {}, {}):",
+                state.target_branch,
+                state.onto_branch,
+                state.step,
+                state.total,
+                short(&state.current_commit),
+                plural(state.conflicts.len(), "conflict")
+            )];
+            append_conflict_lines(&mut lines, &state.conflicts, &state.picks, "rebase");
+            lines.join("\n")
+        }
+        RebaseOutput::Aborted {
+            target_branch,
+            onto_branch,
+            head,
+            ..
+        } => format!(
+            "Aborted rebase of {target_branch} onto {onto_branch} (restored to {}).",
+            short(head)
+        ),
+    }
+}
+
+fn append_merge_report_lines(lines: &mut Vec<String>, report: &MergeReport) {
+    for (label, names) in [
+        ("Added from theirs", &report.tracks_added_from_theirs),
+        ("Taken from theirs", &report.tracks_taken_from_theirs),
+        ("Removed from theirs", &report.tracks_removed_from_theirs),
+        ("Kept from ours", &report.tracks_kept_from_ours),
+    ] {
+        if !names.is_empty() {
+            lines.push(format!("  {label}: {}", names.join(", ")));
+        }
+    }
+}
+
+fn format_side_summary(side: &TrackSideSummary) -> String {
+    if side.deleted {
+        return "deleted".to_string();
+    }
+    if side.devices.is_empty() {
+        side.name.clone()
+    } else {
+        format!("{} ({})", side.name, side.devices.join(", "))
+    }
+}
+
+fn append_conflict_lines(
+    lines: &mut Vec<String>,
+    conflicts: &[TrackConflict],
+    picks: &BTreeMap<String, TrackPick>,
+    verb: &str,
+) {
+    for conflict in conflicts {
+        let picked_note = match picks.get(&conflict.key) {
+            Some(TrackPick::Ours) => " [picked: ours]",
+            Some(TrackPick::Theirs) => " [picked: theirs]",
+            None => "",
+        };
+        lines.push(format!(
+            "  {}  {} ({}){picked_note}",
+            conflict.key, conflict.name, conflict.kind
+        ));
+        lines.push(format!(
+            "    ours:   {}",
+            format_side_summary(&conflict.ours)
+        ));
+        lines.push(format!(
+            "    theirs: {}",
+            format_side_summary(&conflict.theirs)
+        ));
+    }
+
+    let unresolved: Vec<&str> = conflicts
+        .iter()
+        .filter(|c| !picks.contains_key(&c.key))
+        .map(|c| c.key.as_str())
+        .collect();
+    let pick_flags = if unresolved.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " {}",
+            unresolved
+                .iter()
+                .map(|key| format!("--pick {key}=ours|theirs"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+    };
+    lines.push(String::new());
+    lines.push("Resolve each conflict and run:".to_string());
+    lines.push(format!("  dit {verb} --continue{pick_flags}"));
+    lines.push("Or abort:".to_string());
+    lines.push(format!("  dit {verb} --abort"));
 }
 
 pub fn clone(result: &CloneReport) -> String {
@@ -1381,6 +1580,119 @@ mod tests {
                 "already": false,
                 "syncedBy": null,
             }])
+        );
+    }
+
+    #[test]
+    fn merge_conflict_text_shows_keys_and_pick_continue_abort_instructions() {
+        let out = MergeOutput::Conflicts(Box::new(crate::merge::MergeConflictsOutput {
+            set_id: "set-1".into(),
+            target_branch: "main".into(),
+            source_branch: "feat".into(),
+            base_commit: "0000000011111111".into(),
+            ours_commit: "1111111122222222".into(),
+            theirs_commit: "2222222233333333".into(),
+            conflicts: vec![TrackConflict {
+                key: "track:AudioTrack:1".into(),
+                track_id: Some(1),
+                name: "Bass".into(),
+                kind: "audio".into(),
+                ours: TrackSideSummary {
+                    name: "Bass".into(),
+                    kind: "audio".into(),
+                    devices: vec!["EQ Eight".into()],
+                    color: None,
+                    deleted: false,
+                },
+                theirs: TrackSideSummary {
+                    name: "Bass".into(),
+                    kind: "audio".into(),
+                    devices: Vec::new(),
+                    color: None,
+                    deleted: true,
+                },
+                ours_diff: None,
+                theirs_diff: None,
+            }],
+            picks: BTreeMap::new(),
+            report: MergeReport {
+                tracks_added_from_theirs: Vec::new(),
+                tracks_taken_from_theirs: Vec::new(),
+                tracks_removed_from_theirs: Vec::new(),
+                tracks_kept_from_ours: Vec::new(),
+                conflicts: Vec::new(),
+            },
+        }));
+        let text = merge(&out);
+        assert!(text.contains("track:AudioTrack:1  Bass (audio)"), "{text}");
+        assert!(text.contains("ours:   Bass (EQ Eight)"), "{text}");
+        assert!(text.contains("theirs: deleted"), "{text}");
+        assert!(
+            text.contains("dit merge --continue --pick track:AudioTrack:1=ours|theirs"),
+            "{text}"
+        );
+        assert!(text.contains("dit merge --abort"), "{text}");
+        assert_eq!(
+            merge_refusal(&out).as_deref(),
+            Some("Merge paused on 1 conflict.")
+        );
+    }
+
+    #[test]
+    fn rebase_conflict_text_shows_step_total_and_instructions() {
+        let out = RebaseOutput::Conflicts(Box::new(crate::merge::RebaseConflictsOutput {
+            set_id: "set-1".into(),
+            target_branch: "feat".into(),
+            onto_branch: "main".into(),
+            step: 2,
+            total: 3,
+            original_head: "aaaa1111bbbb2222".into(),
+            onto_commit: "bbbb2222cccc3333".into(),
+            current_head: "cccc3333dddd4444".into(),
+            current_commit: "dddd4444eeee5555".into(),
+            replayed: vec!["cccc3333dddd4444".into()],
+            remaining: vec!["eeee5555ffff6666".into()],
+            conflicts: vec![TrackConflict {
+                key: "track:MidiTrack:2".into(),
+                track_id: Some(2),
+                name: "Synth".into(),
+                kind: "midi".into(),
+                ours: TrackSideSummary {
+                    name: "Synth".into(),
+                    kind: "midi".into(),
+                    devices: vec!["Wavetable".into()],
+                    color: None,
+                    deleted: false,
+                },
+                theirs: TrackSideSummary {
+                    name: "Synth".into(),
+                    kind: "midi".into(),
+                    devices: vec!["Operator".into()],
+                    color: None,
+                    deleted: false,
+                },
+                ours_diff: None,
+                theirs_diff: None,
+            }],
+            picks: BTreeMap::new(),
+            report: MergeReport {
+                tracks_added_from_theirs: Vec::new(),
+                tracks_taken_from_theirs: Vec::new(),
+                tracks_removed_from_theirs: Vec::new(),
+                tracks_kept_from_ours: Vec::new(),
+                conflicts: Vec::new(),
+            },
+        }));
+        let text = rebase(&out);
+        assert!(text.contains("step 2/3, commit dddd4444"), "{text}");
+        assert!(
+            text.contains("dit rebase --continue --pick track:MidiTrack:2=ours|theirs"),
+            "{text}"
+        );
+        assert!(text.contains("dit rebase --abort"), "{text}");
+        assert_eq!(
+            rebase_refusal(&out).as_deref(),
+            Some("Rebase paused at step 2/3 on 1 conflict.")
         );
     }
 }

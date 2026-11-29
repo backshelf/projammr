@@ -14,6 +14,7 @@ mod context;
 mod cover;
 mod interrupt;
 mod login;
+mod merge;
 mod output;
 mod push;
 mod remote;
@@ -138,6 +139,48 @@ pub enum Command {
         /// Keep the branch's `.als` file on disk when deleting the branch.
         #[arg(long, requires = "delete")]
         keep_file: bool,
+    },
+    /// Merge another branch into the target branch of a set.
+    Merge {
+        /// Branch to merge into the target branch.
+        #[arg(
+            required_unless_present_any = ["continue_op", "abort"],
+            conflicts_with_all = ["continue_op", "abort"]
+        )]
+        branch: Option<String>,
+        /// Target set or branch working file, with or without its extension.
+        #[arg(long, value_name = "SET", conflicts_with_all = ["continue_op", "abort"])]
+        set: Option<String>,
+        /// Resolve a conflict key: `--pick <key>=ours` or `--pick <key>=theirs`. Repeat for multiple conflicts.
+        #[arg(long = "pick", value_name = "KEY=SIDE", conflicts_with = "abort")]
+        picks: Vec<String>,
+        /// Continue a merge paused on conflicts after picking resolutions.
+        #[arg(long = "continue", conflicts_with_all = ["branch", "set", "abort"])]
+        continue_op: bool,
+        /// Abort an in-progress merge without touching the working file or branch ref.
+        #[arg(long, conflicts_with_all = ["branch", "set", "picks", "continue_op"])]
+        abort: bool,
+    },
+    /// Replay commits from a branch onto another branch.
+    Rebase {
+        /// Base branch to replay commits onto.
+        #[arg(
+            required_unless_present_any = ["continue_op", "abort"],
+            conflicts_with_all = ["continue_op", "abort"]
+        )]
+        branch: Option<String>,
+        /// Target branch working file to rebase, with or without its extension.
+        #[arg(long, value_name = "SET", conflicts_with_all = ["continue_op", "abort"])]
+        set: Option<String>,
+        /// Resolve a conflict key: `--pick <key>=ours` or `--pick <key>=theirs`. Repeat for multiple conflicts.
+        #[arg(long = "pick", value_name = "KEY=SIDE", conflicts_with = "abort")]
+        picks: Vec<String>,
+        /// Continue a rebase paused on conflicts after picking resolutions.
+        #[arg(long = "continue", conflicts_with_all = ["branch", "set", "abort"])]
+        continue_op: bool,
+        /// Abort an in-progress rebase and restore the original branch head and working file.
+        #[arg(long, conflicts_with_all = ["branch", "set", "picks", "continue_op"])]
+        abort: bool,
     },
     /// Clone a repo from the instance into a new local project folder.
     Clone {
@@ -522,6 +565,46 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
                     output::branch_list,
                 )
             }
+        }
+        Command::Merge {
+            branch,
+            set,
+            picks,
+            continue_op,
+            abort,
+        } => {
+            let result = if abort {
+                merge::merge_abort(cx, cwd)?
+            } else if continue_op {
+                merge::merge_continue(cx, cwd, &picks)?
+            } else {
+                let source = branch
+                    .as_deref()
+                    .ok_or_else(|| CliError("Missing branch to merge.".to_string()))?;
+                merge::merge(cx, cwd, source, set.as_deref(), &picks)?
+            };
+            refusal = output::merge_refusal(&result);
+            render(cli.json, &result, output::merge)
+        }
+        Command::Rebase {
+            branch,
+            set,
+            picks,
+            continue_op,
+            abort,
+        } => {
+            let result = if abort {
+                merge::rebase_abort(cx, cwd)?
+            } else if continue_op {
+                merge::rebase_continue(cx, cwd, &picks)?
+            } else {
+                let onto = branch
+                    .as_deref()
+                    .ok_or_else(|| CliError("Missing branch to rebase onto.".to_string()))?;
+                merge::rebase(cx, cwd, onto, set.as_deref(), &picks)?
+            };
+            refusal = output::rebase_refusal(&result);
+            render(cli.json, &result, output::rebase)
         }
         Command::Clone { url, dir } => render(
             cli.json,
