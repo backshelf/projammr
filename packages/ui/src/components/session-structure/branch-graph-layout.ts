@@ -2,7 +2,7 @@ import type { SessionCommit } from "@workspace/api/api";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 import { shortId } from "@workspace/ui/lib/commit-log";
 
-export type BranchGraphLane = {
+type BranchGraphLane = {
   name: string;
   index: number;
   isCurrent: boolean;
