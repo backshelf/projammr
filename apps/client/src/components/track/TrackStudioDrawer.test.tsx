@@ -13,6 +13,7 @@ import { fromCommitHref } from "@/components/track-audio/version-rows";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import type {
+  ActionError,
   GetSession,
   GetTrack,
   MachinePresence,
@@ -315,6 +316,24 @@ const getSessionPresenceMock = mock<() => Promise<MachinePresence[]>>(
 const getSessionSavesMock = mock(async () => mockSaves);
 const getSessionCommitsMock = mock(async () => MOCK_COMMITS);
 const getProjectSamplesMock = mock(async () => MOCK_SAMPLES);
+const getSessionDeepDiffMock = mock<
+  (
+    sessionId: number,
+    from: string,
+    to: string,
+    options?: { signal?: AbortSignal }
+  ) => Promise<clientApi.SessionDeepDiffResponse | ActionError>
+>(async () => ({
+  status: "ok",
+  fromSaveId: 80,
+  toSaveId: 90,
+  diff: {
+    tracks: [],
+    sections: [],
+    samplesReplaced: [],
+    truncated: false,
+  },
+}));
 
 mock.module("@/lib/client-api", () => ({
   ...clientApi,
@@ -326,6 +345,7 @@ mock.module("@/lib/client-api", () => ({
   clientGetSessionSaves: getSessionSavesMock,
   clientGetSessionCommits: getSessionCommitsMock,
   clientGetProjectSamples: getProjectSamplesMock,
+  getSessionDeepDiff: getSessionDeepDiffMock,
 }));
 
 const { TrackStudioDrawer } = await import("./TrackStudioDrawer");
@@ -392,6 +412,7 @@ afterEach(() => {
   getSessionSavesMock.mockClear();
   getSessionCommitsMock.mockClear();
   getProjectSamplesMock.mockClear();
+  getSessionDeepDiffMock.mockClear();
   setSessionMainMock.mockClear();
   sessionPatchMock.mockClear();
   sessionRemoveMock.mockClear();
@@ -815,5 +836,175 @@ describe("TrackStudioDrawer", () => {
       getSessionSavesMock.mockImplementation(async () => mockSaves);
       getSessionCommitsMock.mockImplementation(async () => MOCK_COMMITS);
     }
+  });
+
+  it("lazy-fetches deep diff only on track expand in History compare and aborts stale requests on commit switch", async () => {
+    let resolveFirst!: (res: clientApi.SessionDeepDiffResponse) => void;
+    let firstSignal: AbortSignal | undefined;
+
+    getSessionDeepDiffMock.mockImplementation(
+      async (_sessionId, from, to, opts) => {
+        if (from === "save:80" && to === "save:90") {
+          firstSignal = opts?.signal;
+          return new Promise<clientApi.SessionDeepDiffResponse>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return {
+          status: "ok",
+          fromSaveId: 41,
+          toSaveId: 80,
+          diff: {
+            tracks: [
+              {
+                id: null,
+                name: "1 Drums",
+                kind: "audio",
+                status: "changed",
+                mixer: {
+                  volumeDb: { from: -9, to: -4 },
+                  sends: [],
+                },
+                devices: [],
+                clips: [],
+                automation: [],
+              },
+            ],
+            sections: [],
+            samplesReplaced: [],
+            truncated: false,
+          },
+        };
+      }
+    );
+
+    try {
+      const { rerender } = renderDrawer({
+        search: "studio=history&session=812&to=90",
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("COMPARING")).toBeTruthy();
+      });
+      // Zero eager deep-diff requests before a track is expanded.
+      expect(getSessionDeepDiffMock).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /Show 2 Strings deep diff details/i,
+        })
+      );
+      expect(getSessionDeepDiffMock).toHaveBeenCalledTimes(1);
+      expect(getSessionDeepDiffMock.mock.calls[0]?.slice(0, 3)).toEqual([
+        812,
+        "save:80",
+        "save:90",
+      ]);
+      expect(firstSignal?.aborted).toBe(false);
+
+      // Switch compared save before the first deep-diff resolves.
+      currentSearch = "studio=history&session=812&to=80";
+      await act(async () => {
+        rerender(
+          <TrackStudioDrawer
+            projectId={5}
+            trackId={10}
+            trackTitle="Nightfall"
+            studio={STUDIO_PROP}
+            canEdit={true}
+            viewerId="u1"
+          />
+        );
+      });
+
+      expect(firstSignal?.aborted).toBe(true);
+      await act(async () => {
+        resolveFirst({
+          status: "ok",
+          fromSaveId: 80,
+          toSaveId: 90,
+          diff: {
+            tracks: [],
+            sections: [],
+            samplesReplaced: [],
+            truncated: false,
+          },
+        });
+      });
+
+      // Expanding a track on the new comparison fetches save:41 -> save:80.
+      fireEvent.click(
+        screen.getByRole("button", { name: /Show 1 Drums deep diff details/i })
+      );
+      await waitFor(() => {
+        expect(screen.getByText("-9.0 dB")).toBeTruthy();
+      });
+      expect(screen.getByText("-4.0 dB")).toBeTruthy();
+      expect(getSessionDeepDiffMock).toHaveBeenCalledTimes(2);
+      expect(getSessionDeepDiffMock.mock.calls[1]?.slice(0, 3)).toEqual([
+        812,
+        "save:41",
+        "save:80",
+      ]);
+    } finally {
+      getSessionDeepDiffMock.mockImplementation(async () => ({
+        status: "ok",
+        fromSaveId: 80,
+        toSaveId: 90,
+        diff: {
+          tracks: [],
+          sections: [],
+          samplesReplaced: [],
+          truncated: false,
+        },
+      }));
+    }
+  });
+
+  it("lazy-fetches deep diff on track expand in Overview tab with zero eager fetch", async () => {
+    getSessionDeepDiffMock.mockImplementationOnce(async () => ({
+      status: "ok",
+      fromSaveId: 80,
+      toSaveId: 90,
+      diff: {
+        tracks: [
+          {
+            id: null,
+            name: "1 Drums",
+            kind: "audio",
+            status: "changed",
+            mixer: {
+              volumeDb: { from: -5, to: -2 },
+              sends: [],
+            },
+            devices: [],
+            clips: [],
+            automation: [],
+          },
+        ],
+        sections: [],
+        samplesReplaced: [],
+        truncated: false,
+      },
+    }));
+
+    renderDrawer({ search: "studio=overview&session=812" });
+
+    const trigger = await screen.findByRole("button", {
+      name: /Show 1 Drums deep diff details/i,
+    });
+    expect(getSessionDeepDiffMock).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    await waitFor(() => {
+      expect(screen.getByText("-5.0 dB")).toBeTruthy();
+    });
+    expect(screen.getByText("-2.0 dB")).toBeTruthy();
+    expect(getSessionDeepDiffMock).toHaveBeenCalledTimes(1);
+    expect(getSessionDeepDiffMock.mock.calls[0]?.slice(0, 3)).toEqual([
+      812,
+      "save:80",
+      "save:90",
+    ]);
   });
 });

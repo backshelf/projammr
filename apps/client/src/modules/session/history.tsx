@@ -17,6 +17,7 @@ import {
   SessionCommitLog,
   SessionSaveLog,
 } from "@/components/session/SessionCommitLog";
+import { SessionSaveDiffCard } from "@/components/session/SessionSaveDiffCard";
 import {
   buildCommits,
   FIRST_COMMITS,
@@ -27,18 +28,9 @@ import {
   savesForBranch,
   uncommittedSaves,
 } from "@workspace/ui/lib/commit-log";
-import {
-  SaveDiffCard,
-  stampOf,
-} from "@workspace/ui/components/session-structure/save-diff-card";
-import {
-  SaveDiffControls,
-  SaveDiffModeSwitch,
-  SaveDiffStepper,
-} from "@workspace/ui/components/session-structure/save-diff-controls";
+import { stampOf } from "@workspace/ui/components/session-structure/save-diff-card";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { artVarsFromArtwork } from "@/lib/art";
-import { changedTrackCount, diffSave } from "@workspace/session-diff";
 import {
   cachedCollection,
   cachedProject,
@@ -196,16 +188,9 @@ export default async function SessionHistoryPage({
   const toSave = toId != null ? known[byId.get(toId)!] : undefined;
   const fromSave = fromId != null ? known[byId.get(fromId)!] : undefined;
 
-  const comparable = fromSave?.meta != null;
-  const diff =
-    toSave?.meta != null
-      ? diffSave(
-          comparable ? fromSave.meta : null,
-          toSave.meta as SaveMeta,
-          session.dawCapabilities,
-          format
-        )
-      : undefined;
+  const beforeMeta = (fromSave?.meta as SaveMeta | null | undefined) ?? null;
+  const toMeta = (toSave?.meta as SaveMeta | null | undefined) ?? null;
+  const comparable = beforeMeta != null;
 
   const historyHref = hrefFromParsedRoute(
     { kind: "session-history", sessionId, trackId, collectionId },
@@ -370,39 +355,34 @@ export default async function SessionHistoryPage({
           />
         </section>
       )}
-      {diff && toSave && (
+      {toSave && toMeta && (
         // Lit by the session's own artwork, as the session page is, so the
         // additions read in its colour.
         <div style={artVarsFromArtwork(session.artwork)}>
           <SectionHead>COMPARING</SectionHead>
-          <SaveDiffControls
-            key={`${fromSave?.id ?? "first"}:${toSave.id}`}
-            changes={changedTrackCount(diff.structure)}
+          <SessionSaveDiffCard
+            sessionId={sessionId}
+            fromRef={comparable && fromSave ? `save:${fromSave.id}` : null}
+            toRef={comparable && fromSave ? `save:${toSave.id}` : null}
+            beforeMeta={beforeMeta}
+            afterMeta={toMeta}
+            capabilities={session.dawCapabilities}
+            saves={{
+              before: comparable && fromSave ? stampOf(fromSave) : null,
+              after: stampOf(toSave),
+            }}
+            daw={toMeta.dawVersion ?? session.dawName ?? session.daw}
+            asOf={renderedAt}
+            controlsKey={`${fromSave?.id ?? "first"}:${toSave.id}`}
             defaultMode="changes"
-          >
-            <SaveDiffCard
-              diff={diff}
-              saves={{
-                before: comparable ? stampOf(fromSave) : null,
-                after: stampOf(toSave),
-              }}
-              daw={toSave.meta?.dawVersion ?? session.dawName ?? session.daw}
-              format={format}
-              when={
-                <CompareControls
-                  options={compareOptions}
-                  fromId={fromId}
-                  toId={toId}
-                />
-              }
-              actions={
-                <>
-                  <SaveDiffModeSwitch />
-                  <SaveDiffStepper />
-                </>
-              }
-            />
-          </SaveDiffControls>
+            when={
+              <CompareControls
+                options={compareOptions}
+                fromId={fromId}
+                toId={toId}
+              />
+            }
+          />
         </div>
       )}
       {(history.saves > 0 || historyError != null) && (

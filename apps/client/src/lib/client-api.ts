@@ -42,6 +42,7 @@ import {
   UserHeatmapDay,
 } from "@workspace/api/api";
 import type { MeasureName } from "@workspace/api/lib/enums";
+import type { DeepDiff } from "@workspace/session-diff";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 
 export type { HeatmapFilters };
@@ -372,6 +373,53 @@ export const clientGetSessionCommits = async (
   });
 
   return toActionResult(res, "Failed to load session commits");
+};
+
+/** Response body from `GET /api/sessions/{id}/deep-diff`. */
+export type SessionDeepDiffResponse =
+  | {
+      status: "ok";
+      fromSaveId: number;
+      toSaveId: number;
+      diff: DeepDiff;
+    }
+  | {
+      status: "pruned";
+      fromSaveId: number;
+      toSaveId: number;
+      reason: string;
+      diff: null;
+    }
+  | {
+      status: "unavailable";
+      fromSaveId: number;
+      toSaveId: number;
+      reason: string;
+      diff: null;
+    };
+
+/**
+ * Structured deep diff between two states (`save:<id>` or `commit:<id>`) of a
+ * session, lazily fetched on demand when a track disclosure is expanded.
+ */
+export const getSessionDeepDiff = async (
+  sessionId: number,
+  from: string,
+  to: string,
+  options?: { signal?: AbortSignal }
+): Promise<SessionDeepDiffResponse | ActionError> => {
+  const res = await browserApi.GET("/api/sessions/{id}/deep-diff", {
+    params: {
+      path: { id: String(sessionId) },
+      query: { from, to },
+    },
+    signal: options?.signal,
+  });
+
+  return toActionResult<SessionDeepDiffResponse>(
+    res,
+    "Failed to load deep diff"
+  );
 };
 
 /** Online machines of the caller tracking/opening a session. */

@@ -52,12 +52,12 @@ import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
-import { changedTrackCount } from "@workspace/session-diff";
 import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
 import {
   SessionCommitLog,
   SessionSaveLog,
 } from "@/components/session/SessionCommitLog";
+import { SessionSaveDiffCard } from "@/components/session/SessionSaveDiffCard";
 import {
   buildCommits,
   FIRST_COMMITS,
@@ -66,12 +66,6 @@ import {
   uncommittedSaves,
   withBranchHref,
 } from "@workspace/ui/lib/commit-log";
-import { SaveDiffCard } from "@workspace/ui/components/session-structure/save-diff-card";
-import {
-  SaveDiffControls,
-  SaveDiffModeSwitch,
-  SaveDiffStepper,
-} from "@workspace/ui/components/session-structure/save-diff-controls";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded } from "@/lib/loaded";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
@@ -210,8 +204,8 @@ export default async function SessionPage({
     machineName,
     previous,
     branchSaves,
-    latestSave,
     latestSaves,
+    deepDiffRefs,
   } = branchView;
 
   const musicalKey = format.key(activeMeta.rootNote, activeMeta.scale);
@@ -386,24 +380,19 @@ export default async function SessionPage({
                       >
                         STRUCTURE
                       </SectionHead>
-                      <SaveDiffControls
-                        key={`${activeBranchName}:${previous?.id ?? "first"}:${savedAt ?? "none"}`}
-                        changes={changedTrackCount(latestSave.structure)}
+                      <SessionSaveDiffCard
+                        sessionId={sessionId}
+                        fromRef={deepDiffRefs?.from ?? null}
+                        toRef={deepDiffRefs?.to ?? null}
+                        beforeMeta={previous?.meta ?? null}
+                        afterMeta={activeMeta}
+                        capabilities={session.dawCapabilities}
+                        saves={latestSaves}
+                        daw={activeMeta.dawVersion ?? dawDisplayName}
+                        asOf={renderedAt}
+                        controlsKey={`${activeBranchName}:${previous?.id ?? "first"}:${savedAt ?? "none"}`}
                         defaultMode="whole"
-                      >
-                        <SaveDiffCard
-                          diff={latestSave}
-                          saves={latestSaves}
-                          daw={activeMeta.dawVersion ?? dawDisplayName}
-                          format={format}
-                          actions={
-                            <>
-                              <SaveDiffModeSwitch />
-                              <SaveDiffStepper />
-                            </>
-                          }
-                        />
-                      </SaveDiffControls>
+                      />
                     </section>
                   )}
                 </EmptySection>

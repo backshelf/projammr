@@ -24,12 +24,16 @@ export type BranchSessionView = {
   savedAt: string | null;
   machineName: string | null;
   previous: KnownSave | undefined;
+  /** The newest recorded save matching the displayed structure, when one exists. */
+  current: KnownSave | undefined;
   branchSaves: SessionSave[];
   latestSave: SaveDiff;
   latestSaves: {
     before: SaveStamp | null;
     after: SaveStamp;
   };
+  /** State refs (`save:<id>`) for lazy deep-diffing `previous -> current`, or null when not comparable. */
+  deepDiffRefs: { from: string; to: string } | null;
 };
 
 function sessionAsMeta(session: GetSession): SaveMeta {
@@ -94,12 +98,23 @@ export function resolveBranchSessionView({
       session,
       branchSaves
     );
+    const current =
+      savedAt != null
+        ? branchSaves.find(
+            (save) => Date.parse(save.fileUpdatedAt) === Date.parse(savedAt)
+          )
+        : undefined;
     const comparable = previous?.meta != null;
+    const deepDiffRefs =
+      comparable && current != null && current.id !== previous.id
+        ? { from: `save:${previous.id}`, to: `save:${current.id}` }
+        : null;
     return {
       meta,
       savedAt,
       machineName,
       previous,
+      current,
       branchSaves,
       latestSave: diffSave(
         comparable ? previous.meta : null,
@@ -114,6 +129,7 @@ export function resolveBranchSessionView({
           machine: machineName,
         },
       },
+      deepDiffRefs,
     };
   }
 
@@ -130,12 +146,17 @@ export function resolveBranchSessionView({
   const savedAt = headSave?.fileUpdatedAt ?? activeBranch.lastSaveAt ?? null;
   const machineName = headSave?.machineName ?? null;
   const comparable = previous?.meta != null;
+  const deepDiffRefs =
+    comparable && headSave != null && headSave.id !== previous.id
+      ? { from: `save:${previous.id}`, to: `save:${headSave.id}` }
+      : null;
 
   return {
     meta,
     savedAt,
     machineName,
     previous,
+    current: headSave,
     branchSaves,
     latestSave: diffSave(
       comparable ? previous.meta : null,
@@ -150,5 +171,6 @@ export function resolveBranchSessionView({
         machine: machineName,
       },
     },
+    deepDiffRefs,
   };
 }

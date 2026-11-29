@@ -146,10 +146,39 @@ describe("resolveBranchSessionView", () => {
     expect(view.meta.tempo).toBe("128");
     expect(view.meta.tracksCount).toBe(8);
     expect(view.previous?.id).toBe(sMainOld.id);
+    expect(view.current?.id).toBe(sMainNew.id);
+    expect(view.deepDiffRefs).toEqual({ from: "save:2", to: "save:4" });
     expect(view.branchSaves.map((s) => s.id)).toEqual([
       sMainNew.id,
       sMainOld.id,
     ]);
+  });
+
+  it("omits deepDiffRefs when a local rescan is newer than every recorded save", () => {
+    const sMainOld = makeSave(
+      2,
+      "2026-06-08T12:00:00.000Z",
+      1,
+      "main",
+      "120",
+      6
+    );
+    const rescanned = {
+      ...SESSION,
+      localFileUpdatedAt: "2026-06-11T00:00:00.000Z",
+    } as unknown as GetSession;
+
+    const view = resolveBranchSessionView({
+      session: rescanned,
+      activeBranch: MAIN_BRANCH,
+      saves: [sMainOld],
+      branchCommits: [],
+      format,
+    });
+
+    expect(view.previous?.id).toBe(sMainOld.id);
+    expect(view.current).toBeUndefined();
+    expect(view.deepDiffRefs).toBeNull();
   });
 
   it("uses the newest save on a non-current branch and diffs against its own predecessor", () => {
@@ -193,6 +222,8 @@ describe("resolveBranchSessionView", () => {
     expect(view.machineName).toBe("laptop");
     expect(view.savedAt).toBe("2026-06-09T10:00:00.000Z");
     expect(view.previous?.id).toBe(sAltOld.id);
+    expect(view.current?.id).toBe(sAltNew.id);
+    expect(view.deepDiffRefs).toEqual({ from: "save:1", to: "save:3" });
   });
 
   it("falls back to commit saves on a non-current branch and never leaks current-branch structure when empty", () => {
@@ -220,6 +251,8 @@ describe("resolveBranchSessionView", () => {
     });
     expect(fromCommit.meta.tempo).toBe("110");
     expect(fromCommit.meta.tracksCount).toBe(5);
+    expect(fromCommit.current?.id).toBe(sAltFromCommit.id);
+    expect(fromCommit.deepDiffRefs).toBeNull();
 
     const empty = resolveBranchSessionView({
       session: SESSION,

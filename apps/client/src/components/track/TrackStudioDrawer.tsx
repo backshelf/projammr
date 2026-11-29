@@ -22,6 +22,7 @@ import {
   openInDawTarget,
   restoreHolderOfSession,
 } from "@/components/session/open-in-daw";
+import { useSessionDeepDiff } from "@/components/session/use-session-deep-diff";
 import { registerTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { ENTITY_API } from "@/entities/api";
 import { useParamWriter } from "@/hooks/use-param-writer";
@@ -759,6 +760,28 @@ export function TrackStudioDrawer({
     format,
   ]);
 
+  const activeDeepDiffRefs = useMemo(() => {
+    if (!open || !session) return null;
+    if (activeTab === "overview") return branchView?.deepDiffRefs ?? null;
+    if (activeTab === "history") {
+      return historyData?.comparable &&
+        historyData.fromSave &&
+        historyData.toSave
+        ? {
+            from: `save:${historyData.fromSave.id}`,
+            to: `save:${historyData.toSave.id}`,
+          }
+        : null;
+    }
+    return null;
+  }, [open, session, activeTab, branchView, historyData]);
+
+  const drawerDeepDiff = useSessionDeepDiff(
+    session?.id ?? null,
+    activeDeepDiffRefs?.from ?? null,
+    activeDeepDiffRefs?.to ?? null
+  );
+
   const activeRepo = useMemo(
     () =>
       repos?.find((r) => r.id === session?.repoId) ??
@@ -1147,6 +1170,7 @@ export function TrackStudioDrawer({
                                   <SaveDiffStepper />
                                 </>
                               }
+                              {...drawerDeepDiff}
                             />
                           </SaveDiffControls>
                         </section>
@@ -1379,6 +1403,7 @@ export function TrackStudioDrawer({
                                       <SaveDiffStepper />
                                     </>
                                   }
+                                  {...drawerDeepDiff}
                                 />
                               </SaveDiffControls>
                             </section>
