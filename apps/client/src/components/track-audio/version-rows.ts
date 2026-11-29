@@ -1,6 +1,5 @@
 import { hrefFromParsedRoute } from "@/lib/utils";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
-import { LOG_BRANCH } from "@workspace/ui/lib/commit-log";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 
 /**
@@ -89,17 +88,19 @@ export function fromCommitLabel(
 
 /**
  * The track's Studio/DAW history drawer URL for the commit a version was
- * bounced from; null when the commit is on a branch the log does not show.
+ * bounced from, targeting the commit's branch and save; null when no commit
+ * recorded the bounce.
  */
 export function fromCommitHref(
   bouncedFrom: TrackAudioWithAsset["bouncedFrom"] | undefined,
   { projectId, trackId }: { projectId: number; trackId: number }
 ): string | null {
   const from = fromCommitOf(bouncedFrom);
-  if (!from || from.commit.branch !== LOG_BRANCH) return null;
+  if (!from) return null;
   const query = new URLSearchParams({
     studio: "history",
     session: String(from.sessionId),
+    branch: from.commit.branch,
     to: String(from.saveId),
   });
   if (from.commit.kind === "checkpoint") query.set("checkpoints", "1");

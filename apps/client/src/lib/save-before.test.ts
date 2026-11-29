@@ -27,6 +27,7 @@ const save = (
   unreadable: false,
   contentState: "none",
   branchId: null,
+  branch: null,
 });
 
 const LATEST = save(3, "2026-09-18T12:47:00.000Z", "Studio Mac");

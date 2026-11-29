@@ -9,6 +9,7 @@ import {
   isActionError,
   toActionResult,
 } from "@workspace/api/lib/action-result";
+import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 import {
   ActionError,
   GetSession,
@@ -121,8 +122,23 @@ export const getSessionSaves = async (
 };
 
 /**
- * A session's dit commits on one branch, newest first, each with the saves it
- * covers. `limit` takes the route's default (100) when omitted and up to 500.
+ * A session's active dit branches, `main` first then in creation order, each
+ * with its head commit hash, current flag, and commit/save stats.
+ */
+export const getSessionBranches = async (
+  sessionId: number
+): Promise<SessionBranch[] | ActionError> => {
+  const res = await serverApi.GET("/api/sessions/{id}/branches", {
+    params: { path: { id: String(sessionId) } },
+  });
+
+  return toActionResult(res, "Failed to fetch session branches");
+};
+
+/**
+ * A session's dit commits across active branches (or narrowed to one `branch`),
+ * newest first, each with the saves it covers. `limit` takes the route's
+ * default (100) when omitted and up to 500.
  */
 export const getSessionCommits = async (
   sessionId: number,

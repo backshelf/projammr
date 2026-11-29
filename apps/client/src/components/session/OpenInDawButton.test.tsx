@@ -15,6 +15,20 @@ describe("OpenInDawButton", () => {
     expect(window.location.href).toContain("projammr://session/9");
   });
 
+  it("includes an encoded ?branch= query parameter for non-default branches", () => {
+    render(
+      <OpenInDawButton
+        sessionId={9}
+        holder={{ name: "studio" }}
+        branch="alt mix"
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open in DAW" }));
+    expect(window.location.href).toContain(
+      "projammr://session/9?branch=alt%20mix"
+    );
+  });
+
   it("is aria-disabled when no machine holds the set so keyboard focus reaches its tooltip", () => {
     render(<OpenInDawButton sessionId={9} holder={null} />);
     const button = screen.getByRole("button", {

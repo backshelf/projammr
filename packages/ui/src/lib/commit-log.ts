@@ -10,6 +10,12 @@ import { pluralizeCount } from "@workspace/session-diff/format";
  * here, so a save's `meta` never has to reach the client.
  */
 
+/** One save embedded inside a commit (same shape as `SessionSave` without the optional `branch` name). */
+export type CommitSave = SessionCommit["saves"][number];
+
+/** A save from either `/sessions/:id/saves` or a commit's covered saves, with optional branch name. */
+export type KnownSave = CommitSave & { branch?: string | null };
+
 /** One save of a session as a log row draws it. */
 export type LogSave = {
   id: number;
@@ -57,12 +63,83 @@ export type LogEntry =
   | { kind: "commit"; commit: LogCommit; checkpoints: LogCommit[] }
   | { kind: "checkpoint"; commit: LogCommit };
 
+/** One active branch of a session, as `GET /sessions/:id/branches` answers it. */
+export type SessionBranch = {
+  id: number;
+  name: string;
+  headCommitHash: string | null;
+  isCurrent: boolean;
+  lastCommitAt: string | null;
+  lastSaveAt: string | null;
+  commitCount: number;
+  saveCount: number;
+};
+
 /** How many commits the log loads at first, and the most "Older commits" ever loads. */
 export const FIRST_COMMITS = 30;
 export const MOST_COMMITS = 500;
 
-/** The branch the history log shows; a commit on another has no row in it. */
-export const LOG_BRANCH = "main";
+/**
+ * Resolves the active branch name for a session view: explicit URL `?branch=`
+ * when present (and active when `branches` is loaded), else the session's
+ * current branch, else the first active branch, else `"main"`.
+ */
+export function resolveBranchName({
+  requested,
+  currentBranchName,
+  branches = [],
+}: {
+  requested?: string | null;
+  currentBranchName?: string | null;
+  branches?: readonly Pick<SessionBranch, "name" | "isCurrent">[];
+}): string {
+  const trimmed = requested?.trim() || null;
+  if (branches.length > 0) {
+    if (trimmed && branches.some((branch) => branch.name === trimmed)) {
+      return trimmed;
+    }
+    if (
+      currentBranchName &&
+      branches.some((branch) => branch.name === currentBranchName)
+    ) {
+      return currentBranchName;
+    }
+    return (
+      branches.find((branch) => branch.isCurrent)?.name ?? branches[0]!.name
+    );
+  }
+  return trimmed ?? currentBranchName ?? "main";
+}
+
+/**
+ * Filters a session's saves to those belonging to `branch`, keeping pre-dit
+ * branchless saves only on the current/default branch when `branch` is set.
+ */
+export function savesForBranch<T extends KnownSave>(
+  saves: readonly T[],
+  branch: Pick<SessionBranch, "id" | "isCurrent" | "name"> | undefined
+): T[] {
+  if (!branch) return [...saves];
+  return saves.filter(
+    (save) =>
+      save.branchId === branch.id ||
+      save.branch === branch.name ||
+      (save.branchId == null &&
+        save.branch == null &&
+        (branch.isCurrent || branch.name === "main"))
+  );
+}
+
+/** Sets or drops `?branch=` on `href` while keeping other query parameters. */
+export function withBranchHref(href: string, branch: string | null): string {
+  const [path = "", query = ""] = href.split("?");
+  const params = new URLSearchParams(query);
+  const trimmed = branch?.trim() || null;
+  if (trimmed) params.set("branch", trimmed);
+  else params.delete("branch");
+  const rest = params.toString();
+  return rest ? `${path}?${rest}` : path;
+}
 
 /** The DOM id a commit's row carries, so the ruler can scroll the log to it. */
 export const commitRowId = (commitId: number) => `commit-${commitId}`;
@@ -111,7 +188,7 @@ function withCompare(
   return rest ? `${path}?${rest}` : path;
 }
 
-const byTime = (a: SessionSave, b: SessionSave) =>
+const byTime = (a: KnownSave, b: KnownSave) =>
   a.fileUpdatedAt < b.fileUpdatedAt
     ? -1
     : a.fileUpdatedAt > b.fileUpdatedAt
@@ -119,8 +196,8 @@ const byTime = (a: SessionSave, b: SessionSave) =>
       : a.id - b.id;
 
 /** Saves grouped by branch (saves with none, recorded before dit, among them), oldest first. */
-function byBranch(saves: Iterable<SessionSave>): Map<number, SessionSave[]> {
-  const groups = new Map<number, SessionSave[]>();
+function byBranch(saves: Iterable<KnownSave>): Map<number, KnownSave[]> {
+  const groups = new Map<number, KnownSave[]>();
   for (const save of saves) {
     const key = save.branchId ?? 0;
     const group = groups.get(key);
@@ -133,9 +210,9 @@ function byBranch(saves: Iterable<SessionSave>): Map<number, SessionSave[]> {
 
 /** The save before `save` on its branch, when `branches` holds it. */
 function previousOn(
-  branches: ReadonlyMap<number, readonly SessionSave[]>,
-  save: SessionSave
-): SessionSave | undefined {
+  branches: ReadonlyMap<number, readonly KnownSave[]>,
+  save: KnownSave
+): KnownSave | undefined {
   const group = branches.get(save.branchId ?? 0) ?? [];
   const at = group.findIndex((candidate) => candidate.id === save.id);
   return at > 0 ? group[at - 1] : undefined;
@@ -143,8 +220,8 @@ function previousOn(
 
 /** A save as a log row draws it, worded against the save before it. */
 function toLogSave(
-  save: SessionSave,
-  previous: SessionSave | undefined,
+  save: KnownSave,
+  previous: KnownSave | undefined,
   capabilities: readonly string[] | undefined,
   format: Formatters | undefined
 ): LogSave {
@@ -167,13 +244,21 @@ function toLogSave(
  * list reaches still brings its own).
  */
 export function knownSaves(
-  saves: readonly SessionSave[],
+  saves: readonly KnownSave[],
   commits: readonly SessionCommit[]
-): SessionSave[] {
-  const known = new Map<number, SessionSave>();
-  for (const save of saves) known.set(save.id, save);
+): KnownSave[] {
+  const known = new Map<number, KnownSave>();
   for (const commit of commits) {
-    for (const save of commit.saves) known.set(save.id, save);
+    for (const save of commit.saves) {
+      known.set(save.id, { ...save, branch: commit.branch });
+    }
+  }
+  for (const save of saves) {
+    const existing = known.get(save.id);
+    known.set(save.id, {
+      ...save,
+      branch: save.branch ?? existing?.branch ?? null,
+    });
   }
   return [...known.values()].sort((a, b) => byTime(b, a));
 }
@@ -192,7 +277,7 @@ export function buildCommits({
   format,
 }: {
   commits: readonly SessionCommit[];
-  saves?: readonly SessionSave[];
+  saves?: readonly KnownSave[];
   capabilities?: readonly string[];
   format?: Formatters;
 }): LogCommit[] {
@@ -249,11 +334,14 @@ export function buildCommits({
 export function uncommittedSaves({
   commits,
   saves,
+  branchId,
   capabilities,
   format,
 }: {
   commits: readonly SessionCommit[];
-  saves: readonly SessionSave[];
+  saves: readonly KnownSave[];
+  /** Restricts uncommitted saves to one branch when viewing a specific branch. */
+  branchId?: number | null;
   capabilities?: readonly string[];
   format?: Formatters;
 }): LogSave[] {
@@ -264,16 +352,19 @@ export function uncommittedSaves({
   const ownNewest = newest?.saves.findLast(
     (save) => save.hash === newest.saveHash
   );
+  const targetBranchId = branchId ?? ownNewest?.branchId ?? null;
   const branches = byBranch(saves);
 
   return saves
-    .filter(
-      (save) =>
-        !covered.has(save.id) &&
-        (ownNewest == null ||
-          ((save.branchId == null || save.branchId === ownNewest.branchId) &&
-            byTime(save, ownNewest) > 0))
-    )
+    .filter((save) => {
+      if (covered.has(save.id)) return false;
+      if (branchId != null && save.branchId !== branchId) return false;
+      if (ownNewest == null) return true;
+      return (
+        (save.branchId == null || save.branchId === targetBranchId) &&
+        byTime(save, ownNewest) > 0
+      );
+    })
     .map((save) =>
       toLogSave(save, previousOn(branches, save), capabilities, format)
     )

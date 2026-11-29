@@ -17,14 +17,16 @@ import {
 export function OpenInDawButton({
   sessionId,
   holder,
+  branch,
   compact = false,
 }: {
   sessionId: number;
   holder: DitHolder | null;
+  branch?: string | null;
   compact?: boolean;
 }) {
   const open = useOpenDeepLink();
-  const { href, tooltip } = openInDawTarget(sessionId, holder);
+  const { href, tooltip } = openInDawTarget(sessionId, holder, branch);
   const disabled = href == null;
 
   const openInDaw = () => {

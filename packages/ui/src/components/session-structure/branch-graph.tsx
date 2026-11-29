@@ -1,0 +1,510 @@
+"use client";
+
+import type { SessionCommit } from "@workspace/api/api";
+import { Button } from "@workspace/ui/components/button";
+import {
+  type BranchGraphCompare,
+  type BranchGraphEdge,
+  type BranchGraphNode,
+  buildBranchGraph,
+  compareGraphNodes,
+} from "@workspace/ui/components/session-structure/branch-graph-layout";
+import type { SessionBranch } from "@workspace/ui/lib/commit-log";
+import {
+  defaultFormatters,
+  type Formatters,
+} from "@workspace/ui/lib/formatters";
+import { LABEL } from "@workspace/ui/lib/shell";
+import { cn } from "@workspace/ui/lib/utils";
+import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+
+const LANE_WIDTH = 18;
+const LANE_PAD_X = 12;
+const ROW_HEIGHT = 40;
+const INITIAL_VISIBLE = 24;
+
+function laneX(lane: number): number {
+  return LANE_PAD_X + lane * LANE_WIDTH;
+}
+
+function rowY(row: number): number {
+  return row * ROW_HEIGHT + ROW_HEIGHT / 2;
+}
+
+function edgePath(edge: BranchGraphEdge): string {
+  const x1 = laneX(edge.fromLane);
+  const y1 = rowY(edge.fromRow);
+  const x2 = laneX(edge.toLane);
+  const y2 = rowY(edge.toRow);
+  if (x1 === x2) {
+    return `M ${x1} ${y1} L ${x2} ${y2}`;
+  }
+  // Smooth S-curve from child commit down into parent commit's lane at the fork point.
+  const midY = y2 - ROW_HEIGHT * 0.55;
+  return `M ${x1} ${y1} L ${x1} ${Math.max(y1, midY)} C ${x1} ${y2}, ${x2} ${midY}, ${x2} ${y2}`;
+}
+
+export type { BranchGraphCompare };
+
+export type BranchGraphProps = {
+  /** All-branch commit history (`GET /sessions/:id/commits` with `branch` omitted). */
+  commits: readonly SessionCommit[];
+  /** Active branches for stable lane ordering and current-branch badges. */
+  branches?: readonly SessionBranch[];
+  /** Currently viewed branch name, highlighted in `--art`. */
+  activeBranch?: string | null;
+  /** Currently active comparison endpoints, highlighted with `From` / `To`. */
+  marked?: { from?: number | null; to?: number | null };
+  format?: Formatters;
+  /** Fixed "now" for deterministic relative timestamps (SSR and tests). */
+  asOf?: Date;
+  /** Invoked when two commits (same or different branches) are chosen to compare. */
+  onCompare: (compare: BranchGraphCompare) => void;
+  /** Invoked when Escape clears the active comparison. */
+  onClear?: () => void;
+  /** Invoked when a branch label chip is clicked to switch branches. */
+  onSelectBranch?: (branchName: string) => void;
+  className?: string;
+};
+
+/**
+ * Per-set branch commit graph consuming all-branch commit history.
+ *
+ * Draws one vertical lane per branch with curved fork-point connectors, commit
+ * nodes, and branch head labels. Supports roving-tabindex keyboard navigation
+ * (`ArrowUp`/`ArrowDown`/`ArrowLeft`/`ArrowRight`/`Home`/`End`), `Enter`/`Space`
+ * or click to anchor a commit and compare against any other commit across
+ * branches, and `Escape` to clear.
+ */
+export function BranchGraph({
+  commits,
+  branches = [],
+  activeBranch,
+  marked,
+  format,
+  // eslint-disable-next-line @eslint-react/purity
+  asOf = new Date(),
+  onCompare,
+  onClear,
+  onSelectBranch,
+  className,
+}: BranchGraphProps) {
+  const formats = format ?? defaultFormatters();
+  const helpId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [anchorId, setAnchorId] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [announced, setAnnounced] = useState("");
+  const buttonsRef = useRef(new Map<number, HTMLButtonElement>());
+
+  const model = useMemo(
+    () => buildBranchGraph({ commits, branches, activeBranch }),
+    [commits, branches, activeBranch]
+  );
+
+  const visibleNodes = useMemo(
+    () =>
+      expanded || model.nodes.length <= INITIAL_VISIBLE
+        ? model.nodes
+        : model.nodes.slice(0, INITIAL_VISIBLE),
+    [expanded, model.nodes]
+  );
+
+  const visibleEdges = useMemo(
+    () =>
+      model.edges.filter(
+        (edge) =>
+          edge.fromRow < visibleNodes.length && edge.toRow < visibleNodes.length
+      ),
+    [model.edges, visibleNodes.length]
+  );
+
+  if (model.nodes.length === 0) return null;
+
+  const anchor =
+    anchorId != null
+      ? (visibleNodes.find((node) => node.id === anchorId) ?? null)
+      : null;
+
+  const focusedNode =
+    visibleNodes.find((node) => node.id === activeId) ?? visibleNodes[0]!;
+
+  const graphWidth = Math.max(
+    LANE_PAD_X * 2 + Math.max(model.lanes.length - 1, 0) * LANE_WIDTH,
+    28
+  );
+  const graphHeight = visibleNodes.length * ROW_HEIGHT;
+
+  const markedEndOf = (node: BranchGraphNode): "from" | "to" | null => {
+    if (node.saveId == null) return null;
+    if (marked?.from === node.saveId) return "from";
+    if (marked?.to === node.saveId) return "to";
+    return null;
+  };
+
+  const describeNode = (node: BranchGraphNode): string => {
+    const label = node.kind === "checkpoint" ? "Checkpoint" : node.message;
+    const end = markedEndOf(node);
+    return [
+      label,
+      `branch ${node.branch}`,
+      node.forkedFromBranch ? `forked from ${node.forkedFromBranch}` : null,
+      node.headBranches.length > 0
+        ? `head of ${node.headBranches.join(", ")}`
+        : null,
+      formats.dateTime(node.committedAt),
+      anchor?.id === node.id
+        ? "selected to compare"
+        : end === "from"
+          ? "marked From"
+          : end === "to"
+            ? "marked To"
+            : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
+  const selectForCompare = (node: BranchGraphNode) => {
+    setActiveId(node.id);
+    if (node.saveId == null) return;
+
+    if (anchor && anchor.id === node.id) {
+      setAnchorId(null);
+      setAnnounced("Selection cleared.");
+      return;
+    }
+
+    if (anchor) {
+      const result = compareGraphNodes(anchor, node);
+      if (result) {
+        setAnchorId(null);
+        setAnnounced(
+          `Comparing ${anchor.message} (${anchor.branch}) with ${node.message} (${node.branch}).`
+        );
+        onCompare(result);
+        return;
+      }
+    }
+
+    setAnchorId(node.id);
+    setAnnounced(
+      `Selected ${node.message} on ${node.branch}. Choose another commit to compare.`
+    );
+  };
+
+  const focusRow = (index: number) => {
+    const next = visibleNodes[index];
+    if (!next) return;
+    setActiveId(next.id);
+    buttonsRef.current.get(next.id)?.focus();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (anchorId != null) {
+        setAnchorId(null);
+        setAnnounced("Selection cleared.");
+      } else {
+        setAnnounced("Compare cleared.");
+      }
+      onClear?.();
+      return;
+    }
+
+    const currentIndex = visibleNodes.findIndex(
+      (node) => node.id === focusedNode.id
+    );
+    if (currentIndex === -1) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      event.preventDefault();
+      focusRow(Math.min(visibleNodes.length - 1, currentIndex + 1));
+      return;
+    }
+    if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      focusRow(Math.max(0, currentIndex - 1));
+      return;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      focusRow(0);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      focusRow(visibleNodes.length - 1);
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      const target = visibleNodes[currentIndex];
+      if (!target) return;
+      event.preventDefault();
+      selectForCompare(target);
+    }
+  };
+
+  return (
+    <div
+      className={cn("flex flex-col gap-2 border-y border-rule py-3", className)}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          aria-label="Branch lanes"
+        >
+          {model.lanes.map((lane) => {
+            const chipClasses = cn(
+              "inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-micro motion-ink",
+              lane.isActive
+                ? "border-art/50 bg-art/10 text-ink"
+                : "border-rule bg-paper-sunk text-ink-soft",
+              onSelectBranch && "hover:border-rule-strong hover:text-ink"
+            );
+            const dot = (
+              <span
+                aria-hidden
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full",
+                  lane.isActive ? "bg-art" : "bg-ink-faint"
+                )}
+              />
+            );
+            if (onSelectBranch) {
+              return (
+                <button
+                  key={lane.name}
+                  type="button"
+                  aria-pressed={lane.isActive}
+                  onClick={() => onSelectBranch(lane.name)}
+                  className={chipClasses}
+                >
+                  {dot}
+                  <span>{lane.name}</span>
+                </button>
+              );
+            }
+            return (
+              <span key={lane.name} className={chipClasses}>
+                {dot}
+                <span>{lane.name}</span>
+              </span>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 text-micro text-ink-soft">
+          {anchor ? (
+            <>
+              <span className="text-ink">
+                From <span className="tabular-nums">{anchor.shortId}</span> (
+                {anchor.branch}) — pick another commit
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => {
+                  setAnchorId(null);
+                  setAnnounced("Selection cleared.");
+                }}
+              >
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <span id={helpId}>
+              Select any two commits to compare across branches
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div
+        role="group"
+        aria-label="Branch commit graph"
+        aria-describedby={anchor ? undefined : helpId}
+        onKeyDown={handleKeyDown}
+        className="relative overflow-x-auto"
+      >
+        <div
+          className="relative flex min-w-0"
+          style={{ minHeight: `${graphHeight}px` }}
+        >
+          <svg
+            aria-hidden="true"
+            width={graphWidth}
+            height={graphHeight}
+            viewBox={`0 0 ${graphWidth} ${graphHeight}`}
+            className="pointer-events-none shrink-0"
+          >
+            {visibleEdges.map((edge) => (
+              <path
+                key={`${edge.fromRow}-${edge.toRow}-${edge.branch}`}
+                d={edgePath(edge)}
+                fill="none"
+                strokeWidth={edge.isActive ? 1.75 : 1.25}
+                strokeDasharray={edge.isFork ? "3 2" : undefined}
+                data-fork-edge={edge.isFork ? "true" : undefined}
+                className={cn(
+                  edge.isActive ? "stroke-art" : "stroke-rule-strong"
+                )}
+              />
+            ))}
+            {visibleNodes.map((node) => {
+              const cx = laneX(node.lane);
+              const cy = rowY(node.row);
+              const isActiveBranch = activeBranch === node.branch;
+              const isSelected =
+                anchor?.id === node.id || markedEndOf(node) != null;
+              const radius = node.kind === "checkpoint" ? 3 : 4.25;
+              return (
+                <g key={node.id}>
+                  {isSelected && (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={radius + 3}
+                      fill="none"
+                      strokeWidth={1.75}
+                      className="stroke-ink"
+                    />
+                  )}
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={radius}
+                    strokeWidth={node.kind === "checkpoint" ? 1.5 : 0}
+                    className={cn(
+                      node.kind === "checkpoint"
+                        ? isActiveBranch
+                          ? "fill-paper stroke-art"
+                          : "fill-paper stroke-ink-faint"
+                        : isActiveBranch
+                          ? "fill-art"
+                          : "fill-ink-soft"
+                    )}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+
+          <ul className="min-w-0 flex-1">
+            {visibleNodes.map((node) => {
+              const isAnchored = anchor?.id === node.id;
+              const end = markedEndOf(node);
+              const isTabStop = focusedNode.id === node.id;
+              const label =
+                node.kind === "checkpoint" ? "checkpoint" : node.message;
+
+              return (
+                <li
+                  key={node.id}
+                  style={{ height: `${ROW_HEIGHT}px` }}
+                  className="flex items-center"
+                >
+                  <button
+                    ref={(el) => {
+                      if (el) buttonsRef.current.set(node.id, el);
+                      else buttonsRef.current.delete(node.id);
+                    }}
+                    type="button"
+                    tabIndex={isTabStop ? 0 : -1}
+                    aria-label={describeNode(node)}
+                    aria-pressed={isAnchored || end != null}
+                    data-commit={node.id}
+                    data-branch={node.branch}
+                    data-lane={node.lane}
+                    data-fork={node.forkedFromBranch ? "true" : undefined}
+                    data-fork-point={node.isForkPoint ? "true" : undefined}
+                    data-marked={end ?? (isAnchored ? "anchor" : undefined)}
+                    onClick={() => selectForCompare(node)}
+                    onFocus={() => setActiveId(node.id)}
+                    className={cn(
+                      "flex h-full w-full min-w-0 items-center justify-between gap-3 rounded-sm px-2 text-left motion-ink outline-none",
+                      "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
+                      "focus-visible:ring-2 focus-visible:ring-art focus-visible:ring-inset",
+                      (isAnchored || end != null) &&
+                        "bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]"
+                    )}
+                  >
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      {node.headBranches.map((branchName) => (
+                        <span
+                          key={branchName}
+                          data-branch-label={branchName}
+                          className={cn(
+                            "shrink-0 rounded-sm border px-1.5 py-px text-micro",
+                            activeBranch === branchName
+                              ? "border-art/50 bg-art/10 text-ink"
+                              : "border-rule bg-paper-sunk text-ink-soft"
+                          )}
+                        >
+                          {branchName}
+                        </span>
+                      ))}
+                      <span
+                        className={cn(
+                          "min-w-0 truncate",
+                          node.kind === "checkpoint"
+                            ? "text-micro text-ink-faint"
+                            : "text-small text-ink"
+                        )}
+                      >
+                        {label}
+                      </span>
+                      {node.forkedFromBranch && (
+                        <span className="shrink-0 text-micro text-ink-faint">
+                          from {node.forkedFromBranch}
+                        </span>
+                      )}
+                      {isAnchored ? (
+                        <span className={cn(LABEL, "shrink-0 text-art")}>
+                          Compare from
+                        </span>
+                      ) : end != null ? (
+                        <span className={cn(LABEL, "shrink-0 text-art")}>
+                          {end === "from" ? "From" : "To"}
+                        </span>
+                      ) : null}
+                    </span>
+
+                    <span className="flex shrink-0 items-baseline gap-2 text-micro text-ink-soft tabular-nums">
+                      <span className="text-ink-faint">{node.shortId}</span>
+                      <time
+                        dateTime={node.committedAt}
+                        title={formats.dateTime(node.committedAt)}
+                      >
+                        {formats.relative(node.committedAt, asOf)}
+                      </time>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+
+      {!expanded && model.nodes.length > INITIAL_VISIBLE && (
+        <div className="flex justify-center pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => setExpanded(true)}
+          >
+            Show {model.nodes.length - INITIAL_VISIBLE} older commits in graph
+          </Button>
+        </div>
+      )}
+
+      <span role="status" aria-live="polite" className="sr-only">
+        {announced}
+      </span>
+    </div>
+  );
+}

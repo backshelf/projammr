@@ -3,6 +3,7 @@ import { roleSatisfies } from "@/lib/roles";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import { getProjectSamples } from "@/actions/projects";
 import {
+  getSessionBranches,
   getSessionCommits,
   getSessionPresence,
   getSessionSaves,
@@ -26,7 +27,12 @@ import { Masthead } from "@/components/masthead/Masthead";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
 import { OpenInLiveFlag } from "@/components/session/OpenInLiveFlag";
-import { holderOfSession } from "@/components/session/open-in-daw";
+import { SessionBranchPicker } from "@/components/session/SessionBranchPicker";
+import { resolveBranchSessionView } from "@/components/session/branch-state";
+import {
+  holderOfSession,
+  restoreHolderOfSession,
+} from "@/components/session/open-in-daw";
 import RightSideBlur from "@/components/layout/RightSideBlur";
 import { AppLink } from "@/components/navigation/AppLink";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
@@ -46,9 +52,8 @@ import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
-import { changedTrackCount, diffSave } from "@workspace/session-diff";
+import { changedTrackCount } from "@workspace/session-diff";
 import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
-import { latestSaveInfo } from "@/lib/save-before";
 import {
   SessionCommitLog,
   SessionSaveLog,
@@ -57,18 +62,16 @@ import {
   buildCommits,
   FIRST_COMMITS,
   foldLog,
+  resolveBranchName,
   uncommittedSaves,
+  withBranchHref,
 } from "@workspace/ui/lib/commit-log";
-import {
-  SaveDiffCard,
-  stampOf,
-} from "@workspace/ui/components/session-structure/save-diff-card";
+import { SaveDiffCard } from "@workspace/ui/components/session-structure/save-diff-card";
 import {
   SaveDiffControls,
   SaveDiffModeSwitch,
   SaveDiffStepper,
 } from "@workspace/ui/components/session-structure/save-diff-controls";
-import type { SaveMeta } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded } from "@/lib/loaded";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
@@ -100,6 +103,7 @@ export default async function SessionPage({
   const sessionResult = await cachedSession(sessionId);
   const session = loaded(sessionResult);
   const standalone = searchParam(searchParams.standalone) === "1";
+  const requestedBranch = searchParam(searchParams.branch);
 
   if (session.trackId != null && !standalone) {
     const targetTrackHref = hrefFromParsedRoute(
@@ -114,22 +118,27 @@ export default async function SessionPage({
       studio: "overview",
       session: String(sessionId),
     });
+    if (requestedBranch) qs.set("branch", requestedBranch);
     redirect(`${targetTrackHref}?${qs.toString()}`);
   }
+
+  const initialBranch = resolveBranchName({
+    requested: requestedBranch,
+    currentBranchName: session.currentBranchName,
+  });
 
   const projectProm = cachedProject(projectId);
   const collectionProm = collectionId
     ? cachedCollection(collectionId)
     : undefined;
-  // One extra save is fetched only to be the last shown save's baseline; the
-  // structure card and the history share the one list.
-  const savesProm = getSessionSaves(sessionId, VISIBLE_SAVES + 1);
-  // The History section's log: the commits of `main`, beside the session.
+  const branchesProm = getSessionBranches(sessionId);
+  // Load enough saves so viewing a non-current branch finds its latest and baseline saves.
+  const savesProm = getSessionSaves(sessionId, 100);
   const commitsProm = getSessionCommits(sessionId, {
-    branch: "main",
+    branch: initialBranch,
     limit: FIRST_COMMITS,
   });
-  // Who on this user's machines tracks the repo and can open or restore it.
+  // Online machines of this user: tracking ones can open in DAW; any online one can restore.
   const presenceProm = getSessionPresence(sessionId);
 
   // Started here so the reach counts load beside the session, not after it.
@@ -138,8 +147,9 @@ export default async function SessionPage({
   const [
     projectResult,
     collectionResult,
+    branchesResult,
     savesResult,
-    commitsResult,
+    initialCommitsResult,
     presenceResult,
     samplesResult,
     format,
@@ -147,6 +157,7 @@ export default async function SessionPage({
   ] = await Promise.all([
     projectProm,
     collectionProm,
+    branchesProm,
     savesProm,
     commitsProm,
     presenceProm,
@@ -157,9 +168,27 @@ export default async function SessionPage({
 
   const project = loaded(projectResult);
   const collection = collectionResult ? loaded(collectionResult) : undefined;
+  const branches = isActionError(branchesResult) ? [] : branchesResult;
   const saves = isActionError(savesResult) ? [] : savesResult;
+  const activeBranchName = resolveBranchName({
+    requested: requestedBranch,
+    currentBranchName: session.currentBranchName,
+    branches,
+  });
+  const activeBranch = branches.find(
+    (branch) => branch.name === activeBranchName
+  );
+  const commitsResult =
+    activeBranchName !== initialBranch
+      ? await getSessionCommits(sessionId, {
+          branch: activeBranchName,
+          limit: FIRST_COMMITS,
+        })
+      : initialCommitsResult;
   const commits = isActionError(commitsResult) ? [] : commitsResult;
   const holder = holderOfSession(presenceResult);
+  const restoreHolder = restoreHolderOfSession(presenceResult);
+  const renderedAt = new Date().toISOString();
 
   const canEdit = roleSatisfies(project.role, "editor");
   const createdAt = new Date(session.createdAt);
@@ -168,9 +197,28 @@ export default async function SessionPage({
   // A session is not always assigned to a track.
   const track = session.track ?? undefined;
 
-  const musicalKey = format.key(session.rootNote, session.scale);
+  const branchView = resolveBranchSessionView({
+    session,
+    activeBranch,
+    saves,
+    branchCommits: commits,
+    format,
+  });
+  const {
+    meta: activeMeta,
+    savedAt,
+    machineName,
+    previous,
+    branchSaves,
+    latestSave,
+    latestSaves,
+  } = branchView;
+
+  const musicalKey = format.key(activeMeta.rootNote, activeMeta.scale);
   const tempo =
-    session.tempo == null ? null : format.tempo(session.tempo, { unit: true });
+    activeMeta.tempo == null
+      ? null
+      : format.tempo(activeMeta.tempo, { unit: true });
 
   const dawDisplayName = session.dawName ?? session.daw;
 
@@ -184,81 +232,54 @@ export default async function SessionPage({
       ? [{ label: "TEMPO", value: tempo }]
       : []),
     ...(dawCanReport(session, "timeSignature")
-      ? [{ label: "TIME SIGNATURE", value: session.timeSignature }]
+      ? [{ label: "TIME SIGNATURE", value: activeMeta.timeSignature }]
       : []),
     ...(dawCanReport(session, "key")
       ? [{ label: "KEY", value: musicalKey }]
       : []),
     ...(dawCanReport(session, "structure")
-      ? [{ label: "TRACKS", value: session.tracksCount }]
+      ? [{ label: "TRACKS", value: activeMeta.tracksCount }]
       : []),
-    ...(session.scenesCount == null
+    ...(activeMeta.scenesCount == null
       ? []
-      : [{ label: "SCENES", value: session.scenesCount }]),
+      : [{ label: "SCENES", value: activeMeta.scenesCount }]),
     ...(dawCanReport(session, "dawVersion")
-      ? [{ label: "DAW VERSION", value: session.dawVersion }]
+      ? [{ label: "DAW VERSION", value: activeMeta.dawVersion }]
       : []),
   ];
 
-  const samplePaths = session.samples?.map((s) => s.path) ?? [];
+  const samplePaths =
+    activeMeta.samplePaths ?? session.samples?.map((s) => s.path) ?? [];
   const hasSamples = samplePaths.length > 0;
   const usage = isActionError(samplesResult) ? undefined : samplesResult;
 
-  // A session is a file in a DAW, so the DAW is what identifies it; the
-  // tempo and key say what is in the file without opening it.
-  // A set dit records has no local file metadata, so its newest save supplies
-  // its timestamp, machine name, and baseline for the structure diff.
-  const { savedAt, machineName, previous } = latestSaveInfo(session, saves);
   const byline = [
     dawDisplayName,
+    branches.length > 0 ? activeBranchName : null,
     tempo,
     musicalKey,
     savedAt ? `saved ${format.relative(savedAt)}` : null,
   ].filter(Boolean);
 
-  const sessionAsMeta: SaveMeta = {
-    tempo: session.tempo,
-    timeSignature: session.timeSignature,
-    rootNote: session.rootNote,
-    scale: session.scale,
-    tracksCount: session.tracksCount,
-    scenesCount: session.scenesCount,
-    dawVersion: session.dawVersion,
-    samplePaths,
-    structure: session.structure,
-  };
-
-  const historyHref = hrefFromParsedRoute(
+  const baseHistoryHref = hrefFromParsedRoute(
     { kind: "session-history", sessionId, trackId, collectionId },
     projectId
   );
+  const historyHref =
+    branches.length > 0
+      ? withBranchHref(baseHistoryHref, activeBranchName)
+      : baseHistoryHref;
 
-  // The set as the session holds it, against the save recorded before its
-  // current file. The session is what the section's count and clip totals
-  // read, and a rescan refreshes it even when the file's save time has not
-  // moved, where a recorded save keeps the reading it was first given. A
-  // save with nothing recorded before it (or no metadata to compare) is a
-  // first save.
-  const comparable = previous?.meta != null;
-  const latestSave = diffSave(
-    comparable ? previous.meta : null,
-    sessionAsMeta,
-    session.dawCapabilities,
-    format
-  );
-  const latestSaves = {
-    before: comparable ? stampOf(previous) : null,
-    after: {
-      at: savedAt ?? session.updatedAt,
-      machine: machineName,
-    },
-  };
   const uncommitted = uncommittedSaves({
     commits,
-    saves,
+    saves: branchSaves,
+    branchId: activeBranch?.id,
     capabilities: session.dawCapabilities,
     format,
   });
+  const branchCommitCount =
+    activeBranch?.commitCount ?? session.history.commits;
+  const branchSaveCount = activeBranch?.saveCount ?? session.saveCount;
 
   return (
     <ArtProvider
@@ -345,20 +366,20 @@ export default async function SessionPage({
               structure: (
                 <EmptySection
                   label={"STRUCTURE"}
-                  empty={!session.structure}
+                  empty={!activeMeta.structure}
                   emptyLabel={structureEmptyLabel(session)}
                 >
-                  {session.structure && (
+                  {activeMeta.structure && (
                     <section>
                       <SectionHead
-                        count={session.structure.tracks.length}
+                        count={activeMeta.structure.tracks.length}
                         action={
-                          session.structure.clips && (
+                          activeMeta.structure.clips && (
                             <span className="text-micro text-ink-soft">
-                              {format.number(session.structure.clips.audio)}{" "}
+                              {format.number(activeMeta.structure.clips.audio)}{" "}
                               audio ·{" "}
-                              {format.number(session.structure.clips.midi)} midi
-                              clips
+                              {format.number(activeMeta.structure.clips.midi)}{" "}
+                              midi clips
                             </span>
                           )
                         }
@@ -366,14 +387,14 @@ export default async function SessionPage({
                         STRUCTURE
                       </SectionHead>
                       <SaveDiffControls
-                        key={`${previous?.id ?? "first"}:${savedAt ?? "none"}`}
+                        key={`${activeBranchName}:${previous?.id ?? "first"}:${savedAt ?? "none"}`}
                         changes={changedTrackCount(latestSave.structure)}
                         defaultMode="whole"
                       >
                         <SaveDiffCard
                           diff={latestSave}
                           saves={latestSaves}
-                          daw={session.dawVersion ?? dawDisplayName}
+                          daw={activeMeta.dawVersion ?? dawDisplayName}
                           format={format}
                           actions={
                             <>
@@ -425,27 +446,24 @@ export default async function SessionPage({
               history: (
                 <EmptySection
                   label={"HISTORY"}
-                  empty={session.saveCount === 0 && commits.length === 0}
+                  empty={branchSaveCount === 0 && commits.length === 0}
                   emptyLabel={"No saves yet"}
                 >
                   <section>
                     <SectionHead
                       count={
-                        commits.length > 0
-                          ? session.history.commits
-                          : session.saveCount
+                        commits.length > 0 ? branchCommitCount : branchSaveCount
                       }
                       action={
                         <AppLink
                           href={historyHref}
                           className="text-micro text-ink-soft hover:text-ink"
                         >
-                          {commits.length > 0 &&
-                          session.history.commits > LOG_ROWS
-                            ? `All ${session.history.commits} commits`
+                          {commits.length > 0 && branchCommitCount > LOG_ROWS
+                            ? `All ${branchCommitCount} commits`
                             : commits.length === 0 &&
-                                session.saveCount > VISIBLE_SAVES
-                              ? `All ${session.saveCount} saves`
+                                branchSaveCount > VISIBLE_SAVES
+                              ? `All ${branchSaveCount} saves`
                               : "View full history"}
                         </AppLink>
                       }
@@ -457,7 +475,7 @@ export default async function SessionPage({
                         entries={foldLog(
                           buildCommits({
                             commits,
-                            saves,
+                            saves: branchSaves,
                             capabilities: session.dawCapabilities,
                             format,
                           }),
@@ -466,7 +484,7 @@ export default async function SessionPage({
                         uncommitted={uncommitted.slice(0, VISIBLE_SAVES)}
                         historyHref={historyHref}
                         canEdit={canEdit}
-                        restoreOn={holder?.name ?? null}
+                        restoreOn={restoreHolder?.name ?? null}
                         retentionDays={session.history.contentRetentionDays}
                         format={format}
                       />
@@ -579,8 +597,22 @@ export default async function SessionPage({
         {session.history.timeInSet > 0 && (
           <TimeInSetRail label={format.timeInSet(session.history.timeInSet)} />
         )}
+        {branches.length > 0 && (
+          <RailBlock>
+            <RailLabel>BRANCH</RailLabel>
+            <SessionBranchPicker
+              branches={branches}
+              value={activeBranchName}
+              now={renderedAt}
+            />
+          </RailBlock>
+        )}
         <RailBlock>
-          <OpenInDawButton sessionId={sessionId} holder={holder} />
+          <OpenInDawButton
+            sessionId={sessionId}
+            holder={holder}
+            branch={activeBranchName}
+          />
         </RailBlock>
       </RightSideBlur>
     </ArtProvider>

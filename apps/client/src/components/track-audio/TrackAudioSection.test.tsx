@@ -218,7 +218,7 @@ describe("TrackAudioSection", () => {
       name: "from commit 'fix to track names'",
     });
     expect(commitLink.getAttribute("href")).toBe(
-      "/project/5/track/10?studio=history&session=812&to=90"
+      "/project/5/track/10?studio=history&session=812&branch=main&to=90"
     );
 
     fireEvent.click(

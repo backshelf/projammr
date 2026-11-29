@@ -15,12 +15,14 @@ import { PoliciesProvider } from "@/lib/policies/provider";
 import type {
   GetSession,
   GetTrack,
+  MachinePresence,
   Repo,
   SampleUsage,
   Session,
   SessionCommit,
   SessionSave,
 } from "@workspace/api/api";
+import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
 import type { ReactNode } from "react";
 
@@ -64,7 +66,21 @@ mock.module("@/components/deep-link/DeepLinkProvider", () => ({
 }));
 
 mock.module("@/components/session/OpenInDawButton", () => ({
-  OpenInDawButton: () => <button type="button">Open in DAW</button>,
+  OpenInDawButton: ({
+    holder,
+    branch,
+  }: {
+    holder: { name: string } | null;
+    branch?: string | null;
+  }) => (
+    <button
+      type="button"
+      data-holder={holder?.name ?? ""}
+      data-branch={branch ?? ""}
+    >
+      Open in DAW
+    </button>
+  ),
 }));
 
 mock.module("@/components/product-linking/pickers", () => ({
@@ -290,7 +306,12 @@ const MOCK_SAMPLES: SampleUsage[] = [
 const getTrackSessionsMock = mock(async () => [BASE_SESSION_ROW]);
 const getTrackReposMock = mock(async () => MOCK_REPOS);
 const getSessionMock = mock(async () => SESSION_DETAIL);
-const getSessionPresenceMock = mock(async () => []);
+const getSessionBranchesMock = mock<() => Promise<SessionBranch[]>>(
+  async () => []
+);
+const getSessionPresenceMock = mock<() => Promise<MachinePresence[]>>(
+  async () => []
+);
 const getSessionSavesMock = mock(async () => mockSaves);
 const getSessionCommitsMock = mock(async () => MOCK_COMMITS);
 const getProjectSamplesMock = mock(async () => MOCK_SAMPLES);
@@ -300,6 +321,7 @@ mock.module("@/lib/client-api", () => ({
   clientGetTrackSessions: getTrackSessionsMock,
   clientGetTrackRepos: getTrackReposMock,
   clientGetSession: getSessionMock,
+  clientGetSessionBranches: getSessionBranchesMock,
   clientGetSessionPresence: getSessionPresenceMock,
   clientGetSessionSaves: getSessionSavesMock,
   clientGetSessionCommits: getSessionCommitsMock,
@@ -365,6 +387,7 @@ afterEach(() => {
   getTrackSessionsMock.mockClear();
   getTrackReposMock.mockClear();
   getSessionMock.mockClear();
+  getSessionBranchesMock.mockClear();
   getSessionPresenceMock.mockClear();
   getSessionSavesMock.mockClear();
   getSessionCommitsMock.mockClear();
@@ -505,7 +528,9 @@ describe("TrackStudioDrawer", () => {
       },
       { projectId: 5, trackId: 10 }
     );
-    expect(href).toBe("/project/5/track/10?studio=history&session=812&to=90");
+    expect(href).toBe(
+      "/project/5/track/10?studio=history&session=812&branch=main&to=90"
+    );
     const search = href!.split("?")[1]!;
 
     renderDrawer({ search });
@@ -643,11 +668,12 @@ describe("TrackStudioDrawer", () => {
 
       await waitFor(() => {
         expect(screen.getByText("128 BPM")).toBeTruthy();
+        expect(
+          screen
+            .getByRole("link", { name: "Download set" })
+            .getAttribute("href")
+        ).toBe("/api/commits/41/set");
       });
-      // Session 812 has commit 41 and 2 Lead vs SAVE_90's 2 Strings.
-      expect(
-        screen.getByRole("link", { name: "Download set" }).getAttribute("href")
-      ).toBe("/api/commits/41/set");
 
       // Switch to session 813 while its saves/commits are still pending.
       currentSearch = "studio=overview&session=813";
@@ -689,6 +715,103 @@ describe("TrackStudioDrawer", () => {
     } finally {
       getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
       getSessionMock.mockImplementation(async () => SESSION_DETAIL);
+      getSessionSavesMock.mockImplementation(async () => mockSaves);
+      getSessionCommitsMock.mockImplementation(async () => MOCK_COMMITS);
+    }
+  });
+
+  it("renders BranchPicker and BranchGraph across branches and enables Restore when any online machine exists", async () => {
+    const branches = [
+      {
+        id: 1,
+        name: "main",
+        headCommitHash: "deadbeef1234",
+        isCurrent: true,
+        lastCommitAt: "2026-09-14T10:05:00.000Z",
+        lastSaveAt: "2026-09-14T10:00:00.000Z",
+        commitCount: 1,
+        saveCount: 3,
+      },
+      {
+        id: 2,
+        name: "alt",
+        headCommitHash: "cafebabe5678",
+        isCurrent: false,
+        lastCommitAt: "2026-09-15T10:05:00.000Z",
+        lastSaveAt: "2026-09-15T10:00:00.000Z",
+        commitCount: 1,
+        saveCount: 1,
+      },
+    ];
+    const altSave: SessionSave = {
+      ...SAVE_90,
+      id: 95,
+      branchId: 2,
+      branch: "alt",
+      hash: "hash-95",
+      fileUpdatedAt: "2026-09-15T10:00:00.000Z",
+      meta: {
+        ...SAVE_90.meta!,
+        tempo: "98",
+        tracksCount: 6,
+      },
+    } as unknown as SessionSave;
+    const altCommit: SessionCommit = {
+      ...MOCK_COMMITS[0]!,
+      id: 42,
+      hash: "cafebabe5678",
+      parentHash: "deadbeef1234",
+      saveHash: "hash-95",
+      branch: "alt",
+      message: "alt bassline",
+      committedAt: "2026-09-15T10:05:00.000Z",
+      saves: [altSave],
+    } as unknown as SessionCommit;
+
+    getSessionBranchesMock.mockImplementation(async () => branches);
+    getSessionPresenceMock.mockImplementation(async () => [
+      {
+        id: "m-remote",
+        name: "Laptop",
+        tracksRepo: false,
+        openingThis: false,
+      },
+    ]);
+    getSessionSavesMock.mockImplementation(async () => [altSave, ...mockSaves]);
+    getSessionCommitsMock.mockImplementation(
+      async (_id?: number, opts?: { branch?: string }) => {
+        if (opts?.branch === "alt") return [altCommit];
+        if (opts?.branch === "main") return MOCK_COMMITS;
+        return [altCommit, ...MOCK_COMMITS];
+      }
+    );
+
+    try {
+      renderDrawer({ search: "studio=history&session=812&branch=alt" });
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Branch: alt" })
+        ).toBeTruthy();
+      });
+      await waitFor(() => {
+        expect(
+          screen.getByRole("group", { name: "Branch commit graph" })
+        ).toBeTruthy();
+      });
+
+      // Open in DAW still requires a tracking machine, while Restore is enabled on the online non-tracking machine.
+      const openBtn = screen.getByRole("button", { name: "Open in DAW" });
+      expect(openBtn.getAttribute("data-holder")).toBe("");
+      expect(openBtn.getAttribute("data-branch")).toBe("alt");
+
+      const restoreBtn = screen.getByRole("button", {
+        name: "Restore on this computer",
+      });
+      expect(restoreBtn.getAttribute("aria-disabled")).toBeNull();
+    } finally {
+      getSessionBranchesMock.mockImplementation(async () => []);
+      getSessionPresenceMock.mockImplementation(async () => []);
       getSessionSavesMock.mockImplementation(async () => mockSaves);
       getSessionCommitsMock.mockImplementation(async () => MOCK_COMMITS);
     }

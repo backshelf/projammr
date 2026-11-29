@@ -9,14 +9,18 @@ import { CompareControls } from "@/components/session/CompareControls";
 import { HistoryRuler } from "@/components/session/HistoryRuler";
 import { ShowCheckpointsToggle } from "@/components/session/LogControls";
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
+import { SessionBranchGraph } from "@/components/session/SessionBranchGraph";
+import { SessionBranchPicker } from "@/components/session/SessionBranchPicker";
 import {
   SessionCommitLog,
   SessionSaveLog,
 } from "@/components/session/SessionCommitLog";
 import { SessionSamples } from "@/components/session/SessionSamples";
+import { resolveBranchSessionView } from "@/components/session/branch-state";
 import {
   holderOfSession,
   openInDawTarget,
+  restoreHolderOfSession,
 } from "@/components/session/open-in-daw";
 import { registerTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { ENTITY_API } from "@/entities/api";
@@ -25,6 +29,7 @@ import { browserApi } from "@/lib/browser-api";
 import {
   clientGetProjectSamples,
   clientGetSession,
+  clientGetSessionBranches,
   clientGetSessionCommits,
   clientGetSessionPresence,
   clientGetSessionSaves,
@@ -34,7 +39,6 @@ import {
 import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
 import { useFeedbackPolicy, useShellPolicy } from "@/lib/policies/provider";
 import { confirmPolicy } from "@/lib/policies/shell";
-import { latestSaveInfo } from "@/lib/save-before";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import {
   IconCheck,
@@ -142,8 +146,10 @@ import {
   FIRST_COMMITS,
   foldLog,
   knownSaves,
-  LOG_BRANCH,
   MOST_COMMITS,
+  resolveBranchName,
+  savesForBranch,
+  type SessionBranch,
   uncommittedSaves,
 } from "@workspace/ui/lib/commit-log";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -162,8 +168,10 @@ import { toast } from "sonner";
 type StudioTab = "overview" | "history" | "gear";
 const VALID_TABS = new Set<StudioTab>(["overview", "history", "gear"]);
 const HISTORY_SAVES_LIMIT = 500;
+const OVERVIEW_SAVES_LIMIT = 100;
 const EMPTY_SAVES: SessionSave[] = [];
 const EMPTY_COMMITS: SessionCommit[] = [];
+const EMPTY_BRANCHES: SessionBranch[] = [];
 
 function parseTab(raw: string | null): StudioTab | null {
   if (!raw) return null;
@@ -265,18 +273,25 @@ export function TrackStudioDrawer({
   const fromId = Number(searchParams.get("from")) || undefined;
   const toIdParam = Number(searchParams.get("to")) || undefined;
   const showCheckpoints = searchParams.get("checkpoints") === "1";
+  const requestedBranch = searchParams.get("branch");
 
   const [sessionsList, setSessionsList] = useState<Session[] | null>(null);
   const [sessionDetail, setSessionDetail] = useState<GetSession | null>(null);
   const [presence, setPresence] = useState<MachinePresence[]>([]);
+  const [branches, setBranches] = useState<SessionBranch[]>([]);
+  const [loadedBranchesFor, setLoadedBranchesFor] = useState<number | null>(
+    null
+  );
   const [saves, setSaves] = useState<SessionSave[]>([]);
   const [commits, setCommits] = useState<SessionCommit[]>([]);
+  const [allBranchCommits, setAllBranchCommits] = useState<SessionCommit[]>([]);
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [projectSamples, setProjectSamples] = useState<
     SampleUsage[] | undefined
   >(undefined);
   const [loadedSaves, setLoadedSaves] = useState<{
     sessionId: number;
+    branch: string;
     full: boolean;
   } | null>(null);
   const [loadedGearFor, setLoadedGearFor] = useState<number | null>(null);
@@ -293,6 +308,7 @@ export function TrackStudioDrawer({
     write({
       studio: null,
       session: null,
+      branch: null,
       from: null,
       to: null,
       checkpoints: null,
@@ -331,13 +347,41 @@ export function TrackStudioDrawer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, openStudio]);
 
+  const session =
+    open && activeSessionId != null && sessionDetail?.id === activeSessionId
+      ? sessionDetail
+      : null;
+  const sessionBranches =
+    open && activeSessionId != null && loadedBranchesFor === activeSessionId
+      ? branches
+      : EMPTY_BRANCHES;
+  const activeBranchName = useMemo(
+    () =>
+      resolveBranchName({
+        requested: requestedBranch,
+        currentBranchName: session?.currentBranchName,
+        branches: sessionBranches,
+      }),
+    [requestedBranch, session?.currentBranchName, sessionBranches]
+  );
+  const activeBranch = useMemo(
+    () => sessionBranches.find((branch) => branch.name === activeBranchName),
+    [sessionBranches, activeBranchName]
+  );
+
   const mainSessionId = studio.mainSession?.id ?? null;
   const holder = useMemo(() => holderOfSession(presence), [presence]);
+  const restoreHolder = useMemo(
+    () => restoreHolderOfSession(presence),
+    [presence]
+  );
   const mainTarget = useMemo(() => {
     if (mainSessionId == null) return null;
-    const { href } = openInDawTarget(mainSessionId, holder);
+    const branch =
+      activeSessionId === mainSessionId ? activeBranchName : undefined;
+    const { href } = openInDawTarget(mainSessionId, holder, branch);
     return href ? () => openDeepLink(href) : null;
-  }, [mainSessionId, holder, openDeepLink]);
+  }, [mainSessionId, activeSessionId, activeBranchName, holder, openDeepLink]);
 
   useEffect(() => {
     return registerTrackStudioActions({
@@ -369,10 +413,13 @@ export function TrackStudioDrawer({
     void Promise.all([
       clientGetSession(activeSessionId),
       clientGetSessionPresence(activeSessionId),
-    ]).then(([detailRes, presenceRes]) => {
+      clientGetSessionBranches(activeSessionId),
+    ]).then(([detailRes, presenceRes, branchesRes]) => {
       if (cancelled) return;
       if (!isActionError(detailRes)) setSessionDetail(detailRes);
       setPresence(presenceRes);
+      setBranches(isActionError(branchesRes) ? EMPTY_BRANCHES : branchesRes);
+      setLoadedBranchesFor(activeSessionId);
       setNowIso(new Date().toISOString());
     });
     return () => {
@@ -380,27 +427,47 @@ export function TrackStudioDrawer({
     };
   }, [open, activeSessionId]);
 
-  // Load the overview slice (8 saves / FIRST_COMMITS) on overview/gear, or
-  // upgrade once to full history when History is opened.
+  // Load the overview slice (100 saves / FIRST_COMMITS) on overview/gear, or
+  // upgrade once to full history + all-branch commits when History is opened.
   useEffect(() => {
-    if (!open || activeSessionId == null) return;
+    if (
+      !open ||
+      activeSessionId == null ||
+      session == null ||
+      loadedBranchesFor !== activeSessionId
+    ) {
+      return;
+    }
     const needFull = activeTab === "history";
     const alreadyLoaded =
       loadedSaves?.sessionId === activeSessionId &&
+      loadedSaves.branch === activeBranchName &&
       (!needFull || loadedSaves.full);
     if (alreadyLoaded) return;
 
     let cancelled = false;
+    const limit = needFull ? MOST_COMMITS : FIRST_COMMITS;
+    const isViewingCurrent =
+      !activeBranch ||
+      activeBranch.isCurrent ||
+      (session.currentBranchName != null &&
+        activeBranch.name === session.currentBranchName);
+    const savesLimit = needFull
+      ? HISTORY_SAVES_LIMIT
+      : isViewingCurrent
+        ? 8
+        : OVERVIEW_SAVES_LIMIT;
+    const needAllBranches = needFull && sessionBranches.length > 1;
     void Promise.all([
-      clientGetSessionSaves(
-        activeSessionId,
-        needFull ? HISTORY_SAVES_LIMIT : 8
-      ),
+      clientGetSessionSaves(activeSessionId, savesLimit),
       clientGetSessionCommits(activeSessionId, {
-        branch: LOG_BRANCH,
-        limit: needFull ? MOST_COMMITS : FIRST_COMMITS,
+        branch: activeBranchName,
+        limit,
       }),
-    ]).then(([savesRes, commitsRes]) => {
+      needAllBranches
+        ? clientGetSessionCommits(activeSessionId, { limit })
+        : Promise.resolve(null),
+    ]).then(([savesRes, commitsRes, allCommitsRes]) => {
       if (cancelled) return;
       setSaves((prev) =>
         !isActionError(savesRes)
@@ -412,16 +479,44 @@ export function TrackStudioDrawer({
       setCommits((prev) =>
         !isActionError(commitsRes)
           ? commitsRes
-          : loadedSaves?.sessionId === activeSessionId
+          : loadedSaves?.sessionId === activeSessionId &&
+              loadedSaves.branch === activeBranchName
             ? prev
             : EMPTY_COMMITS
       );
-      setLoadedSaves({ sessionId: activeSessionId, full: needFull });
+      if (allCommitsRes !== null) {
+        setAllBranchCommits((prev) =>
+          !isActionError(allCommitsRes)
+            ? allCommitsRes
+            : loadedSaves?.sessionId === activeSessionId
+              ? prev
+              : EMPTY_COMMITS
+        );
+      } else if (needFull) {
+        setAllBranchCommits(
+          !isActionError(commitsRes) ? commitsRes : EMPTY_COMMITS
+        );
+      }
+      setLoadedSaves({
+        sessionId: activeSessionId,
+        branch: activeBranchName,
+        full: needFull,
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, [open, activeTab, activeSessionId, loadedSaves]);
+  }, [
+    open,
+    activeTab,
+    activeSessionId,
+    activeBranchName,
+    activeBranch,
+    session,
+    sessionBranches.length,
+    loadedBranchesFor,
+    loadedSaves,
+  ]);
 
   // Lazy load project samples when Gear & Samples tab opens.
   useEffect(() => {
@@ -529,14 +624,16 @@ export function TrackStudioDrawer({
     await refreshTrackSessions();
   };
 
-  const session =
-    open && activeSessionId != null && sessionDetail?.id === activeSessionId
-      ? sessionDetail
-      : null;
   const loadingSession = open && activeSessionId != null && session == null;
-  const savesReady = loadedSaves?.sessionId === activeSessionId;
+  const savesReady =
+    loadedSaves?.sessionId === activeSessionId &&
+    loadedSaves.branch === activeBranchName;
   const sessionSaves = savesReady ? saves : EMPTY_SAVES;
   const sessionCommits = savesReady ? commits : EMPTY_COMMITS;
+  const sessionAllCommits =
+    loadedSaves?.sessionId === activeSessionId && loadedSaves.full
+      ? allBranchCommits
+      : EMPTY_COMMITS;
   const loadingHistory =
     open &&
     activeTab === "history" &&
@@ -549,46 +646,24 @@ export function TrackStudioDrawer({
     studio.mainSession?.daw ??
     "DAW";
 
-  const { savedAt, previous } = useMemo(() => {
-    if (!session) return { savedAt: null, previous: undefined };
-    return latestSaveInfo(session, sessionSaves);
-  }, [session, sessionSaves]);
-
-  const latestSaveDiff = useMemo(() => {
+  const branchView = useMemo(() => {
     if (!session) return null;
-    const samplePaths = session.samples?.map((s) => s.path) ?? [];
-    const sessionAsMeta: SaveMeta = {
-      tempo: session.tempo,
-      timeSignature: session.timeSignature,
-      rootNote: session.rootNote,
-      scale: session.scale,
-      tracksCount: session.tracksCount,
-      scenesCount: session.scenesCount,
-      dawVersion: session.dawVersion,
-      samplePaths,
-      structure: session.structure,
-    };
-    const comparable = previous?.meta != null;
-    return {
-      diff: diffSave(
-        comparable ? previous.meta : null,
-        sessionAsMeta,
-        session.dawCapabilities,
-        format
-      ),
-      saves: {
-        before: comparable ? stampOf(previous) : null,
-        after: {
-          at: savedAt ?? session.updatedAt,
-          machine: session.localFileMachineName ?? null,
-        },
-      },
-    };
-  }, [session, previous, savedAt, format]);
+    return resolveBranchSessionView({
+      session,
+      activeBranch,
+      saves: sessionSaves,
+      branchCommits: sessionCommits,
+      format,
+    });
+  }, [session, activeBranch, sessionSaves, sessionCommits, format]);
 
   const historyData = useMemo(() => {
     if (!session) return null;
-    const known = knownSaves(sessionSaves, sessionCommits);
+    const known = knownSaves(sessionSaves, [
+      ...sessionCommits,
+      ...sessionAllCommits,
+    ]);
+    const branchSaves = savesForBranch(sessionSaves, activeBranch);
     const byId = new Map(known.map((s, idx) => [s.id, idx]));
     const toId =
       toIdParam != null && byId.has(toIdParam) ? toIdParam : undefined;
@@ -616,6 +691,12 @@ export function TrackStudioDrawer({
         : undefined;
     const logCommits = buildCommits({
       commits: sessionCommits,
+      saves: branchSaves,
+      capabilities: session.dawCapabilities,
+      format,
+    });
+    const allLogCommits = buildCommits({
+      commits: sessionAllCommits,
       saves: sessionSaves,
       capabilities: session.dawCapabilities,
       format,
@@ -623,16 +704,32 @@ export function TrackStudioDrawer({
     const entries = foldLog(logCommits, showCheckpoints);
     const uncommitted = uncommittedSaves({
       commits: sessionCommits,
-      saves: sessionSaves,
+      saves: branchSaves,
+      branchId: activeBranch?.id,
       capabilities: session.dawCapabilities,
       format,
     });
     const hasCheckpoints = logCommits.some((c) => c.kind === "checkpoint");
-    const commitOfSave = new Map(logCommits.map((c) => [c.saveId, c.message]));
+    const showBranchGraph =
+      sessionAllCommits.length > 0 &&
+      (sessionBranches.length > 1 ||
+        new Set(sessionAllCommits.map((c) => c.branch)).size > 1);
+    const commitOfSave = new Map(
+      [...allLogCommits, ...logCommits].map((c) => [c.saveId, c])
+    );
     const compareOptions = known.map((s) => {
       const when = format.dateTime(s.fileUpdatedAt);
       const named = commitOfSave.get(s.id);
-      return { id: s.id, label: named ? `${when} · ${named}` : when };
+      const branchTag =
+        showBranchGraph && (named?.branch ?? s.branch)
+          ? ` (${named?.branch ?? s.branch})`
+          : "";
+      return {
+        id: s.id,
+        label: named
+          ? `${when} · ${named.message}${branchTag}`
+          : `${when}${branchTag}`,
+      };
     });
     return {
       toId,
@@ -641,16 +738,21 @@ export function TrackStudioDrawer({
       fromSave,
       comparable,
       compareDiff,
+      branchSaves,
       logCommits,
       entries,
       uncommitted,
       hasCheckpoints,
+      showBranchGraph,
       compareOptions,
     };
   }, [
     session,
+    activeBranch,
+    sessionBranches.length,
     sessionSaves,
     sessionCommits,
+    sessionAllCommits,
     toIdParam,
     fromId,
     showCheckpoints,
@@ -665,22 +767,34 @@ export function TrackStudioDrawer({
   );
 
   const devices = useMemo(
-    () => extractDevices(session?.structure ?? null),
-    [session?.structure]
+    () =>
+      extractDevices(branchView?.meta.structure ?? session?.structure ?? null),
+    [branchView?.meta.structure, session?.structure]
   );
 
   const sessionsForPicker = sessionsList ?? [];
   const standaloneHref =
     activeSessionId != null
-      ? `${hrefFromParsedRoute(
-          {
-            kind: "session",
-            sessionId: activeSessionId,
-            trackId,
-            collectionId,
-          },
-          projectId
-        )}?standalone=1`
+      ? (() => {
+          const base = hrefFromParsedRoute(
+            {
+              kind: "session",
+              sessionId: activeSessionId,
+              trackId,
+              collectionId,
+            },
+            projectId
+          );
+          const qs = new URLSearchParams({ standalone: "1" });
+          if (
+            requestedBranch ||
+            (sessionBranches.length > 0 &&
+              activeBranchName !== (session?.currentBranchName ?? "main"))
+          ) {
+            qs.set("branch", activeBranchName);
+          }
+          return `${base}?${qs.toString()}`;
+        })()
       : null;
 
   return (
@@ -715,7 +829,12 @@ export function TrackStudioDrawer({
                     <Select
                       value={String(activeSessionId)}
                       onValueChange={(val) =>
-                        write({ session: val, from: null, to: null })
+                        write({
+                          session: val,
+                          branch: null,
+                          from: null,
+                          to: null,
+                        })
                       }
                       items={sessionsForPicker.map((s) => ({
                         value: String(s.id),
@@ -780,10 +899,19 @@ export function TrackStudioDrawer({
               </div>
 
               {activeSessionId != null && (
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {sessionBranches.length > 0 && (
+                    <SessionBranchPicker
+                      branches={sessionBranches}
+                      value={activeBranchName}
+                      now={nowIso}
+                      shallow
+                    />
+                  )}
                   <OpenInDawButton
                     sessionId={activeSessionId}
                     holder={holder}
+                    branch={activeBranchName}
                   />
                   {canEdit ? (
                     <Button
@@ -930,15 +1058,19 @@ export function TrackStudioDrawer({
                         <div>
                           <p className={cn(LABEL, "text-ink-faint")}>DAW</p>
                           <MetadataItem>
-                            {session.dawVersion ?? dawDisplayName}
+                            {branchView?.meta.dawVersion ??
+                              session.dawVersion ??
+                              dawDisplayName}
                           </MetadataItem>
                         </div>
                         {dawCanReport(session, "tempo") && (
                           <div>
                             <p className={cn(LABEL, "text-ink-faint")}>BPM</p>
                             <MetadataItem>
-                              {session.tempo != null
-                                ? format.tempo(session.tempo, { unit: true })
+                              {branchView?.meta.tempo != null
+                                ? format.tempo(branchView.meta.tempo, {
+                                    unit: true,
+                                  })
                                 : "—"}
                             </MetadataItem>
                           </div>
@@ -947,8 +1079,10 @@ export function TrackStudioDrawer({
                           <div>
                             <p className={cn(LABEL, "text-ink-faint")}>KEY</p>
                             <MetadataItem>
-                              {format.key(session.rootNote, session.scale) ??
-                                "—"}
+                              {format.key(
+                                branchView?.meta.rootNote,
+                                branchView?.meta.scale
+                              ) ?? "—"}
                             </MetadataItem>
                           </div>
                         )}
@@ -958,7 +1092,7 @@ export function TrackStudioDrawer({
                               TIME SIG
                             </p>
                             <MetadataItem>
-                              {session.timeSignature ?? "—"}
+                              {branchView?.meta.timeSignature ?? "—"}
                             </MetadataItem>
                           </div>
                         )}
@@ -968,7 +1102,7 @@ export function TrackStudioDrawer({
                               TRACKS
                             </p>
                             <MetadataItem>
-                              {session.tracksCount ?? "—"}
+                              {branchView?.meta.tracksCount ?? "—"}
                             </MetadataItem>
                           </div>
                         )}
@@ -984,22 +1118,28 @@ export function TrackStudioDrawer({
                         )}
                       </section>
 
-                      {session.structure && latestSaveDiff ? (
+                      {branchView?.meta.structure ? (
                         <section>
-                          <SectionHead count={session.structure.tracks.length}>
+                          <SectionHead
+                            count={branchView.meta.structure.tracks.length}
+                          >
                             STRUCTURE
                           </SectionHead>
                           <SaveDiffControls
-                            key={`${previous?.id ?? "first"}:${savedAt ?? "none"}`}
+                            key={`${activeBranchName}:${branchView.previous?.id ?? "first"}:${branchView.savedAt ?? "none"}`}
                             changes={changedTrackCount(
-                              latestSaveDiff.diff.structure
+                              branchView.latestSave.structure
                             )}
                             defaultMode="whole"
                           >
                             <SaveDiffCard
-                              diff={latestSaveDiff.diff}
-                              saves={latestSaveDiff.saves}
-                              daw={session.dawVersion ?? dawDisplayName}
+                              diff={branchView.latestSave}
+                              saves={branchView.latestSaves}
+                              daw={
+                                branchView.meta.dawVersion ??
+                                session.dawVersion ??
+                                dawDisplayName
+                              }
                               format={format}
                               actions={
                                 <>
@@ -1035,7 +1175,7 @@ export function TrackStudioDrawer({
                           </SectionHead>
                           <div className="flex flex-wrap items-baseline justify-between gap-2 text-small">
                             <span className="text-ink">
-                              {activeRepo.name} · main
+                              {activeRepo.name} · {activeBranchName}
                             </span>
                             <span className="text-ink-soft tabular-nums">
                               {format.bytes(
@@ -1163,7 +1303,7 @@ export function TrackStudioDrawer({
                                 baselineSaveId,
                               })
                             )}
-                            saves={sessionSaves.map(
+                            saves={historyData.branchSaves.map(
                               ({ id, fileUpdatedAt, machineName }) => ({
                                 id,
                                 fileUpdatedAt,
@@ -1177,6 +1317,28 @@ export function TrackStudioDrawer({
                             historyHref={currentHref}
                             now={nowIso}
                           />
+
+                          {historyData.showBranchGraph && (
+                            <section>
+                              <SectionHead
+                                count={sessionBranches.length || undefined}
+                              >
+                                BRANCHES
+                              </SectionHead>
+                              <SessionBranchGraph
+                                commits={sessionAllCommits}
+                                branches={sessionBranches}
+                                activeBranch={activeBranchName}
+                                marked={{
+                                  from: historyData.fromId,
+                                  to: historyData.toId,
+                                }}
+                                historyHref={currentHref}
+                                now={nowIso}
+                                shallow
+                              />
+                            </section>
+                          )}
 
                           {historyData.compareDiff && historyData.toSave && (
                             <section>
@@ -1243,7 +1405,7 @@ export function TrackStudioDrawer({
                                 uncommitted={historyData.uncommitted}
                                 historyHref={currentHref}
                                 canEdit={canEdit}
-                                restoreOn={holder?.name ?? null}
+                                restoreOn={restoreHolder?.name ?? null}
                                 retentionDays={
                                   session.history.contentRetentionDays
                                 }

@@ -9,7 +9,10 @@ import {
   foldLabel,
   knownSaves,
   foldLog,
+  resolveBranchName,
+  savesForBranch,
   uncommittedSaves,
+  withBranchHref,
   type LogCommit,
 } from "./commit-log";
 
@@ -234,5 +237,87 @@ describe("commit-log", () => {
     expect(
       uncommittedSaves({ commits: [], saves: [s1, s2] }).map((r) => r.id)
     ).toEqual([s2.id, s1.id]);
+
+    const otherBranch = save("u-other", 12, "123", { branchId: 2 });
+    expect(
+      uncommittedSaves({
+        commits: [],
+        saves: [s1, otherBranch],
+        branchId: 2,
+      }).map((r) => r.id)
+    ).toEqual([otherBranch.id]);
+  });
+
+  it("resolveBranchName prefers active URL branch, then currentBranchName, then isCurrent, falling back to main", () => {
+    const branches = [
+      { name: "main", isCurrent: false },
+      { name: "alt", isCurrent: true },
+    ];
+    expect(
+      resolveBranchName({
+        requested: "main",
+        currentBranchName: "alt",
+        branches,
+      })
+    ).toBe("main");
+    expect(
+      resolveBranchName({
+        requested: "deleted",
+        currentBranchName: "alt",
+        branches,
+      })
+    ).toBe("alt");
+    expect(
+      resolveBranchName({
+        requested: null,
+        currentBranchName: null,
+        branches,
+      })
+    ).toBe("alt");
+    expect(
+      resolveBranchName({
+        requested: null,
+        currentBranchName: "strings",
+        branches: [],
+      })
+    ).toBe("strings");
+    expect(
+      resolveBranchName({
+        requested: null,
+        currentBranchName: null,
+        branches: [],
+      })
+    ).toBe("main");
+  });
+
+  it("savesForBranch scopes saves by branch and withBranchHref updates query cleanly", () => {
+    const mainSave = save("m1", 0, "120", { branchId: 1, branch: "main" });
+    const altSave = save("a1", 5, "124", { branchId: 2, branch: "alt" });
+    const legacySave = save("l1", 1, "118", { branchId: null, branch: null });
+
+    expect(
+      savesForBranch([altSave, legacySave, mainSave], {
+        id: 2,
+        name: "alt",
+        isCurrent: false,
+      }).map((s) => s.id)
+    ).toEqual([altSave.id]);
+    expect(
+      savesForBranch([altSave, legacySave, mainSave], {
+        id: 1,
+        name: "main",
+        isCurrent: true,
+      }).map((s) => s.id)
+    ).toEqual([legacySave.id, mainSave.id]);
+
+    expect(withBranchHref("/project/1/session/9", "alt mix")).toBe(
+      "/project/1/session/9?branch=alt+mix"
+    );
+    expect(
+      withBranchHref("/project/1/session/9?standalone=1&branch=main", "alt")
+    ).toBe("/project/1/session/9?standalone=1&branch=alt");
+    expect(
+      withBranchHref("/project/1/session/9?standalone=1&branch=main", null)
+    ).toBe("/project/1/session/9?standalone=1");
   });
 });

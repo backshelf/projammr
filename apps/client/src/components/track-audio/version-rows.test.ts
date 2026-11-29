@@ -73,20 +73,20 @@ describe("versionRowLine", () => {
 describe("fromCommitHref", () => {
   const where = { projectId: 5, trackId: 7 };
 
-  it("links to the track's Studio history drawer at the save, unfolding checkpoints when needed", () => {
+  it("links to the track's Studio history drawer at the commit's branch and save, unfolding checkpoints when needed", () => {
     expect(fromCommitHref(bounced("user"), where)).toBe(
-      "/project/5/track/7?studio=history&session=812&to=90"
+      "/project/5/track/7?studio=history&session=812&branch=main&to=90"
     );
     expect(fromCommitHref(bounced("checkpoint"), where)).toBe(
-      "/project/5/track/7?studio=history&session=812&to=90&checkpoints=1"
+      "/project/5/track/7?studio=history&session=812&branch=main&to=90&checkpoints=1"
+    );
+    expect(fromCommitHref(bounced("user", { branch: "alt" }), where)).toBe(
+      "/project/5/track/7?studio=history&session=812&branch=alt&to=90"
     );
   });
 
-  it("returns null without a commit or for a branch the log does not show", () => {
+  it("returns null without a commit", () => {
     expect(fromCommitHref(null, where)).toBeNull();
     expect(fromCommitHref(bounced("user", { commit: null }), where)).toBeNull();
-    expect(
-      fromCommitHref(bounced("user", { branch: "alt" }), where)
-    ).toBeNull();
   });
 });

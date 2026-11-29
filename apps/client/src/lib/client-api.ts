@@ -42,6 +42,7 @@ import {
   UserHeatmapDay,
 } from "@workspace/api/api";
 import type { MeasureName } from "@workspace/api/lib/enums";
+import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 
 export type { HeatmapFilters };
 
@@ -347,7 +348,18 @@ export const clientGetSessionSaves = async (
   return toActionResult(res, "Failed to load session saves");
 };
 
-/** dit commits for one session on a branch, newest first. */
+/** Active branches for one session, `main` first then creation order. */
+export const clientGetSessionBranches = async (
+  sessionId: number
+): Promise<SessionBranch[] | ActionError> => {
+  const res = await browserApi.GET("/api/sessions/{id}/branches", {
+    params: { path: { id: String(sessionId) } },
+  });
+
+  return toActionResult(res, "Failed to load session branches");
+};
+
+/** dit commits for one session (all active branches or one `branch`), newest first. */
 export const clientGetSessionCommits = async (
   sessionId: number,
   options: { branch?: string; limit?: number } = {}

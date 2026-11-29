@@ -1,15 +1,18 @@
 import {
+  getSessionBranches,
   getSessionCommits,
   getSessionPresence,
   getSessionSaves,
 } from "@/actions/sessions";
 import { CompareControls } from "@/components/session/CompareControls";
-import { holderOfSession } from "@/components/session/open-in-daw";
+import { restoreHolderOfSession } from "@/components/session/open-in-daw";
 import { HistoryRuler } from "@/components/session/HistoryRuler";
 import {
   OlderCommits,
   ShowCheckpointsToggle,
 } from "@/components/session/LogControls";
+import { SessionBranchGraph } from "@/components/session/SessionBranchGraph";
+import { SessionBranchPicker } from "@/components/session/SessionBranchPicker";
 import {
   SessionCommitLog,
   SessionSaveLog,
@@ -19,8 +22,9 @@ import {
   FIRST_COMMITS,
   foldLog,
   knownSaves,
-  LOG_BRANCH,
   MOST_COMMITS,
+  resolveBranchName,
+  savesForBranch,
   uncommittedSaves,
 } from "@workspace/ui/lib/commit-log";
 import {
@@ -93,7 +97,7 @@ export default async function SessionHistoryPage({
       studio: "history",
       session: String(sessionId),
     });
-    for (const key of ["from", "to", "checkpoints"] as const) {
+    for (const key of ["from", "to", "checkpoints", "branch"] as const) {
       const val = searchParam(searchParams[key]);
       if (val != null) qs.set(key, val);
     }
@@ -106,21 +110,30 @@ export default async function SessionHistoryPage({
       ? MOST_COMMITS
       : FIRST_COMMITS;
   const showCheckpoints = searchParam(searchParams.checkpoints) === "1";
+  const requestedBranch = searchParam(searchParams.branch);
+  const initialBranch = resolveBranchName({
+    requested: requestedBranch,
+    currentBranchName: initialSession.currentBranchName,
+  });
 
   const [
     projectResult,
     sessionResult,
     collectionResult,
+    branchesResult,
     savesResult,
-    commitsResult,
+    initialCommitsResult,
+    allCommitsResult,
     presenceResult,
     format,
   ] = await Promise.all([
     cachedProject(projectId),
     cachedSession(sessionId),
     collectionId ? cachedCollection(collectionId) : undefined,
+    getSessionBranches(sessionId),
     getSessionSaves(sessionId, SAVES_LIMIT),
-    getSessionCommits(sessionId, { branch: LOG_BRANCH, limit: commitLimit }),
+    getSessionCommits(sessionId, { branch: initialBranch, limit: commitLimit }),
+    getSessionCommits(sessionId, { limit: commitLimit }),
     getSessionPresence(sessionId),
     cachedFormatters(projectId),
   ]);
@@ -128,6 +141,22 @@ export default async function SessionHistoryPage({
   const project = loaded(projectResult);
   const session = loaded(sessionResult);
   const collection = collectionResult ? loaded(collectionResult) : undefined;
+  const branches = isActionError(branchesResult) ? [] : branchesResult;
+  const activeBranchName = resolveBranchName({
+    requested: requestedBranch,
+    currentBranchName: session.currentBranchName,
+    branches,
+  });
+  const activeBranch = branches.find(
+    (branch) => branch.name === activeBranchName
+  );
+  const commitsResult =
+    activeBranchName !== initialBranch
+      ? await getSessionCommits(sessionId, {
+          branch: activeBranchName,
+          limit: commitLimit,
+        })
+      : initialCommitsResult;
 
   const track = session.track ?? undefined;
   const savesError = isActionError(savesResult) ? savesResult.error : null;
@@ -137,13 +166,14 @@ export default async function SessionHistoryPage({
   const historyError = commitsError ?? savesError;
   const saves: SessionSave[] = isActionError(savesResult) ? [] : savesResult;
   const commits = isActionError(commitsResult) ? [] : commitsResult;
+  const allCommits = isActionError(allCommitsResult) ? [] : allCommitsResult;
   const renderedAt = new Date().toISOString();
-  const holder = holderOfSession(presenceResult);
+  const restoreHolder = restoreHolderOfSession(presenceResult);
   const canEdit = roleSatisfies(project.role, "editor");
 
-  // The saves the page loaded plus those its commits cover, so a compare of a
-  // commit older than the saves list reaches still resolves.
-  const known = knownSaves(saves, commits);
+  // Include saves from all active branches so cross-branch `?from=&to=` diffs resolve.
+  const known = knownSaves(saves, [...commits, ...allCommits]);
+  const branchSaves = savesForBranch(saves, activeBranch);
   const byId = new Map(known.map((save, index) => [save.id, index]));
 
   // An id that names no save of this session that was loaded is dropped
@@ -212,29 +242,51 @@ export default async function SessionHistoryPage({
 
   const logCommits = buildCommits({
     commits,
-    saves,
+    saves: branchSaves,
     capabilities: session.dawCapabilities,
     format,
   });
   const entries = foldLog(logCommits, showCheckpoints);
   const uncommitted = uncommittedSaves({
     commits,
-    saves,
+    saves: branchSaves,
+    branchId: activeBranch?.id,
     capabilities: session.dawCapabilities,
     format,
   });
   const hasCheckpoints = logCommits.some(
     (commit) => commit.kind === "checkpoint"
   );
+  const showBranchGraph =
+    allCommits.length > 0 &&
+    (branches.length > 1 ||
+      new Set(allCommits.map((commit) => commit.branch)).size > 1);
 
   const marked = { from: fromId, to: toId };
 
-  // A commit's own save is named by the commit, so the pickers read as the log does.
-  const commitOfSave = new Map(logCommits.map((c) => [c.saveId, c.message]));
+  // Name each commit's save across all loaded branches so cross-branch pickers stay clear.
+  const allLogCommits = buildCommits({
+    commits: allCommits,
+    saves,
+    capabilities: session.dawCapabilities,
+    format,
+  });
+  const commitOfSave = new Map(
+    [...allLogCommits, ...logCommits].map((c) => [c.saveId, c])
+  );
   const compareOptions = known.map((save) => {
     const when = format.dateTime(save.fileUpdatedAt);
     const named = commitOfSave.get(save.id);
-    return { id: save.id, label: named ? `${when} · ${named}` : when };
+    const branchTag =
+      showBranchGraph && (named?.branch ?? save.branch)
+        ? ` (${named?.branch ?? save.branch})`
+        : "";
+    return {
+      id: save.id,
+      label: named
+        ? `${when} · ${named.message}${branchTag}`
+        : `${when}${branchTag}`,
+    };
   });
 
   return (
@@ -251,7 +303,20 @@ export default async function SessionHistoryPage({
         title={session.name}
         lede={lede}
         action={
-          hasCheckpoints && <ShowCheckpointsToggle shown={showCheckpoints} />
+          (branches.length > 0 || hasCheckpoints) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {branches.length > 0 && (
+                <SessionBranchPicker
+                  branches={branches}
+                  value={activeBranchName}
+                  now={renderedAt}
+                />
+              )}
+              {hasCheckpoints && (
+                <ShowCheckpointsToggle shown={showCheckpoints} />
+              )}
+            </div>
+          )
         }
       />
       {history.saves > 0 && (
@@ -279,7 +344,7 @@ export default async function SessionHistoryPage({
                 baselineSaveId,
               })
             )}
-            saves={saves.map(({ id, fileUpdatedAt, machineName }) => ({
+            saves={branchSaves.map(({ id, fileUpdatedAt, machineName }) => ({
               id,
               fileUpdatedAt,
               machineName,
@@ -289,6 +354,21 @@ export default async function SessionHistoryPage({
             now={renderedAt}
           />
         </div>
+      )}
+      {showBranchGraph && (
+        <section style={artVarsFromArtwork(session.artwork)}>
+          <SectionHead count={branches.length || undefined}>
+            BRANCHES
+          </SectionHead>
+          <SessionBranchGraph
+            commits={allCommits}
+            branches={branches}
+            activeBranch={activeBranchName}
+            marked={marked}
+            historyHref={shownHref}
+            now={renderedAt}
+          />
+        </section>
       )}
       {diff && toSave && (
         // Lit by the session's own artwork, as the session page is, so the
@@ -352,7 +432,7 @@ export default async function SessionHistoryPage({
                 uncommitted={uncommitted}
                 historyHref={shownHref}
                 canEdit={canEdit}
-                restoreOn={holder?.name ?? null}
+                restoreOn={restoreHolder?.name ?? null}
                 retentionDays={session.history.contentRetentionDays}
                 format={format}
                 marked={marked}

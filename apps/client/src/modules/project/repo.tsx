@@ -20,6 +20,7 @@ import {
 } from "@workspace/ui/components/layout/rows";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
+import { withBranchHref } from "@workspace/ui/lib/commit-log";
 import { PAGE } from "@workspace/ui/lib/shell";
 import { notFound } from "next/navigation";
 
@@ -116,57 +117,65 @@ export default async function RepoPage({
             SETS
           </SectionHead>
           <Rows as="ul">
-            {repo.sets.map((set) => (
-              <Row
-                as="li"
-                key={set.sessionId}
-                className="flex-col items-stretch gap-1.5"
-              >
-                <AppLink
-                  href={hrefFromParsedRoute(
-                    { kind: "session", sessionId: set.sessionId },
-                    projectId
-                  )}
-                  className="block min-w-0 truncate text-body text-ink motion-ink hover:text-ink-soft"
+            {repo.sets.map((set) => {
+              const sessionHref = hrefFromParsedRoute(
+                { kind: "session", sessionId: set.sessionId },
+                projectId
+              );
+              return (
+                <Row
+                  as="li"
+                  key={set.sessionId}
+                  className="flex-col items-stretch gap-1.5"
                 >
-                  {set.sessionName}
-                </AppLink>
-                {set.branches.length === 0 ? (
-                  <RowMeta>No commits yet</RowMeta>
-                ) : (
-                  <ul className="flex flex-col gap-1">
-                    {set.branches.map((branch) => (
-                      <li
-                        key={branch.name}
-                        className="flex items-center gap-3.5"
-                      >
-                        <RowMain>
-                          <RowTitle className="text-small">
-                            {branch.name}
-                          </RowTitle>
-                          <RowMeta>
-                            {branch.tip
-                              ? `${branch.tip.message} · ${format.relative(branch.tip.committedAt)}`
-                              : "No commits yet"}
-                          </RowMeta>
-                        </RowMain>
-                        {branch.tip && (
-                          <Button variant="ghost" size="sm" asChild>
-                            <a
-                              href={`/api/commits/${branch.tip.commitId}/set`}
-                              download
-                              aria-label={`Download set, ${branch.name} of ${set.sessionName}`}
-                            >
-                              Download set
-                            </a>
-                          </Button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Row>
-            ))}
+                  <AppLink
+                    href={sessionHref}
+                    className="block min-w-0 truncate text-body text-ink motion-ink hover:text-ink-soft"
+                  >
+                    {set.sessionName}
+                  </AppLink>
+                  {set.branches.length === 0 ? (
+                    <RowMeta>No commits yet</RowMeta>
+                  ) : (
+                    <ul className="flex flex-col gap-1">
+                      {set.branches.map((branch) => (
+                        <li
+                          key={branch.name}
+                          className="flex items-center gap-3.5"
+                        >
+                          <RowMain>
+                            <RowTitle className="text-small">
+                              <AppLink
+                                href={withBranchHref(sessionHref, branch.name)}
+                                className="motion-ink hover:text-ink-soft"
+                              >
+                                {branch.name}
+                              </AppLink>
+                            </RowTitle>
+                            <RowMeta>
+                              {branch.tip
+                                ? `${branch.tip.message} · ${format.relative(branch.tip.committedAt)}`
+                                : "No commits yet"}
+                            </RowMeta>
+                          </RowMain>
+                          {branch.tip && (
+                            <Button variant="ghost" size="sm" asChild>
+                              <a
+                                href={`/api/commits/${branch.tip.commitId}/set`}
+                                download
+                                aria-label={`Download set, ${branch.name} of ${set.sessionName}`}
+                              >
+                                Download set
+                              </a>
+                            </Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Row>
+              );
+            })}
           </Rows>
         </section>
       )}
