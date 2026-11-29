@@ -1,6 +1,4 @@
-//! The machine waking and going to sleep. On waking the daemon beats to the hub at once and forgets any backoff, as its
-//! connection may have gone while the lid was shut. On going to sleep a backfill run pauses: its upload would only
-//! fail, and the person carries it on.
+//! macOS sleep and wake observation via `NSWorkspace` notifications.
 
 use std::ptr::NonNull;
 use std::sync::Arc;

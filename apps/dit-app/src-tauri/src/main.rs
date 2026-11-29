@@ -1,5 +1,7 @@
-//! dit's menu bar app. The bar item, the panel and the daemon behind them are one process; the cli reaches it over
-//! a local socket while it runs.
+//! dit's tray/menu bar app. The tray item, the panel and the daemon behind them are one process; the cli reaches it
+//! over a local socket while it runs.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod arc;
 mod art;
@@ -34,14 +36,64 @@ use std::sync::Arc;
 use std::thread;
 
 use dit_ipc::{Client, Done, Handler, Run, Server};
-use signal_hook::consts::{SIGINT, SIGTERM};
-use signal_hook::iterator::Signals;
-use tauri::{ActivationPolicy, AppHandle, Manager, RunEvent};
+#[cfg(target_os = "macos")]
+use tauri::ActivationPolicy;
+use tauri::{AppHandle, Manager, RunEvent};
+#[cfg(target_os = "macos")]
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::core::Core;
 use crate::paths::Paths;
+
+/// Installs OS signal/console handlers so termination requests shut down cleanly via `handle.exit(0)`.
+fn install_shutdown_signals(handle: AppHandle) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use signal_hook::consts::{SIGINT, SIGTERM};
+        use signal_hook::iterator::Signals;
+
+        let mut signals = Signals::new([SIGTERM, SIGINT])?;
+        thread::spawn(move || {
+            if signals.forever().next().is_some() {
+                handle.exit(0);
+            }
+        });
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        use std::sync::OnceLock;
+
+        use windows_sys::Win32::System::Console::{
+            CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler,
+        };
+        use windows_sys::core::BOOL;
+
+        static SHUTDOWN_APP: OnceLock<AppHandle> = OnceLock::new();
+
+        unsafe extern "system" fn console_handler(ctrl_type: u32) -> BOOL {
+            if matches!(
+                ctrl_type,
+                CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT
+            ) {
+                if let Some(app) = SHUTDOWN_APP.get() {
+                    app.exit(0);
+                }
+                1
+            } else {
+                0
+            }
+        }
+
+        let _ = SHUTDOWN_APP.set(handle);
+        // SAFETY: `console_handler` only reads a `OnceLock` and triggers `AppHandle::exit(0)`.
+        unsafe {
+            SetConsoleCtrlHandler(Some(console_handler), 1);
+        }
+        Ok(())
+    }
+}
 
 /// Answers the cli's socket for the app.
 struct Answering {
@@ -90,16 +142,19 @@ fn main() {
     if let Some(updater) = updater {
         builder = builder.plugin(updater);
     }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.plugin(tauri_nspanel::init());
+    }
+    let autostart = tauri_plugin_autostart::Builder::new();
+    #[cfg(target_os = "macos")]
+    let autostart = autostart.macos_launcher(MacosLauncher::LaunchAgent);
+    // On macOS the LaunchAgent is named for the app's identifier, as `launchctl list` then shows it.
+    let autostart = autostart.app_name(identifier).build();
+
     let app = builder
-        .plugin(tauri_nspanel::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(
-            tauri_plugin_autostart::Builder::new()
-                .macos_launcher(MacosLauncher::LaunchAgent)
-                // The LaunchAgent is named for the app's identifier, as `launchctl list` then shows it.
-                .app_name(identifier)
-                .build(),
-        )
+        .plugin(autostart)
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
@@ -158,6 +213,7 @@ fn main() {
             commands::backfill_close,
         ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
             app.set_activation_policy(ActivationPolicy::Accessory);
             let handle = app.handle().clone();
             let (core, signals) = Core::new(handle.clone(), paths);
@@ -201,13 +257,8 @@ fn main() {
                 let core = core.clone();
                 move || core.launch()
             });
-            // A plain `kill` ends the app as quitting does, so the socket and the port file are removed.
-            let mut signals = Signals::new([SIGTERM, SIGINT])?;
-            thread::spawn(move || {
-                if signals.forever().next().is_some() {
-                    handle.exit(0);
-                }
-            });
+            // Termination signals end the app as quitting does, so the socket and port file are removed.
+            install_shutdown_signals(handle)?;
             Ok(())
         })
         .build(context)

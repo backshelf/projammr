@@ -1176,6 +1176,10 @@ mod tests {
         PathBuf::from("/Music/science Project")
     }
 
+    fn set_path() -> String {
+        repo().join("science123.als").display().to_string()
+    }
+
     fn open_info() -> OpenSetInfo {
         OpenSetInfo {
             path: repo().join("science123.als"),
@@ -1225,7 +1229,7 @@ mod tests {
         assert_eq!(
             snapshot.open,
             Some(OpenSet {
-                path: "/Music/science Project/science123.als".to_string(),
+                path: set_path(),
                 name: "science123".to_string(),
                 repo: Some("/Music/science Project".to_string()),
                 branch: Some("main".to_string()),
@@ -1968,7 +1972,7 @@ mod tests {
     fn a_draft_is_kept_for_its_set_until_it_is_emptied() {
         let fake = Arc::new(Fake::default());
         let mut reducer = reducer_with(&fake);
-        let path = "/Music/science Project/science123.als".to_string();
+        let path = set_path();
         reducer.set_draft(path.clone(), "tightened the kick".to_string());
         assert_eq!(reducer.snapshot().draft, "", "no set is open yet");
 
@@ -1996,7 +2000,7 @@ mod tests {
             ..SetReadout::default()
         };
         let mut reducer = reducer_with(&fake);
-        let path = "/Music/science Project/science123.als".to_string();
+        let path = set_path();
         reducer.apply(&DaemonEvent::OpenSet(Some(open_info())));
         reducer.set_draft(path.clone(), "stale draft".to_string());
         assert_eq!(reducer.snapshot().draft, "stale draft");
@@ -2030,7 +2034,7 @@ mod tests {
 
     fn session(id: i64, has_track: bool, choices: &[(&str, &str)]) -> HubSet {
         HubSet {
-            path: "/Music/science Project/science123.als".to_string(),
+            path: set_path(),
             session_id: id,
             project_id: 4,
             artwork: Some(Artwork {

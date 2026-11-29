@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -227,18 +226,83 @@ pub fn settings_of(config: &UserConfig, home: &Path, host: &Host) -> Settings {
     }
 }
 
-/// Opens `url` in the default browser.
+/// Validates that `raw` is an `http` or `https` URL with a host, refusing schemes that could run local files or
+/// shell commands when handed to the OS browser launcher.
+fn validate_web_url(raw: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(raw.trim())
+        .map_err(|error| format!("Couldn't open a browser: invalid URL ({error})."))?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
+        return Err("Couldn't open a browser: only http and https links are allowed.".to_string());
+    }
+    Ok(parsed)
+}
+
+/// Opens `url` in the default browser after validating its scheme, without invoking a shell.
 pub fn open_url(url: &str) -> Result<(), String> {
-    let status = Command::new("open")
-        .arg(url)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|error| format!("Couldn't open a browser: {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("Couldn't open a browser: open {status}"))
+    let validated = validate_web_url(url)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::{Command, Stdio};
+
+        let status = Command::new("open")
+            .arg(validated.as_str())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|error| format!("Couldn't open a browser: {error}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("Couldn't open a browser: open {status}"))
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let verb: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = OsStr::new(validated.as_str())
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: `verb` and `target` are NUL-terminated UTF-16 strings; `ShellExecuteW` opens the validated
+        // http(s) URL directly via Windows Shell without passing through `cmd.exe`.
+        let result = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (result as isize) > 32 {
+            Ok(())
+        } else {
+            Err(format!(
+                "Couldn't open a browser (ShellExecute error {}).",
+                result as isize
+            ))
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        use std::process::{Command, Stdio};
+
+        Command::new("xdg-open")
+            .arg(validated.as_str())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Couldn't open a browser: {error}"))
     }
 }
 
@@ -1124,5 +1188,27 @@ mod tests {
         assert_ne!(second, first);
         assert!(flight.is_current(second));
         assert!(flight.finish(second));
+    }
+
+    #[test]
+    fn open_url_validates_http_and_https_schemes_and_rejects_dangerous_inputs() {
+        let valid = validate_web_url("https://projammr.example/device?code=ABCD&next=1").unwrap();
+        assert_eq!(
+            valid.as_str(),
+            "https://projammr.example/device?code=ABCD&next=1"
+        );
+        assert!(validate_web_url("http://127.0.0.1:3000/login").is_ok());
+
+        for bad in [
+            "",
+            "file:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "ftp://example.com/file",
+            "cmd.exe /c calc",
+            "https://",
+        ] {
+            assert!(validate_web_url(bad).is_err(), "{bad}");
+            assert!(open_url(bad).is_err(), "{bad}");
+        }
     }
 }

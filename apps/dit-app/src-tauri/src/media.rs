@@ -44,9 +44,32 @@ pub fn playable(path: &Path, repos: &[PathBuf], home: &Path) -> Result<PathBuf, 
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::symlink;
 
     use super::*;
+
+    /// Creates a file symlink pointing `link` to `target`. On Windows without Developer Mode or admin privileges,
+    /// `ERROR_PRIVILEGE_NOT_HELD` (1314) is returned as `Ok(false)` so the caller can skip symlink-only assertions
+    /// without failing unprivileged test runs.
+    fn create_file_symlink(target: &Path, link: &Path) -> std::io::Result<bool> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link)?;
+            Ok(true)
+        }
+        #[cfg(windows)]
+        {
+            match std::os::windows::fs::symlink_file(target, link) {
+                Ok(()) => Ok(true),
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::PermissionDenied
+                        || error.raw_os_error() == Some(1314) =>
+                {
+                    Ok(false)
+                }
+                Err(error) => Err(error),
+            }
+        }
+    }
 
     struct Folders {
         _dir: tempfile::TempDir,
@@ -118,8 +141,9 @@ mod tests {
         assert!(playable(&climbing, &[], &f.home).is_err());
 
         let link = f.home.join("link.wav");
-        symlink(&outside, &link).unwrap();
-        assert!(playable(&link, &[], &f.home).is_err());
+        if create_file_symlink(&outside, &link).unwrap() {
+            assert!(playable(&link, &[], &f.home).is_err());
+        }
     }
 
     #[test]

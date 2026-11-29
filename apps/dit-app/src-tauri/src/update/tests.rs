@@ -317,6 +317,9 @@ fn a_feed_that_cannot_be_read_changes_nothing() {
     assert_eq!(harness.shell.shown(), vec![]);
 }
 
+// In-place `.app.tar.gz` replacement only exists in `tauri-plugin-updater` on macOS (Windows runs NSIS/MSI
+// installers, Linux replaces an AppImage).
+#[cfg(target_os = "macos")]
 #[test]
 fn the_click_waits_for_idle_then_installs_and_relaunches() {
     let key = Key::new();
@@ -422,6 +425,7 @@ fn a_bundle_that_is_not_the_one_signed_is_refused() {
     ));
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_failed_update_stays_on_offer_and_the_click_tries_again() {
     let key = Key::new();

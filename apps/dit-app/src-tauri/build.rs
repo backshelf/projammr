@@ -11,11 +11,19 @@ fn main() {
     let dit = manifest.join("../../../packages/dit");
     let target = env::var("TARGET").unwrap();
     let release = env::var("PROFILE").is_ok_and(|profile| profile == "release");
+    let is_windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    let exe_suffix = if is_windows { ".exe" } else { "" };
 
-    let built = build_cli(&dit, &manifest.join("target/dit-cli"), &target, release);
+    let built = build_cli(
+        &dit,
+        &manifest.join("target/dit-cli"),
+        &target,
+        release,
+        exe_suffix,
+    );
     let binaries = manifest.join("binaries");
     fs::create_dir_all(&binaries).unwrap();
-    install(&built, &binaries.join(format!("dit-{target}")));
+    install(&built, &binaries.join(format!("dit-{target}{exe_suffix}")));
 
     // Watch only the crates `dit-cli` depends on so edits to unrelated workspace crates (`dit-wasm`) or test fixtures
     // never retrigger the nested cli build.
@@ -43,7 +51,13 @@ fn main() {
 
 /// Builds `dit-cli` for `target` in `target_dir`, a build directory of its own so this script never waits on the
 /// lock of the build that runs it. Returns the binary.
-fn build_cli(dit: &Path, target_dir: &Path, target: &str, release: bool) -> PathBuf {
+fn build_cli(
+    dit: &Path,
+    target_dir: &Path,
+    target: &str,
+    release: bool,
+    exe_suffix: &str,
+) -> PathBuf {
     let mut cargo = Command::new(env::var("CARGO").unwrap());
     cargo
         .args(["build", "--locked", "-p", "dit-cli", "--target", target])
@@ -56,14 +70,17 @@ fn build_cli(dit: &Path, target_dir: &Path, target: &str, release: bool) -> Path
     }
     // What the outer cargo set for this crate is not for another one.
     for (name, _) in env::vars() {
-        if name.starts_with("CARGO_") && name != "CARGO_HOME" {
+        if name.starts_with("CARGO_") && !name.eq_ignore_ascii_case("CARGO_HOME") {
             cargo.env_remove(name);
         }
     }
     let status = cargo.status().expect("run cargo to build dit-cli");
     assert!(status.success(), "building dit-cli failed: {status}");
     let profile = if release { "release" } else { "debug" };
-    target_dir.join(target).join(profile).join("dit")
+    target_dir
+        .join(target)
+        .join(profile)
+        .join(format!("dit{exe_suffix}"))
 }
 
 /// Copies `from` to `to` unless `to` already is that file, so an unchanged cli leaves the bundle input alone.

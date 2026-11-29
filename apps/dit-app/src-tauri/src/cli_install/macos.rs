@@ -1,28 +1,14 @@
-//! "Install the dit command": a symlink from `/usr/local/bin/dit` to the `dit` the app carries beside its own
-//! executable, made with an administrator prompt because that folder is not the person's.
+//! macOS CLI install: a symlink from `/usr/local/bin/dit` to the bundled `dit` beside the app executable, created via
+//! `osascript`'s administrator prompt.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// Where the command is linked.
 pub const LINK: &str = "/usr/local/bin/dit";
 
-/// The `dit` the app carries: the bundler puts an external binary next to the app's own executable, in a bundle and
-/// in a development build alike.
-pub fn bundled() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|error| format!("dit can't find itself: {error}"))?;
-    let sidecar = exe
-        .parent()
-        .map(|folder| folder.join("dit"))
-        .ok_or("dit can't find the folder it runs from.")?;
-    if sidecar.is_file() {
-        Ok(sidecar)
-    } else {
-        Err(format!(
-            "This build of dit doesn't carry the dit command ({} is missing).",
-            sidecar.display()
-        ))
-    }
+pub fn installed_for(sidecar: &Path) -> Option<String> {
+    installed(Path::new(LINK), sidecar)
 }
 
 /// `link` when it is a symlink that points at `sidecar`: the command is installed from this app. A link to some
@@ -64,10 +50,9 @@ pub fn admin_script(shell: &str) -> String {
     format!("do shell script \"{escaped}\" with administrator privileges")
 }
 
-/// Links `LINK` to the app's `dit`, asking for the administrator password. The prompt is macOS's own.
-pub fn install() -> Result<(), String> {
-    let sidecar = bundled()?;
-    let script = admin_script(&link_command(&sidecar, Path::new(LINK)));
+/// Links `LINK` to `sidecar`, asking for the administrator password. The prompt is macOS's own.
+pub fn install(sidecar: &Path) -> Result<(), String> {
+    let script = admin_script(&link_command(sidecar, Path::new(LINK)));
     let output = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(script)

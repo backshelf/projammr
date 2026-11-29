@@ -6,6 +6,47 @@ use dit_daemon::RenderEvent;
 use dit_daemon::bar::{BarState, bar_label, bar_title, waiting_renders};
 use serde::{Deserialize, Serialize};
 
+/// Operating system hosting the dit app, sent to the panel so copy and shortcuts adapt to the platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Macos,
+    Windows,
+    Linux,
+}
+
+impl Platform {
+    /// The platform this binary targets.
+    pub const fn current() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            Platform::Macos
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Platform::Windows
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            Platform::Linux
+        }
+    }
+}
+
+/// Host machine properties exposed to the panel in [`Snapshot`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Host {
+    pub platform: Platform,
+}
+
+impl Host {
+    pub const fn current() -> Self {
+        Host {
+            platform: Platform::current(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AuthState {
@@ -410,6 +451,7 @@ pub enum BackfillState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    pub host: Host,
     pub auth: Auth,
     pub machine: Machine,
     pub connection: Connection,
@@ -496,6 +538,7 @@ impl Snapshot {
     /// The nothing-yet snapshot a launch starts from.
     pub fn empty(settings: Settings) -> Snapshot {
         Snapshot {
+            host: Host::current(),
             auth: Auth {
                 state: AuthState::SignedOut,
                 host: None,
@@ -556,7 +599,7 @@ mod tests {
     use dit_core::remote::UserConfig;
 
     use super::*;
-    use crate::core::{Host, settings_of};
+    use crate::core::{Host as CoreHost, settings_of};
 
     const FIXTURE: &str = include_str!("../../fixtures/snapshot.json");
 
@@ -564,11 +607,32 @@ mod tests {
     fn the_fixture_the_web_asserts_round_trips_through_the_rust_type() {
         let wanted: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
         let snapshot: Snapshot = serde_json::from_value(wanted.clone()).unwrap();
+        assert_eq!(snapshot.host.platform, Platform::Macos);
         assert_eq!(serde_json::to_value(&snapshot).unwrap(), wanted);
     }
 
+    #[test]
+    fn platform_serializes_lowercase_and_empty_snapshot_carries_current_host() {
+        assert_eq!(
+            serde_json::to_value(Platform::Macos).unwrap(),
+            serde_json::json!("macos")
+        );
+        assert_eq!(
+            serde_json::to_value(Platform::Windows).unwrap(),
+            serde_json::json!("windows")
+        );
+        assert_eq!(
+            serde_json::to_value(Platform::Linux).unwrap(),
+            serde_json::json!("linux")
+        );
+        let settings = settings_of(&UserConfig::default(), Path::new("/"), &CoreHost::default());
+        let snapshot = Snapshot::empty(settings);
+        assert_eq!(snapshot.host, Host::current());
+        assert_eq!(snapshot.host.platform, Platform::current());
+    }
+
     fn pushing(state: PushPhase, pending: usize) -> Snapshot {
-        let settings = settings_of(&UserConfig::default(), Path::new("/"), &Host::default());
+        let settings = settings_of(&UserConfig::default(), Path::new("/"), &CoreHost::default());
         let mut snapshot = Snapshot::empty(settings);
         snapshot.push.state = state;
         snapshot.push.pending = pending;

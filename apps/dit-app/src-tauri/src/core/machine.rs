@@ -31,12 +31,10 @@ impl Core {
         }
     }
 
-    /// Reads again what the OS holds: the login item, the `dit` link and Screen Recording.
+    /// Reads again what the OS holds: the login item, the `dit` CLI install and Screen Recording.
     pub fn refresh_machine(&self) {
         let autostart = !self.paths.dev && login_item::enabled(&self.app);
-        let cli_installed = cli_install::bundled()
-            .ok()
-            .and_then(|sidecar| cli_install::installed(Path::new(cli_install::LINK), &sidecar));
+        let cli_installed = cli_install::installed_path();
         {
             let mut host = lock(&self.host);
             host.autostart = autostart;

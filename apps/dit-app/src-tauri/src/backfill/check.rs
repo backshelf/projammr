@@ -516,7 +516,7 @@ fn summarise_storage(per_project: &[ProjectStorage]) -> view::Storage {
         .iter()
         .filter_map(|room| {
             let left = room.remaining?;
-            (room.bytes > left).then_some((room.bytes - left, room))
+            (room.bytes > left).then(|| (room.bytes - left, room))
         })
         .max_by_key(|(deficit, _)| *deficit)
         .map(|(_, room)| room);

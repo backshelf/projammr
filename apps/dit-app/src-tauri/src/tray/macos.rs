@@ -1,5 +1,4 @@
-//! The bar item: the template icon (or, while a push is going, the progress arc), its title and its accessibility
-//! label, and the click that toggles the panel.
+//! macOS menu bar item: template icon, status text beside it, VoiceOver accessibility label, and progress arc.
 
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSAccessibility;
@@ -8,31 +7,14 @@ use tauri::AppHandle;
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use super::{Face, TRAY_ID};
 use crate::arc;
 use crate::panel;
 use crate::snapshot::Snapshot;
 
-const TRAY_ID: &str = "dit";
-
-/// The dit icon, a template image so the bar tints it.
+/// The dit icon, a template image so the menu bar tints it.
 fn base_icon() -> tauri::Result<Image<'static>> {
-    Image::from_bytes(include_bytes!("../icons/trayTemplate@2x.png"))
-}
-
-/// What the bar's icon shows: the dit icon, or the progress arc at one of its steps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Face {
-    Icon,
-    Arc(usize),
-}
-
-impl Face {
-    /// The face for a snapshot: the arc while a push has progress to show.
-    fn of(snapshot: &Snapshot) -> Face {
-        snapshot.push.progress.map_or(Face::Icon, |progress| {
-            Face::Arc(arc::step(progress.done, progress.total))
-        })
-    }
+    Image::from_bytes(include_bytes!("../../icons/trayTemplate@2x.png"))
 }
 
 /// The bar item, with what was last given it, so an unchanged one is not set again, and the images it swaps between.
