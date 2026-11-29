@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 
 /** Changes with any export's name, signature or meaning. */
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 
 /** The DAW registry in registration order; a DAW's index is its position. */
 export const DAWS = ["ableton"] as const;
@@ -51,6 +51,106 @@ export interface StructureTrack {
   color?: string;
 }
 
+export type DeepChangeStatus = "added" | "removed" | "changed";
+
+export interface DeepDiff {
+  tracks: DeepTrackDiff[];
+  sections: DeepSectionDiff[];
+  samplesReplaced: string[];
+  truncated: boolean;
+}
+
+export interface DeepTrackDiff {
+  id: number | null;
+  name: string;
+  previousName?: string | null;
+  kind: "audio" | "midi" | "return" | "group" | "master" | "other";
+  status: DeepChangeStatus;
+  groupPath?: string[];
+  mixer?: DeepMixerDiff | null;
+  routing?: DeepRoutingDiff | null;
+  frozen?: { from: boolean | null; to: boolean | null } | null;
+  devices: DeepDeviceDiff[];
+  clips: DeepClipDiff[];
+  automation: DeepAutomationDiff[];
+}
+
+export interface DeepMixerDiff {
+  volumeDb?: { from: number | null; to: number | null } | null;
+  pan?: { from: number | null; to: number | null } | null;
+  muted?: { from: boolean | null; to: boolean | null } | null;
+  sends: DeepSendDiff[];
+}
+
+export interface DeepSendDiff {
+  target: string;
+  fromDb: number | null;
+  toDb: number | null;
+}
+
+export interface DeepRoutingDiff {
+  input?: { from: string | null; to: string | null } | null;
+  output?: { from: string | null; to: string | null } | null;
+}
+
+export interface DeepDeviceParamDiff {
+  name: string;
+  from: string | null;
+  to: string | null;
+}
+
+export interface DeepDeviceDiff {
+  name: string;
+  tag: string;
+  status: DeepChangeStatus;
+  isPlugin: boolean;
+  bypassed?: { from: boolean | null; to: boolean | null } | null;
+  params: DeepDeviceParamDiff[];
+  moreParamsCount?: number;
+  blobChanged: boolean;
+  rackChanged: boolean;
+}
+
+export interface DeepMidiSummary {
+  noteCountBefore: number;
+  noteCountAfter: number;
+  minKey: number | null;
+  maxKey: number | null;
+  maxPolyphony: number;
+}
+
+export interface DeepClipDiff {
+  kind: "audio" | "midi";
+  name: string;
+  status: DeepChangeStatus;
+  sampleName?: string | null;
+  barRange?: [number, number] | null;
+  locator?: string | null;
+  disabled?: { from: boolean | null; to: boolean | null } | null;
+  contentChanged: boolean;
+  midiSummary?: DeepMidiSummary | null;
+}
+
+export interface DeepAutomationDiff {
+  target: string;
+  status: DeepChangeStatus;
+}
+
+export interface DeepSectionDiff {
+  tag: string;
+  status: DeepChangeStatus;
+  mixer?: DeepMixerDiff | null;
+  devices: DeepDeviceDiff[];
+  automation: DeepAutomationDiff[];
+  details: string[];
+}
+
+export interface DeepDiffOptions {
+  fromMeta?: SetMeta | null;
+  toMeta?: SetMeta | null;
+  samplesReplaced?: string[];
+}
+
 interface DitExports {
   memory: WebAssembly.Memory;
   dit_abi_version(): number;
@@ -65,12 +165,28 @@ interface DitExports {
     tree: number,
     side: number
   ): number;
+  dit_deep_diff(
+    daw: number,
+    pack: number,
+    packLen: number,
+    fromTree: number,
+    toTree: number,
+    fromMeta: number,
+    fromMetaLen: number,
+    toMeta: number,
+    toMetaLen: number,
+    samplesReplaced: number,
+    samplesReplacedLen: number
+  ): number;
   dit_result_ptr(handle: number): number;
   dit_result_len(handle: number): number;
   dit_result_free(handle: number): number;
 }
 
 const ID_LEN = 32;
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+const EMPTY_BYTES = new Uint8Array(0);
 
 export class DitError extends Error {
   readonly code: number;
@@ -137,6 +253,65 @@ export class Dit {
         )
       )
     );
+  }
+
+  /**
+   * Computes a structured deep diff between two saves from a Text-leaf-only
+   * pack of their objects (Tree objects and Text leaves only; Blob leaves are
+   * never read and need not be present in the pack), `fromTreeId` and
+   * `toTreeId`, plus optional metadata and replaced sample names.
+   */
+  deepDiff(
+    daw: Daw,
+    pack: Uint8Array,
+    fromTreeId: Uint8Array,
+    toTreeId: Uint8Array,
+    options?: DeepDiffOptions
+  ): DeepDiff {
+    const index = dawIndex(daw);
+    if (fromTreeId.byteLength !== ID_LEN || toTreeId.byteLength !== ID_LEN) {
+      throw new RangeError(`object ids are ${ID_LEN} bytes`);
+    }
+    const fromMetaBytes = options?.fromMeta
+      ? textEncoder.encode(JSON.stringify(options.fromMeta))
+      : EMPTY_BYTES;
+    const toMetaBytes = options?.toMeta
+      ? textEncoder.encode(JSON.stringify(options.toMeta))
+      : EMPTY_BYTES;
+    const samplesBytes =
+      options?.samplesReplaced && options.samplesReplaced.length > 0
+        ? textEncoder.encode(JSON.stringify(options.samplesReplaced))
+        : EMPTY_BYTES;
+
+    const bytes = this.withBytes(pack, (packPtr) =>
+      this.withBytes(fromTreeId, (fromTreePtr) =>
+        this.withBytes(toTreeId, (toTreePtr) =>
+          this.withBytes(fromMetaBytes, (fromMetaPtr) =>
+            this.withBytes(toMetaBytes, (toMetaPtr) =>
+              this.withBytes(samplesBytes, (samplesPtr) =>
+                this.result(
+                  this.exports.dit_deep_diff(
+                    index,
+                    packPtr,
+                    pack.byteLength,
+                    fromTreePtr,
+                    toTreePtr,
+                    fromMetaPtr,
+                    fromMetaBytes.byteLength,
+                    toMetaPtr,
+                    toMetaBytes.byteLength,
+                    samplesPtr,
+                    samplesBytes.byteLength
+                  ),
+                  "deepDiff"
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+    return JSON.parse(textDecoder.decode(bytes)) as DeepDiff;
   }
 
   /** Copies `data` into freshly allocated module memory for the length of `fn`. */

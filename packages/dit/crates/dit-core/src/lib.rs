@@ -3,6 +3,7 @@
 #[cfg(any(feature = "store", feature = "remote"))]
 mod atomic;
 pub mod daw;
+pub mod deep_diff;
 pub mod diff;
 #[cfg(any(feature = "store", feature = "remote"))]
 pub mod fingerprint;
@@ -24,6 +25,13 @@ pub mod tree;
 
 pub use daw::{
     Backup, Daw, DawError, PartDiffContext, Registry, RegistryError, mask_tree, unmask_tree,
+};
+pub use deep_diff::{
+    DeepAutomationDiff, DeepChangeStatus, DeepClipDiff, DeepClipKind, DeepDeviceDiff,
+    DeepDeviceParamDiff, DeepDiff, DeepMidiSummary, DeepMixerDiff, DeepPartDiff, DeepRoutingDiff,
+    DeepSectionDiff, DeepSendDiff, DeepTrackDiff, DeepValueChange, MAX_DEEP_AUTOMATION_PER_PART,
+    MAX_DEEP_CLIPS_PER_TRACK, MAX_DEEP_DEVICES_PER_PART, MAX_DEEP_PARAMS_PER_DEVICE,
+    MAX_DEEP_SECTIONS, MAX_DEEP_TRACKS, deep_diff,
 };
 pub use diff::{
     Clause, ClauseKind, DetailedDiff, DiffSummary, INITIAL_COMMIT, ScalarChange, SectionChange,

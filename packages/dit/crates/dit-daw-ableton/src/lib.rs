@@ -4,8 +4,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use dit_core::{
-    Backup, Daw, DawError, LogState, PartDiffContext, SampleRef, ScriptKit, SetMeta, TitleHint,
-    Tree,
+    Backup, Daw, DawError, DeepPartDiff, LogState, PartDiffContext, SampleRef, ScriptKit, SetMeta,
+    TitleHint, Tree,
 };
 
 mod backups;
@@ -121,6 +121,16 @@ impl Daw for Ableton {
 
     fn script_enabled(&self, home: &Path) -> io::Result<Option<bool>> {
         openset::script_enabled(home)
+    }
+
+    fn diff_part(
+        &self,
+        tag: Option<&str>,
+        before: &[u8],
+        after: &[u8],
+        context: &PartDiffContext,
+    ) -> DeepPartDiff {
+        diff_detail::diff_part(tag, before, after, context)
     }
 
     fn describe_part_diff(

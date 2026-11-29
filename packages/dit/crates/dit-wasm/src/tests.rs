@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::Path;
 
-use dit_core::{Daw, ObjectId, ObjectKind, ObjectRead, Repo, Save, Store, read_tree_object};
+use dit_core::{
+    Daw, DeepChangeStatus, DeepDiff, LeafKind, ObjectId, ObjectKind, ObjectRead, Repo, Save, Store,
+    read_tree_object,
+};
 use dit_daw_ableton::Ableton;
 
 use super::*;
@@ -302,4 +305,248 @@ fn daw_and_store_errors_map_to_their_codes() {
         ErrorCode::Corrupt
     );
     assert_eq!(dit_abi_version(), ABI_VERSION);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn call_deep_diff(
+    daw: u32,
+    pack: &[u8],
+    from_tree: &ObjectId,
+    to_tree: &ObjectId,
+    from_meta: Option<&[u8]>,
+    to_meta: Option<&[u8]>,
+    samples_replaced: Option<&[u8]>,
+) -> u32 {
+    let (fm_ptr, fm_len) = from_meta.map_or((std::ptr::null(), 0), |b| (b.as_ptr(), b.len()));
+    let (tm_ptr, tm_len) = to_meta.map_or((std::ptr::null(), 0), |b| (b.as_ptr(), b.len()));
+    let (sr_ptr, sr_len) =
+        samples_replaced.map_or((std::ptr::null(), 0), |b| (b.as_ptr(), b.len()));
+    // SAFETY: every non-null pointer references a live slice of its declared length.
+    unsafe {
+        dit_deep_diff(
+            daw,
+            pack.as_ptr(),
+            pack.len(),
+            from_tree.as_bytes().as_ptr(),
+            to_tree.as_bytes().as_ptr(),
+            fm_ptr,
+            fm_len,
+            tm_ptr,
+            tm_len,
+            sr_ptr,
+            sr_len,
+        )
+    }
+}
+
+/// Only the Tree object and its `LeafKind::Text` leaves (and their chunks) — NEVER `LeafKind::Blob` leaves.
+fn text_only_records_of(store: &Store, save: &Save) -> Records {
+    let (tree, _) = save.document().expect("a saved document");
+    let mut ids = vec![*tree];
+    let mut blob_leaf_count = 0usize;
+    for part in read_tree_object(store, tree).unwrap().parts {
+        for leaf in part.leaves {
+            if leaf.kind == LeafKind::Blob {
+                blob_leaf_count += 1;
+                continue;
+            }
+            ids.push(leaf.object);
+            let (kind, body) = store.get(&leaf.object).unwrap();
+            if kind == ObjectKind::Chunked {
+                ids.extend(
+                    body.chunks_exact(ID_LEN)
+                        .map(|chunk| ObjectId::from_bytes(chunk.try_into().unwrap())),
+                );
+            }
+        }
+    }
+    assert!(
+        blob_leaf_count > 0,
+        "test fixture should contain at least one Blob leaf to prove it is omitted from the pack"
+    );
+    ids.into_iter()
+        .map(|id| {
+            let (kind, body) = store.get(&id).unwrap();
+            (id, kind, body)
+        })
+        .collect()
+}
+
+#[test]
+fn deep_diff_reads_only_trees_and_text_leaves_with_zero_blob_leaves_in_pack() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Deep Project");
+    fs::create_dir(&project).unwrap();
+    let repo = Repo::init(&project, &Ableton).unwrap();
+    let set_path = project.join("Song.als");
+
+    let xml_before = br#"<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="5" MinorVersion="12.0_12100">
+  <LiveSet>
+    <Locators><Locators>
+      <Locator Id="0"><Time Value="0" /><Name Value="Intro" /></Locator>
+      <Locator Id="1"><Time Value="64" /><Name Value="Chorus" /></Locator>
+    </Locators></Locators>
+    <Tracks>
+      <MidiTrack Id="1">
+        <Name><EffectiveName Value="Lead" /><UserName Value="Lead" /></Name>
+        <DeviceChain>
+          <Mixer>
+            <Speaker><Manual Value="true" /></Speaker>
+            <Volume><Manual Value="1.0" /></Volume>
+            <Sends><TrackSendHolder Id="0"><Send><Manual Value="0.0" /></Send></TrackSendHolder></Sends>
+          </Mixer>
+          <Devices>
+            <PluginDevice Id="10">
+              <PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" />
+                <Preset><Vst3Preset Id=""><ProcessorState>AABBCCDD00112233</ProcessorState></Vst3Preset></Preset>
+              </Vst3PluginInfo></PluginDesc>
+            </PluginDevice>
+          </Devices>
+        </DeviceChain>
+      </MidiTrack>
+      <ReturnTrack Id="2">
+        <Name><EffectiveName Value="A Reverb" /><UserName Value="A Reverb" /></Name>
+      </ReturnTrack>
+    </Tracks>
+  </LiveSet>
+</Ableton>"#;
+
+    let xml_after = br#"<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="5" MinorVersion="12.0_12100">
+  <LiveSet>
+    <Locators><Locators>
+      <Locator Id="0"><Time Value="0" /><Name Value="Intro" /></Locator>
+      <Locator Id="1"><Time Value="64" /><Name Value="Chorus" /></Locator>
+    </Locators></Locators>
+    <Tracks>
+      <MidiTrack Id="1">
+        <Name><EffectiveName Value="Lead" /><UserName Value="Lead" /></Name>
+        <DeviceChain>
+          <Mixer>
+            <Speaker><Manual Value="false" /></Speaker>
+            <Volume><Manual Value="0.501187" /></Volume>
+            <Sends><TrackSendHolder Id="0"><Send><Manual Value="0.4" /></Send></TrackSendHolder></Sends>
+          </Mixer>
+          <Devices>
+            <PluginDevice Id="10">
+              <PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" />
+                <Preset><Vst3Preset Id=""><ProcessorState>FFEEDDCC99887766</ProcessorState></Vst3Preset></Preset>
+              </Vst3PluginInfo></PluginDesc>
+            </PluginDevice>
+          </Devices>
+        </DeviceChain>
+      </MidiTrack>
+      <ReturnTrack Id="2">
+        <Name><EffectiveName Value="A Reverb" /><UserName Value="A Reverb" /></Name>
+      </ReturnTrack>
+    </Tracks>
+  </LiveSet>
+</Ableton>"#;
+
+    fs::write(&set_path, Ableton.encode(xml_before).unwrap()).unwrap();
+    let save_a_id = repo.record_save(&set_path).unwrap().unwrap();
+    let save_a = repo.read_save(&save_a_id).unwrap();
+
+    fs::write(&set_path, Ableton.encode(xml_after).unwrap()).unwrap();
+    let save_b_id = repo.record_save(&set_path).unwrap().unwrap();
+    let save_b = repo.read_save(&save_b_id).unwrap();
+
+    let mut records = text_only_records_of(repo.store(), &save_a);
+    records.extend(text_only_records_of(repo.store(), &save_b));
+    let pack = encode_pack(&records);
+
+    let from_meta = serde_json::to_vec(&save_a.meta).unwrap();
+    let to_meta = serde_json::to_vec(&save_b.meta).unwrap();
+    let samples = serde_json::to_vec(&vec!["kick.wav"]).unwrap();
+
+    let handle = call_deep_diff(
+        ableton(),
+        &pack,
+        save_a.tree.as_ref().unwrap(),
+        save_b.tree.as_ref().unwrap(),
+        Some(&from_meta),
+        Some(&to_meta),
+        Some(&samples),
+    );
+    assert_ne!(handle, 0);
+    let diff: DeepDiff = serde_json::from_slice(&take(handle)).unwrap();
+    assert!(!diff.truncated);
+    assert_eq!(diff.samples_replaced, vec!["kick.wav"]);
+    assert_eq!(diff.tracks.len(), 1);
+    let track = &diff.tracks[0];
+    assert_eq!(track.name, "Lead");
+    assert_eq!(track.status, DeepChangeStatus::Changed);
+    let mixer = track.mixer.as_ref().unwrap();
+    assert_eq!(mixer.volume_db.as_ref().unwrap().from, Some(0.0));
+    assert_eq!(mixer.volume_db.as_ref().unwrap().to, Some(-6.0));
+    assert_eq!(mixer.muted.as_ref().unwrap().to, Some(true));
+    assert_eq!(mixer.sends[0].target, "A Reverb");
+    assert_eq!(track.devices.len(), 1);
+    assert_eq!(track.devices[0].name, "Serum 2");
+    assert!(track.devices[0].is_plugin);
+    assert!(track.devices[0].blob_changed);
+
+    // Optional arguments omitted (null + 0) also work.
+    let handle_no_meta = call_deep_diff(
+        ableton(),
+        &pack,
+        save_a.tree.as_ref().unwrap(),
+        save_b.tree.as_ref().unwrap(),
+        None,
+        None,
+        None,
+    );
+    assert_ne!(handle_no_meta, 0);
+    let diff_no_meta: DeepDiff = serde_json::from_slice(&take(handle_no_meta)).unwrap();
+    assert_eq!(diff_no_meta.tracks.len(), 1);
+    assert_eq!(diff_no_meta.tracks[0].name, "MidiTrack 1");
+    assert!(diff_no_meta.samples_replaced.is_empty());
+}
+
+#[test]
+fn deep_diff_reports_error_codes_for_invalid_inputs() {
+    let id = ObjectId::of(ObjectKind::Tree, b"absent");
+    let bad_json = b"{not json";
+
+    // Malformed metadata JSON.
+    assert_eq!(
+        call_deep_diff(ableton(), &[], &id, &id, Some(bad_json), None, None),
+        0
+    );
+    assert_eq!(dit_last_error(), ErrorCode::Malformed as u32);
+
+    // Missing tree in pack -> Corrupt.
+    assert_eq!(
+        call_deep_diff(ableton(), &[], &id, &id, None, None, None),
+        0
+    );
+    assert_eq!(dit_last_error(), ErrorCode::Corrupt as u32);
+
+    // Unknown DAW index -> BadArgument.
+    let unknown = DAWS.all().len() as u32;
+    assert_eq!(call_deep_diff(unknown, &[], &id, &id, None, None, None), 0);
+    assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
+
+    // Null tree id pointer -> BadArgument.
+    // SAFETY: null pointers are rejected before reading.
+    unsafe {
+        assert_eq!(
+            dit_deep_diff(
+                ableton(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                id.as_bytes().as_ptr(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                0,
+            ),
+            0
+        );
+        assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
+    }
 }

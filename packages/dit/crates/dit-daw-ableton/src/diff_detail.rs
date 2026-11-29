@@ -5,10 +5,14 @@
 //! MIDI note shape, resolved automation targets, routing — and reports concrete musical changes without
 //! dumping raw XML.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use dit_core::PartDiffContext;
+use dit_core::{
+    DeepAutomationDiff, DeepChangeStatus, DeepClipDiff, DeepClipKind, DeepDeviceDiff,
+    DeepDeviceParamDiff, DeepMidiSummary, DeepMixerDiff, DeepPartDiff, DeepRoutingDiff,
+    DeepSendDiff, DeepValueChange, MAX_DEEP_PARAMS_PER_DEVICE, PartDiffContext,
+};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
@@ -100,6 +104,7 @@ struct DeviceSnapshot {
     id: String,
     tag: String,
     name: String,
+    is_plugin: bool,
     on: Option<bool>,
     params: BTreeMap<String, String>,
     blobs: Vec<String>,
@@ -490,6 +495,7 @@ fn handle_open(
                 id,
                 tag: name.to_owned(),
                 name: display,
+                is_plugin,
                 on: None,
                 params: BTreeMap::new(),
                 blobs: Vec::new(),
@@ -802,17 +808,36 @@ fn device_param_key(stack: &[String], device_depth: usize) -> Option<String> {
     Some(slice.join("/"))
 }
 
-/// Formats a linear Ableton mixer volume (`0.0..=2.0`, unity = `1.0`) as dB.
-fn format_db(linear: f64) -> String {
-    if linear <= 0.00032 {
-        "-inf dB".to_string()
+fn round_1(value: f64) -> f64 {
+    let r = (value * 10.0).round() / 10.0;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+fn round_2(value: f64) -> f64 {
+    let r = (value * 100.0).round() / 100.0;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+fn round_3(value: f64) -> f64 {
+    let r = (value * 1000.0).round() / 1000.0;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+/// Converts a linear Ableton mixer gain (`0.0..=2.0`, unity = `1.0`) to dB, returning `None` for `-inf dB`.
+fn linear_to_db(linear: f64) -> Option<f64> {
+    if !linear.is_finite() || linear <= 0.00032 {
+        None
     } else {
-        let db = 20.0 * linear.log10();
-        if db.abs() < 0.05 {
-            "0.0 dB".to_string()
-        } else {
-            format!("{db:+.1} dB")
-        }
+        Some(round_1(20.0 * linear.log10()))
+    }
+}
+
+/// Formats an optional dB value (`None` = `-inf dB`) as a compact display string.
+fn format_db_opt(db: Option<f64>) -> String {
+    match db {
+        None => "-inf dB".to_string(),
+        Some(db) if db.abs() < 0.05 => "0.0 dB".to_string(),
+        Some(db) => format!("{db:+.1} dB"),
     }
 }
 
@@ -882,34 +907,46 @@ fn locator_for_beat(beat: Option<f64>, locators: &[(f64, String)]) -> Option<&st
         .map(|(_, name)| name.as_str())
 }
 
-/// Compares two snapshots of one Ableton Track or Section part and returns compact, human-readable details.
-pub(crate) fn describe(
-    tag: Option<&str>,
+fn bar_range(start: Option<f64>, end: Option<f64>, beats_per_bar: f64) -> Option<[f64; 2]> {
+    let (s, e) = (start?, end?);
+    if !s.is_finite() || !e.is_finite() || s < 0.0 || e <= s {
+        return None;
+    }
+    let bpb = if beats_per_bar.is_finite() && beats_per_bar > 0.0 {
+        beats_per_bar
+    } else {
+        4.0
+    };
+    Some([round_2(s / bpb + 1.0), round_2(e / bpb + 1.0)])
+}
+
+fn deep_clip_kind(kind: ClipKind) -> DeepClipKind {
+    match kind {
+        ClipKind::Audio => DeepClipKind::Audio,
+        ClipKind::Midi => DeepClipKind::Midi,
+    }
+}
+
+/// Compares two snapshots of one Ableton Track or Section part and returns a structured [`DeepPartDiff`].
+pub(crate) fn diff_part(
+    _tag: Option<&str>,
     before: &[u8],
     after: &[u8],
     context: &PartDiffContext,
-) -> Vec<String> {
+) -> DeepPartDiff {
     let a = parse_part(before);
     let b = parse_part(after);
-    let mut out = Vec::new();
+    let beats_per_bar = context.beats_per_bar.unwrap_or(4.0);
 
-    // Mute / freeze / routing.
-    match (a.mixer.speaker, b.mixer.speaker) {
-        (Some(true), Some(false)) => out.push("muted".to_string()),
-        (Some(false), Some(true)) => out.push("unmuted".to_string()),
-        _ => {}
-    }
-    match (a.frozen, b.frozen) {
-        (Some(false), Some(true)) => out.push("froze track".to_string()),
-        (Some(true), Some(false)) => out.push("unfroze track".to_string()),
-        _ => {}
-    }
-    if a.routing_in != b.routing_in || a.routing_out != b.routing_out {
-        out.push("changed routing".to_string());
-    }
-
-    // Mixer volume / pan / named sends.
-    if let (Some(va), Some(vb)) = (a.mixer.volume, b.mixer.volume) {
+    // Mixer: mute (inverted Ableton Speaker), volume dB, pan, sends.
+    let muted = match (a.mixer.speaker, b.mixer.speaker) {
+        (Some(sa), Some(sb)) if sa != sb => Some(DeepValueChange {
+            from: Some(!sa),
+            to: Some(!sb),
+        }),
+        _ => None,
+    };
+    let volume_db = if let (Some(va), Some(vb)) = (a.mixer.volume, b.mixer.volume) {
         let db_a = if va <= 0.00032 {
             -70.0
         } else {
@@ -920,118 +957,487 @@ pub(crate) fn describe(
         } else {
             20.0 * vb.log10()
         };
-        if (db_a - db_b).abs() >= 0.2 {
-            out.push(format!("volume {} -> {}", format_db(va), format_db(vb)));
-        }
-    }
-    if let (Some(pa), Some(pb)) = (a.mixer.pan, b.mixer.pan)
+        ((db_a - db_b).abs() >= 0.2).then(|| DeepValueChange {
+            from: linear_to_db(va),
+            to: linear_to_db(vb),
+        })
+    } else {
+        None
+    };
+    let pan = if let (Some(pa), Some(pb)) = (a.mixer.pan, b.mixer.pan)
         && (pa - pb).abs() >= 0.02
     {
-        out.push(format!("pan {} -> {}", format_pan(pa), format_pan(pb)));
-    }
-    describe_sends(
-        &a.mixer.sends,
-        &b.mixer.sends,
-        &context.return_names,
-        &mut out,
-    );
+        Some(DeepValueChange {
+            from: Some(round_3(pa)),
+            to: Some(round_3(pb)),
+        })
+    } else {
+        None
+    };
+    let sends = diff_sends(&a.mixer.sends, &b.mixer.sends, &context.return_names);
+    let mixer_raw = DeepMixerDiff {
+        volume_db,
+        pan,
+        muted,
+        sends,
+    };
+    let mixer = (!mixer_raw.is_empty()).then_some(mixer_raw);
 
-    // Devices: pair by (tag, id), reporting master adds/removes plus bypass & parameter/state tweaks.
+    // Freeze and routing.
+    let frozen = match (a.frozen, b.frozen) {
+        (Some(fa), Some(fb)) if fa != fb => Some(DeepValueChange {
+            from: Some(fa),
+            to: Some(fb),
+        }),
+        _ => None,
+    };
+    let routing_raw = DeepRoutingDiff {
+        input: (a.routing_in != b.routing_in).then(|| DeepValueChange {
+            from: a.routing_in.clone(),
+            to: b.routing_in.clone(),
+        }),
+        output: (a.routing_out != b.routing_out).then(|| DeepValueChange {
+            from: a.routing_out.clone(),
+            to: b.routing_out.clone(),
+        }),
+    };
+    let routing = (!routing_raw.is_empty()).then_some(routing_raw);
+
+    let devices = diff_devices(&a.devices, &b.devices);
+    let clips = diff_clips(&a.clips, &b.clips, &context.locators, beats_per_bar);
+    let automation = diff_automation(&a, &b, &context.return_names);
+
+    DeepPartDiff {
+        mixer,
+        routing,
+        frozen,
+        devices,
+        clips,
+        automation,
+        details: Vec::new(),
+    }
+}
+
+fn diff_sends(
+    before: &BTreeMap<String, f64>,
+    after: &BTreeMap<String, f64>,
+    return_names: &[String],
+) -> Vec<DeepSendDiff> {
+    let mut keys: Vec<&str> = before
+        .keys()
+        .chain(after.keys())
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    keys.sort_by(|a, b| match (a.parse::<usize>(), b.parse::<usize>()) {
+        (Ok(na), Ok(nb)) => na.cmp(&nb),
+        _ => a.cmp(b),
+    });
+
+    let mut sends = Vec::new();
+    for id in keys {
+        let va = before.get(id).copied().unwrap_or(0.0);
+        let vb = after.get(id).copied().unwrap_or(0.0);
+        if (va - vb).abs() < 0.01 {
+            continue;
+        }
+        let target = send_label(id, return_names).unwrap_or_else(|| format!("Send {id}"));
+        sends.push(DeepSendDiff {
+            target,
+            from_db: linear_to_db(va),
+            to_db: linear_to_db(vb),
+        });
+    }
+    sends
+}
+
+fn keyed_devices(devices: &[DeviceSnapshot]) -> Vec<((&str, &str, usize), &DeviceSnapshot)> {
+    let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
+    devices
+        .iter()
+        .map(|dev| {
+            let count = seen.entry((dev.tag.as_str(), dev.id.as_str())).or_default();
+            let key = (dev.tag.as_str(), dev.id.as_str(), *count);
+            *count += 1;
+            (key, dev)
+        })
+        .collect()
+}
+
+fn diff_devices(before: &[DeviceSnapshot], after: &[DeviceSnapshot]) -> Vec<DeepDeviceDiff> {
+    let a_keyed = keyed_devices(before);
+    let b_keyed = keyed_devices(after);
+    let a_map: HashMap<(&str, &str, usize), &DeviceSnapshot> = a_keyed.iter().copied().collect();
+    let b_map: HashMap<(&str, &str, usize), &DeviceSnapshot> = b_keyed.iter().copied().collect();
+
+    let mut out = Vec::new();
+    for (key, dev) in &b_keyed {
+        match a_map.get(key) {
+            None => out.push(DeepDeviceDiff {
+                name: dev.name.clone(),
+                tag: dev.tag.clone(),
+                status: DeepChangeStatus::Added,
+                is_plugin: dev.is_plugin,
+                bypassed: None,
+                params: Vec::new(),
+                more_params_count: None,
+                blob_changed: false,
+                rack_changed: false,
+            }),
+            Some(earlier) => {
+                let bypassed = match (earlier.on, dev.on) {
+                    (Some(a_on), Some(b_on)) if a_on != b_on => Some(DeepValueChange {
+                        from: Some(!a_on),
+                        to: Some(!b_on),
+                    }),
+                    _ => None,
+                };
+                let mut changed_params: Vec<DeepDeviceParamDiff> = Vec::new();
+                for (k, v) in &dev.params {
+                    let prev = earlier.params.get(k);
+                    if prev != Some(v) {
+                        changed_params.push(DeepDeviceParamDiff {
+                            name: clean_param_name(k),
+                            from: prev.map(|p| format_param_value(p)),
+                            to: Some(format_param_value(v)),
+                        });
+                    }
+                }
+                for (k, prev) in &earlier.params {
+                    if !dev.params.contains_key(k) {
+                        changed_params.push(DeepDeviceParamDiff {
+                            name: clean_param_name(k),
+                            from: Some(format_param_value(prev)),
+                            to: None,
+                        });
+                    }
+                }
+                let more_params_count = if changed_params.len() > MAX_DEEP_PARAMS_PER_DEVICE {
+                    let extra = changed_params.len() - MAX_DEEP_PARAMS_PER_DEVICE;
+                    changed_params.truncate(MAX_DEEP_PARAMS_PER_DEVICE);
+                    Some(extra)
+                } else {
+                    None
+                };
+                let blob_changed = earlier.blobs != dev.blobs;
+                let rack_changed = earlier.rack_hash != dev.rack_hash;
+                if bypassed.is_some() || !changed_params.is_empty() || blob_changed || rack_changed
+                {
+                    out.push(DeepDeviceDiff {
+                        name: dev.name.clone(),
+                        tag: dev.tag.clone(),
+                        status: DeepChangeStatus::Changed,
+                        is_plugin: dev.is_plugin,
+                        bypassed,
+                        params: changed_params,
+                        more_params_count,
+                        blob_changed,
+                        rack_changed,
+                    });
+                }
+            }
+        }
+    }
+    for (key, dev) in &a_keyed {
+        if !b_map.contains_key(key) {
+            out.push(DeepDeviceDiff {
+                name: dev.name.clone(),
+                tag: dev.tag.clone(),
+                status: DeepChangeStatus::Removed,
+                is_plugin: dev.is_plugin,
+                bypassed: None,
+                params: Vec::new(),
+                more_params_count: None,
+                blob_changed: false,
+                rack_changed: false,
+            });
+        }
+    }
+    out
+}
+
+fn keyed_clips(clips: &[ClipSnapshot]) -> Vec<((ClipKind, &str, usize), &ClipSnapshot)> {
+    let mut seen: HashMap<(ClipKind, &str), usize> = HashMap::new();
+    clips
+        .iter()
+        .map(|clip| {
+            let count = seen.entry((clip.kind, clip.id.as_str())).or_default();
+            let key = (clip.kind, clip.id.as_str(), *count);
+            *count += 1;
+            (key, clip)
+        })
+        .collect()
+}
+
+fn diff_clips(
+    before: &[ClipSnapshot],
+    after: &[ClipSnapshot],
+    locators: &[(f64, String)],
+    beats_per_bar: f64,
+) -> Vec<DeepClipDiff> {
+    let a_keyed = keyed_clips(before);
+    let b_keyed = keyed_clips(after);
+    let a_map: HashMap<(ClipKind, &str, usize), &ClipSnapshot> = a_keyed.iter().copied().collect();
+    let b_map: HashMap<(ClipKind, &str, usize), &ClipSnapshot> = b_keyed.iter().copied().collect();
+
+    let mut out = Vec::new();
+    for (key, clip) in &b_keyed {
+        match a_map.get(key) {
+            None => out.push(DeepClipDiff {
+                kind: deep_clip_kind(clip.kind),
+                name: clip.name.clone(),
+                status: DeepChangeStatus::Added,
+                sample_name: clip.sample_name.clone(),
+                bar_range: bar_range(clip.start, clip.end, beats_per_bar),
+                locator: locator_for_beat(clip.start, locators).map(str::to_owned),
+                disabled: None,
+                content_changed: false,
+                midi_summary: (clip.kind == ClipKind::Midi).then_some(DeepMidiSummary {
+                    note_count_before: 0,
+                    note_count_after: clip.midi.note_count,
+                    min_key: clip.midi.min_key,
+                    max_key: clip.midi.max_key,
+                    max_polyphony: clip.midi.max_polyphony,
+                }),
+            }),
+            Some(earlier) => {
+                let content_changed = earlier.content_hash != clip.content_hash;
+                let range_changed = earlier.start != clip.start || earlier.end != clip.end;
+                let disabled = (earlier.disabled != clip.disabled).then_some(DeepValueChange {
+                    from: earlier.disabled,
+                    to: clip.disabled,
+                });
+                if content_changed || range_changed || disabled.is_some() {
+                    out.push(DeepClipDiff {
+                        kind: deep_clip_kind(clip.kind),
+                        name: clip.name.clone(),
+                        status: DeepChangeStatus::Changed,
+                        sample_name: clip.sample_name.clone(),
+                        bar_range: bar_range(clip.start, clip.end, beats_per_bar),
+                        locator: locator_for_beat(clip.start, locators).map(str::to_owned),
+                        disabled,
+                        content_changed,
+                        midi_summary: (clip.kind == ClipKind::Midi).then_some(DeepMidiSummary {
+                            note_count_before: earlier.midi.note_count,
+                            note_count_after: clip.midi.note_count,
+                            min_key: clip.midi.min_key,
+                            max_key: clip.midi.max_key,
+                            max_polyphony: clip.midi.max_polyphony,
+                        }),
+                    });
+                }
+            }
+        }
+    }
+    for (key, clip) in &a_keyed {
+        if !b_map.contains_key(key) {
+            out.push(DeepClipDiff {
+                kind: deep_clip_kind(clip.kind),
+                name: clip.name.clone(),
+                status: DeepChangeStatus::Removed,
+                sample_name: clip.sample_name.clone(),
+                bar_range: bar_range(clip.start, clip.end, beats_per_bar),
+                locator: locator_for_beat(clip.start, locators).map(str::to_owned),
+                disabled: None,
+                content_changed: false,
+                midi_summary: (clip.kind == ClipKind::Midi).then_some(DeepMidiSummary {
+                    note_count_before: clip.midi.note_count,
+                    note_count_after: 0,
+                    min_key: clip.midi.min_key,
+                    max_key: clip.midi.max_key,
+                    max_polyphony: clip.midi.max_polyphony,
+                }),
+            });
+        }
+    }
+    out
+}
+
+const UNRESOLVED_PARAM_PREFIX: &str = "Parameter #";
+
+fn diff_automation(
+    before: &PartSnapshot,
+    after: &PartSnapshot,
+    return_names: &[String],
+) -> Vec<DeepAutomationDiff> {
+    let mut changed: Vec<(&str, DeepChangeStatus)> = Vec::new();
+    for (id, hash) in &after.envelopes {
+        match before.envelopes.get(id) {
+            None => changed.push((id.as_str(), DeepChangeStatus::Added)),
+            Some(prev) if prev != hash => changed.push((id.as_str(), DeepChangeStatus::Changed)),
+            Some(_) => {}
+        }
+    }
+    for id in before.envelopes.keys() {
+        if !after.envelopes.contains_key(id) {
+            changed.push((id.as_str(), DeepChangeStatus::Removed));
+        }
+    }
+
+    let mut out: Vec<DeepAutomationDiff> = Vec::new();
+    for (id, status) in changed {
+        let raw = after
+            .automation_targets
+            .get(id)
+            .or_else(|| before.automation_targets.get(id));
+        let target = match raw {
+            Some(raw) => {
+                if let Some(send_id) = raw.strip_prefix("Send:") {
+                    send_label(send_id, return_names).map_or_else(
+                        || format!("Send {send_id}"),
+                        |name| format!("send to {name}"),
+                    )
+                } else {
+                    raw.clone()
+                }
+            }
+            None => format!("{UNRESOLVED_PARAM_PREFIX}{id}"),
+        };
+        if !out.iter().any(|item| item.target == target) {
+            out.push(DeepAutomationDiff { target, status });
+        }
+    }
+    out
+}
+
+/// Compares two snapshots of one Ableton Track or Section part and returns compact, human-readable details,
+/// derived directly from [`diff_part`].
+pub(crate) fn describe(
+    tag: Option<&str>,
+    before: &[u8],
+    after: &[u8],
+    context: &PartDiffContext,
+) -> Vec<String> {
+    let structured = diff_part(tag, before, after, context);
+    format_part_diff(tag, &structured, context)
+}
+
+/// Renders compact LLM prompt lines directly from a structured [`DeepPartDiff`].
+fn format_part_diff(
+    tag: Option<&str>,
+    part: &DeepPartDiff,
+    context: &PartDiffContext,
+) -> Vec<String> {
+    let mut out = Vec::new();
+
+    // Mute / freeze / routing.
+    if let Some(mixer) = &part.mixer {
+        match &mixer.muted {
+            Some(DeepValueChange {
+                from: Some(false),
+                to: Some(true),
+            }) => out.push("muted".to_string()),
+            Some(DeepValueChange {
+                from: Some(true),
+                to: Some(false),
+            }) => out.push("unmuted".to_string()),
+            _ => {}
+        }
+    }
+    match &part.frozen {
+        Some(DeepValueChange {
+            from: Some(false),
+            to: Some(true),
+        }) => out.push("froze track".to_string()),
+        Some(DeepValueChange {
+            from: Some(true),
+            to: Some(false),
+        }) => out.push("unfroze track".to_string()),
+        _ => {}
+    }
+    if part.routing.is_some() {
+        out.push("changed routing".to_string());
+    }
+
+    // Mixer volume / pan / named sends.
+    if let Some(mixer) = &part.mixer {
+        if let Some(vol) = &mixer.volume_db {
+            out.push(format!(
+                "volume {} -> {}",
+                format_db_opt(vol.from),
+                format_db_opt(vol.to)
+            ));
+        }
+        if let Some(DeepValueChange {
+            from: Some(pa),
+            to: Some(pb),
+        }) = &mixer.pan
+        {
+            out.push(format!("pan {} -> {}", format_pan(*pa), format_pan(*pb)));
+        }
+        format_sends(&mixer.sends, &context.return_names, &mut out);
+    }
+
+    // Devices: master tracks emit adds/removes here (regular tracks report them from SetMeta);
+    // all tracks emit bypass and parameter/blob/rack tweaks.
     let is_master = matches!(tag, Some("MainTrack" | "MasterTrack"));
-    let mut a_by_key: HashMap<(&str, &str), &DeviceSnapshot> = HashMap::new();
-    for dev in &a.devices {
-        a_by_key.insert((dev.tag.as_str(), dev.id.as_str()), dev);
-    }
-    let mut b_keys: HashMap<(&str, &str), &DeviceSnapshot> = HashMap::new();
-    for dev in &b.devices {
-        b_keys.insert((dev.tag.as_str(), dev.id.as_str()), dev);
-    }
     if is_master {
-        for dev in &b.devices {
-            if !a_by_key.contains_key(&(dev.tag.as_str(), dev.id.as_str())) {
+        for dev in &part.devices {
+            if dev.status == DeepChangeStatus::Added {
                 out.push(format!("+{}", dev.name));
             }
         }
-        for dev in &a.devices {
-            if !b_keys.contains_key(&(dev.tag.as_str(), dev.id.as_str())) {
+        for dev in &part.devices {
+            if dev.status == DeepChangeStatus::Removed {
                 out.push(format!("\u{2212}{}", dev.name));
             }
         }
     }
-    for dev in &b.devices {
-        let Some(earlier) = a_by_key.get(&(dev.tag.as_str(), dev.id.as_str())) else {
+    for dev in &part.devices {
+        if dev.status != DeepChangeStatus::Changed {
             continue;
-        };
-        match (earlier.on, dev.on) {
-            (Some(true), Some(false)) => out.push(format!("bypassed {}", dev.name)),
-            (Some(false), Some(true)) => out.push(format!("enabled {}", dev.name)),
+        }
+        match &dev.bypassed {
+            Some(DeepValueChange {
+                from: Some(false),
+                to: Some(true),
+            }) => out.push(format!("bypassed {}", dev.name)),
+            Some(DeepValueChange {
+                from: Some(true),
+                to: Some(false),
+            }) => out.push(format!("enabled {}", dev.name)),
             _ => {}
         }
-        let mut changed_params: Vec<(String, Option<String>, Option<String>)> = Vec::new();
-        for (k, v) in &dev.params {
-            let prev = earlier.params.get(k);
-            if prev != Some(v) {
-                changed_params.push((clean_param_name(k), prev.cloned(), Some(v.clone())));
-            }
-        }
-        for (k, prev) in &earlier.params {
-            if !dev.params.contains_key(k) {
-                changed_params.push((clean_param_name(k), Some(prev.clone()), None));
-            }
-        }
-        if !changed_params.is_empty() {
-            if changed_params.len() <= MAX_NAMED_PARAMS {
-                let formatted: Vec<String> = changed_params
-                    .into_iter()
-                    .map(|(name, from, to)| match (from, to) {
-                        (Some(f), Some(t)) => {
-                            format!(
-                                "{name}: {} -> {}",
-                                format_param_value(&f),
-                                format_param_value(&t)
-                            )
-                        }
-                        _ => name,
+        let total_params = dev.params.len() + dev.more_params_count.unwrap_or(0);
+        if total_params > 0 {
+            if total_params <= MAX_NAMED_PARAMS {
+                let formatted: Vec<String> = dev
+                    .params
+                    .iter()
+                    .map(|p| match (&p.from, &p.to) {
+                        (Some(f), Some(t)) => format!("{}: {f} -> {t}", p.name),
+                        _ => p.name.clone(),
                     })
                     .collect();
                 out.push(format!("tweaked {} ({})", dev.name, formatted.join(", ")));
             } else {
-                out.push(format!(
-                    "tweaked {} ({} params)",
-                    dev.name,
-                    changed_params.len()
-                ));
+                out.push(format!("tweaked {} ({total_params} params)", dev.name));
             }
-        } else if earlier.blobs != dev.blobs || earlier.rack_hash != dev.rack_hash {
+        } else if dev.blob_changed || dev.rack_changed {
             out.push(format!("tweaked {}", dev.name));
         }
     }
 
     // Clips.
-    describe_clips(&a.clips, &b.clips, &context.locators, &mut out);
+    format_clips(&part.clips, &mut out);
 
-    // Automation (resolving PointeeIds to parameter labels when possible).
-    describe_automation(&a, &b, &context.return_names, &mut out);
+    // Automation.
+    format_automation(&part.automation, &mut out);
 
+    out.extend(part.details.iter().cloned());
     out
 }
 
-fn describe_sends(
-    before: &BTreeMap<String, f64>,
-    after: &BTreeMap<String, f64>,
-    return_names: &[String],
-    out: &mut Vec<String>,
-) {
+fn format_sends(sends: &[DeepSendDiff], return_names: &[String], out: &mut Vec<String>) {
     let mut named_changes = Vec::new();
     let mut unnamed = false;
-    for (id, &vb) in after {
-        let va = before.get(id).copied().unwrap_or(0.0);
-        if (va - vb).abs() < 0.01 {
-            continue;
-        }
-        if let Some(return_name) = send_label(id, return_names) {
-            let dir = if vb > va { "increased" } else { "lowered" };
-            named_changes.push(format!("{dir} send to {return_name}"));
+    for send in sends {
+        if return_names.iter().any(|name| name == &send.target) {
+            let from = send.from_db.unwrap_or(-70.0);
+            let to = send.to_db.unwrap_or(-70.0);
+            let dir = if to > from { "increased" } else { "lowered" };
+            named_changes.push(format!("{dir} send to {}", send.target));
         } else {
             unnamed = true;
         }
@@ -1040,51 +1446,20 @@ fn describe_sends(
         for change in named_changes.into_iter().take(2) {
             out.push(change);
         }
-    } else if unnamed || before.len() != after.len() {
+    } else if unnamed {
         out.push("adjusted sends".to_string());
     }
 }
 
-fn describe_automation(
-    before: &PartSnapshot,
-    after: &PartSnapshot,
-    return_names: &[String],
-    out: &mut Vec<String>,
-) {
-    let mut changed_ids: Vec<&str> = Vec::new();
-    for (id, hash) in &after.envelopes {
-        if before.envelopes.get(id) != Some(hash) {
-            changed_ids.push(id.as_str());
-        }
-    }
-    for id in before.envelopes.keys() {
-        if !after.envelopes.contains_key(id) {
-            changed_ids.push(id.as_str());
-        }
-    }
-    if changed_ids.is_empty() {
+fn format_automation(automation: &[DeepAutomationDiff], out: &mut Vec<String>) {
+    if automation.is_empty() {
         return;
     }
-    let mut labels: Vec<String> = Vec::new();
-    for id in &changed_ids {
-        let raw = after
-            .automation_targets
-            .get(*id)
-            .or_else(|| before.automation_targets.get(*id));
-        if let Some(raw) = raw {
-            let resolved = if let Some(send_id) = raw.strip_prefix("Send:") {
-                send_label(send_id, return_names).map_or_else(
-                    || format!("Send {send_id}"),
-                    |name| format!("send to {name}"),
-                )
-            } else {
-                raw.clone()
-            };
-            if !labels.contains(&resolved) {
-                labels.push(resolved);
-            }
-        }
-    }
+    let labels: Vec<&str> = automation
+        .iter()
+        .map(|a| a.target.as_str())
+        .filter(|target| !target.starts_with(UNRESOLVED_PARAM_PREFIX))
+        .collect();
     if labels.is_empty() {
         out.push("edited automation".to_string());
     } else if labels.len() <= MAX_AUTOMATION_TARGETS {
@@ -1095,30 +1470,30 @@ fn describe_automation(
 }
 
 fn describe_midi_shape(
-    earlier: Option<&MidiSummary>,
-    current: &MidiSummary,
+    is_edit: bool,
+    summary: &DeepMidiSummary,
     section: Option<&str>,
 ) -> Option<String> {
     let mut notes = Vec::new();
-    if let Some(prev) = earlier {
-        let delta = current.note_count as i64 - prev.note_count as i64;
+    if is_edit {
+        let delta = summary.note_count_after as i64 - summary.note_count_before as i64;
         if delta > 0 {
             notes.push(format!("+{delta} notes"));
         } else if delta < 0 {
             notes.push(format!("\u{2212}{} notes", -delta));
         }
-    } else if current.note_count > 0 {
-        notes.push(format!("{} notes", current.note_count));
+    } else if summary.note_count_after > 0 {
+        notes.push(format!("{} notes", summary.note_count_after));
     }
-    if current.note_count > 0 {
-        if current.max_polyphony >= 3 {
+    if summary.note_count_after > 0 {
+        if summary.max_polyphony >= 3 {
             notes.push("polyphonic chords".to_string());
-        } else if current.max_polyphony == 1 && current.max_key.is_some_and(|k| k <= 52) {
+        } else if summary.max_polyphony == 1 && summary.max_key.is_some_and(|k| k <= 52) {
             notes.push("monophonic bassline".to_string());
-        } else if current.max_polyphony == 1 {
+        } else if summary.max_polyphony == 1 {
             notes.push("monophonic line".to_string());
         }
-        if let (Some(lo), Some(hi)) = (current.min_key, current.max_key) {
+        if let (Some(lo), Some(hi)) = (summary.min_key, summary.max_key) {
             if lo == hi {
                 notes.push(midi_note_name(lo));
             } else {
@@ -1132,59 +1507,40 @@ fn describe_midi_shape(
     (!notes.is_empty()).then(|| notes.join(", "))
 }
 
-fn describe_clips(
-    before: &[ClipSnapshot],
-    after: &[ClipSnapshot],
-    locators: &[(f64, String)],
-    out: &mut Vec<String>,
-) {
-    let a_map: HashMap<(ClipKind, &str), &ClipSnapshot> = before
-        .iter()
-        .map(|c| ((c.kind, c.id.as_str()), c))
-        .collect();
-    let b_map: HashMap<(ClipKind, &str), &ClipSnapshot> =
-        after.iter().map(|c| ((c.kind, c.id.as_str()), c)).collect();
-
-    let mut added_audio: Vec<&ClipSnapshot> = Vec::new();
-    let mut added_midi: Vec<&ClipSnapshot> = Vec::new();
+fn format_clips(clips: &[DeepClipDiff], out: &mut Vec<String>) {
+    let mut added_audio: Vec<&DeepClipDiff> = Vec::new();
+    let mut added_midi: Vec<&DeepClipDiff> = Vec::new();
     let (mut removed_audio, mut removed_midi) = (0usize, 0usize);
-    let mut edited_midi: Vec<(&ClipSnapshot, &ClipSnapshot)> = Vec::new();
-    let mut edited_audio: Vec<&ClipSnapshot> = Vec::new();
+    let mut edited_midi: Vec<&DeepClipDiff> = Vec::new();
+    let mut edited_audio: Vec<&DeepClipDiff> = Vec::new();
     let mut rearranged_sections: Vec<&str> = Vec::new();
     let mut rearranged = false;
 
-    for clip in after {
-        match a_map.get(&(clip.kind, clip.id.as_str())) {
-            None => match clip.kind {
-                ClipKind::Audio => added_audio.push(clip),
-                ClipKind::Midi => added_midi.push(clip),
+    for clip in clips {
+        match clip.status {
+            DeepChangeStatus::Added => match clip.kind {
+                DeepClipKind::Audio => added_audio.push(clip),
+                DeepClipKind::Midi => added_midi.push(clip),
             },
-            Some(earlier) => {
-                if earlier.content_hash != clip.content_hash {
+            DeepChangeStatus::Removed => match clip.kind {
+                DeepClipKind::Audio => removed_audio += 1,
+                DeepClipKind::Midi => removed_midi += 1,
+            },
+            DeepChangeStatus::Changed => {
+                if clip.content_changed {
                     match clip.kind {
-                        ClipKind::Midi => edited_midi.push((earlier, clip)),
-                        ClipKind::Audio => edited_audio.push(clip),
+                        DeepClipKind::Midi => edited_midi.push(clip),
+                        DeepClipKind::Audio => edited_audio.push(clip),
                     }
                 }
-                if earlier.start != clip.start
-                    || earlier.end != clip.end
-                    || earlier.disabled != clip.disabled
-                {
+                if !clip.content_changed || clip.disabled.is_some() {
                     rearranged = true;
-                    if let Some(sec) = locator_for_beat(clip.start, locators)
+                    if let Some(sec) = clip.locator.as_deref()
                         && !rearranged_sections.contains(&sec)
                     {
                         rearranged_sections.push(sec);
                     }
                 }
-            }
-        }
-    }
-    for clip in before {
-        if !b_map.contains_key(&(clip.kind, clip.id.as_str())) {
-            match clip.kind {
-                ClipKind::Audio => removed_audio += 1,
-                ClipKind::Midi => removed_midi += 1,
             }
         }
     }
@@ -1196,7 +1552,7 @@ fn describe_clips(
                 .sample_name
                 .as_deref()
                 .or((!clip.name.is_empty()).then_some(clip.name.as_str()));
-            let sec = locator_for_beat(clip.start, locators);
+            let sec = clip.locator.as_deref();
             match (label, sec) {
                 (Some(l), Some(s)) => out.push(format!("added audio clip \"{l}\" (in {s})")),
                 (Some(l), None) => out.push(format!("added audio clip \"{l}\"")),
@@ -1210,8 +1566,10 @@ fn describe_clips(
     if !added_midi.is_empty() {
         if added_midi.len() == 1 {
             let clip = added_midi[0];
-            let sec = locator_for_beat(clip.start, locators);
-            let shape = describe_midi_shape(None, &clip.midi, sec);
+            let shape = clip
+                .midi_summary
+                .as_ref()
+                .and_then(|s| describe_midi_shape(false, s, clip.locator.as_deref()));
             let named = (!clip.name.is_empty()).then_some(clip.name.as_str());
             match (named, shape) {
                 (Some(n), Some(sh)) => out.push(format!("added MIDI clip \"{n}\" ({sh})")),
@@ -1231,9 +1589,11 @@ fn describe_clips(
     }
     if !edited_midi.is_empty() {
         if edited_midi.len() == 1 {
-            let (earlier, clip) = edited_midi[0];
-            let sec = locator_for_beat(clip.start, locators);
-            let shape = describe_midi_shape(Some(&earlier.midi), &clip.midi, sec);
+            let clip = edited_midi[0];
+            let shape = clip
+                .midi_summary
+                .as_ref()
+                .and_then(|s| describe_midi_shape(true, s, clip.locator.as_deref()));
             let named = (!clip.name.is_empty()).then_some(clip.name.as_str());
             match (named, shape) {
                 (Some(n), Some(sh)) => out.push(format!("edited MIDI notes in \"{n}\" ({sh})")),
@@ -1242,21 +1602,33 @@ fn describe_clips(
                 (None, None) => out.push("edited MIDI notes".to_string()),
             }
         } else {
-            let combined = MidiSummary {
-                note_count: edited_midi.iter().map(|(_, c)| c.midi.note_count).sum(),
-                min_key: edited_midi.iter().filter_map(|(_, c)| c.midi.min_key).min(),
-                max_key: edited_midi.iter().filter_map(|(_, c)| c.midi.max_key).max(),
+            let combined = DeepMidiSummary {
+                note_count_before: edited_midi
+                    .iter()
+                    .filter_map(|c| c.midi_summary.as_ref())
+                    .map(|s| s.note_count_before)
+                    .sum(),
+                note_count_after: edited_midi
+                    .iter()
+                    .filter_map(|c| c.midi_summary.as_ref())
+                    .map(|s| s.note_count_after)
+                    .sum(),
+                min_key: edited_midi
+                    .iter()
+                    .filter_map(|c| c.midi_summary.as_ref()?.min_key)
+                    .min(),
+                max_key: edited_midi
+                    .iter()
+                    .filter_map(|c| c.midi_summary.as_ref()?.max_key)
+                    .max(),
                 max_polyphony: edited_midi
                     .iter()
-                    .map(|(_, c)| c.midi.max_polyphony)
+                    .filter_map(|c| c.midi_summary.as_ref())
+                    .map(|s| s.max_polyphony)
                     .max()
                     .unwrap_or(0),
             };
-            let prev = MidiSummary {
-                note_count: edited_midi.iter().map(|(e, _)| e.midi.note_count).sum(),
-                ..MidiSummary::default()
-            };
-            match describe_midi_shape(Some(&prev), &combined, None) {
+            match describe_midi_shape(true, &combined, None) {
                 Some(sh) => out.push(format!("edited MIDI notes ({sh})")),
                 None => out.push("edited MIDI notes".to_string()),
             }
@@ -1313,6 +1685,7 @@ mod tests {
         let ctx = PartDiffContext {
             return_names: vec!["A Reverb".to_string()],
             locators: vec![],
+            beats_per_bar: None,
         };
         let details = describe(Some("AudioTrack"), before, after, &ctx);
         assert_eq!(
@@ -1323,6 +1696,38 @@ mod tests {
                 "pan C -> 25R",
                 "increased send to A Reverb",
             ]
+        );
+
+        let structured = diff_part(Some("AudioTrack"), before, after, &ctx);
+        let mixer = structured.mixer.expect("mixer diff");
+        assert_eq!(
+            mixer.muted,
+            Some(DeepValueChange {
+                from: Some(false),
+                to: Some(true),
+            })
+        );
+        assert_eq!(
+            mixer.volume_db,
+            Some(DeepValueChange {
+                from: Some(0.0),
+                to: Some(-6.0),
+            })
+        );
+        assert_eq!(
+            mixer.pan,
+            Some(DeepValueChange {
+                from: Some(0.0),
+                to: Some(0.5),
+            })
+        );
+        assert_eq!(
+            mixer.sends,
+            vec![DeepSendDiff {
+                target: "A Reverb".to_string(),
+                from_db: None,
+                to_db: Some(-8.0),
+            }]
         );
     }
 
@@ -1364,6 +1769,26 @@ mod tests {
                 "bypassed EQ Eight",
             ]
         );
+
+        let structured = diff_part(
+            Some("AudioTrack"),
+            before,
+            after,
+            &PartDiffContext::default(),
+        );
+        assert_eq!(structured.devices.len(), 2);
+        assert_eq!(structured.devices[0].name, "Glue Compressor");
+        assert_eq!(structured.devices[0].tag, "GlueCompressor");
+        assert!(!structured.devices[0].is_plugin);
+        assert_eq!(structured.devices[0].params.len(), 2);
+        assert_eq!(structured.devices[1].name, "EQ Eight");
+        assert_eq!(
+            structured.devices[1].bypassed,
+            Some(DeepValueChange {
+                from: Some(false),
+                to: Some(true),
+            })
+        );
     }
 
     #[test]
@@ -1392,6 +1817,18 @@ mod tests {
             &PartDiffContext::default(),
         );
         assert_eq!(details, vec!["tweaked Serum 2"]);
+
+        let structured = diff_part(
+            Some("MidiTrack"),
+            before,
+            after,
+            &PartDiffContext::default(),
+        );
+        assert_eq!(structured.devices.len(), 1);
+        assert_eq!(structured.devices[0].name, "Serum 2");
+        assert!(structured.devices[0].is_plugin);
+        assert!(structured.devices[0].blob_changed);
+        assert!(!structured.devices[0].rack_changed);
     }
 
     #[test]
@@ -1404,7 +1841,7 @@ mod tests {
             <DeviceChain>
                 <Mixer><Volume><AutomationTarget Id="42" /><Manual Value="1.0" /></Volume></Mixer>
                 <MainSequencer><ClipSlotList><ClipSlot Id="0"><Value>
-                    <MidiClip Id="1"><Name Value="Chorus Chords" /><CurrentStart Value="64" />
+                    <MidiClip Id="1"><Name Value="Chorus Chords" /><CurrentStart Value="64" /><CurrentEnd Value="80" />
                         <Notes><KeyTracks>
                             <KeyTrack Id="0"><Notes><MidiNoteEvent Time="0" Duration="1" Velocity="100" /></Notes><MidiKey Value="60" /></KeyTrack>
                         </KeyTracks></Notes>
@@ -1420,7 +1857,7 @@ mod tests {
             <DeviceChain>
                 <Mixer><Volume><AutomationTarget Id="42" /><Manual Value="1.0" /></Volume></Mixer>
                 <MainSequencer><ClipSlotList><ClipSlot Id="0"><Value>
-                    <MidiClip Id="1"><Name Value="Chorus Chords" /><CurrentStart Value="64" />
+                    <MidiClip Id="1"><Name Value="Chorus Chords" /><CurrentStart Value="64" /><CurrentEnd Value="80" />
                         <Notes><KeyTracks>
                             <KeyTrack Id="0"><Notes><MidiNoteEvent Time="0" Duration="2" Velocity="100" /></Notes><MidiKey Value="60" /></KeyTrack>
                             <KeyTrack Id="1"><Notes><MidiNoteEvent Time="0" Duration="2" Velocity="100" /></Notes><MidiKey Value="64" /></KeyTrack>
@@ -1434,6 +1871,7 @@ mod tests {
         let ctx = PartDiffContext {
             return_names: vec![],
             locators: vec![(0.0, "Intro".to_string()), (64.0, "Chorus".to_string())],
+            beats_per_bar: Some(4.0),
         };
         let details = describe(Some("MidiTrack"), before, after, &ctx);
         assert_eq!(
@@ -1442,6 +1880,33 @@ mod tests {
                 "edited MIDI notes in \"Chorus Chords\" (+2 notes, polyphonic chords, C3-G3, in Chorus)",
                 "automated Volume",
             ]
+        );
+
+        let structured = diff_part(Some("MidiTrack"), before, after, &ctx);
+        assert_eq!(structured.clips.len(), 1);
+        let clip = &structured.clips[0];
+        assert_eq!(clip.kind, DeepClipKind::Midi);
+        assert_eq!(clip.name, "Chorus Chords");
+        assert_eq!(clip.status, DeepChangeStatus::Changed);
+        assert_eq!(clip.bar_range, Some([17.0, 21.0]));
+        assert_eq!(clip.locator.as_deref(), Some("Chorus"));
+        assert!(clip.content_changed);
+        assert_eq!(
+            clip.midi_summary,
+            Some(DeepMidiSummary {
+                note_count_before: 1,
+                note_count_after: 3,
+                min_key: Some(60),
+                max_key: Some(67),
+                max_polyphony: 3,
+            })
+        );
+        assert_eq!(
+            structured.automation,
+            vec![DeepAutomationDiff {
+                target: "Volume".to_string(),
+                status: DeepChangeStatus::Changed,
+            }]
         );
     }
 
@@ -1473,5 +1938,83 @@ mod tests {
             &PartDiffContext::default(),
         );
         assert_eq!(details, vec!["+Limiter", "\u{2212}EQ Eight"]);
+
+        let structured = diff_part(
+            Some("MainTrack"),
+            before,
+            after,
+            &PartDiffContext::default(),
+        );
+        assert_eq!(structured.devices.len(), 2);
+        assert_eq!(structured.devices[0].name, "Limiter");
+        assert_eq!(structured.devices[0].status, DeepChangeStatus::Added);
+        assert_eq!(structured.devices[1].name, "EQ Eight");
+        assert_eq!(structured.devices[1].status, DeepChangeStatus::Removed);
+    }
+
+    #[test]
+    fn caps_device_params_with_more_params_count_and_preserves_total_in_prompt_text() {
+        let mut before = String::from(
+            r#"<AudioTrack Id="1"><Freeze Value="false" /><AudioInputRouting><Target Value="Ext. In" /></AudioInputRouting><DeviceChain><Devices><Eq8 Id="1">"#,
+        );
+        let mut after = String::from(
+            r#"<AudioTrack Id="1"><Freeze Value="true" /><AudioInputRouting><Target Value="Resampling" /></AudioInputRouting><DeviceChain><Devices><Eq8 Id="1">"#,
+        );
+        let total = MAX_DEEP_PARAMS_PER_DEVICE + 3;
+        for i in 0..total {
+            before.push_str(&format!(
+                r#"<Param{i:02}><Manual Value="0" /></Param{i:02}>"#
+            ));
+            after.push_str(&format!(
+                r#"<Param{i:02}><Manual Value="1" /></Param{i:02}>"#
+            ));
+        }
+        before.push_str("</Eq8></Devices></DeviceChain></AudioTrack>");
+        after.push_str("</Eq8></Devices></DeviceChain></AudioTrack>");
+
+        let structured = diff_part(
+            Some("AudioTrack"),
+            before.as_bytes(),
+            after.as_bytes(),
+            &PartDiffContext::default(),
+        );
+        assert_eq!(
+            structured.frozen,
+            Some(DeepValueChange {
+                from: Some(false),
+                to: Some(true),
+            })
+        );
+        assert_eq!(
+            structured.routing,
+            Some(DeepRoutingDiff {
+                input: Some(DeepValueChange {
+                    from: Some("Ext. In".into()),
+                    to: Some("Resampling".into()),
+                }),
+                output: None,
+            })
+        );
+        assert_eq!(structured.devices.len(), 1);
+        assert_eq!(
+            structured.devices[0].params.len(),
+            MAX_DEEP_PARAMS_PER_DEVICE
+        );
+        assert_eq!(structured.devices[0].more_params_count, Some(3));
+
+        let details = describe(
+            Some("AudioTrack"),
+            before.as_bytes(),
+            after.as_bytes(),
+            &PartDiffContext::default(),
+        );
+        assert_eq!(
+            details,
+            vec![
+                "froze track",
+                "changed routing",
+                &format!("tweaked EQ Eight ({total} params)"),
+            ]
+        );
     }
 }

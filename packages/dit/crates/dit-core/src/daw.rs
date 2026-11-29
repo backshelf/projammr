@@ -5,18 +5,21 @@ use std::time::SystemTime;
 
 use thiserror::Error;
 
+use crate::deep_diff::DeepPartDiff;
 use crate::meta::{SampleRef, SetMeta};
 use crate::openset::{LogState, ScriptKit, TitleHint};
 use crate::tree::{LeafKind, Tree};
 
-/// Set-wide context passed into [`Daw::describe_part_diff`] so per-part diffs can resolve return send names
-/// and arrangement section locators.
+/// Set-wide context passed into [`Daw::diff_part`] and [`Daw::describe_part_diff`] so per-part diffs
+/// can resolve return send names, arrangement section locators, and bar ranges.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PartDiffContext {
     /// Return track names in track order (`TrackSendHolder Id="0"` -> `return_names[0]`).
     pub return_names: Vec<String>,
     /// Arrangement locators as `(beat_time, name)`, sorted ascending by beat time.
     pub locators: Vec<(f64, String)>,
+    /// Quarter-note beats per bar (from the set's time signature; defaults to `4.0` when `None`).
+    pub beats_per_bar: Option<f64>,
 }
 
 /// A dated copy of a set the DAW keeps for itself.
@@ -115,6 +118,17 @@ pub trait Daw: Send + Sync {
     /// Whether the DAW's last run had the script switched on, from its log; `None` when the log cannot say.
     fn script_enabled(&self, _home: &Path) -> std::io::Result<Option<bool>> {
         Ok(None)
+    }
+    /// Structured diff of one Track or Section part, given its masked document text before and after
+    /// (each `Blob` leaf substituted with its `blob:<object-id>` marker).
+    fn diff_part(
+        &self,
+        _tag: Option<&str>,
+        _before: &[u8],
+        _after: &[u8],
+        _context: &PartDiffContext,
+    ) -> DeepPartDiff {
+        DeepPartDiff::default()
     }
     /// Compact, human-readable details of what changed inside one Track or Section part, given its masked
     /// document text before and after (each `Blob` leaf substituted with its `blob:<object-id>` marker).

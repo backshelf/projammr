@@ -31,10 +31,13 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use dit_core::{Daw, DawError, MaterialiseError, ObjectId, Registry, StoreError, materialise_xml};
+use dit_core::{
+    Daw, DawError, MaterialiseError, ObjectId, Registry, SetMeta, StoreError, deep_diff,
+    materialise_xml,
+};
 use pack::Pack;
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// The length of an object id.
 const ID_LEN: usize = 32;
@@ -261,6 +264,77 @@ pub unsafe extern "C" fn dit_materialise(
         Ok(materialise_xml(&pack, daw, &tree, &side)?)
     };
     publish(materialise())
+}
+
+/// Computes a structured `DeepDiff` JSON between `from_tree` and `to_tree` from
+/// a Text-leaf-only pack of their objects (Tree objects and Text leaves only;
+/// Blob leaves are never read and need not be in the pack). Optional JSON
+/// buffers (`from_meta`, `to_meta`, `samples_replaced`) may be passed as null
+/// with length 0 when absent. The result is a handle, or 0 with the reason in
+/// `dit_last_error`.
+///
+/// # Safety
+///
+/// Each non-null slice pointer is valid for reads of its accompanying byte
+/// length, and non-null `from_tree` and `to_tree` for 32 bytes each.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn dit_deep_diff(
+    daw_index: u32,
+    pack: *const u8,
+    pack_len: usize,
+    from_tree: *const u8,
+    to_tree: *const u8,
+    from_meta: *const u8,
+    from_meta_len: usize,
+    to_meta: *const u8,
+    to_meta_len: usize,
+    samples_replaced: *const u8,
+    samples_replaced_len: usize,
+) -> u32 {
+    let run = || {
+        let daw = daw(daw_index)?;
+        // SAFETY: the caller guarantees each non-null pointer addresses its declared length.
+        let (pack, from_tree, to_tree, from_meta, to_meta, samples_replaced) = unsafe {
+            (
+                input(pack, pack_len)?,
+                object_id(from_tree)?,
+                object_id(to_tree)?,
+                input(from_meta, from_meta_len)?,
+                input(to_meta, to_meta_len)?,
+                input(samples_replaced, samples_replaced_len)?,
+            )
+        };
+        let from_meta: Option<SetMeta> = if from_meta.is_empty() {
+            None
+        } else {
+            serde_json::from_slice(from_meta).map_err(|_| ErrorCode::Malformed)?
+        };
+        let to_meta: Option<SetMeta> = if to_meta.is_empty() {
+            None
+        } else {
+            serde_json::from_slice(to_meta).map_err(|_| ErrorCode::Malformed)?
+        };
+        let samples_replaced: Vec<String> = if samples_replaced.is_empty() {
+            Vec::new()
+        } else {
+            serde_json::from_slice::<Option<Vec<String>>>(samples_replaced)
+                .map_err(|_| ErrorCode::Malformed)?
+                .unwrap_or_default()
+        };
+        let pack = Pack::parse(pack)?;
+        let diff = deep_diff(
+            &pack,
+            daw,
+            from_tree,
+            from_meta.as_ref(),
+            to_tree,
+            to_meta.as_ref(),
+            samples_replaced,
+        )?;
+        serde_json::to_vec(&diff).map_err(|_| ErrorCode::Malformed)
+    };
+    publish(run())
 }
 
 /// The address of a result's bytes, valid until `dit_result_free`. Null and a

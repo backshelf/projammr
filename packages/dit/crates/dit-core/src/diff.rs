@@ -47,21 +47,21 @@ pub struct DiffSummary {
 /// tag. `nth` counts the earlier parts of the same tag and id on that side, so
 /// repeats (and Tracks without an id) pair by position.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct PartKey {
-    track: bool,
-    tag: Option<String>,
-    id: Option<String>,
-    nth: usize,
+pub(crate) struct PartKey {
+    pub(crate) track: bool,
+    pub(crate) tag: Option<String>,
+    pub(crate) id: Option<String>,
+    pub(crate) nth: usize,
 }
 
 /// A paired part: its key, its digest and the part itself, in tree order.
-struct Keyed<'a> {
-    key: PartKey,
-    digest: [u8; 32],
-    part: &'a PartEntry,
+pub(crate) struct Keyed<'a> {
+    pub(crate) key: PartKey,
+    pub(crate) digest: [u8; 32],
+    pub(crate) part: &'a PartEntry,
 }
 
-fn keyed(tree: &TreeObject) -> Vec<Keyed<'_>> {
+pub(crate) fn keyed(tree: &TreeObject) -> Vec<Keyed<'_>> {
     let mut seen: HashMap<(bool, Option<&str>, Option<&str>), usize> = HashMap::new();
     let mut parts = Vec::new();
     for part in &tree.parts {
@@ -92,7 +92,7 @@ fn keyed(tree: &TreeObject) -> Vec<Keyed<'_>> {
 
 /// A track's display name: its entry in `meta`'s structure by the part id, else
 /// `<tag> <id>`, or the tag alone with no id.
-fn track_name(part: &PartEntry, meta: Option<&SetMeta>) -> String {
+pub(crate) fn track_name(part: &PartEntry, meta: Option<&SetMeta>) -> String {
     let tag = part.tag.as_deref().unwrap_or("track");
     let Some(id) = part.id.as_deref() else {
         return tag.to_owned();
@@ -111,8 +111,42 @@ fn track_name(part: &PartEntry, meta: Option<&SetMeta>) -> String {
     }
 }
 
-fn section_name(part: &PartEntry) -> String {
+pub(crate) fn section_name(part: &PartEntry) -> String {
     part.tag.clone().unwrap_or_else(|| "section".to_owned())
+}
+
+pub(crate) fn find_track<'a>(
+    part: &PartEntry,
+    meta: Option<&'a SetMeta>,
+) -> Option<(usize, &'a StructureTrack)> {
+    let id = part.id.as_deref()?.parse::<i64>().ok()?;
+    let tracks = &meta?.structure.as_ref()?.tracks;
+    tracks
+        .iter()
+        .enumerate()
+        .find(|(_, track)| track.id == Some(id))
+}
+
+/// Walks parent `group_id` links up to the top-level group (`["SYNTHS", "Main Chords"]`), guarding against cycles.
+pub(crate) fn group_path(track: &StructureTrack, meta: Option<&SetMeta>) -> Vec<String> {
+    let Some(tracks) = meta.and_then(|m| m.structure.as_ref()).map(|s| &s.tracks) else {
+        return Vec::new();
+    };
+    let mut chain = Vec::new();
+    let mut seen = HashSet::new();
+    let mut current = track.group_id;
+    while let Some(gid) = current {
+        if !seen.insert(gid) {
+            break;
+        }
+        let Some(group) = tracks.iter().find(|candidate| candidate.id == Some(gid)) else {
+            break;
+        };
+        chain.push(group.name.clone());
+        current = group.group_id;
+    }
+    chain.reverse();
+    chain
 }
 
 fn key_of(meta: &SetMeta) -> Option<String> {
@@ -382,7 +416,7 @@ enum TrackNameKey<'a> {
 /// 1-based position of each track in its numbering sequence: regular tracks
 /// (audio, midi, group, other) share one 1-based counter, return tracks have
 /// their own 1-based letter counter, and master has no number (0).
-fn track_positions(tracks: &[StructureTrack]) -> Vec<usize> {
+pub(crate) fn track_positions(tracks: &[StructureTrack]) -> Vec<usize> {
     let mut track_num = 0;
     let mut return_num = 0;
     tracks
@@ -436,7 +470,7 @@ fn track_name_key(track: &StructureTrack, pos: usize) -> TrackNameKey<'_> {
 
 /// True when two paired track names differ solely because the track's 1-based
 /// position shifted and the DAW updated its leading auto-number prefix.
-fn is_track_renumber(
+pub(crate) fn is_track_renumber(
     earlier: &StructureTrack,
     earlier_pos: usize,
     current: &StructureTrack,
@@ -931,67 +965,19 @@ mod repo_diff {
 
     use super::{
         Clause, DetailedDiff, DiffSummary, PartKey, SectionChange, TrackChange, TrackDetail,
-        device_counts, diff_trees, is_track_renumber, keyed, scalars, section_name,
-        summary_clauses, track_name, track_positions,
+        device_counts, diff_trees, find_track, group_path, is_track_renumber, keyed, scalars,
+        section_name, summary_clauses, track_name, track_positions,
     };
     use crate::daw::PartDiffContext;
+    use crate::deep_diff::{DeepDiff, deep_diff, part_diff_bytes};
     use crate::meta::{SetMeta, StructureTrack, TrackKind};
     use crate::repo::{CommitKind, Repo, RepoError, Save};
-    use crate::store::{ObjectRead, PartEntry, read_leaf, read_tree_object};
+    use crate::store::{PartEntry, read_leaf, read_tree_object};
     use crate::tree::{LeafKind, PartKind};
 
-    /// Joins a part's masked Text leaves into one XML buffer, substituting each Blob leaf with its
-    /// content-addressed `blob:<hex>` marker without reading blob bytes from disk.
-    fn part_diff_bytes(objects: &impl ObjectRead, part: &PartEntry) -> Result<Vec<u8>, RepoError> {
-        let mut out = Vec::new();
-        for leaf in &part.leaves {
-            match leaf.kind {
-                LeafKind::Text => {
-                    let bytes = read_leaf(objects, &leaf.object)?;
-                    out.extend_from_slice(&bytes);
-                }
-                LeafKind::Blob => {
-                    out.extend_from_slice(b"blob:");
-                    out.extend_from_slice(leaf.object.to_string().as_bytes());
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    fn find_track<'a>(
-        part: &PartEntry,
-        meta: Option<&'a SetMeta>,
-    ) -> Option<(usize, &'a StructureTrack)> {
-        let id = part.id.as_deref()?.parse::<i64>().ok()?;
-        let tracks = &meta?.structure.as_ref()?.tracks;
-        tracks
-            .iter()
-            .enumerate()
-            .find(|(_, track)| track.id == Some(id))
-    }
-
-    /// Walks parent `group_id` links up to the top-level group (`SYNTHS > Main Chords`), guarding against cycles.
     fn group_name(track: &StructureTrack, meta: Option<&SetMeta>) -> Option<String> {
-        let tracks = &meta?.structure.as_ref()?.tracks;
-        let mut chain = Vec::new();
-        let mut seen = HashSet::new();
-        let mut current = track.group_id;
-        while let Some(gid) = current {
-            if !seen.insert(gid) {
-                break;
-            }
-            let Some(group) = tracks.iter().find(|candidate| candidate.id == Some(gid)) else {
-                break;
-            };
-            chain.push(group.name.as_str());
-            current = group.group_id;
-        }
-        if chain.is_empty() {
-            return None;
-        }
-        chain.reverse();
-        Some(chain.join(" > "))
+        let path = group_path(track, meta);
+        (!path.is_empty()).then(|| path.join(" > "))
     }
 
     fn file_name_only(path: &str) -> String {
@@ -1040,6 +1026,22 @@ mod repo_diff {
             let mut summary = diff_trees(&a_tree, a.meta.as_ref(), &b_tree, b.meta.as_ref());
             summary.samples_replaced = replaced_samples(a, b);
             Ok(summary)
+        }
+
+        /// Structured deep diff from save `a` to save `b`, reading only Tree objects and masked Text leaves
+        /// (never Blob leaves).
+        pub fn deep_diff(&self, a: &Save, b: &Save) -> Result<DeepDiff, RepoError> {
+            let (a_tree, _) = a.document().ok_or(RepoError::NoDocument)?;
+            let (b_tree, _) = b.document().ok_or(RepoError::NoDocument)?;
+            Ok(deep_diff(
+                self.store(),
+                self.daw(),
+                *a_tree,
+                a.meta.as_ref(),
+                *b_tree,
+                b.meta.as_ref(),
+                replaced_samples(a, b),
+            )?)
         }
 
         /// The clauses of the suggested message for the change from `a` to `b`: [`Repo::diff`] worded by
@@ -1122,6 +1124,7 @@ mod repo_diff {
             let part_ctx = PartDiffContext {
                 return_names,
                 locators: self.daw().extract_locators(&gap_bytes),
+                beats_per_bar: None,
             };
             let a_positions = a_meta
                 .and_then(|m| m.structure.as_ref())
@@ -2102,6 +2105,38 @@ mod tests {
                 Err(crate::repo::RepoError::Store(
                     crate::store::StoreError::Malformed(_)
                 ))
+            ));
+        }
+
+        #[test]
+        fn repo_deep_diff_pairs_recorded_saves_and_refuses_unreadable_saves() {
+            let (_root, repo) = repo();
+            let a = record(&repo, "120\nkick\nsnare");
+            let b = record(&repo, "124\nkick\nsnare v2\nhat");
+            let deep = repo.deep_diff(&a, &b).unwrap();
+            assert!(!deep.truncated);
+            assert_eq!(deep.tracks.len(), 3);
+            assert_eq!(deep.tracks[0].name, "Track 0");
+            assert_eq!(
+                deep.tracks[0].status,
+                crate::deep_diff::DeepChangeStatus::Changed
+            );
+            assert_eq!(deep.tracks[1].name, "Track 2");
+            assert_eq!(
+                deep.tracks[1].status,
+                crate::deep_diff::DeepChangeStatus::Changed
+            );
+            assert_eq!(deep.tracks[2].name, "Track 3");
+            assert_eq!(
+                deep.tracks[2].status,
+                crate::deep_diff::DeepChangeStatus::Added
+            );
+
+            let mut unreadable = b.clone();
+            unreadable.tree = None;
+            assert!(matches!(
+                repo.deep_diff(&a, &unreadable),
+                Err(crate::repo::RepoError::NoDocument)
             ));
         }
     }
