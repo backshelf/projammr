@@ -12,6 +12,7 @@ import {
   isNull,
   lt,
   lte,
+  max,
   min,
   notExists,
   or,
@@ -166,8 +167,14 @@ export const sessionCommitSchema = createSelectSchema(commits)
   });
 
 export const sessionBranchSchema = z.object({
+  id: z.number().int(),
   name: z.string(),
   headCommitHash: z.string().nullable(),
+  isCurrent: z.boolean(),
+  lastCommitAt: z.date().nullable(),
+  lastSaveAt: z.date().nullable(),
+  commitCount: z.number().int(),
+  saveCount: z.number().int(),
 });
 
 /**
@@ -425,12 +432,8 @@ export async function recordSaves(input: {
       const newestBranch = tx
         .select({ branchId: saves.branchId })
         .from(saves)
-        .where(
-          and(
-            eq(saves.sessionId, sessionId),
-            sql`${saves.branchId} is not null`
-          )
-        )
+        .innerJoin(branches, eq(branches.id, saves.branchId))
+        .where(and(eq(saves.sessionId, sessionId), isNull(branches.deletedAt)))
         .orderBy(desc(saves.fileUpdatedAt), desc(saves.machineName))
         .limit(1);
       await tx
@@ -950,17 +953,84 @@ export async function getSessionHistory(
   };
 }
 
-/** The session's branches in the order they were made, each with its head commit's hash. */
+/**
+ * The session's active (`deletedAt IS NULL`) branches, `main` first then in
+ * creation order, each with its head commit hash, current flag, and commit and
+ * save statistics.
+ */
 export async function getSessionBranches(
   sessionId: number
 ): Promise<SessionBranch[]> {
   const rows = await db
-    .select({ name: branches.name, headCommitHash: commits.hash })
+    .select({
+      id: branches.id,
+      name: branches.name,
+      headCommitHash: commits.hash,
+      currentBranchId: sessions.currentBranchId,
+    })
     .from(branches)
+    .innerJoin(sessions, eq(sessions.id, branches.sessionId))
     .leftJoin(commits, eq(commits.id, branches.headCommitId))
-    .where(eq(branches.sessionId, sessionId))
-    .orderBy(asc(branches.id));
-  return rows;
+    .where(and(eq(branches.sessionId, sessionId), isNull(branches.deletedAt)))
+    .orderBy(sql`(${branches.name} <> 'main')`, asc(branches.id));
+
+  if (rows.length === 0) return [];
+
+  const branchIds = rows.map((row) => row.id);
+  const [commitRows, saveRows] = await Promise.all([
+    db
+      .select({
+        branchId: commits.branchId,
+        commitCount: count(),
+        lastCommitAt: max(commits.committedAt),
+      })
+      .from(commits)
+      .where(inArray(commits.branchId, branchIds))
+      .groupBy(commits.branchId),
+    db
+      .select({
+        branchId: saves.branchId,
+        saveCount: count(),
+        lastSaveAt: max(saves.fileUpdatedAt),
+      })
+      .from(saves)
+      .where(inArray(saves.branchId, branchIds))
+      .groupBy(saves.branchId),
+  ]);
+
+  const commitsByBranch = new Map(
+    commitRows.map((row) => [
+      row.branchId,
+      { commitCount: row.commitCount, lastCommitAt: row.lastCommitAt },
+    ])
+  );
+  const savesByBranch = new Map(
+    saveRows.flatMap((row) =>
+      row.branchId != null
+        ? [
+            [
+              row.branchId,
+              { saveCount: row.saveCount, lastSaveAt: row.lastSaveAt },
+            ] as const,
+          ]
+        : []
+    )
+  );
+
+  return rows.map((row) => {
+    const c = commitsByBranch.get(row.id);
+    const s = savesByBranch.get(row.id);
+    return {
+      id: row.id,
+      name: row.name,
+      headCommitHash: row.headCommitHash,
+      isCurrent: row.currentBranchId === row.id,
+      lastCommitAt: c?.lastCommitAt ?? null,
+      lastSaveAt: s?.lastSaveAt ?? null,
+      commitCount: c?.commitCount ?? 0,
+      saveCount: s?.saveCount ?? 0,
+    };
+  });
 }
 
 /**
@@ -1078,20 +1148,44 @@ async function commitsWhere(
 }
 
 /**
- * A session's commits, newest first, each with the saves it covers. `branch`
- * keeps those on the branch of that name (a name the session lacks keeps
- * none); `since` keeps those committed after that instant.
+ * A session's commits across its active branches, newest first, each with the
+ * saves it covers. `branch` keeps those on the active branch of that name (a
+ * name the session lacks keeps none); `since` keeps those committed after that
+ * instant; `before` pages past the commit with that id in `(committedAt desc,
+ * id desc)` order.
  */
-export function getSessionCommits(
+export async function getSessionCommits(
   sessionId: number,
   limit: number,
-  { branch, since }: { branch?: string; since?: Date } = {}
+  {
+    branch,
+    since,
+    before,
+  }: { branch?: string; since?: Date; before?: number } = {}
 ): Promise<SessionCommit[]> {
+  let cursorFilter: SQL | undefined;
+  if (before !== undefined) {
+    const [cursor] = await db
+      .select({ id: commits.id, committedAt: commits.committedAt })
+      .from(commits)
+      .where(and(eq(commits.id, before), eq(commits.sessionId, sessionId)));
+    if (!cursor) return [];
+    cursorFilter = or(
+      lt(commits.committedAt, cursor.committedAt),
+      and(
+        eq(commits.committedAt, cursor.committedAt),
+        lt(commits.id, cursor.id)
+      )
+    );
+  }
+
   return commitsWhere(
     and(
       eq(commits.sessionId, sessionId),
+      isNull(branches.deletedAt),
       branch === undefined ? undefined : eq(branches.name, branch),
-      since === undefined ? undefined : gt(commits.committedAt, since)
+      since === undefined ? undefined : gt(commits.committedAt, since),
+      cursorFilter
     ),
     limit
   );
@@ -1193,6 +1287,8 @@ export const commitRecordSchema = z.object({
   branch: z.string(),
   ditSetId: z.string().nullable(),
   repoId: z.number().int(),
+  repoName: z.string(),
+  projectId: z.number().int(),
   sessionId: z.number().int(),
   sessionName: z.string(),
 });
@@ -1212,10 +1308,13 @@ export async function commitRecord(id: number) {
       branch: branches.name,
       ditSetId: sessions.ditSetId,
       repoId: commits.repoId,
+      repoName: repos.name,
+      projectId: repos.projectId,
       sessionId: sessions.id,
       sessionName: sessions.name,
     })
     .from(commits)
+    .innerJoin(repos, eq(repos.id, commits.repoId))
     .innerJoin(branches, eq(branches.id, commits.branchId))
     .innerJoin(saves, eq(saves.id, commits.saveId))
     .innerJoin(sessions, eq(sessions.id, commits.sessionId))

@@ -187,6 +187,8 @@ export const sessions = pgTable(
       onDelete: "set null",
     }),
     inboxDismissedAt: timestamp("inbox_dismissed_at"),
+    /** When the set's working file was last seen missing from disk; null while present. */
+    missingAt: timestamp("missing_at"),
     projectId: integer("project_id")
       .references(() => projects.id, { onDelete: "cascade" })
       .notNull(),
@@ -423,6 +425,7 @@ const sessionWireFields = {
   localFileCreatedAt: epochDate.nullable().optional(),
   localFileUpdatedAt: epochDate.nullable().optional(),
   inboxDismissedAt: isoDateTime.nullable().optional(),
+  missingAt: isoDateTime.nullable().optional(),
   samples: z.array(sessionSampleSchema).max(MAX_SAMPLES).nullable().optional(),
   notes: blockDocumentSchema.nullish(),
   structure: sessionStructureSchema.nullish(),

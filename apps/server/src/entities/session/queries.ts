@@ -87,6 +87,7 @@ import {
   priorityLevels,
   priorityLevelSchema,
 } from "../../db/schema/priority-levels.js";
+import { branches } from "../../db/schema/repos.js";
 import { saves } from "../../db/schema/saves.js";
 import {
   dawIdSchema,
@@ -496,6 +497,8 @@ export type ListSession = z.infer<typeof listSessionSchema>;
 export const sessionDetailSchema = withArtwork(getSessionSchema).extend({
   /** The folder name of the repo holding the session's set; null for a session in no repo. */
   repoName: z.string().nullable(),
+  /** The name of the session's active `currentBranchId`, or null when unset or deleted. */
+  currentBranchName: z.string().nullable(),
   /** The machine with this session open, while it is online and its owner is still in the project. */
   openOn: openOnSchema,
   /**
@@ -531,6 +534,18 @@ async function samplesWithHeld(sessionId: number, repoId: number | null) {
   }));
 }
 
+/** The name of `branchId` while the branch is active, else null. */
+async function activeBranchName(
+  branchId: number | null
+): Promise<string | null> {
+  if (branchId == null) return null;
+  const [row] = await db
+    .select({ name: branches.name })
+    .from(branches)
+    .where(and(eq(branches.id, branchId), isNull(branches.deletedAt)));
+  return row?.name ?? null;
+}
+
 export async function getSession(sessionId: number): Promise<SessionDetail> {
   const result = await db.query.sessions.findFirst({
     with: {
@@ -547,18 +562,21 @@ export async function getSession(sessionId: number): Promise<SessionDetail> {
 
   if (!result) throw new HTTPException(404);
 
-  const [openOn, labels, artwork, samples, history] = await Promise.all([
-    openOnFor(sessionId),
-    getEntityLabels("session", sessionId),
-    artworkForSession(result),
-    samplesWithHeld(sessionId, result.repoId),
-    getSessionHistory(sessionId),
-  ]);
+  const [openOn, labels, artwork, samples, history, currentBranchName] =
+    await Promise.all([
+      openOnFor(sessionId),
+      getEntityLabels("session", sessionId),
+      artworkForSession(result),
+      samplesWithHeld(sessionId, result.repoId),
+      getSessionHistory(sessionId),
+      activeBranchName(result.currentBranchId),
+    ]);
 
   const { repo, ...session } = result;
   return {
     ...session,
     repoName: repo?.name ?? null,
+    currentBranchName,
     openOn,
     labels,
     artwork,

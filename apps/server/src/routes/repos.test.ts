@@ -129,6 +129,8 @@ describe("repos", () => {
               sessionId,
               sessionName: "Listed",
               localFilepath: null,
+              relativePath: "Listed.als",
+              currentBranch: null,
               branches: [],
             },
           ]);
@@ -742,5 +744,204 @@ describe("repo reads with branches and tips", () => {
     expect(detail.sets[0]?.localFilepath).toBe(
       "/Volumes/Work/Tasmania Project/Tasmania.als"
     );
+  });
+
+  it("derives relativePath, currentBranch, headCommitHash and saveHash on repo reads", async () => {
+    requireProject();
+    const win = await registerMachine(suite, "owner", "Win Studio");
+    const created = await request(
+      "owner",
+      `/projects/${suite.projectId}/repos`,
+      {
+        method: "POST",
+        headers: { "X-Machine-Id": win },
+        body: JSON.stringify({
+          name: "Clone Meta Project",
+          localPath: "C:\\Music\\Clone Meta Project",
+        }),
+      }
+    );
+    const repo = (await created.json()) as { id: number };
+    const adopted = await request("owner", `/repos/${repo.id}/sets`, {
+      method: "POST",
+      headers: { "X-Machine-Id": win },
+      body: JSON.stringify({
+        ditSetId: "set-nested",
+        fileName: "Nested.als",
+        localFilepath: "C:\\Music\\Clone Meta Project\\Sub\\Nested.als",
+      }),
+    });
+    expect(adopted.status).toBe(201);
+    const { sessionId } = (await adopted.json()) as { sessionId: number };
+    const set = { repoId: repo.id, ditSetId: "set-nested", sessionId };
+
+    const t0 = Date.UTC(2026, 6, 2);
+    const sMain = savePayload("cm-main", t0, { machineName: "Win Studio" });
+    const sIdea = savePayload("cm-idea", t0 + 60_000, {
+      machineName: "Win Studio",
+    });
+    await seedObjects(repo.id, owner.userId, [
+      ...objectsOf(sMain),
+      ...objectsOf(sIdea),
+    ]);
+    await pushSaves(suite, set, "main", [sMain], "owner", win);
+    await pushSaves(suite, set, "idea", [sIdea], "owner", win);
+    const cMain = commitPayload("cm-c1", null, [sMain]);
+    await pushCommits(suite, set, "main", [cMain], "owner", win);
+
+    const res = await request("viewer", `/repos/${repo.id}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      sets: {
+        ditSetId: string;
+        relativePath: string;
+        currentBranch: string | null;
+        branches: {
+          name: string;
+          headCommitHash: string | null;
+          saveHash: string | null;
+          tip: { commitId: number; message: string } | null;
+        }[];
+      }[];
+    };
+    expect(body.sets).toEqual([
+      expect.objectContaining({
+        ditSetId: "set-nested",
+        relativePath: "Sub/Nested.als",
+        currentBranch: "idea",
+        branches: [
+          {
+            name: "main",
+            headCommitHash: cMain.hash,
+            saveHash: sMain.hash,
+            tip: expect.objectContaining({ message: cMain.message }),
+          },
+          {
+            name: "idea",
+            headCommitHash: null,
+            saveHash: sIdea.hash,
+            tip: null,
+          },
+        ],
+      }),
+    ]);
+
+    // Session detail exposes currentBranchName and missingAt (patchable via PATCH /sessions/:id).
+    const beforeMissing = await (
+      await request("viewer", `/sessions/${sessionId}`)
+    ).json();
+    expect(beforeMissing).toMatchObject({
+      currentBranchName: "idea",
+      missingAt: null,
+    });
+
+    const missingIso = "2026-07-02T12:00:00.000Z";
+    const marked = await request("editor", `/sessions/${sessionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ missingAt: missingIso }),
+    });
+    expect(marked.status).toBe(200);
+    expect((await marked.json()).missingAt).toBe(missingIso);
+
+    const afterMissing = await (
+      await request("viewer", `/sessions/${sessionId}`)
+    ).json();
+    expect(afterMissing.missingAt).toBe(missingIso);
+  });
+
+  it("renames an adopted set keeping lineage and track link intact and clearing missingAt", async () => {
+    requireProject();
+    const trackId = await mkTrack("Rename Track");
+    const repo = await mkRepo("Rename Set Repo");
+    const adopted = await request("owner", `/repos/${repo.id}/sets`, {
+      method: "POST",
+      body: JSON.stringify({
+        ditSetId: "set-rename-1",
+        fileName: "Old Name.als",
+        trackId,
+      }),
+    });
+    expect(adopted.status).toBe(201);
+    const { sessionId } = (await adopted.json()) as { sessionId: number };
+    const set = { repoId: repo.id, ditSetId: "set-rename-1", sessionId };
+
+    const s1 = savePayload("rn-1", Date.UTC(2026, 6, 3));
+    await seedObjects(repo.id, owner.userId, objectsOf(s1));
+    await pushSaves(suite, set, "main", [s1]);
+    const c1 = commitPayload("rn-c1", null, [s1]);
+    await pushCommits(suite, set, "main", [c1]);
+
+    // Mark session as missing before renaming.
+    const markRes = await request("editor", `/sessions/${sessionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ missingAt: "2026-07-03T01:00:00.000Z" }),
+    });
+    expect(markRes.status).toBe(200);
+
+    // Viewer refused, invalid stem refused, unknown set 404s.
+    expect(
+      (
+        await request("viewer", `/repos/${repo.id}/sets/set-rename-1/rename`, {
+          method: "POST",
+          body: JSON.stringify({ newFileName: "New Name.als" }),
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request("editor", `/repos/${repo.id}/sets/set-rename-1/rename`, {
+          method: "POST",
+          body: JSON.stringify({ newFileName: ".als" }),
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await request("editor", `/repos/${repo.id}/sets/no-such-set/rename`, {
+          method: "POST",
+          body: JSON.stringify({ newFileName: "New Name.als" }),
+        })
+      ).status
+    ).toBe(404);
+
+    const renamed = await request(
+      "editor",
+      `/repos/${repo.id}/sets/set-rename-1/rename`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          newFileName: "Sub/New Name.als",
+          localFilepath: "/Music/Rename Set Repo/Sub/New Name.als",
+        }),
+      }
+    );
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toEqual({
+      sessionId,
+      ditSetId: "set-rename-1",
+      name: "New Name",
+      localFilepath: "/Music/Rename Set Repo/Sub/New Name.als",
+    });
+
+    const detail = await (
+      await request("viewer", `/sessions/${sessionId}`)
+    ).json();
+    expect(detail).toMatchObject({
+      id: sessionId,
+      name: "New Name",
+      ditSetId: "set-rename-1",
+      repoId: repo.id,
+      trackId,
+      missingAt: null,
+      currentBranchName: "main",
+      localFilepath: "/Music/Rename Set Repo/Sub/New Name.als",
+    });
+
+    const commitsAfter = await (
+      await request("viewer", `/sessions/${sessionId}/commits`)
+    ).json();
+    expect(commitsAfter.map((c: { hash: string }) => c.hash)).toEqual([
+      c1.hash,
+    ]);
   });
 });

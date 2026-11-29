@@ -3,6 +3,12 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { AuthedEnv } from "../auth.js";
 import {
+  deleteBranch,
+  renameBranch,
+  renameBranchBodySchema,
+  renamedBranchSchema,
+} from "../db/queries/branches.js";
+import {
   commitsPushedSchema,
   getSessionBranches,
   getSessionCommits,
@@ -27,20 +33,31 @@ import {
   describer,
   errors,
   idParam,
+  idValue,
   json,
+  params,
   respond,
   validator,
 } from "../lib/http.js";
 import { pushMachine } from "../lib/push-machine.js";
 
-const { describe, route } = describer("Repos");
+const { describe, describeRaw, route } = describer("Repos");
 
 const sessionBranchesSchema = z.array(sessionBranchSchema);
 const sessionCommitsSchema = z.array(sessionCommitSchema);
 
+const setBranchParams = () =>
+  params({
+    id: idValue,
+    setId: z.string().trim().min(1),
+    branch: z.string().min(1),
+  });
+
 const commitsQuerySchema = savesQuerySchema.extend({
-  /** Keeps the commits on the branch of this name. */
+  /** Keeps the commits on the active branch of this name; omit for all active branches. */
   branch: z.string().optional(),
+  /** Cursor commit id to page commits older than that commit. */
+  before: z.coerce.number().int().positive().optional(),
 });
 
 const diffQuerySchema = z.object({
@@ -172,6 +189,49 @@ export function repoHistoryRoutes(): Hono<AuthedEnv> {
     }
   );
 
+  app.patch(
+    "/:id/sets/:setId/branches/:branch",
+    describe(
+      "Rename an active branch of an adopted set. Refuses `main` or invalid " +
+        "branch names with 400, active-name collisions with 409, and missing " +
+        "sets or branches with 404.",
+      { schema: renamedBranchSchema, description: "Branch renamed" },
+      400,
+      403,
+      404,
+      409
+    ),
+    setBranchParams(),
+    validator("json", renameBranchBodySchema),
+    async (c) => {
+      const { id, setId, branch } = c.req.valid("param");
+      const { name } = c.req.valid("json");
+      const sessionId = await setSession(id, setId);
+      const renamed = await renameBranch(sessionId, branch, name);
+      return respond(c, renamedBranchSchema, renamed);
+    }
+  );
+
+  app.delete(
+    "/:id/sets/:setId/branches/:branch",
+    describeRaw(
+      "Soft-delete an active branch of an adopted set. Refuses `main` with " +
+        "400. Preserves all commits, saves and time segments, and recalculates " +
+        "`currentBranchId` when the deleted branch was current.",
+      { status: 204, description: "Branch soft-deleted" },
+      400,
+      403,
+      404
+    ),
+    setBranchParams(),
+    async (c) => {
+      const { id, setId, branch } = c.req.valid("param");
+      const sessionId = await setSession(id, setId);
+      await deleteBranch(sessionId, branch);
+      return c.body(null, 204);
+    }
+  );
+
   return app;
 }
 
@@ -185,7 +245,8 @@ export function sessionHistoryRoutes(): Hono<AuthedEnv> {
   app.get(
     "/:id/branches",
     describe(
-      "A session's branches, each with the hash of its head commit.",
+      "A session's active branches, each with its head commit hash, current " +
+        "flag, and commit and save stats.",
       { schema: sessionBranchesSchema, description: "Branches fetched" },
       400,
       404
@@ -202,9 +263,10 @@ export function sessionHistoryRoutes(): Hono<AuthedEnv> {
   app.get(
     "/:id/commits",
     describe(
-      "A session's commits, newest first. Each carries the saves it covers, " +
-        "its author's name and its sample counts. `branch` keeps one branch's " +
-        "commits; `limit` takes up to 500.",
+      "A session's commits across active branches, newest first. Each carries " +
+        "the saves it covers, its author's name and its sample counts. " +
+        "`branch` keeps one active branch's commits; `before` pages older " +
+        "commits before that commit id; `limit` takes up to 500.",
       { schema: sessionCommitsSchema, description: "Commits fetched" },
       400,
       404
@@ -212,11 +274,14 @@ export function sessionHistoryRoutes(): Hono<AuthedEnv> {
     idParam(),
     validator("query", commitsQuerySchema),
     async (c) => {
-      const { limit, branch } = c.req.valid("query");
+      const { limit, branch, before } = c.req.valid("query");
       return respond(
         c,
         sessionCommitsSchema,
-        await getSessionCommits(c.req.valid("param").id, limit, { branch })
+        await getSessionCommits(c.req.valid("param").id, limit, {
+          branch,
+          before,
+        })
       );
     }
   );

@@ -10,6 +10,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { ENTITIES } from "../../entities/index.js";
@@ -26,6 +27,7 @@ import {
   repoSchema,
   repos,
 } from "../schema/repos.js";
+import { saves } from "../schema/saves.js";
 import { sessions } from "../schema/sessions.js";
 import { isUniqueViolation } from "../unique-violation.js";
 import type { ProjectResolution } from "./authorization.js";
@@ -52,13 +54,17 @@ const branchTipSchema = z.object({
 
 const repoBranchSchema = z.object({
   name: z.string(),
+  headCommitHash: z.string().nullable(),
+  saveHash: z.string().nullable(),
   tip: branchTipSchema.nullable(),
 });
 
-/** An adopted set as the repo reads show it: its session by name, its branches by tip. */
+/** An adopted set as the repo reads show it: its session by name, relative path, current branch, and active branches by tip. */
 const repoSetDetailSchema = repoSetSchema.extend({
   sessionName: z.string(),
   localFilepath: z.string().nullable(),
+  relativePath: z.string(),
+  currentBranch: z.string().nullable(),
   branches: z.array(repoBranchSchema),
 });
 
@@ -115,8 +121,28 @@ export const newRepoSchema = z.object({
   localPath: localPathSchema.optional(),
 });
 
-/** A Live set's file name without its `.als` extension: the session's name. */
-const setNameOf = (fileName: string) => fileName.replace(/\.als$/i, "");
+/** A Live set's file name without its directory prefix or `.als` extension: the session's name. */
+const setNameOf = (fileName: string) =>
+  (fileName.split(/[\\/]/).pop() ?? "").replace(/\.als$/i, "").trim();
+
+export const renameSetBodySchema = z.object({
+  newFileName: z
+    .string()
+    .trim()
+    .refine((name) => setNameOf(name).length > 0, "File name is empty"),
+  localFilepath: localPathSchema.optional(),
+});
+
+export type RenameSetBody = z.infer<typeof renameSetBodySchema>;
+
+export const renamedSetSchema = z.object({
+  sessionId: rowId,
+  ditSetId: z.string(),
+  name: z.string(),
+  localFilepath: z.string().nullable(),
+});
+
+export type RenamedSet = z.infer<typeof renamedSetSchema>;
 
 export const adoptSetBodySchema = z
   .object({
@@ -149,18 +175,97 @@ export async function projectIdForRepo(id: number): Promise<ProjectResolution> {
   return row?.projectId ?? null;
 }
 
+const WINDOWS_DRIVE_RE = /^[A-Za-z]:\//;
+
+function cleanRelativePath(rel: string): string | null {
+  const trimmed = rel.replace(/^(\.\/)+/, "").replace(/^\/+/, "");
+  if (!trimmed) return null;
+  const segments = trimmed.split("/");
+  if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
+ * Derives a `/` separated repo-relative `.als` path for a set from its
+ * `localFilepath` and the repo's known local folder paths, falling back to
+ * `${sessionName}.als`.
+ */
+function relativeSetPath(
+  sessionName: string,
+  localFilepath: string | null,
+  repoLocalPaths: readonly string[]
+): string {
+  const fallback = `${sessionName}.als`;
+  if (!localFilepath) return fallback;
+
+  const normalized = localFilepath.trim().replace(/\\/g, "/");
+  if (!normalized) return fallback;
+
+  const isAbsolute =
+    normalized.startsWith("/") || WINDOWS_DRIVE_RE.test(normalized);
+  if (!isAbsolute) {
+    return cleanRelativePath(normalized) ?? fallback;
+  }
+
+  const normalizedLower = normalized.toLowerCase();
+  for (const repoPath of repoLocalPaths) {
+    const base = repoPath.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+    if (!base) continue;
+    const prefix = `${base}/`;
+    const caseInsensitive =
+      WINDOWS_DRIVE_RE.test(base) || WINDOWS_DRIVE_RE.test(normalized);
+    const matches = caseInsensitive
+      ? normalizedLower.startsWith(prefix.toLowerCase())
+      : normalized.startsWith(prefix);
+    if (!matches) continue;
+    const cleaned = cleanRelativePath(normalized.slice(prefix.length));
+    if (cleaned) return cleaned;
+  }
+
+  return fallback;
+}
+
+/** The newest non-null save hash per branch for branches without a head commit save hash. */
+async function latestBranchSaveHashes(
+  branchIds: readonly number[]
+): Promise<Map<number, string>> {
+  if (branchIds.length === 0) return new Map();
+  const rows = await db
+    .selectDistinctOn([saves.branchId], {
+      branchId: saves.branchId,
+      hash: saves.hash,
+    })
+    .from(saves)
+    .where(and(inArray(saves.branchId, [...branchIds]), isNotNull(saves.hash)))
+    .orderBy(saves.branchId, desc(saves.fileUpdatedAt), desc(saves.id));
+  return new Map(
+    rows.flatMap((row) =>
+      row.branchId != null && row.hash != null
+        ? [[row.branchId, row.hash] as const]
+        : []
+    )
+  );
+}
+
 /**
  * The adopted sets of each repo, keyed by repo id, in the order they were
- * adopted. One read: sessions left-joined to their branches and each branch's
- * head commit, so a set costs no round trip of its own. A set with no branch
- * yet has an empty `branches`; `main` sorts first.
+ * adopted. One read: sessions left-joined to their active branches, each
+ * branch's head commit and head save, plus a single batch fallback for active
+ * branches that have saves but no commit yet. A set with no active branch yet
+ * has an empty `branches`; `main` sorts first.
  */
 async function setsByRepo(
   repoIds: readonly number[]
-): Promise<Map<number, RepoWithSets["sets"]>> {
-  const byRepo = new Map<number, RepoWithSets["sets"]>();
+): Promise<Map<number, Omit<RepoWithSets["sets"][number], "relativePath">[]>> {
+  const byRepo = new Map<
+    number,
+    Omit<RepoWithSets["sets"][number], "relativePath">[]
+  >();
   if (repoIds.length === 0) return byRepo;
 
+  const headSave = alias(saves, "head_save");
   const rows = await db
     .select({
       repoId: sessions.repoId,
@@ -168,14 +273,22 @@ async function setsByRepo(
       sessionId: sessions.id,
       sessionName: sessions.name,
       localFilepath: sessions.localFilepath,
+      currentBranchId: sessions.currentBranchId,
+      branchId: branches.id,
       branchName: branches.name,
+      headCommitHash: commits.hash,
+      headSaveHash: headSave.hash,
       commitId: commits.id,
       message: commits.message,
       committedAt: commits.committedAt,
     })
     .from(sessions)
-    .leftJoin(branches, eq(branches.sessionId, sessions.id))
+    .leftJoin(
+      branches,
+      and(eq(branches.sessionId, sessions.id), isNull(branches.deletedAt))
+    )
     .leftJoin(commits, eq(commits.id, branches.headCommitId))
+    .leftJoin(headSave, eq(headSave.id, commits.saveId))
     .where(
       and(inArray(sessions.repoId, [...repoIds]), isNotNull(sessions.ditSetId))
     )
@@ -185,7 +298,19 @@ async function setsByRepo(
       asc(branches.name)
     );
 
-  const setOf = new Map<number, RepoWithSets["sets"][number]>();
+  const fallbackBranchIds = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.branchId != null && row.headSaveHash == null ? [row.branchId] : []
+      )
+    ),
+  ];
+  const fallbackHashes = await latestBranchSaveHashes(fallbackBranchIds);
+
+  const setOf = new Map<
+    number,
+    Omit<RepoWithSets["sets"][number], "relativePath">
+  >();
   for (const row of rows) {
     const { repoId, ditSetId, sessionId } = row;
     if (repoId == null || ditSetId == null) continue;
@@ -196,6 +321,7 @@ async function setsByRepo(
         sessionId,
         sessionName: row.sessionName,
         localFilepath: row.localFilepath,
+        currentBranch: null,
         branches: [],
       };
       setOf.set(sessionId, set);
@@ -203,9 +329,14 @@ async function setsByRepo(
       sets.push(set);
       byRepo.set(repoId, sets);
     }
-    if (row.branchName != null) {
+    if (row.branchId != null && row.branchName != null) {
+      if (row.currentBranchId === row.branchId) {
+        set.currentBranch = row.branchName;
+      }
       set.branches.push({
         name: row.branchName,
+        headCommitHash: row.headCommitHash,
+        saveHash: row.headSaveHash ?? fallbackHashes.get(row.branchId) ?? null,
         tip:
           row.commitId == null
             ? null
@@ -295,6 +426,14 @@ async function withSets(rows: Repo[]): Promise<RepoWithSets[]> {
       (lastPushMachineId
         ? localPaths.find((entry) => entry.machineId === lastPushMachineId)
         : undefined) ?? localPaths[0];
+    const orderedPaths = preferred
+      ? [
+          preferred.path,
+          ...localPaths
+            .filter((entry) => entry.machineId !== preferred.machineId)
+            .map((entry) => entry.path),
+        ]
+      : localPaths.map((entry) => entry.path);
     return {
       ...row,
       lastPushMachine: lastPushMachineId
@@ -304,7 +443,14 @@ async function withSets(rows: Repo[]): Promise<RepoWithSets[]> {
       localPaths,
       pushSamples: forced || row.pushSamples,
       pushSamplesForced: forced,
-      sets: sets.get(row.id) ?? [],
+      sets: (sets.get(row.id) ?? []).map((set) => ({
+        ...set,
+        relativePath: relativeSetPath(
+          set.sessionName,
+          set.localFilepath,
+          orderedPaths
+        ),
+      })),
       storage: storage.get(row.id) ?? emptyRepoStorage(),
     };
   });
@@ -575,4 +721,58 @@ export async function adoptSet(
     }
     throw error;
   }
+}
+
+/**
+ * Renames an adopted set's session to the stem of `newFileName`, optionally
+ * updating `localFilepath`, and clears `missingAt` while preserving its
+ * `sessionId`, `ditSetId`, track link, branches, saves and commits.
+ */
+export async function renameSet(
+  repo: { id: number; projectId: number },
+  ditSetId: string,
+  body: RenameSetBody,
+  machine?: PushMachine | null
+): Promise<RenamedSet> {
+  const sessionId = await sessionOfSet(repo.id, ditSetId);
+  if (sessionId == null) {
+    throw new HTTPException(404, { message: "Set not adopted in this repo" });
+  }
+  const newName = setNameOf(body.newFileName);
+
+  return db.transaction(async (tx) => {
+    await tx
+      .update(sessions)
+      .set({ name: newName, missingAt: null })
+      .where(eq(sessions.id, sessionId));
+
+    if (body.localFilepath) {
+      await setSessionLocalFilepath(
+        tx,
+        sessionId,
+        repo.projectId,
+        body.localFilepath,
+        machine?.name ?? null
+      );
+    }
+
+    const [updated] = await tx
+      .select({
+        sessionId: sessions.id,
+        ditSetId: sessions.ditSetId,
+        name: sessions.name,
+        localFilepath: sessions.localFilepath,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (!updated || updated.ditSetId == null) {
+      throw new HTTPException(404, { message: "Set not adopted in this repo" });
+    }
+    return {
+      sessionId: updated.sessionId,
+      ditSetId: updated.ditSetId,
+      name: updated.name,
+      localFilepath: updated.localFilepath,
+    };
+  });
 }

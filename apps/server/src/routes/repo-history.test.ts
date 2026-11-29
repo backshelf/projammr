@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it, spyOn } from "bun:test";
 import pg from "pg";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
+import { mainTips } from "../db/queries/archives.js";
 import { recordRevisions } from "../db/queries/saves.js";
 import { branches, commits, repos, timeSegments } from "../db/schema/repos.js";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -1261,8 +1262,26 @@ describe("repo history", () => {
       );
       expect(branchList.status).toBe(200);
       expect(await branchList.json()).toEqual([
-        { name: "main", headCommitHash: second.hash },
-        { name: "idea", headCommitHash: null },
+        {
+          id: expect.any(Number),
+          name: "main",
+          headCommitHash: second.hash,
+          isCurrent: false,
+          lastCommitAt: new Date(b.fileUpdatedAt + 1).toISOString(),
+          lastSaveAt: new Date(T0 + MINUTE).toISOString(),
+          commitCount: 2,
+          saveCount: 2,
+        },
+        {
+          id: expect.any(Number),
+          name: "idea",
+          headCommitHash: null,
+          isCurrent: true,
+          lastCommitAt: null,
+          lastSaveAt: new Date(T0 + 5 * MINUTE).toISOString(),
+          commitCount: 0,
+          saveCount: 1,
+        },
       ]);
 
       const history = await request(
@@ -1636,6 +1655,7 @@ describe("lineage objects and the commit read", () => {
 
     const res = await request("viewer", `/commits/${row!.id}`);
 
+    const repo = await repoRow(set.repoId);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       id: row!.id,
@@ -1648,6 +1668,8 @@ describe("lineage objects and the commit read", () => {
       branch: "main",
       ditSetId: set.ditSetId,
       repoId: set.repoId,
+      repoName: repo.name,
+      projectId: suite.projectId,
       sessionId: set.sessionId,
       sessionName: expect.any(String),
     });
@@ -1656,5 +1678,374 @@ describe("lineage objects and the commit read", () => {
       editor: 200,
       owner: 200,
     });
+  });
+});
+
+describe("branch management, soft-delete, cursor pagination, and save branches", () => {
+  it("renames an active branch, rejects main/invalid names/collisions, and updates reads", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Branch rename");
+    const a = savePayload("br-a", T0);
+    const b = savePayload("br-b", T0 + MINUTE);
+    const c = savePayload("br-c", T0 + 2 * MINUTE);
+    await seedObjects(set.repoId, owner.userId, [a, b, c].flatMap(objectsOf));
+    await pushSaves(suite, set, "main", [a]);
+    await pushSaves(suite, set, "verse", [b]);
+    await pushSaves(suite, set, "chorus", [c]);
+    const cMain = commitPayload("br-c1", null, [a]);
+    const cVerse = commitPayload("br-c2", cMain.hash, [b]);
+    await pushCommits(suite, set, "main", [cMain]);
+    await pushCommits(suite, set, "verse", [cVerse]);
+
+    const patchBranch = (
+      branch: string,
+      name: string,
+      role: "viewer" | "editor" | "owner" = "editor"
+    ) =>
+      request(
+        role,
+        `/repos/${set.repoId}/sets/${set.ditSetId}/branches/${encodeURIComponent(branch)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        }
+      );
+
+    // Access & refusals.
+    expect((await patchBranch("verse", "bridge", "viewer")).status).toBe(403);
+    expect((await patchBranch("main", "trunk")).status).toBe(400);
+    expect((await patchBranch("Main", "trunk")).status).toBe(400);
+    expect((await patchBranch("verse", "main")).status).toBe(400);
+    expect((await patchBranch("verse", "MAIN")).status).toBe(400);
+    expect((await patchBranch("verse", " bad")).status).toBe(400);
+    expect((await patchBranch("verse", ".hidden")).status).toBe(400);
+    expect((await patchBranch("verse", "CON")).status).toBe(400);
+    expect((await patchBranch("verse", "a/b")).status).toBe(400);
+    expect((await patchBranch("verse", "chorus")).status).toBe(409);
+    expect((await patchBranch("verse", "CHORUS")).status).toBe(409);
+    expect((await patchBranch("missing", "bridge")).status).toBe(404);
+
+    // Rename verse -> verse 2 (space allowed).
+    const renamed = await patchBranch("verse", "verse 2");
+    expect(renamed.status).toBe(200);
+    const body = await renamed.json();
+    expect(body).toEqual({
+      id: expect.any(Number),
+      name: "verse 2",
+      headCommitHash: cVerse.hash,
+    });
+
+    // Case-only self rename succeeds.
+    const recased = await patchBranch("verse 2", "Verse 2");
+    expect(recased.status).toBe(200);
+    expect((await recased.json()).name).toBe("Verse 2");
+
+    // Updated name appears in /sessions/:id/branches, /commits, and /saves.
+    const branchNames = (
+      await (
+        await request("viewer", `/sessions/${set.sessionId}/branches`)
+      ).json()
+    ).map((row: { name: string }) => row.name);
+    expect(branchNames).toEqual(["main", "Verse 2", "chorus"]);
+
+    const saveRows = await (
+      await request("viewer", `/sessions/${set.sessionId}/saves`)
+    ).json();
+    expect(
+      saveRows.map((row: { hash: string; branch: string | null }) => ({
+        hash: row.hash,
+        branch: row.branch,
+      }))
+    ).toEqual([
+      { hash: c.hash, branch: "chorus" },
+      { hash: b.hash, branch: "Verse 2" },
+      { hash: a.hash, branch: "main" },
+    ]);
+  });
+
+  it("soft-deletes a branch preserving commits and time segments, recalculates currentBranchId, and allows recreating the name", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Branch delete");
+    const a = savePayload("bd-a", T0);
+    const b = savePayload("bd-b", T0 + MINUTE);
+    await seedObjects(set.repoId, owner.userId, [a, b].flatMap(objectsOf));
+    await pushSaves(suite, set, "main", [a]);
+    await pushSaves(suite, set, "experiment", [b]);
+    const cMain = commitPayload("bd-c1", null, [a]);
+    const cExp = commitPayload("bd-c2", cMain.hash, [b]);
+    await pushCommits(suite, set, "main", [cMain]);
+    await pushCommits(suite, set, "experiment", [cExp]);
+    await pushSegments(suite, set, [
+      {
+        branch: "experiment",
+        machineName: "studio",
+        startedAt: T0,
+        endedAt: T0 + 45_000,
+        source: "script",
+      },
+    ]);
+
+    const expBranchBefore = await branchRow(set.sessionId, "experiment");
+    expect((await sessionRow(set.sessionId)).currentBranchId).toBe(
+      expBranchBefore.id
+    );
+
+    // Refuses viewer (403), main (400), and unknown branch (404).
+    expect(
+      (
+        await request(
+          "viewer",
+          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(
+          "editor",
+          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/main`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await request(
+          "editor",
+          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/Main`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await request(
+          "editor",
+          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/nope`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(404);
+
+    // Soft-delete `experiment`.
+    const del = await request(
+      "editor",
+      `/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
+      { method: "DELETE" }
+    );
+    expect(del.status).toBe(204);
+
+    // Second delete is 404 (already soft-deleted).
+    expect(
+      (
+        await request(
+          "editor",
+          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
+          { method: "DELETE" }
+        )
+      ).status
+    ).toBe(404);
+
+    // Branch row stays with deletedAt set; commits & time_segments are preserved.
+    const [softRow] = await db
+      .select()
+      .from(branches)
+      .where(eq(branches.id, expBranchBefore.id));
+    expect(softRow?.deletedAt).not.toBeNull();
+    const preservedCommits = await db
+      .select({ id: commits.id, hash: commits.hash })
+      .from(commits)
+      .where(eq(commits.branchId, expBranchBefore.id));
+    expect(preservedCommits).toHaveLength(1);
+    expect(preservedCommits[0]?.hash).toBe(cExp.hash);
+    const preservedSegments = await db
+      .select()
+      .from(timeSegments)
+      .where(eq(timeSegments.branchId, expBranchBefore.id));
+    expect(preservedSegments).toHaveLength(1);
+
+    // Historical commit is still directly readable by id, and session timeInSet preserves its segments.
+    const commitRead = await request(
+      "viewer",
+      `/commits/${preservedCommits[0]!.id}`
+    );
+    expect(commitRead.status).toBe(200);
+    const sessionDetail = await (
+      await request("viewer", `/sessions/${set.sessionId}`)
+    ).json();
+    expect(sessionDetail.currentBranchName).toBe("main");
+    expect(sessionDetail.history.timeInSet).toBe(45);
+
+    // currentBranchId was recalculated to `main`.
+    const mainBranch = await branchRow(set.sessionId, "main");
+    expect((await sessionRow(set.sessionId)).currentBranchId).toBe(
+      mainBranch.id
+    );
+
+    // Soft-deleted branch is hidden from /branches, /commits, and /repos/:id.
+    const activeBranches = await (
+      await request("viewer", `/sessions/${set.sessionId}/branches`)
+    ).json();
+    expect(activeBranches.map((row: { name: string }) => row.name)).toEqual([
+      "main",
+    ]);
+    const activeCommits = await (
+      await request("viewer", `/sessions/${set.sessionId}/commits`)
+    ).json();
+    expect(activeCommits.map((row: { hash: string }) => row.hash)).toEqual([
+      cMain.hash,
+    ]);
+    expect(
+      await (
+        await request(
+          "viewer",
+          `/sessions/${set.sessionId}/commits?branch=experiment`
+        )
+      ).json()
+    ).toEqual([]);
+    const repoDetail = await (
+      await request("viewer", `/repos/${set.repoId}`)
+    ).json();
+    expect(repoDetail.sets[0].currentBranch).toBe("main");
+    expect(
+      repoDetail.sets[0].branches.map((row: { name: string }) => row.name)
+    ).toEqual(["main"]);
+
+    // Recreate a branch with the same name `experiment` later (partial unique index).
+    const c = savePayload("bd-c", T0 + 2 * MINUTE);
+    await seedObjects(set.repoId, owner.userId, objectsOf(c));
+    expect((await pushSaves(suite, set, "experiment", [c])).status).toBe(200);
+    const cExp2 = commitPayload("bd-c3", cMain.hash, [c]);
+    expect((await pushCommits(suite, set, "experiment", [cExp2])).status).toBe(
+      201
+    );
+
+    const activeAfterRecreate = await (
+      await request("viewer", `/sessions/${set.sessionId}/branches`)
+    ).json();
+    const recreated = activeAfterRecreate.find(
+      (row: { name: string }) => row.name === "experiment"
+    );
+    expect(recreated).toMatchObject({
+      name: "experiment",
+      headCommitHash: cExp2.hash,
+      isCurrent: true,
+      commitCount: 1,
+      saveCount: 1,
+    });
+    expect(recreated.id).not.toBe(expBranchBefore.id);
+
+    // Commits on recreated `experiment` include only the new branch's commit, not the old deleted one.
+    const expCommits = await (
+      await request(
+        "viewer",
+        `/sessions/${set.sessionId}/commits?branch=experiment`
+      )
+    ).json();
+    expect(expCommits.map((row: { hash: string }) => row.hash)).toEqual([
+      cExp2.hash,
+    ]);
+  });
+
+  it("pages GET /sessions/:id/commits with the before cursor across all active branches", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Commit cursor");
+    const s1 = savePayload("cc-1", T0);
+    const s2 = savePayload("cc-2", T0 + MINUTE);
+    const s3 = savePayload("cc-3", T0 + 2 * MINUTE);
+    const s4 = savePayload("cc-4", T0 + 3 * MINUTE);
+    await seedObjects(
+      set.repoId,
+      owner.userId,
+      [s1, s2, s3, s4].flatMap(objectsOf)
+    );
+    await pushSaves(suite, set, "main", [s1, s3]);
+    await pushSaves(suite, set, "alt", [s2, s4]);
+    const c1 = commitPayload("cc-c1", null, [s1]);
+    const c3 = commitPayload("cc-c3", c1.hash, [s3]);
+    const c2 = commitPayload("cc-c2", c1.hash, [s2]);
+    const c4 = commitPayload("cc-c4", c2.hash, [s4]);
+    await pushCommits(suite, set, "main", [c1, c3]);
+    await pushCommits(suite, set, "alt", [c2, c4]);
+
+    const page1 = (await (
+      await request("viewer", `/sessions/${set.sessionId}/commits?limit=2`)
+    ).json()) as {
+      id: number;
+      hash: string;
+      branch: string;
+      saveHash: string;
+    }[];
+    expect(page1.map((row) => row.hash)).toEqual([c4.hash, c3.hash]);
+    expect(page1[0]).toMatchObject({ branch: "alt", saveHash: s4.hash });
+
+    const page2 = (await (
+      await request(
+        "viewer",
+        `/sessions/${set.sessionId}/commits?limit=2&before=${page1[1]!.id}`
+      )
+    ).json()) as { id: number; hash: string }[];
+    expect(page2.map((row) => row.hash)).toEqual([c2.hash, c1.hash]);
+
+    const page3 = await (
+      await request(
+        "viewer",
+        `/sessions/${set.sessionId}/commits?limit=2&before=${page2[1]!.id}`
+      )
+    ).json();
+    expect(page3).toEqual([]);
+
+    // Non-existent cursor returns empty list.
+    expect(
+      await (
+        await request(
+          "viewer",
+          `/sessions/${set.sessionId}/commits?before=2147483000`
+        )
+      ).json()
+    ).toEqual([]);
+  });
+
+  it("includes null branch on non-dit saves in GET /sessions/:id/saves", async () => {
+    requireProject();
+    const session = await suite.mkSession({ name: "Scanner saves" });
+    await recordRevisions([
+      {
+        sessionId: session.id,
+        projectId: suite.projectId,
+        fileUpdatedAt: new Date(T0),
+        source: "scan",
+      },
+    ]);
+    const res = await request("viewer", `/sessions/${session.id}/saves`);
+    expect(res.status).toBe(200);
+    const rows = await res.json();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].branch).toBeNull();
+  });
+
+  it("mainTips skips soft-deleted branches and falls back to active currentBranchId when main has no commit", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Archive branch tips");
+    const sFeature = savePayload("abt-f", T0);
+    await seedObjects(set.repoId, owner.userId, objectsOf(sFeature));
+    await pushSaves(suite, set, "feature", [sFeature]);
+    const cFeature = commitPayload("abt-c1", null, [sFeature]);
+    await pushCommits(suite, set, "feature", [cFeature]);
+
+    // No main commit yet -> falls back to active currentBranchId (`feature`).
+    const beforeDelete = await mainTips(set.repoId);
+    expect(beforeDelete).toHaveLength(1);
+    expect(beforeDelete[0]?.sessionId).toBe(set.sessionId);
+
+    // Soft-delete `feature` -> skipped cleanly.
+    const del = await request(
+      "editor",
+      `/repos/${set.repoId}/sets/${set.ditSetId}/branches/feature`,
+      { method: "DELETE" }
+    );
+    expect(del.status).toBe(204);
+    expect(await mainTips(set.repoId)).toEqual([]);
   });
 });

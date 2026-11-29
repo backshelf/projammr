@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { users } from "./auth.js";
 import { baseSchema } from "./base.js";
@@ -80,7 +81,9 @@ export const repoMachines = pgTable(
 /**
  * A line of commits within one session (a session is a set's lineage).
  * `headCommitId` and `commits.branchId` reference each other, so both are
- * lazy.
+ * lazy. Deleting a branch sets `deletedAt` instead of removing the row so its
+ * commits, saves and time segments stay intact forever, and the partial unique
+ * index frees the name for reuse.
  */
 export const branches = pgTable(
   "branches",
@@ -94,8 +97,13 @@ export const branches = pgTable(
       (): AnyPgColumn => commits.id,
       { onDelete: "set null" }
     ),
+    deletedAt: timestamp("deleted_at"),
   },
-  (t) => [unique("branch_session_name").on(t.sessionId, t.name)]
+  (t) => [
+    uniqueIndex("branch_session_name")
+      .on(t.sessionId, t.name)
+      .where(sql`${t.deletedAt} is null`),
+  ]
 );
 
 /**

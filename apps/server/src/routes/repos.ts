@@ -17,6 +17,9 @@ import {
   listReposForTrack,
   newRepoSchema,
   patchRepoSchema,
+  renameSet,
+  renameSetBodySchema,
+  renamedSetSchema,
   repoWithSetsSchema,
   setPushSamples,
 } from "../db/queries/repos.js";
@@ -24,7 +27,9 @@ import {
   describer,
   errors,
   idParam,
+  idValue,
   json,
+  params,
   respond,
   validator,
 } from "../lib/http.js";
@@ -233,6 +238,30 @@ export function repoRoutes(): Hono<AuthedEnv> {
         await logCreate(c, "session", projectId, set.sessionId);
       }
       return respond(c, repoSetSchema, set, created ? 201 : 200);
+    }
+  );
+
+  app.post(
+    "/:id/sets/:setId/rename",
+    describe(
+      "Rename an adopted set's session while preserving its lineage and track " +
+        "link. Updates the session name to the file stem of `newFileName`, " +
+        "optionally updates `localFilepath`, and clears `missingAt`.",
+      { schema: renamedSetSchema, description: "Set renamed" },
+      400,
+      403,
+      404
+    ),
+    params({ id: idValue, setId: z.string().trim().min(1) }),
+    validator("json", renameSetBodySchema),
+    async (c) => {
+      const { id, setId } = c.req.valid("param");
+      const projectId = gatedProject(c);
+      const userId = c.get("user").id;
+      const body = c.req.valid("json");
+      const machine = await optionalPushMachine(c.req.raw.headers, userId);
+      const renamed = await renameSet({ id, projectId }, setId, body, machine);
+      return respond(c, renamedSetSchema, renamed);
     }
   );
 

@@ -7,8 +7,7 @@ import {
   moveSessionToProject,
 } from "../../db/queries/move.js";
 import { savesQuerySchema } from "../../db/queries/pagination.js";
-import { getSessionSaves } from "../../db/queries/saves.js";
-import { saveSchema } from "../../db/schema/save-schemas.js";
+import { getSessionSaves, sessionSaveSchema } from "../../db/queries/saves.js";
 import { sessionSchema } from "../../db/schema/sessions.js";
 import { describer, idParam, respond, validator } from "../../lib/http.js";
 import { moveRateLimit } from "../../middleware/rate-limit.js";
@@ -21,7 +20,7 @@ const app = new Hono<AuthedEnv>();
 
 const movedSessionSchema = movedRowSchema(sessionSchema);
 
-const sessionSavesSchema = z.array(saveSchema);
+const sessionSavesSchema = z.array(sessionSaveSchema);
 
 app.on("POST", "/:id/move", moveRateLimit);
 

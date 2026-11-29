@@ -3,14 +3,21 @@ import { z } from "zod";
 import { projectScope } from "../../db/queries/authorization.js";
 import {
   getCommit,
+  getSessionBranches,
   getSessionCommits,
   projectIdForCommit,
+  sessionBranchSchema,
   sessionCommitSchema,
   stateRefSchema,
 } from "../../db/queries/commits.js";
 import { savesQuerySchema } from "../../db/queries/pagination.js";
 import { diffStates, saveDiffSchema } from "../../lib/save-diff.js";
-import { listRepos, repoWithSetsSchema } from "../../db/queries/repos.js";
+import {
+  getRepo,
+  listRepos,
+  projectIdForRepo,
+  repoWithSetsSchema,
+} from "../../db/queries/repos.js";
 import {
   requireEntity,
   requireProject,
@@ -59,26 +66,65 @@ const listReposTool = defineTool({
   },
 });
 
+const getRepoTool = defineTool({
+  name: "get_repo",
+  title: "Get a repo",
+  description:
+    "One dit repo with its storage, local paths, last push machine, and all " +
+    "adopted sets with their active branches and tips.",
+  scope: "read",
+  idempotent: true,
+  input: z.object({ repoId: z.number().int() }),
+  output: repoWithSetsSchema,
+  run: async (actor, { repoId }) => {
+    await requireResolved(
+      actor,
+      projectScope(await projectIdForRepo(repoId)),
+      "repo",
+      "viewer"
+    );
+    return getRepo(repoId);
+  },
+});
+
+const listBranchesTool = defineTool({
+  name: "list_branches",
+  title: "List session branches",
+  description:
+    "A session's active dit branches, main first then in creation order, each " +
+    "with its head commit hash, current flag, and commit and save stats.",
+  scope: "read",
+  idempotent: true,
+  input: z.object({ sessionId: z.number().int() }),
+  output: z.object({ branches: z.array(sessionBranchSchema) }),
+  run: async (actor, { sessionId }) => {
+    await requireEntity(actor, "session", sessionId, "viewer");
+    return { branches: await getSessionBranches(sessionId) };
+  },
+});
+
 const listCommitsTool = defineTool({
   name: "list_commits",
   title: "List session commits",
   description:
-    "A session's dit commits, newest first, each with the saves it covers and `timeInSet`, the seconds the set was open across that window. " +
-    "Pass `branch` to keep one branch's commits (an unknown branch answers none) and `since` (an ISO instant) to keep those committed after it.",
+    "A session's dit commits across active branches, newest first, each with the saves it covers and `timeInSet`, the seconds the set was open across that window. " +
+    "Pass `branch` to keep one branch's commits (an unknown branch answers none), `since` (an ISO instant) to keep those committed after it, or `before` (a commit id) to page older commits.",
   scope: "read",
   idempotent: true,
   input: savesQuerySchema.extend({
     sessionId: z.number().int(),
     branch: z.string().optional(),
     since: z.iso.datetime({ offset: true }).optional(),
+    before: z.number().int().positive().optional(),
   }),
   output: z.object({ commits: z.array(sessionCommitSchema) }),
-  run: async (actor, { sessionId, branch, since, limit }) => {
+  run: async (actor, { sessionId, branch, since, before, limit }) => {
     await requireEntity(actor, "session", sessionId, "viewer");
     return {
       commits: await getSessionCommits(sessionId, limit, {
         branch,
         since: since === undefined ? undefined : new Date(since),
+        before,
       }),
     };
   },
@@ -128,6 +174,8 @@ const diffCommitsTool = defineTool({
 
 export const REPO_TOOLS = [
   listReposTool,
+  getRepoTool,
+  listBranchesTool,
   listCommitsTool,
   getCommitTool,
   diffCommitsTool,

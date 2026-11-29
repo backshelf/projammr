@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "../index.js";
 import { branches, commits, repos } from "../schema/repos.js";
 import type { SampleRef } from "../schema/samples.js";
@@ -24,12 +24,13 @@ export async function repoName(repoId: number): Promise<string | undefined> {
 }
 
 /**
- * Each set of the repo at the tip of its `main` branch: the session the set is
- * named after and the tip commit's own save with its content state. A set
- * with no `main` branch, or none with a commit yet, is not in the answer.
+ * Each set of the repo at the tip of its active `main` branch, falling back to
+ * its active `currentBranchId` when `main` has no commit yet. Soft-deleted
+ * branches are always skipped, and sets with no committed active branch are
+ * omitted.
  */
-export function mainTips(repoId: number) {
-  return db
+export async function mainTips(repoId: number) {
+  const rows = await db
     .select({
       sessionId: sessions.id,
       sessionName: sessions.name,
@@ -40,10 +41,22 @@ export function mainTips(repoId: number) {
     .from(sessions)
     .innerJoin(
       branches,
-      and(eq(branches.sessionId, sessions.id), eq(branches.name, "main"))
+      and(
+        eq(branches.sessionId, sessions.id),
+        isNull(branches.deletedAt),
+        or(eq(branches.name, "main"), eq(branches.id, sessions.currentBranchId))
+      )
     )
     .innerJoin(commits, eq(commits.id, branches.headCommitId))
     .innerJoin(saves, eq(saves.id, commits.saveId))
     .where(eq(sessions.repoId, repoId))
-    .orderBy(asc(sessions.id));
+    .orderBy(asc(sessions.id), sql`(${branches.name} <> 'main')`);
+
+  const bySession = new Map<number, (typeof rows)[number]>();
+  for (const row of rows) {
+    if (!bySession.has(row.sessionId)) {
+      bySession.set(row.sessionId, row);
+    }
+  }
+  return [...bySession.values()];
 }

@@ -20,6 +20,7 @@ import { collectionTracks } from "../schema/collections.js";
 import type { SaveSource } from "../schema/enums.js";
 import { entityLabels } from "../schema/labels.js";
 import { members } from "../schema/projects.js";
+import { branches } from "../schema/repos.js";
 import { saveMetaSchema, saveSchema } from "../schema/save-schemas.js";
 import {
   type NewSave,
@@ -112,15 +113,28 @@ export function saveFromSession(
   };
 }
 
-/** A session's save history, newest first. */
+export const sessionSaveSchema = saveSchema.extend({
+  /** The dit branch name this save was recorded on, or null for non-dit saves. */
+  branch: z.string().nullable(),
+});
+
+/** A session's save history, newest first, with each save's resolved branch name. */
 export async function getSessionSaves(sessionId: number, limit: number) {
   const rows = await db
-    .select()
+    .select({
+      save: saves,
+      branch: branches.name,
+    })
     .from(saves)
+    .leftJoin(branches, eq(branches.id, saves.branchId))
     .where(eq(saves.sessionId, sessionId))
     .orderBy(desc(saves.fileUpdatedAt))
     .limit(limit);
-  return withCurrentMachineNames(rows);
+  const named = await withCurrentMachineNames(rows.map(({ save }) => save));
+  return rows.map(({ branch }, index) => ({
+    ...named[index]!,
+    branch,
+  }));
 }
 
 /** One local day's worth of save activity, bucketed in the caller's zone. */

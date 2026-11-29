@@ -309,12 +309,100 @@ describe("repo tools over /api/mcp", () => {
     );
   });
 
+  it("get_repo returns one repo with its sets and active branch metadata", async () => {
+    suite.requireProject();
+    const { set, c2, second } = await seedHistory("Get repo");
+    const token = await mintMcpToken(owner, ["read"]);
+
+    const { body } = await callTool(token, "get_repo", {
+      repoId: set.repoId,
+    });
+    const repo = contentOf<{
+      id: number;
+      sets: {
+        ditSetId: string;
+        sessionId: number;
+        relativePath: string;
+        currentBranch: string | null;
+        branches: {
+          name: string;
+          headCommitHash: string | null;
+          saveHash: string | null;
+        }[];
+      }[];
+    }>(body);
+    expect(repo.id).toBe(set.repoId);
+    expect(repo.sets).toEqual([
+      expect.objectContaining({
+        ditSetId: set.ditSetId,
+        sessionId: set.sessionId,
+        relativePath: "Get repo.als",
+        currentBranch: "side",
+        branches: [
+          expect.objectContaining({
+            name: "main",
+            headCommitHash: c2.hash,
+            saveHash: second.hash,
+          }),
+          expect.objectContaining({
+            name: "side",
+          }),
+        ],
+      }),
+    ]);
+
+    const missing = await callTool(token, "get_repo", {
+      repoId: set.repoId + 1_000_000,
+    });
+    expect((missing.body as ToolResult).result.isError).toBe(true);
+    expect((missing.body as ToolResult).result.content[0]?.text).toContain(
+      "repo not found"
+    );
+  });
+
+  it("list_branches returns active branches with counts and current flag", async () => {
+    suite.requireProject();
+    const { set, c2 } = await seedHistory("List branches");
+    const token = await mintMcpToken(owner, ["read"]);
+
+    const { body } = await callTool(token, "list_branches", {
+      sessionId: set.sessionId,
+    });
+    const { branches: listed } = contentOf<{
+      branches: {
+        id: number;
+        name: string;
+        headCommitHash: string | null;
+        isCurrent: boolean;
+        commitCount: number;
+        saveCount: number;
+      }[];
+    }>(body);
+    expect(listed).toEqual([
+      expect.objectContaining({
+        name: "main",
+        headCommitHash: c2.hash,
+        isCurrent: false,
+        commitCount: 2,
+        saveCount: 2,
+      }),
+      expect.objectContaining({
+        name: "side",
+        isCurrent: true,
+        commitCount: 1,
+        saveCount: 1,
+      }),
+    ]);
+  });
+
   it("answers not found to a caller outside the project from every tool", async () => {
     suite.requireProject();
     const { set, firstCommitId } = await seedHistory("Outsider");
     const token = await mintMcpToken(outsider, ["read"]);
     const calls: [string, Record<string, unknown>, string][] = [
       ["list_repos", { projectId: suite.projectId }, "project not found"],
+      ["get_repo", { repoId: set.repoId }, "repo not found"],
+      ["list_branches", { sessionId: set.sessionId }, "session not found"],
       ["list_commits", { sessionId: set.sessionId }, "session not found"],
       ["get_commit", { id: firstCommitId }, "commit not found"],
       [

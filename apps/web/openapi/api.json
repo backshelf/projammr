@@ -7188,6 +7188,17 @@
                           }
                         ]
                       },
+                      "missingAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "projectId": {
                         "type": "integer",
                         "minimum": -2147483648,
@@ -7828,6 +7839,7 @@
                       "main",
                       "trackId",
                       "inboxDismissedAt",
+                      "missingAt",
                       "projectId",
                       "localFilepath",
                       "localFileCreatedAt",
@@ -20384,6 +20396,17 @@
                           }
                         ]
                       },
+                      "missingAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "projectId": {
                         "type": "integer",
                         "minimum": -2147483648,
@@ -20669,6 +20692,7 @@
                       "main",
                       "trackId",
                       "inboxDismissedAt",
+                      "missingAt",
                       "projectId",
                       "localFilepath",
                       "localFileCreatedAt",
@@ -22394,6 +22418,17 @@
                               }
                             ]
                           },
+                          "missingAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "projectId": {
                             "type": "integer",
                             "minimum": -2147483648,
@@ -22679,6 +22714,7 @@
                           "main",
                           "trackId",
                           "inboxDismissedAt",
+                          "missingAt",
                           "projectId",
                           "localFilepath",
                           "localFileCreatedAt",
@@ -25130,6 +25166,18 @@
                           }
                         ]
                       },
+                      "missingAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "ISO 8601 date-time string."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "localFilepath": {
                         "type": [
                           "string",
@@ -26247,6 +26295,17 @@
                         }
                       ]
                     },
+                    "missingAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "projectId": {
                       "type": "integer",
                       "minimum": -2147483648,
@@ -26605,6 +26664,7 @@
                     "main",
                     "trackId",
                     "inboxDismissedAt",
+                    "missingAt",
                     "projectId",
                     "localFilepath",
                     "localFileCreatedAt",
@@ -27119,6 +27179,12 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "branch": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -27141,7 +27207,8 @@
                       "viewOnly",
                       "unreadable",
                       "contentState",
-                      "branchId"
+                      "branchId",
+                      "branch"
                     ],
                     "additionalProperties": false
                   }
@@ -27304,6 +27371,17 @@
                       ]
                     },
                     "inboxDismissedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "missingAt": {
                       "anyOf": [
                         {
                           "type": "string",
@@ -27599,6 +27677,7 @@
                     "main",
                     "trackId",
                     "inboxDismissedAt",
+                    "missingAt",
                     "projectId",
                     "localFilepath",
                     "localFileCreatedAt",
@@ -27775,6 +27854,18 @@
                     ]
                   },
                   "inboxDismissedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "ISO 8601 date-time string."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "missingAt": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -28134,6 +28225,17 @@
                       ]
                     },
                     "inboxDismissedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "missingAt": {
                       "anyOf": [
                         {
                           "type": "string",
@@ -28995,6 +29097,12 @@
                         "null"
                       ]
                     },
+                    "currentBranchName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "openOn": {
                       "anyOf": [
                         {
@@ -29144,6 +29252,7 @@
                     "main",
                     "trackId",
                     "inboxDismissedAt",
+                    "missingAt",
                     "projectId",
                     "localFilepath",
                     "localFileCreatedAt",
@@ -29170,6 +29279,7 @@
                     "labels",
                     "artwork",
                     "repoName",
+                    "currentBranchName",
                     "openOn",
                     "samples",
                     "saveCount",
@@ -29356,6 +29466,17 @@
                       ]
                     },
                     "inboxDismissedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "missingAt": {
                       "anyOf": [
                         {
                           "type": "string",
@@ -29651,6 +29772,7 @@
                     "main",
                     "trackId",
                     "inboxDismissedAt",
+                    "missingAt",
                     "projectId",
                     "localFilepath",
                     "localFileCreatedAt",
@@ -29805,6 +29927,18 @@
                     ]
                   },
                   "inboxDismissedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "ISO 8601 date-time string."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "missingAt": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -32339,6 +32473,17 @@
                               }
                             ]
                           },
+                          "missingAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "projectId": {
                             "type": "integer",
                             "minimum": -2147483648,
@@ -32609,6 +32754,7 @@
                           "main",
                           "trackId",
                           "inboxDismissedAt",
+                          "missingAt",
                           "projectId",
                           "localFilepath",
                           "localFileCreatedAt",
@@ -33090,6 +33236,15 @@
                               "null"
                             ]
                           },
+                          "relativePath": {
+                            "type": "string"
+                          },
+                          "currentBranch": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "branches": {
                             "type": "array",
                             "items": {
@@ -33097,6 +33252,18 @@
                               "properties": {
                                 "name": {
                                   "type": "string"
+                                },
+                                "headCommitHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "saveHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "tip": {
                                   "anyOf": [
@@ -33131,6 +33298,8 @@
                               },
                               "required": [
                                 "name",
+                                "headCommitHash",
+                                "saveHash",
                                 "tip"
                               ],
                               "additionalProperties": false
@@ -33142,6 +33311,8 @@
                           "sessionId",
                           "sessionName",
                           "localFilepath",
+                          "relativePath",
+                          "currentBranch",
                           "branches"
                         ],
                         "additionalProperties": false
@@ -33327,6 +33498,15 @@
                               "null"
                             ]
                           },
+                          "relativePath": {
+                            "type": "string"
+                          },
+                          "currentBranch": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "branches": {
                             "type": "array",
                             "items": {
@@ -33334,6 +33514,18 @@
                               "properties": {
                                 "name": {
                                   "type": "string"
+                                },
+                                "headCommitHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "saveHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "tip": {
                                   "anyOf": [
@@ -33368,6 +33560,8 @@
                               },
                               "required": [
                                 "name",
+                                "headCommitHash",
+                                "saveHash",
                                 "tip"
                               ],
                               "additionalProperties": false
@@ -33379,6 +33573,8 @@
                           "sessionId",
                           "sessionName",
                           "localFilepath",
+                          "relativePath",
+                          "currentBranch",
                           "branches"
                         ],
                         "additionalProperties": false
@@ -33708,6 +33904,15 @@
                                 "null"
                               ]
                             },
+                            "relativePath": {
+                              "type": "string"
+                            },
+                            "currentBranch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "branches": {
                               "type": "array",
                               "items": {
@@ -33715,6 +33920,18 @@
                                 "properties": {
                                   "name": {
                                     "type": "string"
+                                  },
+                                  "headCommitHash": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "saveHash": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "tip": {
                                     "anyOf": [
@@ -33749,6 +33966,8 @@
                                 },
                                 "required": [
                                   "name",
+                                  "headCommitHash",
+                                  "saveHash",
                                   "tip"
                                 ],
                                 "additionalProperties": false
@@ -33760,6 +33979,8 @@
                             "sessionId",
                             "sessionName",
                             "localFilepath",
+                            "relativePath",
+                            "currentBranch",
                             "branches"
                           ],
                           "additionalProperties": false
@@ -34230,6 +34451,15 @@
                                 "null"
                               ]
                             },
+                            "relativePath": {
+                              "type": "string"
+                            },
+                            "currentBranch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "branches": {
                               "type": "array",
                               "items": {
@@ -34237,6 +34467,18 @@
                                 "properties": {
                                   "name": {
                                     "type": "string"
+                                  },
+                                  "headCommitHash": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "saveHash": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "tip": {
                                     "anyOf": [
@@ -34271,6 +34513,8 @@
                                 },
                                 "required": [
                                   "name",
+                                  "headCommitHash",
+                                  "saveHash",
                                   "tip"
                                 ],
                                 "additionalProperties": false
@@ -34282,6 +34526,8 @@
                             "sessionId",
                             "sessionName",
                             "localFilepath",
+                            "relativePath",
+                            "currentBranch",
                             "branches"
                           ],
                           "additionalProperties": false
@@ -34557,6 +34803,15 @@
                                 "null"
                               ]
                             },
+                            "relativePath": {
+                              "type": "string"
+                            },
+                            "currentBranch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "branches": {
                               "type": "array",
                               "items": {
@@ -34564,6 +34819,18 @@
                                 "properties": {
                                   "name": {
                                     "type": "string"
+                                  },
+                                  "headCommitHash": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "saveHash": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "tip": {
                                     "anyOf": [
@@ -34598,6 +34865,8 @@
                                 },
                                 "required": [
                                   "name",
+                                  "headCommitHash",
+                                  "saveHash",
                                   "tip"
                                 ],
                                 "additionalProperties": false
@@ -34609,6 +34878,8 @@
                             "sessionId",
                             "sessionName",
                             "localFilepath",
+                            "relativePath",
+                            "currentBranch",
                             "branches"
                           ],
                           "additionalProperties": false
@@ -34744,7 +35015,7 @@
         "tags": [
           "Repos"
         ],
-        "summary": "A session's branches, each with the hash of its head commit",
+        "summary": "A session's active branches, each with its head commit hash, current flag, and commit and save stats",
         "responses": {
           "200": {
             "description": "Branches fetched",
@@ -34755,6 +35026,11 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
                       "name": {
                         "type": "string"
                       },
@@ -34763,11 +35039,52 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "isCurrent": {
+                        "type": "boolean"
+                      },
+                      "lastCommitAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lastSaveAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "commitCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "saveCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
+                      "id",
                       "name",
-                      "headCommitHash"
+                      "headCommitHash",
+                      "isCurrent",
+                      "lastCommitAt",
+                      "lastSaveAt",
+                      "commitCount",
+                      "saveCount"
                     ],
                     "additionalProperties": false
                   }
@@ -34859,8 +35176,8 @@
         "tags": [
           "Repos"
         ],
-        "summary": "A session's commits, newest first",
-        "description": "A session's commits, newest first. Each carries the saves it covers, its author's name and its sample counts. `branch` keeps one branch's commits; `limit` takes up to 500.",
+        "summary": "A session's commits across active branches, newest first",
+        "description": "A session's commits across active branches, newest first. Each carries the saves it covers, its author's name and its sample counts. `branch` keeps one active branch's commits; `before` pages older commits before that commit id; `limit` takes up to 500.",
         "responses": {
           "200": {
             "description": "Commits fetched",
@@ -35473,6 +35790,15 @@
             "name": "branch",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
             }
           }
         ]
@@ -138399,7 +138725,7 @@
           "Repos"
         ],
         "summary": "A commit's own record",
-        "description": "A commit's own record: its hash and its parent's, the hash of the save it names, its message, kind and time, the branch it is on, and the set and session it belongs to. `ditSetId` is the set's identity in dit, null when the session has none.",
+        "description": "A commit's own record: its hash and its parent's, the hash of the save it names, its message, kind and time, the branch it is on, and the repo, project, set and session it belongs to. `ditSetId` is the set's identity in dit, null when the session has none.",
         "responses": {
           "200": {
             "description": "The commit",
@@ -138456,6 +138782,14 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "repoName": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "sessionId": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -138476,6 +138810,8 @@
                     "branch",
                     "ditSetId",
                     "repoId",
+                    "repoName",
+                    "projectId",
                     "sessionId",
                     "sessionName"
                   ],
@@ -139233,6 +139569,15 @@
                               "null"
                             ]
                           },
+                          "relativePath": {
+                            "type": "string"
+                          },
+                          "currentBranch": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "branches": {
                             "type": "array",
                             "items": {
@@ -139240,6 +139585,18 @@
                               "properties": {
                                 "name": {
                                   "type": "string"
+                                },
+                                "headCommitHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "saveHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "tip": {
                                   "anyOf": [
@@ -139274,6 +139631,8 @@
                               },
                               "required": [
                                 "name",
+                                "headCommitHash",
+                                "saveHash",
                                 "tip"
                               ],
                               "additionalProperties": false
@@ -139285,6 +139644,8 @@
                           "sessionId",
                           "sessionName",
                           "localFilepath",
+                          "relativePath",
+                          "currentBranch",
                           "branches"
                         ],
                         "additionalProperties": false
@@ -139555,6 +139916,15 @@
                               "null"
                             ]
                           },
+                          "relativePath": {
+                            "type": "string"
+                          },
+                          "currentBranch": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "branches": {
                             "type": "array",
                             "items": {
@@ -139562,6 +139932,18 @@
                               "properties": {
                                 "name": {
                                   "type": "string"
+                                },
+                                "headCommitHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "saveHash": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "tip": {
                                   "anyOf": [
@@ -139596,6 +139978,8 @@
                               },
                               "required": [
                                 "name",
+                                "headCommitHash",
+                                "saveHash",
                                 "tip"
                               ],
                               "additionalProperties": false
@@ -139607,6 +139991,8 @@
                           "sessionId",
                           "sessionName",
                           "localFilepath",
+                          "relativePath",
+                          "currentBranch",
                           "branches"
                         ],
                         "additionalProperties": false
@@ -140057,6 +140443,193 @@
                 "required": [
                   "ditSetId",
                   "fileName"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{id}/sets/{setId}/rename": {
+      "post": {
+        "operationId": "postApiReposByIdSetsBySetIdRename",
+        "tags": [
+          "Repos"
+        ],
+        "summary": "Rename an adopted set's session while preserving its lineage and track link",
+        "description": "Rename an adopted set's session while preserving its lineage and track link. Updates the session name to the file stem of `newFileName`, optionally updates `localFilepath`, and clears `missingAt`.",
+        "responses": {
+          "200": {
+            "description": "Set renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessionId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "ditSetId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "localFilepath": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "ditSetId",
+                    "name",
+                    "localFilepath"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "setId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "newFileName": {
+                    "type": "string"
+                  },
+                  "localFilepath": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  }
+                },
+                "required": [
+                  "newFileName"
                 ]
               }
             }
@@ -141439,6 +142012,363 @@
             }
           }
         }
+      }
+    },
+    "/api/repos/{id}/sets/{setId}/branches/{branch}": {
+      "patch": {
+        "operationId": "patchApiReposByIdSetsBySetIdBranchesByBranch",
+        "tags": [
+          "Repos"
+        ],
+        "summary": "Rename an active branch of an adopted set",
+        "description": "Rename an active branch of an adopted set. Refuses `main` or invalid branch names with 400, active-name collisions with 409, and missing sets or branches with 404.",
+        "responses": {
+          "200": {
+            "description": "Branch renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "headCommitHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "headCommitHash"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "setId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "branch",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteApiReposByIdSetsBySetIdBranchesByBranch",
+        "tags": [
+          "Repos"
+        ],
+        "summary": "Soft-delete an active branch of an adopted set",
+        "description": "Soft-delete an active branch of an adopted set. Refuses `main` with 400. Preserves all commits, saves and time segments, and recalculates `currentBranchId` when the deleted branch was current.",
+        "responses": {
+          "204": {
+            "description": "Branch soft-deleted"
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "setId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "branch",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ]
       }
     },
     "/api/repos/{id}/objects/missing": {

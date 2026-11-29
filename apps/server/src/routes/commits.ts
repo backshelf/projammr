@@ -33,8 +33,8 @@ export function commitRoutes(): Hono<AuthedEnv> {
       description:
         "A commit's own record: its hash and its parent's, the hash of the " +
         "save it names, its message, kind and time, the branch it is on, and " +
-        "the set and session it belongs to. `ditSetId` is the set's identity " +
-        "in dit, null when the session has none.",
+        "the repo, project, set and session it belongs to. `ditSetId` is the " +
+        "set's identity in dit, null when the session has none.",
       responses: {
         200: json(commitRecordSchema, "The commit"),
         ...errors(400, 404),
