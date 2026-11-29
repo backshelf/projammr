@@ -426,9 +426,8 @@ impl<'a> ObjectFetcher<'a> {
                 Some(HISTORY_PAGE),
             )?;
             let count = rows.len();
-            let mut min_id: Option<i64> = None;
+            let last_id = rows.last().map(|row| row.id);
             for row in rows {
-                min_id = Some(min_id.map_or(row.id, |cur| cur.min(row.id)));
                 if let Ok(id) = row.hash.parse() {
                     let parent = row.parent_hash.as_deref().and_then(|p| p.parse().ok());
                     let save = row.save_hash.as_deref().and_then(|s| s.parse().ok());
@@ -438,7 +437,7 @@ impl<'a> ObjectFetcher<'a> {
             if count < HISTORY_PAGE {
                 break;
             }
-            let Some(next_before) = min_id else {
+            let Some(next_before) = last_id else {
                 break;
             };
             if before == Some(next_before) {

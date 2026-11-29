@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::branch::rename_no_overwrite;
 use super::checkout::branch_file_name;
 use super::layout::DIT_DIR;
-use super::refs::{check_set_id, write_sets};
+use super::refs::{MAIN_BRANCH, check_set_id, write_sets};
 use super::{Repo, RepoError, io_error};
 use crate::meta::{SetMeta, TrackKind};
 
@@ -64,8 +64,8 @@ impl Repo {
             });
         }
 
-        if let Some((owner, _)) = sets.resolve(&new_rel)
-            && owner != set_id
+        if let Some((owner, branch)) = sets.resolve(&new_rel)
+            && (owner != set_id || branch != MAIN_BRANCH)
         {
             return Err(RepoError::SetPathInUse(new_rel));
         }

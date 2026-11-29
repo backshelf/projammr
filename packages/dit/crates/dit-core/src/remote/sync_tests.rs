@@ -902,3 +902,156 @@ fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
     assert_eq!(linked_new.track_id, 203);
     assert!(linked_new.created);
 }
+
+#[test]
+fn clone_paginates_session_commits_using_tail_row_id_when_ids_are_out_of_order() {
+    let (_src_root, src) = repo();
+    let s1 = save_main(&src, &xml(1, 2, "v1"));
+    let set = set_id(&src);
+    let c1 = user_commit(&src, &set, "main", "c1");
+    let s2 = save_main(&src, &xml(1, 2, "v2"));
+    let c2 = user_commit(&src, &set, "main", "c2");
+    let s3 = save_main(&src, &xml(1, 2, "v3"));
+    let c3 = user_commit(&src, &set, "main", "c3");
+
+    // Build a 500-row first page ordered by (committedAt DESC, id DESC) where
+    // the tail row (c2) was pushed later and therefore has a higher `id` (900)
+    // than earlier rows in the page (ids 10..507). Keyset pagination MUST pass
+    // `before=900` (the tail row's id), NOT `before=10` (min id).
+    let mut page1 = Vec::with_capacity(500);
+    page1.push(json!({
+        "id": 500,
+        "hash": c3.to_string(),
+        "parentHash": c2.to_string(),
+        "saveHash": s3.to_string(),
+        "branch": "main",
+        "message": "c3",
+        "kind": "user",
+        "committedAt": "2026-11-29T03:00:00.000Z",
+        "author": "Ada",
+    }));
+    for idx in 0..498i64 {
+        page1.push(json!({
+            "id": 10 + idx,
+            "hash": format!("{:064x}", 1000 + idx),
+            "parentHash": null,
+            "saveHash": null,
+            "branch": "other",
+            "message": "other branch",
+            "kind": "user",
+            "committedAt": "2026-11-29T02:00:00.000Z",
+            "author": "Ada",
+        }));
+    }
+    page1.push(json!({
+        "id": 900,
+        "hash": c2.to_string(),
+        "parentHash": c1.to_string(),
+        "saveHash": s2.to_string(),
+        "branch": "main",
+        "message": "c2",
+        "kind": "user",
+        "committedAt": "2026-11-29T01:00:00.000Z",
+        "author": "Ada",
+    }));
+    assert_eq!(page1.len(), 500);
+
+    let page2 = vec![json!({
+        "id": 50,
+        "hash": c1.to_string(),
+        "parentHash": null,
+        "saveHash": s1.to_string(),
+        "branch": "main",
+        "message": "c1",
+        "kind": "user",
+        "committedAt": "2026-11-29T00:00:00.000Z",
+        "author": "Ada",
+    })];
+
+    let store = src.store().clone();
+    let set_clone = set.clone();
+    let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/repos/7") => Reply::json(
+            200,
+            json!({
+                "id": REPO_ID,
+                "projectId": PROJECT_ID,
+                "name": "Paged Song",
+                "pushSamples": false,
+                "pushSamplesForced": false,
+                "sets": [{
+                    "ditSetId": set_clone,
+                    "sessionId": 77,
+                    "sessionName": "Song",
+                    "relativePath": "Song.tset",
+                    "currentBranch": "main",
+                    "branches": [{
+                        "name": "main",
+                        "headCommitHash": c3.to_string(),
+                        "saveHash": s3.to_string(),
+                        "tip": {
+                            "commitId": 500,
+                            "message": "c3",
+                            "committedAt": "2026-11-29T03:00:00.000Z"
+                        }
+                    }]
+                }]
+            })
+            .to_string(),
+        ),
+        ("GET", "/api/sessions/77/commits") => {
+            if req.path.contains("before=900") {
+                Reply::json(200, json!(page2).to_string())
+            } else if !req.path.contains("before=") {
+                Reply::json(200, json!(page1).to_string())
+            } else {
+                Reply::json(
+                    400,
+                    json!({"error": format!("unexpected cursor in {}", req.path)}).to_string(),
+                )
+            }
+        }
+        ("POST", "/api/repos/7/objects/fetch") => {
+            let body = req.json();
+            let mut out = Vec::new();
+            for h in body["hashes"].as_array().unwrap() {
+                let id: ObjectId = h.as_str().unwrap().parse().unwrap();
+                let (kind, _) = store.get(&id).unwrap();
+                let frame = store.raw(&id).unwrap();
+                out.extend_from_slice(id.as_bytes());
+                out.push(kind.as_byte());
+                out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                out.extend_from_slice(&frame);
+            }
+            Reply::bytes(200, out)
+        }
+        _ => Reply::json(404, json!({"error": req.path}).to_string()),
+    });
+
+    let remote = remote_to(&server);
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Paged Song");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+
+    // Verify page 2 used the tail row's id (`before=900`) and all 3 commits arrived.
+    let commit_queries: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| r.path_only() == "/api/sessions/77/commits")
+        .map(|r| r.path.clone())
+        .collect();
+    assert_eq!(
+        commit_queries,
+        vec![
+            "/api/sessions/77/commits?limit=500",
+            "/api/sessions/77/commits?limit=500&before=900",
+        ]
+    );
+
+    let cloned = Repo::open(&target, &registry()).unwrap();
+    let history = cloned.history(&set, "main").unwrap();
+    assert_eq!(
+        history.iter().map(|h| h.id).collect::<Vec<_>>(),
+        vec![c3, c2, c1]
+    );
+}

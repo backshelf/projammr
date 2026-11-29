@@ -297,6 +297,12 @@ fn rename_set_preserves_history_and_handles_branch_files() {
     assert_eq!(history[0].commit.save, s2);
     assert_eq!(history[1].id, c1);
 
+    // Cannot rename a set's main path onto one of its own branch files.
+    assert_eq!(
+        repo.rename_set(&set, Path::new("Renamed Song @alt.tset"), false),
+        Err(RepoError::SetPathInUse("Renamed Song @alt.tset".into()))
+    );
+
     // Another set at another path cannot be overwritten by rename_set.
     let other_file = repo.root().join("Other.tset");
     write_set(&other_file, &xml(9, 9, "other"));
