@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { activity } from "../db/schema/activity.js";
+import { saves } from "../db/schema/saves.js";
 import { sessions } from "../db/schema/sessions.js";
 import {
   adoptNewSet,
@@ -819,12 +820,29 @@ describe("repo reads with branches and tips", () => {
           {
             name: "idea",
             headCommitHash: null,
-            saveHash: sIdea.hash,
+            saveHash: null,
             tip: null,
           },
         ],
       }),
     ]);
+
+    // Once a branch without a commit holds a stored save, saveHash reports it.
+    await db
+      .update(saves)
+      .set({ contentState: "stored" })
+      .where(and(eq(saves.sessionId, sessionId), eq(saves.hash, sIdea.hash)));
+    const afterStored = (await (
+      await request("viewer", `/repos/${repo.id}`)
+    ).json()) as typeof body;
+    expect(
+      afterStored.sets[0]?.branches.find((b) => b.name === "idea")
+    ).toEqual({
+      name: "idea",
+      headCommitHash: null,
+      saveHash: sIdea.hash,
+      tip: null,
+    });
 
     // Session detail exposes currentBranchName and missingAt (patchable via PATCH /sessions/:id).
     const beforeMissing = await (

@@ -227,7 +227,7 @@ function relativeSetPath(
   return fallback;
 }
 
-/** The newest non-null save hash per branch for branches without a head commit save hash. */
+/** The newest stored save hash per branch for branches without a head commit save hash. */
 async function latestBranchSaveHashes(
   branchIds: readonly number[]
 ): Promise<Map<number, string>> {
@@ -238,7 +238,13 @@ async function latestBranchSaveHashes(
       hash: saves.hash,
     })
     .from(saves)
-    .where(and(inArray(saves.branchId, [...branchIds]), isNotNull(saves.hash)))
+    .where(
+      and(
+        inArray(saves.branchId, [...branchIds]),
+        eq(saves.contentState, "stored"),
+        isNotNull(saves.hash)
+      )
+    )
     .orderBy(saves.branchId, desc(saves.fileUpdatedAt), desc(saves.id));
   return new Map(
     rows.flatMap((row) =>
