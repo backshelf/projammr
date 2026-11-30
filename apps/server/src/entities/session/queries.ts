@@ -980,30 +980,24 @@ export async function getSessionsPage(
       with: {
         priority: { columns: priorityLevelColumns },
         track: {
-          columns: { id: true, title: true },
+          columns: { id: true, title: true, archivedAt: true },
           with: { collections: { columns: { id: true, title: true } } },
         },
       },
     })
   );
   const hydratedIds = hydrated.map((r) => r.id);
-  const [labelsBySession, archivedRows, statsBySession] = await Promise.all([
+  const [labelsBySession, statsBySession] = await Promise.all([
     getEntityLabelsBatch("session", hydratedIds),
-    hydratedIds.length === 0
-      ? []
-      : db
-          .select({ id: sessions.id, archived: sessionArchived })
-          .from(sessions)
-          .where(inArray(sessions.id, hydratedIds)),
     sessionSaveStats(hydratedIds),
   ]);
-  const archivedIds = new Set(
-    archivedRows.filter((r) => r.archived).map((r) => r.id)
-  );
-  const rows = hydrated.map((row) => ({
+  const rows = hydrated.map(({ track, ...row }) => ({
     ...row,
+    track: track
+      ? { id: track.id, title: track.title, collections: track.collections }
+      : null,
     labels: labelsBySession.get(row.id) ?? [],
-    archived: archivedIds.has(row.id),
+    archived: track?.archivedAt != null,
     inDit: row.repoId != null,
     lastSaveAt: statsBySession.get(row.id)?.lastSaveAt ?? null,
     saveCount: statsBySession.get(row.id)?.saveCount ?? 0,

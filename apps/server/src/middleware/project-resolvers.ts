@@ -166,9 +166,7 @@ export const resolveAssetRoute: ProjectIdResolver = async (c) => {
   const seg = segments(c);
   if (seg[2] === "project") {
     const projectId = positiveInt(seg[3]);
-    return projectId == null
-      ? null
-      : projectScope(await ENTITIES.project.projectIdFor(projectId));
+    return projectId == null ? null : projectScope(projectId);
   }
 
   const id = pathId(c);
@@ -236,11 +234,9 @@ const SETTINGS_SCOPES: Record<
   (id: string | undefined, userId: string) => Promise<Scope> | Scope
 > = {
   user: (id) => (id === undefined ? null : { kind: "user", id }),
-  project: async (id) => {
+  project: (id) => {
     const projectId = positiveInt(id);
-    return projectId == null
-      ? null
-      : projectScope(await ENTITIES.project.projectIdFor(projectId));
+    return projectId == null ? null : projectScope(projectId);
   },
   instance: async (id, userId) =>
     (id === undefined || id === INSTANCE_TARGET_ID) &&
@@ -302,9 +298,7 @@ export const resolveImageRoute: ProjectIdResolver = async (c, userId) => {
   }
   if (seg[2] === "project") {
     const projectId = positiveInt(seg[3]);
-    return projectId == null
-      ? null
-      : projectScope(await ENTITIES.project.projectIdFor(projectId));
+    return projectId == null ? null : projectScope(projectId);
   }
 
   if (seg[2] === "parent") {

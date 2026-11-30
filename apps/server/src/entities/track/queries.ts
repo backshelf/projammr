@@ -1162,75 +1162,9 @@ export async function getTracksPage(
           .groupBy(trackAudios.trackId)
       : Promise.resolve([]);
 
-  const [
-    labelsByTrack,
-    numberRows,
-    relationsByTrack,
-    duplicateVersionRows,
-    saveStats,
-    fieldValues,
-    hasNotesRows,
-    lyricsRows,
-    audioCountRows,
-  ] = await Promise.all([
-    getEntityLabelsBatch("track", hydratedIds),
-    numberRowsQuery,
-    getTrackRelationEdgesBatch(hydratedIds),
-    duplicateVersionsQuery,
-    trackSaveStats(hydratedIds),
-    valuesFor("track", hydratedIds),
-    hasNotesRowsQuery,
-    lyricsRowsQuery,
-    audioCountRowsQuery,
-  ]);
-
-  const trackNumbers = new Map<number, number | null>(
-    numberRows.map((r) => [r.trackId, r.trackNumber])
-  );
-  const duplicateVersions = new Map<number, number>(
-    duplicateVersionRows.map((r) => [r.id, r.version])
-  );
-  const tracksWithNotes = new Set<number>(hasNotesRows.map((r) => r.id));
-  const tracksWithLyrics = new Set<number>(
-    lyricsRows.flatMap((r) => (r.trackId != null ? [r.trackId] : []))
-  );
-  const audioCounts = new Map<number, number>(
-    audioCountRows.map((r) => [r.trackId, r.audioCount])
-  );
-  const rows = hydrated.map(({ primaryAudio, ...row }) => ({
-    ...row,
-    lufs: primaryAudio?.lufs ?? null,
-    duplicateOfVersion:
-      primaryAudio?.duplicateOfId != null
-        ? (duplicateVersions.get(primaryAudio.duplicateOfId) ?? null)
-        : null,
-    lastSaveAt: saveStats.get(row.id)?.lastSaveAt ?? null,
-    saveCount: saveStats.get(row.id)?.saveCount ?? 0,
-    hasNotes: tracksWithNotes.has(row.id),
-    hasLyrics: tracksWithLyrics.has(row.id),
-    audioCount: audioCounts.get(row.id) ?? 0,
-    ...deriveTrackMusicMeta(row.sessions),
-    relations: relationsByTrack.get(row.id) ?? [],
-    labels: labelsByTrack.get(row.id) ?? [],
-    ...(query.collection != null
-      ? { trackNumber: trackNumbers.get(row.id) ?? null }
-      : {}),
-    fields: fieldValues.get(row.id) ?? {},
-  }));
-
-  // Each facet counts a different column against its own filter set, so all
-  // of them go out as one round.
-  const [
-    status,
-    priority,
-    collectionRows,
-    relationRows,
-    anyRelationRows,
-    labelRows,
-    artistRows,
-    explicit,
-    fieldFacets,
-  ] = await Promise.all([
+  // Facets do not depend on row hydration, so launch them alongside the
+  // hydration lookups instead of waiting a full sequential round.
+  const facetsPromise = Promise.all([
     facetCounts(tracks.statusId, tracks, whereExcept("status")),
     facetCounts(tracks.priorityId, tracks, whereExcept("priority")),
     db
@@ -1276,6 +1210,74 @@ export async function getTracksPage(
     // Each field facet leaves out its own field's filter itself.
     fields.facets(whereExcept("fields")),
   ]);
+
+  const [
+    labelsByTrack,
+    numberRows,
+    relationsByTrack,
+    duplicateVersionRows,
+    saveStats,
+    fieldValues,
+    hasNotesRows,
+    lyricsRows,
+    audioCountRows,
+    [
+      status,
+      priority,
+      collectionRows,
+      relationRows,
+      anyRelationRows,
+      labelRows,
+      artistRows,
+      explicit,
+      fieldFacets,
+    ],
+  ] = await Promise.all([
+    getEntityLabelsBatch("track", hydratedIds),
+    numberRowsQuery,
+    getTrackRelationEdgesBatch(hydratedIds),
+    duplicateVersionsQuery,
+    trackSaveStats(hydratedIds),
+    valuesFor("track", hydratedIds),
+    hasNotesRowsQuery,
+    lyricsRowsQuery,
+    audioCountRowsQuery,
+    facetsPromise,
+  ]);
+
+  const trackNumbers = new Map<number, number | null>(
+    numberRows.map((r) => [r.trackId, r.trackNumber])
+  );
+  const duplicateVersions = new Map<number, number>(
+    duplicateVersionRows.map((r) => [r.id, r.version])
+  );
+  const tracksWithNotes = new Set<number>(hasNotesRows.map((r) => r.id));
+  const tracksWithLyrics = new Set<number>(
+    lyricsRows.flatMap((r) => (r.trackId != null ? [r.trackId] : []))
+  );
+  const audioCounts = new Map<number, number>(
+    audioCountRows.map((r) => [r.trackId, r.audioCount])
+  );
+  const rows = hydrated.map(({ primaryAudio, ...row }) => ({
+    ...row,
+    lufs: primaryAudio?.lufs ?? null,
+    duplicateOfVersion:
+      primaryAudio?.duplicateOfId != null
+        ? (duplicateVersions.get(primaryAudio.duplicateOfId) ?? null)
+        : null,
+    lastSaveAt: saveStats.get(row.id)?.lastSaveAt ?? null,
+    saveCount: saveStats.get(row.id)?.saveCount ?? 0,
+    hasNotes: tracksWithNotes.has(row.id),
+    hasLyrics: tracksWithLyrics.has(row.id),
+    audioCount: audioCounts.get(row.id) ?? 0,
+    ...deriveTrackMusicMeta(row.sessions),
+    relations: relationsByTrack.get(row.id) ?? [],
+    labels: labelsByTrack.get(row.id) ?? [],
+    ...(query.collection != null
+      ? { trackNumber: trackNumbers.get(row.id) ?? null }
+      : {}),
+    fields: fieldValues.get(row.id) ?? {},
+  }));
 
   const collection: Record<string, number> = {};
   for (const r of collectionRows) collection[String(r.key)] = r.value;

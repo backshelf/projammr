@@ -91,6 +91,9 @@ export const saves = pgTable(
     index("save_hash")
       .on(t.hash)
       .where(sql`${t.hash} is not null`),
+    index("save_stored_file_updated")
+      .on(t.fileUpdatedAt)
+      .where(sql`${t.contentState} = 'stored'`),
   ]
 );
 

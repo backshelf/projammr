@@ -143,6 +143,7 @@ describe("the session revisions to saves migration", () => {
         "save_project_time",
         "save_session_hash",
         "save_session_time",
+        "save_stored_file_updated",
       ]);
     });
   }, 30_000);

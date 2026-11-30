@@ -371,7 +371,7 @@ export type StaticFileRecord = {
 export async function getStaticFileByKey(
   key: string
 ): Promise<StaticFileRecord | undefined> {
-  const [result] = await unionAll(
+  const selectAsset = () =>
     db
       .select({
         kind: sql<StaticFileKind>`'asset'`.as("kind"),
@@ -385,7 +385,9 @@ export async function getStaticFileByKey(
         projectId: sql<number | null>`${assets.projectId}`.as("project_id"),
       })
       .from(assets)
-      .where(eq(assets.assetPath, key)),
+      .where(eq(assets.assetPath, key));
+
+  const selectImage = () =>
     db
       .select({
         kind: sql<StaticFileKind>`'image'`.as("kind"),
@@ -398,14 +400,16 @@ export async function getStaticFileByKey(
         projectId: images.projectId,
       })
       .from(images)
-      .where(eq(images.assetPath, key)),
+      .where(eq(images.assetPath, key));
+
+  const selectAnalysis = () =>
     db
       .select({
         kind: sql<StaticFileKind>`'analysis'`.as("kind"),
         id: trackAudios.id,
         name: sql<string>`'spectrogram.png'`.as("name"),
         type: sql<string>`'image/png'`.as("type"),
-        // Filled in below, once the union has picked this branch.
+        // Filled in below, once the branch matches.
         size: sql<number>`0`.as("size"),
         assetPath: sql<string>`${trackAudios.spectrogramKey}`.as("asset_path"),
         scope: sql<ImageScope>`'project'::image_scope`.as("scope"),
@@ -413,8 +417,25 @@ export async function getStaticFileByKey(
       })
       .from(trackAudios)
       .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
-      .where(eq(trackAudios.spectrogramKey, key))
-  ).limit(1);
+      .where(eq(trackAudios.spectrogramKey, key));
+
+  // Keys are prefixed by their storage directory (`assets/`, `images/`,
+  // `analysis/`), so dispatch straight to the single owning table and fall
+  // back to the 3-way union only for unprefixed keys.
+  let result: StaticFileRecord | undefined;
+  if (key.startsWith("assets/")) {
+    [result] = await selectAsset().limit(1);
+  } else if (key.startsWith("images/")) {
+    [result] = await selectImage().limit(1);
+  } else if (key.startsWith("analysis/")) {
+    [result] = await selectAnalysis().limit(1);
+  } else {
+    [result] = await unionAll(
+      selectAsset(),
+      selectImage(),
+      selectAnalysis()
+    ).limit(1);
+  }
 
   if (!result || result.kind !== "analysis") return result;
 

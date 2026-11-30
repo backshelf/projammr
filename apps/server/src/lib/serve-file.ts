@@ -1,6 +1,11 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { readStoredStream, storedFileStat } from "./storage.js";
+import {
+  readStoredStream,
+  storageBackend,
+  storedFilePath,
+  storedFileStat,
+} from "./storage.js";
 
 /**
  * How a file on disk is handed to the browser. The type is the caller's to
@@ -20,6 +25,9 @@ export interface FileResponseOptions {
   attachment: boolean;
   /** Headers on every response, such as `ETag` and `Cache-Control`. */
   headers?: Record<string, string>;
+  /** Known byte length when the caller just verified existence (avoids a
+   *  redundant `stat` / S3 `HEAD` round-trip). */
+  size?: number;
 }
 
 /**
@@ -75,13 +83,30 @@ export function contentDisposition(
  * `Range` support (206 for a satisfiable span, 416 for one past the end). A
  * file that is missing is a 404: the row that names it has outlived the bytes.
  */
+function storedBody(
+  key: string,
+  range?: readonly [start: number, end: number]
+): BodyInit {
+  // On local storage, handing Bun a `BunFile` (or slice) directly lets
+  // `Bun.serve` stream via kernel `sendfile(2)` without JS chunk copies.
+  if (storageBackend().kind === "local") {
+    const file = Bun.file(storedFilePath(key));
+    return range ? file.slice(range[0], range[1] + 1) : file;
+  }
+  return readStoredStream(key, range);
+}
+
 export async function fileResponse(
   c: Context,
   key: string,
   options: FileResponseOptions
 ): Promise<Response> {
-  const info = await storedFileStat(key);
-  if (!info) throw new HTTPException(404);
+  let size = options.size;
+  if (size === undefined) {
+    const info = await storedFileStat(key);
+    if (!info) throw new HTTPException(404);
+    size = info.size;
+  }
 
   const { type, attachment } = options;
   const headers = {
@@ -95,29 +120,29 @@ export async function fileResponse(
     ),
   };
 
-  const range = byteRange(c.req.header("range"), info.size);
+  const range = byteRange(c.req.header("range"), size);
   if (range === "unsatisfiable") {
     return c.body(null, 416, {
       ...headers,
-      "Content-Range": `bytes */${info.size}`,
+      "Content-Range": `bytes */${size}`,
     });
   }
   if (range) {
     const [start, end] = range;
-    return new Response(readStoredStream(key, [start, end]), {
+    return new Response(storedBody(key, [start, end]), {
       status: 206,
       headers: {
         ...headers,
-        "Content-Range": `bytes ${start}-${end}/${info.size}`,
+        "Content-Range": `bytes ${start}-${end}/${size}`,
         "Content-Length": String(end - start + 1),
       },
     });
   }
 
-  return new Response(readStoredStream(key), {
+  return new Response(storedBody(key), {
     headers: {
       ...headers,
-      "Content-Length": String(info.size),
+      "Content-Length": String(size),
     },
   });
 }

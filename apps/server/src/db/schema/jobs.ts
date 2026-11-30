@@ -80,6 +80,9 @@ export const jobs = pgTable(
   (t) => [
     index("jobs_project_status").on(t.projectId, t.status),
     index("jobs_finished_at").on(t.projectId, t.finishedAt),
+    index("jobs_kind_subject_status").on(t.kind, t.subjectId, t.status),
+    index("jobs_kind_status").on(t.kind, t.status),
+    index("jobs_finished_at_all").on(t.finishedAt),
   ]
 );
 

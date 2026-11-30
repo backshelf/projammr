@@ -75,8 +75,20 @@ app.get(
     404
   ),
   validator("query", contextQuerySchema),
-  async (c) =>
-    respond(c, effectiveSettingsSchema, await effectiveFor(await contextOf(c)))
+  async (c) => {
+    const result = await effectiveFor(await contextOf(c));
+    const etag = `"settings-${result.version}"`;
+    c.header("ETag", etag);
+    c.header("Cache-Control", "private, no-cache");
+    const ifNoneMatch = c.req.header("if-none-match");
+    if (
+      ifNoneMatch &&
+      ifNoneMatch.split(",").some((tag) => tag.trim() === etag)
+    ) {
+      return c.body(null, 304);
+    }
+    return respond(c, effectiveSettingsSchema, result);
+  }
 );
 
 app.get(

@@ -387,13 +387,13 @@ export async function getRecentTrackAudios(
   });
   const byId = new Map(audios.map((audio) => [audio.id, audio]));
   const ordered = ids.flatMap((id) => byId.get(id) ?? []);
-  const owners = await audioOwnersForTracks(ordered.map((a) => a.trackId));
+  const [owners, withBounced] = await Promise.all([
+    audioOwnersForTracks(ordered.map((a) => a.trackId)),
+    withBouncedFrom(ordered),
+  ]);
 
   return {
-    audios: playableWithOwners(
-      await withBouncedFrom(ordered),
-      (id) => owners.get(id) ?? null
-    ),
+    audios: playableWithOwners(withBounced, (id) => owners.get(id) ?? null),
     total,
   };
 }

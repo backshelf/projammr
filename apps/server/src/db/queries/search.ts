@@ -63,7 +63,11 @@ const IDENTIFIER_WEIGHT = 0.6;
  * pooled connection carries nothing back out to the next request. `SET LOCAL`
  * cannot be used in its place: Postgres does not accept a bind parameter there.
  */
-function withSearchThreshold<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
+function withSearchThreshold<T>(
+  run: (tx: Tx) => Promise<T>,
+  existingTx?: Tx
+): Promise<T> {
+  if (existingTx) return run(existingTx);
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('pg_trgm.similarity_threshold', ${String(
@@ -158,41 +162,44 @@ const trackMatchScore = (q: string) => sql<number>`greatest(
 export async function searchTracks(
   projectId: number,
   q: string,
-  limit: number = PER_TYPE_LIMIT
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
 ): Promise<SearchResult[]> {
-  const rows = await withSearchThreshold((tx) =>
-    tx
-      .select({
-        id: tracks.id,
-        title: tracks.title,
-        isrc: tracks.isrc,
-        iswc: tracks.iswc,
-        notesText: tracks.notesText,
-        updatedAt: tracks.updatedAt,
-        archivedAt: tracks.archivedAt,
-        projectId: tracks.projectId,
-        simTitle: sql<number>`similarity(${tracks.title}, ${q})`,
-        simIsrc: sql<number>`similarity(${tracks.isrc}, ${q})`,
-        simIswc: sql<number>`similarity(${tracks.iswc}, ${q})`,
-        simNotes: sql<number>`similarity(${tracks.notesText}, ${q})`,
-        image: artworkJsonFromPath(
-          trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
-        ),
-      })
-      .from(tracks)
-      .where(
-        and(
-          eq(tracks.projectId, projectId),
-          sql`(
+  const rows = await withSearchThreshold(
+    (tx) =>
+      tx
+        .select({
+          id: tracks.id,
+          title: tracks.title,
+          isrc: tracks.isrc,
+          iswc: tracks.iswc,
+          notesText: tracks.notesText,
+          updatedAt: tracks.updatedAt,
+          archivedAt: tracks.archivedAt,
+          projectId: tracks.projectId,
+          simTitle: sql<number>`similarity(${tracks.title}, ${q})`,
+          simIsrc: sql<number>`similarity(${tracks.isrc}, ${q})`,
+          simIswc: sql<number>`similarity(${tracks.iswc}, ${q})`,
+          simNotes: sql<number>`similarity(${tracks.notesText}, ${q})`,
+          image: artworkJsonFromPath(
+            trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
+          ),
+        })
+        .from(tracks)
+        .where(
+          and(
+            eq(tracks.projectId, projectId),
+            sql`(
             ${tracks.title} % ${q} or
             ${tracks.isrc} % ${q} or
             ${tracks.iswc} % ${q} or
             ${tracks.notesText} % ${q}
           )`
+          )
         )
-      )
-      .orderBy(desc(trackMatchScore(q)), desc(tracks.updatedAt))
-      .limit(limit * SQL_LIMIT_HEADROOM)
+        .orderBy(desc(trackMatchScore(q)), desc(tracks.updatedAt))
+        .limit(limit * SQL_LIMIT_HEADROOM),
+    existingTx
   );
 
   return rows
@@ -253,37 +260,40 @@ const collectionMatchScore = (q: string) => sql<number>`greatest(
 async function searchCollections(
   projectId: number,
   q: string,
-  limit: number = PER_TYPE_LIMIT
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
 ): Promise<SearchResult[]> {
-  const rows = await withSearchThreshold((tx) =>
-    tx
-      .select({
-        id: collections.id,
-        title: collections.title,
-        upc: collections.upc,
-        notesText: collections.notesText,
-        updatedAt: collections.updatedAt,
-        projectId: collections.projectId,
-        simTitle: sql<number>`similarity(${collections.title}, ${q})`,
-        simUpc: sql<number>`similarity(${collections.upc}, ${q})`,
-        simNotes: sql<number>`similarity(${collections.notesText}, ${q})`,
-        image: artworkJsonFromPath(
-          collectionImagePathSql(collections.image, collections.projectId)
-        ),
-      })
-      .from(collections)
-      .where(
-        and(
-          eq(collections.projectId, projectId),
-          sql`(
+  const rows = await withSearchThreshold(
+    (tx) =>
+      tx
+        .select({
+          id: collections.id,
+          title: collections.title,
+          upc: collections.upc,
+          notesText: collections.notesText,
+          updatedAt: collections.updatedAt,
+          projectId: collections.projectId,
+          simTitle: sql<number>`similarity(${collections.title}, ${q})`,
+          simUpc: sql<number>`similarity(${collections.upc}, ${q})`,
+          simNotes: sql<number>`similarity(${collections.notesText}, ${q})`,
+          image: artworkJsonFromPath(
+            collectionImagePathSql(collections.image, collections.projectId)
+          ),
+        })
+        .from(collections)
+        .where(
+          and(
+            eq(collections.projectId, projectId),
+            sql`(
             ${collections.title} % ${q} or
             ${collections.upc} % ${q} or
             ${collections.notesText} % ${q}
           )`
+          )
         )
-      )
-      .orderBy(desc(collectionMatchScore(q)), desc(collections.updatedAt))
-      .limit(limit * SQL_LIMIT_HEADROOM)
+        .orderBy(desc(collectionMatchScore(q)), desc(collections.updatedAt))
+        .limit(limit * SQL_LIMIT_HEADROOM),
+    existingTx
   );
 
   return rows
@@ -339,38 +349,41 @@ const sessionMatchScore = (q: string) => sql<number>`greatest(
 async function searchSessions(
   projectId: number,
   q: string,
-  limit: number = PER_TYPE_LIMIT
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
 ): Promise<SearchResult[]> {
-  const rows = await withSearchThreshold((tx) =>
-    tx
-      .select({
-        id: sessions.id,
-        name: sessions.name,
-        localFilepath: sessions.localFilepath,
-        notesText: sessions.notesText,
-        updatedAt: sessions.updatedAt,
-        archived: sessionArchived,
-        projectId: sessions.projectId,
-        simName: sql<number>`similarity(${sessions.name}, ${q})`,
-        simFilepath: sql<number>`similarity(${sessions.localFilepath}, ${q})`,
-        simNotes: sql<number>`similarity(${sessions.notesText}, ${q})`,
-        image: artworkJsonFromPath(
-          sessionImagePathSql(sessions.trackId, sessions.projectId)
-        ),
-      })
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.projectId, projectId),
-          sql`(
+  const rows = await withSearchThreshold(
+    (tx) =>
+      tx
+        .select({
+          id: sessions.id,
+          name: sessions.name,
+          localFilepath: sessions.localFilepath,
+          notesText: sessions.notesText,
+          updatedAt: sessions.updatedAt,
+          archived: sessionArchived,
+          projectId: sessions.projectId,
+          simName: sql<number>`similarity(${sessions.name}, ${q})`,
+          simFilepath: sql<number>`similarity(${sessions.localFilepath}, ${q})`,
+          simNotes: sql<number>`similarity(${sessions.notesText}, ${q})`,
+          image: artworkJsonFromPath(
+            sessionImagePathSql(sessions.trackId, sessions.projectId)
+          ),
+        })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.projectId, projectId),
+            sql`(
             ${sessions.name} % ${q} or
             ${sessions.localFilepath} % ${q} or
             ${sessions.notesText} % ${q}
           )`
+          )
         )
-      )
-      .orderBy(desc(sessionMatchScore(q)), desc(sessions.updatedAt))
-      .limit(limit * SQL_LIMIT_HEADROOM)
+        .orderBy(desc(sessionMatchScore(q)), desc(sessions.updatedAt))
+        .limit(limit * SQL_LIMIT_HEADROOM),
+    existingTx
   );
 
   return rows
@@ -419,25 +432,28 @@ async function searchSessions(
 async function searchAssets(
   projectId: number,
   q: string,
-  limit: number = PER_TYPE_LIMIT
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
 ): Promise<SearchResult[]> {
-  const rows = await withSearchThreshold((tx) =>
-    tx
-      .select({
-        id: assets.id,
-        name: assets.name,
-        type: assets.type,
-        updatedAt: assets.updatedAt,
-        projectId: assets.projectId,
-        simName: sql<number>`similarity(${assets.name}, ${q})`,
-      })
-      .from(assets)
-      .where(and(eq(assets.projectId, projectId), sql`${assets.name} % ${q}`))
-      .orderBy(
-        desc(sql`similarity(${assets.name}, ${q})`),
-        desc(assets.updatedAt)
-      )
-      .limit(limit * SQL_LIMIT_HEADROOM)
+  const rows = await withSearchThreshold(
+    (tx) =>
+      tx
+        .select({
+          id: assets.id,
+          name: assets.name,
+          type: assets.type,
+          updatedAt: assets.updatedAt,
+          projectId: assets.projectId,
+          simName: sql<number>`similarity(${assets.name}, ${q})`,
+        })
+        .from(assets)
+        .where(and(eq(assets.projectId, projectId), sql`${assets.name} % ${q}`))
+        .orderBy(
+          desc(sql`similarity(${assets.name}, ${q})`),
+          desc(assets.updatedAt)
+        )
+        .limit(limit * SQL_LIMIT_HEADROOM),
+    existingTx
   );
 
   return rows
@@ -524,7 +540,8 @@ type CommentSearchRow = {
 export async function searchComments(
   projectId: number,
   q: string,
-  limit: number = PER_TYPE_LIMIT
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
 ): Promise<SearchResult[]> {
   const parents = commentParents();
 
@@ -581,7 +598,7 @@ export async function searchComments(
     // The select is assembled from the registry, so its result type is only
     // as specific as the record it was built from; the fixed columns above
     // are what the mapping reads by name.
-  })) as CommentSearchRow[];
+  }, existingTx)) as CommentSearchRow[];
 
   // track_audio comments resolve their parent track's title/id via a second
   // join (trackAudios.trackId -> tracks), fetched in one extra query rather
@@ -679,7 +696,12 @@ function formatTimecode(ms: number): string {
 
 const SEARCHERS: Record<
   SearchType,
-  (projectId: number, q: string, limit?: number) => Promise<SearchResult[]>
+  (
+    projectId: number,
+    q: string,
+    limit?: number,
+    tx?: Tx
+  ) => Promise<SearchResult[]>
 > = {
   track: searchTracks,
   collection: searchCollections,
@@ -691,14 +713,10 @@ const SEARCHERS: Record<
 const commentParentTypes = (): string[] => commentParents().map((m) => m.kind);
 
 /**
- * Runs the requested per-type searches in parallel, merges their (already
- * per-type-capped) results, and trims to the caller's overall limit. The cap
- * happens inside each searcher so a project with hundreds of matching
- * sessions can't bury a couple of matching tracks before the merge.
- *
- * Comment matches ride along as an extra source rather than a `types` entry
- * of their own: a comment result *is* its parent track/collection/session,
- * so it only runs when the caller has requested at least one of those types.
+ * Runs the requested per-type searches inside one shared transaction (one
+ * pool connection and one `set_config('pg_trgm.similarity_threshold', ...)`
+ * instead of five concurrent transactions), merges their (already
+ * per-type-capped) results, and trims to the caller's overall limit.
  */
 export async function searchProject(
   projectId: number,
@@ -708,13 +726,19 @@ export async function searchProject(
 ): Promise<SearchResult[]> {
   if (q.trim().length < MIN_QUERY_LENGTH) return [];
 
-  const searches = types.map((type) => SEARCHERS[type](projectId, q));
   const parentTypes = commentParentTypes();
-  if (types.some((type) => parentTypes.includes(type))) {
-    searches.push(searchComments(projectId, q));
-  }
+  const includeComments = types.some((type) => parentTypes.includes(type));
 
-  const results = await Promise.all(searches);
+  const results = await withSearchThreshold(async (tx) => {
+    const out: SearchResult[][] = [];
+    for (const type of types) {
+      out.push(await SEARCHERS[type](projectId, q, PER_TYPE_LIMIT, tx));
+    }
+    if (includeComments) {
+      out.push(await searchComments(projectId, q, PER_TYPE_LIMIT, tx));
+    }
+    return out;
+  });
 
   return results.flat().sort(liveThenScore).slice(0, limit);
 }

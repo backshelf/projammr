@@ -15,6 +15,7 @@ type RequestEnv = { Variables: AuthType & RequestIdVariables };
  * because a line each at `info` would bury every other request.
  */
 const QUIET_PATHS = [
+  /^\/api\/health$/,
   /^\/api\/projects\/\d+\/jobs(?:\/events)?$/,
   /^\/api\/machines\/[^/]+$/,
 ];

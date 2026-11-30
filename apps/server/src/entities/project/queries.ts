@@ -17,6 +17,7 @@ import {
   projectSaveSchema,
   sessionSaveStats,
 } from "../../db/queries/saves.js";
+import { countMissingProjectSamples } from "../../db/queries/session-samples.js";
 import { releasingProjectUsage } from "../../db/queries/storage-usage.js";
 import {
   getRecentTrackAudios,
@@ -103,6 +104,7 @@ export const projectTodaySchema = z.object({
     sessions: z.array(unassignedSetSchema),
     total: z.number(),
   }),
+  missingSamples: z.number(),
 });
 
 async function getUnassignedSets(projectId: number) {
@@ -165,22 +167,24 @@ export async function getProjectToday(
   const now = Date.now();
   const since = new Date(now - conventions.todayNewHours * HOUR_MS);
 
-  const [recent, revised, quiet, unassignedSets] = await Promise.all([
-    getRecentTrackAudios(projectId, since, TODAY_RENDER_LIMIT),
-    getProjectSaves(projectId, {
-      since,
-      liveTracksOnly: true,
-      tz: "UTC",
-      limit: TODAY_SAVE_LIMIT,
-    }),
-    conventions.quietAfterDays > 0
-      ? getQuietTracks(projectId, {
-          before: new Date(now - conventions.quietAfterDays * DAY_MS),
-          limit: QUIET_LIMIT,
-        })
-      : { tracks: [], total: 0 },
-    getUnassignedSets(projectId),
-  ]);
+  const [recent, revised, quiet, unassignedSets, missingSamples] =
+    await Promise.all([
+      getRecentTrackAudios(projectId, since, TODAY_RENDER_LIMIT),
+      getProjectSaves(projectId, {
+        since,
+        liveTracksOnly: true,
+        tz: "UTC",
+        limit: TODAY_SAVE_LIMIT,
+      }),
+      conventions.quietAfterDays > 0
+        ? getQuietTracks(projectId, {
+            before: new Date(now - conventions.quietAfterDays * DAY_MS),
+            limit: QUIET_LIMIT,
+          })
+        : { tracks: [], total: 0 },
+      getUnassignedSets(projectId),
+      countMissingProjectSamples(projectId),
+    ]);
 
   return {
     renders: recent.audios,
@@ -188,6 +192,7 @@ export async function getProjectToday(
     counts: { renders: recent.total, saves: revised.total },
     quiet,
     unassignedSets,
+    missingSamples,
   };
 }
 

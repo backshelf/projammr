@@ -119,7 +119,6 @@ export const oauthClientResources = pgTable(
       t.clientId,
       t.resourceId
     ),
-    index("oauth_client_resources_client_id_idx").on(t.clientId),
     index("oauth_client_resources_resource_id_idx").on(t.resourceId),
   ]
 );

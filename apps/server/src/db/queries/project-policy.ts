@@ -169,16 +169,48 @@ export const DEFAULT_PROJECT_POLICY: ProjectPolicy = policyOf(
   (key) => SETTINGS[key].default as SettingsValues[typeof key]
 );
 
+const PROJECT_POLICY_CACHE_TTL_MS = 15_000;
+const PROJECT_POLICY_CACHE_MAX = 512;
+const policyCache = new Map<
+  number,
+  { expiresAt: number; policy: ProjectPolicy }
+>();
+
+/** Drops cached project policies (one project, or all when `projectId` is omitted). */
+export function invalidateProjectPolicy(projectId?: number): void {
+  if (projectId === undefined) {
+    policyCache.clear();
+  } else {
+    policyCache.delete(projectId);
+  }
+}
+
 /**
  * Where a project's policy comes from: its settings, resolved project row,
- * then the instance's, then the default, all read afresh. Each read is a
- * fresh copy, so no caller can change what the next one sees.
+ * then the instance's, then the default. Cached briefly per project outside
+ * tests and invalidated on project or instance settings writes; returns a
+ * fresh copy so no caller can mutate the cached snapshot.
  */
 async function readProjectPolicy(projectId: number): Promise<ProjectPolicy> {
+  if (process.env.NODE_ENV !== "test") {
+    const cached = policyCache.get(projectId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return structuredClone(cached.policy);
+    }
+  }
   const values = await projectValues(projectId, POLICY_KEYS);
-  return structuredClone(
-    policyOf((key) => values[key] as SettingsValues[typeof key])
-  );
+  const policy = policyOf((key) => values[key] as SettingsValues[typeof key]);
+  if (process.env.NODE_ENV !== "test") {
+    if (policyCache.size >= PROJECT_POLICY_CACHE_MAX) {
+      const oldest = policyCache.keys().next().value;
+      if (oldest !== undefined) policyCache.delete(oldest);
+    }
+    policyCache.set(projectId, {
+      expiresAt: Date.now() + PROJECT_POLICY_CACHE_TTL_MS,
+      policy,
+    });
+  }
+  return structuredClone(policy);
 }
 
 /** Some fields of some sections, laid over a policy. */

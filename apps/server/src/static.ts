@@ -11,7 +11,7 @@ import {
 import { isMemberAtLeast } from "./db/queries/authorization.js";
 import { trustedOrigins } from "./lib/env.js";
 import {
-  ensureVariantKey,
+  ensureVariantStat,
   isVariantWidth,
   VARIANT_CONTENT_TYPES,
   VARIANT_FORMATS,
@@ -185,16 +185,14 @@ staticFiles.use("/static/*", async (c) => {
   const headers = { ETag: etag, "Cache-Control": cacheControl };
 
   if (width) {
-    return fileResponse(
-      c,
-      await ensureVariantKey(record.assetPath, width, format),
-      {
-        type: VARIANT_CONTENT_TYPES[format],
-        filename,
-        attachment: false,
-        headers,
-      }
-    );
+    const variant = await ensureVariantStat(record.assetPath, width, format);
+    return fileResponse(c, variant.key, {
+      type: VARIANT_CONTENT_TYPES[format],
+      filename,
+      attachment: false,
+      headers,
+      size: variant.size,
+    });
   }
 
   const inline = INLINE_MIME.test(record.type);

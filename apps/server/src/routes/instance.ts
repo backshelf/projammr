@@ -117,6 +117,7 @@ app.get(
     { schema: instanceSchema, description: "Instance" }
   ),
   async (c) => {
+    c.header("Cache-Control", "public, max-age=5");
     const now = Date.now();
     if (
       process.env.NODE_ENV !== "test" &&

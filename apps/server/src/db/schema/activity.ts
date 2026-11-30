@@ -52,6 +52,8 @@ export const activity = pgTable(
     index("activity_entity").on(t.entityType, t.entityId),
     index("activity_project").on(t.projectId, t.createdAt),
     index("activity_comment").on(t.commentId),
+    index("activity_created_id").on(t.createdAt, t.id),
+    index("activity_user").on(t.userId),
   ]
 );
 

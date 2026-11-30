@@ -6,8 +6,8 @@ import {
   removeStoredFile,
   storageBackend,
   storeBytes,
-  storedFileExists,
   storedFilePath,
+  storedFileStat,
   withLocalStoredFile,
 } from "./storage.js";
 
@@ -97,7 +97,7 @@ export function readVariantKey(
 export const imageKeyStem = (key: string): string =>
   basename(key, extname(key));
 
-const inFlight = new Map<string, Promise<string>>();
+const inFlight = new Map<string, Promise<{ key: string; size: number }>>();
 
 function encodeVariant(
   input: string | Uint8Array,
@@ -137,28 +137,23 @@ export async function renderVariant(
 }
 
 /**
- * Stored key of the cached variant, generating it through the active storage
- * backend if it is missing.
- *
- * Concurrent callers for the same variant share one generation: a page that
- * renders twenty thumbs off a cold cache would otherwise start twenty sharp
- * pipelines over the same file and have them race to write the same key.
- *
- * `withoutEnlargement` keeps an image smaller than the requested width at its
- * own size — the point is to send fewer bytes, never more.
+ * Stored key and byte size of the cached variant, generating it through the
+ * active storage backend if it is missing. Returning `size` directly lets
+ * `fileResponse` skip a second `stat` / S3 `HEAD` round-trip.
  */
-export function ensureVariantKey(
+export function ensureVariantStat(
   key: string,
   width: VariantWidth,
   format: VariantFormat = "webp"
-): Promise<string> {
+): Promise<{ key: string; size: number }> {
   const targetKey = variantKey(key, width, format);
 
   const pending = inFlight.get(targetKey);
   if (pending) return pending;
 
   const work = (async () => {
-    if (await storedFileExists(targetKey)) return targetKey;
+    const existing = await storedFileStat(targetKey);
+    if (existing) return { key: targetKey, size: existing.size };
 
     const buffer = await renderVariant(key, width, format);
 
@@ -169,11 +164,23 @@ export function ensureVariantKey(
     // those adds bytes to the image's project and uploader.
     await addVariantUsage(key, buffer.byteLength);
 
-    return targetKey;
+    return { key: targetKey, size: buffer.byteLength };
   })().finally(() => inFlight.delete(targetKey));
 
   inFlight.set(targetKey, work);
   return work;
+}
+
+/**
+ * Stored key of the cached variant, generating it through the active storage
+ * backend if it is missing.
+ */
+export async function ensureVariantKey(
+  key: string,
+  width: VariantWidth,
+  format: VariantFormat = "webp"
+): Promise<string> {
+  return (await ensureVariantStat(key, width, format)).key;
 }
 
 /** Local path of the cached variant, generating it if it is missing. */

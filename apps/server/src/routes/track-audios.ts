@@ -47,6 +47,12 @@ const measureValueSchema = z.union(
   ) as unknown as [z.ZodTypeAny, z.ZodTypeAny, ...z.ZodTypeAny[]]
 );
 const measureResponseSchema = z.object({ value: measureValueSchema });
+const measureResponseSchemas = Object.fromEntries(
+  MEASURE_NAMES.map((name) => [
+    name,
+    z.object({ value: TRACK_AUDIO_MEASURES[name].schema }),
+  ])
+) as unknown as Record<MeasureName, z.ZodObject<{ value: z.ZodTypeAny }>>;
 
 app.patch(
   "/:id/primary",
@@ -130,10 +136,8 @@ app.get(
     const { id, measure } = c.req.valid("param");
     const value = await getTrackAudioMeasure(id, measure);
     if (value === undefined) throw new HTTPException(404);
-    // The registry entry the request's own `measure` picked is what actually
-    // describes `value`'s shape; `getTrackAudioMeasure` reads it dynamically,
-    // so nothing narrower than `unknown` connects the two for the compiler.
-    const schema = z.object({ value: TRACK_AUDIO_MEASURES[measure].schema });
+    c.header("Cache-Control", "private, max-age=3600");
+    const schema = measureResponseSchemas[measure];
     return respond(c, schema, { value } as z.infer<typeof schema>);
   }
 );

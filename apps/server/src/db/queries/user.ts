@@ -19,28 +19,39 @@ export const projectsForUserSchema = z.array(
 );
 
 /**
- * Every project the user belongs to, with the two figures the home page's
- * project list needs. Both are correlated scalar subqueries rather than a
- * join + `groupBy` so that neither fans the row count out against the other:
- * `activity_project` and `tracks_project_updated` cover them without a
- * sequential scan.
+ * Every project the user belongs to, with the home page's live/archived track
+ * counts and last activity timestamp. Track counts aggregate in one grouped
+ * subquery with `FILTER` rather than two separate correlated counts per row.
  */
 export async function getProjectsForUser(userId: string) {
+  const trackCounts = db
+    .select({
+      projectId: tracks.projectId,
+      liveCount:
+        sql<number>`count(*) filter (where ${tracks.archivedAt} is null)::int`.as(
+          "live_count"
+        ),
+      archivedCount:
+        sql<number>`count(*) filter (where ${tracks.archivedAt} is not null)::int`.as(
+          "archived_count"
+        ),
+    })
+    .from(tracks)
+    .groupBy(tracks.projectId)
+    .as("track_counts");
+
   return db
     .select({
       ...getColumns(projects),
       role: members.role,
-      trackCount: sql<number>`(
-        select count(*)::int from ${tracks} where ${tracks.projectId} = ${projects.id} and ${tracks.archivedAt} is null
-      )`,
-      archivedTrackCount: sql<number>`(
-        select count(*)::int from ${tracks} where ${tracks.projectId} = ${projects.id} and ${tracks.archivedAt} is not null
-      )`,
+      trackCount: sql<number>`coalesce(${trackCounts.liveCount}, 0)::int`,
+      archivedTrackCount: sql<number>`coalesce(${trackCounts.archivedCount}, 0)::int`,
       lastActivityAt: sql<Date | null>`(
         select max(${activity.createdAt}) from ${activity} where ${activity.projectId} = ${projects.id}
       )`.mapWith(activity.createdAt),
     })
     .from(projects)
     .innerJoin(members, eq(projects.id, members.projectId))
+    .leftJoin(trackCounts, eq(trackCounts.projectId, projects.id))
     .where(eq(members.userId, userId));
 }

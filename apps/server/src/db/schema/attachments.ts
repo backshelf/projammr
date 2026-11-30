@@ -41,7 +41,10 @@ export const trackAttachments = pgTable(
       onDelete: "cascade",
     }),
   },
-  (t) => [primaryKey({ columns: [t.trackId, t.assetId] })]
+  (t) => [
+    primaryKey({ columns: [t.trackId, t.assetId] }),
+    index("track_attachments_asset").on(t.assetId),
+  ]
 );
 
 export const trackAttachmentSchema = createSelectSchema(trackAttachments);
@@ -59,7 +62,6 @@ export const collectionAttachments = pgTable(
   },
   (t) => [
     unique("collection_asset").on(t.collectionId, t.assetId),
-    index("collection_attachments_collection").on(t.collectionId),
     index("collection_attachments_asset").on(t.assetId),
   ]
 );
@@ -77,7 +79,6 @@ export const projectAttachments = pgTable(
   },
   (t) => [
     unique("project_asset").on(t.projectId, t.assetId),
-    index("project_attachments_project").on(t.projectId),
     index("project_attachments_asset").on(t.assetId),
   ]
 );

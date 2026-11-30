@@ -55,6 +55,7 @@ import {
 } from "../schema/settings.js";
 import { roleSatisfies, type MemberRole } from "./authorization.js";
 import { hasOpenInviteFor } from "./invites.js";
+import { invalidateProjectPolicy } from "./project-policy.js";
 import { envLayer } from "./settings-env.js";
 
 /** The pool, or a transaction on it. */
@@ -258,6 +259,9 @@ export function projectTarget(projectId: number): SettingTarget {
         STORAGE_CAP_REFUSAL
       );
     },
+    committed() {
+      invalidateProjectPolicy(projectId);
+    },
   };
 }
 
@@ -327,6 +331,7 @@ export const instanceTarget: SettingTarget = {
   },
   async committed() {
     forgetInstanceRows();
+    invalidateProjectPolicy();
     await reloadInstanceSettings();
   },
 };
@@ -345,6 +350,7 @@ const CACHE_TTL_MS = 30_000;
 const logger = log("settings");
 
 let cached: { rows: readonly StoredSetting[]; readAt: number } | null = null;
+let lastPolicyRows: readonly StoredSetting[] | null = null;
 
 /** Bumped by every forget, so a read that started before one does not cache what it read. */
 let generation = 0;
@@ -352,7 +358,29 @@ let generation = 0;
 /** Drops the cached instance rows, so the next read goes to the database. */
 export function forgetInstanceRows(): void {
   cached = null;
+  lastPolicyRows = null;
   generation += 1;
+}
+
+function sameStoredRows(
+  a: readonly StoredSetting[],
+  b: readonly StoredSetting[]
+): boolean {
+  if (a.length !== b.length) return false;
+  const byKey = new Map(a.map((row) => [row.key, row]));
+  for (const row of b) {
+    const prev = byKey.get(row.key);
+    if (
+      !prev ||
+      prev.locked !== row.locked ||
+      prev.updatedAt.getTime() !== row.updatedAt.getTime() ||
+      prev.updatedBy !== row.updatedBy ||
+      !isDeepStrictEqual(prev.value, row.value)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** The instance's rows through the process cache. */
@@ -391,6 +419,8 @@ export async function reloadInstanceSettings(): Promise<void> {
     const rows = await instanceTarget.rows(db);
     if (started !== generation) return;
     cached = { rows, readAt: Date.now() };
+    if (lastPolicyRows !== null && sameStoredRows(lastPolicyRows, rows)) return;
+    lastPolicyRows = rows;
     refreshInstancePolicy(policyOf(rows));
   } catch (error) {
     logger.error("could not refresh the instance settings", errorFields(error));

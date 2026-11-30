@@ -3166,6 +3166,7 @@ describe("project today", () => {
       sessions: { id: number; name: string; saveCount: number }[];
       total: number;
     };
+    missingSamples: number;
   };
 
   async function readToday(caller: "viewer" | "owner" = "viewer") {
@@ -3221,6 +3222,7 @@ describe("project today", () => {
       counts: { renders: 0, saves: 0 },
       quiet: { tracks: [], total: 0 },
       unassignedSets: { sessions: [], total: 0 },
+      missingSamples: 0,
     });
   });
 

@@ -3,6 +3,7 @@ import { Scalar } from "@scalar/hono-api-reference";
 import { type Context, Hono } from "hono";
 import { openAPIRouteHandler } from "hono-openapi";
 import { except } from "hono/combine";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
@@ -146,6 +147,10 @@ app.use(
     credentials: true,
   })
 );
+// Tailscale Serve does not compress proxied responses (unlike Caddy), so
+// compress JSON/text API payloads ≥ 1 KiB here; Hono automatically skips
+// SSE (`text/event-stream`), binary media, and small replies.
+app.use("*", compress());
 
 // A spec names every route and body its API takes. In development it is what
 // the client generates its types from; in production it is a map for anyone who

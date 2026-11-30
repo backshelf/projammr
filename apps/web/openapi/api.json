@@ -3659,6 +3659,9 @@
                         "total"
                       ],
                       "additionalProperties": false
+                    },
+                    "missingSamples": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -3666,7 +3669,8 @@
                     "saves",
                     "counts",
                     "quiet",
-                    "unassignedSets"
+                    "unassignedSets",
+                    "missingSamples"
                   ],
                   "additionalProperties": false
                 }

@@ -83,5 +83,6 @@ export const repoObjects = pgTable(
   (t) => [
     primaryKey({ columns: [t.repoId, t.objectHash] }),
     index("repo_object_hash").on(t.objectHash, t.pushedAt, t.repoId),
+    index("repo_objects_pushed_by").on(t.pushedBy),
   ]
 );

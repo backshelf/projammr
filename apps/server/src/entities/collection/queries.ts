@@ -182,11 +182,17 @@ export async function getCollection(
     throw new HTTPException(404, { message: "Collection not found" });
   }
 
+  const [labels, artwork, fields] = await Promise.all([
+    getEntityLabels("collection", collectionId),
+    artworkForCollection(result),
+    fieldBagOf("collection", collectionId),
+  ]);
+
   return {
     ...result,
-    labels: await getEntityLabels("collection", collectionId),
-    artwork: await artworkForCollection(result),
-    fields: await fieldBagOf("collection", collectionId),
+    labels,
+    artwork,
+    fields,
   };
 }
 

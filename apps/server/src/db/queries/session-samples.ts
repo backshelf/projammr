@@ -100,6 +100,24 @@ export const sampleUsageSchema = z.object({
 
 export type SampleUsage = z.infer<typeof sampleUsageSchema>;
 
+/** Count of distinct sample paths currently reported missing in a project. */
+export async function countMissingProjectSamples(
+  projectId: number
+): Promise<number> {
+  const [row] = await db
+    .select({
+      total: sql<number>`count(distinct ${sessionSamples.path})::int`,
+    })
+    .from(sessionSamples)
+    .where(
+      and(
+        eq(sessionSamples.projectId, projectId),
+        eq(sessionSamples.status, "missing")
+      )
+    );
+  return row?.total ?? 0;
+}
+
 /**
  * Every sample path any session in a project references, most widely shared
  * first and then by path. Sessions whose file was never scanned for samples

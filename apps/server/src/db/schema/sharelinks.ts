@@ -50,7 +50,7 @@ export const sharelinks = pgTable(
     // Set when the owner turns the link off and never cleared; null is live.
     revokedAt: timestamp("revoked_at"),
   },
-  (t) => [index("sharelinks_token").on(t.token)]
+  (t) => [index("sharelinks_entity").on(t.entityType, t.entityId)]
 );
 
 export const sharelinkSnapshotTrackAudios = pgTable(

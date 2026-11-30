@@ -100,6 +100,9 @@ export const tracks = pgTable(
       sql`regexp_replace(jsonb_path_query_array(${t.artists},'strict $[*]')::text, '^\\[|\\]$|"', '', 'g') gin_trgm_ops`
     ),
     index("tracks_project_updated").on(t.projectId, t.updatedAt),
+    index("tracks_project_live_updated")
+      .on(t.projectId, t.updatedAt)
+      .where(sql`${t.archivedAt} is null`),
     index("tracks_status").on(t.statusId),
     index("tracks_priority").on(t.priorityId),
   ]
@@ -281,6 +284,9 @@ export const trackAudios = pgTable(
       .on(t.trackId, t.isPrimary)
       .where(eq(t.isPrimary, true)),
     index("track_audios_asset").on(t.assetId),
+    index("track_audios_track_created").on(t.trackId, t.createdAt),
+    index("track_audios_bounced_from").on(t.bouncedFromSaveId),
+    index("track_audios_duplicate_of").on(t.duplicateOfId),
     // Every analysis writes a fresh key, so this is never violated by two
     // rows pointing at the same file; it is what the static route resolves a
     // spectrogram request through.

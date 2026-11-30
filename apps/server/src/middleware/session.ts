@@ -14,10 +14,23 @@ import { revokeUserSessions } from "../db/queries/auth-sessions.js";
  */
 export const resolveSession = createMiddleware<{ Variables: AuthType }>(
   async (c, next) => {
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    const { headers: sessionHeaders, response: session } =
+      await auth.api.getSession({
+        headers: c.req.raw.headers,
+        returnHeaders: true,
+      });
     const disabled = session?.user.disabledAt != null;
 
     if (session && disabled) await revokeUserSessions(session.user.id);
+
+    // Better Auth refreshes its signed `session_data` cookie cache on a cache
+    // miss via `Set-Cookie`; forward it so the browser does not fall back to a
+    // database session lookup on every subsequent request after the 5m TTL.
+    if (session && !disabled) {
+      for (const cookie of sessionHeaders.getSetCookie()) {
+        c.header("Set-Cookie", cookie, { append: true });
+      }
+    }
 
     c.set("user", session && !disabled ? session.user : null);
     c.set("session", session && !disabled ? session.session : null);

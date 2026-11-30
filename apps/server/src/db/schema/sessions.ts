@@ -253,6 +253,10 @@ export const sessions = pgTable(
     index("sessions_track").on(t.trackId),
     index("sessions_project_updated").on(t.projectId, t.updatedAt),
     index("sessions_priority").on(t.priorityId),
+    index("sessions_current_branch").on(t.currentBranchId),
+    index("sessions_unassigned")
+      .on(t.projectId)
+      .where(sql`${t.trackId} is null and ${t.inboxDismissedAt} is null`),
   ]
 );
 
