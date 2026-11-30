@@ -22,6 +22,8 @@ because its key includes the rustc version), puts binaryen `version_116`'s `wasm
 The workflow adds three root `package.json` scripts: `lint:ci`, `test:ci` and `audit`. Dependabot updates the dit
 workspace's crates monthly (`.github/dependabot.yml`).
 
+`.github/workflows/images-edge.yml` runs on pushes to `master` that touch `Dockerfile`, lockfiles, `apps/{server,client}/**`, or `packages/**` (and on `workflow_dispatch`), building `linux/amd64` `api` and `web` images in parallel on `ubuntu-latest` with the shared `{api,web}-amd64` GHA cache scopes and pushing `ghcr.io/backshelf/projammr-{api,web}:edge` (plus `:sha-<short>`, with `APP_VERSION=edge-<short>` on `api`). It never touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
+
 - `lint`: `bun run lint:ci` (root script `turbo lint -- --max-warnings 0`) — the shared config's
   `eslint-plugin-only-warn` downgrades every rule to a warning locally, so this is the only place a lint
   finding fails anything. `@workspace/dsp`'s lint script runs `cargo clippy -- -D warnings` first, so clippy
