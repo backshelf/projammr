@@ -24,12 +24,10 @@ type MastheadRecession = {
 };
 
 /** How far the canvas scrolls, in px, before each masthead part has fully
- *  receded. The art travels the longest; the crumbs are gone first. */
+ *  receded. */
 const MASTHEAD_SCROLL = {
   art: { end: 560, opacity: [1, 0.35], scale: [1.15, 1.08], y: [0, -48] },
   scrim: { end: 560, opacity: [1, 0.6] },
-  crumbs: { end: 160, opacity: [1, 0], y: [0, -8] },
-  head: { end: 320, opacity: [1, 0], y: [0, -24] },
 } as const satisfies Record<string, MastheadRecession>;
 
 /** A part of the masthead that recedes as the canvas scrolls. */
@@ -39,8 +37,6 @@ export type MastheadPart = keyof typeof MASTHEAD_SCROLL;
 const MASTHEAD_SCROLL_PHONE = {
   art: { end: 320, opacity: [1, 0.35], scale: [1.15, 1.08], y: [0, -32] },
   scrim: { end: 320, opacity: [1, 0.6] },
-  crumbs: { end: 96, opacity: [1, 0], y: [0, -6] },
-  head: { end: 200, opacity: [1, 0], y: [0, -16] },
 } as const satisfies Record<MastheadPart, MastheadRecession>;
 
 /** The table the masthead recedes by at this width. */

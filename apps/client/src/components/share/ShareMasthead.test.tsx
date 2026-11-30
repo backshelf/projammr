@@ -19,7 +19,6 @@ const loadErrorStub = () => loadError;
 const playerActionsStub = () => ({ retry, togglePlay });
 const progressFramesStub = () => {};
 const commentThreadStub = () => ({});
-const mastheadScrollStub = () => undefined;
 
 mock.module("server-only", () => ({}));
 mock.module("@/components/music-player/player-hooks", () => ({
@@ -52,9 +51,6 @@ mock.module("@/components/art/ArtProvider", () => ({
 }));
 mock.module("@/components/track-audio/AudioCommentSection", () => ({
   useCommentThread: commentThreadStub,
-}));
-mock.module("@/components/motion/masthead-scroll", () => ({
-  useMastheadScroll: mastheadScrollStub,
 }));
 
 const { ShareMasthead } = await import("./ShareMasthead");

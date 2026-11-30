@@ -1,7 +1,6 @@
 "use client";
 
 import { mastheadTitle } from "@/components/masthead/Masthead";
-import { useMastheadScroll } from "@/components/motion/masthead-scroll";
 import {
   SecondaryControls,
   Transport,
@@ -90,10 +89,10 @@ export function DurationReadout({
 
 /**
  * The first viewport of a share: the entity masthead's grammar (an eyebrow of
- * facts, the title in the display face, a byline and the owner's description,
- * all receding as the page scrolls) with the play band beneath it. The art
- * field itself belongs to the room's `ArtProvider`; without artwork the field
- * is grayscale and the type keeps its plain colours.
+ * facts, the title in the display face, a byline and the owner's description)
+ * with the play band beneath it. The art field itself belongs to the room's
+ * `ArtProvider`; without artwork the field is grayscale and the type keeps its
+ * plain colours.
  */
 export function ShareMasthead() {
   const {
@@ -115,7 +114,6 @@ export function ShareMasthead() {
   const eyebrowArrival = useArrival("eyebrow");
   const titleArrival = useArrival("title");
   const bylineArrival = useArrival("byline");
-  const headScroll = useMastheadScroll("head");
 
   const onArt = artwork !== null;
   const failed = loadError !== null && loadError.assetId === entry?.assetId;
@@ -149,10 +147,7 @@ export function ShareMasthead() {
           showDigits={false}
           className="hidden phone:flex"
         />
-        <m.div
-          style={headScroll}
-          className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}
-        >
+        <div className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}>
           <div className="flex items-end gap-5 phone:gap-3.5">
             {artwork && (
               <div className="relative size-32 shrink-0 overflow-hidden rounded-md bg-paper-sunk shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)] phone:size-20">
@@ -205,7 +200,7 @@ export function ShareMasthead() {
               )}
             </div>
           </div>
-        </m.div>
+        </div>
       </header>
 
       <section className={cn(COLUMN, "flex flex-col gap-3 px-(--gutter)")}>

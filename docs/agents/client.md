@@ -1172,7 +1172,7 @@ RightSideBlur, `shell.ts`), `loudness`, `masthead`, `motion` (`ArtMorph.tsx` vie
 `useCanvasScroll()`; `masthead-scroll.ts` holds the recession tables `MASTHEAD_SCROLL` /
 `MASTHEAD_SCROLL_PHONE` (per part: `end` in px plus the `opacity`, `scale` and `y` pairs it travels),
 the pure `scrolled(offset, end, pair)` and `mastheadScroll(phone)` behind them, and
-`useMastheadScroll(part)`, the `style` the art, scrim, crumbs and head bind — `undefined` until the
+`useMastheadScroll(part)`, the `style` the art and scrim bind — `undefined` until the
 arrival has settled, so the entrance and the scroll never write the same property at once),
 `music-player`, `navigation` (`AppLink`, the one link component the client uses — wraps `next/link`,
 forwarding every prop untouched, and marks itself `data-pending` via `useLinkStatus` so `link-pending`
@@ -1201,8 +1201,7 @@ and the note-text copy (`notebook/copy-note-text.ts`), which have their own gest
 `body/rail`, `stack:` collapses to `grid-rows-[max-content_max-content_1fr]` and `head`→`rail`→`body`; `overscroll-y-contain pb-(--dock)`), `MASTHEAD_AREA`,
 `BODY`, `MASTHEAD_AREA` (cover art now lives in `RailIdentity` / collapsed masthead thumb; desktop rail collapses via `rail-state.ts` and `mod+]`). `COLUMN`, `PAGE`, `PAGE_WIDE`, `EYEBROW`, `SIDEBAR_EYEBROW`,
 `SECTION_TITLE`, `CAPPED_CHILDREN`, `SCROLL`, `REVEAL_ON_HOVER` live in `@workspace/ui/lib/shell`. `Masthead`
-(accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` after `byline` inside the one element `useMastheadScroll("head")`
-binds, so a row placed there recedes with the byline and needs no scroll or arrival wiring of its own — the
+(accepts `className`, `<h1>` styled with `leading-[1.02] text-balance wrap-break-word` and `.on-art`/`.on-art-soft`; renders `children` below the hero zone in the same `COLUMN` — the
 collection page's hero `PlayAffordance` sits there), `RightSideBlur` (`RailColumn` > `Rail`; `more={<>…</>}` holds the tail `RailMore` folds
 on phones; `RailBlock`s are direct children), `packages/ui/src/components/layout/rail.tsx` (`RailIdentity`,
 `RailBlock`, `RailLabel`; the `rail-seam:` variant divides consecutive blocks, so a fragment around a pair of

@@ -5,7 +5,6 @@ import {
   useRailCollapsed,
 } from "@/components/layout/rail-state";
 import { MastheadMorph } from "@/components/motion/ArtMorph";
-import { useMastheadScroll } from "@/components/motion/masthead-scroll";
 import { PanelRightOpen } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { EdgeBarcode } from "@workspace/ui/components/edge-barcode";
@@ -42,8 +41,7 @@ export const mastheadTitle = (compact: boolean) =>
  *
  * {@link MastheadMorph} puts the header in its own view-transition group so it
  * stays above the art while the art morphs, and slides it on a running-order
- * step. The header element belongs to that group, so it carries no Motion of
- * its own: the column inside it is what lifts away as the canvas scrolls.
+ * step.
  *
  * A `title` given as an element rather than a string carries its own arrival —
  * `InlineTitleEditor` is the one that does — because the editor owns the root
@@ -81,7 +79,6 @@ export function Masthead({
   const eyebrowArrival = useArrival("eyebrow");
   const titleArrival = useArrival("title");
   const bylineArrival = useArrival("byline");
-  const headScroll = useMastheadScroll("head");
   const railCollapsed = useRailCollapsed();
 
   return (
@@ -121,10 +118,7 @@ export function Masthead({
             </div>
           )}
 
-          <m.div
-            style={headScroll}
-            className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}
-          >
+          <div className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}>
             <div className="flex items-end gap-5 phone:gap-3.5">
               {cover && <div className="shrink-0 pb-0.5">{cover}</div>}
               <div className="min-w-0 flex-1">
@@ -188,14 +182,10 @@ export function Masthead({
                 )}
               </div>
             </div>
-          </m.div>
+          </div>
         </div>
 
-        {children && (
-          <m.div style={headScroll} className={COLUMN}>
-            {children}
-          </m.div>
-        )}
+        {children && <div className={COLUMN}>{children}</div>}
       </header>
     </MastheadMorph>
   );
