@@ -94,6 +94,12 @@ const nextConfig: NextConfig = {
     // and retries it when the connection returns, instead of throwing, and
     // gives `useOffline` its value.
     useOffline: true,
+    optimizePackageImports: [
+      "@backshelf/icons",
+      "radix-ui",
+      "@base-ui/react",
+      "motion/react",
+    ],
   },
 
   async headers() {

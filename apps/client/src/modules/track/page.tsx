@@ -2,15 +2,15 @@ import { roleSatisfies } from "@/lib/roles";
 import { releasePhrase } from "@/lib/release";
 import { cn } from "@workspace/ui/lib/utils";
 import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
-import { getLabels } from "@/actions/labels";
-import { getPriorityLevels } from "@/actions/priorities";
 import { getProjectArtists } from "@/actions/projects";
-import { getStatuses } from "@/actions/statuses";
 import { getTracksForCollection } from "@/actions/tracks";
 import {
   cachedCollection,
   cachedCustomFields,
+  cachedLabels,
+  cachedPriorityLevels,
   cachedProject,
+  cachedStatuses,
   cachedTrack,
 } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
@@ -66,7 +66,7 @@ import { TrackLyrics } from "@/components/track/TrackLyrics";
 import { TrackPrioritySection } from "@/components/track/TrackPrioritySection";
 import { TrackRelationsSection } from "@/components/track/TrackRelationsSection";
 import { TrackRunningOrder } from "@/components/track/TrackRunningOrder";
-import { TrackStudioDrawer } from "@/components/track/TrackStudioDrawer";
+import { TrackStudioDrawerHost } from "@/components/track/TrackStudioDrawerHost";
 import {
   TrackStudioEmptyControl,
   TrackStudioRailBlock,
@@ -105,8 +105,8 @@ export default async function TrackPage({
     cachedProject(projectId),
     cachedTrack(trackId),
     collectionId ? cachedCollection(collectionId) : undefined,
-    getLabels(projectId),
-    getPriorityLevels(projectId),
+    cachedLabels(projectId),
+    cachedPriorityLevels(projectId),
     cachedCustomFields(projectId, "track"),
     // The track's position belongs to its membership of a collection, not to
     // the track, so it only exists when the page was reached through one.
@@ -121,7 +121,7 @@ export default async function TrackPage({
   const collection = collectionResult ? loaded(collectionResult) : undefined;
   const viewerId = sessionUser(session)?.id ?? null;
 
-  const statusProm = getStatuses(projectId);
+  const statusProm = cachedStatuses(projectId);
 
   const projectLabels = isActionError(labelsResult) ? [] : labelsResult;
   const priorityLevels = isActionError(levelsResult) ? [] : levelsResult;
@@ -340,7 +340,7 @@ export default async function TrackPage({
             </SectionFold>
           </div>
           <Suspense fallback={null}>
-            <TrackStudioDrawer
+            <TrackStudioDrawerHost
               projectId={projectId}
               trackId={trackId}
               collectionId={collectionId}

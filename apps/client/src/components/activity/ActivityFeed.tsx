@@ -24,12 +24,17 @@ export async function ActivityFeed({
   entityId?: number;
   limit?: number;
 }) {
-  const [result, format, vocabularies] = await Promise.all([
-    getProjectActivity(projectId, { entityType, entityId, limit }),
+  const result = await getProjectActivity(projectId, {
+    entityType,
+    entityId,
+    limit,
+  });
+  if (isActionError(result) || result.length === 0) return null;
+
+  const [format, vocabularies] = await Promise.all([
     cachedFormatters(projectId),
     loadActivityVocabularies(projectId),
   ]);
-  if (isActionError(result) || result.length === 0) return null;
 
   return (
     <Arrive>

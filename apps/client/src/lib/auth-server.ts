@@ -7,35 +7,73 @@ import { serverApiBaseUrl } from "@workspace/api/lib/api-base-url";
 import { requestProtocol } from "@/lib/request-origin";
 
 const BETTER_AUTH_COOKIE_PREFIX = "better-auth";
+
+function filterAuthCookies(cookieHeader: string | null): string | null {
+  if (!cookieHeader) return null;
+  const authCookies = cookieHeader
+    .split(";")
+    .map((c) => c.trim())
+    .filter(
+      (c) =>
+        c.startsWith(`${BETTER_AUTH_COOKIE_PREFIX}.`) ||
+        c.startsWith(`__Secure-${BETTER_AUTH_COOKIE_PREFIX}.`)
+    )
+    .join("; ");
+  return authCookies || null;
+}
+
 export const authServerClient = createAuthClient({
   plugins: [anonymousClient()],
   baseURL: serverApiBaseUrl,
   fetchOptions: {
     onRequest: async (context) => {
       const headersList = await headers();
-      const cookie = headersList.get("Cookie");
-
-      // Proxy auth-related cookies
-      if (cookie) {
-        const authCookies = cookie
-          .split(";")
-          .map((c) => c.trim())
-          .filter(
-            (c) =>
-              c.startsWith(`${BETTER_AUTH_COOKIE_PREFIX}.`) ||
-              c.startsWith(`__Secure-${BETTER_AUTH_COOKIE_PREFIX}.`)
-          )
-          .join("; ");
-
-        if (authCookies) {
-          context.headers.set("Cookie", authCookies);
-        }
+      const authCookies = filterAuthCookies(headersList.get("Cookie"));
+      if (authCookies) {
+        context.headers.set("Cookie", authCookies);
       }
     },
   },
 });
 
 export type SessionData = typeof authServerClient.$Infer.Session;
+
+/**
+ * Fetches `/api/auth/get-session` directly so the proxy can capture any
+ * refreshed `Set-Cookie` headers (notably Better Auth's 5-minute `session_data`
+ * cache) and forward them both to the downstream RSC render and to the browser.
+ */
+export async function fetchSessionWithCookies(
+  requestHeaders: Headers
+): Promise<{
+  fetched: {
+    data: SessionData | null;
+    error: { status?: number } | null;
+  } | null;
+  setCookies: string[];
+}> {
+  const authCookies = filterAuthCookies(requestHeaders.get("Cookie"));
+  try {
+    const res = await fetch(`${serverApiBaseUrl}/api/auth/get-session`, {
+      headers: authCookies ? { Cookie: authCookies } : undefined,
+      cache: "no-store",
+    });
+    const setCookies = res.headers.getSetCookie();
+    if (!res.ok) {
+      return {
+        fetched: { data: null, error: { status: res.status } },
+        setCookies: [],
+      };
+    }
+    const data = (await res.json().catch(() => null)) as SessionData | null;
+    return {
+      fetched: { data, error: null },
+      setCookies: data ? setCookies : [],
+    };
+  } catch {
+    return { fetched: null, setCookies: [] };
+  }
+}
 
 /**
  * The API signs the session cookie, so reading it back here needs the same

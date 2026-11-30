@@ -1,7 +1,10 @@
 "use client";
 
 import { useProjectJobs } from "@/components/jobs/JobsProvider";
-import { WeekStrip } from "@/components/project-home/WeekStrip";
+import {
+  type InitialHeatmap,
+  WeekStrip,
+} from "@/components/project-home/WeekStrip";
 import { useSetting } from "@/lib/settings/provider";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { ProjectToday } from "@workspace/api/api";
@@ -21,15 +24,17 @@ import { todaySentence } from "./today-copy";
 export function TodayReadout({
   projectId,
   today,
+  initialHeatmap,
   canEdit = true,
 }: {
   projectId: number;
   today: Promise<ProjectToday | ActionError>;
+  initialHeatmap?: InitialHeatmap;
   canEdit?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <WeekStrip projectId={projectId} />
+      <WeekStrip projectId={projectId} initialHeatmap={initialHeatmap} />
       <Suspense fallback={null}>
         <TodaySentence today={today} canEdit={canEdit} />
       </Suspense>

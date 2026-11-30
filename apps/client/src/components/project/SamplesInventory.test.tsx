@@ -3,11 +3,13 @@ import { render } from "@testing-library/react";
 import type { SampleUsage, SessionSummary } from "@workspace/api/api";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 
-const getProjectSamples = mock();
+const cachedProjectSamples = mock();
 const cachedSessionSummaries = mock();
 
-mock.module("@/actions/projects", () => ({ getProjectSamples }));
-mock.module("@/lib/server-data", () => ({ cachedSessionSummaries }));
+mock.module("@/lib/server-data", () => ({
+  cachedProjectSamples,
+  cachedSessionSummaries,
+}));
 let policies = DEFAULT_POLICIES;
 mock.module("@/lib/policies/server", () => ({
   cachedPolicies: async () => policies,
@@ -52,9 +54,9 @@ const link = (container: HTMLElement, text: string) =>
   [...container.querySelectorAll("a")].find((a) => a.textContent === text);
 
 beforeEach(() => {
-  getProjectSamples.mockReset();
+  cachedProjectSamples.mockReset();
   cachedSessionSummaries.mockReset();
-  getProjectSamples.mockResolvedValue(USAGE);
+  cachedProjectSamples.mockResolvedValue(USAGE);
   cachedSessionSummaries.mockResolvedValue(SESSIONS);
   policies = DEFAULT_POLICIES;
 });
@@ -111,7 +113,7 @@ describe("SamplesInventory", () => {
   });
 
   test("still shows the section when only library samples exist and the toggle is off", async () => {
-    getProjectSamples.mockResolvedValue([USAGE[2]]);
+    cachedProjectSamples.mockResolvedValue([USAGE[2]]);
 
     const { container } = await renderSection(false);
 
@@ -119,13 +121,13 @@ describe("SamplesInventory", () => {
   });
 
   test("renders nothing when the project has no samples or either read fails", async () => {
-    getProjectSamples.mockResolvedValue([]);
+    cachedProjectSamples.mockResolvedValue([]);
     expect(await SamplesInventory({ projectId: 7, library: false })).toBeNull();
 
-    getProjectSamples.mockResolvedValue({ error: "boom" });
+    cachedProjectSamples.mockResolvedValue({ error: "boom" });
     expect(await SamplesInventory({ projectId: 7, library: false })).toBeNull();
 
-    getProjectSamples.mockResolvedValue(USAGE);
+    cachedProjectSamples.mockResolvedValue(USAGE);
     cachedSessionSummaries.mockResolvedValue({ error: "boom" });
     expect(await SamplesInventory({ projectId: 7, library: false })).toBeNull();
   });

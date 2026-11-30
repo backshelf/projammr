@@ -1,5 +1,9 @@
 import "server-only";
-import { authServerClient, readCachedSessionCookie } from "@/lib/auth-server";
+import {
+  authServerClient,
+  fetchSessionWithCookies,
+  readCachedSessionCookie,
+} from "@/lib/auth-server";
 import { resolveSessionState, type SessionState } from "@/lib/session-state";
 import { cache } from "react";
 
@@ -23,3 +27,20 @@ export const getCachedSession = cache(async (): Promise<SessionState> => {
 
   return resolveSessionState(null, fetched);
 });
+
+/**
+ * Session resolution for `src/proxy.ts`: fast-paths through the signed
+ * `session_data` cookie when fresh, and on a cache miss returns any refreshed
+ * `Set-Cookie` headers alongside the session so the proxy can propagate them
+ * into both the RSC render and the browser response.
+ */
+export async function getProxySession(
+  requestHeaders: Headers
+): Promise<{ session: SessionState; setCookies: string[] }> {
+  const cached = await readCachedSessionCookie();
+  if (cached) {
+    return { session: resolveSessionState(cached, null), setCookies: [] };
+  }
+  const { fetched, setCookies } = await fetchSessionWithCookies(requestHeaders);
+  return { session: resolveSessionState(null, fetched), setCookies };
+}

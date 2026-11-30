@@ -1,13 +1,11 @@
 "use client";
 
-import { useBarPrompt } from "@/components/command-bar/use-bar-prompt";
 import {
   COMMAND_BAR_SCOPE,
   COMMAND_PROMPT_SCOPE,
 } from "@/components/commands/command-bar";
 import { KEYBOARD_SHORTCUTS_COMMAND_ID } from "@/components/commands/palette";
 import {
-  useActionContext,
   useCommands,
   useCommandScope,
   useKeymapState,
@@ -18,10 +16,20 @@ import {
   CommandBar,
   CommandHint,
   type CommandBarCommand,
+  type CommandBarProps,
 } from "@workspace/ui/components/command-bar/command-bar";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { GLOBAL_SCOPE } from "@workspace/ui/lib/keymap";
+import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
+
+const ActiveCommandBarPrompt = dynamic(
+  () =>
+    import("@/components/command-bar/ActiveCommandBarPrompt").then(
+      (mod) => mod.ActiveCommandBarPrompt
+    ),
+  { ssr: false }
+);
 
 /**
  * The keys a press would run now, innermost scope first and the global scope
@@ -76,13 +84,15 @@ function MountedCommandBar({
   position: "top" | "bottom";
   mode: "always" | "pending";
 }) {
-  const { paletteAliases } = useShellPolicy();
   const state = useKeymapState();
   const commands = useCommands();
-  const ctx = useActionContext();
   const { setOpen } = useShortcutsOverlay();
   const [promptOpen, setPromptOpen] = useState(false);
   const [line, setLine] = useState("");
+  const [promptState, setPromptState] = useState<{
+    suggestions: NonNullable<CommandBarProps["prompt"]>["suggestions"];
+    onClose: () => void;
+  } | null>(null);
 
   const openPrompt = useCallback(() => setPromptOpen(true), []);
   const surface = useMemo(() => ({ openPrompt }), [openPrompt]);
@@ -92,43 +102,49 @@ function MountedCommandBar({
   const close = useCallback(() => {
     setPromptOpen(false);
     setLine("");
+    setPromptState(null);
   }, []);
-  const { suggestions, onClose } = useBarPrompt({
-    value: line,
-    setValue: setLine,
-    close,
-    ctx,
-    aliases: paletteAliases,
-  });
 
   const shortcutKeys =
     commands.find((command) => command.id === KEYBOARD_SHORTCUTS_COMMAND_ID)
       ?.keys ?? [];
+  const listed = barCommands(commands, state);
+  const hint = shortcutKeys.length > 0 && (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="shrink-0 cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-hidden"
+    >
+      <CommandHint keys={shortcutKeys} label="Keys" />
+    </button>
+  );
 
   return (
-    <CommandBar
-      state={state}
-      commands={barCommands(commands, state)}
-      position={position}
-      mode={mode}
-      prompt={{
-        open: promptOpen,
-        value: line,
-        onChange: setLine,
-        suggestions,
-        onClose,
-        placeholder: "Command",
-      }}
-    >
-      {shortcutKeys.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="shrink-0 cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-hidden"
-        >
-          <CommandHint keys={shortcutKeys} label="Keys" />
-        </button>
+    <>
+      {promptOpen && (
+        <ActiveCommandBarPrompt
+          line={line}
+          setLine={setLine}
+          close={close}
+          onSync={setPromptState}
+        />
       )}
-    </CommandBar>
+      <CommandBar
+        state={state}
+        commands={listed}
+        position={position}
+        mode={mode}
+        prompt={{
+          open: promptOpen,
+          value: line,
+          onChange: setLine,
+          suggestions: promptOpen ? (promptState?.suggestions ?? []) : [],
+          onClose: promptState?.onClose ?? close,
+          placeholder: "Command",
+        }}
+      >
+        {hint}
+      </CommandBar>
+    </>
   );
 }

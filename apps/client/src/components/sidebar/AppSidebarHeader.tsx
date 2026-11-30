@@ -7,8 +7,8 @@ import { SidebarNavLink } from "@/components/sidebar/SidebarNavLink";
 import { SidebarSearchTrigger } from "@/components/sidebar/SidebarSearchTrigger";
 import {
   hrefFromParsedRoute,
+  imageUrl,
   initials,
-  mediaProxyUrl,
   NEW_PROJECT_HREF,
 } from "@/lib/utils";
 import { Home as HomeIcon, Plus, ChevronsUpDown } from "@backshelf/icons";
@@ -59,7 +59,7 @@ export default async function AppSidebarHeader({
                   <span className={"flex min-w-0 items-center gap-2"}>
                     <Avatar className={"size-5 shrink-0 rounded-sm"}>
                       <AvatarImage
-                        src={mediaProxyUrl(currentProject?.image)}
+                        src={imageUrl(currentProject?.image, 64)}
                         alt=""
                       />
                       <AvatarFallback className={"rounded-sm text-micro"}>

@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 mock.module("server-only", () => ({}));
 
 const readCachedSessionCookie = mock();
+const fetchSessionWithCookies = mock();
 const getSession = mock();
 
 mock.module("@/lib/auth-server", () => ({
   readCachedSessionCookie,
+  fetchSessionWithCookies,
   authServerClient: { getSession },
 }));
 

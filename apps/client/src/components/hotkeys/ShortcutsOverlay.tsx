@@ -84,6 +84,22 @@ function ShortcutRow({
   );
 }
 
+function ShortcutsOverlayBody({ apple }: { apple: boolean }) {
+  const commands = useCommands();
+  return (
+    <div
+      role="region"
+      aria-label="Shortcuts by group"
+      tabIndex={0}
+      className="-mr-2 flex max-h-[min(60dvh,32rem)] flex-col gap-6 overflow-y-auto overscroll-contain pr-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+    >
+      {shortcutGroups(commands).map(([group, rows]) => (
+        <ShortcutSection key={group} group={group} rows={rows} apple={apple} />
+      ))}
+    </div>
+  );
+}
+
 /**
  * Every command the keyboard can run, whether or not its surface is on this
  * page; one that cannot run here and now is greyed. While open it holds a
@@ -91,7 +107,6 @@ function ShortcutRow({
  */
 export function ShortcutsOverlay() {
   const { open, setOpen } = useShortcutsOverlay();
-  const commands = useCommands();
   const apple = useIsApplePlatform();
 
   useCommandScope(SHORTCUTS_SCOPE, undefined, open, {
@@ -109,21 +124,7 @@ export function ShortcutsOverlay() {
             right now.
           </DialogDescription>
         </DialogHeader>
-        <div
-          role="region"
-          aria-label="Shortcuts by group"
-          tabIndex={0}
-          className="-mr-2 flex max-h-[min(60dvh,32rem)] flex-col gap-6 overflow-y-auto overscroll-contain pr-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          {shortcutGroups(open ? commands : []).map(([group, rows]) => (
-            <ShortcutSection
-              key={group}
-              group={group}
-              rows={rows}
-              apple={apple}
-            />
-          ))}
-        </div>
+        {open && <ShortcutsOverlayBody apple={apple} />}
       </DialogContent>
     </Dialog>
   );

@@ -8,10 +8,7 @@ import {
   SidebarSections,
   type SidebarSectionContent,
 } from "@/components/sidebar/SidebarSections";
-import {
-  cachedSidebarProjectSamples,
-  cachedSidebarProjectToday,
-} from "@/components/sidebar/sidebar-reads";
+import { cachedSidebarProjectToday } from "@/components/sidebar/sidebar-reads";
 import { distinctArtwork } from "@/lib/art";
 import { roleSatisfies } from "@/lib/roles";
 import {
@@ -51,12 +48,11 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
   }
 
   const canEdit = roleSatisfies(project.role, "editor");
-  const [collections, allTracks, allNotes, today, samples] = await Promise.all([
+  const [collections, allTracks, allNotes, today] = await Promise.all([
     cachedCollectionSummaries(project.id),
     cachedTrackSummaries(project.id),
     cachedMyNotes(),
     canEdit ? cachedSidebarProjectToday(project.id) : Promise.resolve(null),
-    canEdit ? cachedSidebarProjectSamples(project.id) : Promise.resolve(null),
   ]);
 
   if (isActionError(collections)) {
@@ -78,9 +74,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
   const unassignedCount =
     today && !isActionError(today) ? today.unassignedSets.total : 0;
   const missingSampleCount =
-    samples && !isActionError(samples)
-      ? samples.filter((s) => s.missing).length
-      : 0;
+    today && !isActionError(today) ? today.missingSamples : 0;
 
   return (
     <nav aria-label="Project" className="flex flex-col gap-3.5 py-2.5">

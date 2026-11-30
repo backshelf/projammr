@@ -3,21 +3,23 @@ import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import {
   cachedCollectionSummaries,
   cachedCustomFields,
+  cachedLabels,
+  cachedPriorityLevels,
   cachedProject,
+  cachedProjectToday,
+  cachedStatuses,
 } from "@/lib/server-data";
-import { getLabels } from "@/actions/labels";
+import type { getLabels } from "@/actions/labels";
 import { getProjectMembers } from "@/actions/members";
-import { getPriorityLevels } from "@/actions/priorities";
 import {
   getCollectionsPageForProject,
-  getCollectionSummaries,
+  type getCollectionSummaries,
   getProjectHeatmap,
   getProjectPlugins,
-  getProjectToday,
   getSessionDaws,
 } from "@/actions/projects";
 import { getSessionsPageForProject } from "@/actions/sessions";
-import { getStatuses } from "@/actions/statuses";
+import type { getStatuses } from "@/actions/statuses";
 import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { ArtProvider } from "@/components/art/ArtProvider";
@@ -101,11 +103,11 @@ export default async function ProjectPage({
 
   // The byline, the collections table and the members rail all fetch behind
   // their own boundaries, so the masthead paints without waiting on them.
-  const statusesPromise = getStatuses(projectId);
+  const statusesPromise = cachedStatuses(projectId);
   // The rail counts every collection in the project, which the paginated table
   // feed deliberately does not.
   const collectionsPromise = cachedCollectionSummaries(projectId);
-  const labelsPromise = getLabels(projectId);
+  const labelsPromise = cachedLabels(projectId);
   const collectionsPagePromise = getCollectionsPageForProject(projectId, {
     pageSize: settings.values["tables.rowsPerLoad"],
   });
@@ -118,8 +120,15 @@ export default async function ProjectPage({
     pageSize: 1,
     archived: "only",
   });
-  // One read feeds the readout, the NEW block and the GONE QUIET block.
-  const todayPromise = getProjectToday(projectId);
+  // One read feeds the readout, the NEW block, GONE QUIET and the sidebar.
+  const todayPromise = cachedProjectToday(projectId);
+  // One year-window heatmap read feeds both the masthead WeekStrip and the
+  // WORK section below so neither re-fetches on initial hydration.
+  const heatmapQuery = yearHeatmapQuery(format.timeZone);
+  const heatmapPromise = getProjectHeatmap(projectId, heatmapQuery).then(
+    (result) =>
+      isActionError(result) ? null : { days: result, query: heatmapQuery }
+  );
 
   const view = query.view === "board" ? "board" : "list";
 
@@ -193,6 +202,7 @@ export default async function ProjectPage({
         <TodayReadout
           projectId={projectId}
           today={todayPromise}
+          initialHeatmap={heatmapPromise}
           canEdit={canEdit}
         />
       </Masthead>
@@ -292,6 +302,7 @@ export default async function ProjectPage({
                     projectId={projectId}
                     collectionsPromise={collectionsPromise}
                     labelsPromise={labelsPromise}
+                    heatmapPromise={heatmapPromise}
                   />
                 </Suspense>
               ),
@@ -518,7 +529,7 @@ async function ProjectCollectionsTable({
       pagePromise,
       statusesPromise,
       labelsPromise,
-      getPriorityLevels(projectId),
+      cachedPriorityLevels(projectId),
       cachedCustomFields(projectId, "collection"),
     ]);
 
@@ -547,23 +558,26 @@ async function WorkHeatmapSection({
   projectId,
   collectionsPromise,
   labelsPromise,
+  heatmapPromise,
 }: {
   projectId: number;
   collectionsPromise: ReturnType<typeof getCollectionSummaries>;
   labelsPromise: ReturnType<typeof getLabels>;
+  heatmapPromise: Promise<{
+    days: import("@workspace/api/api").HeatmapDay[];
+    query: { from: number; to: number; tz: string };
+  } | null>;
 }) {
-  const [collectionsResult, labelsResult, heatmapResult, dawsResult] =
+  const [collectionsResult, labelsResult, heatmap, dawsResult] =
     await Promise.all([
       collectionsPromise,
       labelsPromise,
-      cachedFormatters(projectId).then(({ timeZone }) =>
-        getProjectHeatmap(projectId, yearHeatmapQuery(timeZone))
-      ),
+      heatmapPromise,
       getSessionDaws(projectId),
     ]);
 
   // A grid with no saves on it says nothing, so the section is left out.
-  if (isActionError(heatmapResult) || !hasSaves(heatmapResult)) return null;
+  if (!heatmap || !hasSaves(heatmap.days)) return null;
 
   return (
     <Arrive>
@@ -575,6 +589,8 @@ async function WorkHeatmapSection({
           }
           labels={isActionError(labelsResult) ? [] : labelsResult}
           daws={isActionError(dawsResult) ? [] : dawsResult}
+          initialDays={heatmap.days}
+          initialQuery={heatmap.query}
         />
       </section>
     </Arrive>
@@ -648,7 +664,7 @@ async function ProjectStudioRailBlock({
 }: {
   projectId: number;
   sessionCountPromise: ReturnType<typeof getSessionsPageForProject>;
-  todayPromise: ReturnType<typeof getProjectToday>;
+  todayPromise: ReturnType<typeof cachedProjectToday>;
 }) {
   const [sessionsResult, todayResult] = await Promise.all([
     sessionCountPromise,

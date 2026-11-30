@@ -1,6 +1,6 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import { cachedFormatters } from "@/lib/formatters";
-import { hrefFromParsedRoute, mediaProxyUrl } from "@/lib/utils";
+import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import { ArchivedCountNote } from "@/components/project/ProjectStats";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { MyProject } from "@workspace/api/api";
@@ -29,7 +29,7 @@ export async function HomeProjectList({ projects }: { projects: MyProject[] }) {
           as={AppLink}
           href={hrefFromParsedRoute({ kind: "project" }, project.id)}
         >
-          <TrackCell size="lg" image={mediaProxyUrl(project.image) || null}>
+          <TrackCell size="lg" image={imageUrl(project.image, 256) || null}>
             <RowMain>
               <RowTitle>{project.name}</RowTitle>
               <RowMeta>

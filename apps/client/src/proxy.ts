@@ -1,9 +1,35 @@
-import { getCachedSession, isSignedOut } from "@/lib/session";
+import { getProxySession, isSignedOut } from "@/lib/session";
 import { serverApiBaseUrl } from "@workspace/api/lib/api-base-url";
 import { NextRequest, NextResponse } from "next/server";
 
 /** The paths the API answers on this origin. */
 const API_PATH = /^\/(api|\.well-known)(\/|$)/;
+
+/**
+ * Merges `name=value` pairs from API `Set-Cookie` headers into the outgoing
+ * `Cookie` header forwarded to Next's RSC render, replacing any stale values
+ * of the same cookie name so layouts and server fetches hit the fresh cache.
+ */
+function mergeSetCookiesIntoCookieHeader(
+  existingCookie: string | null,
+  setCookies: readonly string[]
+): string {
+  const jar = new Map<string, string>();
+  if (existingCookie) {
+    for (const part of existingCookie.split(";")) {
+      const trimmed = part.trim();
+      const eq = trimmed.indexOf("=");
+      if (eq > 0) jar.set(trimmed.slice(0, eq), trimmed.slice(eq + 1));
+    }
+  }
+  for (const header of setCookies) {
+    const pair = header.split(";", 1)[0]?.trim();
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    if (eq > 0) jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+  }
+  return Array.from(jar, ([k, v]) => `${k}=${v}`).join("; ");
+}
 
 /**
  * Every browser→API request goes through here, which is what makes them
@@ -51,9 +77,22 @@ function forwardToApi(request: NextRequest): NextResponse {
 export async function proxy(request: NextRequest) {
   if (API_PATH.test(request.nextUrl.pathname)) return forwardToApi(request);
 
-  const session = await getCachedSession();
+  const { session, setCookies } = await getProxySession(request.headers);
   if (isSignedOut(session)) {
     return NextResponse.redirect(new URL("/", request.url));
+  }
+
+  if (setCookies.length > 0) {
+    const headers = new Headers(request.headers);
+    headers.set(
+      "cookie",
+      mergeSetCookiesIntoCookieHeader(headers.get("cookie"), setCookies)
+    );
+    const response = NextResponse.next({ request: { headers } });
+    for (const cookie of setCookies) {
+      response.headers.append("Set-Cookie", cookie);
+    }
+    return response;
   }
 }
 

@@ -8,7 +8,7 @@ import {
 import { AppLink } from "@/components/navigation/AppLink";
 import { SETTINGS_HREF } from "@/lib/settings/href";
 import { signOut } from "@/lib/sign-out";
-import { mediaProxyUrl } from "@/lib/utils";
+import { imageUrl } from "@/lib/utils";
 import {
   Avatar,
   AvatarFallback,
@@ -38,7 +38,7 @@ export function AccountSheet({
           aria-label={"Account"}
         >
           <Avatar className={"size-8"}>
-            <AvatarImage src={mediaProxyUrl(user.image)} alt={""} />
+            <AvatarImage src={imageUrl(user.image, 64)} alt={""} />
             <AvatarFallback>
               <UserCircle />
             </AvatarFallback>
@@ -48,7 +48,7 @@ export function AccountSheet({
     >
       <div className={cn(SHEET_ROW, "gap-3 py-2")}>
         <Avatar className={"size-8"}>
-          <AvatarImage src={mediaProxyUrl(user.image)} alt={""} />
+          <AvatarImage src={imageUrl(user.image, 64)} alt={""} />
           <AvatarFallback>
             <UserCircle />
           </AvatarFallback>

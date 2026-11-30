@@ -3,7 +3,13 @@ import {
   MusicPlayerTrack,
   RepeatMode,
 } from "@/components/music-player/types";
-import { arrayMove } from "@dnd-kit/sortable";
+
+function arrayMove<T>(array: readonly T[], from: number, to: number): T[] {
+  const next = array.slice();
+  const [moved] = next.splice(from, 1);
+  if (moved !== undefined) next.splice(to, 0, moved);
+  return next;
+}
 
 /**
  * `order` holds indices into `tracks`; `pos` is an index into `order`, or -1

@@ -8,9 +8,9 @@ import { NextRequest, type NextResponse } from "next/server";
 
 mock.module("server-only", () => ({}));
 
-const getCachedSession = mock();
+const getProxySession = mock();
 const isSignedOut = mock();
-mock.module("@/lib/session", () => ({ getCachedSession, isSignedOut }));
+mock.module("@/lib/session", () => ({ getProxySession, isSignedOut }));
 
 const INTERNAL_API_URL = "http://api.internal:8080";
 process.env.INTERNAL_API_URL = INTERNAL_API_URL;
@@ -18,7 +18,7 @@ process.env.INTERNAL_API_URL = INTERNAL_API_URL;
 const { proxy, config } = await import("./proxy");
 
 beforeEach(() => {
-  getCachedSession.mockReset();
+  getProxySession.mockReset();
   isSignedOut.mockReset();
 });
 
@@ -50,7 +50,7 @@ describe("proxy", () => {
         await proxy(requestFor("/.well-known/oauth-authorization-server"))
       )
     ).toBe(`${INTERNAL_API_URL}/.well-known/oauth-authorization-server`);
-    expect(getCachedSession).not.toHaveBeenCalled();
+    expect(getProxySession).not.toHaveBeenCalled();
 
     for (const url of ["/api/assets/upload", "/api", "/.well-known/x"]) {
       expect(
@@ -58,7 +58,10 @@ describe("proxy", () => {
       ).toBe(true);
     }
 
-    getCachedSession.mockResolvedValue({ kind: "member" });
+    getProxySession.mockResolvedValue({
+      session: { kind: "member" },
+      setCookies: [],
+    });
     isSignedOut.mockReturnValue(false);
     expect(await proxy(requestFor("/apiary"))).toBeUndefined();
   });
@@ -88,14 +91,43 @@ describe("proxy", () => {
   });
 
   it("redirects signed-out visitors on gated pages and lets members through", async () => {
-    getCachedSession.mockResolvedValue({ kind: "signed-out" });
+    getProxySession.mockResolvedValue({
+      session: { kind: "signed-out" },
+      setCookies: [],
+    });
     isSignedOut.mockReturnValue(true);
     const redirected = await proxy(requestFor("/project/1"));
     expect(redirected?.status).toBe(307);
     expect(new URL(redirected!.headers.get("location")!).pathname).toBe("/");
 
-    getCachedSession.mockResolvedValue({ kind: "member" });
+    getProxySession.mockResolvedValue({
+      session: { kind: "member" },
+      setCookies: [],
+    });
     isSignedOut.mockReturnValue(false);
     expect(await proxy(requestFor("/project/1"))).toBeUndefined();
+  });
+
+  it("propagates refreshed session cookies to both the RSC request and the browser response", async () => {
+    const refreshed =
+      "__Secure-better-auth.session_data=fresh-token; Path=/; HttpOnly; Secure; Max-Age=300";
+    getProxySession.mockResolvedValue({
+      session: { kind: "member" },
+      setCookies: [refreshed],
+    });
+    isSignedOut.mockReturnValue(false);
+
+    const res = await proxy(
+      requestFor("/project/1", {
+        cookie:
+          "__Secure-better-auth.session_token=abc; __Secure-better-auth.session_data=stale-token",
+      })
+    );
+
+    expect(res).toBeDefined();
+    expect(res!.headers.getSetCookie()).toEqual([refreshed]);
+    expect(res!.headers.get("x-middleware-request-cookie")).toBe(
+      "__Secure-better-auth.session_token=abc; __Secure-better-auth.session_data=fresh-token"
+    );
   });
 });

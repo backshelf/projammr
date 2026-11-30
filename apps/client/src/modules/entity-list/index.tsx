@@ -1,8 +1,3 @@
-import { getLabels } from "@/actions/labels";
-import { getPriorityLevels } from "@/actions/priorities";
-import { getRelationTypes } from "@/actions/relation-types";
-import { getSavedViews } from "@/actions/saved-views";
-import { getStatuses } from "@/actions/statuses";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
 import { EntityBoard } from "@/components/tables/EntityBoard";
@@ -11,6 +6,7 @@ import type { EntityTableProps } from "@/components/tables/entity-table-props";
 import { TableSkeleton } from "@/components/tables/TableSkeleton";
 import { ViewSwitcher } from "@/components/tables/ViewSwitcher";
 import {
+  BUILT_IN_VIEW_QUERY,
   defaultViewQuery,
   hasViewParams,
   unshowableBoardQuery,
@@ -20,7 +16,16 @@ import type { EntityModule } from "@/entities/types";
 import { loaded } from "@/lib/loaded";
 import { PEEK_PARAM } from "@/lib/peek-param";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
-import { cachedCustomFields, cachedMe, cachedProject } from "@/lib/server-data";
+import {
+  cachedCustomFields,
+  cachedLabels,
+  cachedMe,
+  cachedPriorityLevels,
+  cachedProject,
+  cachedRelationTypes,
+  cachedSavedViews,
+  cachedStatuses,
+} from "@/lib/server-data";
 import {
   serializeVisibility,
   TABLE_PARAM,
@@ -84,15 +89,24 @@ export default async function EntityList<K extends TableEntityKind>({
 
   if (!hasViewParams(searchParams)) {
     const peek = searchParams[PEEK_PARAM];
+    const peekValue = typeof peek === "string" ? peek : undefined;
     const target = await defaultViewTarget(
       kind,
       entity,
       config,
       projectId,
       scope,
-      typeof peek === "string" ? peek : undefined
+      peekValue
     );
-    if (target) redirect(target);
+    // Avoid a 307 double-navigation when the resolved default is simply the
+    // built-in plain list view (no saved view, custom sort/cols/group, board
+    // mode, or archived override), since this page already defaults to list.
+    const plainListParams = new URLSearchParams(BUILT_IN_VIEW_QUERY);
+    if (peekValue) plainListParams.set(PEEK_PARAM, peekValue);
+    const plainListTarget = path
+      ? `${path}?${plainListParams.toString()}`
+      : undefined;
+    if (target && target !== plainListTarget) redirect(target);
   }
 
   const projectResult = await cachedProject(projectId);
@@ -256,7 +270,7 @@ async function defaultSavedViewOf(
   kind: TableEntityKind,
   id: number
 ) {
-  const result = await getSavedViews(projectId, kind);
+  const result = await cachedSavedViews(projectId, kind);
   return isActionError(result) ? undefined : result.find((v) => v.id === id);
 }
 
@@ -419,7 +433,7 @@ async function EntityListBoard<K extends TableEntityKind>({
   projectId: number;
   query: TableSearchParams;
 }) {
-  const statuses = loaded(await getStatuses(projectId));
+  const statuses = loaded(await cachedStatuses(projectId));
   return (
     <Arrive>
       <EntityBoard
@@ -458,12 +472,12 @@ async function EntityListTable<K extends TableEntityKind>({
     meResult,
   ] = await Promise.all([
     pagePromise,
-    getLabels(projectId),
-    getSavedViews(projectId, kind),
+    cachedLabels(projectId),
+    cachedSavedViews(projectId, kind),
     config.loadScope(projectId),
-    entityModule(kind).hasStatus ? getStatuses(projectId) : undefined,
-    getPriorityLevels(projectId),
-    kind === "track" ? getRelationTypes(projectId) : undefined,
+    entityModule(kind).hasStatus ? cachedStatuses(projectId) : undefined,
+    cachedPriorityLevels(projectId),
+    kind === "track" ? cachedRelationTypes(projectId) : undefined,
     cachedCustomFields(projectId, entityModule(kind).customFieldKind),
     cachedMe(),
   ]);

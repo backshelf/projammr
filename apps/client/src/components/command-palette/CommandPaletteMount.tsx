@@ -1,5 +1,6 @@
 "use client";
 
+import { useCommandPalette } from "@/components/command-palette/command-palette-context";
 import type { PaletteRecents } from "@/components/command-palette/CommandPalette";
 import type { SettingResult } from "@/components/command-palette/settings-results";
 import { usePublishCommandContext } from "@/components/commands/provider";
@@ -9,7 +10,7 @@ import {
 } from "@/components/sidebar/sidebar-lists";
 import { useShellPolicy } from "@/lib/policies/provider";
 import dynamic from "next/dynamic";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 const CommandPalette = dynamic(
   () =>
@@ -69,5 +70,9 @@ export function CommandPaletteMount({
     [recents, shell]
   );
   usePublishCommandContext(sliced ?? null);
+  const { open } = useCommandPalette();
+  const [everOpened, setEverOpened] = useState(false);
+  if (open && !everOpened) setEverOpened(true);
+  if (!open && !everOpened) return null;
   return <CommandPalette recents={sliced} settings={settings} />;
 }

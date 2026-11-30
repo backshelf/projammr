@@ -66,7 +66,10 @@ type RoleEntry = { projectId: number; role: MemberRole };
 const EMPTY_JOBS: ReadonlyMap<number, Job> = new Map();
 const NO_JOBS: Job[] = [];
 
+type JobsActionsValue = Pick<JobsContextValue, "subscribe" | "setRole">;
+
 const JobsContext = createContext<JobsContextValue | null>(null);
+const JobsActionsContext = createContext<JobsActionsValue | null>(null);
 
 type Snapshot = { projectId: number; jobsById: ReadonlyMap<number, Job> };
 
@@ -195,6 +198,11 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     roleEntry.projectId === projectId &&
     roleSatisfies(roleEntry.role, "editor");
 
+  const actions = useMemo<JobsActionsValue>(
+    () => ({ subscribe, setRole: setRoleEntry }),
+    [subscribe]
+  );
+
   const value = useMemo<JobsContextValue>(
     () => ({
       jobsById,
@@ -210,10 +218,12 @@ export function JobsProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <JobsContext value={value}>
-      {children}
-      <JobsAnnouncer jobsById={jobsById} />
-    </JobsContext>
+    <JobsActionsContext value={actions}>
+      <JobsContext value={value}>
+        {children}
+        <JobsAnnouncer jobsById={jobsById} />
+      </JobsContext>
+    </JobsActionsContext>
   );
 }
 
@@ -283,7 +293,7 @@ function useJobsWatch(
   kinds: ReadonlySet<JobKind>,
   onChange: () => void
 ): void {
-  const subscribe = useJobs()?.subscribe;
+  const subscribe = use(JobsActionsContext)?.subscribe;
   const onChangeRef = useLatestRef(onChange);
 
   useEffect(
@@ -304,7 +314,7 @@ export function JobsRole({
   projectId: number;
   role: MemberRole;
 }) {
-  const setRole = useJobs()?.setRole;
+  const setRole = use(JobsActionsContext)?.setRole;
 
   useEffect(() => {
     setRole?.({ projectId, role });

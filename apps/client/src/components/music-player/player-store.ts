@@ -31,12 +31,11 @@ import {
   trackLabel,
 } from "@/components/music-player/types";
 import { bounceName } from "@/lib/dsp/bounce-name";
-import {
+import type {
   bounce as runBounceRender,
-  defaultBounceDeps,
+  BounceDeps,
+  BounceUploadInput,
   uploadBounce as runBounceUpload,
-  type BounceDeps,
-  type BounceUploadInput,
 } from "@/lib/dsp/bounce";
 import { createBrowserEngine } from "@/lib/dsp/browser-engine";
 import { LabUnavailable } from "@/lib/dsp/lab-engine";
@@ -433,9 +432,9 @@ function compareOffsetSeconds(diff: TrackAudioDiff | null): number {
 
 export function createPlayerStore({
   createEngine = createBrowserEngine,
-  runBounce = runBounceRender,
-  runUploadBounce = runBounceUpload,
-  bounceDeps = defaultBounceDeps,
+  runBounce,
+  runUploadBounce,
+  bounceDeps,
   fetchDiff = fetchTrackAudioDiff,
   initial = DEFAULT_PLAYER_INITIAL,
   resolveProjectTarget,
@@ -1357,23 +1356,29 @@ export function createPlayerStore({
         { ...policy.lab, normaliseTargetLufs: loudnessOf(current).targetLufs }
       );
       updateBounce({ phase: "rendering", fraction: 0 });
-      void runBounce(
-        {
-          source: {
-            src: mediaProxyUrl(current.asset.assetPath),
-            assetId: current.asset.id,
+      void (async () => {
+        const mod =
+          runBounce && bounceDeps ? null : await import("@/lib/dsp/bounce");
+        const execBounce = runBounce ?? mod!.bounce;
+        const deps = (bounceDeps ?? mod!.defaultBounceDeps)();
+        return execBounce(
+          {
+            source: {
+              src: mediaProxyUrl(current.asset.assetPath),
+              assetId: current.asset.id,
+            },
+            settings: appliedSettings,
+            loudness: loudnessOf(current),
+            curve: lab.bypass ? null : (eqCurve ?? engine.lab.curve),
+            name,
           },
-          settings: appliedSettings,
-          loudness: loudnessOf(current),
-          curve: lab.bypass ? null : (eqCurve ?? engine.lab.curve),
-          name,
-        },
-        bounceDeps(),
-        (status) => {
-          if (!controller.signal.aborted) updateBounce(status);
-        },
-        controller.signal
-      ).then(
+          deps,
+          (status) => {
+            if (!controller.signal.aborted) updateBounce(status);
+          },
+          controller.signal
+        );
+      })().then(
         (file) => {
           if (controller.signal.aborted) return;
           bounced = uploadTarget ? { file, ...uploadTarget } : null;
@@ -1403,16 +1408,24 @@ export function createPlayerStore({
       const controller = new AbortController();
       bounceAbort = controller;
       updateBounce({ phase: "uploading", fraction: 0 });
-      void runUploadBounce(
-        target,
-        bounceDeps(),
-        (fraction) => {
-          if (!controller.signal.aborted) {
-            updateBounce({ phase: "uploading", fraction });
-          }
-        },
-        controller.signal
-      ).then(
+      void (async () => {
+        const mod =
+          runUploadBounce && bounceDeps
+            ? null
+            : await import("@/lib/dsp/bounce");
+        const execUpload = runUploadBounce ?? mod!.uploadBounce;
+        const deps = (bounceDeps ?? mod!.defaultBounceDeps)();
+        return execUpload(
+          target,
+          deps,
+          (fraction) => {
+            if (!controller.signal.aborted) {
+              updateBounce({ phase: "uploading", fraction });
+            }
+          },
+          controller.signal
+        );
+      })().then(
         (result) => {
           if (controller.signal.aborted) return;
           if (isActionError(result)) {

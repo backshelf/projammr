@@ -8,7 +8,7 @@ import { roleSatisfies } from "@/lib/roles";
 import { cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { SETTINGS_HREF } from "@/lib/settings/href";
-import { initials, mediaProxyUrl } from "@/lib/utils";
+import { imageUrl, initials } from "@/lib/utils";
 import { Settings as SettingsIcon, UserCircle } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
@@ -149,7 +149,7 @@ async function SidebarAccount() {
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton size={"default"} className={"min-w-0 flex-1"}>
           <Avatar className={"size-5 shrink-0"}>
-            <AvatarImage src={mediaProxyUrl(user.image)} alt="" />
+            <AvatarImage src={imageUrl(user.image, 64)} alt="" />
             <AvatarFallback className={"text-micro"}>
               {initials(user.name)}
             </AvatarFallback>

@@ -1,9 +1,11 @@
-import { getProjectSamples } from "@/actions/projects";
 import { AppLink } from "@/components/navigation/AppLink";
 import { SamplesLibraryToggle } from "@/components/project/SamplesLibraryToggle";
 import { cachedPolicies } from "@/lib/policies/server";
 import { samplesGraph, samplesPageHref } from "@/lib/samples-graph";
-import { cachedSessionSummaries } from "@/lib/server-data";
+import {
+  cachedProjectSamples,
+  cachedSessionSummaries,
+} from "@/lib/server-data";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
@@ -32,7 +34,7 @@ export async function SamplesInventory({
   library: boolean;
 }) {
   const [usage, sessions, { shell }] = await Promise.all([
-    getProjectSamples(projectId),
+    cachedProjectSamples(projectId),
     cachedSessionSummaries(projectId),
     cachedPolicies(projectId),
   ]);

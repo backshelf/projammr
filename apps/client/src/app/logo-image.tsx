@@ -92,6 +92,11 @@ export async function logoImage(
         logoMark(markSize, INK)
       )}
     </div>,
-    size
+    {
+      ...size,
+      headers: {
+        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      },
+    }
   );
 }

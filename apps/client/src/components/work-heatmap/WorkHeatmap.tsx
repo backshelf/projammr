@@ -69,11 +69,15 @@ export function WorkHeatmap({
   collections,
   labels,
   daws,
+  initialDays,
+  initialQuery,
 }: {
   projectId: number;
   collections: CollectionSummary[];
   labels: Label[];
   daws: SessionDaw[];
+  initialDays?: HeatmapDay[];
+  initialQuery?: { from: number; to: number; tz: string };
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -99,21 +103,34 @@ export function WorkHeatmap({
 
   const { from, to, today, query, weekStart } = useHeatmapWindow(YEAR_WEEKS);
 
-  const [days, setDays] = useState<HeatmapDay[]>([]);
+  const matchesInitial =
+    initialDays !== undefined &&
+    initialQuery !== undefined &&
+    collectionId === undefined &&
+    labelId === undefined &&
+    daw === undefined &&
+    query.tz === initialQuery.tz &&
+    query.from === initialQuery.from &&
+    query.to === initialQuery.to;
+
+  const [fetchedDays, setFetchedDays] = useState<HeatmapDay[]>([]);
+  const days = matchesInitial ? initialDays : fetchedDays;
 
   useEffect(() => {
+    if (matchesInitial) return;
+
     let cancelled = false;
     const filters: HeatmapFilters = { collectionId, labelId, daw };
 
     void clientGetProjectHeatmap(projectId, query, filters).then((result) => {
       if (cancelled) return;
-      setDays(isActionError(result) ? [] : result);
+      setFetchedDays(isActionError(result) ? [] : result);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [projectId, collectionId, labelId, daw, query]);
+  }, [projectId, collectionId, labelId, daw, query, matchesInitial]);
 
   const totalSaves = days.reduce((sum, d) => sum + d.saves, 0);
   const { longest, since, current } = streaks(days, today);

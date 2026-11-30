@@ -1,4 +1,3 @@
-import { authClient } from "@workspace/api/lib/auth-client";
 import { IMAGE_CACHE } from "./sw-classify";
 
 /**
@@ -8,6 +7,7 @@ import { IMAGE_CACHE } from "./sw-classify";
  * with the session.
  */
 export async function signOut() {
+  const { authClient } = await import("@workspace/api/lib/auth-client");
   await authClient.signOut();
   if ("caches" in window) await caches.delete(IMAGE_CACHE);
   window.location.reload();

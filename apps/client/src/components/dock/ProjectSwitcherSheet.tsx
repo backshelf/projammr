@@ -4,8 +4,8 @@ import { BottomSheet, SHEET_ROW } from "@/components/dock/BottomSheet";
 import { AppLink } from "@/components/navigation/AppLink";
 import {
   hrefFromParsedRoute,
+  imageUrl,
   initials,
-  mediaProxyUrl,
   NEW_PROJECT_HREF,
 } from "@/lib/utils";
 import { Plus, ChevronsUpDown } from "@backshelf/icons";
@@ -56,7 +56,7 @@ export function ProjectSwitcherSheet({
               className={cn(SHEET_ROW, !current && "text-ink-soft")}
             >
               <Avatar className={"size-6 shrink-0"}>
-                <AvatarImage src={mediaProxyUrl(project.image)} alt={""} />
+                <AvatarImage src={imageUrl(project.image, 64)} alt={""} />
                 <AvatarFallback>{initials(project.name)}</AvatarFallback>
               </Avatar>
               <span className={"truncate"}>{project.name}</span>
