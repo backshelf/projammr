@@ -2,7 +2,7 @@ name: CI
 
 # A pull request gets one job: the build and every test suite. The static
 # gates (lint, format, typecheck, knip, audit) are local ones
-# (`.claude/scripts/run-gates.sh`) and run here only for a release.
+# (`bun .claude/scripts/run-gates.ts`) and run here only for a release.
 on:
   pull_request:
     branches: [master]

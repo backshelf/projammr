@@ -1,7 +1,7 @@
 # apps/e2e
 
 End-to-end checks against the shipped compose stack: the proxy, `web`, `api` and the database, started from
-`docker-compose.yml` and nothing else. Full reference: `docs/agents/monorepo.md` (Testing, CI).
+`docker-compose.yml` and nothing else. Full references: `docs/agents/testing.md` and `docs/agents/ci.md`.
 
 ## Layout
 

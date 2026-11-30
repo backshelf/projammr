@@ -26,7 +26,7 @@ in `docs/agents/`; contribution process is in `CONTRIBUTING.md`.
 ### Read first
 
 - **Any area:** read the matching reference in `docs/agents/` (`server-api.md`, `db.md`, `client.md`, `packages.md`,
-  `dit.md`, `web.md`, `monorepo.md`) and update it in the same change when structure changes.
+  `dit.md`, `web.md`, `monorepo.md`, `testing.md`, `docker.md`, `ci.md`) and update it in the same change when structure changes.
 - **Next.js code:** read `apps/client/node_modules/next/dist/docs/` (`proxy.ts`, async `params`, Turbopack).
 - **`/project/*` URLs:** extend `apps/client/src/lib/route-parser.ts` and `src/modules/`.
 - **Any UI (client, dit app, share page):** read `DESIGN.md` and `PRODUCT.md`.

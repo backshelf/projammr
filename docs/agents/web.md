@@ -289,7 +289,7 @@ build settings live on the project, not in the repository.
 
 ## In the monorepo
 
-- Root `bun run dev` starts `astro dev` beside the other apps, on `WEB_PORT` (4321 by default). Turbo's `web#build`/`web#typegen`/`web#test` and the `.dockerignore` entry: `monorepo.md`.
+- Root `bun run dev` starts `astro dev` beside the other apps, on `WEB_PORT` (4321 by default). Turbo's `web#build`/`web#typegen`/`web#test`: `monorepo.md`; `.dockerignore` entry: `docker.md`.
 - `devDependencies` `@workspace/demo` (the capture script's `SeedResult` type) and `server` (`scripts/openapi.ts`
   loads its app).
 
