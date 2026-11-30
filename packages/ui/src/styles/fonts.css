@@ -7,10 +7,19 @@
    path. */
 
 @font-face {
-  font-family: "Geist";
-  src: url("@workspace/ui/fonts/Geist-Variable.woff2") format("woff2");
-  font-weight: 100 900;
+  font-family: "IBM Plex Sans";
+  src: url("@workspace/ui/fonts/IBMPlexSans-Variable.woff2") format("woff2");
+  font-weight: 400 700;
   font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("@workspace/ui/fonts/IBMPlexSans-Italic-Variable.woff2")
+    format("woff2");
+  font-weight: 400 600;
+  font-style: italic;
   font-display: swap;
 }
 
@@ -39,24 +48,24 @@
 }
 
 @font-face {
-  font-family: "Spline Sans Mono";
-  src: url("@workspace/ui/fonts/SplineSansMono.woff2") format("woff2");
+  font-family: "IBM Plex Mono";
+  src: url("@workspace/ui/fonts/IBMPlexMono.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Spline Sans Mono";
-  src: url("@workspace/ui/fonts/SplineSansMono-500.woff2") format("woff2");
+  font-family: "IBM Plex Mono";
+  src: url("@workspace/ui/fonts/IBMPlexMono-500.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Spline Sans Mono";
-  src: url("@workspace/ui/fonts/SplineSansMono-600.woff2") format("woff2");
+  font-family: "IBM Plex Mono";
+  src: url("@workspace/ui/fonts/IBMPlexMono-600.woff2") format("woff2");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
@@ -64,10 +73,10 @@
 
 :root {
   --font-sans:
-    "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
+    "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-heading: "Redaction 35", serif;
   --font-display-clean: "Redaction", serif;
   --font-sub: "Departure Mono", monospace;
-  --font-mono: "Spline Sans Mono", ui-monospace, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }

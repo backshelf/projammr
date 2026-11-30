@@ -726,11 +726,11 @@ custom property is substituted on the element that declares it; `body[data-keybo
 shadcn's colour tokens, the two ease tokens (so `ease-arrive`/`ease-leave` exist as Tailwind utilities) and
 the four font vars (injected by the client's `next/font/local`). Also here: `.wash` page-light (relative-colour
 `--wash-core/-deep/-lift` off `--art`, dithered via a pre-baked PNG noise mask), `body::after` grain (the same seamless PNG tile), `.on-art` (75% paper shadow) / `.on-art-soft` (90% ink), `.masthead__scrim` (48%→64%→86% light, 46%→62%→86% dark), the `.doc`
-BlockNote-output treatment (`--font-doc: var(--font-system-sans)` proportional sans by default, `data-font="serif"` override, `--art` links, `1px solid var(--rule)` `<code>`, mono lyrics gutter counts including `.doc[data-variant="lyrics"]`'s syllable/rhyme gutter and phone `padding-right: 9rem` on `[data-section-lines]`), `.wave` bars, `.masthead__art` / `__tone` / `__field` blur and drift, the
+BlockNote-output treatment (`--font-doc: var(--font-body)` following `data-font`, `--art` links, `1px solid var(--rule)` `<code>`, mono lyrics gutter counts including `.doc[data-variant="lyrics"]`'s syllable/rhyme gutter and phone `padding-right: 9rem` on `[data-section-lines]`), `.wave` bars, `.masthead__art` / `__tone` / `__field` blur and drift, the
 `motion-ink`/`-reveal`/`-move`/`-press`/`-settle` utilities, the running-order and cover-morph
 `::view-transition-*` keyframes, `@media (min-width: 1800px)`/`(width < 768px)` layout overrides, and the
 ambient-loop reduced-motion block.
-`@layer base`: border reset, `* { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }`, `html { @apply font-mono }`, `body { touch-action: manipulation }`, pointer
+`@layer base`: border reset, `* { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }`, `html { font-family: var(--font-body) }`, `body { touch-action: manipulation }`, pointer
 cursor on enabled buttons/`[role=button]`.
 
 **Appearance attributes.** One attribute per appearance preference on `<html>` (`APPEARANCE` in

@@ -34,7 +34,7 @@ const font = (file: string) =>
 const fonts = Promise.all([
   font("Redaction35.ttf"),
   font("DepartureMono-Regular.ttf"),
-  font("SplineSansMono.ttf"),
+  font("IBMPlexMono.ttf"),
 ]);
 
 /** The ink at the strength the page's quiet text uses, as rgba for Satori. */
@@ -93,7 +93,7 @@ export default async function Image({ params }: Props) {
   if (isActionError(sharelink)) return new Response(null, { status: 404 });
 
   const posterSource = posterCover(sharelink);
-  const [brand, mark, cover, [redaction, departure, spline]] =
+  const [brand, mark, cover, [redaction, departure, plexMono]] =
     await Promise.all([
       cachedBrand(),
       cachedBrand().then((brand) =>
@@ -195,7 +195,7 @@ export default async function Image({ params }: Props) {
               display: "flex",
               alignItems: "center",
               gap: 16,
-              fontFamily: "Spline Sans Mono",
+              fontFamily: "IBM Plex Mono",
               fontSize: 28,
             }}
           >
@@ -226,8 +226,8 @@ export default async function Image({ params }: Props) {
           style: "normal",
         },
         {
-          name: "Spline Sans Mono",
-          data: spline,
+          name: "IBM Plex Mono",
+          data: plexMono,
           weight: 400,
           style: "normal",
         },

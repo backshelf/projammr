@@ -352,4 +352,23 @@ describe("appearance stylesheet invariants", () => {
     expect(factor("compact")).toBeLessThan(1);
     expect(factor("spacious")).toBeGreaterThan(1);
   });
+
+  it("routes html and .doc through --font-body so data-font switches chrome and prose together", () => {
+    const htmlRule = files["foundation.css"]!.find(
+      (b) => b.prelude === "html" && b.context.join() === "@layer base"
+    );
+    expect(htmlRule?.declarations["font-family"]).toBe("var(--font-body)");
+
+    const docRule = files["doc.css"]!.find(
+      (b) => b.prelude === ".doc" && b.context.length === 0
+    );
+    expect(docRule?.declarations["--font-doc"]).toBe("var(--font-body)");
+
+    expect(rulesFor("font", "mono")[0]?.declarations["--font-body"]).toBe(
+      "var(--font-mono)"
+    );
+    expect(rulesFor("font", "serif")[0]?.declarations["--font-body"]).toBe(
+      "var(--font-system-serif)"
+    );
+  });
 });

@@ -13,18 +13,10 @@
    simply pass down is inherited rather than restated. */
 
 .doc {
-  --font-doc: var(--font-sans);
+  --font-doc: var(--font-body);
   font-family: var(--font-doc);
   color: var(--ink-soft);
   line-height: 1.75;
-}
-
-:root[data-font="mono"] .doc {
-  --font-doc: var(--font-mono);
-}
-
-:root[data-font="serif"] .doc {
-  --font-doc: var(--font-system-serif);
 }
 
 /* The page's own reading surface: capped to the measure, bled into the gutter

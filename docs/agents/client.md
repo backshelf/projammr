@@ -165,7 +165,7 @@ share/[token]/opengraph-image.tsx The unfurl poster, `/share/<token>/opengraph-i
                                   "force-dynamic"`: `generateImageMetadata` gets a Next-generated
                                   `generateStaticParams`, which would make the route ISR, render a live token's first
                                   request with no share to read, and cache the 404. Fonts are the TTFs
-                                  (`public/fonts/{Redaction35,DepartureMono-Regular,SplineSansMono}.ttf`, decompressed
+                                  (`public/fonts/{Redaction35,DepartureMono-Regular,IBMPlexMono}.ttf`, decompressed
                                   from the woff2 beside them; Satori refuses woff2), read once at module scope.
 share/[token]/loading.tsx         Skeleton streamed while the share is read.
 share/[token]/error.tsx           "Can't reach Projammr" boundary for a read that is not a dead link.
@@ -3274,9 +3274,8 @@ palette hooks in `command-palette/`, hotkey hooks in `hotkeys/`.
 
 Tailwind v4 CSS-first, no config file; `postcss.config.mjs` re-exports `@workspace/ui/postcss.config`. The root
 layout imports `@workspace/ui/styles/globals.css` (the app has no stylesheet of its own; BlockNote `.bn-*`
-overrides live under `.doc` there, setting proportional `--font-doc: var(--font-system-sans)` prose with `data-font="serif"` override while studio tables, readouts, timestamps, and code keep `Spline Sans Mono`). Fonts: four `next/font/local` loaders — `--font-heading` (Redaction 35),
-`--font-display-clean` (Redaction 0), `--font-sub` (Departure Mono), `--font-mono` (Spline Sans Mono, the document
-default for furniture/readouts). Tokens, type scale, neutral spine (`paper/ink/rule/glass` — `--color-glass`/`--color-glass-edge` are
+overrides live under `.doc` there, setting `--font-doc: var(--font-body)` prose following `data-font="mono | serif"` while studio tables, readouts, timestamps, and code keep `IBM Plex Mono`). Fonts: five `next/font/local` loaders — `--font-heading` (Redaction 35),
+`--font-display-clean` (Redaction 0), `--font-sub` (Departure Mono), `--font-sans` (IBM Plex Sans variable normal + italic, the default `--font-body`), and `--font-mono` (IBM Plex Mono 400/500/600). Tokens, type scale, neutral spine (`paper/ink/rule/glass` — `--color-glass`/`--color-glass-edge` are
 registered), artwork channel (`--art*`), motion: DESIGN.md. Variants: `dark`, `stack` (≤1180px), `phone` (<768px,
 matching `useIsMobile`), `fine`/`coarse` pointer, `rail-seam`. Dock reservation: `--tabbar`/`--miniplayer` are
 `0px` until `body:has([data-slot="tabbar"]):not([data-keyboard])`/`body[data-miniplayer]` under the phone query;

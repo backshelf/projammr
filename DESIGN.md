@@ -49,27 +49,27 @@ typography:
     fontWeight: 400
     lineHeight: 1
   lead:
-    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
     fontSize: "1rem"
     fontWeight: 400
     lineHeight: 1.5
   body:
-    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
   prose:
-    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.75
   small:
-    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 400
     lineHeight: 1.5
   mono:
-    fontFamily: "Spline Sans Mono, ui-monospace, monospace"
+    fontFamily: "IBM Plex Mono, ui-monospace, monospace"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
@@ -86,7 +86,7 @@ typography:
     lineHeight: 1.2
     letterSpacing: "0.1em"
   claim:
-    fontFamily: "Spline Sans Mono, ui-monospace, monospace"
+    fontFamily: "IBM Plex Mono, ui-monospace, monospace"
     fontSize: "2.5rem"
     fontWeight: 400
     lineHeight: 1.1
@@ -222,7 +222,7 @@ gradients, glow, synthwave).
 
 - Artwork is the only source of hue; with no artwork the room is pure grayscale.
 - True-neutral paper and ink with a wide range, in light and dark themes.
-- Four self-hosted faces plus proportional system prose in `.doc`: monospace (`Spline Sans Mono`) is the document default for furniture, studio tables, readouts, timestamps, and code, while long-form notes and lyrics default to proportional sans (`--font-system-sans`, or `--font-system-serif` via `data-font="serif"`).
+- Five self-hosted faces: `Redaction 35` / `Redaction` for display, `Departure Mono` for tracked-caps labels, `IBM Plex Sans` for UI chrome and `.doc` prose (`data-font="mono | serif"` overrides `--font-body`), and `IBM Plex Mono` for studio tables, readouts, timestamps, and code.
 - Flat pages; depth comes from blurred art, the wash, grain and glass. Only overlays lift.
 - Studio-gear readouts (meters, carets, ticks, pies, waveforms) instead of charts and cards.
 - One orchestrated page-load reveal; ambient motion only where the art lives; everything respects
@@ -357,10 +357,10 @@ canvas, because the server stores one accent and the field needs a handful.
 **Display Font:** Redaction 35 (with Georgia, serif)
 **Small Display Font:** Redaction 0, the clean cut (with Georgia, serif)
 **Label Font:** Departure Mono (with ui-monospace)
-**Body & Chrome Font:** Geist Variable (self-hosted WOFF2, with ui-sans-serif)
-**Studio Data & Code Font:** Spline Sans Mono 400, 500 and 600 (with ui-monospace)
+**Body & Chrome Font:** IBM Plex Sans Variable (normal + italic self-hosted WOFF2, with ui-sans-serif)
+**Studio Data & Code Font:** IBM Plex Mono 400, 500 and 600 (with ui-monospace)
 
-**Character:** a halftone serif display voice paired with clean neutral `Geist` chrome/prose and precise monospace studio readouts. All five faces are self-hosted with no external font requests: `next/font/local` in `apps/client/src/app/layout.tsx` loads `apps/client/public/fonts/`, and `packages/ui/src/styles/fonts.css` serves a matching copy from `packages/ui/src/styles/fonts/` to dit's menu bar app (`apps/dit-app`) and the public website (`apps/web`).
+**Character:** a halftone serif display voice paired with engineered `IBM Plex Sans` chrome/prose and matching `IBM Plex Mono` studio readouts. All five faces are self-hosted with no external font requests: `next/font/local` in `apps/client/src/app/layout.tsx` loads `apps/client/public/fonts/`, and `packages/ui/src/styles/fonts.css` serves a matching copy from `packages/ui/src/styles/fonts/` to dit's menu bar app (`apps/dit-app`) and the public website (`apps/web`).
 
 ### Hierarchy
 
@@ -373,9 +373,9 @@ Each role maps to a utility and a CSS variable. Sizes follow a 1.25 ratio from a
 - **Stat** (`{typography.stat}`; `font-display-clean`, `text-section`): the one stat figure in the rail
   (`LoudnessReading`) and the sidebar brand, where halftone would read as noise.
 - **Lead** (`{typography.lead}`; `text-lead`): emphasised body.
-- **Body** (`{typography.body}`; `font-sans`, `text-body`): the document default (`font-sans` / `Geist` on `<html>`) for UI chrome, navigation, buttons, forms, dialogs, and `.doc` prose (`data-font="mono | serif"` overrides body/prose while keeping explicit mono readouts mono).
+- **Body** (`{typography.body}`; `--font-body`, `text-body`): the document default (`IBM Plex Sans` via `--font-body` on `<html>`) for UI chrome, navigation, buttons, forms, dialogs, and `.doc` prose (`data-font="mono | serif"` moves `--font-body` while keeping explicit `font-mono` readouts mono).
 - **Studio Data** (`{typography.mono}`; `font-mono`): entity tables, studio readouts, timestamps, BPM/key/LUFS figures, barcode digits, and code.
-- **Prose** (`{typography.prose}`): notes and lyrics inside `.doc`, capped at the `{spacing.measure}` measure, rendered in `--font-doc` (`--font-sans` by default, or `--font-mono`/`--font-system-serif` via `data-font`). Lyrics gutter counts and inline `<code>` keep `--font-mono`.
+- **Prose** (`{typography.prose}`): notes and lyrics inside `.doc`, capped at the `{spacing.measure}` measure, rendered in `--font-doc` (`var(--font-body)` — `IBM Plex Sans` by default, or `IBM Plex Mono` / `--font-system-serif` via `data-font`). Lyrics gutter counts and inline `<code>` keep `--font-mono`.
 - **Small** (`{typography.small}`; `text-small`): subheads, secondary body, comment bodies.
 - **Section label** (`{typography.section-label}`; `SECTION_TITLE`): uppercase section heads rendered by
   `SectionHead` and `CollapsibleSection`.
@@ -389,7 +389,7 @@ shape in faint ink) from `packages/ui/src/lib/overlay.ts`.
 
 ### Named Rules
 
-**The One Job Rule.** Each face has one clear role: `Redaction 35` is only the page `<h1>`; `Departure Mono` is only tracked-caps labels and never prose; `Geist` owns UI chrome, navigation, dialogs, and `.doc` prose; `Spline Sans Mono` owns studio tables, readouts, timestamps, and code.
+**The One Job Rule.** Each face has one clear role: `Redaction 35` is only the page `<h1>`; `Departure Mono` is only tracked-caps labels and never prose; `IBM Plex Sans` owns UI chrome, navigation, dialogs, and `.doc` prose; `IBM Plex Mono` owns studio tables, readouts, timestamps, and code.
 
 **The Scale Only Rule.** Use `text-micro`, `text-small`, `text-body`, `text-lead`, `text-section`, `text-subtitle`,
 `text-title` and `text-display`. Never `text-xs`, `text-sm`, `text-lg` or arbitrary `text-[…]` sizes;
@@ -679,7 +679,7 @@ page with no attribute renders exactly as one carrying every default.
 | `data-radius`   | none · sm · **md** · lg              | `--radius` 0 / 0.25 / 0.45 / 0.65rem, and every `--radius-*` step with it; `rounded-full` pills and dots keep their shape. Past 0.65rem the furniture reads as SaaS panels.                                                     |
 | `data-width`    | **narrow** · wide                    | `--column` 52 → 72rem (74 → 100rem ≥1800px), `--measure` 68 → 80ch, `--gutter` up to 2rem.                                                                                                                                      |
 | `data-masthead` | **tall** · short                     | `--masthead-band` 82 → 56vh and `--masthead-head` 50 → 32vh (phones 52 → 40vh, 42 → 30vh).                                                                                                                                      |
-| `data-font`     | **mono** · sans · serif              | `--font-body`, the document's face and the notes' prose: the mono, or the platform's own sans or serif (no font request). Anything that names `font-mono`, the labels' Departure Mono and the Redaction title keep their faces. |
+| `data-font`     | mono · **sans** · serif              | `--font-body`, the document's face and `.doc` prose: `IBM Plex Sans` by default, or `IBM Plex Mono` / platform serif. Anything that names `font-mono`, the labels' Departure Mono, and the Redaction title keep their faces. |
 | `data-editor`   | **compact** · reading                | `.doc`'s type: reading sets notes and lyrics at `--t-lead` (never under 16px) on 1.85 leading.                                                                                                                                  |
 | `data-grain`    | off · subtle · **full**              | `--grain-opacity` at half each theme's strength, or none (`off` removes the layer).                                                                                                                                             |
 | `data-glow`     | off · soft · **full**                | soft: the masthead field's static saturation sits at 1.1 and it rests at 0.6 (0.5 dark), the wash's key and haze at six tenths; off: no field and no wash, the accent alone.                                                     |
@@ -960,7 +960,7 @@ moves. Under reduced motion the camera moves at once. Without WebGL the web is o
 
 ### Notes, comments, activity and diffs
 
-- **Notes** (`Description` wrapping BlockNote in `.doc`): proportional sans prose (`--font-doc`, defaulting to `--font-system-sans` and overridden to `--font-system-serif` by `data-font="serif"`) at the measure in `--ink-soft`, label-shape headings, `--art` underlined links, `1px solid var(--rule)` inline `<code>` in `--font-mono`, blockquotes with an `--art` left rule, checklists ticked in `--art`, a hover surface, and a placeholder so it reads as editable. Lyrics sections reserve `padding-right: 9rem` on phones so the mono syllable/rhyme gutter never clips prose, and `EditorAccessoryBar` (`packages/ui/src/components/block-editor/accessory-bar.tsx`) pins a fixed mobile toolbar above the soft keyboard (`+ Section`, `Rhymes`, `Synonyms`, `Checklist`, `Bold`, `Italic`, `Undo/Redo`). `.doc` is the only place the editor's tree is styled; its `!important` declarations are what it takes to beat BlockNote's stylesheet. `NotebookShell` opens a split desktop index (`DesktopNoteIndex` auto-opening the latest note) alongside `NoteList`.
+- **Notes** (`Description` wrapping BlockNote in `.doc`): proportional sans prose (`--font-doc: var(--font-body)`, defaulting to `IBM Plex Sans` and following `data-font="mono | serif"`) at the measure in `--ink-soft`, label-shape headings, `--art` underlined links, `1px solid var(--rule)` inline `<code>` in `--font-mono`, blockquotes with an `--art` left rule, checklists ticked in `--art`, a hover surface, and a placeholder so it reads as editable. Lyrics sections reserve `padding-right: 9rem` on phones so the mono syllable/rhyme gutter never clips prose, and `EditorAccessoryBar` (`packages/ui/src/components/block-editor/accessory-bar.tsx`) pins a fixed mobile toolbar above the soft keyboard (`+ Section`, `Rhymes`, `Synonyms`, `Checklist`, `Bold`, `Italic`, `Undo/Redo`). `.doc` is the only place the editor's tree is styled; its `!important` declarations are what it takes to beat BlockNote's stylesheet. `NotebookShell` opens a split desktop index (`DesktopNoteIndex` auto-opening the latest note) alongside `NoteList`.
 - **Comments** (`CommentList`): avatar (initials on 22% art), name, relative time, threaded replies indented,
   bare-text actions in `text-micro`.
 - **Activity** (`ActivityFeed`): a hairline down the left, one row per event, **with detail** (status `from → to`,

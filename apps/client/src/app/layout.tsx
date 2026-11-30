@@ -113,17 +113,27 @@ const fontSub = localFont({
 });
 
 const fontSans = localFont({
-  src: "../../public/fonts/Geist-Variable.woff2",
+  src: [
+    {
+      path: "../../public/fonts/IBMPlexSans-Variable.woff2",
+      weight: "400 700",
+      style: "normal",
+    },
+    {
+      path: "../../public/fonts/IBMPlexSans-Italic-Variable.woff2",
+      weight: "400 600",
+      style: "italic",
+    },
+  ],
   variable: "--font-sans",
-  weight: "100 900",
   display: "swap",
 });
 
 const fontMono = localFont({
   src: [
-    { path: "../../public/fonts/SplineSansMono.woff2", weight: "400" },
-    { path: "../../public/fonts/SplineSansMono-500.woff2", weight: "500" },
-    { path: "../../public/fonts/SplineSansMono-600.woff2", weight: "600" },
+    { path: "../../public/fonts/IBMPlexMono.woff2", weight: "400" },
+    { path: "../../public/fonts/IBMPlexMono-500.woff2", weight: "500" },
+    { path: "../../public/fonts/IBMPlexMono-600.woff2", weight: "600" },
   ],
   variable: "--font-mono",
   display: "swap",
@@ -152,7 +162,6 @@ export default async function RootLayout({
       style={documentProperties(settings.values)}
       className={cn(
         "antialiased",
-        "font-sans",
         fontSans.variable,
         fontMono.variable,
         fontSub.variable,
