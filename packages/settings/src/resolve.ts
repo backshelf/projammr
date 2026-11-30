@@ -89,9 +89,16 @@ export function resolveSetting<V>(
     const parsed = schema.safeParse(layers.env[key]);
     if (parsed.success) return settle(parsed.data, "env");
   }
-  // Parsed like every other layer (`defineSetting` checked that it parses),
-  // which hands each caller a copy rather than the registry's own object.
-  return settle(schema.parse(definition.default), "default");
+  // `defineSetting` already validated and normalised `definition.default`
+  // against `schema`, so primitives can be returned directly and mutable
+  // objects/arrays cloned without re-running Zod on every default read.
+  const fallback = definition.default;
+  return settle(
+    fallback !== null && typeof fallback === "object"
+      ? structuredClone(fallback)
+      : fallback,
+    "default"
+  );
 }
 
 /** Every registered key's effective value over the same layers and locks. */

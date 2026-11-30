@@ -262,7 +262,9 @@ USER bun
 EXPOSE 8080
 # The health route answers 503 while the database is unreachable, which keeps
 # `web` waiting on `service_healthy` until the API can actually serve.
-HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --start-interval=2s --retries=3 \
+# `start-interval=2s` keeps deploys snappy while `interval=30s` avoids
+# spawning a fresh Bun VM every 10s on idle hosts.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --start-interval=2s --retries=3 \
   CMD ["bun", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 ENTRYPOINT ["/app/apps/server/docker-entrypoint.sh"]
 
@@ -286,6 +288,6 @@ EXPOSE 3000
 WORKDIR /app/apps/client
 # Probed through the /api rewrite, so "healthy" means the client is up and
 # can reach the API.
-HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --start-interval=2s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --start-interval=2s --retries=3 \
   CMD ["bun", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["bun", "server.js"]

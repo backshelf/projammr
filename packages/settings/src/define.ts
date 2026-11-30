@@ -59,7 +59,7 @@ export function defineSetting<
     );
   }
 
-  return Object.freeze(definition);
+  return Object.freeze({ ...definition, default: parsed.data as z.output<S> });
 }
 
 /**
