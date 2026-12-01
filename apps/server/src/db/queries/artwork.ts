@@ -210,6 +210,10 @@ export function trackImagePathSql(
   )`;
 }
 
+export function projectImagePathSql(ownImageExpr: SQL | Column) {
+  return sql`nullif(${ownImageExpr}, '')`;
+}
+
 export function collectionImagePathSql(
   ownImageExpr: SQL | Column,
   projectIdExpr: SQL | Column

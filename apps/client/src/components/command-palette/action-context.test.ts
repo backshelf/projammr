@@ -293,7 +293,7 @@ describe("resultHref", () => {
     ...overrides,
   });
 
-  it("routes tracks, collections, sessions, and project assets to their pages", () => {
+  it("routes all 9 search result kinds including repos, commits, plugins, samples, and timecoded comments", () => {
     expect(resultHref(searchResult({ type: "track", id: 3 }), 1)).toBe(
       "/project/1/track/3"
     );
@@ -303,6 +303,85 @@ describe("resultHref", () => {
     expect(resultHref(searchResult({ type: "session", id: 5 }), 1)).toBe(
       "/project/1/session/5"
     );
+    expect(
+      resultHref(searchResult({ type: "session", id: 5, trackId: 3 }), 1)
+    ).toBe("/project/1/track/3/session/5");
+    expect(resultHref(searchResult({ type: "repo", id: 8 }), 1)).toBe(
+      "/project/1/repo/8"
+    );
+    expect(
+      resultHref(
+        searchResult({
+          type: "commit",
+          id: 9,
+          parentType: "session",
+          parentId: 5,
+          trackId: 3,
+          saveId: 42,
+          branch: "main",
+          commitKind: "user",
+        }),
+        1
+      )
+    ).toBe("/project/1/track/3?studio=history&session=5&branch=main&to=42");
+    expect(
+      resultHref(
+        searchResult({
+          type: "commit",
+          id: 10,
+          parentType: "session",
+          parentId: 5,
+          saveId: 43,
+        }),
+        1
+      )
+    ).toBe("/project/1/session/5/history?to=43");
+    expect(
+      resultHref(
+        searchResult({
+          type: "plugin",
+          id: 0,
+          key: "Serum 2",
+          title: "Serum 2",
+        }),
+        1
+      )
+    ).toBe("/project/1/plugins?device=Serum%202");
+    expect(
+      resultHref(
+        searchResult({
+          type: "sample",
+          id: 0,
+          key: "/Samples/kick.wav",
+          title: "kick.wav",
+        }),
+        1
+      )
+    ).toBe("/project/1/samples?sample=%2FSamples%2Fkick.wav");
+    expect(
+      resultHref(
+        searchResult({
+          type: "comment",
+          id: 77,
+          parentType: "track",
+          parentId: 3,
+          audioVersion: 2,
+          positionMs: 65000,
+        }),
+        1
+      )
+    ).toBe("/project/1/track/3?version=2&t=65&comment=77");
+    expect(
+      resultHref(
+        searchResult({
+          type: "comment",
+          id: 78,
+          parentType: "project",
+          parentId: 1,
+        }),
+        1
+      )
+    ).toBe("/project/1#comments");
     expect(resultHref(searchResult({ type: "asset", id: 6 }), 1)).toBe(
       "/settings/project/1/assets"
     );

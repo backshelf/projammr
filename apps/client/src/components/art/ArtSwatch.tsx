@@ -4,62 +4,36 @@ import { artVarsFromArtwork } from "@/lib/art";
 import { cn } from "@workspace/ui/lib/utils";
 
 /**
- * A small artwork accent mark standing in for an item's cover.
+ * A 2px vertical artwork accent spine for sidebar rows.
  *
  * The colour is the item's own extracted accent rather than the surrounding
  * page's: each mark carries its accent as a local `--art-light` / `--art-dark`
  * pair (never `--art` inline — that would pin it to one theme), which the
  * rules in `globals.css` resolve to `--art` for whichever theme is active.
- *
- * - `"swatch"` (default): 10px rounded square for palette results and pickers.
- * - `"spine"`: 2px vertical bar for sidebar rows; renders as a quiet neutral
- *   hairline when the item carries no distinct hue of its own.
+ * Renders as a quiet neutral hairline when the item carries no distinct hue of
+ * its own. Search results and pickers use `RecordSleeve` instead.
  */
 export function ArtSwatch({
   artwork,
-  variant = "swatch",
   className,
 }: {
   artwork: Artwork | null;
-  variant?: "swatch" | "spine";
+  variant?: "spine";
   className?: string;
 }) {
-  if (variant === "spine") {
-    const hasHue = artwork?.accentHue != null;
-    if (!hasHue) {
-      return (
-        <span
-          aria-hidden
-          data-slot="art-swatch"
-          data-variant="spine"
-          data-fallback=""
-          className={cn(
-            "inline-block h-3.5 w-0.5 shrink-0 rounded-full bg-rule-strong motion-ink",
-            "group-hover/menu-button:bg-ink-faint group-data-[active=true]/menu-button:bg-ink-soft",
-            className
-          )}
-        />
-      );
-    }
-
-    const { "--art-light": artLight, "--art-dark": artDark } =
-      artVarsFromArtwork(artwork);
-
+  const hasHue = artwork?.accentHue != null;
+  if (!hasHue) {
     return (
       <span
         aria-hidden
         data-slot="art-swatch"
         data-variant="spine"
+        data-fallback=""
         className={cn(
-          "inline-block h-3.5 w-0.5 shrink-0 rounded-full bg-art",
+          "inline-block h-3.5 w-0.5 shrink-0 rounded-full bg-rule-strong motion-ink",
+          "group-hover/menu-button:bg-ink-faint group-data-[active=true]/menu-button:bg-ink-soft",
           className
         )}
-        style={
-          {
-            "--art-light": artLight,
-            "--art-dark": artDark,
-          } as CSSProperties
-        }
       />
     );
   }
@@ -71,10 +45,9 @@ export function ArtSwatch({
     <span
       aria-hidden
       data-slot="art-swatch"
-      data-variant="swatch"
+      data-variant="spine"
       className={cn(
-        "inline-block size-2.5 shrink-0 rounded-[0.1875rem] bg-art",
-        "shadow-[0_0_0_1px_color-mix(in_oklab,var(--ink)_12%,transparent)]",
+        "inline-block h-3.5 w-0.5 shrink-0 rounded-full bg-art",
         className
       )}
       style={

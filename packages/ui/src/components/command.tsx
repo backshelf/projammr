@@ -20,12 +20,12 @@ import * as React from "react";
 
    Rows are deliberately quiet. Boldness is spent on the masthead, so a list
    that appears over the page earns attention by being the only thing lit, not
-   by shouting: mono titles in ink, tracked-caps labels for anything that names
-   a group, and faint ink for everything secondary.
+   by shouting: crisp titles in ink, tracked-caps labels for anything that
+   names a group, hairline group seams, and faint ink for secondary chrome.
 
    `shouldFilter={false}` is the expected setting when results come from the
-   server already ranked — cmdk would otherwise re-sort them by its own scorer
-   and discard the ranking the query worked to produce.
+   server and local scorer already ranked — cmdk would otherwise re-sort them
+   by its own scorer and discard the ranking the query worked to produce.
    ------------------------------------------------------------------------- */
 
 function Command({
@@ -82,7 +82,7 @@ function CommandDialog({
         modalScope={false}
         dismissOnBack={dismissOnBack}
         className={cn(
-          "top-[12vh] max-w-[calc(100%-2rem)] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl",
+          "top-[10vh] max-w-[calc(100%-2rem)] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-2xl",
           // `--keyboard` (Dock.tsx) shrinks the palette off `100dvh` on iOS,
           // where the soft keyboard covers the visual viewport without
           // shrinking it, so the results list stays above the keyboard
@@ -111,27 +111,32 @@ function CommandDialog({
   );
 }
 
-/** The query field. Its rule is the only one in the palette — it separates
- *  what you type from what came back. */
+/** The query field. Its hairline separates what you type from the scope bar and results. */
 function CommandInput({
   className,
+  trailing,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input>) {
+}: React.ComponentProps<typeof CommandPrimitive.Input> & {
+  trailing?: React.ReactNode;
+}) {
   return (
     <div
       data-slot="command-input-wrapper"
       className={"flex items-center gap-2.5 border-b border-rule px-4"}
     >
-      <SearchIcon className={"size-4 shrink-0 text-ink-faint"} />
+      <SearchIcon className={"size-4 shrink-0 text-ink-faint"} aria-hidden />
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "h-12 w-full bg-transparent text-base text-ink outline-hidden md:text-body",
+          "h-12 w-full bg-transparent text-base text-ink caret-art outline-hidden md:text-body",
           "placeholder:text-ink-faint disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}
         {...props}
       />
+      {trailing && (
+        <div className={"flex shrink-0 items-center gap-1.5"}>{trailing}</div>
+      )}
     </div>
   );
 }
@@ -144,7 +149,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "max-h-[min(24rem,60vh)] scroll-py-2 overflow-x-hidden overflow-y-auto overscroll-contain p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] outline-none [[data-keyboard]_&]:pb-2",
+        "max-h-[min(28rem,62vh)] scroll-py-3 overflow-x-hidden overflow-y-auto overscroll-contain p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] outline-none [[data-keyboard]_&]:pb-2",
         "phone:max-h-none phone:flex-1",
         className
       )}
@@ -166,8 +171,8 @@ function CommandEmpty({
   );
 }
 
-/** A named run of items. The heading uses the menu label shape — it divides a
- *  list rather than naming the surface, so it stays quieter than a title. */
+/** A named run of items. Hairline-separated from preceding groups, with tighter
+ *  bottom padding than top padding so every heading binds clearly to its rows. */
 function CommandGroup({
   className,
   ...props
@@ -176,10 +181,10 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden text-ink not-first:mt-1",
-        "**:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:pb-1.5",
+        "overflow-hidden text-ink not-first:mt-2 not-first:border-t not-first:border-rule not-first:pt-1.5",
+        "**:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-1",
         "**:[[cmdk-group-heading]]:font-sub **:[[cmdk-group-heading]]:text-micro",
-        "**:[[cmdk-group-heading]]:tracking-[0.1em] **:[[cmdk-group-heading]]:uppercase",
+        "**:[[cmdk-group-heading]]:tracking-[0.11em] **:[[cmdk-group-heading]]:uppercase",
         "**:[[cmdk-group-heading]]:text-ink-faint",
         className
       )}
@@ -214,7 +219,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex min-h-9 cursor-default items-center gap-2.5 rounded-md px-2.5 py-1.5 coarse:min-h-11",
+        "group/command-item relative flex min-h-10 cursor-default items-center gap-3 rounded-md px-2.5 py-2 coarse:min-h-11",
         "text-body text-ink outline-hidden motion-ink select-none",
         "data-selected:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)]",
         "data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
@@ -272,10 +277,25 @@ function CommandShortcut({
   );
 }
 
+/** Quiet desktop-only legend bar anchored below the results list. */
+function CommandFooter({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="command-footer"
+      className={cn(
+        "flex items-center justify-between gap-4 border-t border-rule bg-paper-sunk/60 px-4 py-2 text-micro text-ink-faint phone:hidden",
+        className
+      )}
+      {...props}
+    />
+  );
+}
+
 export {
   Command,
   CommandDialog,
   CommandEmpty,
+  CommandFooter,
   CommandGroup,
   CommandInput,
   CommandItem,

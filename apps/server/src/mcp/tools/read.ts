@@ -452,9 +452,10 @@ const searchTool = defineTool({
   name: "search",
   title: "Search a project",
   description:
-    "Trigram search over a project's tracks, collections, sessions and " +
-    "assets, plus comments (surfaced as their parent entity). A query " +
-    "under two characters answers no results.",
+    "Hybrid trigram and substring search over a project's collections, tracks " +
+    "(including artists, labels, notes, and linked lyrics), sessions, repos, " +
+    "commits, plugins, samples, comments, and assets. Ranked live-first by " +
+    "group priority and match relevance.",
   scope: "read",
   idempotent: true,
   input: z.object({

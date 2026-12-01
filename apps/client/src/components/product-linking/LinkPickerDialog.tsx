@@ -48,7 +48,7 @@ export function LinkPickerDialog<T extends { id: number }>({
   scopeKey?: string;
   /** Null while the scope is still unchosen, so there is nothing to search. */
   load: PickerLoad<T> | null;
-  matches: (item: T, query: string) => boolean;
+  matches: (item: T, query: string) => boolean | number;
   renderRow: (item: T) => ReactNode;
   placeholder: string;
   emptyLabel: string;

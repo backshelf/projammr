@@ -3,7 +3,7 @@
 import { getMyNotes, linkNote } from "@/actions/notes";
 import type { PickerLoad } from "@/components/product-linking/EntityPicker";
 import { LinkPickerDialog } from "@/components/product-linking/LinkPickerDialog";
-import { NoteRow } from "@/components/product-linking/pickers";
+import { NoteRow } from "@/components/product-linking/picker-rows";
 import { noteMatches, noteTitle } from "@/lib/utils";
 import type { NoteSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";

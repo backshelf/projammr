@@ -10,9 +10,12 @@ import {
   createContext,
   type PropsWithChildren,
   use,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import { useSearchParams } from "next/navigation";
 
 type TrackAudioContextValue = {
   audios: TrackAudioWithAsset[];
@@ -51,8 +54,19 @@ export function TrackAudioProvider({
   audios: TrackAudioWithAsset[];
   primaryAudio: TrackAudioWithAsset | null;
 }>) {
-  const [selectedAudioId, setSelectedAudioId] = useState(primaryAudio?.id ?? 0);
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const searchParams = useSearchParams();
+  const requestedVersion = Number(searchParams?.get("version"));
+  const requestedCommentId = Number(searchParams?.get("comment"));
+  const initialAudio =
+    Number.isInteger(requestedVersion) && requestedVersion > 0
+      ? (audios.find((audio) => audio.version === requestedVersion) ??
+        primaryAudio)
+      : primaryAudio;
+
+  const [selectedAudioId, setSelectedAudioId] = useState(initialAudio?.id ?? 0);
+  const [commentsOpen, setCommentsOpen] = useState(
+    () => Number.isInteger(requestedCommentId) && requestedCommentId > 0
+  );
 
   const selected =
     audios.find((audio) => audio.id === selectedAudioId) ?? primaryAudio;
@@ -64,6 +78,21 @@ export function TrackAudioProvider({
     registerScrollTarget,
     scrollToComment,
   } = useCommentThread(selected?.id ?? 0);
+
+  const scrolledCommentRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!Number.isInteger(requestedCommentId) || requestedCommentId <= 0)
+      return;
+    if (scrolledCommentRef.current === requestedCommentId) return;
+    const exists = comments.some(
+      (c) =>
+        c.id === requestedCommentId ||
+        c.replies?.some((reply) => reply.id === requestedCommentId)
+    );
+    if (!exists) return;
+    scrolledCommentRef.current = requestedCommentId;
+    scrollToComment(requestedCommentId);
+  }, [comments, requestedCommentId, scrollToComment]);
 
   const value = useMemo(
     () => ({

@@ -982,8 +982,7 @@ preceding and 1 preceding) < batchSize`) cuts the walk at the row that brings th
   so a non-owner's write can never land; zero rows is a 404. An update whose body carries `shared` keeps the owner
   condition for an admin too, and answers 403 instead of 404 when the view exists (only an admin reaches that
   lookup, and an admin may already change the view).
-- **search.ts** — `searchTracks`/`searchCollections`/`searchSessions`/`searchAssets`/`searchComments`/
-  `searchProject` (fan-out over all five); `SEARCH_FLOOR = 0.15` similarity cutoff (pg_trgm).
+- **search.ts & search-match.ts** — hybrid tokenized `ILIKE` + `pg_trgm` (`%` similarity `0.15` + `<%` `word_similarity` `0.35`, transaction-local GUCs) across 9 types (`collection`, `track` incl. artists, labels, notes & decrypted linked-note summaries, `session`, `repo`, `commit`, `plugin`, `sample`, `comment` across all 5 targets, `asset`), ordered live-first by group priority and relevance with fair multi-type quotas; `columnMatchesQuery` in `search-match.ts` is also shared by multi-field entity table `?q=` filters (`tracks`, `collections`, `sessions`, `assets`).
 - **session-samples.ts** — `replaceSessionSamples(tx, sessionId, projectId, samples)` (deletes the session's rows,
   inserts the list with `position` from the index, in batches under the bind limit; a repeated path keeps the last entry);
   `samplesForSessions(sessionIds, executor = db)` → `Map<sessionId, SessionSample[]>` in position order, no query

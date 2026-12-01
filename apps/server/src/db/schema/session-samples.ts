@@ -37,5 +37,6 @@ export const sessionSamples = pgTable(
   (t) => [
     uniqueIndex("session_sample_path").on(t.sessionId, t.path),
     index("session_sample_project_path").on(t.projectId, t.path),
+    index("session_samples_path_trgm").using("gin", t.path.op("gin_trgm_ops")),
   ]
 );

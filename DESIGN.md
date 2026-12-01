@@ -278,9 +278,7 @@ client's `apps/client/src/lib/art.ts` `artVarsFromArtwork` hands it an artwork r
 - track → own → first collection → project
 - session → parent track → that track's first collection → parent collection → project
 
-**Who carries art.** `ArtProvider` sets the vars on an entity page's wrapper. `ArtSwatch` sets them on a 10px
-square chip in palette results and pickers (`variant="swatch"`) and on a 2px vertical spine along sidebar rows
-(`variant="spine"`, falling back to a quiet `--rule-strong` hairline when a row only inherits its parent's cover). The music player sets its own from the **playing** track
+**Who carries art.** `ArtProvider` sets the vars on an entity page's wrapper. `ArtSwatch` sets them on a 2px vertical spine along sidebar rows (`variant="spine"`, falling back to a quiet `--rule-strong` hairline when a row only inherits its parent's cover). Command palette results and pickers render `RecordSleeve` (a crisp 28px square cover sleeve matching `TrackCell`, or a recessed `paper-sunk` hairline plate with a quiet `@backshelf/icons` glyph when unillustrated) paired with a matching 28px monochrome `SearchIconSlot` for non-artwork rows so every row aligns on one vertical rail. The music player sets its own from the **playing** track
 (`useCurrentArt`), which is not necessarily the page's artwork. The share page sets them from the shared entity
 with `artVarsFromAccent`.
 
@@ -301,8 +299,8 @@ default level included, and the scale's order lives in the menus that list it.
 
 **Track colours** are user colours too: the colour each track has in the DAW, read by dit and stored on
 the session's structure as `#rrggbb` (`TrackRow.color`). They are the DAW's exact colours, so a producer finds a
-track by the colour they gave it, and they only ever appear as small marks: the 6px `TrackSwatch` beside a row
-(smaller than the 10px `ArtSwatch`), the save diff skyline's bars (at most 8px wide) and its 1–2px group spans.
+track by the colour they gave it, and they only ever appear as small marks: the 6px `TrackSwatch` beside a row,
+the save diff skyline's bars (at most 8px wide) and its 1–2px group spans.
 Never as a fill behind text. Each carries a hairline ring (`color-mix(in oklab, var(--ink) 10–14%, transparent)`)
 so a pale one holds its edge on paper. A track with no colour is an empty ring, or an `--ink-faint` bar.
 

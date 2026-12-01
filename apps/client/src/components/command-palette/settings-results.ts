@@ -1,6 +1,10 @@
 import { hubLayout } from "@/components/settings-hub/layout";
 import type { HubProject } from "@/components/settings-hub/panes/types";
-import { searchSettings } from "@/components/settings-hub/search";
+import {
+  scoreSettings,
+  searchSettings,
+  type ScoredSetting,
+} from "@/components/settings-hub/search";
 import { settingsHref } from "@/lib/settings/href";
 import {
   SETTINGS,
@@ -59,8 +63,14 @@ export function settingResults({
   );
 }
 
-/** The results whose setting matches `query`, as the hub's own search matches. */
+/** The results whose setting matches `query`, ranked by match quality. */
 export const matchSettingResults = (
   results: readonly SettingResult[],
   query: string
 ): SettingResult[] => searchSettings(results, query);
+
+/** Scored setting matches so the palette can separate label/keyword hits from description prose. */
+export const matchScoredSettingResults = (
+  results: readonly SettingResult[],
+  query: string
+): ScoredSetting<SettingResult>[] => scoreSettings(results, query);

@@ -4,7 +4,6 @@ import {
   count,
   desc,
   eq,
-  ilike,
   inArray,
   isNotNull,
   sql,
@@ -58,12 +57,12 @@ import { MINUTE_MS } from "../../lib/duration.js";
 import type { ProjectResolution } from "./authorization.js";
 import { type DuplicateKeep, projectPolicy } from "./project-policy.js";
 import {
-  escapeLikeTerm,
   hydratePage,
   offsetOf,
   pageResponseSchema,
   parseSort,
 } from "./pagination.js";
+import { columnsFilterQuery } from "./search-match.js";
 import {
   addUsage,
   assertStorageAllows,
@@ -244,7 +243,7 @@ export async function getAssetsInProjectWithContext(
 
   const where = and(
     eq(assets.projectId, projectId),
-    q ? ilike(assets.name, `%${escapeLikeTerm(q)}%`) : undefined
+    columnsFilterQuery([assets.name, assets.type], q)
   );
 
   const [idRows, [total]] = await Promise.all([

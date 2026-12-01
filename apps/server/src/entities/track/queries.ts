@@ -6,7 +6,6 @@ import {
   eq,
   getColumns,
   gt,
-  ilike,
   inArray,
   isNotNull,
   isNull,
@@ -45,7 +44,6 @@ import {
   archivedScopeSchema,
   type BulkSelection,
   deleteSelected,
-  escapeLikeTerm,
   type ExpandedGroupKey,
   expandedGroupedIdRows,
   expandedGroupSummaries,
@@ -78,6 +76,10 @@ import {
 } from "../../db/queries/priority-levels.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import { trackSaveStats } from "../../db/queries/saves.js";
+import {
+  columnsFilterQuery,
+  tracksArtistsTextSql,
+} from "../../db/queries/search-match.js";
 import type { SharelinkTrack } from "../../db/queries/sharelinks.js";
 import {
   getTrackRelationEdges,
@@ -918,12 +920,25 @@ function hasImageFilterSql(hasImage: boolean | undefined): SQL | undefined {
   return hasImage ? isNotNull(tracks.image) : isNull(tracks.image);
 }
 
+function trackQueryFilterSql(q: string | undefined): SQL | undefined {
+  return columnsFilterQuery(
+    [
+      tracks.title,
+      tracksArtistsTextSql,
+      tracks.isrc,
+      tracks.iswc,
+      tracks.notesText,
+    ],
+    q
+  );
+}
+
 /** The `where` predicate shared by the tracks page query and the bulk writes. */
 function tracksWhere(projectId: number, f: TrackFilters): SQL | undefined {
   return and(
     eq(tracks.projectId, projectId),
     trackArchivedScope(f.archived),
-    f.q ? ilike(tracks.title, `%${escapeLikeTerm(f.q)}%`) : undefined,
+    trackQueryFilterSql(f.q),
     statusFilterSql(tracks.statusId, f.status),
     membershipFilterSql(tracks.priorityId, f.priority),
     collectionFilterSql(f.collection),
@@ -959,9 +974,7 @@ export async function getTracksPage(
   const filters: { dimension: string; where: SQL | undefined }[] = [
     {
       dimension: "q",
-      where: query.q
-        ? ilike(tracks.title, `%${escapeLikeTerm(query.q)}%`)
-        : undefined,
+      where: trackQueryFilterSql(query.q),
     },
     {
       dimension: "status",
@@ -1490,6 +1503,7 @@ export const trackSummarySchema = trackSchema
     key: z.string().nullable(),
     keyTonic: z.string().nullable(),
     keyScale: z.string().nullable(),
+    collectionTitle: z.string().nullable().optional(),
     artwork: artworkSchema.nullable(),
   });
 
@@ -1517,7 +1531,7 @@ export async function getTrackSummaries(
         columns: { main: true, rootNote: true, scale: true, tempo: true },
       },
       // The covers a track without its own falls back to before the project's.
-      collections: { columns: { id: true, image: true } },
+      collections: { columns: { id: true, title: true, image: true } },
     },
     // Live tracks first, each group newest first.
     orderBy: (t, { sql }) => [
@@ -1538,6 +1552,9 @@ export async function getTrackSummaries(
     updatedAt: row.updatedAt,
     archivedAt: row.archivedAt,
     ...deriveTrackMusicMeta(row.sessions),
+    collectionTitle:
+      [...(row.collections ?? [])].sort((a, b) => a.id - b.id)[0]?.title ??
+      null,
     artwork: artwork[i] ?? null,
   }));
 }

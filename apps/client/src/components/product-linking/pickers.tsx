@@ -3,16 +3,15 @@
 import { getCollectionSummaries } from "@/actions/projects";
 import { assignSessionToTrack, getSessionSummaries } from "@/actions/sessions";
 import { getTrackSummaries } from "@/actions/tracks";
-import { ArtSwatch } from "@/components/art/ArtSwatch";
-import { ArchivedFlag } from "@/components/track/ArchivedFlag";
+import { RecordSleeve, SearchIconSlot } from "@/components/art/RecordSleeve";
 import { linkTracksToCollection } from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProject } from "@/hooks/use-project-role";
 import { clientGetCollectionTrackSummaries } from "@/lib/client-api";
-import { noteTitle } from "@/lib/utils";
+import { scoreMultiField } from "@/lib/search-scoring";
+import { Disc } from "@backshelf/icons";
 import type {
   CollectionSummary,
-  NoteSummary,
   SessionSummary,
   TrackSummary,
 } from "@workspace/api/api";
@@ -22,44 +21,13 @@ import { useCallback } from "react";
 import { toast } from "sonner";
 
 import { EntityPicker, PickerDetail, type PickerLoad } from "./EntityPicker";
+import { trackMatches, TrackRow } from "./picker-rows";
 
 /*
  * One picker per link the app offers. Each is the generic picker plus the
  * three things that differ: what to load, how a row reads, and what a pick
  * does.
  */
-
-export const trackMatches = (track: TrackSummary, q: string) =>
-  track.title.toLowerCase().includes(q) ||
-  (track.artists ?? []).some((a) => a.toLowerCase().includes(q)) ||
-  (track.bpm != null && String(track.bpm).includes(q)) ||
-  (track.key?.toLowerCase().includes(q) ?? false);
-
-/** One track as a picker row: swatch, title, archived flag, artists. */
-export function TrackRow({ track }: { track: TrackSummary }) {
-  return (
-    <>
-      <ArtSwatch artwork={null} />
-      <span className="min-w-0 truncate font-medium">{track.title}</span>
-      {track.archivedAt && <ArchivedFlag />}
-      {(track.artists?.length ?? 0) > 0 && (
-        <PickerDetail>{track.artists.join(", ")}</PickerDetail>
-      )}
-    </>
-  );
-}
-
-/** One note as a picker row: title, then the opening of its text. */
-export function NoteRow({ note }: { note: NoteSummary }) {
-  return (
-    <>
-      <span className="min-w-0 truncate font-medium">
-        {noteTitle(note.title)}
-      </span>
-      {note.preview && <PickerDetail>{note.preview}</PickerDetail>}
-    </>
-  );
-}
 
 /** Tracks in the project, to add to a collection. */
 export function TrackPicker({ collectionId }: { collectionId: number }) {
@@ -82,7 +50,7 @@ export function TrackPicker({ collectionId }: { collectionId: number }) {
       load={load}
       matches={trackMatches}
       renderRow={(track) => <TrackRow track={track} />}
-      placeholder="Search by title, artist, key or BPM…"
+      placeholder="Search by title, artist, collection, key or BPM…"
       emptyLabel="No tracks yet. Create one first."
       onPick={async (track) => {
         const result = await mutate(
@@ -126,10 +94,30 @@ export function CollectionPicker({
   return (
     <EntityPicker
       load={load}
-      matches={(c, q) => c.title.toLowerCase().includes(q)}
-      renderRow={(c) => (
-        <span className="min-w-0 truncate font-medium">{c.title}</span>
-      )}
+      matches={(c, q) =>
+        scoreMultiField(
+          [
+            { text: c.title, weight: 1.0, strong: true },
+            { text: c.releaseDate?.slice(0, 4), weight: 0.4 },
+          ],
+          q
+        ).score
+      }
+      renderRow={(c) => {
+        const count = `${c.trackCount} ${c.trackCount === 1 ? "track" : "tracks"}`;
+        const year = c.releaseDate?.slice(0, 4);
+        return (
+          <>
+            <RecordSleeve artwork={c.artwork} kind="collection" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-ink">
+                {c.title}
+              </span>
+              <PickerDetail>{year ? `${count} · ${year}` : count}</PickerDetail>
+            </span>
+          </>
+        );
+      }}
       placeholder="Search collections…"
       emptyLabel="No collections yet. Create one first."
       onPick={async (collection) => {
@@ -163,17 +151,32 @@ export function SessionPicker({ trackId }: { trackId: number }) {
     <EntityPicker
       load={load}
       matches={(s, q) =>
-        s.name.toLowerCase().includes(q) || s.daw.toLowerCase().includes(q)
+        scoreMultiField(
+          [
+            { text: s.name, weight: 1.0, strong: true },
+            { text: s.daw, weight: 0.6 },
+          ],
+          q
+        ).score
       }
       renderRow={(session) => (
         <>
-          <span className="min-w-0 truncate font-medium">{session.name}</span>
-          <PickerDetail>{session.daw}</PickerDetail>
-          {session.main && (
-            <StatusChip flag colour="var(--ink-soft)" className="flex-none">
-              Main
-            </StatusChip>
-          )}
+          <SearchIconSlot>
+            <Disc />
+          </SearchIconSlot>
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-medium text-ink">
+                {session.name}
+              </span>
+              {session.main && (
+                <StatusChip flag colour="var(--ink-soft)" className="flex-none">
+                  Main
+                </StatusChip>
+              )}
+            </span>
+            <PickerDetail>{session.daw}</PickerDetail>
+          </span>
         </>
       )}
       placeholder="Search by name or DAW…"
@@ -213,7 +216,7 @@ export function TrackPickerForSession({
       load={load}
       matches={trackMatches}
       renderRow={(track) => <TrackRow track={track} />}
-      placeholder="Search by title, artist, key or BPM…"
+      placeholder="Search by title, artist, collection, key or BPM…"
       emptyLabel="No tracks yet. Create one first."
       onPick={async (track) => {
         const result = await assignSessionToTrack(sessionId, track.id);

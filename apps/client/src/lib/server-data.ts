@@ -13,7 +13,7 @@ import {
   getProjectToday,
 } from "@/actions/projects";
 import { getRelationTypes } from "@/actions/relation-types";
-import { getRepo } from "@/actions/repos";
+import { getProjectRepos, getRepo } from "@/actions/repos";
 import { getSavedViews } from "@/actions/saved-views";
 import { getSession, getSessionSummaries } from "@/actions/sessions";
 import { getStatuses } from "@/actions/statuses";
@@ -100,6 +100,8 @@ export const cachedCollection = cache(getCollection);
 export const cachedSession = cache(getSession);
 
 export const cachedRepo = cache(getRepo);
+
+export const cachedProjectRepos = cache(getProjectRepos);
 
 export const cachedCollectionSummaries = cache(getCollectionSummaries);
 

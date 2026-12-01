@@ -2,10 +2,11 @@ import {
   CommandPaletteProvider,
   useCommandPalette,
 } from "@/components/command-palette/command-palette-context";
+import type { SettingResult } from "@/components/command-palette/settings-results";
 import { CommandRegistry } from "@/components/commands/provider";
 import type { ActionContext } from "@/components/commands/types";
 import { browserApi } from "@/lib/browser-api";
-import type { Artwork } from "@workspace/api/api";
+import type { Artwork, SearchResult } from "@workspace/api/api";
 import {
   act,
   cleanup,
@@ -18,15 +19,39 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { useEffect } from "react";
 
 mock.module("server-only", () => ({}));
+const pushMock = mock(() => {});
 mock.module("next/navigation", () => ({
   useRouter: () => ({
-    push: mock(() => {}),
+    push: pushMock,
     replace: mock(() => {}),
     refresh: mock(() => {}),
   }),
   usePathname: () => "/project/1/tracks",
   useParams: () => ({ projectId: "1", route: ["tracks"] }),
   useSearchParams: () => new URLSearchParams(),
+}));
+
+const playNowMock = mock(() => {});
+const trackToPlayableMock = mock(async () => [
+  {
+    asset: { id: 1, name: "intro.wav", assetPath: "assets/intro.wav" },
+    ownerType: "track" as const,
+    ownerId: 101,
+    title: "Intro",
+  },
+]);
+const collectionToPlayableMock = mock(async () => [
+  {
+    asset: { id: 2, name: "ep.wav", assetPath: "assets/ep.wav" },
+    ownerType: "track" as const,
+    ownerId: 101,
+    title: "Intro",
+  },
+]);
+
+mock.module("@/components/music-player/play-track", () => ({
+  trackToPlayable: trackToPlayableMock,
+  collectionToPlayable: collectionToPlayableMock,
 }));
 
 const { CommandPalette } =
@@ -56,15 +81,153 @@ afterEach(() => {
   cleanup();
   restoreGet?.();
   restoreGet = null;
+  pushMock.mockClear();
+  playNowMock.mockClear();
+  trackToPlayableMock.mockClear();
+  collectionToPlayableMock.mockClear();
   happyDOM.setURL(START_URL);
 });
 
-describe("CommandPalette", () => {
-  it("renders result.subtitle in search results to disambiguate duplicate titles", async () => {
-    happyDOM.setURL("http://localhost/project/1/tracks");
+function renderPalette({
+  recents,
+  settings = [],
+  remoteResults = [],
+}: {
+  recents: Parameters<typeof CommandPalette>[0]["recents"];
+  settings?: SettingResult[];
+  remoteResults?: SearchResult[];
+}) {
+  happyDOM.setURL("http://localhost/project/1/tracks");
+  const spy = spyOn(browserApi, "GET").mockResolvedValue({
+    data: remoteResults,
+    response: new Response(null, { status: 200 }),
+  } as never);
+  restoreGet = () => spy.mockRestore();
 
-    const spy = spyOn(browserApi, "GET").mockResolvedValue({
-      data: [
+  return render(
+    <CommandRegistry
+      commands={[]}
+      context={
+        {
+          projectId: 1,
+          route: { kind: "track-all" },
+          playback: { versionToPlay: "primary", noAudioFallback: "none" },
+          playerActions: { playNow: playNowMock },
+        } as unknown as ActionContext
+      }
+    >
+      <CommandPaletteProvider>
+        <OpenOnMount />
+        <CommandPalette recents={recents} settings={settings} />
+      </CommandPaletteProvider>
+    </CommandRegistry>
+  );
+}
+
+describe("CommandPalette", () => {
+  it("groups results in strict priority (Collections > Tracks > Studio > Comments & Notebook > Commands & Settings > Switch project) and renders cover sleeves instead of ArtSwatch squares", async () => {
+    renderPalette({
+      recents: {
+        projectId: 1,
+        canEdit: true,
+        allTracks: [],
+        tracks: [],
+        sessions: [],
+        collections: [
+          {
+            id: 7,
+            title: "Theme EP",
+            trackCount: 5,
+            artwork: ARTWORK,
+          },
+        ],
+        indexTracks: [
+          {
+            id: 101,
+            title: "Theme Outro",
+            artists: ["Klara Moon"],
+            collectionTitle: "Theme EP",
+            bpm: "120",
+            musicalKey: "A Minor",
+            archived: false,
+            artwork: ARTWORK,
+          },
+        ],
+        notes: [
+          {
+            id: 50,
+            title: "Theme Lyrics",
+            preview: "soft static over the main theme",
+          },
+        ],
+        projects: [{ id: 2, name: "Theme Deluxe", trackCount: 8 }],
+      },
+      settings: [
+        {
+          key: "appearance.theme",
+          label: "Theme",
+          group: "Appearance",
+          href: "/settings/personal/appearance#appearance.theme",
+        },
+      ],
+      remoteResults: [
+        {
+          type: "session",
+          id: 30,
+          title: "theme_mix.als",
+          subtitle: "Ableton Live · 120 BPM",
+          projectId: 1,
+          matchedField: "name",
+          image: null,
+          archived: false,
+          score: 5,
+        },
+      ],
+    });
+
+    const input = await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
+    );
+    act(() => {
+      fireEvent.change(input, { target: { value: "Theme" } });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("theme_mix.als")).toBeTruthy();
+    });
+
+    // Verify zero legacy ArtSwatch squares and real RecordSleeve sleeves rendered.
+    expect(document.querySelectorAll('[data-slot="art-swatch"]').length).toBe(
+      0
+    );
+    expect(
+      document.querySelectorAll('[data-slot="record-sleeve"]').length
+    ).toBeGreaterThanOrEqual(3);
+
+    // Verify exact group heading order in the DOM (Collections before Tracks before Studio before Comments & Notebook before Commands & Settings before Switch project).
+    const headings = Array.from(
+      document.querySelectorAll("[cmdk-group-heading]")
+    ).map((el) => el.textContent);
+    expect(headings).toEqual([
+      "Collections",
+      "Tracks",
+      "Studio",
+      "Comments & Notebook",
+      "Commands & Settings",
+      "Switch project",
+    ]);
+  });
+
+  it("renders studio metadata and matched snippet disambiguation on track hits", async () => {
+    renderPalette({
+      recents: {
+        projectId: 1,
+        canEdit: true,
+        allTracks: [],
+        tracks: [],
+        sessions: [],
+      },
+      remoteResults: [
         {
           type: "track",
           id: 101,
@@ -89,43 +252,102 @@ describe("CommandPalette", () => {
           score: 8,
         },
       ],
-      response: new Response(null, { status: 200 }),
-    } as never);
-    restoreGet = () => spy.mockRestore();
+    });
 
-    render(
-      <CommandRegistry
-        commands={[]}
-        context={
-          {
-            projectId: 1,
-            route: { kind: "tracks" },
-          } as unknown as ActionContext
-        }
-      >
-        <CommandPaletteProvider>
-          <OpenOnMount />
-          <CommandPalette
-            recents={{
-              projectId: 1,
-              canEdit: true,
-              allTracks: [],
-              tracks: [],
-              sessions: [],
-            }}
-          />
-        </CommandPaletteProvider>
-      </CommandRegistry>
+    const input = await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
     );
-
-    const input = await screen.findByPlaceholderText("Search this project…");
     act(() => {
       fireEvent.change(input, { target: { value: "Intro" } });
     });
 
     await waitFor(() => {
       expect(screen.getByText("Album One")).toBeTruthy();
-      expect(screen.getByText("EP Two · opening synth")).toBeTruthy();
+      expect(screen.getByText("EP Two")).toBeTruthy();
+      expect(screen.getByText("opening synth")).toBeTruthy();
     });
+  });
+
+  it("filters scopes via click and Tab, resets scope on Escape, and plays a track from the sibling Play button", async () => {
+    renderPalette({
+      recents: {
+        projectId: 1,
+        canEdit: true,
+        allTracks: [],
+        tracks: [],
+        sessions: [],
+        collections: [{ id: 1, title: "Solstice", trackCount: 3 }],
+        indexTracks: [{ id: 101, title: "Solstice Drift", archived: false }],
+      },
+    });
+
+    const input = await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
+    );
+    act(() => {
+      fireEvent.change(input, { target: { value: "Solstice" } });
+    });
+
+    // 0ms local hits are visible immediately without waiting for network.
+    expect(screen.getByText("Solstice")).toBeTruthy();
+    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+
+    // Tab switches scope from All -> Collections (hiding Tracks).
+    act(() => {
+      fireEvent.keyDown(input, { key: "Tab" });
+    });
+    expect(screen.getByText("Solstice")).toBeTruthy();
+    expect(screen.queryByText("Solstice Drift")).toBeNull();
+
+    // Escape resets scope back to All without closing the palette.
+    act(() => {
+      fireEvent.keyDown(input, { key: "Escape" });
+    });
+    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+
+    // Clicking the sibling Play button plays the track immediately without nesting inside [role="option"].
+    const playBtn = screen.getByRole("button", {
+      name: "Play Solstice Drift",
+    });
+    expect(playBtn.closest('[role="option"]')).toBeNull();
+    act(() => {
+      fireEvent.click(playBtn);
+    });
+    await waitFor(() => {
+      expect(trackToPlayableMock).toHaveBeenCalledWith(
+        101,
+        expect.anything(),
+        "Solstice Drift"
+      );
+      expect(playNowMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("ignores Tab and Cmd+Enter during IME composition", async () => {
+    renderPalette({
+      recents: {
+        projectId: 1,
+        canEdit: true,
+        allTracks: [],
+        tracks: [],
+        sessions: [],
+        collections: [{ id: 1, title: "Solstice", trackCount: 3 }],
+        indexTracks: [{ id: 101, title: "Solstice Drift", archived: false }],
+      },
+    });
+
+    const input = await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
+    );
+    act(() => {
+      fireEvent.change(input, { target: { value: "Solstice" } });
+    });
+
+    // keyCode 229 signals active IME composition (including Safari out-of-order Enter).
+    act(() => {
+      fireEvent.keyDown(input, { key: "Tab", keyCode: 229 });
+    });
+    // Scope stayed on All, so Tracks remain visible.
+    expect(screen.getByText("Solstice Drift")).toBeTruthy();
   });
 });

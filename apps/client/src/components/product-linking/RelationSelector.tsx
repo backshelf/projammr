@@ -6,7 +6,6 @@ import { addTrackRelation } from "@/entities/mutations";
 import { AppLink } from "@/components/navigation/AppLink";
 import { useMutate } from "@/hooks/use-mutate";
 import { settingsHref } from "@/lib/settings/href";
-import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { useProject } from "@/hooks/use-project-role";
 import type { RelationTypeEntry, TrackSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -20,7 +19,8 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { EntityPicker, PickerDetail, type PickerLoad } from "./EntityPicker";
+import { EntityPicker, type PickerLoad } from "./EntityPicker";
+import { trackMatches, TrackRow } from "./picker-rows";
 
 /**
  * The eight seeded types' "to" wording, keyed by their lower-cased name. A
@@ -150,20 +150,9 @@ export function RelationSelector({ trackId }: { trackId: number }) {
       <EntityPicker
         load={load}
         exclude={(t) => t.id === trackId}
-        matches={(t, q) =>
-          t.title.toLowerCase().includes(q) ||
-          (t.artists ?? []).some((a) => a.toLowerCase().includes(q))
-        }
-        renderRow={(t) => (
-          <>
-            <span className="min-w-0 truncate font-medium">{t.title}</span>
-            {t.archivedAt && <ArchivedFlag />}
-            {(t.artists?.length ?? 0) > 0 && (
-              <PickerDetail>{t.artists.join(", ")}</PickerDetail>
-            )}
-          </>
-        )}
-        placeholder="Search tracks by title or artist…"
+        matches={trackMatches}
+        renderRow={(t) => <TrackRow track={t} />}
+        placeholder="Search tracks by title, artist, key or BPM…"
         emptyLabel="No other tracks in this project."
         onPick={async (target) => {
           if (!selectedType) return false;

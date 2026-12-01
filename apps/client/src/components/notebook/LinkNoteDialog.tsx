@@ -4,7 +4,10 @@ import { linkNote } from "@/actions/notes";
 import { getTrackSummaries } from "@/actions/tracks";
 import type { PickerLoad } from "@/components/product-linking/EntityPicker";
 import { LinkPickerDialog } from "@/components/product-linking/LinkPickerDialog";
-import { TrackRow, trackMatches } from "@/components/product-linking/pickers";
+import {
+  TrackRow,
+  trackMatches,
+} from "@/components/product-linking/picker-rows";
 import { clientGetMyProjects } from "@/lib/client-api";
 import type { MyProject, TrackSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";

@@ -718,10 +718,10 @@ resources = RESOURCES)` makes one `McpServer` per request, holding the actor by 
   `list_track_sessions` calls. `mcpDetail.description` overrides `get_<kind>`'s default description for a
   module whose hook changes what the tool returns. The remaining tools are hand-written, one call each:
   `list_collection_tracks` (`getTracksInCollection`, gated on the collection), `list_track_sessions`
-  (`getTrackSessions`, gated on the track), `search` (`searchProject`, gated on the project — a query under
-  two characters answers no results, matching the query layer's own floor; every result carries `archived`,
-  true for an archived track and a session of one, and live results come before archived ones, each group in
-  score order) and `get_activity`
+  (`getTrackSessions`, gated on the track), `search` (`searchProject`, gated on the project — supports 1-char+
+  word-prefix and hybrid tokenized `ILIKE` + `pg_trgm` `word_similarity` across `collection`, `track`, `session`,
+  `repo`, `commit`, `plugin`, `sample`, `comment`, and `asset`; every result carries `archived`, and live results
+  come before archived ones in canonical group priority and score order) and `get_activity`
   (`getProjectActivity`, gated on the project). `mcp/tools/repos.ts` (`REPO_TOOLS`, registered after
   `READ_TOOLS`) adds the dit history reads, all `read` scope: `list_repos {projectId, includeSets?}` (`listRepos`, gated
   on the project, returning `setCount` and omitting `sets` unless `includeSets: true`), `get_repo {repoId}` (`getRepo`,
@@ -1949,7 +1949,8 @@ type: "integer", format: "int64" })` / `.meta({ type: "string", format: "date-ti
     `authorizeProject` mount, and `loadNoteAccess` (`db/queries/notes.ts`) is the actual gate — a note
     belongs to its author whether or not it's currently linked into anyone's project as lyrics.
 13. `tracks.lyrics_text`/`notes_text` were dropped along with the plaintext `lyrics` column when notes
-    became envelope-encrypted; track search (`db/queries/search.ts`) matches on `notesText` only.
+    became envelope-encrypted; track search (`db/queries/search.ts`) matches SQL columns plus decrypted linked-note
+    `summary` blobs (`title`/`preview`) for tracks inside the authorized project.
 14. The pronunciation dictionary (`cmu-pronouncing-dictionary`) and WordNet (`wordpos`/`wordnet-db`) are
     loaded lazily and warmed from `server.ts`'s listen callback, not at module scope — every test file
     and `generate-api.ts` import `app.ts`, and neither wants to pay a few hundred ms and tens of MB for

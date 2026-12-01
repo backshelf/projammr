@@ -605,4 +605,10 @@ export type MachineBeat =
 export type MachinePresence =
   operations["getApiSessionsByIdPresence"]["responses"][200]["content"]["application/json"]["machines"][number];
 
+/** One hit from `GET /api/projects/{id}/search`. */
+export type SearchResult =
+  operations["getApiProjectsByIdSearch"]["responses"][200]["content"]["application/json"][number];
+
+export type SearchResultType = SearchResult["type"];
+
 export type { EntityKind, TableEntityKind } from "./entity";

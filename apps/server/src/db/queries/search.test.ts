@@ -3,14 +3,31 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { db } from "../index.js";
 import { assets } from "../schema/assets.js";
+import { users } from "../schema/auth.js";
 import { collections, collectionTracks } from "../schema/collections.js";
 import { comments } from "../schema/comments.js";
 import { images } from "../schema/images.js";
+import { entityLabels, labels } from "../schema/labels.js";
+import { machines } from "../schema/machines.js";
+import { notes } from "../schema/notes.js";
 import { projects } from "../schema/projects.js";
+import { branches, commits, repoMachines, repos } from "../schema/repos.js";
+import { saves } from "../schema/saves.js";
+import { sessionSamples } from "../schema/session-samples.js";
 import { sessions } from "../schema/sessions.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
+import { notesMasterKeys } from "../../lib/env.js";
+import { newEnvelope, scopeFor, sealJson } from "../../lib/notes-crypto.js";
+import { getCollectionsPage } from "../../entities/collection/queries.js";
+import { getSessionsPage } from "../../entities/session/queries.js";
+import { getTracksPage } from "../../entities/track/queries.js";
 import { seedScale } from "../../test/priority.js";
-import { searchComments, searchProject, searchTracks } from "./search.js";
+import {
+  ALL_SEARCH_TYPES,
+  searchComments,
+  searchProject,
+  searchTracks,
+} from "./search.js";
 
 /**
  * All rows live under one seeded project (plus one row in a second project,
@@ -19,6 +36,7 @@ import { searchComments, searchProject, searchTracks } from "./search.js";
 let projectId: number;
 let priorityId: number;
 let otherProjectId: number;
+let authorUserId: string;
 let commentTrackId: number;
 let commentCollectionId: number;
 let commentSessionId: number;
@@ -28,6 +46,12 @@ let otherProjectTrackId: number;
 let ownImageTrackId: number;
 let inheritedImageTrackId: number;
 let imagedCollectionId: number;
+let artistTrackId: number;
+let lyricsTrackId: number;
+let studioSessionId: number;
+let studioRepoId: number;
+let studioCommitId: number;
+let studioSaveId: number;
 
 const COMMENT_MARKER = "xylophone-marker";
 
@@ -52,16 +76,28 @@ function sqlTextOf(call: unknown[]): string {
 }
 
 beforeAll(async () => {
+  const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const [author] = await db
+    .insert(users)
+    .values({
+      id: `search-user-${unique}`,
+      name: "Search Tester",
+      email: `search-${unique}@example.com`,
+      emailVerified: true,
+    })
+    .returning({ id: users.id });
+  authorUserId = author!.id;
+
   const [project] = await db
     .insert(projects)
-    .values({ name: `Search Test ${Date.now()}` })
+    .values({ name: `Search Test ${unique}` })
     .returning({ id: projects.id });
   projectId = project!.id;
   priorityId = await seedScale(projectId);
 
   const [otherProject] = await db
     .insert(projects)
-    .values({ name: `Search Test Other ${Date.now()}` })
+    .values({ name: `Search Test Other ${unique}` })
     .returning({ id: projects.id });
   otherProjectId = otherProject!.id;
   const otherPriorityId = await seedScale(otherProjectId);
@@ -72,6 +108,12 @@ beforeAll(async () => {
 
   await db.insert(tracks).values([
     { title: "Low Tide", artists: [], projectId, priorityId },
+    {
+      title: "Midnight Over The Harbor (Demo Mix)",
+      artists: [],
+      projectId,
+      priorityId,
+    },
     {
       title: "Untitled Session Sketch",
       artists: [],
@@ -87,9 +129,68 @@ beforeAll(async () => {
     },
   ]);
 
-  await db
-    .insert(collections)
-    .values([{ title: "Reference EP", projectId, priorityId }]);
+  const [artistTrack] = await db
+    .insert(tracks)
+    .values({
+      title: "Velvet Horizon",
+      artists: ["Klara Moon", "Sable Drift"],
+      isrc: "USRC17607839",
+      projectId,
+      priorityId,
+    })
+    .returning({ id: tracks.id });
+  artistTrackId = artistTrack!.id;
+
+  const [vinylLabel] = await db
+    .insert(labels)
+    .values({ name: "needs-mastering", colourHex: "#556677", projectId })
+    .returning({ id: labels.id });
+  await db.insert(entityLabels).values({
+    labelId: vinylLabel!.id,
+    entityType: "track",
+    entityId: artistTrackId,
+  });
+
+  const [lyricsTrack] = await db
+    .insert(tracks)
+    .values({
+      title: "Paper Lanterns",
+      artists: [],
+      projectId,
+      priorityId,
+    })
+    .returning({ id: tracks.id });
+  lyricsTrackId = lyricsTrack!.id;
+
+  const scope = scopeFor(authorUserId, projectId);
+  const { dataKey, envelope } = newEnvelope(notesMasterKeys, scope);
+  await db.insert(notes).values({
+    authorId: authorUserId,
+    trackId: lyricsTrackId,
+    keyScope: envelope.keyScope,
+    keyVersion: envelope.keyVersion,
+    wrappedKey: envelope.wrappedKey,
+    summary: sealJson(dataKey, {
+      title: "Lantern Verse",
+      preview: "underneath the neon pier we count the satellites",
+    }),
+    body: sealJson(dataKey, []),
+  });
+
+  await db.insert(collections).values([
+    {
+      title: "Reference EP",
+      upc: "190295847123",
+      notes: blockNoteNotes("summer tape master sequence"),
+      projectId,
+      priorityId,
+    },
+    {
+      title: "Low Tide Anthology",
+      projectId,
+      priorityId,
+    },
+  ]);
 
   // A collection with its own image, and a track that has no image of its
   // own but belongs to that collection — proves the fallback chain (own →
@@ -159,18 +260,126 @@ beforeAll(async () => {
   await db.insert(sessions).values(
     manySessionNames.map((name) => ({
       name,
-      daw: "Ableton" as const,
+      daw: "ableton",
+      dawName: "Ableton Live",
       projectId,
       priorityId,
     }))
   );
+
+  // Studio search fixtures: repo, machine path, session with structure (plugins), samples, branch + commit.
+  const [machine] = await db
+    .insert(machines)
+    .values({
+      id: `machine-${unique}`,
+      userId: authorUserId,
+      name: "Studio Mac",
+      platform: "macos",
+      appVersion: "0.10.0",
+      lastSeenAt: new Date(),
+    })
+    .returning({ id: machines.id });
+
+  const [repo] = await db
+    .insert(repos)
+    .values({
+      projectId,
+      name: "Canopy Project",
+      createdBy: authorUserId,
+    })
+    .returning({ id: repos.id });
+  studioRepoId = repo!.id;
+
+  await db.insert(repoMachines).values({
+    repoId: studioRepoId,
+    machineId: machine!.id,
+    localPath: "/Users/spencer/Music/Canopy Project",
+  });
+
+  const [studioSession] = await db
+    .insert(sessions)
+    .values({
+      name: "Canopy Synth Jam",
+      daw: "ableton",
+      dawName: "Ableton Live",
+      localFilepath: "/Users/spencer/Music/Canopy Project/canopy_synth_jam.als",
+      tempo: "124",
+      rootNote: "F#",
+      scale: "Minor",
+      main: true,
+      trackId: artistTrackId,
+      repoId: studioRepoId,
+      projectId,
+      priorityId,
+      structure: {
+        tracks: [
+          {
+            kind: "midi",
+            name: "Lead",
+            devices: ["Serum 2", "Echo"],
+          },
+        ],
+        plugins: {
+          "Serum 2": { host: "vst3", manufacturer: "Xfer Records" },
+        },
+      },
+    })
+    .returning({ id: sessions.id });
+  studioSessionId = studioSession!.id;
+
+  await db.insert(sessionSamples).values([
+    {
+      sessionId: studioSessionId,
+      projectId,
+      path: "/Samples/Drums/linndrum_snare_04.wav",
+      kind: "outside",
+      status: "missing",
+      position: 0,
+    },
+  ]);
+
+  const [save] = await db
+    .insert(saves)
+    .values({
+      sessionId: studioSessionId,
+      projectId,
+      fileUpdatedAt: new Date(),
+      source: "dit",
+    })
+    .returning({ id: saves.id });
+  studioSaveId = save!.id;
+
+  const [branch] = await db
+    .insert(branches)
+    .values({
+      sessionId: studioSessionId,
+      name: "chorus-rework",
+    })
+    .returning({ id: branches.id });
+
+  const [commit] = await db
+    .insert(commits)
+    .values({
+      repoId: studioRepoId,
+      sessionId: studioSessionId,
+      branchId: branch!.id,
+      hash: `hash-${unique}`,
+      saveId: studioSaveId,
+      message: "tucked sub bass under the chorus kick",
+      authorId: authorUserId,
+      machineName: "Studio Mac",
+      kind: "user",
+      committedAt: new Date(),
+    })
+    .returning({ id: commits.id });
+  studioCommitId = commit!.id;
 
   await db.insert(assets).values([
     {
       name: "reference.wav",
       type: "audio/wav",
       size: 1,
-      assetPath: "assets/reference.wav",
+      assetPath: `assets/reference-${unique}.wav`,
       projectId,
     },
   ]);
@@ -208,7 +417,7 @@ beforeAll(async () => {
     .insert(sessions)
     .values({
       name: "Comment Target Session",
-      daw: "Ableton" as const,
+      daw: "ableton",
       projectId,
       priorityId,
     })
@@ -221,7 +430,7 @@ beforeAll(async () => {
       name: "comment-audio.wav",
       type: "audio/wav",
       size: 1,
-      assetPath: "assets/comment-audio.wav",
+      assetPath: `assets/comment-audio-${unique}.wav`,
       projectId,
     })
     .returning({ id: assets.id });
@@ -242,7 +451,7 @@ beforeAll(async () => {
     .values({
       trackId: commentAudioParentTrack!.id,
       assetId: audioAsset!.id,
-      version: 1,
+      version: 2,
     })
     .returning({ id: trackAudios.id });
   commentTrackAudioId = trackAudio!.id;
@@ -314,34 +523,51 @@ afterAll(async () => {
       ])
     );
   await db.delete(trackAudios).where(eq(trackAudios.id, commentTrackAudioId));
-  await db.delete(tracks).where(inArray(tracks.projectId, ids));
-  await db.delete(collections).where(inArray(collections.projectId, ids));
-  await db.delete(sessions).where(inArray(sessions.projectId, ids));
+  await db.delete(notes).where(eq(notes.authorId, authorUserId));
   await db.delete(projects).where(inArray(projects.id, ids));
+  await db.delete(users).where(eq(users.id, authorUserId));
 });
 
 describe("searchComments", () => {
-  it("finds comments across all five target types with positionMs subtitles and isComment flag, isolated to the project", async () => {
+  it("finds comments across all five target types (including project and track_audio version/timecode), isolated to the project", async () => {
     const results = await searchComments(projectId, COMMENT_MARKER, 20);
 
-    expect(results.length).toBeGreaterThan(0);
-    expect(results.every((r) => r.isComment === true)).toBe(true);
+    expect(results.length).toBe(5);
+    expect(results.every((r) => r.type === "comment" && r.isComment)).toBe(
+      true
+    );
     expect(results.every((r) => r.projectId === projectId)).toBe(true);
-    expect(results.some((r) => r.id === otherProjectTrackId)).toBe(false);
+    expect(results.some((r) => r.parentId === otherProjectTrackId)).toBe(false);
+
     expect(
       results.some(
-        (r) => r.type === "collection" && r.id === commentCollectionId
+        (r) =>
+          r.parentType === "collection" && r.parentId === commentCollectionId
       )
     ).toBe(true);
     expect(
-      results.some((r) => r.type === "track" && r.id === commentTrackId)
+      results.some(
+        (r) => r.parentType === "track" && r.parentId === commentTrackId
+      )
     ).toBe(true);
     expect(
-      results.some((r) => r.type === "session" && r.id === commentSessionId)
+      results.some(
+        (r) => r.parentType === "session" && r.parentId === commentSessionId
+      )
     ).toBe(true);
     expect(
-      results.find((r) => r.id === commentAudioParentTrackId)?.subtitle
-    ).toBe("1:05");
+      results.some(
+        (r) => r.parentType === "project" && r.parentId === projectId
+      )
+    ).toBe(true);
+
+    const audioComment = results.find(
+      (r) =>
+        r.parentType === "track" && r.parentId === commentAudioParentTrackId
+    );
+    expect(audioComment?.positionMs).toBe(65000);
+    expect(audioComment?.audioVersion).toBe(2);
+    expect(audioComment?.subtitle).toBe("1:05 · v2");
   });
 
   it("scopes to the project in SQL using a bounded number of queries", async () => {
@@ -353,7 +579,7 @@ describe("searchComments", () => {
     const selects = querySpy.mock.calls.filter((call) =>
       /^\s*select/i.test(sqlTextOf(call))
     );
-    expect(selects.length).toBeLessThanOrEqual(3);
+    expect(selects.length).toBeLessThanOrEqual(4);
 
     const commentStatement = querySpy.mock.calls
       .map(sqlTextOf)
@@ -364,8 +590,19 @@ describe("searchComments", () => {
 });
 
 describe("searchProject", () => {
-  it("ranks exact and title matches above body matches, tolerates typos, and short-circuits single-char queries", async () => {
-    expect(await searchProject(projectId, "a", ["track"], 20)).toEqual([]);
+  it("handles 1-char word-prefix, short substrings inside long titles, multi-word out-of-order, and typos", async () => {
+    expect(await searchProject(projectId, "   ", ["track"], 20)).toEqual([]);
+
+    const single = await searchProject(projectId, "l", ["track"], 20);
+    expect(single.some((r) => r.title === "Low Tide")).toBe(true);
+
+    const shortSub = await searchProject(projectId, "harbor", ["track"], 20);
+    expect(
+      shortSub.some((r) => r.title === "Midnight Over The Harbor (Demo Mix)")
+    ).toBe(true);
+
+    const reversed = await searchProject(projectId, "tide low", ["track"], 20);
+    expect(reversed[0]?.title).toBe("Low Tide");
 
     const exact = await searchProject(projectId, "Low Tide", ["track"], 20);
     expect(exact[0]?.title).toBe("Low Tide");
@@ -381,10 +618,94 @@ describe("searchProject", () => {
     expect(bodyHit).toBeGreaterThan(titleHit);
   });
 
-  it("caps results per type at 8 and never returns rows from another project", async () => {
+  it("matches tracks by artist, label, and linked lyrics, and enriches studio metadata", async () => {
+    const byArtist = await searchProject(
+      projectId,
+      "Klara Moon",
+      ["track"],
+      20
+    );
+    const trackHit = byArtist.find((r) => r.id === artistTrackId);
+    expect(trackHit).toBeDefined();
+    expect(trackHit?.artists).toEqual(["Klara Moon", "Sable Drift"]);
+    expect(trackHit?.bpm).toBe("124");
+    expect(trackHit?.musicalKey).toBe("F# Minor");
+    expect(trackHit?.status?.name).toBeTruthy();
+
+    const byLabel = await searchProject(
+      projectId,
+      "needs-mastering",
+      ["track"],
+      20
+    );
+    expect(byLabel.some((r) => r.id === artistTrackId)).toBe(true);
+
+    const byLyrics = await searchProject(
+      projectId,
+      "satellites",
+      ["track"],
+      20
+    );
+    const lyricHit = byLyrics.find((r) => r.id === lyricsTrackId);
+    expect(lyricHit?.matchedField).toBe("lyrics");
+    expect(lyricHit?.snippet).toContain("satellites");
+  });
+
+  it("searches studio repos, commits, plugins (name + manufacturer), and samples (with missing flag)", async () => {
+    const repoHits = await searchProject(projectId, "Canopy", ["repo"], 10);
+    expect(repoHits.find((r) => r.id === studioRepoId)?.subtitle).toBe("1 set");
+
+    const commitHits = await searchProject(
+      projectId,
+      "sub bass",
+      ["commit"],
+      10
+    );
+    const commitHit = commitHits.find((r) => r.id === studioCommitId);
+    expect(commitHit).toBeDefined();
+    expect(commitHit?.parentId).toBe(studioSessionId);
+    expect(commitHit?.saveId).toBe(studioSaveId);
+    expect(commitHit?.trackId).toBe(artistTrackId);
+    expect(commitHit?.branch).toBe("chorus-rework");
+
+    const pluginByName = await searchProject(
+      projectId,
+      "Serum",
+      ["plugin"],
+      10
+    );
+    expect(pluginByName[0]?.key).toBe("Serum 2");
+    expect(pluginByName[0]?.subtitle).toContain("Xfer Records");
+
+    const pluginByMfg = await searchProject(projectId, "Xfer", ["plugin"], 10);
+    expect(pluginByMfg[0]?.key).toBe("Serum 2");
+
+    const sampleHits = await searchProject(
+      projectId,
+      "linndrum",
+      ["sample"],
+      10
+    );
+    expect(sampleHits[0]?.title).toBe("linndrum_snare_04.wav");
+    expect(sampleHits[0]?.key).toBe("/Samples/Drums/linndrum_snare_04.wav");
+    expect(sampleHits[0]?.missing).toBe(true);
+  });
+
+  it("orders multi-type results in canonical priority (collection > track > studio) and allows single-type expansion past 8", async () => {
+    const combined = await searchProject(
+      projectId,
+      "Low Tide",
+      ALL_SEARCH_TYPES,
+      20
+    );
+    const firstCollection = combined.findIndex((r) => r.type === "collection");
+    const firstTrack = combined.findIndex((r) => r.type === "track");
+    expect(firstCollection).toBeGreaterThanOrEqual(0);
+    expect(firstTrack).toBeGreaterThan(firstCollection);
+
     expect(
-      (await searchProject(projectId, "Bounce Take", ["session"], 100)).length
-    ).toBe(8);
+      (await searchProject(projectId, "Bounce Take", ["session"], 50)).length
+    ).toBe(10);
     expect(
       (
         await searchProject(projectId, "Other Project Track", ["track"], 20)
@@ -413,6 +734,34 @@ describe("searchProject", () => {
       await searchProject(projectId, "Low Tide", ["track"], 20)
     ).find((r) => r.title === "Low Tide");
     expect(none?.image).toBeNull();
+  });
+});
+
+describe("multi-field table ?q= filtering", () => {
+  it("matches tracks by artist/ISRC/notes, collections by UPC/notes, and sessions by filepath/DAW", async () => {
+    const trackPage = await getTracksPage(projectId, {
+      page: 1,
+      pageSize: 20,
+      q: "Klara Moon",
+      relation: undefined,
+    });
+    expect(trackPage.rows.some((t) => t.id === artistTrackId)).toBe(true);
+
+    const collectionPage = await getCollectionsPage(projectId, {
+      page: 1,
+      pageSize: 20,
+      q: "190295847123",
+    });
+    expect(collectionPage.rows.some((c) => c.title === "Reference EP")).toBe(
+      true
+    );
+
+    const sessionPage = await getSessionsPage(projectId, {
+      page: 1,
+      pageSize: 20,
+      q: "canopy_synth_jam",
+    });
+    expect(sessionPage.rows.some((s) => s.id === studioSessionId)).toBe(true);
   });
 });
 
@@ -453,21 +802,21 @@ describe("archived results", () => {
       .values([
         {
           name: "Quokka Chorus Live Session Extra",
-          daw: "Ableton" as const,
+          daw: "ableton",
           projectId,
           priorityId,
           trackId: liveTrackId,
         },
         {
           name: "Quokka Chorus",
-          daw: "Ableton" as const,
+          daw: "ableton",
           projectId,
           priorityId,
           trackId: archivedTrackId,
         },
         {
           name: "Quokka Chorus Loose Session Extra",
-          daw: "Ableton" as const,
+          daw: "ableton",
           projectId,
           priorityId,
         },
@@ -497,7 +846,7 @@ describe("archived results", () => {
     const results = await searchProject(
       projectId,
       QUERY,
-      ["track", "session", "collection", "asset"],
+      ["collection", "track", "session", "asset"],
       50
     );
     const flag = (type: string, id: number) =>
@@ -521,12 +870,14 @@ describe("archived results", () => {
       "quokka-comment-marker"
     );
     expect(
-      commentResults.find((r) => r.type === "track" && r.id === archivedTrackId)
-        ?.archived
+      commentResults.find(
+        (r) => r.type === "comment" && r.parentId === archivedTrackId
+      )?.archived
     ).toBe(true);
     expect(
-      commentResults.find((r) => r.type === "track" && r.id === liveTrackId)
-        ?.archived
+      commentResults.find(
+        (r) => r.type === "comment" && r.parentId === liveTrackId
+      )?.archived
     ).toBe(false);
   });
 });

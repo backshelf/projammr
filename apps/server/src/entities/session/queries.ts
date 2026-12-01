@@ -4,7 +4,6 @@ import {
   count,
   desc,
   eq,
-  ilike,
   inArray,
   isNotNull,
   isNull,
@@ -40,7 +39,6 @@ import {
   archivedScopeSchema,
   type BulkSelection,
   deleteSelected,
-  escapeLikeTerm,
   facetCounts,
   type Facets,
   type GroupKey,
@@ -74,6 +72,7 @@ import {
   sessionSaveStats,
   sourceOfPatch,
 } from "../../db/queries/saves.js";
+import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import {
   assetSchema,
   attachedAssetSchema,
@@ -877,11 +876,24 @@ function sessionArchivedOf(
   return archived ?? (track != null ? "include" : undefined);
 }
 
+function sessionQueryFilterSql(q: string | undefined): SQL | undefined {
+  return columnsFilterQuery(
+    [
+      sessions.name,
+      sessions.dawName,
+      sessions.daw,
+      sessions.localFilepath,
+      sessions.notesText,
+    ],
+    q
+  );
+}
+
 function sessionsWhere(projectId: number, f: SessionFilters): SQL | undefined {
   return and(
     eq(sessions.projectId, projectId),
     sessionArchivedScope(f.archived),
-    f.q ? ilike(sessions.name, `%${escapeLikeTerm(f.q)}%`) : undefined,
+    sessionQueryFilterSql(f.q),
     f.daw ? eq(sessions.daw, f.daw) : undefined,
     membershipFilterSql(sessions.priorityId, f.priority),
     f.track != null ? eq(sessions.trackId, f.track) : undefined,
@@ -901,9 +913,7 @@ export async function getSessionsPage(
     eq(sessions.projectId, projectId),
     sessionArchivedScope(sessionArchivedOf(query.archived, query.track))
   );
-  const qFilter = query.q
-    ? ilike(sessions.name, `%${escapeLikeTerm(query.q)}%`)
-    : undefined;
+  const qFilter = sessionQueryFilterSql(query.q);
   const dawFilter = query.daw ? eq(sessions.daw, query.daw) : undefined;
   const priorityFilter = membershipFilterSql(
     sessions.priorityId,

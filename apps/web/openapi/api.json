@@ -729,8 +729,8 @@
         "tags": [
           "Projects"
         ],
-        "summary": "Search a project",
-        "description": "Search a project. Matches tracks, collections, sessions and assets, plus comments (surfaced as their parent entity). Ranked by trigram similarity with title/recency boosts.",
+        "summary": "Search a project across collections, tracks (including artists, labels, notes, and linked lyrics), sessions, repositories, commits, plugins, samples, comments, and assets",
+        "description": "Search a project across collections, tracks (including artists, labels, notes, and linked lyrics), sessions, repositories, commits, plugins, samples, comments, and assets. Uses hybrid tokenized substring and pg_trgm word-similarity matching, ranked live-first by group priority and relevance.",
         "responses": {
           "200": {
             "description": "Search results fetched successfully",
@@ -744,14 +744,22 @@
                       "type": {
                         "type": "string",
                         "enum": [
-                          "track",
                           "collection",
+                          "track",
                           "session",
+                          "repo",
+                          "commit",
+                          "plugin",
+                          "sample",
+                          "comment",
                           "asset"
                         ]
                       },
                       "id": {
                         "type": "number"
+                      },
+                      "key": {
+                        "type": "string"
                       },
                       "title": {
                         "type": "string"
@@ -769,6 +777,103 @@
                         "type": "string"
                       },
                       "isComment": {
+                        "type": "boolean"
+                      },
+                      "parentType": {
+                        "type": "string",
+                        "enum": [
+                          "project",
+                          "collection",
+                          "track",
+                          "session"
+                        ]
+                      },
+                      "parentId": {
+                        "type": "number"
+                      },
+                      "parentTitle": {
+                        "type": "string"
+                      },
+                      "trackId": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "saveId": {
+                        "type": "number"
+                      },
+                      "branch": {
+                        "type": "string"
+                      },
+                      "commitKind": {
+                        "type": "string",
+                        "enum": [
+                          "user",
+                          "checkpoint"
+                        ]
+                      },
+                      "positionMs": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "audioVersion": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "status": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "colourHex": {
+                                "type": "string"
+                              },
+                              "percentage": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "colourHex",
+                              "percentage"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "artists": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "bpm": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "musicalKey": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "trackCount": {
+                        "type": "number"
+                      },
+                      "missing": {
                         "type": "boolean"
                       },
                       "image": {
@@ -32298,6 +32403,12 @@
                         ]
                       },
                       "keyScale": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "collectionTitle": {
                         "type": [
                           "string",
                           "null"

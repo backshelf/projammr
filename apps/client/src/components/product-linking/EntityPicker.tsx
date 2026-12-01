@@ -1,5 +1,6 @@
 "use client";
 
+import { Search as SearchIcon, X } from "@backshelf/icons";
 import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Input } from "@workspace/ui/components/input";
@@ -15,8 +16,9 @@ export type PickerLoad<T> = () => Promise<
 >;
 
 /**
- * A searchable list of records to link to something: loads once, filters as
- * the user types, marks what is already linked, and runs `onPick` for a row.
+ * A searchable list of records to link to something: loads once, filters and
+ * ranks as the user types (`matches` may return either a boolean or a numeric
+ * relevance score), marks what is already linked, and runs `onPick` for a row.
  * A successful pick marks its row linked; `onPick` owns whatever the app
  * needs to refresh after that.
  */
@@ -30,7 +32,7 @@ export function EntityPicker<T extends { id: number }>({
   exclude,
 }: {
   load: PickerLoad<T>;
-  matches: (item: T, query: string) => boolean;
+  matches: (item: T, query: string) => boolean | number;
   renderRow: (item: T) => ReactNode;
   /** Persists the pick. Returns whether it succeeded. */
   onPick: (item: T) => Promise<boolean>;
@@ -64,9 +66,18 @@ export function EntityPicker<T extends { id: number }>({
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (items ?? []).filter(
-      (item) => !exclude?.(item) && (!q || matches(item, q))
-    );
+    const list = (items ?? []).filter((item) => !exclude?.(item));
+    if (!q) return list;
+
+    const scored: { item: T; score: number; index: number }[] = [];
+    for (let index = 0; index < list.length; index++) {
+      const item = list[index]!;
+      const hit = matches(item, q);
+      const score = typeof hit === "number" ? hit : hit ? 1 : 0;
+      if (score > 0) scored.push({ item, score, index });
+    }
+    scored.sort((a, b) => b.score - a.score || a.index - b.index);
+    return scored.map(({ item }) => item);
   }, [items, search, matches, exclude]);
 
   const pick = async (item: T) => {
@@ -87,12 +98,37 @@ export function EntityPicker<T extends { id: number }>({
 
   return (
     <div className="space-y-3">
-      <Input
-        placeholder={placeholder}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        autoFocus
-      />
+      <div className="relative">
+        <SearchIcon
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-faint"
+        />
+        <Input
+          placeholder={placeholder}
+          aria-label={placeholder}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && search !== "") {
+              e.preventDefault();
+              e.stopPropagation();
+              setSearch("");
+            }
+          }}
+          className={cn("pl-8 caret-art", search && "pr-8")}
+          autoFocus
+        />
+        {search && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setSearch("")}
+            className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-ink-faint motion-ink hover:text-ink"
+          >
+            <X className="size-3.5" aria-hidden />
+          </button>
+        )}
+      </div>
       {visible.length === 0 ? (
         <p className="py-6 text-center text-small text-ink-soft">
           {search.trim() ? "Nothing matches your search." : emptyLabel}
@@ -108,13 +144,13 @@ export function EntityPicker<T extends { id: number }>({
                   disabled={isLinked || pendingId !== null}
                   onClick={() => void pick(item)}
                   className={cn(
-                    "flex w-full items-center gap-2 border-t border-rule px-2 py-2 text-left text-small first:border-t-0",
-                    "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
+                    "flex min-h-10 w-full cursor-pointer items-center gap-2.5 border-t border-rule px-2 py-2 text-left text-small first:border-t-0 coarse:min-h-11",
+                    "motion-ink hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
                     "disabled:cursor-default disabled:hover:bg-transparent",
                     isLinked && "text-ink-faint"
                   )}
                 >
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="flex min-w-0 flex-1 items-center gap-2.5">
                     {renderRow(item)}
                   </span>
                   {pendingId === item.id ? (
@@ -136,5 +172,9 @@ export function EntityPicker<T extends { id: number }>({
 
 /** The secondary text beside a picker row's title. */
 export function PickerDetail({ children }: { children: ReactNode }) {
-  return <span className="truncate text-micro text-ink-soft">{children}</span>;
+  return (
+    <span className="truncate font-mono text-micro text-ink-soft tabular-nums">
+      {children}
+    </span>
+  );
 }

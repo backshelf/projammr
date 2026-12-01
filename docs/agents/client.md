@@ -1995,10 +1995,10 @@ server's `DAW_CAPABILITIES`), `dawCanReport`,
 pattern before it reaches a request).
 
 **Product linking** (`product-linking/`): `EntityPicker<T>({ load, matches, renderRow, onPick, exclude })` is the
-one searchable list (loads once, marks linked ids; `onPick` owns any refresh); `pickers.tsx` `TrackPicker`,
-`CollectionPicker`, `SessionPicker`, `TrackPickerForSession` (+ `trackMatches`, `TrackRow`, `NoteRow`);
+one searchable list (loads once, scores and ranks via `matches` returning `boolean | number`, marks linked ids; `onPick` owns any refresh); `pickers.tsx` `TrackPicker`,
+`CollectionPicker`, `SessionPicker`, `TrackPickerForSession` (+ `trackMatches`, `TrackRow` with `RecordSleeve` and mono studio meta, `NoteRow`);
 `RelationSelector` (reads the project's own relation types with `getRelationTypes`, a `Select` over them above
-a picker; exports `relationVerb`/`inverseRelationVerb`/labels — a type outside the seeded eight reads "has
+a picker reusing `trackMatches`/`TrackRow`; exports `relationVerb`/`inverseRelationVerb`/labels — a type outside the seeded eight reads "has
 `<name>`").
 `LinkToDialog` — tabbed, uncontrolled, stays open after a pick: `targetKind="track"` (collection|session|relation
 tabs, `defaultTab`, `linkedCollectionIds`) or `"session"` (`currentTrackId`). `LinkPickerDialog<T>({ title,
@@ -2057,32 +2057,14 @@ Next 16 requires that in a client component; a new `CommandPalette` prop flows t
 publishes `recents` into the command registry's context through `commands/provider.tsx`'s
 `usePublishCommandContext` (withdrawn on unmount), so `ActionContext.canEdit`/`routeTrack` come from the same
 data the palette renders with. `CommandPaletteRecents`
-(async RSC) passes the cookie project's `recents` (whole track and session lists; `CommandPaletteMount` slices them
-into `PaletteRecents` with the sidebar's `recentTracks`/`recentSessions` under `useShellPolicy()`), plus `projectId`,
-`canEdit` (editor+, from `cachedProject`'s role — the palette mounts above `ProjectProvider`, so `useProjectRole()` is
-`null` there) and `allTracks` (`{ id, title, archived }` for every track). The palette uses `canEdit` and `allTracks`
-only when the URL's project is the cookie's; `routeTrackFrom(route, allTracks)` gives `ActionContext.routeTrack`, a
-track missing from the summaries (just created) counting as live. It also passes `settings`: `settings-results.ts`'s
-`settingResults({ isAdmin, project })`, every setting the caller can open in the hub (the hub's own `hubLayout` for
-`settingsReceivedBy(isAdmin)`, `cachedIsInstanceAdmin()` and the current project, as the hub resolves its pages
-outside the Project section), each once, at its own group's row (`settingsHref({ …, key })`). `CommandPalette({
-recents, settings })` guards with `should-render-palette.ts` `shouldRenderPalette(projectId, route)`: every
-signed-in page but a URL inside a project that no route resolves; whatever needs a project gates on
-`isInProject` and is absent, not disabled, off one (on track pages, `useTrackStudioActions` adds `inspect-daw-history` (`w`) and `open-in-daw` commands; recent track/session rows show their `ArtSwatch` and search results pair `subtitle` with `snippet`). Its project is the route's, or on a hub Project page the one
-`settingsProjectId` reads from the URL (search, `filter` and the project actions work there as they did on the
-old project settings; recents show only when the cookie names that project). A query matches settings as the hub's search does
-(`matchSettingResults`), listed first under Results as "Setting · <label>" over its group's label, and choosing
-one navigates to its href without a project. Query order: pending collection op →
+(async RSC) passes the cookie project's lightweight summaries (collections, tracks with studio meta + `collectionTitle`, sessions, repos, statuses), the viewer's decrypted personal `NoteSummary[]`, sibling `MyProject[]`, `canEdit` (editor+, from `cachedProject`'s role — the palette mounts above `ProjectProvider`, so `useProjectRole()` is `null` there), `allTracks` (`{ id, title, archived }` for every track), and `settings` (`settings-results.ts`'s `settingResults({ isAdmin, project })`). `CommandPaletteMount` slices recents for the empty state under `useShellPolicy()` while keeping the full summary lists attached for `0ms` local search (`local-search.ts`). `CommandPalette({ recents, settings })` guards with `should-render-palette.ts` `shouldRenderPalette(projectId, route)`; renders a single-row scope filter bar (`SearchScopeBar`: `All · Collections · Tracks · Studio · Notes & Comments · Commands & Settings`, cycled with `Tab`/`Shift+Tab`), merges `0ms` local hits (`searchLocalIndex`) with `100ms`-debounced server deep search (`useSearch`, `limit = 50`) in strict group priority (`Collections > Tracks > Studio > Comments & Notebook > Commands & Settings > Switch project`), caps each group at `5` in `All` with `"Show all N"` expansion, replaces legacy `ArtSwatch` squares with `RecordSleeve` (`28px` cover sleeves) + `SearchIconSlot`, and offers one-click/`⌘↵` playback on playable collections and tracks (`SearchRows.tsx` `PlayableRow` places the bare Play button outside `[role="option"]`). Settings search (`settings-hub/search.ts` `scoreSettings`/`searchSettings`, shared with `HubSearch`) ranks `label > keywords > group > description` via `lib/search-scoring.ts` `scoreMultiField`. Query order: pending collection op →
 `collection-op.ts` `matchCollectionOpPrefix` (`add `/`move `; move only when the route has a `collectionId`;
 `planCollectionOp` → remove/add steps) → `prefix-match.ts` `matchPrefixCommand(commands, query, aliases)` (every
 command's own prefix first, then the shell policy's `paletteAliases`, extra words mapped to a command id, each
-opening its command once typed in full and followed by a space) → plain search (`use-search.ts`
-`useSearch(projectId, q, {types, limit, enabled})` → `GET /api/projects/{id}/search`, 150 ms debounce, abort on
+opening its command once typed in full and followed by a space) → hybrid local + server search (`use-search.ts`
+`useSearch(projectId, q, {types, limit, enabled})` → `GET /api/projects/{id}/search`, 100 ms debounce, abort on
 change); a result with `archived` (the server ranks those last) shows `ArchivedFlag` after its title.
-`action-context.ts`: `matchActions(commands, query)` matches on `` `${group} ${label}` `` so "go to project" and
-"new track" find their commands under their groups (used on the registry's own `Command`s, grouped by
-`commands/types.ts`'s `CommandGroup` — Playback, Queue, General, Go to, New, Help, Table, Notebook, Lab, Track — the same headings
-the shortcuts overlay lists under); `resultHref`, `PREFIX_COMMANDS` (`play`/`queue`/`playnext`, `go`, `note`,
+`action-context.ts`: `matchActions(commands, query)` ranks commands via `scoreMultiField` across label and `` `${group} ${label}` ``; `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and track audio `comment` `?version=N&t=S&comment=ID` deep links), `PREFIX_COMMANDS` (`play`/`queue`/`playnext`, `go`, `note`,
 `theme`, `volume`, `speed`, `pitch`, `seek`, `set` (a field on the page entity or one of its project's custom
 fields), `new track `, `new session `, `filter` (in a project), `status`/`priority`/`label`/`unlabel` on track
 pages; `priority` lists the current project's levels (`getPriorityLevels`) whose name holds the remainder, in

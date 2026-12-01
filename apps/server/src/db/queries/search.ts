@@ -1,68 +1,73 @@
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { entityModules } from "../../entities/index.js";
 import { sessionArchived } from "../../entities/session/queries.js";
 import type { CommentTargetKind, EntityModule } from "../../entities/types.js";
+import { notesMasterKeys } from "../../lib/env.js";
+import { openJson, unwrap } from "../../lib/notes-crypto.js";
 import { db, type Tx } from "../index.js";
 import { assets } from "../schema/assets.js";
-import { collections } from "../schema/collections.js";
+import { collections, collectionTracks } from "../schema/collections.js";
 import { comments } from "../schema/comments.js";
+import { commitKindEnum } from "../schema/enums.js";
+import { entityLabels, labels } from "../schema/labels.js";
+import { notes } from "../schema/notes.js";
+import { projects } from "../schema/projects.js";
+import { branches, commits, repoMachines, repos } from "../schema/repos.js";
+import { sessionSamples } from "../schema/session-samples.js";
 import { sessions } from "../schema/sessions.js";
+import { statuses } from "../schema/statuses.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
 import {
   artworkJsonFromPath,
   artworkSchema,
   collectionImagePathSql,
+  projectImagePathSql,
   sessionImagePathSql,
   trackImagePathSql,
 } from "./artwork.js";
+import {
+  columnMatchesQuery,
+  columnSimilaritySql,
+  extractSnippet,
+  textMatchBoost,
+  textMatchesQuery,
+  tracksArtistsTextSql,
+} from "./search-match.js";
 
 /**
- * Below this trigram similarity, a match is noise rather than signal — a
- * one- or two-character query would otherwise return most of the project.
- * Starting point only; expected to be retuned once there's real data (see
- * task description).
+ * Similarity floors for `pg_trgm` `%` and `<%` (`word_similarity`). Both are
+ * set transaction-locally via `set_config(..., true)` so pooled connections
+ * always revert to Postgres defaults.
  */
-const SEARCH_FLOOR = 0.15;
+const SEARCH_SIMILARITY_FLOOR = 0.15;
+const SEARCH_WORD_SIMILARITY_FLOOR = 0.35;
 
-/** Queries shorter than this short-circuit to no results rather than scanning every column. */
-const MIN_QUERY_LENGTH = 2;
+/** Single-character queries are supported via word-prefix matching on primary fields. */
+const MIN_QUERY_LENGTH = 1;
 
-/** Rows returned per type, before the combined result set is trimmed to the caller's limit. */
+/** Default per-type cap when querying multiple types together. */
 const PER_TYPE_LIMIT = 8;
 
 /**
- * How many rows a searcher fetches per row it returns.
- *
- * The prefix and recency boosts are folded in by `scoreRow`, which SQL knows
- * nothing about, so the SQL order is only an approximation of the final one.
- * Fetching a multiple of the limit leaves those boosts enough of the head to
- * reorder, without dragging the whole match set out of the database.
+ * Multiplier for SQL row headroom before JS exact/prefix/word-start/recency
+ * boosts reorder the head.
  */
 const SQL_LIMIT_HEADROOM = 2;
 
-const PREFIX_BOOST = 0.5;
 const RECENCY_BOOST = 0.1;
 /** Rows newer than this get some fraction of the recency boost; older rows get none. */
 const RECENCY_WINDOW_MS = 1000 * 60 * 60 * 24 * 30;
 
-/** Per-field weights: a hit on the primary name field outranks a body-field hit at equal similarity. */
+/** Per-field weights: a primary name hit outranks metadata and body hits at equal similarity. */
 const TITLE_WEIGHT = 1;
-const BODY_WEIGHT = 0.4;
+const ARTIST_WEIGHT = 0.85;
+const LABEL_WEIGHT = 0.75;
+const META_WEIGHT = 0.65;
 const IDENTIFIER_WEIGHT = 0.6;
+const BODY_WEIGHT = 0.4;
 
-/**
- * Runs a search statement with the similarity floor that the `%` operator
- * reads.
- *
- * `%` is the only form of this comparison `pg_trgm` can answer from a GIN
- * index — `similarity(col, q) > x` is a function call over an already-scanned
- * row — and it takes its threshold from a GUC rather than an argument.
- * `set_config`'s third argument makes the setting transaction-local, so a
- * pooled connection carries nothing back out to the next request. `SET LOCAL`
- * cannot be used in its place: Postgres does not accept a bind parameter there.
- */
 function withSearchThreshold<T>(
   run: (tx: Tx) => Promise<T>,
   existingTx?: Tx
@@ -70,18 +75,23 @@ function withSearchThreshold<T>(
   if (existingTx) return run(existingTx);
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`select set_config('pg_trgm.similarity_threshold', ${String(
-        SEARCH_FLOOR
-      )}, true)`
+      sql`select
+        set_config('pg_trgm.similarity_threshold', ${String(SEARCH_SIMILARITY_FLOOR)}, true),
+        set_config('pg_trgm.word_similarity_threshold', ${String(SEARCH_WORD_SIMILARITY_FLOOR)}, true)`
     );
     return run(tx);
   });
 }
 
 export const searchTypeSchema = z.enum([
-  "track",
   "collection",
+  "track",
   "session",
+  "repo",
+  "commit",
+  "plugin",
+  "sample",
+  "comment",
   "asset",
 ]);
 export type SearchType = z.infer<typeof searchTypeSchema>;
@@ -92,18 +102,59 @@ export const MAX_SEARCH_LIMIT = 50;
 export const DEFAULT_SEARCH_LIMIT = 20;
 export const ALL_SEARCH_TYPES = searchTypeSchema.options;
 
+const SEARCH_TYPE_PRIORITY: Record<SearchType, number> = {
+  collection: 0,
+  track: 1,
+  session: 2,
+  repo: 3,
+  commit: 4,
+  plugin: 5,
+  sample: 6,
+  comment: 7,
+  asset: 8,
+};
+
+const searchResultStatusSchema = z.object({
+  name: z.string(),
+  colourHex: z.string(),
+  percentage: z.number(),
+});
+
 export const searchResultSchema = z.object({
   type: searchTypeSchema,
   id: z.number(),
+  /** Stable identifier for keyless inventory rows (device name, sample path). */
+  key: z.string().optional(),
   title: z.string(),
   subtitle: z.string(),
   projectId: z.number(),
   matchedField: z.string(),
   snippet: z.string().optional(),
-  /** Set when the match came from a comment on this entity, rather than the entity's own fields. */
+  /** Set when the match came from a comment. */
   isComment: z.boolean().optional(),
+  /** Destination parent for commits and comments. */
+  parentType: z.enum(["project", "collection", "track", "session"]).optional(),
+  parentId: z.number().optional(),
+  parentTitle: z.string().optional(),
+  /** Linked track id for sessions and commits whose session belongs to a track. */
+  trackId: z.number().nullable().optional(),
+  /** Commit jump metadata for deep-linking straight to the commit diff. */
+  saveId: z.number().optional(),
+  branch: z.string().optional(),
+  commitKind: z.enum(commitKindEnum.enumValues).optional(),
+  /** Timecode (ms) and audio version for timecoded audio comments. */
+  positionMs: z.number().nullable().optional(),
+  audioVersion: z.number().nullable().optional(),
+  /** Enriched studio facts for rich list rows. */
+  status: searchResultStatusSchema.nullable().optional(),
+  artists: z.array(z.string()).optional(),
+  bpm: z.string().nullable().optional(),
+  musicalKey: z.string().nullable().optional(),
+  trackCount: z.number().optional(),
+  /** True when any session reports this sample missing from disk. */
+  missing: z.boolean().optional(),
   image: artworkSchema.nullable(),
-  /** True for an archived track and for a session of one; false for every other result. */
+  /** True for an archived track and for a session, commit, or comment of one. */
   archived: z.boolean(),
   score: z.number(),
 });
@@ -114,50 +165,256 @@ function liveThenScore(a: SearchResult, b: SearchResult): number {
   return Number(a.archived) - Number(b.archived) || b.score - a.score;
 }
 
-function recencyBonus(updatedAt: Date): number {
+/** Live before archived, then canonical group priority, then score. */
+function liveThenGroupThenScore(a: SearchResult, b: SearchResult): number {
+  return (
+    Number(a.archived) - Number(b.archived) ||
+    SEARCH_TYPE_PRIORITY[a.type] - SEARCH_TYPE_PRIORITY[b.type] ||
+    b.score - a.score
+  );
+}
+
+function recencyBonus(updatedAt: Date | null | undefined): number {
+  if (!updatedAt) return 0;
   const age = Date.now() - updatedAt.getTime();
   if (age <= 0) return RECENCY_BOOST;
   if (age >= RECENCY_WINDOW_MS) return 0;
   return RECENCY_BOOST * (1 - age / RECENCY_WINDOW_MS);
 }
 
-function snippetOf(value: string | null, length = 140): string | undefined {
-  if (!value) return undefined;
-  return value.length > length ? `${value.slice(0, length)}…` : value;
+function formatBpm(value: string | number | null | undefined): string | null {
+  if (value == null) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return String(Math.round(n));
 }
 
-/** Picks the highest-weighted field match and folds in the prefix/recency boosts. */
+function formatMusicalKey(
+  rootNote: string | null | undefined,
+  scale: string | null | undefined,
+  detectedKey: string | null | undefined
+): string | null {
+  if (rootNote) return scale ? `${rootNote} ${scale}` : rootNote;
+  return detectedKey ?? null;
+}
+
+function pathBasename(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+function pathDirname(path: string): string | undefined {
+  const normalized = path.replace(/\\/g, "/");
+  const idx = normalized.lastIndexOf("/");
+  if (idx <= 0) return undefined;
+  return normalized.slice(0, idx);
+}
+
+/** Picks the highest-weighted field match and folds in exact/prefix/word/recency boosts. */
 function scoreRow<Field extends string>(
-  candidates: Array<{ field: Field; weighted: number; snippet: string | null }>,
-  primaryField: string,
+  candidates: Array<{
+    field: Field;
+    weighted: number;
+    snippet: string | null;
+    isPrimary?: boolean;
+  }>,
   primaryValue: string,
   q: string,
-  updatedAt: Date
+  updatedAt: Date | null | undefined
 ): { matchedField: Field; snippet: string | undefined; score: number } {
   const winner = candidates.reduce((best, c) =>
     c.weighted > best.weighted ? c : best
   );
 
-  const isPrefixMatch = primaryValue.toLowerCase().startsWith(q.toLowerCase());
-  const score =
-    winner.weighted +
-    (isPrefixMatch ? PREFIX_BOOST : 0) +
-    recencyBonus(updatedAt);
+  const primaryBoost = textMatchBoost(primaryValue, q);
+  const score = winner.weighted + primaryBoost + recencyBonus(updatedAt);
+  const snippet = winner.isPrimary
+    ? undefined
+    : extractSnippet(winner.snippet, q);
 
   return {
     matchedField: winner.field,
-    snippet: snippetOf(winner.snippet),
+    snippet,
     score,
   };
 }
 
-/** The best weighted similarity across a track's columns — the SQL side of `scoreRow`. */
+function matchedLabelSubquery(
+  entityType: "track" | "collection",
+  outerIdSql: SQL,
+  q: string
+): SQL<string | null> {
+  return sql<string | null>`(
+    select l.name
+    from ${entityLabels} el
+    inner join ${labels} l on l.id = el.label_id
+    where el.entity_type = ${entityType}
+      and el.entity_id = ${outerIdSql}
+      and ${columnMatchesQuery(sql`l.name`, q, "primary")}
+    order by ${columnSimilaritySql(sql`l.name`, q)} desc
+    limit 1
+  )`;
+}
+
+function hasMatchedLabelSql(
+  entityType: "track" | "collection",
+  outerIdSql: SQL,
+  q: string
+): SQL {
+  return sql`exists (
+    select 1
+    from ${entityLabels} el
+    inner join ${labels} l on l.id = el.label_id
+    where el.entity_type = ${entityType}
+      and el.entity_id = ${outerIdSql}
+      and ${columnMatchesQuery(sql`l.name`, q, "primary")}
+  )`;
+}
+
+const OUTER_TRACK_ID = sql`"tracks"."id"`;
+const OUTER_COLLECTION_ID = sql`"collections"."id"`;
+const OUTER_REPO_ID = sql`"repos"."id"`;
+
 const trackMatchScore = (q: string) => sql<number>`greatest(
-  similarity(${tracks.title}, ${q}) * ${TITLE_WEIGHT},
-  similarity(${tracks.isrc}, ${q}) * ${IDENTIFIER_WEIGHT},
-  similarity(${tracks.iswc}, ${q}) * ${IDENTIFIER_WEIGHT},
-  similarity(${tracks.notesText}, ${q}) * ${BODY_WEIGHT}
+  ${columnSimilaritySql(tracks.title, q)} * ${TITLE_WEIGHT},
+  ${columnSimilaritySql(tracksArtistsTextSql, q)} * ${ARTIST_WEIGHT},
+  ${columnSimilaritySql(tracks.isrc, q)} * ${IDENTIFIER_WEIGHT},
+  ${columnSimilaritySql(tracks.iswc, q)} * ${IDENTIFIER_WEIGHT},
+  ${columnSimilaritySql(tracks.notesText, q)} * ${BODY_WEIGHT}
 )`;
+
+async function searchLinkedTrackLyrics(
+  tx: Tx,
+  projectId: number,
+  q: string,
+  excludeTrackIds: Set<number>,
+  limit: number
+): Promise<SearchResult[]> {
+  if (q.trim().length < 2) return [];
+
+  const linked = await tx
+    .select({
+      note: notes,
+      trackId: tracks.id,
+      title: tracks.title,
+      artists: tracks.artists,
+      archivedAt: tracks.archivedAt,
+      updatedAt: tracks.updatedAt,
+      statusName: statuses.name,
+      statusColour: statuses.colourHex,
+      statusPct: statuses.percentage,
+      firstCollectionTitle: sql<string | null>`(
+        select c.title
+        from ${collectionTracks} ct
+        inner join ${collections} c on c.id = ct.collection_id
+        where ct.track_id = ${OUTER_TRACK_ID}
+        order by ct.collection_id asc
+        limit 1
+      )`,
+      mainTempo: sql<string | null>`(
+        select s.tempo
+        from ${sessions} s
+        where s.track_id = ${OUTER_TRACK_ID}
+        order by s.main desc, s.updated_at desc
+        limit 1
+      )`,
+      mainRootNote: sql<string | null>`(
+        select s.root_note
+        from ${sessions} s
+        where s.track_id = ${OUTER_TRACK_ID}
+        order by s.main desc, s.updated_at desc
+        limit 1
+      )`,
+      mainScale: sql<string | null>`(
+        select s.scale
+        from ${sessions} s
+        where s.track_id = ${OUTER_TRACK_ID}
+        order by s.main desc, s.updated_at desc
+        limit 1
+      )`,
+      detectedBpm: sql<number | null>`(
+        select ta.bpm
+        from ${trackAudios} ta
+        where ta.track_id = ${OUTER_TRACK_ID}
+        order by ta.is_primary desc, ta.version desc
+        limit 1
+      )`,
+      detectedKey: sql<string | null>`(
+        select ta.musical_key
+        from ${trackAudios} ta
+        where ta.track_id = ${OUTER_TRACK_ID}
+        order by ta.is_primary desc, ta.version desc
+        limit 1
+      )`,
+      image: artworkJsonFromPath(
+        trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
+      ),
+    })
+    .from(notes)
+    .innerJoin(tracks, eq(tracks.id, notes.trackId))
+    .leftJoin(statuses, eq(tracks.statusId, statuses.id))
+    .where(and(eq(tracks.projectId, projectId), isNotNull(notes.trackId)));
+
+  const hits: SearchResult[] = [];
+  for (const row of linked) {
+    if (excludeTrackIds.has(row.trackId)) continue;
+    let summary: { title: string; preview: string };
+    try {
+      summary = openJson<{ title: string; preview: string }>(
+        unwrap(notesMasterKeys, row.note),
+        row.note.summary
+      );
+    } catch {
+      continue;
+    }
+
+    const haystack = `${summary.title}\n${summary.preview}`.trim();
+    if (!haystack || !textMatchesQuery(haystack, q)) continue;
+
+    const bpm = formatBpm(row.mainTempo ?? row.detectedBpm);
+    const musicalKey = formatMusicalKey(
+      row.mainRootNote,
+      row.mainScale,
+      row.detectedKey
+    );
+    const subtitleParts = [
+      row.artists.length > 0 ? row.artists.join(", ") : null,
+      row.firstCollectionTitle,
+      bpm ? `${bpm} BPM` : null,
+      musicalKey,
+    ].filter((part): part is string => Boolean(part));
+
+    hits.push({
+      type: "track",
+      id: row.trackId,
+      title: row.title,
+      subtitle: subtitleParts.join(" · "),
+      projectId,
+      matchedField: "lyrics",
+      snippet: extractSnippet(summary.preview || summary.title, q),
+      parentTitle: row.firstCollectionTitle ?? undefined,
+      status:
+        row.statusName && row.statusColour != null && row.statusPct != null
+          ? {
+              name: row.statusName,
+              colourHex: row.statusColour,
+              percentage: row.statusPct,
+            }
+          : null,
+      artists: row.artists,
+      bpm,
+      musicalKey,
+      image: row.image,
+      archived: row.archivedAt != null,
+      score:
+        BODY_WEIGHT * 0.9 +
+        textMatchBoost(summary.title, q) * 0.35 +
+        recencyBonus(row.updatedAt),
+    });
+  }
+
+  return hits.sort(liveThenScore).slice(0, limit);
+}
 
 export async function searchTracks(
   projectId: number,
@@ -165,51 +422,121 @@ export async function searchTracks(
   limit: number = PER_TYPE_LIMIT,
   existingTx?: Tx
 ): Promise<SearchResult[]> {
-  const rows = await withSearchThreshold(
-    (tx) =>
-      tx
-        .select({
-          id: tracks.id,
-          title: tracks.title,
-          isrc: tracks.isrc,
-          iswc: tracks.iswc,
-          notesText: tracks.notesText,
-          updatedAt: tracks.updatedAt,
-          archivedAt: tracks.archivedAt,
-          projectId: tracks.projectId,
-          simTitle: sql<number>`similarity(${tracks.title}, ${q})`,
-          simIsrc: sql<number>`similarity(${tracks.isrc}, ${q})`,
-          simIswc: sql<number>`similarity(${tracks.iswc}, ${q})`,
-          simNotes: sql<number>`similarity(${tracks.notesText}, ${q})`,
-          image: artworkJsonFromPath(
-            trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
-          ),
-        })
-        .from(tracks)
-        .where(
-          and(
-            eq(tracks.projectId, projectId),
-            sql`(
-            ${tracks.title} % ${q} or
-            ${tracks.isrc} % ${q} or
-            ${tracks.iswc} % ${q} or
-            ${tracks.notesText} % ${q}
+  return withSearchThreshold(async (tx) => {
+    const labelHitSql = matchedLabelSubquery("track", OUTER_TRACK_ID, q);
+    const rows = await tx
+      .select({
+        id: tracks.id,
+        title: tracks.title,
+        artists: tracks.artists,
+        isrc: tracks.isrc,
+        iswc: tracks.iswc,
+        notesText: tracks.notesText,
+        updatedAt: tracks.updatedAt,
+        archivedAt: tracks.archivedAt,
+        projectId: tracks.projectId,
+        statusName: statuses.name,
+        statusColour: statuses.colourHex,
+        statusPct: statuses.percentage,
+        firstCollectionTitle: sql<string | null>`(
+          select c.title
+          from ${collectionTracks} ct
+          inner join ${collections} c on c.id = ct.collection_id
+          where ct.track_id = ${OUTER_TRACK_ID}
+          order by ct.collection_id asc
+          limit 1
+        )`,
+        mainTempo: sql<string | null>`(
+          select s.tempo
+          from ${sessions} s
+          where s.track_id = ${OUTER_TRACK_ID}
+          order by s.main desc, s.updated_at desc
+          limit 1
+        )`,
+        mainRootNote: sql<string | null>`(
+          select s.root_note
+          from ${sessions} s
+          where s.track_id = ${OUTER_TRACK_ID}
+          order by s.main desc, s.updated_at desc
+          limit 1
+        )`,
+        mainScale: sql<string | null>`(
+          select s.scale
+          from ${sessions} s
+          where s.track_id = ${OUTER_TRACK_ID}
+          order by s.main desc, s.updated_at desc
+          limit 1
+        )`,
+        detectedBpm: sql<number | null>`(
+          select ta.bpm
+          from ${trackAudios} ta
+          where ta.track_id = ${OUTER_TRACK_ID}
+          order by ta.is_primary desc, ta.version desc
+          limit 1
+        )`,
+        detectedKey: sql<string | null>`(
+          select ta.musical_key
+          from ${trackAudios} ta
+          where ta.track_id = ${OUTER_TRACK_ID}
+          order by ta.is_primary desc, ta.version desc
+          limit 1
+        )`,
+        matchedLabel: labelHitSql,
+        simTitle: columnSimilaritySql(tracks.title, q),
+        simArtists: columnSimilaritySql(tracksArtistsTextSql, q),
+        simIsrc: columnSimilaritySql(tracks.isrc, q),
+        simIswc: columnSimilaritySql(tracks.iswc, q),
+        simNotes: columnSimilaritySql(tracks.notesText, q),
+        image: artworkJsonFromPath(
+          trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
+        ),
+      })
+      .from(tracks)
+      .leftJoin(statuses, eq(tracks.statusId, statuses.id))
+      .where(
+        and(
+          eq(tracks.projectId, projectId),
+          sql`(
+            ${columnMatchesQuery(tracks.title, q, "primary")} or
+            ${columnMatchesQuery(tracksArtistsTextSql, q, "primary")} or
+            ${columnMatchesQuery(tracks.isrc, q, "primary")} or
+            ${columnMatchesQuery(tracks.iswc, q, "primary")} or
+            ${columnMatchesQuery(tracks.notesText, q, "body")} or
+            ${hasMatchedLabelSql("track", OUTER_TRACK_ID, q)}
           )`
-          )
         )
-        .orderBy(desc(trackMatchScore(q)), desc(tracks.updatedAt))
-        .limit(limit * SQL_LIMIT_HEADROOM),
-    existingTx
-  );
+      )
+      .orderBy(
+        sql`${tracks.archivedAt} is not null`,
+        desc(trackMatchScore(q)),
+        desc(tracks.updatedAt)
+      )
+      .limit(limit * SQL_LIMIT_HEADROOM);
 
-  return rows
-    .map((row) => {
+    const directResults: SearchResult[] = rows.map((row) => {
+      const artistsStr = row.artists.join(", ");
+      const labelWeighted = row.matchedLabel
+        ? (0.6 + textMatchBoost(row.matchedLabel, q) * 0.25) * LABEL_WEIGHT
+        : 0;
       const { matchedField, snippet, score } = scoreRow(
         [
           {
             field: "title",
             weighted: row.simTitle * TITLE_WEIGHT,
             snippet: row.title,
+            isPrimary: true,
+          },
+          {
+            field: "artists",
+            weighted:
+              (row.simArtists + textMatchBoost(artistsStr, q) * 0.35) *
+              ARTIST_WEIGHT,
+            snippet: artistsStr || null,
+          },
+          {
+            field: "label",
+            weighted: labelWeighted,
+            snippet: row.matchedLabel ? `#${row.matchedLabel}` : null,
           },
           {
             field: "isrc",
@@ -227,34 +554,70 @@ export async function searchTracks(
             snippet: row.notesText,
           },
         ],
-        "title",
         row.title,
         q,
         row.updatedAt
       );
 
+      const bpm = formatBpm(row.mainTempo ?? row.detectedBpm);
+      const musicalKey = formatMusicalKey(
+        row.mainRootNote,
+        row.mainScale,
+        row.detectedKey
+      );
+      const subtitleParts = [
+        artistsStr || null,
+        row.firstCollectionTitle,
+        bpm ? `${bpm} BPM` : null,
+        musicalKey,
+      ].filter((part): part is string => Boolean(part));
+
       return {
         type: "track" as const,
         id: row.id,
         title: row.title,
-        subtitle: row.isrc ?? "",
-        projectId: row.projectId as number,
+        subtitle: subtitleParts.join(" · "),
+        projectId: row.projectId,
         matchedField,
-        snippet,
+        // Don't repeat artist name as snippet when it is already shown in subtitle.
+        snippet: matchedField === "artists" ? undefined : snippet,
+        parentTitle: row.firstCollectionTitle ?? undefined,
+        status:
+          row.statusName && row.statusColour != null && row.statusPct != null
+            ? {
+                name: row.statusName,
+                colourHex: row.statusColour,
+                percentage: row.statusPct,
+              }
+            : null,
+        artists: row.artists,
+        bpm,
+        musicalKey,
         image: row.image,
         archived: row.archivedAt != null,
         score,
       };
-    })
-    .sort(liveThenScore)
-    .slice(0, limit);
+    });
+
+    const directIds = new Set(directResults.map((r) => r.id));
+    const lyricsHits = await searchLinkedTrackLyrics(
+      tx,
+      projectId,
+      q,
+      directIds,
+      limit
+    );
+
+    return [...directResults, ...lyricsHits]
+      .sort(liveThenScore)
+      .slice(0, limit);
+  }, existingTx);
 }
 
-/** @see trackMatchScore */
 const collectionMatchScore = (q: string) => sql<number>`greatest(
-  similarity(${collections.title}, ${q}) * ${TITLE_WEIGHT},
-  similarity(${collections.upc}, ${q}) * ${IDENTIFIER_WEIGHT},
-  similarity(${collections.notesText}, ${q}) * ${BODY_WEIGHT}
+  ${columnSimilaritySql(collections.title, q)} * ${TITLE_WEIGHT},
+  ${columnSimilaritySql(collections.upc, q)} * ${IDENTIFIER_WEIGHT},
+  ${columnSimilaritySql(collections.notesText, q)} * ${BODY_WEIGHT}
 )`;
 
 async function searchCollections(
@@ -270,25 +633,41 @@ async function searchCollections(
           id: collections.id,
           title: collections.title,
           upc: collections.upc,
+          releaseDate: collections.releaseDate,
           notesText: collections.notesText,
           updatedAt: collections.updatedAt,
           projectId: collections.projectId,
-          simTitle: sql<number>`similarity(${collections.title}, ${q})`,
-          simUpc: sql<number>`similarity(${collections.upc}, ${q})`,
-          simNotes: sql<number>`similarity(${collections.notesText}, ${q})`,
+          statusName: statuses.name,
+          statusColour: statuses.colourHex,
+          statusPct: statuses.percentage,
+          trackCount: sql<number>`(
+            select count(*)::int
+            from ${collectionTracks} ct
+            where ct.collection_id = ${OUTER_COLLECTION_ID}
+          )`,
+          matchedLabel: matchedLabelSubquery(
+            "collection",
+            OUTER_COLLECTION_ID,
+            q
+          ),
+          simTitle: columnSimilaritySql(collections.title, q),
+          simUpc: columnSimilaritySql(collections.upc, q),
+          simNotes: columnSimilaritySql(collections.notesText, q),
           image: artworkJsonFromPath(
             collectionImagePathSql(collections.image, collections.projectId)
           ),
         })
         .from(collections)
+        .leftJoin(statuses, eq(collections.statusId, statuses.id))
         .where(
           and(
             eq(collections.projectId, projectId),
             sql`(
-            ${collections.title} % ${q} or
-            ${collections.upc} % ${q} or
-            ${collections.notesText} % ${q}
-          )`
+              ${columnMatchesQuery(collections.title, q, "primary")} or
+              ${columnMatchesQuery(collections.upc, q, "primary")} or
+              ${columnMatchesQuery(collections.notesText, q, "body")} or
+              ${hasMatchedLabelSql("collection", OUTER_COLLECTION_ID, q)}
+            )`
           )
         )
         .orderBy(desc(collectionMatchScore(q)), desc(collections.updatedAt))
@@ -298,12 +677,21 @@ async function searchCollections(
 
   return rows
     .map((row) => {
+      const labelWeighted = row.matchedLabel
+        ? (0.6 + textMatchBoost(row.matchedLabel, q) * 0.25) * LABEL_WEIGHT
+        : 0;
       const { matchedField, snippet, score } = scoreRow(
         [
           {
             field: "title",
             weighted: row.simTitle * TITLE_WEIGHT,
             snippet: row.title,
+            isPrimary: true,
+          },
+          {
+            field: "label",
+            weighted: labelWeighted,
+            snippet: row.matchedLabel ? `#${row.matchedLabel}` : null,
           },
           {
             field: "upc",
@@ -316,20 +704,32 @@ async function searchCollections(
             snippet: row.notesText,
           },
         ],
-        "title",
         row.title,
         q,
         row.updatedAt
       );
 
+      const year = row.releaseDate?.slice(0, 4);
+      const countText = `${row.trackCount} ${row.trackCount === 1 ? "track" : "tracks"}`;
+      const subtitle = year ? `${countText} · ${year}` : countText;
+
       return {
         type: "collection" as const,
         id: row.id,
         title: row.title,
-        subtitle: row.upc ?? "",
-        projectId: row.projectId as number,
+        subtitle,
+        projectId: row.projectId,
         matchedField,
         snippet,
+        status:
+          row.statusName && row.statusColour != null && row.statusPct != null
+            ? {
+                name: row.statusName,
+                colourHex: row.statusColour,
+                percentage: row.statusPct,
+              }
+            : null,
+        trackCount: row.trackCount,
         image: row.image,
         archived: false,
         score,
@@ -339,11 +739,12 @@ async function searchCollections(
     .slice(0, limit);
 }
 
-/** @see trackMatchScore */
 const sessionMatchScore = (q: string) => sql<number>`greatest(
-  similarity(${sessions.name}, ${q}) * ${TITLE_WEIGHT},
-  similarity(${sessions.localFilepath}, ${q}) * ${IDENTIFIER_WEIGHT},
-  similarity(${sessions.notesText}, ${q}) * ${BODY_WEIGHT}
+  ${columnSimilaritySql(sessions.name, q)} * ${TITLE_WEIGHT},
+  ${columnSimilaritySql(sessions.dawName, q)} * ${META_WEIGHT},
+  ${columnSimilaritySql(sessions.daw, q)} * ${META_WEIGHT},
+  ${columnSimilaritySql(sessions.localFilepath, q)} * ${IDENTIFIER_WEIGHT},
+  ${columnSimilaritySql(sessions.notesText, q)} * ${BODY_WEIGHT}
 )`;
 
 async function searchSessions(
@@ -358,42 +759,65 @@ async function searchSessions(
         .select({
           id: sessions.id,
           name: sessions.name,
+          daw: sessions.daw,
+          dawName: sessions.dawName,
+          trackId: sessions.trackId,
+          trackTitle: tracks.title,
+          tempo: sessions.tempo,
+          rootNote: sessions.rootNote,
+          scale: sessions.scale,
           localFilepath: sessions.localFilepath,
           notesText: sessions.notesText,
           updatedAt: sessions.updatedAt,
           archived: sessionArchived,
           projectId: sessions.projectId,
-          simName: sql<number>`similarity(${sessions.name}, ${q})`,
-          simFilepath: sql<number>`similarity(${sessions.localFilepath}, ${q})`,
-          simNotes: sql<number>`similarity(${sessions.notesText}, ${q})`,
+          simName: columnSimilaritySql(sessions.name, q),
+          simDawName: columnSimilaritySql(sessions.dawName, q),
+          simDaw: columnSimilaritySql(sessions.daw, q),
+          simFilepath: columnSimilaritySql(sessions.localFilepath, q),
+          simNotes: columnSimilaritySql(sessions.notesText, q),
           image: artworkJsonFromPath(
             sessionImagePathSql(sessions.trackId, sessions.projectId)
           ),
         })
         .from(sessions)
+        .leftJoin(tracks, eq(sessions.trackId, tracks.id))
         .where(
           and(
             eq(sessions.projectId, projectId),
             sql`(
-            ${sessions.name} % ${q} or
-            ${sessions.localFilepath} % ${q} or
-            ${sessions.notesText} % ${q}
-          )`
+              ${columnMatchesQuery(sessions.name, q, "primary")} or
+              ${columnMatchesQuery(sessions.dawName, q, "primary")} or
+              ${columnMatchesQuery(sessions.daw, q, "primary")} or
+              ${columnMatchesQuery(sessions.localFilepath, q, "primary")} or
+              ${columnMatchesQuery(sessions.notesText, q, "body")}
+            )`
           )
         )
-        .orderBy(desc(sessionMatchScore(q)), desc(sessions.updatedAt))
+        .orderBy(
+          sessionArchived,
+          desc(sessionMatchScore(q)),
+          desc(sessions.updatedAt)
+        )
         .limit(limit * SQL_LIMIT_HEADROOM),
     existingTx
   );
 
   return rows
     .map((row) => {
+      const dawLabel = row.dawName || row.daw;
       const { matchedField, snippet, score } = scoreRow(
         [
           {
             field: "name",
             weighted: row.simName * TITLE_WEIGHT,
             snippet: row.name,
+            isPrimary: true,
+          },
+          {
+            field: "daw",
+            weighted: Math.max(row.simDawName, row.simDaw) * META_WEIGHT,
+            snippet: dawLabel,
           },
           {
             field: "localFilepath",
@@ -406,22 +830,410 @@ async function searchSessions(
             snippet: row.notesText,
           },
         ],
-        "name",
         row.name,
         q,
         row.updatedAt
       );
 
+      const bpm = formatBpm(row.tempo);
+      const musicalKey = formatMusicalKey(row.rootNote, row.scale, null);
+      const subtitleParts = [
+        dawLabel,
+        row.trackTitle,
+        bpm ? `${bpm} BPM` : null,
+        musicalKey,
+      ].filter((part): part is string => Boolean(part));
+
       return {
         type: "session" as const,
         id: row.id,
         title: row.name,
-        subtitle: row.localFilepath ?? "",
-        projectId: row.projectId as number,
+        subtitle: subtitleParts.join(" · "),
+        projectId: row.projectId,
         matchedField,
-        snippet,
+        snippet: matchedField === "daw" ? undefined : snippet,
+        parentType: row.trackId != null ? ("track" as const) : undefined,
+        parentId: row.trackId ?? undefined,
+        parentTitle: row.trackTitle ?? undefined,
+        trackId: row.trackId,
+        bpm,
+        musicalKey,
         image: row.image,
         archived: row.archived,
+        score,
+      };
+    })
+    .sort(liveThenScore)
+    .slice(0, limit);
+}
+
+async function searchRepos(
+  projectId: number,
+  q: string,
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
+): Promise<SearchResult[]> {
+  const matchedPathSql = sql<string | null>`(
+    select rm.local_path
+    from ${repoMachines} rm
+    where rm.repo_id = ${OUTER_REPO_ID}
+      and ${columnMatchesQuery(sql`rm.local_path`, q, "primary")}
+    order by ${columnSimilaritySql(sql`rm.local_path`, q)} desc
+    limit 1
+  )`;
+
+  const rows = await withSearchThreshold(
+    (tx) =>
+      tx
+        .select({
+          id: repos.id,
+          name: repos.name,
+          updatedAt: repos.updatedAt,
+          lastPushAt: repos.lastPushAt,
+          projectId: repos.projectId,
+          sessionCount: sql<number>`(
+            select count(*)::int
+            from ${sessions} s
+            where s.repo_id = ${OUTER_REPO_ID}
+          )`,
+          matchedPath: matchedPathSql,
+          simName: columnSimilaritySql(repos.name, q),
+        })
+        .from(repos)
+        .where(
+          and(
+            eq(repos.projectId, projectId),
+            sql`(
+              ${columnMatchesQuery(repos.name, q, "primary")} or
+              exists (
+                select 1 from ${repoMachines} rm
+                where rm.repo_id = ${OUTER_REPO_ID}
+                  and ${columnMatchesQuery(sql`rm.local_path`, q, "primary")}
+              )
+            )`
+          )
+        )
+        .orderBy(
+          desc(columnSimilaritySql(repos.name, q)),
+          desc(repos.updatedAt)
+        )
+        .limit(limit * SQL_LIMIT_HEADROOM),
+    existingTx
+  );
+
+  return rows
+    .map((row) => {
+      const pathWeighted = row.matchedPath
+        ? (0.5 + textMatchBoost(row.matchedPath, q) * 0.25) * IDENTIFIER_WEIGHT
+        : 0;
+      const { matchedField, snippet, score } = scoreRow(
+        [
+          {
+            field: "name",
+            weighted: row.simName * TITLE_WEIGHT,
+            snippet: row.name,
+            isPrimary: true,
+          },
+          {
+            field: "localPath",
+            weighted: pathWeighted,
+            snippet: row.matchedPath,
+          },
+        ],
+        row.name,
+        q,
+        row.lastPushAt ?? row.updatedAt
+      );
+
+      return {
+        type: "repo" as const,
+        id: row.id,
+        title: row.name,
+        subtitle: `${row.sessionCount} ${row.sessionCount === 1 ? "set" : "sets"}`,
+        projectId: row.projectId,
+        matchedField,
+        snippet,
+        image: null,
+        archived: false,
+        score,
+      };
+    })
+    .sort(liveThenScore)
+    .slice(0, limit);
+}
+
+const commitMatchScore = (q: string) => sql<number>`greatest(
+  ${columnSimilaritySql(commits.message, q)} * ${TITLE_WEIGHT},
+  ${columnSimilaritySql(branches.name, q)} * ${LABEL_WEIGHT},
+  ${columnSimilaritySql(commits.machineName, q)} * ${META_WEIGHT}
+)`;
+
+async function searchCommits(
+  projectId: number,
+  q: string,
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
+): Promise<SearchResult[]> {
+  const rows = await withSearchThreshold(
+    (tx) =>
+      tx
+        .select({
+          id: commits.id,
+          message: commits.message,
+          saveId: commits.saveId,
+          kind: commits.kind,
+          committedAt: commits.committedAt,
+          machineName: commits.machineName,
+          sessionId: commits.sessionId,
+          sessionName: sessions.name,
+          trackId: sessions.trackId,
+          branchName: branches.name,
+          archived: sessionArchived,
+          simMessage: columnSimilaritySql(commits.message, q),
+          simBranch: columnSimilaritySql(branches.name, q),
+          simMachine: columnSimilaritySql(commits.machineName, q),
+        })
+        .from(commits)
+        .innerJoin(sessions, eq(commits.sessionId, sessions.id))
+        .innerJoin(branches, eq(commits.branchId, branches.id))
+        .where(
+          and(
+            eq(sessions.projectId, projectId),
+            sql`(
+              ${columnMatchesQuery(commits.message, q, "primary")} or
+              ${columnMatchesQuery(branches.name, q, "primary")} or
+              ${columnMatchesQuery(commits.machineName, q, "primary")}
+            )`
+          )
+        )
+        .orderBy(
+          sessionArchived,
+          desc(commitMatchScore(q)),
+          desc(commits.committedAt)
+        )
+        .limit(limit * SQL_LIMIT_HEADROOM),
+    existingTx
+  );
+
+  return rows
+    .map((row) => {
+      const { matchedField, snippet, score } = scoreRow(
+        [
+          {
+            field: "message",
+            weighted: row.simMessage * TITLE_WEIGHT,
+            snippet: row.message,
+            isPrimary: true,
+          },
+          {
+            field: "branch",
+            weighted: row.simBranch * LABEL_WEIGHT,
+            snippet: row.branchName,
+          },
+          {
+            field: "machine",
+            weighted: row.simMachine * META_WEIGHT,
+            snippet: row.machineName,
+          },
+        ],
+        row.message,
+        q,
+        row.committedAt
+      );
+
+      const subtitle = [row.branchName, row.sessionName]
+        .filter(Boolean)
+        .join(" · ");
+
+      return {
+        type: "commit" as const,
+        id: row.id,
+        title: row.message,
+        subtitle,
+        projectId,
+        matchedField,
+        snippet: matchedField === "branch" ? undefined : snippet,
+        parentType: "session" as const,
+        parentId: row.sessionId,
+        parentTitle: row.sessionName,
+        trackId: row.trackId,
+        saveId: row.saveId,
+        branch: row.branchName,
+        commitKind: row.kind,
+        image: null,
+        archived: row.archived,
+        score,
+      };
+    })
+    .sort(liveThenScore)
+    .slice(0, limit);
+}
+
+async function searchPlugins(
+  projectId: number,
+  q: string,
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
+): Promise<SearchResult[]> {
+  const { rows } = await withSearchThreshold(
+    (tx) =>
+      tx.execute<{
+        name: string;
+        sessions: number | string;
+        host: string | null;
+        manufacturer: string | null;
+        sim_name: number;
+        sim_manufacturer: number;
+      }>(sql`
+        with devices as (
+          select
+            d as name,
+            count(distinct s.id)::int as sessions,
+            max(p.value ->> 'host') as host,
+            max(p.value ->> 'manufacturer') as manufacturer
+          from ${sessions} s
+          cross join lateral jsonb_array_elements(s.structure -> 'tracks') t
+          cross join lateral jsonb_array_elements_text(t -> 'devices') d
+          left join lateral (select s.structure -> 'plugins' -> d as value) p on true
+          where s.project_id = ${projectId}
+            and jsonb_typeof(s.structure -> 'tracks') = 'array'
+          group by d
+        )
+        select
+          name,
+          sessions,
+          host,
+          manufacturer,
+          ${columnSimilaritySql(sql`name`, q)} as sim_name,
+          ${columnSimilaritySql(sql`manufacturer`, q)} as sim_manufacturer
+        from devices
+        where ${columnMatchesQuery(sql`name`, q, "primary")}
+           or ${columnMatchesQuery(sql`manufacturer`, q, "primary")}
+        order by greatest(
+          ${columnSimilaritySql(sql`name`, q)} * ${TITLE_WEIGHT},
+          ${columnSimilaritySql(sql`manufacturer`, q)} * ${META_WEIGHT}
+        ) desc, sessions desc, name asc
+        limit ${limit * SQL_LIMIT_HEADROOM}
+      `),
+    existingTx
+  );
+
+  return rows
+    .map((row) => {
+      const name = String(row.name);
+      const sessionCount = Number(row.sessions);
+      const { matchedField, score } = scoreRow(
+        [
+          {
+            field: "name",
+            weighted: Number(row.sim_name) * TITLE_WEIGHT,
+            snippet: name,
+            isPrimary: true,
+          },
+          {
+            field: "manufacturer",
+            weighted: Number(row.sim_manufacturer) * META_WEIGHT,
+            snippet: row.manufacturer,
+          },
+        ],
+        name,
+        q,
+        null
+      );
+
+      const origin = row.manufacturer
+        ? row.manufacturer
+        : row.host
+          ? row.host.toUpperCase()
+          : "Built-in";
+      const subtitle = `${origin} · ${sessionCount} ${sessionCount === 1 ? "set" : "sets"}`;
+
+      return {
+        type: "plugin" as const,
+        id: 0,
+        key: name,
+        title: name,
+        subtitle,
+        projectId,
+        matchedField,
+        image: null,
+        archived: false,
+        score,
+      };
+    })
+    .sort(liveThenScore)
+    .slice(0, limit);
+}
+
+async function searchSamples(
+  projectId: number,
+  q: string,
+  limit: number = PER_TYPE_LIMIT,
+  existingTx?: Tx
+): Promise<SearchResult[]> {
+  const { rows } = await withSearchThreshold(
+    (tx) =>
+      tx.execute<{
+        path: string;
+        sessions: number | string;
+        missing: boolean;
+        updated_at: Date;
+        sim_path: number;
+      }>(sql`
+        select
+          ss.path,
+          count(distinct ss.session_id)::int as sessions,
+          bool_or(ss.status = 'missing') as missing,
+          max(s.updated_at) as updated_at,
+          ${columnSimilaritySql(sql`ss.path`, q)} as sim_path
+        from ${sessionSamples} ss
+        inner join ${sessions} s on s.id = ss.session_id
+        where ss.project_id = ${projectId}
+          and ${columnMatchesQuery(sql`ss.path`, q, "primary")}
+        group by ss.path
+        order by ${columnSimilaritySql(sql`ss.path`, q)} desc, sessions desc, ss.path asc
+        limit ${limit * SQL_LIMIT_HEADROOM}
+      `),
+    existingTx
+  );
+
+  return rows
+    .map((row) => {
+      const base = pathBasename(row.path);
+      const dir = pathDirname(row.path);
+      const sessionCount = Number(row.sessions);
+      const { matchedField, score } = scoreRow(
+        [
+          {
+            field: "path",
+            weighted: Number(row.sim_path) * TITLE_WEIGHT,
+            snippet: row.path,
+            isPrimary: true,
+          },
+        ],
+        base,
+        q,
+        row.updated_at ? new Date(row.updated_at) : null
+      );
+
+      const subtitle = [
+        `${sessionCount} ${sessionCount === 1 ? "set" : "sets"}`,
+        dir,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      return {
+        type: "sample" as const,
+        id: 0,
+        key: row.path,
+        title: base,
+        subtitle,
+        projectId,
+        matchedField,
+        missing: Boolean(row.missing),
+        image: null,
+        archived: false,
         score,
       };
     })
@@ -444,12 +1256,26 @@ async function searchAssets(
           type: assets.type,
           updatedAt: assets.updatedAt,
           projectId: assets.projectId,
-          simName: sql<number>`similarity(${assets.name}, ${q})`,
+          simName: columnSimilaritySql(assets.name, q),
+          simType: columnSimilaritySql(assets.type, q),
         })
         .from(assets)
-        .where(and(eq(assets.projectId, projectId), sql`${assets.name} % ${q}`))
+        .where(
+          and(
+            eq(assets.projectId, projectId),
+            sql`(
+              ${columnMatchesQuery(assets.name, q, "primary")} or
+              ${columnMatchesQuery(assets.type, q, "primary")}
+            )`
+          )
+        )
         .orderBy(
-          desc(sql`similarity(${assets.name}, ${q})`),
+          desc(
+            sql<number>`greatest(
+              ${columnSimilaritySql(assets.name, q)} * ${TITLE_WEIGHT},
+              ${columnSimilaritySql(assets.type, q)} * ${META_WEIGHT}
+            )`
+          ),
           desc(assets.updatedAt)
         )
         .limit(limit * SQL_LIMIT_HEADROOM),
@@ -458,15 +1284,20 @@ async function searchAssets(
 
   return rows
     .map((row) => {
-      const { matchedField, snippet, score } = scoreRow(
+      const { matchedField, score } = scoreRow(
         [
           {
             field: "name",
             weighted: row.simName * TITLE_WEIGHT,
             snippet: row.name,
+            isPrimary: true,
+          },
+          {
+            field: "type",
+            weighted: row.simType * META_WEIGHT,
+            snippet: row.type,
           },
         ],
-        "name",
         row.name,
         q,
         row.updatedAt
@@ -477,11 +1308,8 @@ async function searchAssets(
         id: row.id,
         title: row.name,
         subtitle: row.type,
-        projectId: row.projectId as number,
+        projectId: row.projectId,
         matchedField,
-        snippet,
-        // Assets have no artwork chain of their own (resolveArtwork doesn't
-        // cover this kind) — the row shows the grayscale fallback.
         image: null,
         archived: false,
         score,
@@ -491,12 +1319,6 @@ async function searchAssets(
     .slice(0, limit);
 }
 
-/**
- * The entities a comment can surface as: every module that declares a cover
- * chain for the comment search. A project comment has no entity of another
- * kind to attach to, so its module declares none and it is excluded here and
- * from the query below.
- */
 function commentParents(): (EntityModule & { commentSearchImagePath: SQL })[] {
   return entityModules().filter(
     (m): m is EntityModule & { commentSearchImagePath: SQL } =>
@@ -504,38 +1326,29 @@ function commentParents(): (EntityModule & { commentSearchImagePath: SQL })[] {
   );
 }
 
-/** The columns naming and illustrating one parent kind, keyed by that kind. */
 const titleKey = (kind: string) => `${kind}Title`;
 const imageKey = (kind: string) => `${kind}Image`;
 
-/**
- * The fixed columns of the comment search. The per-kind title and cover
- * columns are added from the registry, so the row type carries them as
- * `unknown` and each is read back through its own module.
- */
 type CommentSearchRow = {
+  id: number;
   targetType: CommentTargetKind;
   targetId: number;
   content: string;
   positionMs: number | null;
   updatedAt: Date;
   audioTrackId: number | null;
+  audioVersion: number | null;
+  projectTitle: string | null;
+  projectImage: SearchResult["image"];
   simContent: number;
   trackArchivedAt: Date | null;
   sessionArchived: boolean;
 } & Record<string, unknown>;
 
 /**
- * A result here is *of* the entity the comment targets, not of the comment:
- * selecting it should land the user on the track/collection/session the comment
- * hangs off, which is what they actually searched for. `project` comments have
- * no entity of one of those three types to attach to, so they're excluded.
- *
- * The comment's own `projectId` scopes the search, so the joins are here only
- * to name and illustrate the parent. `track_audio` comments need a second hop
- * (trackAudios → tracks) to reach a title; everything else resolves in one
- * join. Every branch runs as a LEFT JOIN in a single query — resolving each
- * comment's parent one row at a time would be one query per result.
+ * Searches comments across all target types (project, collection, track,
+ * session, and track_audio) within `projectId`. Returns `type: "comment"` rows
+ * carrying their destination parent metadata and optional audio timecode/version.
  */
 export async function searchComments(
   projectId: number,
@@ -546,13 +1359,17 @@ export async function searchComments(
   const parents = commentParents();
 
   const selection: Record<string, PgColumn | SQL> = {
+    id: comments.id,
     targetType: comments.targetType,
     targetId: comments.targetId,
     content: comments.content,
     positionMs: comments.positionMs,
     updatedAt: comments.updatedAt,
     audioTrackId: trackAudios.trackId,
-    simContent: sql<number>`similarity(${comments.content}, ${q})`,
+    audioVersion: trackAudios.version,
+    projectTitle: projects.name,
+    projectImage: artworkJsonFromPath(projectImagePathSql(projects.image)),
+    simContent: columnSimilaritySql(comments.content, q),
     trackArchivedAt: tracks.archivedAt,
     sessionArchived,
   };
@@ -561,15 +1378,27 @@ export async function searchComments(
     selection[imageKey(m.kind)] = artworkJsonFromPath(m.commentSearchImagePath);
   }
 
-  const rows = (await withSearchThreshold((tx) => {
-    let query = tx.select(selection).from(comments).$dynamic();
+  return withSearchThreshold(async (tx) => {
+    let query = tx
+      .select(selection)
+      .from(comments)
+      .leftJoin(
+        projects,
+        and(
+          eq(comments.targetType, "project"),
+          eq(projects.id, comments.targetId)
+        )
+      )
+      .$dynamic();
+
     for (const m of parents) {
       query = query.leftJoin(
         m.table,
         and(eq(comments.targetType, m.kind), eq(m.table.id, comments.targetId))
       );
     }
-    return query
+
+    const rows = (await query
       .leftJoin(
         trackAudios,
         and(
@@ -580,106 +1409,122 @@ export async function searchComments(
       .where(
         and(
           eq(comments.projectId, projectId),
-          // A comment on a kind with no parent row to surface as can never
-          // resolve, so it is dropped here rather than after the limit has
-          // been spent on it.
           inArray(comments.targetType, [
+            "project" as const,
             ...parents.map((m) => m.kind),
             "track_audio" as const,
           ]),
-          sql`${comments.content} % ${q}`
+          columnMatchesQuery(comments.content, q, "primary")
         )
       )
       .orderBy(
-        desc(sql`similarity(${comments.content}, ${q})`),
+        desc(columnSimilaritySql(comments.content, q)),
         desc(comments.updatedAt)
       )
-      .limit(limit * SQL_LIMIT_HEADROOM);
-    // The select is assembled from the registry, so its result type is only
-    // as specific as the record it was built from; the fixed columns above
-    // are what the mapping reads by name.
-  }, existingTx)) as CommentSearchRow[];
+      .limit(limit * SQL_LIMIT_HEADROOM)) as CommentSearchRow[];
 
-  // track_audio comments resolve their parent track's title/id via a second
-  // join (trackAudios.trackId -> tracks), fetched in one extra query rather
-  // than a third self-join above.
-  const audioTrackIds = [
-    ...new Set(
-      rows
-        .filter((r) => r.targetType === "track_audio" && r.audioTrackId != null)
-        .map((r) => r.audioTrackId as number)
-    ),
-  ];
-  const audioTracks = audioTrackIds.length
-    ? await db
-        .select({
-          id: tracks.id,
-          title: tracks.title,
-          archivedAt: tracks.archivedAt,
-          image: artworkJsonFromPath(
-            trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
-          ),
-        })
-        .from(tracks)
-        .where(inArray(tracks.id, audioTrackIds))
-    : [];
-  const audioTrackById = new Map(audioTracks.map((t) => [t.id, t]));
+    const audioTrackIds = [
+      ...new Set(
+        rows
+          .filter(
+            (r) => r.targetType === "track_audio" && r.audioTrackId != null
+          )
+          .map((r) => r.audioTrackId as number)
+      ),
+    ];
+    const audioTracks = audioTrackIds.length
+      ? await tx
+          .select({
+            id: tracks.id,
+            title: tracks.title,
+            archivedAt: tracks.archivedAt,
+            image: artworkJsonFromPath(
+              trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
+            ),
+          })
+          .from(tracks)
+          .where(inArray(tracks.id, audioTrackIds))
+      : [];
+    const audioTrackById = new Map(audioTracks.map((t) => [t.id, t]));
 
-  return rows
-    .map((row): SearchResult | null => {
-      let type: SearchType;
-      let id: number;
-      let title: string;
-      let image: SearchResult["image"];
-      let archived: boolean;
+    return rows
+      .map((row): SearchResult | null => {
+        let parentType: "project" | "collection" | "track" | "session";
+        let parentId: number;
+        let parentTitle: string;
+        let image: SearchResult["image"];
+        let archived: boolean;
 
-      if (row.targetType === "track_audio") {
-        const parent =
-          row.audioTrackId == null
-            ? undefined
-            : audioTrackById.get(row.audioTrackId);
-        if (parent == null) return null;
-        type = "track";
-        id = parent.id;
-        title = parent.title;
-        image = parent.image;
-        archived = parent.archivedAt != null;
-      } else {
-        const parent = parents.find((m) => m.kind === row.targetType);
-        const name = parent && row[titleKey(parent.kind)];
-        if (parent == null || name == null) return null;
-        type = parent.kind as SearchType;
-        id = row.targetId;
-        title = String(name);
-        image = (row[imageKey(parent.kind)] ?? null) as SearchResult["image"];
-        archived =
-          row.targetType === "track"
-            ? row.trackArchivedAt != null
-            : row.targetType === "session" && row.sessionArchived;
-      }
+        if (row.targetType === "track_audio") {
+          const parent =
+            row.audioTrackId == null
+              ? undefined
+              : audioTrackById.get(row.audioTrackId);
+          if (parent == null) return null;
+          parentType = "track";
+          parentId = parent.id;
+          parentTitle = parent.title;
+          image = parent.image;
+          archived = parent.archivedAt != null;
+        } else if (row.targetType === "project") {
+          if (row.projectTitle == null) return null;
+          parentType = "project";
+          parentId = row.targetId;
+          parentTitle = row.projectTitle;
+          image = row.projectImage ?? null;
+          archived = false;
+        } else {
+          const parent = parents.find((m) => m.kind === row.targetType);
+          const name = parent && row[titleKey(parent.kind)];
+          if (parent == null || name == null) return null;
+          parentType = parent.kind as "collection" | "track" | "session";
+          parentId = row.targetId;
+          parentTitle = String(name);
+          image = (row[imageKey(parent.kind)] ?? null) as SearchResult["image"];
+          archived =
+            row.targetType === "track"
+              ? row.trackArchivedAt != null
+              : row.targetType === "session" && row.sessionArchived;
+        }
 
-      const score = row.simContent * BODY_WEIGHT + recencyBonus(row.updatedAt);
+        const score =
+          row.simContent * BODY_WEIGHT +
+          textMatchBoost(row.content, q) * 0.25 +
+          recencyBonus(row.updatedAt);
 
-      const subtitle =
-        row.positionMs != null ? formatTimecode(row.positionMs) : title;
+        const timecode =
+          row.positionMs != null ? formatTimecode(row.positionMs) : null;
+        const versionTag =
+          row.audioVersion != null ? `v${row.audioVersion}` : null;
+        const subtitle = timecode
+          ? versionTag
+            ? `${timecode} · ${versionTag}`
+            : timecode
+          : parentTitle;
 
-      return {
-        type,
-        id,
-        title,
-        subtitle,
-        projectId,
-        matchedField: "comment",
-        snippet: snippetOf(row.content),
-        isComment: true,
-        image,
-        archived,
-        score,
-      } satisfies SearchResult;
-    })
-    .filter((row): row is SearchResult => row !== null)
-    .sort(liveThenScore)
-    .slice(0, limit);
+        return {
+          type: "comment" as const,
+          id: row.id,
+          title: parentTitle,
+          subtitle,
+          projectId,
+          matchedField: "comment",
+          snippet: extractSnippet(row.content, q),
+          isComment: true,
+          parentType,
+          parentId,
+          parentTitle,
+          positionMs: row.positionMs,
+          audioVersion: row.audioVersion,
+          image,
+          archived,
+          score,
+        } satisfies SearchResult;
+      })
+      .filter((row): row is SearchResult => row !== null)
+      .sort(liveThenScore)
+      .slice(0, limit);
+  }, existingTx);
 }
 
 /** mm:ss (or h:mm:ss past an hour) — matches the client's formatTimecode in src/lib/utils.ts. */
@@ -703,20 +1548,23 @@ const SEARCHERS: Record<
     tx?: Tx
   ) => Promise<SearchResult[]>
 > = {
-  track: searchTracks,
   collection: searchCollections,
+  track: searchTracks,
   session: searchSessions,
+  repo: searchRepos,
+  commit: searchCommits,
+  plugin: searchPlugins,
+  sample: searchSamples,
+  comment: searchComments,
   asset: searchAssets,
 };
 
-/** Comment matches surface as their parent entity, so they only apply when that parent type is requested. */
-const commentParentTypes = (): string[] => commentParents().map((m) => m.kind);
-
 /**
  * Runs the requested per-type searches inside one shared transaction (one
- * pool connection and one `set_config('pg_trgm.similarity_threshold', ...)`
- * instead of five concurrent transactions), merges their (already
- * per-type-capped) results, and trims to the caller's overall limit.
+ * pool connection and one `set_config` for `pg_trgm` thresholds), preserves
+ * fair per-group slots when multiple types are requested, and returns results
+ * ordered live-first, then by group priority (`collection > track > session >
+ * repo > commit > plugin > sample > comment > asset`), then score.
  */
 export async function searchProject(
   projectId: number,
@@ -724,21 +1572,44 @@ export async function searchProject(
   types: SearchType[],
   limit: number
 ): Promise<SearchResult[]> {
-  if (q.trim().length < MIN_QUERY_LENGTH) return [];
+  const trimmed = q.trim();
+  if (trimmed.length < MIN_QUERY_LENGTH || types.length === 0) return [];
 
-  const parentTypes = commentParentTypes();
-  const includeComments = types.some((type) => parentTypes.includes(type));
+  const uniqueTypes = [...new Set(types)].sort(
+    (a, b) => SEARCH_TYPE_PRIORITY[a] - SEARCH_TYPE_PRIORITY[b]
+  );
+  const perTypeLimit =
+    uniqueTypes.length === 1
+      ? Math.min(limit, MAX_SEARCH_LIMIT)
+      : Math.min(PER_TYPE_LIMIT, limit);
 
-  const results = await withSearchThreshold(async (tx) => {
+  const grouped = await withSearchThreshold(async (tx) => {
     const out: SearchResult[][] = [];
-    for (const type of types) {
-      out.push(await SEARCHERS[type](projectId, q, PER_TYPE_LIMIT, tx));
-    }
-    if (includeComments) {
-      out.push(await searchComments(projectId, q, PER_TYPE_LIMIT, tx));
+    for (const type of uniqueTypes) {
+      out.push(await SEARCHERS[type](projectId, trimmed, perTypeLimit, tx));
     }
     return out;
   });
 
-  return results.flat().sort(liveThenScore).slice(0, limit);
+  const flat = grouped.flat();
+  if (flat.length <= limit) {
+    return flat.sort(liveThenGroupThenScore);
+  }
+
+  const nonEmpty = grouped.filter((rows) => rows.length > 0);
+  const floorQuota = Math.max(2, Math.floor(limit / nonEmpty.length));
+  const selected: SearchResult[] = [];
+  const overflow: SearchResult[] = [];
+
+  for (const rows of nonEmpty) {
+    selected.push(...rows.slice(0, floorQuota));
+    overflow.push(...rows.slice(floorQuota));
+  }
+
+  if (selected.length < limit) {
+    overflow.sort(liveThenGroupThenScore);
+    selected.push(...overflow.slice(0, limit - selected.length));
+  }
+
+  return selected.sort(liveThenGroupThenScore).slice(0, limit);
 }

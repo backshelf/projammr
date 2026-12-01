@@ -4,30 +4,19 @@ import {
   isActionError,
   toActionResult,
 } from "@workspace/api/lib/action-result";
-import type { ActionError, Artwork } from "@workspace/api/api";
+import type {
+  ActionError,
+  SearchResult,
+  SearchResultType,
+} from "@workspace/api/api";
 import { useEffect, useState } from "react";
 
-type SearchResultType = "track" | "collection" | "session" | "asset";
+export type { SearchResult };
 
-export type SearchResult = {
-  type: SearchResultType;
-  id: number;
-  title: string;
-  subtitle: string;
-  projectId: number;
-  matchedField: string;
-  snippet?: string;
-  isComment?: boolean;
-  image: Artwork | null;
-  /** An archived track, or a session or comment of one; ranked last. */
-  archived: boolean;
-  score: number;
-};
-
-export const DEBOUNCE_MS = 150;
+export const DEBOUNCE_MS = 100;
 
 export type SearchOptions = {
-  types?: SearchResultType[];
+  types?: readonly SearchResultType[];
   limit?: number;
 };
 
@@ -42,6 +31,7 @@ export async function clientSearchProject(
   signal: AbortSignal,
   options: SearchOptions = {}
 ): Promise<SearchResult[] | ActionError> {
+  if (options.types && options.types.length === 0) return [];
   try {
     const res = await browserApi.GET("/api/projects/{id}/search", {
       params: {
@@ -63,16 +53,13 @@ export async function clientSearchProject(
 
 /**
  * Debounced, keystroke-rate search against one project. Each new query aborts
- * the previous request — without that, a slow response for an earlier
- * keystroke can arrive after a faster one for a later keystroke and overwrite
- * fresher results with stale ones.
+ * the previous request so slower earlier keystrokes never overwrite fresher
+ * results.
  *
- * `enabled: false` stops the search without moving the hook out of the
- * component, and aborts anything already in flight.
- *
- * While a new query is in flight the previous results stay on screen. The
- * settled results remember the request they answered, so loading is derived
- * as "the current request has no answer yet".
+ * While a new query is in flight the previous settled results stay on screen
+ * (with `isLoading: true`) so the list never flickers blank between keystrokes.
+ * When a request fails (for example offline), `hasError` is set while callers
+ * keep local 0ms results visible.
  */
 export function useSearch(
   projectId: number | undefined,
@@ -80,9 +67,15 @@ export function useSearch(
   options: SearchOptions & { enabled?: boolean } = {}
 ) {
   const { enabled = true, limit } = options;
+  const hasExplicitEmptyTypes =
+    options.types !== undefined && options.types.length === 0;
   const typesKey = options.types?.join(",");
   const trimmed = query.trim();
-  const active = Boolean(projectId) && trimmed.length > 0 && enabled;
+  const active =
+    Boolean(projectId) &&
+    trimmed.length > 0 &&
+    enabled &&
+    !hasExplicitEmptyTypes;
   const requestKey = active
     ? JSON.stringify([projectId, trimmed, typesKey, limit])
     : null;
@@ -90,15 +83,13 @@ export function useSearch(
   const [settled, setSettled] = useState<{
     requestKey: string;
     results: SearchResult[];
+    hasError: boolean;
   } | null>(null);
 
-  // The previous query's results are stale the moment the query is emptied or
-  // the search disabled, so they are dropped during that render rather than
-  // resurfacing under the next query.
   if (!active && settled) setSettled(null);
 
   useEffect(() => {
-    if (!projectId || trimmed.length === 0 || !enabled) return;
+    if (!active || !projectId) return;
 
     const controller = new AbortController();
     const key = JSON.stringify([projectId, trimmed, typesKey, limit]);
@@ -117,9 +108,11 @@ export function useSearch(
       );
       if (controller.signal.aborted) return;
 
+      const failed = isActionError(data);
       setSettled({
         requestKey: key,
-        results: isActionError(data) ? [] : data,
+        results: failed ? [] : data,
+        hasError: failed,
       });
     }, DEBOUNCE_MS);
 
@@ -127,10 +120,12 @@ export function useSearch(
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [projectId, trimmed, enabled, typesKey, limit]);
+  }, [active, projectId, trimmed, typesKey, limit]);
 
   return {
     results: active ? (settled?.results ?? []) : [],
     isLoading: requestKey !== null && settled?.requestKey !== requestKey,
+    hasError:
+      active && settled?.requestKey === requestKey ? settled.hasError : false,
   };
 }

@@ -45,7 +45,10 @@ export const repos = pgTable(
     /** Whether dit pushes this repo's sample objects; the instance can force it on. */
     pushSamples: boolean("push_samples").notNull().default(false),
   },
-  (t) => [unique("repo_project_name").on(t.projectId, t.name)]
+  (t) => [
+    unique("repo_project_name").on(t.projectId, t.name),
+    index("repos_name_trgm").using("gin", t.name.op("gin_trgm_ops")),
+  ]
 );
 
 export type Repo = typeof repos.$inferSelect;
@@ -75,6 +78,10 @@ export const repoMachines = pgTable(
   (t) => [
     primaryKey({ columns: [t.repoId, t.machineId] }),
     index("repo_machines_machine").on(t.machineId),
+    index("repo_machines_local_path_trgm").using(
+      "gin",
+      t.localPath.op("gin_trgm_ops")
+    ),
   ]
 );
 
@@ -103,6 +110,7 @@ export const branches = pgTable(
     uniqueIndex("branch_session_name")
       .on(t.sessionId, t.name)
       .where(sql`${t.deletedAt} is null`),
+    index("branches_name_trgm").using("gin", t.name.op("gin_trgm_ops")),
   ]
 );
 
@@ -161,6 +169,7 @@ export const commits = pgTable(
     index("commit_parent").on(t.parentId),
     index("commit_merge_parent").on(t.mergeParentId),
     index("commit_machine").on(t.machineId),
+    index("commits_message_trgm").using("gin", t.message.op("gin_trgm_ops")),
   ]
 );
 

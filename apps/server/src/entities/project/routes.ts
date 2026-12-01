@@ -193,9 +193,9 @@ const searchQuerySchema = z.object({
 app.get(
   "/:id/search",
   describe(
-    "Search a project. Matches tracks, collections, sessions and assets, " +
-      "plus comments (surfaced as their parent entity). Ranked by trigram " +
-      "similarity with title/recency boosts.",
+    "Search a project across collections, tracks (including artists, labels, notes, and linked lyrics), " +
+      "sessions, repositories, commits, plugins, samples, comments, and assets. Uses hybrid tokenized " +
+      "substring and pg_trgm word-similarity matching, ranked live-first by group priority and relevance.",
     {
       schema: searchResultsSchema,
       description: "Search results fetched successfully",

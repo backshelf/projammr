@@ -5,7 +5,6 @@ import {
   desc,
   eq,
   getColumns,
-  ilike,
   inArray,
   type SQL,
   sql,
@@ -46,7 +45,6 @@ import {
 import {
   type BulkSelection,
   deleteSelected,
-  escapeLikeTerm,
   facetCounts,
   type Facets,
   type GroupKey,
@@ -74,6 +72,7 @@ import {
   priorityLevelColumns,
   withDefaultLevel,
 } from "../../db/queries/priority-levels.js";
+import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
 import type { SharelinkTrack } from "../../db/queries/sharelinks.js";
 import {
@@ -942,13 +941,20 @@ export const collectionQuerySchema = paginationQuerySchema
 
 export type CollectionQuery = z.infer<typeof collectionQuerySchema>;
 
+function collectionQueryFilterSql(q: string | undefined): SQL | undefined {
+  return columnsFilterQuery(
+    [collections.title, collections.upc, collections.notesText],
+    q
+  );
+}
+
 function collectionsWhere(
   projectId: number,
   f: CollectionFilters
 ): SQL | undefined {
   return and(
     eq(collections.projectId, projectId),
-    f.q ? ilike(collections.title, `%${escapeLikeTerm(f.q)}%`) : undefined,
+    collectionQueryFilterSql(f.q),
     statusFilterSql(collections.statusId, f.status),
     membershipFilterSql(collections.priorityId, f.priority)
   );
@@ -966,9 +972,7 @@ export async function getCollectionsPage(
   ]);
 
   const base = eq(collections.projectId, projectId);
-  const qFilter = query.q
-    ? ilike(collections.title, `%${escapeLikeTerm(query.q)}%`)
-    : undefined;
+  const qFilter = collectionQueryFilterSql(query.q);
   const statusFilter = statusFilterSql(collections.statusId, query.status);
   const priorityFilter = membershipFilterSql(
     collections.priorityId,

@@ -28,7 +28,10 @@ export const labels = pgTable(
       .references(() => projects.id, { onDelete: "cascade" })
       .notNull(),
   },
-  (t) => [uniqueIndex("labels_project_name").on(t.projectId, t.name)]
+  (t) => [
+    uniqueIndex("labels_project_name").on(t.projectId, t.name),
+    index("labels_name_trgm").using("gin", t.name.op("gin_trgm_ops")),
+  ]
 );
 
 export type Label = typeof labels.$inferSelect;

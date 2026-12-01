@@ -105,6 +105,11 @@ describe("HubSearchResults", () => {
     expect(searchSettings(memberIndex, "   ")).toEqual([]);
   });
 
+  it("ranks exact label matches ahead of settings that only mention the term in their description", () => {
+    const ranked = searchSettings(memberIndex, "rhyme").map(({ key }) => key);
+    expect(ranked[0]).toBe("editor.rhymePrefix");
+  });
+
   it("finds a setting in every section the caller can open, under its group and section", () => {
     results("rhyme prefix", adminIndex);
 
