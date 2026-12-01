@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { stubGlobal } from "@workspace/test/globals";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 
@@ -72,6 +72,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  unstubAllGlobals();
   for (const fn of [
     toastError,
     attachAssetTo,

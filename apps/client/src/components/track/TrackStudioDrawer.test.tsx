@@ -25,7 +25,7 @@ import type {
 } from "@workspace/api/api";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
-import { stubGlobal } from "@workspace/test/globals";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import type { ReactNode } from "react";
 
 let currentSearch = "";
@@ -402,6 +402,7 @@ function renderDrawer(
 
 afterEach(() => {
   cleanup();
+  unstubAllGlobals();
   currentSearch = "";
   replaceCalls.length = 0;
   mockSaves = [SAVE_90, SAVE_80, SAVE_COLLIDING_ID_41];

@@ -684,15 +684,25 @@ inputProps}`; drives `DropZone`.
   read browser-only state (URL, viewport) once it is true, often with a render-time state adjustment.
 - `hooks/use-keyboard-inset.ts` — `keyboardInset(layoutHeight, {height, offsetTop})` (pure), `isEditableElement`, and
   `useKeyboardInset()` via `useSyncExternalStore` over `visualViewport` `resize`/`scroll` plus `focusin`/`focusout`/`resize` baseline `innerHeight` tracking (`MIN_KEYBOARD_DROP_PX = 120`) so Android `interactiveWidget: "resizes-content"` detects the soft keyboard even when `visualViewport.height` shrinks in step with `innerHeight`. `Dock.tsx` and `EditorAccessoryBar` consume it.
-- `hooks/use-scroll-restoration.ts` — `useScrollRestoration(ref, pane?)`: saves an inner scroll
-  container's offset under the history entry it belongs to (`sessionStorage`, `pj:scroll`; the
-  Navigation API's entry key, or a `__pjEntry` stamp in `history.state` re-applied with the same value
-  whenever Next's history writes drop it) and puts it back in a layout effect on a traverse or a reload.
-  A `ResizeObserver` on the container's first child re-applies the target while streamed content is
-  still growing the page, until it is reached, a 1 s deadline passes, or the reader touches the page.
-  `pane` separates the offsets of two containers standing on one entry (the notebook's list and
-  editor). `ScrollRoot` and the client's `ArtProvider` are its only callers — between them they own
-  every scroll container in the app.
+- `hooks/use-dismiss-back.ts` — `useDismissBack(open, onDismiss, enabled?)`: LIFO overlay back-gesture
+  dismissal stack using `CloseWatcher` where supported (Android Chrome predictive back) with a
+  state-preserving `history.pushState`/`popstate` fallback and link-click race guard. Wired into
+  `SheetContent` (`dismissOnBack = modalScope`, so URL-driven `PeekPanel` opts out), `DialogContent`,
+  and `CommandDialog`.
+- `hooks/use-scroll-restoration.ts` — `useScrollRestoration(ref, pane?, routeKey?)`: marks the container
+  `data-scroll-root`, saves its offset under the history entry it belongs to (`sessionStorage`, `pj:scroll`;
+  the Navigation API's entry key, or a `__pjEntry` stamp in `history.state` re-applied with the same value
+  whenever Next's history writes drop it), and puts it back in a layout effect on a traverse, reload, or
+  pathname change (for persistent layout `ScrollRoot`s like `/notes/*`). A `ResizeObserver` +
+  `MutationObserver` on the container's flow-content children (skipping fixed/absolute layers like `.wash`)
+  re-applies the target while streamed content is still growing the page, until it is reached, a 1 s
+  deadline passes, or the reader touches the page. `pane` separates the offsets of two containers standing
+  on one entry (the notebook's list and editor). `ScrollRoot` and the client's `ArtProvider` are its only
+  callers — between them they own every scroll container in the app.
+- `components/pull-to-refresh.tsx` — `PullToRefresh`: touch-only pull-down gesture when the active
+  scroll container is at `scrollTop === 0`, skipping interactive/drag controls (`.touch-none`, inputs,
+  sliders, open dialogs/sheets), respecting `prefers-reduced-motion`, and triggering a haptic tick plus
+  `onRefresh` (wired to `router.refresh()` via `AppPullToRefresh` in `(app)/layout.tsx`).
 
 ### `src/styles/` — Tailwind v4 CSS-first design-token layer
 

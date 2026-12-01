@@ -15,7 +15,9 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   (binds the `d` hotkey itself only for signed-out visitors — signed-in users get it
                                   from `commands/settings.ts`'s `toggle-theme`) > MotionProvider (`@workspace/ui/components/motion-provider`) > TooltipProvider >
                                   SettingsHapticsProvider > SettingsFormatProvider (`viewerFormat()`'s prefs and
-                                  zone) + SettingsToaster + ZoneCookie. No app shell here. Reads
+                                  zone) + SettingsToaster + KeyboardInsetSync (mirrors `--keyboard` / `body[data-keyboard]`
+                                  and tracks in-app navigation) + ServiceWorkerRegistration (throttled visibility updates +
+                                  reload toast) + ZoneCookie + OfflineBanner (`body[data-offline]`). No app shell here. Reads
                                   the session, `viewerFormat()`, `cachedEffectiveSettings()` and `cachedBrand()`
                                   together and spreads the settings' `documentAttributes` onto `<html>` and its
                                   `documentProperties` onto `<html>`'s inline `style` (see Settings).
@@ -25,8 +27,9 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   (`initial={playerInitial(policies)}`) > JobsProvider >
                                   CommandPaletteProvider > AppSidebarProvider (defaultOpen from the
                                   `sidebar_state` cookie; `--sidebar-width` from the shell policy's
-                                  `sidebarWidthRem`) > CommandProvider (ShortcutsOverlay) [AppSidebar,
-                                  MusicPlayer, Dock, <main h-dvh>,
+                                  `sidebarWidthRem`) > CommandProvider > DockBridgeProvider (bridges project
+                                  role and entity `--art-*` vars up to `Dock`/`TabBar`) (ShortcutsOverlay)
+                                  [AppSidebar, MusicPlayer, Dock, <main h-dvh> with AppPullToRefresh,
                                   Suspense(CommandPaletteRecents, fallback CommandPaletteMount)].
 (app)/page.tsx                    "/": shells only. `unavailable` session → "Can't reach Projammr" shell; signed
                                   out → SignInPrompt (CenteredPageShell + AuthWrapper, shared with
@@ -115,6 +118,10 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
 (app)/notes/new/page.tsx          Blank NotebookNote (static segment so `/notes/new` never hits `[id]` as NaN).
 (app)/notes/[id]/page.tsx         cachedNote(id) → notFound() on error → NotebookNote.
 (app)/project/new/page.tsx        Renders modules/project/new directly; TopStrip back.
+(app)/share-target/page.tsx       Web Share Target landing page (`ShareTargetClient`, `share-target-store.ts`):
+                                  reads audio files and text metadata stashed by `public/sw.js` in Cache API
+                                  (`pj-share-target-v1`) on `POST /share-target` → `303 /share-target?shared=1`
+                                  and imports into a new track, an existing track version, or a note.
 (app)/project/[projectId]/error.tsx
                                   Client component; RouteError reads useCurrentRoute() for errorCopy(route) and
                                   renders CenteredPageShell inShell inside the layout below, so TopStrip and the
@@ -178,12 +185,14 @@ manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
                                   both the manifest and the icon route. Shortcuts: Projects (`/`) and Notes
                                   (`/notes`), each with the 192px icon. The splash is the brand's background
                                   colour, and an uploaded icon or logo is drawn on it; the generated mark sits on
-                                  PAPER_DARK (the colour's default); `appleWebApp.statusBarStyle` is `default` (gotcha 22).
+                                  PAPER_DARK (the colour's default); `appleWebApp.statusBarStyle` is `default` (gotcha 22);
+                                  `share_target` posts `multipart/form-data` audio/text to `/share-target`.
 public/sw.js                      The service worker (not a route): cache-first `/_next/static/**`,
-                                  stale-while-revalidate icons and the manifest (they follow the brand; one entry
+                                  stale-while-revalidate icons (including `/icon/small`) and the manifest (they follow the brand; one entry
                                   per route in `pj-shell-v1`) and `/media/images/**` in `pj-images-v1` capped at
-                                  200 entries, network-first navigations falling back to `/offline`, and no
-                                  `respondWith` for anything else. No `skipWaiting()`.
+                                  200 entries, network-first navigations falling back to `/offline` (warming `/offline`'s CSS/WOFF2
+                                  assets on install), `POST /share-target` stashed into `pj-share-target-v1` with `303` redirect,
+                                  and `SKIP_WAITING` message handling triggered only when the user clicks Reload on the update toast.
 ```
 
 No `loading.tsx`, except `share/[token]/loading.tsx` (the share page's skeleton) and `(app)/settings/loading.tsx`

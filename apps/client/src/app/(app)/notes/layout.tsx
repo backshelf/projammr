@@ -1,4 +1,4 @@
-import { TopStrip } from "@/components/dock/TopStrip";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { NoteList } from "@/components/notebook/NoteList";
 import { NotebookShell } from "@/components/notebook/NotebookShell";
 import { cachedMyNotes } from "@/lib/server-data";
@@ -26,14 +26,7 @@ export default async function NotesLayout({
       <NotebookShell
         summaries={isActionError(notes) ? [] : notes}
         topStrip={
-          <Suspense
-            fallback={
-              <div
-                className={"min-h-11 pt-[env(safe-area-inset-top)] md:hidden"}
-                aria-hidden
-              />
-            }
-          >
+          <Suspense fallback={<TopStripFallback />}>
             <TopStrip />
           </Suspense>
         }

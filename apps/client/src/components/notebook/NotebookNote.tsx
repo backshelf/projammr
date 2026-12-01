@@ -25,7 +25,7 @@ export function NotebookNote(props: NoteSource) {
         >
           <div
             className={
-              "sticky top-0 z-10 -mx-(--gutter) flex min-h-11 items-center justify-between gap-3 border-b border-rule bg-paper/95 px-(--gutter) pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 backdrop-blur-sm md:pt-2"
+              "sticky top-0 z-10 -mx-(--gutter) flex min-h-11 items-center justify-between gap-3 border-b border-rule bg-paper/95 px-(--gutter) pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 backdrop-blur-sm md:pt-2 [[data-offline]_&]:pt-2"
             }
           >
             <AppLink

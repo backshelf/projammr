@@ -22,7 +22,7 @@ const DAMPING = 0.45;
 const MIN_REFRESH_MS = 320;
 
 const INTERACTIVE_SELECTOR =
-  'input, textarea, select, [contenteditable="true"], [role="slider"], [data-slot="sheet-content"], [data-slot="dialog-content"], [data-base-ui-swipe-ignore], [role="dialog"]';
+  'input, textarea, select, [contenteditable="true"], [role="slider"], [data-slot="sheet-content"], [data-slot="dialog-content"], [data-base-ui-swipe-ignore], [role="dialog"], .touch-none';
 
 function findScrollContainer(
   start: EventTarget | null,

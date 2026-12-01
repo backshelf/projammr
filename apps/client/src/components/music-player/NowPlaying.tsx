@@ -109,7 +109,7 @@ const QueueList = dynamic(() => import("./QueueList"), {
  * and landscape left/right safe-area insets.
  */
 const SHEET =
-  "inset-0 isolate h-dvh overflow-hidden rounded-none border-0 pt-[env(safe-area-inset-top)] pb-0";
+  "inset-0 isolate h-dvh max-h-none overflow-hidden rounded-none border-0 pt-[env(safe-area-inset-top)] pb-0 [[data-keyboard]_&]:h-[calc(100dvh-var(--keyboard,0px))] [[data-keyboard]_&]:max-h-[calc(100dvh-var(--keyboard,0px))]";
 
 /**
  * The content column: full width on a phone, where there is no room to
