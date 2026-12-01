@@ -9,7 +9,14 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { MotionProvider } from "./motion-provider";
-import { clusterMarks, playedBars, WaveMarks, Waveform } from "./waveform";
+import {
+  CLUSTER_THRESHOLD_FRACTION,
+  clusterMarks,
+  clusterThresholdFor,
+  playedBars,
+  WaveMarks,
+  Waveform,
+} from "./waveform";
 
 afterEach(cleanup);
 
@@ -124,5 +131,36 @@ describe("Waveform & WaveMarks", () => {
       playedBars(0.004, 160),
       playedBars(1, 96),
     ]).toEqual(["0", "80", "1", "96"]);
+  });
+
+  it("widens clustering threshold on narrow and coarse waves and elevates WaveMarks above WaveStack", () => {
+    // Wide desktop wave keeps the 2.5% default threshold.
+    expect(clusterThresholdFor(800, false)).toBe(CLUSTER_THRESHOLD_FRACTION);
+    // Narrow fine wave widens to keep 18px separation.
+    expect(clusterThresholdFor(300, false)).toBeCloseTo(18 / 300);
+    // Phone coarse wave widens to ~40px separation so touch targets don't overlap.
+    expect(clusterThresholdFor(300, true)).toBeCloseTo(40 / 300);
+    expect(clusterThresholdFor(640, true)).toBeCloseTo(40 / 640);
+
+    // Pins 8% apart stay separate on wide desktop, but cluster together on a 300px coarse phone wave.
+    const marks = [
+      { id: 1, positionMs: 20_000 },
+      { id: 2, positionMs: 28_000 },
+      { id: 3, positionMs: 80_000 },
+    ];
+    expect(
+      clusterMarks(marks, 100, clusterThresholdFor(800, false)).map(
+        (c) => c.ids
+      )
+    ).toEqual([[1], [2], [3]]);
+    expect(
+      clusterMarks(marks, 100, clusterThresholdFor(300, true)).map((c) => c.ids)
+    ).toEqual([[1, 2], [3]]);
+
+    // WaveMarks wrapper carries z-10 so it sits above WaveStack.
+    const { container } = render(
+      <WaveMarks marks={marks} duration={100} width={300} />
+    );
+    expect(container.firstElementChild?.className).toContain("z-10");
   });
 });

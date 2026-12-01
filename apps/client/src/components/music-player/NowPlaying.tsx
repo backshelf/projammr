@@ -20,8 +20,11 @@ import {
   useRoutedNotice,
   useUpcoming,
   useVolumeControllable,
+  type RoutedNoticeReason,
 } from "@/components/music-player/player-hooks";
+import { NowPlayingComments } from "@/components/music-player/NowPlayingComments";
 import { LabView } from "@/components/lab/LabView";
+import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import {
   MuteButton,
   Transport,
@@ -49,6 +52,7 @@ import {
   Sliders,
   ChevronDown,
   DotsVertical,
+  Message,
   Playlist,
   Versions as VersionsIcon,
 } from "@backshelf/icons";
@@ -100,8 +104,9 @@ const QueueList = dynamic(() => import("./QueueList"), {
  * background. The entrance follows — a surface that rises from the bottom
  * edge is the mini-player growing, which holds regardless of viewport size.
  *
- * The bottom safe area belongs to the content wrapper rather than the sheet,
- * which pads it together with the row that sits in it.
+ * `SheetContent side="bottom"` already appends `EDGE_SPACER` for the bottom
+ * safe area, so the content column adds only its own breathing room (`pb-4`)
+ * and landscape left/right safe-area insets.
  */
 const SHEET =
   "inset-0 isolate h-dvh overflow-hidden rounded-none border-0 pt-[env(safe-area-inset-top)] pb-0";
@@ -112,8 +117,9 @@ const SHEET =
  * transport don't stretch across a desktop-width background.
  */
 const CONTENT = cn(
-  "relative z-1 mx-auto flex h-full min-h-0 w-full flex-col gap-3 px-(--gutter)",
-  "pb-[calc(env(safe-area-inset-bottom)+1rem)] md:max-w-lg md:px-4 md:pb-4 lg:max-w-4xl"
+  "relative z-1 mx-auto flex min-h-0 w-full flex-1 flex-col gap-3 pb-4",
+  "pr-[max(var(--gutter),env(safe-area-inset-right))] pl-[max(var(--gutter),env(safe-area-inset-left))]",
+  "md:max-w-lg md:pr-[max(1rem,env(safe-area-inset-right))] md:pl-[max(1rem,env(safe-area-inset-left))] lg:max-w-4xl"
 );
 
 /** The page the playing item came from, when it has one to go back to. */
@@ -438,12 +444,16 @@ function SecondaryRow({
   current,
   audios,
   available,
+  commentsAvailable,
+  commentCount,
   onSelectVersion,
   onManageVersions,
 }: {
   current: MusicPlayerTrack | null;
   audios: TrackAudioWithAsset[] | null;
   available: boolean;
+  commentsAvailable: boolean;
+  commentCount: number;
   onSelectVersion: (audioId: number) => void;
   onManageVersions: () => void;
 }) {
@@ -452,6 +462,7 @@ function SecondaryRow({
 
   const showingQueue = view === "queue";
   const showingLab = view === "lab";
+  const showingComments = view === "comments";
   // Anything actively altering the sound marks its button, so the player pane
   // says the record is not playing as mixed without opening the Lab.
   const labAltering = useLabAltering();
@@ -464,6 +475,37 @@ function SecondaryRow({
       </div>
 
       <div className={"flex items-center gap-1"}>
+        {commentsAvailable && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <IconButton
+                size={"touch"}
+                aria-label={
+                  commentCount > 0 ? `Comments (${commentCount})` : "Comments"
+                }
+                aria-pressed={showingComments}
+                className={showingComments ? "text-art" : undefined}
+                onClick={() => setView(showingComments ? "player" : "comments")}
+              >
+                <Message />
+                {commentCount > 0 && (
+                  <span
+                    aria-hidden
+                    className={
+                      "absolute top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-art px-1 text-micro/none text-paper tabular-nums"
+                    }
+                  >
+                    {commentCount}
+                  </span>
+                )}
+              </IconButton>
+            </TooltipTrigger>
+            <TooltipContent>
+              {commentCount > 0 ? `Comments (${commentCount})` : "Comments"}
+            </TooltipContent>
+          </Tooltip>
+        )}
+
         <Tooltip>
           <TooltipTrigger asChild>
             <IconButton
@@ -525,17 +567,22 @@ function SecondaryRow({
   );
 }
 
+const ROUTED_NOTICE_COPY: Record<RoutedNoticeReason, string> = {
+  lab: "Lab on · playback stops when the screen locks",
+  analysis: "Live analysis on · playback stops when the screen locks",
+};
+
 /**
- * The one line under the transport for the case a coarse pointer never
- * routes on its own: audio routed through Web Audio anyway, which only an
- * explicit request (starting a comparison today; engaging the Lab once it
- * exists) can have caused. Renders nothing the rest of the time.
+ * The one line under the transport when a coarse pointer runs through Web
+ * Audio — either because the Lab is live or because `analysisOnTouch` enabled
+ * live meters/visuals — so the listener knows playback stops on screen lock.
  */
 function RoutedNotice() {
-  if (!useRoutedNotice()) return null;
+  const reason = useRoutedNotice();
+  if (!reason) return null;
   return (
     <p className={"text-center text-micro text-ink-soft"}>
-      Lab on · playback stops when the screen locks
+      {ROUTED_NOTICE_COPY[reason]}
     </p>
   );
 }
@@ -590,6 +637,12 @@ export default function NowPlaying() {
     current?.collectionId != null && current.album
       ? `Playing from ${current.album}`
       : "Now playing";
+
+  const commentsAvailable =
+    current?.trackAudio?.id != null && current.projectId != null;
+  const commentsAudioId =
+    open && commentsAvailable ? current.trackAudio!.id : 0;
+  const thread = useCommentThread(commentsAudioId);
 
   // Fetched once here — the header menu, the secondary row and the Lab's
   // match EQ all read the result, rather than each holding its own copy of
@@ -671,6 +724,13 @@ export default function NowPlaying() {
                 <QueueView current={current} />
               ) : view === "lab" ? (
                 <LabView current={current} audios={versionAudios} />
+              ) : view === "comments" &&
+                commentsAvailable &&
+                current?.trackAudio ? (
+                <NowPlayingComments
+                  current={{ ...current, trackAudio: current.trackAudio }}
+                  thread={thread}
+                />
               ) : (
                 <PlayerPane
                   current={current}
@@ -687,7 +747,10 @@ export default function NowPlaying() {
               keeps the scrub track clear of the loudness ruler above it, two
               instruments rather than one. */}
           <div className={"mt-3 shrink-0"} data-base-ui-swipe-ignore>
-            <Scrub size={"full"} />
+            <Scrub
+              size={"full"}
+              marks={commentsAvailable ? thread.commentMarks : undefined}
+            />
           </div>
 
           <div className={"flex shrink-0 items-center justify-between"}>
@@ -700,6 +763,8 @@ export default function NowPlaying() {
             current={current}
             audios={versionAudios}
             available={versionsAvailable}
+            commentsAvailable={commentsAvailable}
+            commentCount={thread.comments.length}
             onSelectVersion={selectVersion}
             onManageVersions={manageVersions}
           />

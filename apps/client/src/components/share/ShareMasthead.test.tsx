@@ -42,8 +42,21 @@ mock.module("@/components/music-player/PlayerControls", () => ({
   },
 }));
 mock.module("@/components/track/TrackWaveform", () => ({
-  TrackWaveform: ({ assetId }: { assetId: number }) => (
-    <div data-testid={"wave"} data-asset-id={assetId} />
+  TrackWaveform: ({
+    assetId,
+    durationSeconds,
+    onPlay,
+  }: {
+    assetId: number;
+    durationSeconds?: number;
+    onPlay?: (seconds?: number) => void;
+  }) => (
+    <div
+      data-testid={"wave"}
+      data-asset-id={assetId}
+      data-duration-seconds={durationSeconds}
+      onClick={() => onPlay?.(42.5)}
+    />
   ),
 }));
 mock.module("@/components/art/ArtProvider", () => ({
@@ -174,5 +187,15 @@ describe("ShareMasthead", () => {
     expect(
       screen.getByText("Download First").closest("a")?.getAttribute("href")
     ).toBe("/media/101?token=t&download");
+  });
+
+  it("passes entry durationSeconds to TrackWaveform and forwards tapped timestamp to start", () => {
+    renderMasthead({ loaded: false });
+
+    const wave = screen.getByTestId("wave");
+    expect(wave.dataset.durationSeconds).toBe("125");
+
+    fireEvent.click(wave);
+    expect(start).toHaveBeenCalledWith(42.5);
   });
 });

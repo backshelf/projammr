@@ -1,6 +1,7 @@
 "use client";
 
 import { FloatingNote } from "@workspace/ui/components/floating-note";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { formatSeconds, formatTimecode } from "@workspace/ui/lib/format";
 import { AnimatePresence } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
@@ -81,6 +82,25 @@ const CLUSTER_MARK = cn(
 
 /** Pins within 2.5% of the track's duration collapse into one count badge. */
 export const CLUSTER_THRESHOLD_FRACTION = 0.025;
+
+/** Minimum horizontal spacing between adjacent pins before they cluster. */
+export const CLUSTER_MIN_PX_FINE = 18;
+export const CLUSTER_MIN_PX_COARSE = 40;
+
+/**
+ * Clustering fraction for a wave `widthPx` wide and pointer type `coarse`:
+ * at least `CLUSTER_THRESHOLD_FRACTION`, widening on narrow or coarse waves so
+ * adjacent pin hit targets stay separated (~40px on touch, ~18px on pointer).
+ */
+export function clusterThresholdFor(widthPx?: number, coarse = false): number {
+  if (!widthPx || !Number.isFinite(widthPx) || widthPx <= 0) {
+    return coarse
+      ? Math.max(CLUSTER_THRESHOLD_FRACTION, CLUSTER_MIN_PX_COARSE / 320)
+      : CLUSTER_THRESHOLD_FRACTION;
+  }
+  const minPx = coarse ? CLUSTER_MIN_PX_COARSE : CLUSTER_MIN_PX_FINE;
+  return Math.min(1, Math.max(CLUSTER_THRESHOLD_FRACTION, minPx / widthPx));
+}
 
 export type MarkCluster = {
   marks: CommentMark[];
@@ -249,12 +269,16 @@ function ClusterNote({ marks }: { marks: readonly CommentMark[] }) {
 export const WaveMarks = memo(function WaveMarks({
   marks,
   duration,
+  width,
   onMarkerClick,
 }: {
   marks: CommentMark[];
   duration: number;
+  /** Observed wave width in pixels, used to keep touch pin targets separated. */
+  width?: number;
   onMarkerClick?: (ids: number[]) => void;
 }) {
+  const coarse = useCoarsePointer();
   const [hovered, setHovered] = useState<{
     cluster: MarkCluster;
     anchor: HTMLButtonElement;
@@ -269,9 +293,10 @@ export const WaveMarks = memo(function WaveMarks({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hovered]);
 
+  const threshold = clusterThresholdFor(width, coarse);
   const clusters = useMemo(
-    () => clusterMarks(marks, duration),
-    [marks, duration]
+    () => clusterMarks(marks, duration, threshold),
+    [marks, duration, threshold]
   );
 
   if (!clusters.length || duration <= 0) return null;
@@ -280,7 +305,7 @@ export const WaveMarks = memo(function WaveMarks({
     hovered?.cluster.marks.some((m) => Boolean(m.excerpt)) ?? false;
 
   return (
-    <div className={"relative h-[1.125rem]"}>
+    <div className={"relative z-10 h-[1.125rem]"}>
       {clusters.map((cluster) => {
         const seconds = cluster.positionMs / 1000;
         const left = `${Math.min(100, (seconds / duration) * 100)}%`;

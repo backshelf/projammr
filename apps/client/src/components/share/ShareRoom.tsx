@@ -43,7 +43,7 @@ export type ShareRoom = {
    *  has none. */
   artwork: Artwork | null;
   select(index: number): void;
-  start(): void;
+  start(seconds?: number): void;
   seek(positionMs: number): void;
   jumpToComment(ids: number[]): void;
   thread: ReturnType<typeof useCommentThread>;
@@ -125,12 +125,21 @@ export function ShareRoomProvider({
   );
 
   const start = useCallback(
-    () =>
+    (seconds?: number) => {
       playNow(
         entries.map((candidate) => candidate.playable),
         index
-      ),
-    [playNow, entries, index]
+      );
+      if (
+        typeof seconds === "number" &&
+        Number.isFinite(seconds) &&
+        seconds > 0 &&
+        entry
+      ) {
+        playAt(entry.playable, seconds);
+      }
+    },
+    [playNow, playAt, entries, index, entry]
   );
 
   /**
@@ -198,7 +207,7 @@ export function ShareRoomProvider({
           entry ? { kind: "track", id: entry.playable.ownerId } : undefined
         }
         className={
-          "relative isolate h-full overflow-y-auto overscroll-y-contain"
+          "relative isolate h-full overflow-y-auto overscroll-y-contain pb-[env(safe-area-inset-bottom)]"
         }
       >
         <CommentBackendProvider backend={backend}>

@@ -153,7 +153,14 @@ beforeEach(() => {
     getItem: () => null,
     setItem: () => {},
   });
-  stubGlobal("MediaMetadata", class {});
+  stubGlobal(
+    "MediaMetadata",
+    class {
+      constructor(init: MediaMetadataInit) {
+        Object.assign(this, init);
+      }
+    }
+  );
   stubGlobal("navigator", {
     mediaSession: {
       setPositionState,
@@ -170,7 +177,7 @@ afterEach(() => {
 });
 
 describe("media session position state", () => {
-  it("reports seek position and playback speed, and clears on queue clear", () => {
+  it("reports seek position and playback speed, clamps position to [0, duration], and clears on queue clear", () => {
     const store = playing(180);
 
     store.actions.seek(30);
@@ -180,15 +187,133 @@ describe("media session position state", () => {
       position: 30,
     });
 
+    // Negative currentTime is clamped to 0 instead of throwing in setPositionState.
+    audio().currentTime = -5;
     store.actions.setSpeed(1.5);
     expect(setPositionState).toHaveBeenLastCalledWith({
       duration: 180,
       playbackRate: 1.5,
-      position: 30,
+      position: 0,
     });
 
+    store.actions.seek(30);
     store.actions.clear();
     expect(setPositionState).toHaveBeenLastCalledWith();
+  });
+
+  it("publishes 256/1024 webp artwork with version suffix, falling back to /icon/default png without cover", () => {
+    const store = createPlayerStore();
+    store.actions.playNow([
+      {
+        ...track,
+        title: "Nightfall",
+        artists: ["Alex"],
+        album: "EP",
+        cover: "images/cover.png",
+        trackAudio: { id: 9, version: 3, isPrimary: true },
+      },
+    ]);
+
+    const meta = navigator.mediaSession
+      .metadata as unknown as MediaMetadataInit;
+    expect(meta.title).toBe("Nightfall · v3");
+    expect(meta.artist).toBe("Alex");
+    expect(meta.album).toBe("EP");
+    expect(meta.artwork).toEqual([
+      {
+        src: "/media/images/cover.png?w=256",
+        sizes: "256x256",
+        type: "image/webp",
+      },
+      {
+        src: "/media/images/cover.png?w=1024",
+        sizes: "1024x1024",
+        type: "image/webp",
+      },
+    ]);
+
+    // Without cover or trackAudio, uses the PNG fallback icon and bare title.
+    store.actions.playNow([
+      {
+        ...track,
+        title: "Sketch",
+        cover: undefined,
+        trackAudio: undefined,
+        asset: {
+          id: 99,
+          name: "sketch.wav",
+          assetPath: "./static/assets/s.wav",
+        },
+      },
+    ]);
+    const fallback = navigator.mediaSession
+      .metadata as unknown as MediaMetadataInit;
+    expect(fallback.title).toBe("Sketch");
+    expect(fallback.artwork).toEqual([
+      { src: "/icon/default", sizes: "512x512", type: "image/png" },
+    ]);
+  });
+
+  it("registers seekbackward/seekforward handlers and toggles nexttrack based on queue state", () => {
+    const registered = new Map<
+      MediaSessionAction,
+      MediaSessionActionHandler | null
+    >();
+    (
+      navigator.mediaSession.setActionHandler as ReturnType<typeof mock>
+    ).mockImplementation(
+      (
+        action: MediaSessionAction,
+        handler: MediaSessionActionHandler | null
+      ) => {
+        registered.set(action, handler);
+      }
+    );
+
+    const store = playing(180);
+    const unbind = store.bindMediaSession();
+
+    // Single track with repeat off: no nexttrack handler registered.
+    expect(registered.get("nexttrack")).toBeNull();
+    expect(typeof registered.get("seekbackward")).toBe("function");
+    expect(typeof registered.get("seekforward")).toBe("function");
+
+    // seekforward respects policy seekSmallSeconds (default 5s) and explicit seekOffset.
+    store.actions.seek(20);
+    registered.get("seekforward")?.({ action: "seekforward" });
+    expect(audio().currentTime).toBe(25);
+
+    registered.get("seekforward")?.({ action: "seekforward", seekOffset: 15 });
+    expect(audio().currentTime).toBe(40);
+
+    // seekbackward clamps to 0.
+    registered.get("seekbackward")?.({
+      action: "seekbackward",
+      seekOffset: 100,
+    });
+    expect(audio().currentTime).toBe(0);
+
+    // Enqueuing a second track dynamically registers nexttrack.
+    store.actions.enqueue([
+      {
+        ...track,
+        asset: {
+          id: 42,
+          name: "two.wav",
+          assetPath: "./static/assets/two.wav",
+        },
+      },
+    ]);
+    expect(typeof registered.get("nexttrack")).toBe("function");
+
+    // Advancing to the last track clears nexttrack again.
+    store.actions.next();
+    expect(registered.get("nexttrack")).toBeNull();
+
+    unbind();
+    expect(registered.get("seekbackward")).toBeNull();
+    expect(registered.get("seekforward")).toBeNull();
+    expect(registered.get("nexttrack")).toBeNull();
   });
 });
 

@@ -17,8 +17,18 @@ import type { PlayerSize } from "@/components/music-player/types";
 import { seekStep } from "@/lib/policies/playback";
 import { usePlaybackPolicy } from "@/lib/policies/provider";
 import { useFormat } from "@workspace/ui/components/format-provider";
+import {
+  clusterMarks,
+  type CommentMark,
+} from "@workspace/ui/components/waveform";
 import { cn } from "@workspace/ui/lib/utils";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
 /** The mini-player wears the position as a hairline it cannot be seeked by. */
 export type ScrubSize = PlayerSize | "hairline";
@@ -190,6 +200,7 @@ export function Scrub({
   size,
   detached = false,
   showTimes = true,
+  marks,
   className,
 }: {
   size: ScrubSize;
@@ -198,6 +209,8 @@ export function Scrub({
   detached?: boolean;
   /** Whether to render the elapsed / remaining row beneath the bar. */
   showTimes?: boolean;
+  /** Full only: timecoded comments drawn as subtle tick indicators on the bar. */
+  marks?: readonly CommentMark[];
   className?: string;
 }) {
   const duration = useDuration();
@@ -247,6 +260,13 @@ export function Scrub({
   });
 
   const geometry = GEOMETRY[size];
+  const markClusters = useMemo(
+    () =>
+      size === "full" && marks && marks.length > 0 && duration > 0
+        ? clusterMarks(marks, duration)
+        : [],
+    [size, marks, duration]
+  );
 
   const bar = (
     <span className={cn(TRACK, geometry.track)} aria-hidden>
@@ -275,6 +295,30 @@ export function Scrub({
         {...handlers}
       >
         {bar}
+        {markClusters.length > 0 && (
+          <span
+            className={
+              "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
+            }
+            aria-hidden
+          >
+            {markClusters.map((cluster) => {
+              const left = `${Math.min(100, Math.max(0, (cluster.positionMs / 1000 / duration) * 100))}%`;
+              return (
+                <span
+                  key={cluster.ids.join(",")}
+                  data-slot={"scrub-mark"}
+                  data-resolved={cluster.resolved ? "" : undefined}
+                  style={{ left }}
+                  className={cn(
+                    "absolute top-1/2 h-2.5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-paper/80",
+                    cluster.resolved ? "bg-ink-faint" : "bg-art"
+                  )}
+                />
+              );
+            })}
+          </span>
+        )}
         {geometry.thumb && (
           <span
             className={

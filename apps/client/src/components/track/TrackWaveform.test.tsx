@@ -129,4 +129,28 @@ describe("TrackWaveform", () => {
     fireEvent.click(slider, { clientX: 100, detail: 1 });
     expect(seek).toHaveBeenCalledWith(60);
   });
+
+  it("forwards the tapped timestamp to onPlay when starting from an idle wave", () => {
+    const onPlay = mock();
+    render(
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+        onPlay={onPlay}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const waveBtn = screen.getByRole("button", {
+      name: "Play Nightfall from the waveform",
+    });
+    Object.defineProperty(waveBtn, "getBoundingClientRect", {
+      value: () => ({ left: 0, width: 200, top: 0, height: 80 }),
+    });
+    fireEvent.click(waveBtn, { clientX: 150, detail: 1 });
+    expect(onPlay).toHaveBeenCalledWith(90);
+    expect(playAt).not.toHaveBeenCalled();
+  });
 });

@@ -212,6 +212,14 @@ describe("ShareStickyTransport", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
     expect(prev).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("slider", { name: "Seek" })).toBeTruthy();
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    expect(slider).toBeTruthy();
+
+    const region = screen.getByRole("region", { name: "Playback controls" });
+    expect(region.className).toContain("pt-[env(safe-area-inset-top)]");
+    // The scrub wrapper wraps full-width on phone rather than being hidden.
+    const scrubWrapper = slider.parentElement?.parentElement;
+    expect(scrubWrapper?.className).not.toContain("phone:hidden");
+    expect(scrubWrapper?.className).toContain("phone:w-full");
   });
 });
