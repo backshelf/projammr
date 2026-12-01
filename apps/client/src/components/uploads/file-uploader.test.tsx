@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { stubGlobal } from "@workspace/test/globals";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 
@@ -103,6 +104,29 @@ describe("FileUploader hint", () => {
     const view = renderUploader();
     await waitFor(() => expect(uploadLimit).toHaveBeenCalled());
     expect(view.queryByText(/per file/)).toBeNull();
+  });
+
+  it("shows touch-friendly prompt on coarse pointers and drag-and-click copy on fine pointers", () => {
+    stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: coarse)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const coarseView = renderUploader();
+    expect(coarseView.getByText("Tap to attach files")).not.toBeNull();
+    expect(coarseView.queryByText(/or click to browse/)).toBeNull();
+    cleanup();
+
+    stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const fineView = renderUploader();
+    expect(fineView.queryByText("Tap to attach files")).toBeNull();
+    expect(fineView.getByText(/or click to browse/)).not.toBeNull();
   });
 });
 

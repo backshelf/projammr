@@ -4,7 +4,9 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
+import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { Link } from "@workspace/api/api";
 
@@ -42,13 +44,34 @@ describe("LinkItems", () => {
     expect(screen.getAllByRole("link")).toHaveLength(links.length);
   });
 
-  it("removes only the row asked for when two links share a URL, sending the whole array", async () => {
+  it("confirms before removing and deletes only the row asked for when two links share a URL", async () => {
     const { rerender } = render(
-      <LinkItems links={links} projectId={4} canEdit />
+      <MotionProvider>
+        <LinkItems links={links} projectId={4} canEdit />
+      </MotionProvider>
     );
 
+    const removeBtn = screen.getByRole("button", { name: "Remove Spotify" });
+    expect(removeBtn.parentElement?.classList.contains("coarse:gap-4")).toBe(
+      true
+    );
+
+    fireEvent.click(removeBtn);
+    expect(patchField).not.toHaveBeenCalled();
+
+    const cancelDialog = await screen.findByRole("alertdialog");
+    expect(within(cancelDialog).getByText("Remove Spotify?")).toBeTruthy();
+    fireEvent.click(
+      within(cancelDialog).getByRole("button", { name: "Cancel" })
+    );
+    expect(patchField).not.toHaveBeenCalled();
+
+    fireEvent.click(removeBtn);
+    const confirmDialog = await screen.findByRole("alertdialog");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Remove Spotify" }));
+      fireEvent.click(
+        within(confirmDialog).getByRole("button", { name: "Remove" })
+      );
     });
 
     expect(patchField).toHaveBeenCalledWith("project", 4, "links", [
@@ -58,7 +81,9 @@ describe("LinkItems", () => {
 
     // The survivor takes the removed row's key; its bin must still work.
     rerender(
-      <LinkItems links={[links[0]!, links[2]!]} projectId={4} canEdit />
+      <MotionProvider>
+        <LinkItems links={[links[0]!, links[2]!]} projectId={4} canEdit />
+      </MotionProvider>
     );
     const survivor = screen.getByRole("button", {
       name: "Remove Mirror",
@@ -68,10 +93,16 @@ describe("LinkItems", () => {
 
   it("toasts the error and keeps the row's button usable when the remove fails", async () => {
     patchField.mockResolvedValueOnce({ error: "Nope" });
-    render(<LinkItems links={links} projectId={4} canEdit />);
+    render(
+      <MotionProvider>
+        <LinkItems links={links} projectId={4} canEdit />
+      </MotionProvider>
+    );
 
+    fireEvent.click(screen.getByRole("button", { name: "Remove Mirror" }));
+    const dialog = await screen.findByRole("alertdialog");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Remove Mirror" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     });
 
     expect(toastError).toHaveBeenCalledWith("Nope");

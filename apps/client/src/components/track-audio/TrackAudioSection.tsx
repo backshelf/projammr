@@ -93,7 +93,10 @@ function VersionOverflowMenu({
           <button
             type="button"
             aria-label="More version actions"
-            className={cn(AUDIO_PILL, "size-7 justify-center px-0")}
+            className={cn(
+              AUDIO_PILL,
+              "size-7 justify-center px-0 coarse:min-h-11 coarse:min-w-11"
+            )}
           >
             <DotsVertical aria-hidden />
           </button>

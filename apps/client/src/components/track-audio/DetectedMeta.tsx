@@ -195,7 +195,7 @@ function DetectedField({
         >
           {detectedValue}
         </span>
-        <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0">
+        <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0 coarse:items-center coarse:gap-2.5">
           {lowConfidence && <LowConfidenceMark />}
           <span className="text-micro text-ink-faint">detected</span>
           {patches && (
@@ -203,7 +203,7 @@ function DetectedField({
               type="button"
               disabled={adopting}
               onClick={adopt}
-              className="cursor-pointer text-micro text-art hover:underline focus-visible:underline disabled:pointer-events-none"
+              className="inline-flex cursor-pointer items-center text-micro text-art hover:underline focus-visible:underline disabled:pointer-events-none coarse:min-h-11 coarse:px-1.5"
             >
               Adopt
             </button>
@@ -433,7 +433,7 @@ function KeyField({
           <span className="text-ink-faint motion-settle group-data-adopting/adopt:text-ink">
             {detectedValue}
           </span>
-          <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0">
+          <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0 coarse:items-center coarse:gap-2.5">
             {lowConfidence && <LowConfidenceMark />}
             <span className="text-micro text-ink-faint">detected</span>
             {patches && (
@@ -441,7 +441,7 @@ function KeyField({
                 type="button"
                 disabled={adopting}
                 onClick={adopt}
-                className="cursor-pointer text-micro text-art hover:underline focus-visible:underline disabled:pointer-events-none"
+                className="inline-flex cursor-pointer items-center text-micro text-art hover:underline focus-visible:underline disabled:pointer-events-none coarse:min-h-11 coarse:px-1.5"
               >
                 Adopt
               </button>
@@ -603,7 +603,7 @@ function BpmField({
           <span className="text-ink-faint tabular-nums motion-settle group-data-adopting/adopt:text-ink">
             {detectedValue}
           </span>
-          <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0">
+          <span className="flex items-baseline gap-1.5 motion-settle group-data-adopting/adopt:opacity-0 coarse:items-center coarse:gap-2.5">
             {lowConfidence && <LowConfidenceMark />}
             <span className="text-micro text-ink-faint">detected</span>
             {patches && (
@@ -611,7 +611,7 @@ function BpmField({
                 type="button"
                 disabled={adopting}
                 onClick={adopt}
-                className="cursor-pointer text-micro text-art hover:underline focus-visible:underline disabled:pointer-events-none"
+                className="inline-flex cursor-pointer items-center text-micro text-art hover:underline focus-visible:underline disabled:pointer-events-none coarse:min-h-11 coarse:px-1.5"
               >
                 Adopt
               </button>

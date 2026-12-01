@@ -20,7 +20,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
-import { REVEAL_ON_HOVER } from "@workspace/ui/lib/shell";
+import { LABEL, REVEAL_ON_HOVER } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
@@ -89,18 +89,20 @@ function CheckboxProperty({
 
   return (
     <div className={cn("mb-2", className)}>
-      <RailLabel
-        action={
-          <Checkbox
-            aria-label={label}
-            checked={checked}
-            disabled={pending}
-            onChange={(e) => onChange(e.target.checked)}
-          />
-        }
+      <label
+        className={cn(
+          LABEL,
+          "mb-1 flex cursor-pointer items-center justify-between gap-2 text-ink-soft coarse:min-h-11",
+          pending && "cursor-not-allowed"
+        )}
       >
-        {label}
-      </RailLabel>
+        <span>{label}</span>
+        <Checkbox
+          checked={checked}
+          disabled={pending}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      </label>
     </div>
   );
 }
