@@ -5,19 +5,20 @@ import { cn } from "@workspace/ui/lib/utils";
 import React from "react";
 
 /**
- * Keeps the tail of the rail folded away on a phone. Below the layout
- * breakpoint the rail sits between the title and the content, so the blocks
- * every page leads with — status and priority — are worth the space and the
- * long tail of property editors is not; the toggle hands that tail back on
- * demand. From `md:` up the rail is the sticky column again, where there is
- * room for everything: the button is hidden and the group dissolves into the
- * grid with `contents`. The toggle sits after the group rather than before
- * it, so the group is the last shown block's next sibling and the seam rule
- * in `RailBlock` can find its first block.
+ * Keeps the tail of the rail folded away whenever the rail stacks above the
+ * page body (`stack:`, ≤ 1180px). Below that breakpoint the rail sits between
+ * the title and the content, so only the highest-signal leading blocks earn
+ * viewport height above the fold and the tail opens on demand. Above `stack:`
+ * the rail is the sticky side column again, where there is room for
+ * everything: the button hides and the group dissolves into the column with
+ * `contents`. The toggle sits after the group rather than before it, so the
+ * group is the last shown block's next sibling and the seam rule in
+ * `RailBlock` can find its first block.
  *
- * The fold is the `hidden` utility rather than the `hidden` attribute —
- * preflight styles `[hidden]` with `display: none !important`, which no
- * utility can override, so `md:contents` would lose at every width.
+ * The fold uses Tailwind's `stack:hidden` utility rather than the HTML
+ * `hidden` attribute — preflight styles `[hidden]` with `display: none
+ * !important`, which no utility can override, so `contents` would lose at
+ * every width.
  */
 export const RailMore = ({
   children,
@@ -25,7 +26,7 @@ export const RailMore = ({
 }: {
   /** The leading blocks, always shown. */
   children: React.ReactNode;
-  /** The tail that folds away on a phone. */
+  /** The tail that folds away while the rail is stacked. */
   more: React.ReactNode;
 }) => {
   const [open, setOpen] = React.useState(false);
@@ -35,10 +36,10 @@ export const RailMore = ({
       {children}
       <div
         className={cn(
-          "col-span-full grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]",
-          "items-start gap-x-6 gap-y-5",
-          !open && "hidden",
-          "md:contents"
+          "contents",
+          open
+            ? "stack:col-span-full stack:grid stack:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] stack:items-start stack:gap-x-4 stack:gap-y-4"
+            : "stack:hidden"
         )}
       >
         {more}
@@ -49,7 +50,7 @@ export const RailMore = ({
         aria-expanded={open}
         className={cn(
           LABEL,
-          "col-span-full justify-self-start py-2 text-ink-soft md:hidden"
+          "col-span-full hidden justify-self-start py-2 text-ink-soft stack:inline-flex stack:items-center coarse:min-h-11"
         )}
       >
         {open ? "Fewer details" : "More details"}

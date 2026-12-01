@@ -13,6 +13,7 @@ import { m } from "@workspace/ui/lib/motion";
 import { COLUMN, EYEBROW } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import type { PropsWithChildren, ReactNode } from "react";
+import { toast } from "sonner";
 
 /** The heading's class string, shared with the inline title editor so an
  *  editable title is set exactly like a fixed one. */
@@ -81,6 +82,14 @@ export function Masthead({
   const bylineArrival = useArrival("byline");
   const railCollapsed = useRailCollapsed();
 
+  const handleBarcodeCopied = (copiedValue: string) => {
+    toast.success(
+      barcode?.kind
+        ? `Copied ${barcode.kind}: ${copiedValue}`
+        : `Copied ${copiedValue}`
+    );
+  };
+
   return (
     <MastheadMorph>
       <header
@@ -89,7 +98,7 @@ export function Masthead({
           // header. The upper hero zone holds `--masthead-head` on its own so
           // the listening sky above the cover + title stays calm and never
           // collapses or jumps when a track's audio/analysis slot expands below.
-          "masthead on-art relative flex flex-col p-(--gutter) pb-6",
+          "masthead on-art relative flex flex-col pt-(--gutter) pr-[max(var(--gutter),env(safe-area-inset-right))] pb-6 pl-[max(var(--gutter),env(safe-area-inset-left))]",
           "phone:pt-4",
           className
         )}
@@ -99,6 +108,7 @@ export function Masthead({
             <EdgeBarcode
               value={barcode.value}
               kind={barcode.kind}
+              onCopied={handleBarcodeCopied}
               className="phone:hidden"
             />
             <EdgeBarcode
@@ -106,6 +116,7 @@ export function Masthead({
               kind={barcode.kind}
               compact
               showDigits={false}
+              onCopied={handleBarcodeCopied}
               className="hidden phone:flex"
             />
           </>

@@ -23,7 +23,7 @@ import { CAPPED_CHILDREN } from "@workspace/ui/lib/shell";
  * dragging the whole app off its address bar.
  */
 export const CANVAS = [
-  "relative isolate grid min-w-0 items-stretch overflow-x-clip overscroll-y-contain pb-(--dock) scroll-pb-(--dock)",
+  "relative isolate grid min-w-0 items-stretch overflow-x-clip overscroll-y-contain pb-[calc(var(--dock,0px)+var(--keyboard,0px))] scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))]",
   // `max-content`, not `auto`: this element's own height is definite (one
   // viewport), so once the body outgrows it there is no free space left and an
   // `auto` row stops at the masthead's `min-height`, letting a tall masthead
@@ -49,7 +49,7 @@ export const MASTHEAD_AREA = "[grid-area:head] relative z-0 min-w-0";
  *  separates its sections, so the last one (often the add line) never sits on
  *  the bottom edge; the canvas adds `--dock` beneath that. */
 export const BODY = [
-  "[grid-area:body] relative z-1 flex min-w-0 flex-col gap-11 px-(--gutter) pb-11",
+  "[grid-area:body] relative z-1 flex min-w-0 flex-col gap-11 pb-11 pl-[max(var(--gutter),env(safe-area-inset-left))] pr-[max(var(--gutter),env(safe-area-inset-right))]",
   "phone:gap-8 phone:pb-8",
   // Below the layout breakpoint the metadata band sits directly above on its
   // own sunk surface, so the column opens clear of that edge rather than

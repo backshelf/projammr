@@ -1,8 +1,9 @@
 "use client";
 
+import { useHaptics } from "@workspace/ui/components/haptics";
 import { encodeBarcode } from "@workspace/ui/lib/barcode";
 import { cn } from "@workspace/ui/lib/utils";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface EdgeBarcodeProps {
   /** Encoded value: real UPC-A / EAN-13 / ISRC, or deterministic catalogue/entity ID. */
@@ -36,8 +37,19 @@ export function EdgeBarcode({
   className,
 }: EdgeBarcodeProps) {
   const encoded = useMemo(() => encodeBarcode(value), [value]);
+  const haptic = useHaptics();
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [copied, setCopied] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    },
+    []
+  );
 
   const width = compact ? 136 : 236;
   const height = compact ? 36 : 64;
@@ -57,9 +69,16 @@ export function EdgeBarcode({
     }
     try {
       await navigator.clipboard.writeText(encoded.value);
+      haptic();
       setStatusMessage(`Copied ${encoded.value}`);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+      resetTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        resetTimerRef.current = null;
+      }, 1400);
       onCopied?.(encoded.value);
     } catch {
       setStatusMessage("Copy failed");
@@ -80,7 +99,7 @@ export function EdgeBarcode({
         title={tooltip}
         aria-label={tooltip}
         className={cn(
-          "group flex flex-col items-end bg-transparent p-0 text-right",
+          "group flex flex-col items-end justify-start bg-transparent p-0 text-right coarse:min-h-11 coarse:min-w-11",
           "text-[color-mix(in_oklab,var(--ink)_78%,transparent)] motion-ink hover:text-ink",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-art"
         )}
@@ -104,7 +123,7 @@ export function EdgeBarcode({
             />
           ))}
         </svg>
-        {showDigits && (
+        {(showDigits || copied) && (
           <span className="mt-1 rounded-xs bg-[color-mix(in_oklab,var(--paper)_58%,transparent)] px-1.5 py-0.5 font-mono text-micro tracking-[0.2em] text-ink/90 tabular-nums backdrop-blur-[2px]">
             {copied ? "COPIED" : encoded.display}
           </span>

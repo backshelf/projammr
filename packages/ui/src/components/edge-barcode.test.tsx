@@ -52,4 +52,36 @@ describe("EdgeBarcode", () => {
     fireEvent.click(getByRole("button"));
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
+
+  it("expands compact coarse touch target and shows transient COPIED feedback when showDigits is false", async () => {
+    const writeText = mock(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const onCopied = mock(() => {});
+    const { container, getByRole } = render(
+      <EdgeBarcode
+        value="TRK-0042"
+        kind="Track"
+        compact
+        showDigits={false}
+        onCopied={onCopied}
+      />
+    );
+
+    const button = getByRole("button");
+    expect(button.classList.contains("coarse:min-h-11")).toBe(true);
+    expect(button.classList.contains("coarse:min-w-11")).toBe(true);
+    expect(container.textContent).not.toContain("TRK-0042");
+    expect(container.textContent).not.toContain("COPIED");
+
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("TRK-0042");
+      expect(onCopied).toHaveBeenCalledWith("TRK-0042");
+      expect(container.textContent).toContain("COPIED");
+    });
+  });
 });

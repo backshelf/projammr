@@ -10,19 +10,29 @@ const foldedGroup = () => screen.getByText("Updated").parentElement!;
 afterEach(cleanup);
 
 describe("RailMore", () => {
-  it("folds tail blocks with aria-expanded and toggles them open and shut", () => {
+  it("folds tail blocks on stack: with aria-expanded and toggles them open and shut", () => {
     render(<RailMore more={tail}>{lead}</RailMore>);
 
     const toggle = screen.getByRole("button", { name: "More details" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(foldedGroup().classList.contains("hidden")).toBe(true);
+    expect(toggle.classList.contains("hidden")).toBe(true);
+    expect(toggle.classList.contains("stack:inline-flex")).toBe(true);
+    expect(toggle.classList.contains("coarse:min-h-11")).toBe(true);
+
+    expect(foldedGroup().classList.contains("contents")).toBe(true);
+    expect(foldedGroup().classList.contains("stack:hidden")).toBe(true);
     expect(foldedGroup().hidden).toBe(false);
-    expect(foldedGroup().classList.contains("md:contents")).toBe(true);
 
     fireEvent.click(toggle);
-    expect(foldedGroup().classList.contains("hidden")).toBe(false);
+    expect(foldedGroup().classList.contains("stack:hidden")).toBe(false);
+    expect(foldedGroup().classList.contains("stack:grid")).toBe(true);
+    expect(
+      foldedGroup().classList.contains(
+        "stack:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))]"
+      )
+    ).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Fewer details" }));
-    expect(foldedGroup().classList.contains("hidden")).toBe(true);
+    expect(foldedGroup().classList.contains("stack:hidden")).toBe(true);
   });
 });
