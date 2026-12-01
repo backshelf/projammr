@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
+import { cn } from "@workspace/ui/lib/utils";
 import { type RefCallback, useRef } from "react";
 
 /*
@@ -90,6 +91,7 @@ export function PriorityMenu({
   className,
   id,
   invalid,
+  "aria-labelledby": labelledBy,
 }: {
   levels: readonly PriorityScaleLevel[];
   /** The picked level, or `undefined` for none. */
@@ -102,6 +104,7 @@ export function PriorityMenu({
   className: string;
   id?: string;
   invalid?: boolean;
+  "aria-labelledby"?: string;
 }) {
   return (
     <Select
@@ -121,8 +124,9 @@ export function PriorityMenu({
     >
       <SelectTrigger
         id={id}
-        className={className}
+        className={cn("coarse:min-h-11", className)}
         aria-invalid={invalid || undefined}
+        aria-labelledby={labelledBy}
         autoFocus={defaultOpen}
         onBlur={onBlur}
         ref={ref}
@@ -190,12 +194,14 @@ function PriorityDraftInput({
   ref,
   invalid,
   id,
+  "aria-labelledby": labelledBy,
 }: FieldDraftProps) {
   const levels = levelsOf(config);
   return (
     <PriorityMenu
       id={id}
       invalid={invalid}
+      aria-labelledby={labelledBy}
       levels={levels}
       value={raw.trim() === "" ? defaultOf(levels) : findLevel(levels, raw)}
       className="h-7 md:text-small"

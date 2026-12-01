@@ -8,6 +8,7 @@ import { Button } from "@workspace/ui/components/button";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { PINNED_CELL, TableCell } from "@workspace/ui/components/table";
 import { FADE, LEAVE } from "@workspace/ui/lib/motion";
+import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   type KeyboardEvent,
@@ -60,6 +61,31 @@ export type NewRowConfig = {
   ) => { field: string; value: string | number | boolean } | null;
 };
 
+const FIELD_LABELS: Record<string, string> = {
+  title: "Title",
+  name: "Name",
+  artists: "Artists",
+  status: "Status",
+  priority: "Priority",
+  releaseDate: "Release date",
+  dawName: "DAW",
+  trackNumber: "Track #",
+  bpm: "BPM",
+  key: "Key",
+  explicit: "Explicit",
+};
+
+function draftFieldLabel(id: string, config: NewRowFieldConfig): string {
+  if (config.label) return config.label;
+  if (FIELD_LABELS[id]) return FIELD_LABELS[id]!;
+  if (config.placeholder)
+    return config.placeholder.replace(/\.\.\.$/, "").trim();
+  return id
+    .replace(/^cf_/, "Field ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
 /**
  * One draft input: its kind's `DraftInput`, the wrapper that owns what every
  * kind shares (the row's keys, being disabled, first-field focus) and the
@@ -67,8 +93,9 @@ export type NewRowConfig = {
  * control is shut too.
  */
 function DraftField({
-  kind: { DraftInput },
+  kind,
   config,
+  label,
   raw,
   error,
   disabled,
@@ -78,6 +105,7 @@ function DraftField({
 }: {
   kind: FieldKind;
   config: NewRowFieldConfig;
+  label?: string;
   raw: string;
   error?: string;
   disabled: boolean;
@@ -85,7 +113,9 @@ function DraftField({
   onChange: (raw: string) => void;
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
 }) {
+  const { DraftInput } = kind;
   const id = useId();
+  const labelId = label ? `${id}-label` : undefined;
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -93,8 +123,46 @@ function DraftField({
       ref.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
   }, [autoFocus]);
 
+  if (label && kind.entry === "toggle") {
+    return (
+      <div className="relative">
+        <div
+          ref={ref}
+          inert={disabled}
+          className={cn("flex items-center gap-2.5", disabled && "opacity-50")}
+          onKeyDown={onKeyDown}
+        >
+          <DraftInput
+            id={id}
+            raw={raw}
+            config={config}
+            onChange={onChange}
+            invalid={error !== undefined}
+            aria-labelledby={labelId}
+          />
+          <label
+            id={labelId}
+            htmlFor={id}
+            className="cursor-pointer text-small text-ink"
+          >
+            {label}
+          </label>
+        </div>
+        {error && <FloatingFieldError message={error} />}
+      </div>
+    );
+  }
+
   return (
-    <div className="relative flex items-center">
+    <div
+      className={cn("relative flex", label ? "flex-col gap-1" : "items-center")}
+    >
+      {label && (
+        <label id={labelId} htmlFor={id} className={cn(LABEL, "text-ink-soft")}>
+          {label}
+          {config.required ? " *" : ""}
+        </label>
+      )}
       <div
         ref={ref}
         inert={disabled}
@@ -107,6 +175,7 @@ function DraftField({
           config={config}
           onChange={onChange}
           invalid={error !== undefined}
+          aria-labelledby={labelId}
         />
       </div>
       {error && <FloatingFieldError message={error} />}
@@ -243,13 +312,15 @@ function useDraftForm({
 
   const firstFieldColumn = fieldColumns.find((id) => !locked.has(id));
 
-  const renderField = (id: string) => {
+  const renderField = (id: string, { labeled = false } = {}) => {
     const isLocked = locked.has(id);
     const seeded = initialValues[id];
+    const fieldConfig = config.fields[id]!;
     return (
       <DraftField
-        kind={fieldKind(config.fields[id]!.type)}
-        config={config.fields[id]!}
+        kind={fieldKind(fieldConfig.type)}
+        config={fieldConfig}
+        label={labeled ? draftFieldLabel(id, fieldConfig) : undefined}
         raw={
           isLocked
             ? seeded != null
@@ -352,7 +423,7 @@ export function DraftCardForm(formOptions: DraftFormOptions) {
     <div className="mt-2 flex flex-col gap-3 rounded-md border border-rule bg-paper p-3">
       {fieldColumns.map((id) => (
         <div key={id} className="min-w-0">
-          {renderField(id)}
+          {renderField(id, { labeled: true })}
         </div>
       ))}
       <div className="flex items-center justify-end gap-2">

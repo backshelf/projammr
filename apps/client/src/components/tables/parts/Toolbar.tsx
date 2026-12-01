@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowsUpDown,
   Filter as FilterIcon,
   Plus,
   Restore,
@@ -172,9 +173,18 @@ export function Toolbar<TData extends RowData, TChild = never>({
   const sortableColumns = table
     .getAllLeafColumns()
     .filter((c: { getCanSort: () => boolean }) => c.getCanSort());
+  const effectiveFilterColumns = ownsUrl ? filterColumns : undefined;
+  const hasFilters = Boolean(
+    effectiveFilterColumns && effectiveFilterColumns.length > 0
+  );
+  const mobileSheetLabel = hasFilters
+    ? "Filter"
+    : enableSelection
+      ? "Options"
+      : "Sort";
   const filterCount = activeFilterCount(
     urlState.state.columnFilters,
-    ownsUrl ? filterColumns : undefined
+    effectiveFilterColumns
   );
   const presetKeys = useMemo(() => {
     if (!filterPresets?.length) return [];
@@ -372,15 +382,21 @@ export function Toolbar<TData extends RowData, TChild = never>({
           variant="outline"
           size="lg"
           aria-label={
-            filterCount > 0 ? `Filter (${filterCount} active)` : "Filter"
+            filterCount > 0
+              ? `${mobileSheetLabel} (${filterCount} active)`
+              : mobileSheetLabel
           }
           onClick={() => {
             setFilterSheetLoaded(true);
             setFilterSheetOpen(true);
           }}
         >
-          <FilterIcon className="h-4 w-4" aria-hidden />
-          <span aria-hidden>Filter</span>
+          {hasFilters ? (
+            <FilterIcon className="h-4 w-4" aria-hidden />
+          ) : (
+            <ArrowsUpDown className="h-4 w-4" aria-hidden />
+          )}
+          <span aria-hidden>{mobileSheetLabel}</span>
           {filterCount > 0 && (
             <Badge variant="secondary" aria-hidden>
               {filterCount}

@@ -228,6 +228,12 @@ export function FilterSheet({
   const deletion = useDeleteGate<SavedView>("savedView", (view) =>
     savedViews?.onDelete(view.id)
   );
+  const hasFilters = Boolean(filterColumns && filterColumns.length > 0);
+  const sheetTitle = hasFilters
+    ? "Filter & sort"
+    : enableSelection
+      ? "Options"
+      : "Sort";
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -236,7 +242,7 @@ export function FilterSheet({
         className="h-auto max-h-[85dvh] gap-0 rounded-t-lg p-0"
       >
         <SheetHeader className="flex-row items-center justify-between border-b border-rule px-4 py-3 pr-12">
-          <SheetTitle className="text-small">Filter &amp; sort</SheetTitle>
+          <SheetTitle className="text-small">{sheetTitle}</SheetTitle>
           <Button
             type="button"
             variant="ghost"

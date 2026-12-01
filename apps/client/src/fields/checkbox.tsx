@@ -25,17 +25,21 @@ function CheckboxDraft({
   invalid,
   id,
   "aria-describedby": describedBy,
+  "aria-labelledby": labelledBy,
 }: FieldDraftProps) {
   return (
-    <Checkbox
-      id={id}
-      checked={raw === "true"}
-      onChange={(e) => onChange(format(e.target.checked, {}))}
-      onBlur={onBlur}
-      ref={ref}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
-    />
+    <span className="inline-flex items-center coarse:min-h-11">
+      <Checkbox
+        id={id}
+        checked={raw === "true"}
+        onChange={(e) => onChange(format(e.target.checked, {}))}
+        onBlur={onBlur}
+        ref={ref}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        aria-labelledby={labelledBy}
+      />
+    </span>
   );
 }
 

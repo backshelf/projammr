@@ -166,7 +166,7 @@ export function inputDraft({
           }
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
-          className="h-7 md:text-small"
+          className="h-7 md:text-small coarse:min-h-11"
         />
         {datalist}
       </>

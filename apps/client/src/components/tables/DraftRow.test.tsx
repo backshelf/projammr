@@ -7,8 +7,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
-import { DraftRow, type NewRowConfig } from "./DraftRow";
+import { DraftCardForm, DraftRow, type NewRowConfig } from "./DraftRow";
 import type { CoercedDraft } from "./new-row";
+import { scaleLevel } from "@/fields/priority-fixture";
 
 afterEach(cleanup);
 
@@ -194,5 +195,45 @@ describe("DraftRow", () => {
       title: "Night Drive",
       cf_4: true,
     });
+  });
+});
+
+describe("DraftCardForm", () => {
+  it("renders visible labels for every stacked field including checkbox and date, with coarse touch heights", () => {
+    const levels = [
+      scaleLevel(1, "Normal", 0, { isDefault: true }),
+      scaleLevel(2, "High", 1),
+    ];
+    const onCreate = mock<NewRowConfig["onCreate"]>(async () => true);
+
+    render(
+      <DraftCardForm
+        config={{
+          entityLabel: "track",
+          fields: {
+            title: { type: "text", placeholder: "Track title", required: true },
+            releaseDate: { type: "date" },
+            priority: { type: "priority", priorityLevels: levels },
+            explicit: { type: "checkbox", label: "Explicit" },
+          },
+          onCreate,
+        }}
+        columnIds={["title", "releaseDate", "priority", "explicit"]}
+      />
+    );
+
+    const titleInput = screen.getByLabelText("Title *");
+    expect(titleInput.className).toContain("coarse:min-h-11");
+
+    const dateInput = screen.getByLabelText("Release date");
+    expect((dateInput as HTMLInputElement).type).toBe("date");
+    expect(dateInput.className).toContain("coarse:min-h-11");
+
+    const priorityTrigger = screen.getByRole("combobox", { name: "Priority" });
+    expect(priorityTrigger.className).toContain("coarse:min-h-11");
+
+    const checkbox = screen.getByLabelText("Explicit");
+    expect((checkbox as HTMLInputElement).type).toBe("checkbox");
+    expect(checkbox.parentElement?.className).toContain("coarse:min-h-11");
   });
 });
