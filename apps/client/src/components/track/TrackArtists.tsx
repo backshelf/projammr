@@ -132,7 +132,7 @@ function ArtistPicker({
           <button
             type={"button"}
             className={
-              "rounded-sm text-ink-faint italic motion-ink hover:text-ink-soft focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:min-h-11"
+              "relative rounded-sm text-ink-faint italic motion-ink hover:text-ink-soft focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:after:absolute coarse:after:-inset-x-1 coarse:after:-inset-y-2.5"
             }
           >
             Add artists

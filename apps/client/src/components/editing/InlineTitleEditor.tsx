@@ -149,28 +149,28 @@ export default function InlineTitleEditor({
             exit={"leaving"}
           >
             {canEdit ? (
-              <h1 className={`group relative ${titleClass}`}>
+              <h1 className={cn("group relative", titleClass)}>
                 <button
                   type={"button"}
                   onClick={edit.begin}
                   aria-describedby={editHintId}
                   className={
-                    "-mx-1 block rounded-md px-1 text-left motion-ink hover:bg-ink/5 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:pr-8"
+                    "-mx-1 inline rounded-md px-1 text-left motion-ink hover:bg-ink/5 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
                   }
                 >
-                  {value}
+                  <span>{value}</span>
+                  <Pencil
+                    size={15}
+                    aria-hidden={"true"}
+                    className={cn(
+                      "ml-2 inline-block align-[0.08em] text-ink-soft/75 group-focus-within:text-ink group-hover:text-ink",
+                      REVEAL_ON_HOVER
+                    )}
+                  />
                 </button>
                 <span id={editHintId} className={"sr-only"}>
                   Edit title
                 </span>
-                <Pencil
-                  size={16}
-                  aria-hidden={"true"}
-                  className={cn(
-                    "pointer-events-none absolute top-2 right-0 z-20 text-ink-soft group-focus-within:text-ink group-hover:text-ink",
-                    REVEAL_ON_HOVER
-                  )}
-                />
               </h1>
             ) : (
               <h1 className={titleClass}>{value}</h1>

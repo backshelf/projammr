@@ -191,7 +191,7 @@ export function ImageUploader({
 
   if (variant === "sleeve") {
     const sleeveFrame = cn(
-      "relative size-36 shrink-0 overflow-hidden rounded-md shadow-float phone:size-22",
+      "relative size-36 shrink-0 overflow-hidden rounded-md shadow-float phone:size-20",
       displayImage
         ? "bg-paper-sunk ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)]"
         : "border border-dashed border-[color-mix(in_oklab,var(--ink)_26%,transparent)] bg-[color-mix(in_oklab,var(--paper)_28%,transparent)] backdrop-blur-xs",
@@ -206,7 +206,7 @@ export function ImageUploader({
             src={imageUrl(displayImage, 1024)}
             alt={`${kind} cover`}
             fill
-            sizes="(max-width: 767px) 5.5rem, 9rem"
+            sizes="(max-width: 767px) 5rem, 9rem"
             style={{ objectFit: "cover" }}
             priority
           />
@@ -258,7 +258,7 @@ export function ImageUploader({
               src={imageUrl(displayImage, 1024)}
               alt={`${kind} cover`}
               fill
-              sizes="(max-width: 767px) 5.5rem, 9rem"
+              sizes="(max-width: 767px) 5rem, 9rem"
               style={{ objectFit: "cover" }}
               priority
             />

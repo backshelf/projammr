@@ -5,7 +5,9 @@ import { hrefFromParsedRoute } from "@/lib/utils";
 import { ChevronLeft, ChevronRight } from "@backshelf/icons";
 
 const chevronLinkClasses =
-  "motion-ink relative text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 rounded-sm coarse:inline-flex coarse:size-11 coarse:items-center coarse:justify-center";
+  // Visual box stays compact (`size-6`) so the eyebrow never inflates to 44px
+  // tall; on touch pointers the `::after` halo expands the tap target to 44px.
+  "motion-ink relative inline-flex size-5 items-center justify-center rounded-sm text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 coarse:size-6 coarse:after:absolute coarse:after:-inset-2.5";
 
 function ChevronLink({
   direction,
@@ -65,7 +67,7 @@ export function TrackRunningOrder({
       {collectionId !== undefined && (previous || next) && (
         <nav
           aria-label="Running order"
-          className="ml-2 inline-flex items-center gap-1 align-middle coarse:gap-2"
+          className="ml-1.5 inline-flex items-center gap-0.5 align-middle coarse:gap-1"
         >
           {previous && (
             <ChevronLink

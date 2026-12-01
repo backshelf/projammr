@@ -21,9 +21,9 @@ export const mastheadTitle = (compact: boolean) =>
   cn(
     "mb-2 font-heading tracking-[-0.015em] text-balance wrap-break-word",
     compact
-      ? "max-w-[24ch] text-title"
-      : "max-w-[18ch] text-display phone:text-title",
-    "leading-[1.02]"
+      ? "max-w-[24ch] text-title phone:max-w-none phone:text-section"
+      : "max-w-[18ch] text-display phone:max-w-none phone:text-subtitle",
+    "leading-[1.06]"
   );
 
 /**
@@ -124,75 +124,101 @@ export function Masthead({
 
         <div className="flex min-h-(--masthead-head) flex-col">
           {crumbs && (
-            <div className={cn(COLUMN, barcode && "pr-60 phone:pr-36")}>
+            <div className={cn(COLUMN, barcode && "pr-60 phone:pr-38")}>
               {crumbs}
             </div>
           )}
 
-          <div className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}>
-            <div className="flex items-end gap-5 phone:gap-3.5">
-              {cover && <div className="shrink-0 pb-0.5">{cover}</div>}
-              <div className="min-w-0 flex-1">
-                {eyebrow && (
-                  <m.div
-                    {...eyebrowArrival}
-                    className={cn(
-                      EYEBROW,
-                      "flex flex-wrap items-center gap-1.5 text-ink/85 [text-shadow:0_1px_6px_color-mix(in_oklab,var(--paper)_80%,transparent)]"
-                    )}
-                  >
-                    <span aria-hidden="true" className="text-art">
-                      +
-                    </span>
-                    <span>{eyebrow}</span>
-                    {barcode && (
-                      <span
-                        aria-hidden="true"
-                        className="font-mono text-ink/75"
-                      >
-                        {"// "}
-                        {barcode.value}
-                      </span>
-                    )}
-                  </m.div>
-                )}
-                {typeof title === "string" ? (
-                  <m.h1 {...titleArrival} className={mastheadTitle(compact)}>
-                    {title}
-                  </m.h1>
-                ) : (
-                  title
-                )}
-                {(byline ||
-                  (railCollapsed && (collapsedStatus || hasRail))) && (
-                  <m.div
-                    {...bylineArrival}
-                    className={
-                      "on-art-soft flex flex-wrap items-center gap-3 text-body"
-                    }
-                  >
-                    {railCollapsed && collapsedStatus && (
-                      <span className="stack:hidden">{collapsedStatus}</span>
-                    )}
-                    {byline}
-                    {railCollapsed && hasRail && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={toggleRailCollapsed}
-                        aria-label="Open details rail"
-                        title="Open details rail (⌘])"
-                        className="ml-auto h-7 gap-1.5 border-rule-strong bg-glass px-2 font-sub text-micro tracking-[0.08em] text-ink uppercase backdrop-blur-sm stack:hidden"
-                      >
-                        <PanelRightOpen className="size-3.5" aria-hidden />
-                        <span>Details</span>
-                      </Button>
-                    )}
-                  </m.div>
-                )}
+          {/* Desktop sets the cover sleeve beside the full eyebrow/title/byline
+              stack (`items-end`). On phones, the cover pairs with the eyebrow
+              in row 1 while the title and byline drop to full column width
+              below so long titles never squeeze into a narrow half-column.
+              `:has()` / `peer` keep the single-column flow whenever the cover
+              slot renders empty (e.g. a viewer on an artwork-less record). */}
+          <div
+            className={cn(
+              "mt-auto grid grid-cols-1 pt-14 phone:pt-6",
+              COLUMN,
+              cover &&
+                "has-[>[data-slot=masthead-cover]:not(:empty)]:grid-cols-[auto_minmax(0,1fr)] has-[>[data-slot=masthead-cover]:not(:empty)]:grid-rows-[1fr_auto_auto] has-[>[data-slot=masthead-cover]:not(:empty)]:gap-x-5 phone:has-[>[data-slot=masthead-cover]:not(:empty)]:grid-rows-none phone:has-[>[data-slot=masthead-cover]:not(:empty)]:gap-x-3.5"
+            )}
+          >
+            {cover && (
+              <div
+                data-slot="masthead-cover"
+                className="peer col-start-1 row-span-3 row-start-1 shrink-0 self-end pb-0.5 empty:hidden phone:row-span-1 phone:pb-0"
+              >
+                {cover}
               </div>
+            )}
+            {eyebrow && (
+              <m.div
+                {...eyebrowArrival}
+                className={cn(
+                  EYEBROW,
+                  "flex flex-wrap items-center gap-x-2 gap-y-1 leading-tight text-ink/90 [text-shadow:0_0_12px_var(--paper),0_1px_4px_var(--paper)]",
+                  cover &&
+                    "peer-[:not(:empty)]:col-start-2 peer-[:not(:empty)]:row-start-1 peer-[:not(:empty)]:self-end phone:peer-[:not(:empty)]:mb-0 phone:peer-[:not(:empty)]:flex-col phone:peer-[:not(:empty)]:items-start phone:peer-[:not(:empty)]:gap-y-1"
+                )}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="text-art">
+                    +
+                  </span>
+                  <span className="inline-flex items-center">{eyebrow}</span>
+                </span>
+                {barcode && (
+                  <span aria-hidden="true" className="font-mono text-ink/75">
+                    {"// "}
+                    {barcode.value}
+                  </span>
+                )}
+              </m.div>
+            )}
+            <div
+              className={cn(
+                "min-w-0",
+                cover &&
+                  "peer-[:not(:empty)]:col-start-2 peer-[:not(:empty)]:row-start-2 phone:peer-[:not(:empty)]:col-span-full phone:peer-[:not(:empty)]:row-start-auto phone:peer-[:not(:empty)]:mt-3"
+              )}
+            >
+              {typeof title === "string" ? (
+                <m.h1 {...titleArrival} className={mastheadTitle(compact)}>
+                  {title}
+                </m.h1>
+              ) : (
+                title
+              )}
             </div>
+            {(byline || (railCollapsed && (collapsedStatus || hasRail))) && (
+              <m.div
+                {...bylineArrival}
+                className={cn(
+                  "on-art-soft flex flex-wrap items-center gap-3 text-body",
+                  cover &&
+                    "peer-[:not(:empty)]:col-start-2 peer-[:not(:empty)]:row-start-3 phone:peer-[:not(:empty)]:col-span-full phone:peer-[:not(:empty)]:row-start-auto"
+                )}
+              >
+                {railCollapsed && collapsedStatus && (
+                  <span className="stack:hidden">{collapsedStatus}</span>
+                )}
+                {byline}
+                {railCollapsed && hasRail && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={toggleRailCollapsed}
+                    aria-label="Open details rail"
+                    title="Open details rail (⌘])"
+                    className="ml-auto h-7 gap-1.5 border-rule-strong bg-glass px-2 font-sub text-micro tracking-[0.08em] text-ink uppercase backdrop-blur-sm stack:hidden"
+                  >
+                    <PanelRightOpen className="size-3.5" aria-hidden />
+                    <span>Details</span>
+                  </Button>
+                )}
+              </m.div>
+            )}
           </div>
         </div>
 
