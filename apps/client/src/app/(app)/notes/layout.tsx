@@ -23,21 +23,24 @@ export default async function NotesLayout({
 
   return (
     <LyricsProvider>
-      <div className={"flex h-full min-h-0 flex-col"}>
-        <Suspense
-          fallback={<div className={"min-h-11 md:hidden"} aria-hidden />}
-        >
-          <TopStrip />
-        </Suspense>
-        <div className={"min-h-0 flex-1"}>
-          <NotebookShell
-            summaries={isActionError(notes) ? [] : notes}
-            list={<NoteList />}
+      <NotebookShell
+        summaries={isActionError(notes) ? [] : notes}
+        topStrip={
+          <Suspense
+            fallback={
+              <div
+                className={"min-h-11 pt-[env(safe-area-inset-top)] md:hidden"}
+                aria-hidden
+              />
+            }
           >
-            {children}
-          </NotebookShell>
-        </div>
-      </div>
+            <TopStrip />
+          </Suspense>
+        }
+        list={<NoteList />}
+      >
+        {children}
+      </NotebookShell>
     </LyricsProvider>
   );
 }

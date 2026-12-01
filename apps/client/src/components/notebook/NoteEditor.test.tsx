@@ -1,7 +1,13 @@
 import { CommandRegistry } from "@/components/commands/provider";
 import { NOTEBOOK_COMMANDS } from "@/components/commands/notebook";
 import type { ActionContext } from "@/components/commands/types";
-import { act, cleanup, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import type { NoteDetail } from "@workspace/api/api";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
@@ -40,6 +46,10 @@ mock.module("@/lib/notes-client", () => ({
 }));
 mock.module("@/lib/settings/provider", () => ({
   useSetting: () => "plain",
+}));
+let mobile = false;
+mock.module("@workspace/ui/hooks/use-mobile", () => ({
+  useIsMobile: () => mobile,
 }));
 mock.module("@/components/theme/AppThemeProvider", () => ({
   useTheme: () => ({ resolvedTheme: "light" }),
@@ -83,6 +93,7 @@ function renderEditor(surface: "notebook" | "track", note = detail()) {
 
 afterEach(() => {
   cleanup();
+  mobile = false;
   copyNoteText.mockClear();
   linkDialogOpen.mockClear();
 });
@@ -115,5 +126,35 @@ describe("NoteEditor keys", () => {
     renderEditor("notebook", detail({ unlink: true }));
     press("t");
     expect(linkDialogOpen).not.toHaveBeenCalledWith(true);
+  });
+
+  it("opens a bottom sheet of touch-sized note actions on mobile", () => {
+    mobile = true;
+    render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="notebook"
+          note={detail()}
+          layout={({ menu, editor }) => (
+            <div>
+              {menu}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: "Lyrics mode" })
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pin" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Link to track" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 });

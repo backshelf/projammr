@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 
 let mobile = true;
 let keyboardInsetValue = 0;
+let focusedEditor: AnyEditor | null = null;
 let editorFocused = true;
 let activeStyles: Record<string, boolean> = {};
 let cursorBlock = {
@@ -36,7 +37,8 @@ type AnyEditor = BlockNoteEditor<BlockSchema, InlineContentSchema, StyleSchema>;
 
 mock.module("@blocknote/react", () => ({
   ...blocknoteReact,
-  useEditorFocus: () => editorFocused,
+  useEditorFocus: (_opts: unknown, editor: AnyEditor) =>
+    focusedEditor !== null ? focusedEditor === editor : editorFocused,
   useEditorState: ({
     selector,
     editor,
@@ -93,6 +95,7 @@ afterEach(() => {
   cleanup();
   mobile = true;
   keyboardInsetValue = 0;
+  focusedEditor = null;
   editorFocused = true;
   activeStyles = {};
   cursorBlock = { id: "b1", type: "paragraph", content: [] };
@@ -158,12 +161,15 @@ describe("EditorAccessoryBar", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Rhymes" }));
+    expect(editor.focus).toHaveBeenCalled();
     expect(openSuggestionMenu).toHaveBeenCalledWith("~", {
       deleteTriggerCharacter: true,
       ignoreQueryLength: true,
     });
 
+    editor.focus.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Synonyms" }));
+    expect(editor.focus).toHaveBeenCalled();
     expect(openSuggestionMenu).toHaveBeenCalledWith("@", {
       deleteTriggerCharacter: true,
       ignoreQueryLength: true,
@@ -243,5 +249,45 @@ describe("EditorAccessoryBar", () => {
         value: originalVV,
       });
     }
+  });
+
+  it("stays hidden when soft keyboard is open for an unrelated input and never stacks bars across two mounted editors", () => {
+    const first = makeEditor();
+    const second = makeEditor();
+    keyboardInsetValue = 300;
+    editorFocused = false;
+
+    const { rerender } = render(
+      <>
+        <EditorAccessoryBar editor={first.editor} editable />
+        <EditorAccessoryBar editor={second.editor} editable />
+      </>
+    );
+    expect(screen.queryAllByRole("toolbar")).toHaveLength(0);
+
+    focusedEditor = second.editor;
+    rerender(
+      <>
+        <EditorAccessoryBar editor={first.editor} editable />
+        <EditorAccessoryBar editor={second.editor} editable />
+      </>
+    );
+    expect(screen.getAllByRole("toolbar")).toHaveLength(1);
+  });
+
+  it("prevents default on pointerDown so touch taps keep editor focus", () => {
+    const { editor } = makeEditor();
+    render(
+      <EditorAccessoryBar
+        editor={editor}
+        editable
+        lyricsPrefixes={{ rhyme: "~", synonym: "@" }}
+      />
+    );
+
+    const bold = screen.getByRole("button", { name: "Bold" });
+    const rhymes = screen.getByRole("button", { name: "Rhymes" });
+    expect(fireEvent.pointerDown(bold)).toBe(false);
+    expect(fireEvent.pointerDown(rhymes)).toBe(false);
   });
 });

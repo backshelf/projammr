@@ -1,6 +1,11 @@
 "use client";
 
 import { deleteNote, unlinkNote } from "@/actions/notes";
+import {
+  BottomSheet,
+  SHEET_ROW,
+  SheetCancelRow,
+} from "@/components/dock/BottomSheet";
 import { AppLink } from "@/components/navigation/AppLink";
 import { NOTE_SCOPE, type NoteSurface } from "@/components/commands/notebook";
 import { useCommandScope } from "@/components/commands/provider";
@@ -16,7 +21,7 @@ import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { createNoteClient, saveNoteClient } from "@/lib/notes-client";
 import { useSetting } from "@/lib/settings/provider";
 import { noteHref, noteIdFromPath, NOTES_HREF } from "@/lib/utils";
-import { DotsVertical } from "@backshelf/icons";
+import { Check, DotsVertical } from "@backshelf/icons";
 import type { NoteDetail } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type {
@@ -41,6 +46,8 @@ import {
 } from "@workspace/ui/components/dropdown-menu";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
+import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { usePathname, useRouter } from "next/navigation";
@@ -177,6 +184,8 @@ function NoteEditorSession({
   );
   const [state, setState] = useState<SaveState>(note ? "saved" : "draft");
   const [linking, setLinking] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const isMobile = useIsMobile();
   // The row as the server last described it — null while this is still a
   // draft. The menu reads its rights, its pin and its title from here, so a
   // draft's first save turns the actions on without a navigation, and a
@@ -307,13 +316,112 @@ function NoteEditorSession({
     <SaveStateLabel state={state} onReload={() => router.refresh()} />
   );
 
-  const menu = (
+  const runSheetAction = (action: () => void) => {
+    setSheetOpen(false);
+    action();
+  };
+
+  const menuTrigger = (
+    <IconButton aria-label={"Note actions"}>
+      <DotsVertical />
+    </IconButton>
+  );
+
+  const menu = isMobile ? (
+    <BottomSheet
+      title={"Note actions"}
+      open={sheetOpen}
+      onOpenChange={setSheetOpen}
+      trigger={menuTrigger}
+    >
+      <button
+        type={"button"}
+        role={"menuitemcheckbox"}
+        aria-checked={lyricsMode}
+        disabled={!rights.write}
+        onClick={() => runSheetAction(() => void setMode(!lyricsMode))}
+        className={cn(
+          SHEET_ROW,
+          "justify-between disabled:pointer-events-none disabled:opacity-40"
+        )}
+      >
+        <span>Lyrics mode</span>
+        {lyricsMode && <Check className={"size-4 text-art"} aria-hidden />}
+      </button>
+      <div className={"border-t border-rule"}>
+        <button
+          type={"button"}
+          disabled={!noteId || !isAuthor}
+          onClick={() => runSheetAction(() => void pin())}
+          className={cn(
+            SHEET_ROW,
+            "disabled:pointer-events-none disabled:opacity-40"
+          )}
+        >
+          {row?.pinned ? "Unpin" : "Pin"}
+        </button>
+        <button
+          type={"button"}
+          disabled={!noteId}
+          onClick={() => runSheetAction(copy)}
+          className={cn(
+            SHEET_ROW,
+            "disabled:pointer-events-none disabled:opacity-40"
+          )}
+        >
+          Copy as plain text
+        </button>
+      </div>
+      <div className={"border-t border-rule"}>
+        {rights.unlink ? (
+          <button
+            type={"button"}
+            onClick={() => runSheetAction(() => void unlink())}
+            className={SHEET_ROW}
+          >
+            Unlink from track
+          </button>
+        ) : (
+          <button
+            type={"button"}
+            disabled={!canLink}
+            onClick={() => runSheetAction(() => keys.current.link())}
+            className={cn(
+              SHEET_ROW,
+              "disabled:pointer-events-none disabled:opacity-40"
+            )}
+          >
+            Link to track
+          </button>
+        )}
+        {surface === "track" && noteId && (
+          <AppLink
+            href={noteHref(noteId)}
+            onClick={() => setSheetOpen(false)}
+            className={SHEET_ROW}
+          >
+            Open in Notebook
+          </AppLink>
+        )}
+      </div>
+      <div className={"border-t border-rule"}>
+        <button
+          type={"button"}
+          disabled={!noteId || !isAuthor}
+          onClick={() => runSheetAction(() => deletion.request())}
+          className={cn(
+            SHEET_ROW,
+            "text-danger disabled:pointer-events-none disabled:opacity-40"
+          )}
+        >
+          Delete
+        </button>
+      </div>
+      <SheetCancelRow />
+    </BottomSheet>
+  ) : (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton aria-label={"Note actions"}>
-          <DotsVertical />
-        </IconButton>
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild>{menuTrigger}</DropdownMenuTrigger>
       <DropdownMenuContent align={"end"}>
         <DropdownMenuCheckboxItem
           checked={lyricsMode}

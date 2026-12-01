@@ -92,7 +92,11 @@ export function NoteList() {
   useCommandScope(NOTEBOOK_SCOPE, surface, true);
 
   return (
-    <div className={"flex min-h-full flex-col gap-4 px-(--gutter) pb-8"}>
+    <div
+      className={
+        "flex min-h-full flex-col gap-4 px-(--gutter) pb-[calc(2rem+var(--dock,0px)+var(--keyboard,0px))]"
+      }
+    >
       {/* An empty notebook offers New once, in its empty state. */}
       <PageHead
         size={"subtitle"}

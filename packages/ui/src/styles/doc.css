@@ -182,6 +182,26 @@
   outline-offset: 2px;
 }
 
+/* Expand the 14px hairline checkbox hit area to 44px on coarse pointers using
+   `::before` so `:checked::after` keeps drawing the tick. */
+@media (pointer: coarse) {
+  .doc
+    .bn-block-content[data-content-type="checkListItem"]
+    > div
+    > input[type="checkbox"] {
+    position: relative;
+  }
+
+  .doc
+    .bn-block-content[data-content-type="checkListItem"]
+    > div
+    > input[type="checkbox"]::before {
+    content: "";
+    position: absolute;
+    inset: -0.9375rem;
+  }
+}
+
 /* --- Lyrics ---------------------------------------------------------------
    The syllable count and rhyme letter sit at each line's right edge, painted
    from decoration attributes so the editor never re-renders for them.
@@ -363,8 +383,16 @@ html[data-lyrics-rhymes="off"]
   content: attr(data-section-lines) " lines";
 }
 
+/* Below the phone tier, stack section stats compactly beneath the label so the
+   label keeps the full measure instead of giving up a fixed right gutter. */
 @media (width < 768px) {
   .doc[data-variant="lyrics"] [data-section-lines] {
-    padding-right: 9rem;
+    padding-right: 0;
+  }
+
+  .doc[data-variant="lyrics"] [data-section-lines]::after {
+    position: static;
+    display: block;
+    margin-top: 0.125rem;
   }
 }

@@ -26,7 +26,13 @@ import {
 } from "@workspace/ui/hooks/use-keyboard-inset";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
-import { useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import type { LyricsPrefixes } from "./lyrics/context";
 
@@ -49,7 +55,10 @@ function isBlockEmpty<
 }
 
 /** Keep caret and soft keyboard inside `.ProseMirror` when tapping bar tools. */
-const keepEditorFocus = (event: React.MouseEvent<HTMLButtonElement>) => {
+const keepEditorFocus = (
+  event:
+    React.MouseEvent<HTMLButtonElement> | React.PointerEvent<HTMLButtonElement>
+) => {
   event.preventDefault();
 };
 
@@ -81,9 +90,33 @@ export function EditorAccessoryBar<
   lyricsPrefixes?: LyricsPrefixes | null;
 }) {
   const isMobile = useIsMobile();
-  const inset = useKeyboardInset();
+  // Subscribe to visualViewport updates so `vvInset` tracks iOS keyboard motion.
+  useKeyboardInset();
   const editorFocused = useEditorFocus({ includeEditorUI: true }, editor);
   const [barFocused, setBarFocused] = useState(false);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const visible = isMobile && editable && (editorFocused || barFocused);
+
+  const syncScrollHint = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) {
+      setCanScrollRight(false);
+      return;
+    }
+    setCanScrollRight(el.scrollWidth - el.scrollLeft - el.clientWidth > 2);
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    syncScrollHint();
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncScrollHint);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible, syncScrollHint]);
 
   const state = useEditorState({
     editor,
@@ -112,11 +145,7 @@ export function EditorAccessoryBar<
     },
   });
 
-  if (
-    !isMobile ||
-    !editable ||
-    (!editorFocused && !barFocused && inset === 0)
-  ) {
+  if (!visible) {
     return null;
   }
   if (typeof document === "undefined") return null;
@@ -161,6 +190,7 @@ export function EditorAccessoryBar<
   };
 
   const openLookup = (prefix: string) => {
+    editor.focus();
     editor.getExtension(SuggestionMenu)?.openSuggestionMenu(prefix, {
       deleteTriggerCharacter: true,
       ignoreQueryLength: true,
@@ -191,82 +221,102 @@ export function EditorAccessoryBar<
       style={{
         bottom: vvInset > 0 ? `${vvInset}px` : "var(--dock, 0px)",
       }}
-      className="fixed inset-x-0 z-40 flex scrollbar-none items-center gap-0.5 overflow-x-auto border-t border-rule bg-paper/95 px-2 py-0.5 backdrop-blur-sm md:hidden"
+      className="fixed inset-x-0 z-40 border-t border-rule bg-paper/95 backdrop-blur-sm md:hidden"
     >
-      {hasSection && (
-        <AccessoryTextButton
-          label="Section"
-          ariaLabel="Add section"
-          icon={<Plus className="size-3.5" aria-hidden />}
-          onClick={insertSection}
-        />
-      )}
-      {rhymePrefix !== null && (
-        <AccessoryTextButton
-          label="Rhymes"
-          onClick={() => openLookup(rhymePrefix)}
-        />
-      )}
-      {synonymPrefix !== null && (
-        <AccessoryTextButton
-          label="Synonyms"
-          onClick={() => openLookup(synonymPrefix)}
-        />
-      )}
-      {hasChecklist && (
-        <button
-          type="button"
-          aria-label="Checklist"
-          aria-pressed={state.isChecklist}
-          onMouseDown={keepEditorFocus}
-          onClick={toggleChecklist}
-          className={BAR_BUTTON}
-        >
-          <ListCheck className="size-4" aria-hidden />
-        </button>
-      )}
-      <button
-        type="button"
-        aria-label="Bold"
-        aria-pressed={state.bold}
-        onMouseDown={keepEditorFocus}
-        onClick={() => toggleStyle("bold")}
-        className={BAR_BUTTON}
+      <div
+        ref={scrollerRef}
+        onScroll={syncScrollHint}
+        className="flex scrollbar-none items-center gap-0.5 overflow-x-auto px-2 py-0.5"
       >
-        <BoldIcon className="size-4" aria-hidden />
-      </button>
-      <button
-        type="button"
-        aria-label="Italic"
-        aria-pressed={state.italic}
-        onMouseDown={keepEditorFocus}
-        onClick={() => toggleStyle("italic")}
-        className={BAR_BUTTON}
-      >
-        <ItalicIcon className="size-4" aria-hidden />
-      </button>
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {hasSection && (
+          <AccessoryTextButton
+            label="Section"
+            ariaLabel="Add section"
+            icon={<Plus className="size-3.5" aria-hidden />}
+            onClick={insertSection}
+          />
+        )}
+        {rhymePrefix !== null && (
+          <AccessoryTextButton
+            label="Rhymes"
+            onClick={() => openLookup(rhymePrefix)}
+          />
+        )}
+        {synonymPrefix !== null && (
+          <AccessoryTextButton
+            label="Synonyms"
+            onClick={() => openLookup(synonymPrefix)}
+          />
+        )}
+        {hasChecklist && (
+          <button
+            type="button"
+            aria-label="Checklist"
+            aria-pressed={state.isChecklist}
+            onMouseDown={keepEditorFocus}
+            onPointerDown={keepEditorFocus}
+            onClick={toggleChecklist}
+            className={BAR_BUTTON}
+          >
+            <ListCheck className="size-4" aria-hidden />
+          </button>
+        )}
         <button
           type="button"
-          aria-label="Undo"
-          disabled={!state.canUndo}
+          aria-label="Bold"
+          aria-pressed={state.bold}
           onMouseDown={keepEditorFocus}
-          onClick={undo}
+          onPointerDown={keepEditorFocus}
+          onClick={() => toggleStyle("bold")}
           className={BAR_BUTTON}
         >
-          <UndoIcon className="size-4" aria-hidden />
+          <BoldIcon className="size-4" aria-hidden />
         </button>
         <button
           type="button"
-          aria-label="Redo"
-          disabled={!state.canRedo}
+          aria-label="Italic"
+          aria-pressed={state.italic}
           onMouseDown={keepEditorFocus}
-          onClick={redo}
+          onPointerDown={keepEditorFocus}
+          onClick={() => toggleStyle("italic")}
           className={BAR_BUTTON}
         >
-          <RedoIcon className="size-4" aria-hidden />
+          <ItalicIcon className="size-4" aria-hidden />
         </button>
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            aria-label="Undo"
+            disabled={!state.canUndo}
+            onMouseDown={keepEditorFocus}
+            onPointerDown={keepEditorFocus}
+            onClick={undo}
+            className={BAR_BUTTON}
+          >
+            <UndoIcon className="size-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Redo"
+            disabled={!state.canRedo}
+            onMouseDown={keepEditorFocus}
+            onPointerDown={keepEditorFocus}
+            onClick={redo}
+            className={BAR_BUTTON}
+          >
+            <RedoIcon className="size-4" aria-hidden />
+          </button>
+        </div>
       </div>
+      <span
+        aria-hidden="true"
+        data-slot="scroll-hint"
+        data-visible={canScrollRight || undefined}
+        className={cn(
+          "pointer-events-none absolute inset-y-0 right-0 w-7 bg-linear-to-l from-paper via-paper/80 to-transparent motion-reveal",
+          canScrollRight ? "opacity-100" : "opacity-0"
+        )}
+      />
     </div>,
     document.body
   );
@@ -288,6 +338,7 @@ function AccessoryTextButton({
       type="button"
       aria-label={ariaLabel}
       onMouseDown={keepEditorFocus}
+      onPointerDown={keepEditorFocus}
       onClick={onClick}
       className={cn(
         BAR_BUTTON,
