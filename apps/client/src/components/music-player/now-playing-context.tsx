@@ -17,7 +17,7 @@ import {
   useState,
 } from "react";
 
-export type NowPlayingView = "player" | "queue" | "lab";
+export type NowPlayingView = "player" | "queue" | "lab" | "comments";
 
 type NowPlaying = NowPlayingState & {
   setOpen: (open: boolean) => void;

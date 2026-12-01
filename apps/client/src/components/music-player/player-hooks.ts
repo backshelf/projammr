@@ -186,20 +186,31 @@ export const useAnalysis = (wanted = true) => {
   }, [wanted, requestAnalysis]);
 };
 
+const selectLabLive = (s: PlayerSnapshot) => s.lab.phase === "live";
+
+/** Why Web Audio routing is active on a coarse-pointer device. */
+export type RoutedNoticeReason = "lab" | "analysis";
+
 /**
- * Whether the sheet's "Lab on" notice belongs on screen: routed audio on a
- * device with a lock screen to lose it, which only an explicit request (a
- * comparison, or an engaged Lab) can have caused.
+ * Why the sheet's screen-lock notice belongs on screen, or null when nothing
+ * needs announcing: `"lab"` while the Lab is live, `"analysis"` when playback
+ * is routed for live meters/visuals (`analysisOnTouch`) with the Lab off.
  */
-export function showsRoutedNotice(routed: boolean, coarse: boolean): boolean {
-  return routed && coarse;
+export function showsRoutedNotice(
+  routed: boolean,
+  coarse: boolean,
+  labLive: boolean
+): RoutedNoticeReason | null {
+  if (!routed || !coarse) return null;
+  return labLive ? "lab" : "analysis";
 }
 
 /** {@link showsRoutedNotice} against the live snapshot and pointer type. */
-export const useRoutedNotice = () => {
+export const useRoutedNotice = (): RoutedNoticeReason | null => {
   const routed = useRouted();
   const coarse = useCoarsePointer();
-  return showsRoutedNotice(routed, coarse);
+  const labLive = usePlayer(selectLabLive);
+  return showsRoutedNotice(routed, coarse, labLive);
 };
 
 /**
