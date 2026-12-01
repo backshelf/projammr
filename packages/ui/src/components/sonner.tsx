@@ -8,6 +8,7 @@ import {
   Loader,
 } from "@backshelf/icons";
 import { useHaptics } from "@workspace/ui/components/haptics";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
 import { Toaster as Sonner, useSonner, type ToasterProps } from "sonner";
@@ -50,6 +51,15 @@ function ToastHaptics() {
  */
 const Toaster = ({ theme, ...props }: ToasterProps) => {
   const { theme: nextTheme = "system" } = useTheme();
+  const isMobile = useIsMobile();
+  // Align toast offsets with the app's `<768px` phone tier (where `Dock`
+  // lives) instead of Sonner's hardcoded 600px breakpoint, clearing both the
+  // dock and the iOS soft keyboard.
+  const bottomOffset = {
+    bottom: isMobile
+      ? "calc(var(--dock, 0px) + var(--keyboard, 0px) + 1rem)"
+      : "calc(var(--dock, 0px) + 2rem)",
+  };
 
   return (
     <>
@@ -57,11 +67,8 @@ const Toaster = ({ theme, ...props }: ToasterProps) => {
       <Sonner
         theme={theme ?? (nextTheme as ToasterProps["theme"])}
         className="toaster group"
-        // A toast sits above whatever is docked to the bottom edge. --dock is
-        // 0px wherever there is none, so one expression covers every width;
-        // mobileOffset is sonner's own sub-600px inset, tightened to match.
-        offset={{ bottom: "calc(var(--dock) + 2rem)" }}
-        mobileOffset={{ bottom: "calc(var(--dock) + 1rem)" }}
+        offset={bottomOffset}
+        mobileOffset={bottomOffset}
         icons={{
           success: <CircleCheck className="size-4" />,
           info: <InfoCircle className="size-4" />,

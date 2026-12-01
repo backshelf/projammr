@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { THEME_ATTRIBUTE } from "@workspace/settings/appearance";
+import { PAPER_DARK, PAPER_LIGHT } from "@workspace/ui/lib/brand-colours";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { DEFAULT_EFFECTIVE_SETTINGS } from "@/lib/settings/effective";
 import {
@@ -7,6 +8,7 @@ import {
   SIGNED_OUT_ATTRIBUTE,
   storedTheme,
   storeTheme,
+  syncThemeColor,
   THEME_SCRIPT,
   THEME_STORAGE_KEY,
 } from "./script";
@@ -55,6 +57,9 @@ afterEach(() => {
   root.removeAttribute(THEME_ATTRIBUTE);
   root.removeAttribute(SIGNED_OUT_ATTRIBUTE);
   root.classList.remove("light", "dark");
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.remove();
+  }
   unstubAllGlobals();
 });
 
@@ -99,5 +104,21 @@ describe("THEME_SCRIPT", () => {
     expect(storedTheme()).toBe("dark");
     stubStorage({ [THEME_STORAGE_KEY]: "sepia" });
     expect(storedTheme()).toBeNull();
+  });
+
+  it("syncs <meta name='theme-color'> to PAPER_DARK / PAPER_LIGHT in both THEME_SCRIPT and syncThemeColor", () => {
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", PAPER_LIGHT);
+    document.head.append(meta);
+
+    runOn("system", true);
+    expect(meta.getAttribute("content")).toBe(PAPER_DARK);
+
+    runOn("light", true);
+    expect(meta.getAttribute("content")).toBe(PAPER_LIGHT);
+
+    syncThemeColor("dark");
+    expect(meta.getAttribute("content")).toBe(PAPER_DARK);
   });
 });

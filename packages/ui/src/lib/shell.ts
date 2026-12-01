@@ -48,29 +48,28 @@ export const CAPPED_CHILDREN =
   "[&>*]:mx-auto [&>*]:w-full [&>*]:max-w-(--column)";
 
 /** A plain page — settings, list pages, profile. No entity behind it, so no
- *  artwork and no rail; the column is the whole page. The bottom pad is the
- *  height of whatever chrome is docked to the bottom edge (`--dock`, zero
- *  above the phone tier), so the last row of a page always clears it. */
+ *  artwork and no rail; the column is the whole page. The bottom pad clears
+ *  both the phone dock (`--dock`) and the iOS soft keyboard (`--keyboard`),
+ *  and the horizontal gutters add landscape safe-area insets. */
 export const PAGE = [
-  "relative flex min-w-0 flex-col gap-11 px-(--gutter) pb-(--dock)",
+  "relative flex min-w-0 flex-col gap-11 pl-[calc(var(--gutter)+env(safe-area-inset-left))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--dock,0px)+var(--keyboard,0px))]",
   CAPPED_CHILDREN,
 ].join(" ");
 
 /** Wide tools — the list pages' tables, the settings panes — need the room
  *  their columns ask for, so they opt out of the reading measure. */
 export const PAGE_WIDE = [
-  "relative flex min-w-0 flex-col gap-11 px-(--gutter) pb-(--dock)",
+  "relative flex min-w-0 flex-col gap-11 pl-[calc(var(--gutter)+env(safe-area-inset-left))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--dock,0px)+var(--keyboard,0px))]",
   "[&>*]:mx-auto [&>*]:w-full [&>*]:max-w-none",
 ].join(" ");
 
 /** The scroll contract for a page wrapper that owns its own scroll container
  *  (as opposed to scrolling the document): fills its flex parent, scrolls
  *  vertically, and contains overscroll so a rubber-banding page doesn't drag
- *  the surface behind it along too. `scroll-pb-(--dock)` keeps the browser's
- *  own caret reveal and Next's `#id` `scrollIntoView` clear of the dock,
- *  rather than landing a focused field underneath it. */
+ *  the surface behind it along too. `scroll-pb` clears both the dock and the
+ *  soft keyboard so caret reveal and `#id` scrolling never land behind them. */
 export const SCROLL =
-  "h-full overflow-y-auto overscroll-y-contain scroll-pb-(--dock)";
+  "h-full overflow-y-auto overscroll-y-contain scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))]";
 
 /** A hover-revealed affordance, gated to pointers that can actually hover:
  *  on a touchscreen the control stays visible instead of hiding behind an

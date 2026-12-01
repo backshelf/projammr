@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { Theme } from "@workspace/settings/appearance";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { PAPER_DARK, PAPER_LIGHT } from "@workspace/ui/lib/brand-colours";
 import { createRoot } from "react-dom/client";
 import { THEME_STORAGE_KEY } from "@/lib/theme/script";
 import { stubColorScheme } from "@/lib/theme/test-support";
@@ -69,6 +70,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   root.classList.remove("light", "dark");
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.remove();
+  }
   write.mockClear();
   toastRefusedWrite.mockClear();
   unstubAllGlobals();
@@ -102,6 +106,18 @@ describe("AppThemeProvider's class on <html>", () => {
     act(() => scheme.setDark(false));
     expect(themeClasses()).toEqual(["light"]);
     expect(view.theme.resolvedTheme).toBe("light");
+    expect(
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.getAttribute("content")
+    ).toBe(PAPER_LIGHT);
+
+    act(() => scheme.setDark(true));
+    expect(
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.getAttribute("content")
+    ).toBe(PAPER_DARK);
   });
 
   it("replaces the head script's class when the saved theme differs", () => {

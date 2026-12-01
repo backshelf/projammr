@@ -5,6 +5,7 @@ import {
 } from "@/components/feedback/SettingsFeedback";
 import { SettingsFormatProvider } from "@/components/format/SettingsFormatProvider";
 import { ZoneCookie } from "@/components/format/ZoneCookie";
+import { KeyboardInsetSync } from "@/components/pwa/KeyboardInsetSync";
 import { OfflineBanner } from "@/components/pwa/OfflineBanner";
 import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration";
 import { AppThemeProvider } from "@/components/theme/AppThemeProvider";
@@ -198,6 +199,7 @@ export default async function RootLayout({
                       zone={format.zone}
                     >
                       <SettingsToaster />
+                      <KeyboardInsetSync />
                       <ServiceWorkerRegistration />
                       <ZoneCookie />
                       <OfflineBanner />

@@ -11,6 +11,7 @@ import {
   explicitTheme,
   storedTheme,
   storeTheme,
+  syncThemeColor,
   type ResolvedTheme,
 } from "@/lib/theme/script";
 import type { Theme } from "@workspace/settings/appearance";
@@ -87,6 +88,7 @@ function suspendTransitions(): () => void {
 }
 
 function applyTheme(resolved: ResolvedTheme) {
+  syncThemeColor(resolved);
   const { classList } = document.documentElement;
   const opposite = OPPOSITE[resolved];
   if (classList.contains(resolved) && !classList.contains(opposite)) return;

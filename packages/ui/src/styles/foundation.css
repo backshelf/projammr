@@ -197,6 +197,7 @@
   --tabbar: 0px;
   --miniplayer: 0px;
   --dock: 0px;
+  --keyboard: 0px;
 }
 
 @media (width < 768px) {
@@ -761,4 +762,32 @@
 :root[data-font="serif"] {
   --font-body: var(--font-system-serif);
   font-family: var(--font-body);
+}
+
+/* iOS Safari auto-zooms any editable control whose computed font-size is below
+   16px (1rem), including inputs under `data-text="sm"` where `--t-lead` drops
+   to 15px. Clamping on coarse pointers keeps the viewport steady while letting
+   larger display/title inputs keep their own scale step. */
+@media (pointer: coarse) {
+  :is(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="hidden"]
+    ),
+    textarea,
+    select,
+    [contenteditable]:not([contenteditable="false"])
+  ):not(
+    [class*="text-section"],
+    [class*="text-subtitle"],
+    [class*="text-title"],
+    [class*="text-display"]
+  ) {
+    font-size: max(1rem, var(--t-lead));
+  }
 }
