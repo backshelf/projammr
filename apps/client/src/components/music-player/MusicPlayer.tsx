@@ -22,6 +22,7 @@ import { hrefFromParsedRoute } from "@/lib/utils";
 import { ArrowsDiagonal, Playlist } from "@backshelf/icons";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useSidebar } from "@workspace/ui/components/sidebar";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 
@@ -61,11 +62,16 @@ const CARD_DETACHED = cn(
 );
 
 export const MusicPlayer = () => {
+  const isMobile = useIsMobile();
   const current = useCurrentTrack();
   const art = useCurrentArt();
   const { state } = useSidebar();
   const { setOpen, setView } = useNowPlaying();
   const labAltering = useLabAltering();
+
+  // Desktop-only surface: unmount on phones so it does not keep hidden
+  // artwork blur layers, grain layers, or rAF scrub listeners alive.
+  if (isMobile) return null;
 
   // A closed sidebar is what makes this a card: the panel it was part of is
   // gone, so it detaches from the corner.

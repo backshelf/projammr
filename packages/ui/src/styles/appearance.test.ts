@@ -371,4 +371,20 @@ describe("appearance stylesheet invariants", () => {
       "var(--font-system-serif)"
     );
   });
+
+  it("halts ambient wash drift and releases grain will-change on phones", () => {
+    const phoneMotion = files["motion.css"]!.filter(
+      (b) => b.context.join() === "@media (width < 768px)"
+    );
+    const halted = phoneMotion.find((b) =>
+      b.prelude.includes(".wash__lobe--deep")
+    );
+    expect(halted?.declarations.animation).toBe("none");
+
+    const grain = phoneMotion.find(
+      (b) =>
+        b.prelude.includes(".wash::after") && "will-change" in b.declarations
+    );
+    expect(grain?.declarations["will-change"]).toBe("auto");
+  });
 });

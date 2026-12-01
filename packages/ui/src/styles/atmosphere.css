@@ -64,6 +64,7 @@
   inset-inline: -12%;
   top: calc(-1 * var(--bleed));
   height: calc(var(--masthead-h) + var(--bleed));
+  contain: layout style paint;
   pointer-events: none;
   -webkit-mask-image: var(--fade);
   mask-image: var(--fade);

@@ -399,7 +399,7 @@ export function BulkActionsBar({
       {isMobile ? (
         <div
           data-slot="bulk-bar-mobile"
-          className="pointer-events-auto flex h-14 max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-lg border border-glass-edge bg-glass px-3 shadow-float backdrop-blur-[20px]"
+          className="pointer-events-auto flex h-14 max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-lg border border-glass-edge bg-glass px-3 shadow-float backdrop-blur-[20px] phone:backdrop-blur-md"
         >
           <span className="truncate text-small font-medium">{countLabel}</span>
 
@@ -597,7 +597,7 @@ export function BulkActionsBar({
           </Button>
         </div>
       ) : (
-        <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-lg border border-glass-edge bg-glass px-3 py-2 shadow-float backdrop-blur-[20px]">
+        <div className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-lg border border-glass-edge bg-glass px-3 py-2 shadow-float backdrop-blur-[20px] phone:backdrop-blur-md">
           <span className="text-small font-medium">{countLabel}</span>
 
           {canSelectAllMatching && !allMatching && (

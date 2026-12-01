@@ -69,7 +69,7 @@ export function ShareStickyTransport() {
             animate={"shown"}
             exit={"leaving"}
             className={cn(
-              "border-b border-glass-edge bg-glass pt-[env(safe-area-inset-top)] backdrop-blur-[20px] backdrop-saturate-[1.2]",
+              "border-b border-glass-edge bg-glass pt-[env(safe-area-inset-top)] backdrop-blur-[20px] backdrop-saturate-[1.2] phone:backdrop-blur-md",
               onArt && "on-art"
             )}
           >

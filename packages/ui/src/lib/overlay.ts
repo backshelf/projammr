@@ -39,7 +39,7 @@ export const MENU_LABEL =
  * blur costs a repaint per frame, so only the scrim's opacity moves.
  */
 export const BACKDROP =
-  "fixed inset-0 isolate z-50 bg-[oklch(0.09_0_0/55%)] select-none [-webkit-touch-callout:none] supports-backdrop-filter:backdrop-blur-sm dark:bg-[oklch(0_0_0/70%)]";
+  "fixed inset-0 isolate z-50 bg-[oklch(0.09_0_0/55%)] select-none [-webkit-touch-callout:none] supports-backdrop-filter:backdrop-blur-sm phone:supports-backdrop-filter:backdrop-blur-none dark:bg-[oklch(0_0_0/70%)]";
 
 /**
  * A centred modal panel. The centring is the CSS `translate` property, which

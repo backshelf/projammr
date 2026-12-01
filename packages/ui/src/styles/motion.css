@@ -79,7 +79,7 @@
 
 @media (width < 768px) {
   .masthead__art {
-    --art-blur: 32px;
+    --art-blur: 24px;
     --art-sat-mid: 2;
   }
 }
@@ -173,6 +173,10 @@
   }
 }
 
+.wave {
+  contain: layout style paint;
+}
+
 .wave i {
   display: block;
   width: 2px;
@@ -189,6 +193,12 @@
      sooner. */
   animation-delay: calc(var(--i, 0) / 160 * var(--dur-settle));
   transition: background 0.18s var(--ease-arrive);
+}
+
+@media (pointer: coarse) {
+  .wave i {
+    transition: none;
+  }
 }
 
 /* A set's skyline rises the way a waveform sweeps in, one gesture from the
@@ -271,18 +281,24 @@
   }
 }
 
-/* Phones get the same resting art as reduced motion: the ambient drift is a
-   loop nobody asked for, and it costs a small device a repaint of a blurred,
-   full-width field every frame. The page's entrance is untouched — it is a
-   single gesture, not ambient motion. The wash keeps its key light and drops
-   the second lobe rather than both: at this viewport the two lobes mostly
-   overlap, so the second one is redundant weight on a masked, full-viewport
-   layer rather than a visible feature. */
+/* Phones get the same resting art as reduced motion: ambient loops on full-
+   viewport masked or blurred layers keep mobile GPUs busy at 60fps even while
+   idle, heating the device and forcing backdrop-filter chrome to re-sample
+   every frame. The page's entrance is untouched — it is a single gesture, not
+   ambient motion. The wash keeps its key light and drops the second lobe
+   rather than both: at this viewport the two lobes mostly overlap, so the
+   second one is redundant weight on a masked, full-viewport layer. */
 @media (width < 768px) {
   .masthead__field,
+  .wash__lobe--deep,
   .wash::after,
   .grain-surface::after {
     animation: none;
+  }
+
+  .wash::after,
+  .grain-surface::after {
+    will-change: auto;
   }
 
   .wash__lobe--lift {

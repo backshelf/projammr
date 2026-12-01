@@ -681,10 +681,21 @@ export function createPlayerStore({
     frame = 0;
   }
 
+  // On coarse touch devices (including 120Hz phones), capping playhead writes
+  // to ~30fps keeps scrubbers and clocks smooth while cutting DOM work 2–4x.
+  const COARSE_FRAME_MS = 33;
+
   function startProgressLoop() {
     if (frame) return;
-    const tick = () => {
-      emitProgress(engine.time);
+    let lastEmit = -Infinity;
+    const tick = (now: number) => {
+      if (
+        !document.hidden &&
+        (!isCoarsePointer() || now - lastEmit >= COARSE_FRAME_MS)
+      ) {
+        lastEmit = now;
+        emitProgress(engine.time);
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);

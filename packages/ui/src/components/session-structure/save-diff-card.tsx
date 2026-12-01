@@ -131,7 +131,7 @@ export function SaveDiffCard({
     <Root
       data-slot="save-diff"
       className={cn(
-        "@container/save-diff flex min-w-0 flex-col gap-6 border-l border-glass-edge bg-glass p-6 backdrop-blur-[20px] backdrop-saturate-[1.2] phone:p-4",
+        "@container/save-diff flex min-w-0 flex-col gap-6 border-l border-glass-edge bg-glass p-6 backdrop-blur-[20px] backdrop-saturate-[1.2] phone:p-4 phone:backdrop-blur-md",
         className
       )}
     >

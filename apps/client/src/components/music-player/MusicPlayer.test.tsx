@@ -162,6 +162,24 @@ describe("MusicPlayer", () => {
       screen.queryByRole("button", { name: "Lab active, open Lab" })
     ).toBeNull();
   });
+
+  it("unmounts the desktop player card on phone viewports", () => {
+    const prev = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 375,
+    });
+    try {
+      const { container } = render(wrap(makeStore(track), <MusicPlayer />));
+      expect(container.querySelector("[data-bare]")).toBeNull();
+      expect(screen.queryByText("Nightfall")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: prev,
+      });
+    }
+  });
 });
 
 describe("MiniPlayer", () => {

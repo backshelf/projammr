@@ -179,7 +179,7 @@ function SheetOverlay({ className }: { className?: string }) {
         />
       }
       className={cn(
-        "fixed inset-0 z-50 bg-black/80 select-none [-webkit-touch-callout:none] supports-backdrop-filter:backdrop-blur-xs",
+        "fixed inset-0 z-50 bg-black/80 select-none [-webkit-touch-callout:none] supports-backdrop-filter:backdrop-blur-xs phone:supports-backdrop-filter:backdrop-blur-none",
         className
       )}
     />
