@@ -401,4 +401,34 @@ describe("BranchGraph", () => {
     expect(unloadedBtn.getAttribute("aria-label")).toContain("merge commit");
     expect(unloadedBtn.textContent).toContain("merge");
   });
+
+  it("expands branch lane chips and commit rows to 44px on coarse pointers", () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      render(
+        <BranchGraph
+          commits={COMMITS}
+          branches={BRANCHES}
+          activeBranch="main"
+          format={format}
+          asOf={asOf}
+          onCompare={() => {}}
+          onSelectBranch={() => {}}
+        />
+      );
+      const chip = screen.getByRole("button", { name: "alt-mix" });
+      expect(chip.className).toContain("coarse:min-h-11");
+      const row = document.querySelector(`[data-commit="${C_ALT_2.id}"]`)!
+        .parentElement as HTMLElement;
+      expect(row.style.height).toBe("44px");
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
 });

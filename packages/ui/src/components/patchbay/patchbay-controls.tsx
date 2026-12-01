@@ -1,5 +1,6 @@
 "use client";
 
+import { Anchor, type LinkComponent } from "@workspace/ui/components/anchor";
 import { FloatingNote } from "@workspace/ui/components/floating-note";
 import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
@@ -18,8 +19,13 @@ import {
 } from "react";
 
 /** What the note says of the node it is anchored to, read off the node's own
- *  text so the leaf never needs the data. */
-type Note = { anchor: HTMLElement; label: string; meta: string | null };
+ *  text and link so the leaf never needs the data. */
+type Note = {
+  anchor: HTMLElement;
+  label: string;
+  meta: string | null;
+  href: string | null;
+};
 
 /** What holds a node lit, strongest first: a pin, the pointer, focus. */
 type Holds = {
@@ -123,15 +129,26 @@ function noteOf(node: HTMLElement): Note {
     anchor: node,
     label: node.querySelector("[data-pb-label]")?.textContent ?? "",
     meta: node.querySelector("[data-pb-meta]")?.textContent ?? null,
+    href:
+      node.querySelector<HTMLAnchorElement>("a[href]")?.getAttribute("href") ??
+      null,
   };
 }
 
-function NoteBody({ note }: { note: Note }) {
+function NoteBody({ note, link: Link }: { note: Note; link?: LinkComponent }) {
   return (
     <div className="flex max-w-72 flex-col gap-0.5 px-3 py-2 text-small break-all">
       <span className="text-ink">{note.label}</span>
       {note.meta && (
         <span className="text-micro text-ink-soft">{note.meta}</span>
+      )}
+      {Link && note.href && (
+        <Link
+          href={note.href}
+          className="mt-1 inline-flex min-h-11 items-center self-start text-micro text-ink underline-offset-2 hover:text-art hover:underline focus-visible:underline"
+        >
+          Open {note.label}
+        </Link>
       )}
     </div>
   );
@@ -153,9 +170,11 @@ function NoteBody({ note }: { note: Note }) {
  * opens the same words in a popover.
  */
 export function PatchbayControls({
+  link = Anchor,
   className,
   children,
 }: {
+  link?: LinkComponent;
   className?: string;
   children: ReactNode;
 }) {
@@ -255,6 +274,11 @@ export function PatchbayControls({
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const node = nodeOf(event.target);
     if (!node) return;
+    // On coarse pointers, the first tap pins and lights the node's cables
+    // rather than navigating away; the link moves into the open popover.
+    if (coarse && (event.target as Element | null)?.closest("a[href]")) {
+      event.preventDefault();
+    }
     if (holdsRef.current.pinned === node) {
       // Letting go also drops the focus the tap gave the node: a touch focuses
       // after its pointer is up, so `pressing` never kept that focus out.
@@ -326,7 +350,7 @@ export function PatchbayControls({
               finalFocus={false}
               className="w-auto max-w-72 gap-0 p-0"
             >
-              <NoteBody note={note} />
+              <NoteBody note={note} link={link} />
             </PopoverContent>
           )}
         </Popover>

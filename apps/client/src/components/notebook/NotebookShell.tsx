@@ -35,10 +35,12 @@ export const useNotebook = () => use(NotebookContext);
  */
 export function NotebookShell({
   summaries,
+  topStrip,
   list,
   children,
 }: {
   summaries: NoteSummary[];
+  topStrip?: ReactNode;
   list: ReactNode;
   children: ReactNode;
 }) {
@@ -47,26 +49,36 @@ export function NotebookShell({
 
   return (
     <NotebookContext value={notebook}>
-      <div
-        className={
-          "grid h-full min-h-0 grid-cols-1 pb-(--dock) md:grid-cols-[20rem_minmax(0,1fr)]"
-        }
-      >
-        <ScrollRoot
-          pane="notes"
-          className={cn(
-            "border-rule bg-paper-sunk md:block md:border-r",
-            editorOpen && "hidden"
-          )}
+      <div className={"flex h-full min-h-0 flex-col"}>
+        {topStrip && (
+          <div className={cn("shrink-0 md:hidden", editorOpen && "hidden")}>
+            {topStrip}
+          </div>
+        )}
+        <div
+          className={
+            "grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[20rem_minmax(0,1fr)]"
+          }
         >
-          {list}
-        </ScrollRoot>
-        <ScrollRoot
-          pane="note"
-          className={cn("md:block", !editorOpen && "hidden")}
-        >
-          {children}
-        </ScrollRoot>
+          <ScrollRoot
+            pane="notes"
+            className={cn(
+              "scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))] border-rule bg-paper-sunk md:block md:border-r",
+              editorOpen && "hidden"
+            )}
+          >
+            {list}
+          </ScrollRoot>
+          <ScrollRoot
+            pane="note"
+            className={cn(
+              "scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+3.5rem)] md:block",
+              !editorOpen && "hidden"
+            )}
+          >
+            {children}
+          </ScrollRoot>
+        </div>
       </div>
     </NotebookContext>
   );

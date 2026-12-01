@@ -146,4 +146,19 @@ describe("OrderedListControl", () => {
       )
     );
   });
+
+  it("uses responsive max-w-72 container and side-by-side coarse touch targets for move buttons", () => {
+    mount(definition.default);
+    const group = screen.getByRole("group");
+    expect(group.className).toContain("w-full");
+    expect(group.className).toContain("max-w-72");
+    expect(group.className).not.toContain(" w-72 ");
+
+    const up = screen.getByRole("button", { name: "Move Tracks up" });
+    const down = screen.getByRole("button", { name: "Move Tracks down" });
+    expect(up.className).toContain("coarse:size-11");
+    expect(down.className).toContain("coarse:size-11");
+    expect(up.parentElement?.className).toContain("coarse:gap-2");
+    expect(up.parentElement?.className).not.toContain("flex-col");
+  });
 });

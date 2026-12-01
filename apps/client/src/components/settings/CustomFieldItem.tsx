@@ -80,20 +80,20 @@ export function CustomFieldItem({
             aria-label={`Reorder ${field.name}`}
             role="button"
             tabIndex={0}
-            className="shrink-0 cursor-grab touch-none text-ink-soft hover:text-ink"
+            className="inline-flex shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-ink-soft hover:text-ink coarse:size-11"
           >
             <GripVertical size={16} />
           </span>
         )
       }
       actions={
-        <>
+        <span className="flex shrink-0 items-center gap-1 coarse:gap-2">
           <button
             type="button"
             aria-label={`Move ${field.name} up`}
             disabled={!canMoveUp}
             onClick={() => onMove(-1)}
-            className="text-ink-soft hover:text-ink disabled:opacity-30"
+            className="inline-flex size-6 items-center justify-center rounded-sm text-ink-soft hover:text-ink disabled:opacity-30 coarse:size-11"
           >
             <ChevronUp size={14} />
           </button>
@@ -102,11 +102,11 @@ export function CustomFieldItem({
             aria-label={`Move ${field.name} down`}
             disabled={!canMoveDown}
             onClick={() => onMove(1)}
-            className="text-ink-soft hover:text-ink disabled:opacity-30"
+            className="inline-flex size-6 items-center justify-center rounded-sm text-ink-soft hover:text-ink disabled:opacity-30 coarse:size-11"
           >
             <ChevronDown size={14} />
           </button>
-        </>
+        </span>
       }
       remove={
         <>

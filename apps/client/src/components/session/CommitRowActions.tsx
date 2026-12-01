@@ -2,13 +2,21 @@
 
 import { AppLink } from "@/components/navigation/AppLink";
 import { useCopied } from "@/hooks/use-copied";
-import { Check } from "@backshelf/icons";
+import { Check, DotsHorizontal } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@workspace/ui/components/dropdown-menu";
+import { IconButton } from "@workspace/ui/components/icon-button";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import {
   compareHref,
   ditCheckoutCommand,
@@ -137,6 +145,70 @@ export function CommitRowActions({
   canEdit: boolean;
   restoreOn: string | null;
 }) {
+  const coarse = useCoarsePointer();
+  const { copied, copy } = useCopied();
+  const hasSamplesZip = offersSamplesZip(commit.samplesHeld);
+
+  if (coarse) {
+    // On touch devices, omit desktop-only `projammr://` restore and fold
+    // secondary actions into one menu so buttons never wrap with overlapping
+    // touch halos.
+    return (
+      <>
+        <Button variant="ghost" size="xs" asChild>
+          <AppLink
+            href={compareHref(
+              historyHref,
+              commit.baselineSaveId,
+              commit.saveId
+            )}
+            scroll={false}
+            aria-label={`Compare commit ${commit.shortId}`}
+          >
+            Compare
+          </AppLink>
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton
+              aria-label={`More actions for commit ${commit.shortId}`}
+            >
+              <DotsHorizontal />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem asChild>
+              <a
+                href={`/api/commits/${commit.id}/set`}
+                download
+                aria-label={`Download set as of commit ${commit.shortId}`}
+              >
+                Download set
+              </a>
+            </DropdownMenuItem>
+            {hasSamplesZip && (
+              <DropdownMenuItem asChild>
+                <a
+                  href={`/api/commits/${commit.id}/archive`}
+                  download
+                  aria-label={`Download commit ${commit.shortId} with samples, ${samplesIncluded(commit.samplesHeld, commit.samplesReferenced)}`}
+                >
+                  Download with samples
+                </a>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onSelect={() => copy(ditCheckoutCommand(commit.hash))}
+              aria-label={`Copy dit command for commit ${commit.shortId}`}
+            >
+              {copied ? "Copied" : "Copy dit command"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>
+    );
+  }
+
   return (
     <>
       <Tooltip>
@@ -171,7 +243,7 @@ export function CommitRowActions({
         </TooltipTrigger>
         <TooltipContent>{commitDownloadTip(commit)}</TooltipContent>
       </Tooltip>
-      {offersSamplesZip(commit.samplesHeld) && (
+      {hasSamplesZip && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="xs" asChild>

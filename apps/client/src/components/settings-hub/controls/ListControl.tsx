@@ -34,17 +34,18 @@ export function ListControl({
       role="group"
       aria-labelledby={labelIdOf(id)}
       aria-describedby={describedByOf(id)}
-      className="flex w-72 flex-col gap-1.5"
+      className="flex w-full max-w-72 min-w-0 flex-col gap-1.5"
     >
       {value.map((entry, index) => (
         // eslint-disable-next-line @eslint-react/no-array-index-key -- an entry has no identity besides its place in the list
-        <span key={index} className="flex items-center gap-1">
+        <span key={index} className="flex min-w-0 items-center gap-1">
           <Input
             value={entry}
             disabled={disabled}
             spellCheck={false}
             aria-label={`${definition.label}, entry ${index + 1}`}
             onChange={(event) => set(index, event.target.value)}
+            className="min-w-0 flex-1"
           />
           <IconButton
             type="button"

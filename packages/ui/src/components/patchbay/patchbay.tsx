@@ -170,15 +170,20 @@ export function Patchbay({
   link?: LinkComponent;
 }) {
   const row = PATCHBAY_ROW_PX;
-  const height = Math.max(layout.left.length, layout.right.length) * row;
+  const rows = Math.max(layout.left.length, layout.right.length);
+  const height = rows * row;
   const centre = (index: number) => (index + 0.5) * row;
   const middle = BAY_WIDTH / 2;
 
   return (
     <div
       data-pb-root=""
-      className="group/patchbay grid grid-cols-[minmax(0,1fr)_minmax(2.5rem,6rem)_minmax(0,1fr)] text-small"
-      style={{ "--pb-row": `${row}px` } as CSSProperties}
+      className="group/patchbay grid grid-cols-[minmax(0,1fr)_minmax(2.5rem,6rem)_minmax(0,1fr)] text-small [--pb-row:24px] coarse:[--pb-row:44px]"
+      style={
+        {
+          "--pb-rows": String(rows),
+        } as CSSProperties
+      }
     >
       <Rail
         side="left"
@@ -196,7 +201,7 @@ export function Patchbay({
           viewBox={`0 0 ${BAY_WIDTH} ${Math.max(height, 1)}`}
           preserveAspectRatio="none"
           className="block w-full fill-none stroke-ink-faint"
-          style={{ height: `${height}px` }}
+          style={{ height: "calc(var(--pb-rows) * var(--pb-row))" }}
         >
           {layout.cables.map((cable) => {
             const left = layout.left[cable.left];

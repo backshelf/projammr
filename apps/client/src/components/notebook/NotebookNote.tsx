@@ -19,11 +19,13 @@ export function NotebookNote(props: NoteSource) {
       surface={"notebook"}
       layout={({ status, menu, editor }) => (
         <div
-          className={"flex min-h-full w-full max-w-full flex-col px-(--gutter)"}
+          className={
+            "flex min-h-full w-full max-w-full flex-col px-(--gutter) pb-[calc(var(--dock,0px)+var(--keyboard,0px)+3.5rem)] md:pb-11"
+          }
         >
           <div
             className={
-              "sticky top-0 z-10 -mx-(--gutter) flex items-center justify-between gap-3 border-b border-rule bg-paper/95 px-(--gutter) py-2 backdrop-blur-sm"
+              "sticky top-0 z-10 -mx-(--gutter) flex min-h-11 items-center justify-between gap-3 border-b border-rule bg-paper/95 px-(--gutter) pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 backdrop-blur-sm md:pt-2"
             }
           >
             <AppLink

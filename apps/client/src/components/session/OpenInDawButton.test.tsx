@@ -37,4 +37,22 @@ describe("OpenInDawButton", () => {
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
   });
+
+  it("renders nothing on coarse touch pointers where desktop deep-links cannot run", () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { container } = render(
+        <OpenInDawButton sessionId={9} holder={{ name: "studio" }} />
+      );
+      expect(container.innerHTML).toBe("");
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
 });

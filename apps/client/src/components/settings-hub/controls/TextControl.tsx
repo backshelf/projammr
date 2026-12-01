@@ -32,13 +32,13 @@ export function TextControl({
     <Textarea
       {...field}
       onChange={(event) => onChange(event.target.value)}
-      className="w-72"
+      className="w-full max-w-72 min-w-0"
     />
   ) : (
     <Input
       {...field}
       onChange={(event) => onChange(event.target.value)}
-      className="w-48"
+      className="w-full max-w-48 min-w-0"
     />
   );
 }

@@ -7,7 +7,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
+import { isCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { compareHref, type LogSave } from "@workspace/ui/lib/commit-log";
+import { toast } from "sonner";
 
 /**
  * Why a save's set cannot be downloaded, or null when it can. A pruned save's
@@ -89,7 +91,10 @@ export function SaveRowActions({
               size="xs"
               aria-disabled="true"
               aria-label="Download set, unavailable"
-              onClick={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.preventDefault();
+                if (isCoarsePointer()) toast.info(reason);
+              }}
             >
               Download set
             </Button>

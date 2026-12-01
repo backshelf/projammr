@@ -6,7 +6,7 @@ import { cn } from "@workspace/ui/lib/utils";
  *  section. The placeholder and the drawing share it, so nothing shifts when
  *  the drawing arrives. */
 export const CONSTELLATION_FRAME =
-  "relative h-[min(70vh,720px)] border-y border-rule phone:h-[60vh]";
+  "relative h-[min(70vh,720px)] touch-pan-y border-y border-rule phone:h-[60vh]";
 
 /** Holds the web's place while it streams in or its renderer loads. */
 export function ConstellationPlaceholder({

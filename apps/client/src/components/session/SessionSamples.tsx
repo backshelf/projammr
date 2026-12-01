@@ -88,7 +88,7 @@ export function SessionSamples({
                   href={download}
                   download
                   aria-label={`Download ${name}`}
-                  className="shrink-0 rounded-sm text-micro text-ink-soft outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+                  className="shrink-0 rounded-sm text-micro text-ink-soft outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ring/30 coarse:inline-flex coarse:min-h-11 coarse:items-center"
                 >
                   Download
                 </a>
@@ -103,7 +103,7 @@ export function SessionSamples({
                     },
                     defaults
                   )}
-                  className="shrink-0 rounded-sm text-micro text-ink-soft outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+                  className="shrink-0 rounded-sm text-micro text-ink-soft outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ring/30 coarse:inline-flex coarse:min-h-11 coarse:items-center"
                 >
                   in {others} other {others === 1 ? "set" : "sets"}
                   <span className="sr-only"> using {name}</span>

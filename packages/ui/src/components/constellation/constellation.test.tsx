@@ -348,4 +348,41 @@ describe("Constellation", () => {
     });
     expect(getByText("Your browser can't draw the web.")).toBeTruthy();
   });
+
+  it("guards single-finger page scroll on coarse pointers until tapped and releases on Done or outside tap", async () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { canvas, getByRole, queryByRole } = renderWeb();
+      expect(canvas.className).toContain("pointer-events-none");
+      const explore = getByRole("button", { name: "Tap to explore" });
+      expect(queryByRole("button", { name: "Done" })).toBeNull();
+
+      fireEvent.click(explore);
+      expect(canvas.className).not.toContain("pointer-events-none");
+      expect(canvas.className).toContain("touch-none");
+      expect(queryByRole("button", { name: "Tap to explore" })).toBeNull();
+
+      sigma.emit("clickNode", { node: "2" });
+      const note = await waitFor(() => popover()!);
+      const link = note.querySelector("a")!;
+      expect(link.className).toContain("coarse:min-h-11");
+
+      fireEvent.click(getByRole("button", { name: "Done" }));
+      expect(canvas.className).toContain("pointer-events-none");
+      expect(getByRole("button", { name: "Tap to explore" })).toBeTruthy();
+
+      fireEvent.click(getByRole("button", { name: "Tap to explore" }));
+      expect(canvas.className).not.toContain("pointer-events-none");
+      fireEvent.pointerDown(document.body);
+      expect(canvas.className).toContain("pointer-events-none");
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
 });

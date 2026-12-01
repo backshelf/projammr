@@ -13,6 +13,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 
 export function OpenInDawButton({
   sessionId,
@@ -26,8 +27,13 @@ export function OpenInDawButton({
   compact?: boolean;
 }) {
   const open = useOpenDeepLink();
+  const coarse = useCoarsePointer();
   const { href, tooltip } = openInDawTarget(sessionId, holder, branch);
   const disabled = href == null;
+
+  // `projammr://` hands off to the desktop dit app, which cannot run on touch
+  // devices and would trigger an invalid-address error in mobile browsers.
+  if (coarse) return null;
 
   const openInDaw = () => {
     if (!disabled) open(href);
@@ -38,6 +44,7 @@ export function OpenInDawButton({
       aria-disabled={disabled || undefined}
       onClick={openInDaw}
       aria-label="Open in DAW"
+      className="coarse:hidden"
     >
       <ExternalLink />
     </IconButton>
@@ -46,6 +53,7 @@ export function OpenInDawButton({
       variant="outline"
       aria-disabled={disabled || undefined}
       onClick={openInDaw}
+      className="coarse:hidden"
     >
       <ExternalLink data-icon="inline-start" />
       Open in DAW
