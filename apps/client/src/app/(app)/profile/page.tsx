@@ -1,5 +1,5 @@
 import ProfilePage from "@/components/auth/ProfilePage";
-import { TopStrip } from "@/components/dock/TopStrip";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { getInstance } from "@/actions/instance";
 import { getMyHeatmap } from "@/actions/me";
 import { cachedFormatters } from "@/lib/formatters";
@@ -43,7 +43,7 @@ export default async function Page() {
 
   return (
     <div className={"flex h-full min-h-0 flex-col"}>
-      <Suspense fallback={<div className={"min-h-11 md:hidden"} aria-hidden />}>
+      <Suspense fallback={<TopStripFallback />}>
         <TopStrip back />
       </Suspense>
       <div className={"min-h-0 flex-1"}>

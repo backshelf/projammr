@@ -3,6 +3,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
+import { useDismissBack } from "@workspace/ui/hooks/use-dismiss-back";
 import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { AnimatePresence, m, OPTICAL } from "@workspace/ui/lib/motion";
 import {
@@ -26,6 +27,8 @@ import * as React from "react";
 
 type AsChild = { asChild?: boolean };
 
+const DialogDismissContext = React.createContext<(() => void) | null>(null);
+
 function Dialog({
   children,
   open,
@@ -45,11 +48,25 @@ function Dialog({
     onOpenChange,
     onOpenChangeComplete,
   });
+
+  const { onOpenChange: rootOnOpenChange } = rootProps;
+  const dismiss = React.useCallback(() => {
+    rootOnOpenChange(false, {
+      reason: "escape-key",
+      isCanceled: false,
+      cancel: () => {},
+      allowPropagation: () => {},
+      preventUnmountOnClose: () => {},
+    } as unknown as DialogPrimitive.Root.ChangeEventDetails);
+  }, [rootOnOpenChange]);
+
   return (
     <DialogPrimitive.Root {...props} {...rootProps}>
-      <OverlayPresenceContext value={presence}>
-        {children}
-      </OverlayPresenceContext>
+      <DialogDismissContext value={dismiss}>
+        <OverlayPresenceContext value={presence}>
+          {children}
+        </OverlayPresenceContext>
+      </DialogDismissContext>
     </DialogPrimitive.Root>
   );
 }
@@ -113,6 +130,7 @@ function DialogContent({
   showCloseButton = true,
   entrance = "pop",
   modalScope = true,
+  dismissOnBack = true,
   ...props
 }: Omit<DialogPrimitive.Popup.Props, "className" | "render"> & {
   className?: string;
@@ -125,13 +143,17 @@ function DialogContent({
    * key that closes the palette.
    */
   modalScope?: boolean;
+  /** Whether hardware/gesture Back dismisses the dialog. */
+  dismissOnBack?: boolean;
 }) {
   const { open, onExitComplete } = useOverlayPresence("DialogContent");
+  const dismiss = React.use(DialogDismissContext);
   const popupRef = React.useRef<HTMLDivElement>(null);
   useModalScope(modalScope && open, {
     confirm: () =>
       popupRef.current?.querySelector<HTMLFormElement>("form")?.requestSubmit(),
   });
+  useDismissBack(open, () => dismiss?.(), dismissOnBack && dismiss !== null);
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (

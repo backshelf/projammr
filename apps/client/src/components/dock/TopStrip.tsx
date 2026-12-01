@@ -1,19 +1,31 @@
 import { AccountSheet } from "@/components/dock/AccountSheet";
+import { BackLink } from "@/components/dock/BackLink";
 import { ProjectSwitcherSheet } from "@/components/dock/ProjectSwitcherSheet";
 import { QuickCreateSheet } from "@/components/dock/QuickCreateSheet";
 import { JobsTraySheet } from "@/components/jobs/JobsTray";
-import { AppLink } from "@/components/navigation/AppLink";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedShellData } from "@/lib/server-data";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import { ChevronLeft } from "@backshelf/icons";
 import type { MemberRole, Project } from "@workspace/api/api";
-import { LABEL } from "@workspace/ui/lib/shell";
-import { cn } from "@workspace/ui/lib/utils";
 
 type ProjectSummary = Pick<Project, "id" | "name" | "image"> & {
   role?: MemberRole;
 };
+
+/**
+ * Placeholder rendered while `TopStrip` streams in, holding the same top
+ * safe-area inset so the page below never jumps vertically on hydration.
+ */
+export function TopStripFallback() {
+  return (
+    <div
+      className={
+        "min-h-11 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] md:hidden [[data-offline]_&]:pt-0"
+      }
+      aria-hidden
+    />
+  );
+}
 
 /**
  * The phone's top chrome: the project switcher on the left, the account menu
@@ -28,7 +40,8 @@ type ProjectSummary = Pick<Project, "id" | "name" | "image"> & {
  *
  * `back` is for the pages outside any project (`/profile`, `/project/new`):
  * an installed PWA has no browser chrome to go back with, so the name slot
- * becomes a link to the last project instead of the switcher trigger.
+ * becomes a back affordance that uses history back within the app and falls
+ * back to the last project on cold landings.
  */
 export async function TopStrip({
   project,
@@ -42,15 +55,18 @@ export async function TopStrip({
   const canEdit = activeProject?.role
     ? roleSatisfies(activeProject.role, "editor")
     : false;
+  const backHref = currentProject
+    ? hrefFromParsedRoute({ kind: "project" }, currentProject.id)
+    : "/";
 
   return (
     <div
       className={
-        "flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-rule bg-paper px-(--gutter) pt-[env(safe-area-inset-top)] md:hidden"
+        "flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pl-[calc(var(--gutter)+env(safe-area-inset-left))] select-none [-webkit-touch-callout:none] md:hidden [[data-offline]_&]:pt-0"
       }
     >
       {back ? (
-        <BackLink target={currentProject} />
+        <BackLink href={backHref} />
       ) : (
         <ProjectSwitcherSheet
           projects={projects}
@@ -68,21 +84,5 @@ export async function TopStrip({
         {user && <AccountSheet user={user} />}
       </div>
     </div>
-  );
-}
-
-function BackLink({ target }: { target?: ProjectSummary }) {
-  const href = target
-    ? hrefFromParsedRoute({ kind: "project" }, target.id)
-    : "/";
-
-  return (
-    <AppLink
-      href={href}
-      className={cn(LABEL, "flex min-h-11 items-center gap-1 text-ink")}
-    >
-      <ChevronLeft className={"size-4"} />
-      Back
-    </AppLink>
   );
 }

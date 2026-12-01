@@ -4,7 +4,7 @@ import type { TabContext } from "@/components/dock/tabs";
 import { useCurrentProjectId } from "@/components/dock/CurrentProjectProvider";
 import { useCurrentRoute } from "@/hooks/use-current-route";
 import { isSettingsPath, settingsProjectId } from "@/lib/settings/href";
-import { isNotesPath } from "@/lib/utils";
+import { isNotesPath, PROJECTS_HREF } from "@/lib/utils";
 import { usePathname } from "next/navigation";
 import { useMemo } from "react";
 
@@ -13,9 +13,9 @@ import { useMemo } from "react";
  * route's own, else the `currentProject` cookie), the parsed route within a
  * project, and the raw pathname the Notes tab matches directly. In the
  * settings hub the project in scope is the one its Project section names,
- * else the cookie's. `null` outside `/project/:id`, `/notes` and `/settings`,
- * where the dock has nothing to show — `/profile`, `/`, `/invite/*`,
- * `/project/new`.
+ * else the cookie's. `null` outside `/project/:id`, `/projects`, `/notes` and
+ * `/settings`, where the dock has nothing to show — `/profile`, `/`,
+ * `/invite/*`, `/project/new`.
  */
 export function useTabContext(): TabContext | null {
   const pathname = usePathname();
@@ -25,6 +25,10 @@ export function useTabContext(): TabContext | null {
   return useMemo(() => {
     if (current) {
       return { projectId: current.projectId, route: current.route, pathname };
+    }
+
+    if (pathname === PROJECTS_HREF) {
+      return { projectId: cookieProjectId, route: null, pathname };
     }
 
     if (isNotesPath(pathname)) {

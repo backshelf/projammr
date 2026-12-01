@@ -1,5 +1,5 @@
 import { cn } from "@workspace/ui/lib/utils";
-import { TopStrip } from "@/components/dock/TopStrip";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { HomeProjectList } from "@/components/home/HomeProjectList";
 import { AppLink } from "@/components/navigation/AppLink";
 import { cachedMyProjects } from "@/lib/server-data";
@@ -20,7 +20,7 @@ export default async function Page() {
 
   return (
     <div className={"flex h-full min-h-0 flex-col"}>
-      <Suspense fallback={<div className={"min-h-11 md:hidden"} aria-hidden />}>
+      <Suspense fallback={<TopStripFallback />}>
         <TopStrip />
       </Suspense>
       {projects.length === 0 ? (

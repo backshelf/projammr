@@ -61,11 +61,13 @@ function CommandDialog({
   description = "Search, or run a command",
   children,
   className,
+  dismissOnBack = true,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
   description?: string;
   className?: string;
+  dismissOnBack?: boolean;
 }) {
   const isMobile = useIsMobile();
   return (
@@ -78,6 +80,7 @@ function CommandDialog({
         // field, which a modal push would prevent by silencing the global
         // scope.
         modalScope={false}
+        dismissOnBack={dismissOnBack}
         className={cn(
           "top-[12vh] max-w-[calc(100%-2rem)] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl",
           // `--keyboard` (Dock.tsx) shrinks the palette off `100dvh` on iOS,
@@ -141,7 +144,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "max-h-[min(24rem,60vh)] scroll-py-2 overflow-x-hidden overflow-y-auto overscroll-contain p-2 outline-none",
+        "max-h-[min(24rem,60vh)] scroll-py-2 overflow-x-hidden overflow-y-auto overscroll-contain p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] outline-none [[data-keyboard]_&]:pb-2",
         "phone:max-h-none phone:flex-1",
         className
       )}

@@ -1,5 +1,6 @@
 import { ProjectCookieUpdater } from "@/components/auth/ProjectCookieUpdater";
-import { TopStrip } from "@/components/dock/TopStrip";
+import { DockProjectRole } from "@/components/dock/DockContext";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { JobsRole } from "@/components/jobs/JobsProvider";
 import { SettingsFormatProvider } from "@/components/format/SettingsFormatProvider";
 import { cachedProject, currentProjectIdCookie } from "@/lib/server-data";
@@ -47,16 +48,13 @@ export default async function ProjectLayout({ params, children }: Props) {
         <PoliciesProvider policies={policies}>
           <SettingsFormatProvider prefs={format.prefs} zone={format.zone}>
             <JobsRole projectId={project.id} role={project.role} />
+            <DockProjectRole projectId={project.id} role={project.role} />
             <ProjectCookieUpdater
               projectId={project.id}
               cookieProjectId={cookieProjectId}
             >
               <div className={"flex h-full min-h-0 flex-col"}>
-                <Suspense
-                  fallback={
-                    <div className={"min-h-11 md:hidden"} aria-hidden />
-                  }
-                >
+                <Suspense fallback={<TopStripFallback />}>
                   <TopStrip project={project} />
                 </Suspense>
                 <div className={"min-h-0 flex-1"}>{children}</div>

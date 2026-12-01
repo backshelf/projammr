@@ -13,6 +13,7 @@ import {
   useReducedMotion,
   type Variants,
 } from "@workspace/ui/lib/motion";
+import { useDismissBack } from "@workspace/ui/hooks/use-dismiss-back";
 import { useModalScope } from "@workspace/ui/lib/modal-scope";
 import { composeRender } from "@workspace/ui/lib/overlay";
 import {
@@ -49,6 +50,8 @@ type SheetContextValue = {
   place: (placement: SheetPlacement) => void;
   /** Whether the last close was a swipe, for an exit that has less to do. */
   closedBySwipe: () => boolean;
+  /** Closes the sheet (used by hardware/gesture Back dismissal). */
+  dismiss: () => void;
 };
 
 const SheetContext = React.createContext<SheetContextValue | null>(null);
@@ -104,9 +107,24 @@ function Sheet({
     if (presence.open) swipedRef.current = false;
   }, [presence.open]);
 
+  const { onOpenChange: rootOnOpenChange } = rootProps;
+  const dismiss = React.useCallback(() => {
+    rootOnOpenChange(false, {
+      reason: "escape-key",
+      isCanceled: false,
+      cancel: () => {},
+      allowPropagation: () => {},
+      preventUnmountOnClose: () => {},
+    } as unknown as SheetPrimitive.Root.ChangeEventDetails);
+  }, [rootOnOpenChange]);
+
   const sheet = React.useMemo<SheetContextValue>(
-    () => ({ place: setPlacement, closedBySwipe: () => swipedRef.current }),
-    []
+    () => ({
+      place: setPlacement,
+      closedBySwipe: () => swipedRef.current,
+      dismiss,
+    }),
+    [dismiss]
   );
 
   return (
@@ -193,10 +211,11 @@ function SheetHandle({ className, ...props }: React.ComponentProps<"div">) {
  * that tailwind-merge treats as overriding `pb`, and any inset that did win
  * would swallow the padding the consumer asked for. The spacer is a flex item
  * no padding class can address, so the clearance and the consumer's own
- * padding add up.
+ * padding add up. Collapses to 0 while the soft keyboard is up so a lifted
+ * bottom sheet sits flush above the keyboard.
  */
 const EDGE_SPACER =
-  "after:block after:h-[env(safe-area-inset-bottom)] after:shrink-0";
+  "after:block after:h-[env(safe-area-inset-bottom)] after:shrink-0 [[data-keyboard]_&]:after:h-0";
 
 /**
  * Where a sheet sits. Chosen in JS rather than written as `data-[side=…]:`
@@ -206,13 +225,16 @@ const EDGE_SPACER =
  *
  * Every side but `top` reaches the bottom of the viewport — a bottom sheet by
  * placement, a left or right sheet by running the full height — so each one
- * clears the home indicator with EDGE_SPACER.
+ * clears the home indicator with EDGE_SPACER. Full-height left/right sheets
+ * clear the top status bar with `pt-[env(safe-area-inset-top)]`, and bottom
+ * sheets lift above the iOS soft keyboard (`--keyboard`) while capping height
+ * to the remaining visual viewport.
  */
 const SIDE_CLASSES: Record<SheetSide, string> = {
-  top: "inset-x-0 top-0 h-auto border-b",
-  bottom: `inset-x-0 bottom-0 h-auto border-t ${EDGE_SPACER}`,
-  left: `inset-y-0 left-0 h-full w-3/4 border-r ${EDGE_SPACER} sm:max-w-sm`,
-  right: `inset-y-0 right-0 h-full w-3/4 border-l ${EDGE_SPACER} sm:max-w-sm`,
+  top: "inset-x-0 top-0 h-auto border-b pt-[env(safe-area-inset-top)]",
+  bottom: `inset-x-0 bottom-[var(--keyboard,0px)] h-auto max-h-[calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-0.5rem)] [[data-keyboard]_&]:max-h-[calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-0.5rem)] border-t ${EDGE_SPACER}`,
+  left: `inset-y-0 left-0 h-full w-3/4 border-r pt-[env(safe-area-inset-top)] ${EDGE_SPACER} sm:max-w-sm`,
+  right: `inset-y-0 right-0 h-full w-3/4 border-l pt-[env(safe-area-inset-top)] ${EDGE_SPACER} sm:max-w-sm`,
 };
 
 /**
@@ -322,6 +344,7 @@ function SheetContent({
   swipe = true,
   entrance = "slide",
   modalScope = true,
+  dismissOnBack = modalScope,
   ...props
 }: Omit<SheetPrimitive.Popup.Props, "className" | "render"> & {
   className?: string;
@@ -350,11 +373,17 @@ function SheetContent({
    * out, so the page's keys stay live under it.
    */
   modalScope?: boolean;
+  /**
+   * Whether hardware/gesture Back dismisses the sheet. Defaults to `modalScope`,
+   * so URL-driven side panels like `PeekPanel` opt out automatically.
+   */
+  dismissOnBack?: boolean;
 }) {
-  const { place, closedBySwipe } = useSheet("SheetContent");
+  const { place, closedBySwipe, dismiss } = useSheet("SheetContent");
   const { open, onExitComplete } = useOverlayPresence("SheetContent");
   const still = useReducedMotion() ?? false;
   useModalScope(modalScope && open);
+  useDismissBack(open, dismiss, dismissOnBack);
 
   React.useLayoutEffect(() => {
     place({ side, dismissOnOutside });
@@ -405,7 +434,12 @@ function SheetContent({
                   render={
                     <Button
                       variant="ghost"
-                      className="absolute top-4 right-4"
+                      className={cn(
+                        "absolute right-4",
+                        side === "bottom"
+                          ? "top-4"
+                          : "top-[calc(1rem+env(safe-area-inset-top))]"
+                      )}
                       size="icon-sm"
                     />
                   }

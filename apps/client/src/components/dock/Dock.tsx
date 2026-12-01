@@ -62,22 +62,13 @@ function DockContent() {
     return () => document.body.removeAttribute("data-miniplayer");
   }, [hasMiniPlayer]);
 
-  useEffect(() => {
-    document.body.toggleAttribute("data-keyboard", hasKeyboard);
-    document.body.style.setProperty("--keyboard", `${keyboardInset}px`);
-    return () => {
-      document.body.removeAttribute("data-keyboard");
-      document.body.style.removeProperty("--keyboard");
-    };
-  }, [hasKeyboard, keyboardInset]);
-
   if (!hasMiniPlayer && !hasTabBar) return null;
 
   return (
     <div
       hidden={hasKeyboard}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-40 flex flex-col bg-paper-sunk pb-[env(safe-area-inset-bottom)] md:hidden",
+        "fixed inset-x-0 bottom-0 z-40 flex flex-col bg-paper-sunk pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden",
         hasKeyboard && "hidden"
       )}
     >

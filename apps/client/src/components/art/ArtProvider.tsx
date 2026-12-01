@@ -14,6 +14,7 @@ import { MastheadArt, MastheadScrim } from "@/components/art/MastheadArt";
 import { PageWash } from "@/components/art/PageWash";
 import { PlayingLight } from "@/components/art/PlayingLight";
 import type { PlaybackOwner } from "@/components/art/playing-light";
+import { useSyncDockArt } from "@/components/dock/DockContext";
 import { useRailCollapsed } from "@/components/layout/rail-state";
 import { MastheadArtMorph } from "@/components/motion/ArtMorph";
 import { CanvasScrollProvider } from "@/components/motion/canvas-scroll";
@@ -55,6 +56,7 @@ export function ArtProvider({
   const railCollapsed = useRailCollapsed();
   const canvasRef = useRef<HTMLDivElement>(null);
   useScrollRestoration(canvasRef);
+  useSyncDockArt(vars);
 
   return (
     <ArrivalRoot

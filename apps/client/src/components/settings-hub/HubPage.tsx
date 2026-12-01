@@ -1,5 +1,5 @@
 import { AppLink } from "@/components/navigation/AppLink";
-import { TopStrip } from "@/components/dock/TopStrip";
+import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { JobsRole } from "@/components/jobs/JobsProvider";
 import { ProjectProvider } from "@/hooks/use-project-role";
 import { loaded } from "@/lib/loaded";
@@ -72,7 +72,7 @@ type SearchParams = HubPaneProps["searchParams"];
 function HubFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Suspense fallback={<div className="min-h-11 md:hidden" aria-hidden />}>
+      <Suspense fallback={<TopStripFallback />}>
         <TopStrip back />
       </Suspense>
       <div className="min-h-0 flex-1">

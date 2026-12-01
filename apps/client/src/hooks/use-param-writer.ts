@@ -34,7 +34,7 @@ export function useParamWriter({ shallow = false }: ParamWriterOptions = {}) {
       const query = params.toString();
       const nextUrl = query ? `${pathname}?${query}` : pathname;
       if (shallow) {
-        window.history.replaceState(null, "", nextUrl);
+        window.history.replaceState(window.history.state, "", nextUrl);
         return;
       }
       start(() => {

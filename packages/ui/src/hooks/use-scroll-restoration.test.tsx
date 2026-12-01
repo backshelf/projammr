@@ -1,6 +1,6 @@
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
 
 const page = { scrollHeight: 2000, clientHeight: 800 };
@@ -162,5 +162,72 @@ describe("useScrollRestoration", () => {
 
     entry.key = "k1";
     expect(mount().scrollTop).toBe(500);
+  });
+
+  it("observes real flow content children instead of a decorative aria-hidden wash child", async () => {
+    const observedElements: Element[] = [];
+    const OriginalRO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        observedElements.push(target);
+        watchers.push(this.callback);
+      }
+      unobserve() {}
+      disconnect() {
+        watchers.splice(watchers.indexOf(this.callback), 1);
+      }
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      await scrollTo(mount(), 500);
+      cleanup();
+
+      page.scrollHeight = 900;
+      const { container } = render(
+        <ScrollRoot>
+          <div className="wash" aria-hidden="true" />
+          <section data-testid="body">Streamed body</section>
+        </ScrollRoot>
+      );
+      const rootEl = container.firstElementChild as HTMLElement;
+      expect(rootEl.getAttribute("data-scroll-root")).toBe("main");
+      expect(observedElements.some((el) => el.classList.contains("wash"))).toBe(
+        false
+      );
+      expect(
+        observedElements.some((el) => el.getAttribute("data-testid") === "body")
+      ).toBe(true);
+
+      growTo(2000);
+      expect(rootEl.scrollTop).toBe(500);
+    } finally {
+      globalThis.ResizeObserver = OriginalRO;
+    }
+  });
+
+  it("resets and restores scroll across route changes in a persistent layout ScrollRoot", async () => {
+    window.location.href = "https://projammr.test/notes/1";
+    const entry1State = { __pjEntry: "note-1" };
+    const entry2State = { __pjEntry: "note-2" };
+    window.history.replaceState(entry1State, "", "/notes/1");
+    const el = mount();
+    await scrollTo(el, 420);
+
+    // Navigate to /notes/2 without unmounting ScrollRoot.
+    act(() => {
+      window.history.pushState(entry2State, "", "/notes/2");
+    });
+    expect(el.scrollTop).toBe(0);
+    await scrollTo(el, 150);
+
+    // Navigate back to /notes/1: restores 420.
+    act(() => {
+      window.history.replaceState(entry1State, "", "/notes/1");
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: entry1State })
+      );
+    });
+    expect(el.scrollTop).toBe(420);
   });
 });

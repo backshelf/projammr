@@ -8,7 +8,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { MotionProvider } from "./motion-provider";
-import { Sheet, SheetContent, SheetTitle, type SheetSide } from "./sheet";
+import {
+  EDGE_SPACER,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SIDE_CLASSES,
+  type SheetSide,
+} from "./sheet";
 
 afterEach(cleanup);
 
@@ -114,5 +121,41 @@ describe("Sheet", () => {
     unmount();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(onClosed).not.toHaveBeenCalled();
+  });
+
+  it("lifts bottom sheets above --keyboard, suppresses safe-area spacer when keyboard is up, and pads left/right sheets at top", () => {
+    expect(SIDE_CLASSES.bottom).toContain("bottom-[var(--keyboard,0px)]");
+    expect(EDGE_SPACER).toContain("[[data-keyboard]_&]:after:h-0");
+    expect(SIDE_CLASSES.left).toContain("pt-[env(safe-area-inset-top)]");
+    expect(SIDE_CLASSES.right).toContain("pt-[env(safe-area-inset-top)]");
+  });
+
+  it("dismisses a modal sheet on popstate Back without closing when modalScope is false", async () => {
+    const onOpenChange = mock<(open: boolean) => void>();
+    const view = render(<TestSheet open onOpenChange={onOpenChange} />, {
+      wrapper: MotionProvider,
+    });
+
+    window.history.replaceState({}, "", "/");
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
+    view.unmount();
+
+    onOpenChange.mockClear();
+    const peek = render(
+      <Sheet open onOpenChange={onOpenChange}>
+        <SheetContent side="right" modalScope={false}>
+          <SheetTitle>Peek</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+      { wrapper: MotionProvider }
+    );
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
+    });
+    expect(onOpenChange).not.toHaveBeenCalled();
+    peek.unmount();
   });
 });
