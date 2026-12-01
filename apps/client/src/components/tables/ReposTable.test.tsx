@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import { stubGlobal } from "@workspace/test/globals";
 import { afterEach, describe, expect, it } from "bun:test";
 import type { Repo } from "@workspace/api/api";
 
@@ -93,5 +94,33 @@ describe("ReposTable", () => {
     await renderRepos([repo(5, { lastPushMachine: null })]);
     expect(screen.queryByText("studio-mac")).toBeNull();
     expect(rowOf("Folder 5").textContent).toContain("—");
+  });
+
+  it("renders a responsive mobile card list below md without a grid", async () => {
+    stubGlobal("innerWidth", 375);
+    stubGlobal("matchMedia", () => ({
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+
+    const { container } = await renderRepos([repo(5)], "u1");
+
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(
+      container.querySelector('[data-slot="repos-mobile-cards"]')
+    ).not.toBeNull();
+    expect(screen.getByRole("list", { name: "Repositories" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Folder 5" }).getAttribute("href")
+    ).toBe("/project/1/repo/5");
+    expect(
+      screen.getByRole("link", { name: "Open Folder 5" }).getAttribute("href")
+    ).toBe("/project/1/repo/5");
+    expect(screen.getByText("2 sets")).toBeTruthy();
+    expect(screen.getByText("2 branches")).toBeTruthy();
+    expect(screen.getByText("3 KB")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "studio-mac" }).getAttribute("href")
+    ).toBe("/settings/devices#machine-machine-0001-abcdef");
   });
 });

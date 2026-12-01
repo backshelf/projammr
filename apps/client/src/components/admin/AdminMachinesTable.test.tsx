@@ -51,8 +51,8 @@ const machine = (
 afterEach(cleanup);
 
 describe("AdminMachinesTable", () => {
-  it("lists machines read-only with no action buttons", () => {
-    render(
+  it("lists machines read-only in both desktop table and mobile cards with no action buttons", () => {
+    const { container } = render(
       <AdminMachinesTable
         data={page([machine()])}
         page={1}
@@ -61,8 +61,17 @@ describe("AdminMachinesTable", () => {
       />
     );
 
-    expect(screen.getByText("Studio Mac")).toBeTruthy();
+    expect(screen.getAllByText("Studio Mac")).toHaveLength(2);
     expect(screen.queryByRole("button")).toBeNull();
+
+    const mobileCards = container.querySelector(
+      '[data-slot="admin-machines-mobile-cards"]'
+    );
+    expect(mobileCards).not.toBeNull();
+    expect(mobileCards?.textContent).toContain("Studio Mac");
+    expect(mobileCards?.textContent).toContain("Alex");
+    expect(mobileCards?.textContent).toContain("macOS");
+    expect(mobileCards?.textContent).toContain("0.10.0");
   });
 
   it("says so when no machine has signed in", () => {
