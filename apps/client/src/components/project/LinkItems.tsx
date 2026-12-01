@@ -3,11 +3,13 @@
 import { patchField } from "@/actions/patch-field";
 import { AppLink } from "@/components/navigation/AppLink";
 import { LinkFormDialog } from "@/components/project/LinkFormDialog";
+import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { linkKeys, removeLinkAt } from "@/lib/links";
 import { Pencil, Trash } from "@backshelf/icons";
 import { Link as LinkType } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
+import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import {
   Row,
   RowMain,
@@ -57,7 +59,6 @@ function EditableLinkRow({
 }) {
   const [removing, setRemoving] = useState(false);
   const link = links[index];
-  if (!link) return null;
 
   const handleRemove = async () => {
     setRemoving(true);
@@ -78,40 +79,54 @@ function EditableLinkRow({
     }
   };
 
+  const removeGate = useDeleteGate(undefined, handleRemove);
+
+  if (!link) return null;
+
   return (
-    <Row className="group">
-      <AppLink
-        href={link.url}
-        {...anchorProps}
-        className="-my-2.5 flex min-w-0 flex-1 items-center self-stretch py-2.5"
-      >
-        <LinkLabel link={link} />
-      </AppLink>
-      <LinkFormDialog
-        projectId={projectId}
-        links={links}
-        edit={{ index, link }}
-      >
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={REVEAL_ON_HOVER}
-          aria-label={`Edit ${link.name}`}
+    <>
+      <Row className="group">
+        <AppLink
+          href={link.url}
+          {...anchorProps}
+          className="-my-2.5 flex min-w-0 flex-1 items-center self-stretch py-2.5"
         >
-          <Pencil size={16} aria-hidden />
-        </Button>
-      </LinkFormDialog>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={handleRemove}
-        disabled={removing}
-        className={REVEAL_ON_HOVER}
-        aria-label={`Remove ${link.name}`}
-      >
-        <Trash size={16} aria-hidden />
-      </Button>
-    </Row>
+          <LinkLabel link={link} />
+        </AppLink>
+        <div className="flex shrink-0 items-center gap-1 coarse:gap-4">
+          <LinkFormDialog
+            projectId={projectId}
+            links={links}
+            edit={{ index, link }}
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={REVEAL_ON_HOVER}
+              aria-label={`Edit ${link.name}`}
+            >
+              <Pencil size={16} aria-hidden />
+            </Button>
+          </LinkFormDialog>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => removeGate.request()}
+            disabled={removing}
+            className={REVEAL_ON_HOVER}
+            aria-label={`Remove ${link.name}`}
+          >
+            <Trash size={16} aria-hidden />
+          </Button>
+        </div>
+      </Row>
+      <ConfirmDeleteDialog
+        {...removeGate.dialog}
+        title={`Remove ${link.name}?`}
+        description="This link will be removed from the project."
+        confirmLabel="Remove"
+      />
+    </>
   );
 }
 

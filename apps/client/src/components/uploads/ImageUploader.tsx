@@ -5,6 +5,7 @@ import {
   removeImageFromParent,
   setImageOnParent,
 } from "@/actions/images";
+import { SHEET_ROW, SheetCancelRow } from "@/components/dock/BottomSheet";
 import { AUDIO_PILL } from "@/components/track-audio/audio-ui";
 import { storageLimitFailure, storageLimitMessage } from "@/lib/storage-limit";
 import { uploadImage } from "@/components/uploads/upload-client";
@@ -14,11 +15,16 @@ import { uploadRowPhase, uploadRowText } from "@/components/uploads/upload-row";
 import { useProject, useProjectRole } from "@/hooks/use-project-role";
 import { imageUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
-import { Loader, Photo, Upload, X } from "@backshelf/icons";
+import { Loader, Photo, Trash, Upload, X } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { IMAGE_ACCEPT } from "@workspace/api/lib/upload";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import { DropZone, dropZoneLabel } from "@workspace/ui/components/drop-zone";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@workspace/ui/components/sheet";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useFileDrop } from "@workspace/ui/hooks/use-file-drop";
 import { cn } from "@workspace/ui/lib/utils";
@@ -26,6 +32,58 @@ import Image from "next/image";
 import type React from "react";
 import { useState } from "react";
 import { toast } from "sonner";
+
+/** Touch action sheet for an existing sleeve or thumb cover, avoiding a tiny
+ *  remove button overlapping the cover's own tap target. */
+function CoverActionSheet({
+  kind,
+  open,
+  onOpenChange,
+  onReplace,
+  onRemove,
+}: {
+  kind: ParentKind;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onReplace: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="bottom"
+        className="max-h-[80dvh] gap-0 overflow-y-auto py-2"
+        showCloseButton={false}
+        aria-describedby={undefined}
+      >
+        <SheetTitle className="sr-only">{`${kind} cover options`}</SheetTitle>
+        <button
+          type="button"
+          className={SHEET_ROW}
+          onClick={() => {
+            onOpenChange(false);
+            onReplace();
+          }}
+        >
+          <Upload className="size-4 text-ink-soft" aria-hidden />
+          Replace cover
+        </button>
+        <button
+          type="button"
+          className={cn(SHEET_ROW, "text-danger")}
+          onClick={() => {
+            onOpenChange(false);
+            onRemove();
+          }}
+        >
+          <Trash className="size-4" aria-hidden />
+          Remove cover
+        </button>
+        <SheetCancelRow />
+      </SheetContent>
+    </Sheet>
+  );
+}
 
 /**
  * The square cover slot. On a fine pointer it is the dashed drop box, empty
@@ -55,6 +113,7 @@ export function ImageUploader({
   const canEdit = useProjectRole()?.can?.("editor") ?? true;
   const [progress, setProgress] = useState<number | null>(null);
   const [jobId, setJobId] = useState<number | undefined>(undefined);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
   const maxBytes = useUploadLimit();
@@ -172,16 +231,24 @@ export function ImageUploader({
       >
         <button
           type="button"
-          onClick={open}
+          onClick={
+            coarsePointer && currentImage ? () => setActionsOpen(true) : open
+          }
           disabled={uploading}
           title={
-            currentImage ? `Replace ${kind} cover` : `Upload ${kind} cover`
+            currentImage
+              ? coarsePointer
+                ? `Manage ${kind} cover`
+                : `Replace ${kind} cover`
+              : `Upload ${kind} cover`
           }
           aria-label={
             uploading
               ? (label ?? `Uploading ${kind} image`)
               : currentImage
-                ? `Replace ${kind} cover`
+                ? coarsePointer
+                  ? `Manage ${kind} cover`
+                  : `Replace ${kind} cover`
                 : `Upload ${kind} cover`
           }
           className="group/replace relative flex size-full cursor-pointer flex-col items-center justify-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-default"
@@ -198,7 +265,7 @@ export function ImageUploader({
           ) : (
             <>
               <Photo className="size-5 text-ink-soft/80" aria-hidden />
-              <span className="font-sub text-micro tracking-[0.08em] text-ink-soft/90 uppercase phone:hidden">
+              <span className="px-1 text-center font-sub text-micro tracking-[0.08em] text-ink-soft/90 uppercase">
                 Add cover
               </span>
             </>
@@ -223,26 +290,31 @@ export function ImageUploader({
             )}
           </span>
         </button>
-        {currentImage && !uploading && (
+        {!coarsePointer && currentImage && !uploading && (
           <button
             type="button"
             className={cn(
               "absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_68%,transparent)] text-paper opacity-0 motion-reveal",
               "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/40",
-              "group-focus-within/art:opacity-100 group-hover/art:opacity-100 coarse:opacity-100"
+              "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
             )}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (coarsePointer) setConfirmRemoveOpen(true);
-              else void removeCover();
-            }}
+            onClick={handleRemove}
             aria-label={`Remove ${kind} cover`}
           >
             <X className="size-3" aria-hidden />
           </button>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
+        {coarsePointer && currentImage && (
+          <CoverActionSheet
+            kind={kind}
+            open={actionsOpen}
+            onOpenChange={setActionsOpen}
+            onReplace={open}
+            onRemove={() => setConfirmRemoveOpen(true)}
+          />
+        )}
         <ConfirmDeleteDialog
           open={confirmRemoveOpen}
           onOpenChange={setConfirmRemoveOpen}
@@ -295,16 +367,24 @@ export function ImageUploader({
       >
         <button
           type="button"
-          onClick={open}
+          onClick={
+            coarsePointer && currentImage ? () => setActionsOpen(true) : open
+          }
           disabled={uploading}
           title={
-            currentImage ? `Replace ${kind} cover` : `Upload ${kind} cover`
+            currentImage
+              ? coarsePointer
+                ? `Manage ${kind} cover`
+                : `Replace ${kind} cover`
+              : `Upload ${kind} cover`
           }
           aria-label={
             uploading
               ? (label ?? `Uploading ${kind} image`)
               : currentImage
-                ? `Replace ${kind} cover`
+                ? coarsePointer
+                  ? `Manage ${kind} cover`
+                  : `Replace ${kind} cover`
                 : `Upload ${kind} cover`
           }
           className="group/replace relative flex size-full cursor-pointer items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
@@ -335,26 +415,31 @@ export function ImageUploader({
             )}
           </span>
         </button>
-        {currentImage && !uploading && (
+        {!coarsePointer && currentImage && !uploading && (
           <button
             type="button"
             className={cn(
               "absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_65%,transparent)] text-paper opacity-0 motion-reveal",
               "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/30",
-              "group-focus-within/art:opacity-100 group-hover/art:opacity-100 coarse:opacity-100"
+              "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
             )}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (coarsePointer) setConfirmRemoveOpen(true);
-              else void removeCover();
-            }}
+            onClick={handleRemove}
             aria-label={`Remove ${kind} cover`}
           >
             <X className="size-2.5" aria-hidden />
           </button>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
+        {coarsePointer && currentImage && (
+          <CoverActionSheet
+            kind={kind}
+            open={actionsOpen}
+            onOpenChange={setActionsOpen}
+            onReplace={open}
+            onRemove={() => setConfirmRemoveOpen(true)}
+          />
+        )}
         <ConfirmDeleteDialog
           open={confirmRemoveOpen}
           onOpenChange={setConfirmRemoveOpen}

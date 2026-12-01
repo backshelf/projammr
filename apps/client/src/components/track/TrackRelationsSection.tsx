@@ -8,12 +8,14 @@ import {
 } from "@/components/product-linking/RelationSelector";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { removeTrackRelation } from "@/entities/mutations";
+import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProject, useProjectRole } from "@/hooks/use-project-role";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { Plus, X } from "@backshelf/icons";
 import type { TrackRelationEdge } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
+import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import { REVEAL_ON_HOVER } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -52,6 +54,10 @@ export function TrackRelationsSection({
       return;
     }
   }
+
+  const removeGate = useDeleteGate<TrackRelationEdge>(undefined, (edge) =>
+    remove(edge.id)
+  );
 
   return (
     <>
@@ -106,14 +112,14 @@ export function TrackRelationsSection({
                 <button
                   type="button"
                   disabled={removingId === edge.id}
-                  onClick={() => remove(edge.id)}
+                  onClick={() => removeGate.request(edge)}
                   aria-label="Remove relation"
                   className={cn(
-                    "ml-auto text-ink-soft hover:text-danger disabled:opacity-50",
+                    "ml-auto inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm text-ink-soft hover:text-danger focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-hidden disabled:opacity-50 coarse:min-h-11 coarse:min-w-11",
                     REVEAL_ON_HOVER
                   )}
                 >
-                  <X size={14} />
+                  <X size={14} aria-hidden />
                 </button>
               )}
             </div>
@@ -121,14 +127,26 @@ export function TrackRelationsSection({
         </section>
       </EmptySection>
       {mayEdit && (
-        <Dialog open={adding} onOpenChange={setAdding}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Add a relation</DialogTitle>
-            </DialogHeader>
-            <RelationSelector trackId={trackId} />
-          </DialogContent>
-        </Dialog>
+        <>
+          <Dialog open={adding} onOpenChange={setAdding}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add a relation</DialogTitle>
+              </DialogHeader>
+              <RelationSelector trackId={trackId} />
+            </DialogContent>
+          </Dialog>
+          <ConfirmDeleteDialog
+            {...removeGate.dialog}
+            title="Remove relation?"
+            description={
+              removeGate.pending
+                ? `The link to "${removeGate.pending.otherTrack.title}" will be removed.`
+                : "This relation will be removed."
+            }
+            confirmLabel="Remove"
+          />
+        </>
       )}
     </>
   );

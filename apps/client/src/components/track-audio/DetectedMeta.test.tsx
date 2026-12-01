@@ -163,4 +163,31 @@ describe("DetectedMeta direct Key and BPM editing", () => {
       errorSpy.mockRestore();
     }
   });
+
+  it("gives Adopt buttons 44px coarse targets spaced apart from Edit", () => {
+    render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <DetectedMeta
+            ownKey={{ tonic: null, scale: null }}
+            ownBpm={null}
+            detectedKey="A minor"
+            keyConfidence={0.9}
+            detectedBpm={124}
+            bpmConfidence={0.9}
+            mainSessionId={42}
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    const adoptButtons = screen.getAllByRole("button", { name: "Adopt" });
+    expect(adoptButtons).toHaveLength(2);
+    for (const button of adoptButtons) {
+      expect(button.classList.contains("coarse:min-h-11")).toBe(true);
+      expect(button.parentElement?.classList.contains("coarse:gap-2.5")).toBe(
+        true
+      );
+    }
+  });
 });

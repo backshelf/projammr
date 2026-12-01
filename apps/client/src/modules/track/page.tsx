@@ -355,7 +355,41 @@ export default async function TrackPage({
           <RightSideBlur
             more={
               <>
-                <TrackStudioRailBlock studio={track.studio} />
+                <RailBlock grid={canEdit}>
+                  <div>
+                    <RailLabel>PRIORITY</RailLabel>
+                    <TrackPrioritySection
+                      trackId={trackId}
+                      level={track.priority}
+                      levels={priorityLevels}
+                    />
+                  </div>
+                  {canEdit && (
+                    <TrackExplicitToggle
+                      trackId={trackId}
+                      explicit={track.explicit}
+                    />
+                  )}
+                </RailBlock>
+                <DetectedMeta
+                  ownKey={{ tonic: track.keyTonic, scale: track.keyScale }}
+                  ownBpm={track.bpm}
+                  detectedKey={track.primaryAudio?.musicalKey ?? null}
+                  keyConfidence={track.primaryAudio?.keyConfidence ?? null}
+                  detectedBpm={track.primaryAudio?.bpm ?? null}
+                  bpmConfidence={track.primaryAudio?.bpmConfidence ?? null}
+                  mainSessionId={
+                    track.sessions.find((session) => session.main)?.id ?? null
+                  }
+                />
+                <RailBlock>
+                  <TrackLabelsSection
+                    projectId={projectId}
+                    trackId={trackId}
+                    labels={track.labels}
+                    projectLabels={projectLabels}
+                  />
+                </RailBlock>
                 {track.audios.length > 0 && (
                   <>
                     <RailBlock>
@@ -455,22 +489,7 @@ export default async function TrackPage({
                 variant={"icon-title"}
               />
             </RailBlock>
-            <RailBlock grid={canEdit}>
-              <div>
-                <RailLabel>PRIORITY</RailLabel>
-                <TrackPrioritySection
-                  trackId={trackId}
-                  level={track.priority}
-                  levels={priorityLevels}
-                />
-              </div>
-              {canEdit && (
-                <TrackExplicitToggle
-                  trackId={trackId}
-                  explicit={track.explicit}
-                />
-              )}
-            </RailBlock>
+            <TrackStudioRailBlock studio={track.studio} />
             <RailBlock>
               <RailLabel
                 action={
@@ -502,25 +521,6 @@ export default async function TrackPage({
                 </MetadataItem>
               ))}
             </RailBlock>
-            <RailBlock>
-              <TrackLabelsSection
-                projectId={projectId}
-                trackId={trackId}
-                labels={track.labels}
-                projectLabels={projectLabels}
-              />
-            </RailBlock>
-            <DetectedMeta
-              ownKey={{ tonic: track.keyTonic, scale: track.keyScale }}
-              ownBpm={track.bpm}
-              detectedKey={track.primaryAudio?.musicalKey ?? null}
-              keyConfidence={track.primaryAudio?.keyConfidence ?? null}
-              detectedBpm={track.primaryAudio?.bpm ?? null}
-              bpmConfidence={track.primaryAudio?.bpmConfidence ?? null}
-              mainSessionId={
-                track.sessions.find((session) => session.main)?.id ?? null
-              }
-            />
           </RightSideBlur>
         </TrackAudioProvider>
       </EntitySurfaceProvider>

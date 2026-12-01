@@ -376,7 +376,34 @@ export default async function ProjectPage({
           />
         </SectionFold>
       </div>
-      <RightSideBlur>
+      <RightSideBlur
+        more={
+          <>
+            <RailBlock>
+              <RailLabel>LINKS</RailLabel>
+              <MetadataItem>
+                {pluralizeCount(links.length, "link")}
+              </MetadataItem>
+            </RailBlock>
+            <RailBlock>
+              <RailLabel>MEMBERS</RailLabel>
+              <Suspense fallback={<MetadataItem />}>
+                <ProjectMembers projectId={projectId} />
+              </Suspense>
+            </RailBlock>
+            <RailBlock rows>
+              <div>
+                <RailLabel>CREATED</RailLabel>
+                <MetadataItem>{format.dateTime(createdAt)}</MetadataItem>
+              </div>
+              <div>
+                <RailLabel>UPDATED</RailLabel>
+                <MetadataItem>{format.dateTime(updatedAt)}</MetadataItem>
+              </div>
+            </RailBlock>
+          </>
+        }
+      >
         <Suspense
           fallback={
             <RailIdentity
@@ -401,26 +428,6 @@ export default async function ProjectPage({
             />
           </Suspense>
         )}
-        <RailBlock>
-          <RailLabel>LINKS</RailLabel>
-          <MetadataItem>{pluralizeCount(links.length, "link")}</MetadataItem>
-        </RailBlock>
-        <RailBlock>
-          <RailLabel>MEMBERS</RailLabel>
-          <Suspense fallback={<MetadataItem />}>
-            <ProjectMembers projectId={projectId} />
-          </Suspense>
-        </RailBlock>
-        <RailBlock rows>
-          <div>
-            <RailLabel>CREATED</RailLabel>
-            <MetadataItem>{format.dateTime(createdAt)}</MetadataItem>
-          </div>
-          <div>
-            <RailLabel>UPDATED</RailLabel>
-            <MetadataItem>{format.dateTime(updatedAt)}</MetadataItem>
-          </div>
-        </RailBlock>
       </RightSideBlur>
     </ArtProvider>
   );
@@ -683,21 +690,21 @@ async function ProjectStudioRailBlock({
       <div className="flex flex-col gap-1 text-small">
         <AppLink
           href={hrefFromParsedRoute({ kind: "session-all" }, projectId)}
-          className="text-ink-soft motion-ink hover:text-ink"
+          className="text-ink-soft motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
         >
           {pluralizeCount(sessionCount, "DAW set")}
           {unassignedCount > 0 ? ` · ${unassignedCount} unassigned` : ""}
         </AppLink>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-micro text-ink-soft">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-micro text-ink-soft coarse:gap-x-3.5 coarse:gap-y-0">
           <AppLink
             href={hrefFromParsedRoute({ kind: "plugins" }, projectId)}
-            className="motion-ink hover:text-ink"
+            className="motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
           >
             Plugins
           </AppLink>
           <AppLink
             href={hrefFromParsedRoute({ kind: "samples" }, projectId)}
-            className="motion-ink hover:text-ink"
+            className="motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
           >
             Samples
           </AppLink>
@@ -707,7 +714,7 @@ async function ProjectStudioRailBlock({
               projectId,
               group: "assets",
             })}#repos`}
-            className="motion-ink hover:text-ink"
+            className="motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
           >
             Repositories
           </AppLink>

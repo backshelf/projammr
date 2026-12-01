@@ -102,4 +102,74 @@ describe("ImageUploader touch cover delete confirmation", () => {
     });
     expect(removeImageFromParent).toHaveBeenCalledWith("track", 9);
   });
+
+  it("keeps Add cover visible on phone for empty sleeve variant", () => {
+    render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <ImageUploader kind="track" parentId={9} variant="sleeve" />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    const addCover = screen.getByText("Add cover");
+    expect(addCover.classList.contains("phone:hidden")).toBe(false);
+  });
+
+  it("opens an action sheet instead of overlapping a tiny remove button on coarse sleeve and thumb covers", async () => {
+    const { unmount } = render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <ImageUploader
+            kind="track"
+            parentId={9}
+            currentImage="img/cover.png"
+            variant="sleeve"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Remove track cover" })
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage track cover" }));
+    expect(
+      await screen.findByRole("button", { name: "Replace cover" })
+    ).toBeTruthy();
+    const removeChoice = screen.getByRole("button", { name: "Remove cover" });
+
+    fireEvent.click(removeChoice);
+    const dialog = await screen.findByRole("alertdialog");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    });
+    expect(removeImageFromParent).toHaveBeenCalledWith("track", 9);
+
+    unmount();
+    removeImageFromParent.mockClear();
+
+    render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <ImageUploader
+            kind="track"
+            parentId={9}
+            currentImage="img/cover.png"
+            variant="thumb"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Remove track cover" })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Manage track cover" }));
+    expect(
+      await screen.findByRole("button", { name: "Replace cover" })
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove cover" })).toBeTruthy();
+  });
 });

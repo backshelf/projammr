@@ -59,10 +59,12 @@ export async function QuietSection({
                 { kind: "track", trackId: track.id },
                 projectId
               )}
+              className="flex-wrap gap-x-3 gap-y-1.5"
             >
               <TrackCell
                 size="lg"
                 image={imageUrl(track.artwork?.assetPath, TABLE_THUMB_WIDTH)}
+                className="min-w-0 flex-1 basis-44"
               >
                 <RowMain>
                   <RowTitle>{track.title}</RowTitle>
@@ -77,7 +79,7 @@ export async function QuietSection({
                   {track.status.name}
                 </StatusChip>
               )}
-              <span className="ml-auto text-micro text-ink-soft tabular-nums">
+              <span className="ml-auto shrink-0 text-micro text-ink-soft tabular-nums">
                 {quietSinceLabel(track.lastTouchedAt, now, quietAfterDays)}
               </span>
             </Row>

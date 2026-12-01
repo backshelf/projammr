@@ -115,8 +115,8 @@ function Rail({
           // Below the layout breakpoint it unsticks into a metadata grid under
           // the content, and the glass drops for a flat surface.
           "stack:static stack:h-auto stack:max-h-none stack:w-auto stack:translate-x-0 stack:overflow-visible stack:opacity-100",
-          "stack:grid stack:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] stack:items-start",
-          "stack:gap-x-6 stack:gap-y-4 stack:px-(--gutter) stack:py-4",
+          "stack:grid stack:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] stack:items-start",
+          "stack:gap-x-4 stack:gap-y-4 stack:py-4 stack:pr-[max(var(--gutter),env(safe-area-inset-right))] stack:pl-[max(var(--gutter),env(safe-area-inset-left))]",
           "stack:border-t stack:border-b stack:border-l-0 stack:border-rule",
           "stack:bg-paper-sunk stack:backdrop-filter-none"
         )}

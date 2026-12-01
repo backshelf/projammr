@@ -25,6 +25,7 @@ import type {
 } from "@workspace/api/api";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
+import { stubGlobal } from "@workspace/test/globals";
 import type { ReactNode } from "react";
 
 let currentSearch = "";
@@ -1006,5 +1007,27 @@ describe("TrackStudioDrawer", () => {
       "save:80",
       "save:90",
     ]);
+  });
+
+  it("renders exactly one SheetHandle when opened as a bottom sheet on mobile", async () => {
+    stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("767px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    stubGlobal("innerWidth", 375);
+
+    renderDrawer({ search: "studio=overview&session=812" });
+
+    await waitFor(() => {
+      expect(screen.getByText("128 BPM")).toBeTruthy();
+    });
+
+    const content = document.querySelector('[data-slot="sheet-content"]');
+    expect(content?.getAttribute("data-side")).toBe("bottom");
+    expect(
+      document.querySelectorAll('[data-slot="sheet-handle"]')
+    ).toHaveLength(1);
   });
 });

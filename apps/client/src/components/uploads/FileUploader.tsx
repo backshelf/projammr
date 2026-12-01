@@ -24,6 +24,7 @@ import { AlertCircle, Check, Loader, Upload } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { DropZone, dropZoneLabel } from "@workspace/ui/components/drop-zone";
 import { Meter } from "@workspace/ui/components/table";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { AnimatePresence, m, OPTICAL } from "@workspace/ui/lib/motion";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -76,6 +77,7 @@ export function FileUploader({
   const canEdit = useProjectRole()?.can?.("editor") ?? true;
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const maxBytes = useUploadLimit();
+  const coarsePointer = useCoarsePointer();
   const router = useRouter();
 
   const patch = (id: number, changes: Partial<UploadItem>) =>
@@ -134,6 +136,12 @@ export function FileUploader({
     for (const file of files) await uploadFile(file);
   };
 
+  const dropLabel = coarsePointer
+    ? prompt
+      ? prompt.replace(/^Drop\b/i, "Tap to add")
+      : "Tap to attach files"
+    : (prompt ?? dropPromptFor(attachTo));
+
   return (
     <DropZone
       onFiles={(files) => void uploadAll(files)}
@@ -141,11 +149,11 @@ export function FileUploader({
       multiple
       className="p-6 text-center text-small"
     >
-      <span className={cn(dropZoneLabel, "mb-1.5 block")}>
+      <span className={cn(dropZoneLabel, !coarsePointer && "mb-1.5", "block")}>
         <Upload className="mr-1 inline size-4 align-[-2px]" />
-        {prompt ?? dropPromptFor(attachTo)}
+        {dropLabel}
       </span>
-      or click to browse
+      {!coarsePointer && "or click to browse"}
       {maxBytes != null && (
         <span className="mt-1.5 block text-micro text-ink-soft">
           Up to {format.bytes(maxBytes)} per file

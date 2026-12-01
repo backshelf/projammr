@@ -129,7 +129,6 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetHandle,
   SheetHeader,
   SheetTitle,
 } from "@workspace/ui/components/sheet";
@@ -832,7 +831,6 @@ export function TrackStudioDrawer({
               : "w-full sm:max-w-[40rem] lg:max-w-[46rem]"
           )}
         >
-          {isMobile && <SheetHandle />}
           <SheetHeader className="border-b border-rule px-6 py-4 pr-12">
             <div className="flex items-center gap-2">
               {studio.openOn != null && (
