@@ -60,7 +60,9 @@ function SaveRow({
         trailing={
           <>
             <EndMark end={end} />
-            <span className="ml-auto flex items-baseline gap-3">{actions}</span>
+            <span className="ml-auto flex items-baseline gap-3 coarse:gap-4">
+              {actions}
+            </span>
           </>
         }
       />
@@ -145,7 +147,7 @@ function SavesFold({
 }) {
   return (
     <details className="group/disclosure min-w-0">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-micro text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-micro text-ink-soft hover:text-ink coarse:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           size={12}
           aria-hidden
@@ -209,7 +211,7 @@ function CommitRow({
         ) : (
           <span />
         )}
-        <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 coarse:gap-x-4 coarse:gap-y-2">
           {renderCommitActions(commit)}
         </span>
       </span>
@@ -294,7 +296,7 @@ function CheckpointRow({
           )}
           <EndMark end={end} />
         </span>
-        <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 coarse:gap-x-4 coarse:gap-y-2">
           {renderCommitActions(commit)}
         </span>
       </span>

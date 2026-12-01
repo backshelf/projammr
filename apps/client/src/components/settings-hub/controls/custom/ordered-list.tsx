@@ -65,17 +65,18 @@ export function OrderedListControl({
       role="group"
       aria-labelledby={labelIdOf(id)}
       aria-describedby={describedByOf(id)}
-      className="flex w-72 flex-col gap-1.5"
+      className="flex w-full max-w-72 min-w-0 flex-col gap-1.5"
     >
       {rows.map((row, index) => {
         const label = labelFor(options, row.id);
         return (
           <span key={row.id} className="flex items-center gap-1.5">
-            <span className="flex flex-col">
+            <span className="flex shrink-0 items-center gap-0.5 coarse:gap-2">
               <IconButton
                 disabled={disabled || index === 0}
                 aria-label={`Move ${label} up`}
                 onClick={() => move(index, -1)}
+                className="coarse:size-11"
               >
                 <ChevronUp aria-hidden />
               </IconButton>
@@ -83,11 +84,12 @@ export function OrderedListControl({
                 disabled={disabled || index === rows.length - 1}
                 aria-label={`Move ${label} down`}
                 onClick={() => move(index, 1)}
+                className="coarse:size-11"
               >
                 <ChevronDown aria-hidden />
               </IconButton>
             </span>
-            <span className="flex-1 text-small">{label}</span>
+            <span className="min-w-0 flex-1 text-small">{label}</span>
             <Switch
               checked={row.shown}
               disabled={disabled}

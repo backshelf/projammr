@@ -97,7 +97,7 @@ export function TableDefaultViewsControl({
       role="group"
       aria-labelledby={labelIdOf(id)}
       aria-describedby={describedByOf(id)}
-      className="flex w-72 flex-col gap-1.5"
+      className="flex w-full max-w-72 min-w-0 flex-col gap-1.5"
     >
       {KINDS.map(({ id: kind, label }) => {
         const viewId = defaultSavedViewId(map, projectId, kind);

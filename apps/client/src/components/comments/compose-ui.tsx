@@ -74,9 +74,10 @@ export function Stamp({ className, ...props }: ComponentProps<"button">) {
       type="button"
       className={cn(
         STAMP_SHAPE,
-        "cursor-pointer text-art",
+        "relative cursor-pointer text-art",
         "bg-[color-mix(in_oklab,var(--art)_14%,transparent)]",
         "hover:bg-[color-mix(in_oklab,var(--art)_24%,transparent)]",
+        "coarse:after:absolute coarse:after:-inset-x-1.5 coarse:after:-inset-y-3.5 coarse:after:content-['']",
         className
       )}
       {...props}

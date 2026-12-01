@@ -161,6 +161,7 @@ describe("SessionSamples", () => {
     expect(link.getAttribute("href")).toBe(
       `/api/samples/${"ab".repeat(32)}?repo=9`
     );
+    expect(link.className).toContain("coarse:min-h-11");
     expect(
       within(rowOf("Invented Vocal Chop.wav")).queryByRole("link", {
         name: /Download/,

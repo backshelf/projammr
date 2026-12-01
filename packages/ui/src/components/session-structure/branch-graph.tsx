@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@workspace/ui/components/button";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import {
   type BranchGraphCommit,
   type BranchGraphCompare,
@@ -21,21 +22,22 @@ import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 const LANE_WIDTH = 18;
 const LANE_PAD_X = 12;
 const ROW_HEIGHT = 40;
+const COARSE_ROW_HEIGHT = 44;
 const INITIAL_VISIBLE = 24;
 
 function laneX(lane: number): number {
   return LANE_PAD_X + lane * LANE_WIDTH;
 }
 
-function rowY(row: number): number {
-  return row * ROW_HEIGHT + ROW_HEIGHT / 2;
+function rowY(row: number, rowHeight: number): number {
+  return row * rowHeight + rowHeight / 2;
 }
 
-function edgePath(edge: BranchGraphEdge): string {
+function edgePath(edge: BranchGraphEdge, rowHeight: number): string {
   const x1 = laneX(edge.fromLane);
-  const y1 = rowY(edge.fromRow);
+  const y1 = rowY(edge.fromRow, rowHeight);
   const x2 = laneX(edge.toLane);
-  const y2 = rowY(edge.toRow);
+  const y2 = rowY(edge.toRow, rowHeight);
   if (edge.isMerge) {
     if (x1 === x2) {
       const bowX = x1 + LANE_WIDTH * 0.45;
@@ -43,7 +45,7 @@ function edgePath(edge: BranchGraphEdge): string {
     }
     // Smooth Bezier from merge commit into the merged branch's lane, then straight to the merge parent.
     const dy = y2 - y1;
-    const step = Math.min(Math.abs(dy), ROW_HEIGHT * 0.75) * Math.sign(dy || 1);
+    const step = Math.min(Math.abs(dy), rowHeight * 0.75) * Math.sign(dy || 1);
     const bendY = y1 + step;
     const cx1 = x1 + (x2 - x1) * 0.65;
     const cy2 = y1 + step * 0.35;
@@ -53,7 +55,7 @@ function edgePath(edge: BranchGraphEdge): string {
     return `M ${x1} ${y1} L ${x2} ${y2}`;
   }
   // Smooth S-curve from child commit down into parent commit's lane at the fork point.
-  const midY = y2 - ROW_HEIGHT * 0.55;
+  const midY = y2 - rowHeight * 0.55;
   return `M ${x1} ${y1} L ${x1} ${Math.max(y1, midY)} C ${x1} ${y2}, ${x2} ${midY}, ${x2} ${y2}`;
 }
 
@@ -103,6 +105,8 @@ export function BranchGraph({
   className,
 }: BranchGraphProps) {
   const formats = format ?? defaultFormatters();
+  const coarse = useCoarsePointer();
+  const rowHeight = coarse ? COARSE_ROW_HEIGHT : ROW_HEIGHT;
   const helpId = useId();
   const [expanded, setExpanded] = useState(false);
   const [anchorId, setAnchorId] = useState<number | null>(null);
@@ -146,7 +150,7 @@ export function BranchGraph({
     LANE_PAD_X * 2 + Math.max(model.lanes.length - 1, 0) * LANE_WIDTH,
     28
   );
-  const graphHeight = visibleNodes.length * ROW_HEIGHT;
+  const graphHeight = visibleNodes.length * rowHeight;
 
   const markedEndOf = (node: BranchGraphNode): "from" | "to" | null => {
     if (node.saveId == null) return null;
@@ -279,7 +283,8 @@ export function BranchGraph({
               lane.isActive
                 ? "border-art/50 bg-art/10 text-ink"
                 : "border-rule bg-paper-sunk text-ink-soft",
-              onSelectBranch && "hover:border-rule-strong hover:text-ink"
+              onSelectBranch &&
+                "hover:border-rule-strong hover:text-ink coarse:min-h-11 coarse:px-3"
             );
             const dot = (
               <span
@@ -361,7 +366,7 @@ export function BranchGraph({
             {visibleEdges.map((edge) => (
               <path
                 key={`${edge.fromRow}-${edge.toRow}-${edge.branch}-${edge.isMerge ? "merge" : "parent"}`}
-                d={edgePath(edge)}
+                d={edgePath(edge, rowHeight)}
                 fill="none"
                 strokeLinecap="round"
                 strokeWidth={edge.isActive ? 1.75 : edge.isMerge ? 1.5 : 1.25}
@@ -379,7 +384,7 @@ export function BranchGraph({
             ))}
             {visibleNodes.map((node) => {
               const cx = laneX(node.lane);
-              const cy = rowY(node.row);
+              const cy = rowY(node.row, rowHeight);
               const isActiveBranch = activeBranch === node.branch;
               const isMerge = node.mergeParentHash != null;
               const isSelected =
@@ -453,7 +458,7 @@ export function BranchGraph({
               return (
                 <li
                   key={node.id}
-                  style={{ height: `${ROW_HEIGHT}px` }}
+                  style={{ height: `${rowHeight}px` }}
                   className="flex items-center"
                 >
                   <button

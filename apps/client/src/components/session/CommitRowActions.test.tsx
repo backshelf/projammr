@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { LogCommit, LogSave } from "@workspace/ui/lib/commit-log";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, mock } from "bun:test";
+import { toast } from "sonner";
 import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { CommitRowActions } from "./CommitRowActions";
 import { SaveRowActions } from "./SaveRowActions";
@@ -106,6 +107,32 @@ describe("CommitRowActions", () => {
       })
     ).toBeTruthy();
   });
+
+  it("hides desktop-only Restore and folds secondary commit actions into a menu on coarse pointers", () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderCommit(true, { samplesReferenced: 2, samplesHeld: 2 }, "studio");
+      expect(
+        screen.queryByRole("button", { name: "Restore on this computer" })
+      ).toBeNull();
+      expect(
+        screen.getByRole("link", { name: "Compare commit a1b2c3d4" })
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", {
+          name: "More actions for commit a1b2c3d4",
+        })
+      ).toBeTruthy();
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
 });
 
 const save = (contentState: LogSave["contentState"]): LogSave => ({
@@ -149,5 +176,37 @@ describe("SaveRowActions", () => {
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByRole("link", { name: "Compare" })).toBeTruthy();
+  });
+
+  it("announces the unavailable download reason via toast.info on coarse touch taps", () => {
+    const origMatchMedia = window.matchMedia;
+    const origInfo = toast.info;
+    const infoSpy = mock();
+    toast.info = infoSpy as unknown as typeof toast.info;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      render(
+        <SaveRowActions
+          save={save("pruned")}
+          historyHref={HISTORY}
+          retentionDays={90}
+        />
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Download set, unavailable" })
+      );
+      expect(infoSpy).toHaveBeenCalledWith(
+        "Content of uncommitted saves is kept for 90 days; this one has expired."
+      );
+    } finally {
+      window.matchMedia = origMatchMedia;
+      toast.info = origInfo;
+    }
   });
 });
