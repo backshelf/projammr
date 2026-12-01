@@ -108,7 +108,12 @@ function useWaveBars<T extends HTMLElement>({
     () => toBars(comparePeaks, count, scale),
     [comparePeaks, count, scale]
   );
-  return { ref, bars, compareBars };
+  return {
+    ref,
+    bars,
+    compareBars,
+    width: Number.isFinite(width) ? width : undefined,
+  };
 }
 
 function ActiveWave({
@@ -135,6 +140,7 @@ function ActiveWave({
     ref: waveRef,
     bars,
     compareBars,
+    width,
   } = useWaveBars<HTMLDivElement>(series);
   const leadRef = useRef<HTMLSpanElement>(null);
   const trailRef = useRef<HTMLSpanElement>(null);
@@ -182,6 +188,7 @@ function ActiveWave({
         <WaveMarks
           marks={commentMarks}
           duration={effectiveDuration}
+          width={width}
           onMarkerClick={onMarkerClick}
         />
         <WaveStack compareBars={compareBars} size={size}>
@@ -232,13 +239,14 @@ function IdleWave({
   commentMarks: CommentMark[];
   onMarkerClick?: (ids: number[]) => void;
   playerTrack: MusicPlayerTrack;
-  onPlay?: () => void;
+  onPlay?: (seconds?: number) => void;
 }) {
   const { playAt } = usePlayerActions();
   const {
     ref: waveRef,
     bars,
     compareBars,
+    width,
   } = useWaveBars<HTMLButtonElement>(series);
 
   const effectiveDuration = durationSeconds || series.peaks.length;
@@ -246,7 +254,7 @@ function IdleWave({
     durationSeconds: effectiveDuration,
     onSeek: (seconds) => {
       if (onPlay) {
-        onPlay();
+        onPlay(seconds);
       } else {
         playAt(playerTrack, seconds);
       }
@@ -258,6 +266,7 @@ function IdleWave({
       <WaveMarks
         marks={commentMarks}
         duration={effectiveDuration}
+        width={width}
         onMarkerClick={onMarkerClick}
       />
       <WaveStack compareBars={compareBars} size={size}>
@@ -311,8 +320,8 @@ export function TrackWaveform({
   commentMarks?: CommentMark[];
   onMarkerClick?: (ids: number[]) => void;
   /** What starting playback from an idle wave means, where the track belongs
-   *  to a queue rather than standing alone. */
-  onPlay?: () => void;
+   *  to a queue rather than standing alone. Receives the tapped timestamp. */
+  onPlay?: (seconds?: number) => void;
   size?: WaveSize;
   /** The elapsed and remaining times under a playing wave. Off where the
    *  caller shows its own readout beside the wave. */
