@@ -3,20 +3,28 @@
 import { resolvePeek, stepPeek } from "@/lib/peek-param";
 import { useDragSensors } from "@/lib/drag-sensors";
 import {
+  type CollisionDetection,
   DndContext,
   type DragEndEvent,
   DragOverlay,
   type DragStartEvent,
+  pointerWithin,
+  rectIntersection,
+  useDroppable,
 } from "@dnd-kit/core";
 import type { ActionError, Status } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { useHaptics } from "@workspace/ui/components/haptics";
 import { LayoutGroup } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
 import {
+  type KeyboardEvent,
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { toast } from "sonner";
@@ -50,6 +58,125 @@ type ColumnState<TRow> = {
 };
 
 const EMPTY_COLUMN = { rows: [], rowCount: 0, page: 1, loading: true };
+
+/**
+ * Prioritize mobile status tab droppables under the pointer so a card dragged
+ * onto the tab strip above the active column never loses to the larger column
+ * bounding box beneath it.
+ */
+export const boardCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  const tabHit = pointerCollisions.find((collision) =>
+    String(collision.id).startsWith("tab-")
+  );
+  if (tabHit) return [tabHit];
+  if (pointerCollisions.length > 0) return pointerCollisions;
+  return rectIntersection(args);
+};
+
+/** Resolves a column or mobile tab droppable target to its numeric status id. */
+export function resolveBoardDropStatusId(
+  over: DragEndEvent["over"]
+): number | null {
+  if (!over) return null;
+  const fromData = over.data.current?.statusId;
+  if (typeof fromData === "number" && Number.isFinite(fromData)) {
+    return fromData;
+  }
+  const parsed = Number(over.id);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * One mobile status tab pill. Doubles as a `@dnd-kit/core` droppable target so
+ * dragging a card by its grip handle onto any status pill on `<768px` moves
+ * the card into that column, with haptic feedback and automatic horizontal
+ * scrolling into view when hovered during a drag.
+ */
+function BoardStatusTab({
+  status,
+  count,
+  selected,
+  tabId,
+  panelId,
+  canEdit,
+  draggingCard,
+  onSelect,
+  onKeyDown,
+  registerRef,
+}: {
+  status: Status;
+  count: number;
+  selected: boolean;
+  tabId: string;
+  panelId: string;
+  canEdit: boolean;
+  draggingCard: boolean;
+  onSelect: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  registerRef: (node: HTMLButtonElement | null) => void;
+}) {
+  const droppableEnabled = status.id !== 0 && canEdit;
+  const { setNodeRef, isOver } = useDroppable({
+    id: `tab-${status.id}`,
+    data: { statusId: status.id },
+    disabled: !droppableEnabled,
+  });
+  const haptic = useHaptics();
+  const elRef = useRef<HTMLButtonElement | null>(null);
+  const wasOverRef = useRef(false);
+
+  useEffect(() => {
+    if (isOver && !wasOverRef.current) {
+      haptic();
+      elRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "nearest",
+        inline: "center",
+      });
+    }
+    wasOverRef.current = isOver;
+  }, [isOver, haptic]);
+
+  const setRefs = useCallback(
+    (node: HTMLButtonElement | null) => {
+      elRef.current = node;
+      setNodeRef(node);
+      registerRef(node);
+    },
+    [setNodeRef, registerRef]
+  );
+
+  return (
+    <button
+      ref={setRefs}
+      id={tabId}
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      aria-controls={panelId}
+      tabIndex={selected ? 0 : -1}
+      data-drop-over={isOver || undefined}
+      data-droppable-tab={droppableEnabled ? "true" : undefined}
+      onClick={onSelect}
+      onKeyDown={onKeyDown}
+      className={cn(
+        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-medium motion-ink",
+        isOver
+          ? "scale-[1.03] border-art bg-art/15 text-ink ring-2 ring-art/50"
+          : selected
+            ? "border-ink bg-ink text-paper"
+            : cn(
+                "border-rule bg-paper text-ink-soft hover:text-ink",
+                draggingCard && droppableEnabled && "border-rule-strong"
+              )
+      )}
+    >
+      <span className="truncate">{status.name}</span>
+      <span className="text-micro tabular-nums opacity-80">{count}</span>
+    </button>
+  );
+}
 
 /**
  * A kanban board over the same rows the list view shows, grouped into one
@@ -174,7 +301,30 @@ export function BoardView<TRow extends { id: number }>({
   const prevId = stepPeek(allRows, peekIndex, -1, { hasMore: false });
   const nextId = stepPeek(allRows, peekIndex, 1, { hasMore: false });
 
+  const baseId = useId();
+  const tabMapRef = useRef<Map<number, HTMLButtonElement | null>>(new Map());
   const sensors = useDragSensors();
+
+  const handleTabKeyDown = useCallback(
+    (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+      const count = orderedStatuses.length;
+      if (count === 0) return;
+      let nextIndex: number | null = null;
+      if (event.key === "ArrowRight") nextIndex = (index + 1) % count;
+      else if (event.key === "ArrowLeft")
+        nextIndex = (index - 1 + count) % count;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = count - 1;
+      if (nextIndex === null) return;
+
+      event.preventDefault();
+      const nextStatus = orderedStatuses[nextIndex];
+      if (!nextStatus) return;
+      setMobileColumnId(nextStatus.id);
+      tabMapRef.current.get(nextStatus.id)?.focus();
+    },
+    [orderedStatuses]
+  );
 
   const moveCardBetweenColumns = useCallback(
     async (
@@ -258,9 +408,9 @@ export function BoardView<TRow extends { id: number }>({
     (event: DragEndEvent) => {
       setActiveCard(null);
       const { active, over } = event;
-      if (!over) return;
+      const targetStatusId = resolveBoardDropStatusId(over);
+      if (targetStatusId === null) return;
       const rowId = Number(active.id);
-      const targetStatusId = Number(over.id);
       const sourceStatusId = active.data.current?.statusId as
         number | undefined;
       if (sourceStatusId == null) return;
@@ -281,42 +431,36 @@ export function BoardView<TRow extends { id: number }>({
 
   return (
     <>
-      <div
-        role="tablist"
-        aria-label="Board columns"
-        className="flex items-center gap-1.5 overflow-x-auto pb-3 md:hidden"
-      >
-        {orderedStatuses.map((status) => {
-          const selected = status.id === resolvedMobileId;
-          const count = columns[status.id]?.rowCount ?? 0;
-          return (
-            <button
-              key={status.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setMobileColumnId(status.id)}
-              className={cn(
-                "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-medium motion-ink",
-                selected
-                  ? "border-ink bg-ink text-paper"
-                  : "border-rule bg-paper text-ink-soft hover:text-ink"
-              )}
-            >
-              <span className="truncate">{status.name}</span>
-              <span className="text-micro tabular-nums opacity-80">
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
       <DndContext
         sensors={sensors}
+        collisionDetection={boardCollisionDetection}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveCard(null)}
       >
+        <div
+          role="tablist"
+          aria-label="Board columns"
+          className="flex items-center gap-1.5 overflow-x-auto pb-3 md:hidden"
+        >
+          {orderedStatuses.map((status, index) => (
+            <BoardStatusTab
+              key={status.id}
+              status={status}
+              count={columns[status.id]?.rowCount ?? 0}
+              selected={status.id === resolvedMobileId}
+              tabId={`${baseId}-tab-${status.id}`}
+              panelId={`${baseId}-panel-${status.id}`}
+              canEdit={canEdit}
+              draggingCard={activeCard != null}
+              onSelect={() => setMobileColumnId(status.id)}
+              onKeyDown={(event) => handleTabKeyDown(index, event)}
+              registerRef={(node) => {
+                tabMapRef.current.set(status.id, node);
+              }}
+            />
+          ))}
+        </div>
         {/* One group across every column, so a card leaving one and arriving
             in another is measured as the same card travelling. */}
         <LayoutGroup>
@@ -343,6 +487,8 @@ export function BoardView<TRow extends { id: number }>({
                     void moveCardBetweenColumns(rowId, status.id, targetId)
                   }
                   canEdit={canEdit}
+                  panelId={`${baseId}-panel-${status.id}`}
+                  tabId={`${baseId}-tab-${status.id}`}
                   className={cn(
                     status.id !== resolvedMobileId && "hidden md:flex"
                   )}

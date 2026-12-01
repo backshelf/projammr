@@ -7,6 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
 mock.module("server-only", () => ({}));
@@ -21,9 +22,13 @@ mock.module("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("view=board"),
 }));
 
-const { BoardView } = await import("./BoardView");
+const { BoardView, boardCollisionDetection, resolveBoardDropStatusId } =
+  await import("./BoardView");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  unstubAllGlobals();
+});
 
 type Row = { id: number; title: string; status?: Status | null };
 
@@ -179,5 +184,165 @@ describe("BoardView", () => {
     expect(
       screen.getByRole("button", { name: "Change status" }).textContent
     ).toMatch(/mixing/i);
+  });
+
+  it("wires WAI-ARIA tablist/tabpanel, roving tabindex with arrow keys, and droppable status tabs", async () => {
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 1) {
+        return { rows: [{ id: 20, title: "Idea Track" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Idea Track");
+
+    const noStatusTab = screen.getByRole("tab", { name: /no status/i });
+    const ideaTab = screen.getByRole("tab", { name: /idea/i });
+    const mixingTab = screen.getByRole("tab", { name: /mixing/i });
+
+    // Real status tabs are droppable targets; synthetic "No status" is not.
+    expect(noStatusTab.getAttribute("data-droppable-tab")).toBeNull();
+    expect(ideaTab.getAttribute("data-droppable-tab")).toBe("true");
+    expect(mixingTab.getAttribute("data-droppable-tab")).toBe("true");
+
+    // WAI-ARIA tabpanel wiring and roving tabindex.
+    const panels = screen.getAllByRole("tabpanel");
+    expect(panels).toHaveLength(3);
+    const ideaPanelId = ideaTab.getAttribute("aria-controls");
+    expect(ideaPanelId).toBeTruthy();
+    const ideaPanel = panels.find((panel) => panel.id === ideaPanelId);
+    expect(ideaPanel?.getAttribute("aria-labelledby")).toBe(ideaTab.id);
+
+    expect(ideaTab.tabIndex).toBe(0);
+    expect(noStatusTab.tabIndex).toBe(-1);
+    expect(mixingTab.tabIndex).toBe(-1);
+
+    fireEvent.keyDown(ideaTab, { key: "ArrowRight" });
+    expect(mixingTab.getAttribute("aria-selected")).toBe("true");
+    expect(mixingTab.tabIndex).toBe(0);
+    expect(ideaTab.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(mixingTab);
+
+    fireEvent.keyDown(mixingTab, { key: "Home" });
+    expect(noStatusTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(noStatusTab);
+
+    fireEvent.keyDown(noStatusTab, { key: "ArrowLeft" });
+    expect(mixingTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(mixingTab);
+
+    // Droppable status resolution supports both mobile tab droppables and columns.
+    expect(
+      resolveBoardDropStatusId({
+        id: "tab-2",
+        data: { current: { statusId: 2 } },
+      } as never)
+    ).toBe(2);
+    expect(
+      resolveBoardDropStatusId({
+        id: 1,
+        data: { current: undefined },
+      } as never)
+    ).toBe(1);
+
+    // Collision detection prioritizes tab droppables under the pointer over columns.
+    const collisions = boardCollisionDetection({
+      active: { id: 20 } as never,
+      collisionRect: {
+        top: 0,
+        left: 0,
+        bottom: 60,
+        right: 100,
+        width: 100,
+        height: 60,
+      },
+      droppableRects: new Map<
+        string | number,
+        {
+          top: number;
+          left: number;
+          bottom: number;
+          right: number;
+          width: number;
+          height: number;
+        }
+      >([
+        [
+          1,
+          { top: 0, left: 0, bottom: 300, right: 300, width: 300, height: 300 },
+        ],
+        [
+          "tab-2",
+          { top: 0, left: 0, bottom: 44, right: 120, width: 120, height: 44 },
+        ],
+      ]),
+      droppableContainers: [
+        { id: 1, disabled: false, data: { current: { statusId: 1 } } },
+        { id: "tab-2", disabled: false, data: { current: { statusId: 2 } } },
+      ] as never,
+      pointerCoordinates: { x: 40, y: 20 },
+    });
+    expect(collisions[0]?.id).toBe("tab-2");
+  });
+
+  it("opens a mobile bottom sheet with Move to status… on phone viewports", async () => {
+    stubGlobal("innerWidth", 375);
+    stubGlobal("matchMedia", () => ({
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 1) {
+        return { rows: [{ id: 20, title: "Idea Track" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const onMoveCard = mock(async () => true);
+
+    render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={onMoveCard}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Idea Track");
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Idea Track" })
+      );
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Move to status…" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /mixing/i }));
+    });
+
+    expect(onMoveCard).toHaveBeenCalledWith(20, 2);
   });
 });
