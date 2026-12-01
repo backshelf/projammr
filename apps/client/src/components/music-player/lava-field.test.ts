@@ -4,6 +4,11 @@ import {
   restingBlobs,
   stepBlobs,
 } from "@/components/music-player/lava-field";
+import {
+  decodeBandEnvelope,
+  encodeBandEnvelope,
+  sampleBandEnvelope,
+} from "@workspace/dsp/band-envelope";
 
 const FRAME = 16;
 
@@ -70,5 +75,23 @@ describe("lava-field", () => {
     expect(frames).toBeLessThan(300);
     expect(blobs.every((b) => b.env === 0)).toBe(true);
     expect(blobs[0]!.r).toBeCloseTo(blobs[0]!.rest);
+  });
+
+  it("drives per-band blob motion from a decoded pre-computed BandEnvelope", () => {
+    const packed = new Uint8Array(20 * 5);
+    for (let f = 0; f < 20; f++) {
+      packed[f * 5] = 220; // strong sub band
+      packed[f * 5 + 4] = 10; // quiet treble band
+    }
+    const decoded = decodeBandEnvelope(encodeBandEnvelope(packed))!;
+    const blobs = restingBlobs();
+    const levels = new Float32Array(5);
+
+    for (let i = 0; i < 20; i++) {
+      expect(sampleBandEnvelope(decoded, i * 0.04, levels)).toBe(true);
+      stepBlobs(blobs, levels, i * 40, 40);
+    }
+    expect(blobs[0]!.env).toBeGreaterThan(0.4);
+    expect(blobs[0]!.env).toBeGreaterThan(blobs[4]!.env + 0.3);
   });
 });

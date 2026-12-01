@@ -602,6 +602,7 @@ describe("track audios", () => {
       "correlationCurve",
       "clipping",
       "pitchTrack",
+      "bandEnvelope",
     ] as const) {
       const res = await request(
         "viewer",
@@ -609,9 +610,14 @@ describe("track audios", () => {
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { value: unknown };
-      // `spectrum` answers `{hz, db}`; every other measure answers an array.
       if (measure === "spectrum") {
         expect(body.value).toMatchObject({ hz: expect.any(Array) });
+      } else if (measure === "bandEnvelope") {
+        expect(body.value).toMatchObject({
+          hopMs: 50,
+          bands: 5,
+          data: expect.any(String),
+        });
       } else {
         expect(Array.isArray(body.value)).toBe(true);
       }

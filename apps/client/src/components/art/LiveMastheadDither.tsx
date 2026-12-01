@@ -12,6 +12,7 @@ import {
   useIsPlaying,
   useRouted,
 } from "@/components/music-player/player-hooks";
+import { useDitherBandSampler } from "@/components/music-player/use-band-envelope";
 import { MastheadDither } from "@workspace/ui/components/masthead-dither";
 import { use } from "react";
 
@@ -31,11 +32,16 @@ function LiveMastheadDitherBound({
   // Request Web Audio routing once this page's own record is actively playing
   // on desktop (a no-op on coarse pointers so phones keep lock-screen playback).
   useAnalysis(ownerPlaying);
+  const sampleBands = useDitherBandSampler(
+    current?.trackAudio?.id ?? null,
+    ownerPlaying && !routed
+  );
 
   return (
     <MastheadDither
       imageUrl={imageUrl}
       analyser={routed ? analyser : null}
+      sampleBands={routed ? null : sampleBands}
       playing={ownerPlaying}
     />
   );

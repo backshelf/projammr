@@ -126,6 +126,16 @@ export const DSP_FUNCTIONS = [
   { name: "analysis_pitch_track_ptr", params: ["handle"], returns: "number" },
   { name: "analysis_pitch_track_len", params: ["handle"], returns: "number" },
   {
+    name: "analysis_band_envelope_ptr",
+    params: ["handle"],
+    returns: "number",
+  },
+  {
+    name: "analysis_band_envelope_len",
+    params: ["handle"],
+    returns: "number",
+  },
+  {
     name: "analysis_feature_ptr",
     params: ["handle", "series"],
     returns: "number",

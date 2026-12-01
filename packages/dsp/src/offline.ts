@@ -7,6 +7,7 @@
  */
 
 import type { AnalysisSession } from "./analysis.js";
+import { encodeBandEnvelope, type BandEnvelope } from "./band-envelope.js";
 import type { Dsp } from "./runtime.js";
 
 /** The onset envelope, per-second log-mel means and chroma fingerprint, quantised. */
@@ -27,6 +28,8 @@ export const ANALYSIS_CLIPPING = 1 << 10;
 export const ANALYSIS_SILENCE = 1 << 11;
 /** The dominant pitch per 50 ms. */
 export const ANALYSIS_PITCH = 1 << 12;
+/** Compact 5-band visualiser envelope per 50 ms frame (20 Hz). */
+export const ANALYSIS_BAND_ENVELOPE = 1 << 13;
 /** Every offline analysis. */
 export const ANALYSIS_OFFLINE =
   ANALYSIS_FEATURES |
@@ -37,7 +40,8 @@ export const ANALYSIS_OFFLINE =
   ANALYSIS_CURVES |
   ANALYSIS_CLIPPING |
   ANALYSIS_SILENCE |
-  ANALYSIS_PITCH;
+  ANALYSIS_PITCH |
+  ANALYSIS_BAND_ENVELOPE;
 
 /** Onset strengths per second in the stored envelope. */
 export const ONSET_RATE_HZ = 100;
@@ -281,6 +285,17 @@ export class OfflineAnalyses {
       ),
       (hz) => decimal(hz, 1)
     );
+  }
+
+  /** Compact 5-band visualiser envelope per 50 ms frame, or `null` without the flag. */
+  get bandEnvelope(): BandEnvelope | null {
+    const len = this.dsp.exports.analysis_band_envelope_len(this.handle);
+    if (len === 0) return null;
+    const bytes = this.dsp.readU8(
+      this.dsp.exports.analysis_band_envelope_ptr(this.handle),
+      len
+    );
+    return encodeBandEnvelope(bytes);
   }
 
   /** The stored feature buffers, or `null` without the features flag. */

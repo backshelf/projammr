@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppearance } from "@workspace/ui/lib/appearance";
+import { isCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import {
   configureDitherAnalyser,
   createDitherEnvelope,
@@ -28,8 +29,13 @@ export interface MastheadDitherProps {
   fullBleed?: boolean;
   /** Live Web Audio analyser node driving bass/mid/high/kick reactivity while playing. */
   analyser?: AnalyserNode | null;
+  /** Pre-computed frequency-band sampler used when Web Audio is bypassed (e.g. mobile lock-screen-safe playback). */
+  sampleBands?:
+    (() => { bass: number; mid: number; high: number } | null) | null;
   /** Whether audio is currently playing for this surface. */
   playing?: boolean;
+  /** Allows callers to pause the animation loop while the surface is dimmed or hidden behind another view. */
+  active?: boolean;
   className?: string;
 }
 
@@ -190,7 +196,9 @@ export function MastheadDither({
   compact = false,
   fullBleed = false,
   analyser = null,
+  sampleBands = null,
   playing = false,
+  active = true,
   className,
 }: MastheadDitherProps) {
   const ditherMode = useAppearance("dither");
@@ -318,8 +326,9 @@ export function MastheadDither({
     };
   }, [imageUrl, ditherMode, compact, fullBleed]);
 
-  // Audio-reactive rAF loop driven by Web Audio AnalyserNode when playing;
-  // eases smoothly back to resting stillness on pause and stops when settled.
+  // Audio-reactive rAF loop driven by Web Audio AnalyserNode or pre-computed
+  // band envelope when playing; eases smoothly back to resting stillness on
+  // pause and stops when settled.
   useEffect(() => {
     if (ditherMode === "off") return;
     const canvas = canvasRef.current;
@@ -328,7 +337,7 @@ export function MastheadDither({
     const subtle = ditherMode === "subtle";
     const allowMotion = !reducedMotion && ambientMode !== "off";
 
-    if (!allowMotion || !analyser) {
+    if (!allowMotion || !active || (!analyser && !sampleBands)) {
       drawGlyphMatrix(
         canvas,
         gridRef.current,
@@ -343,13 +352,14 @@ export function MastheadDither({
       return;
     }
 
-    if (playing) {
+    if (playing && analyser) {
       // Align with LavaField's FFT configuration so both readers share one node cleanly.
       configureDitherAnalyser(analyser);
     }
 
-    const bins = playing ? new Uint8Array(analyser.frequencyBinCount) : null;
-    const minFrameMs = fullBleed ? 20 : 28; // ~50fps in NowPlaying, ~35fps on masthead
+    const bins =
+      playing && analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+    const minFrameMs = isCoarsePointer() ? 40 : fullBleed ? 20 : 28;
     let rafId = 0;
     let lastTick = performance.now();
     let lastDraw = 0;
@@ -358,17 +368,30 @@ export function MastheadDither({
       const dt = Math.max(0, now - lastTick);
       lastTick = now;
 
+      if (document.hidden) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
       let energy: DitherAudioEnergy;
       let settled = false;
 
-      if (bins && playing) {
-        analyser.getByteFrequencyData(bins);
-        const raw = readAnalyserBands(bins);
-        energy = stepDitherEnvelope(envelopeRef.current, raw, dt);
-        phaseRef.current =
-          (phaseRef.current +
-            dt * (0.00045 + energy.mid * 0.0024 + energy.kick * 0.004)) %
-          (Math.PI * 200);
+      if (playing && (bins || sampleBands)) {
+        const raw =
+          bins && analyser
+            ? (analyser.getByteFrequencyData(bins), readAnalyserBands(bins))
+            : (sampleBands?.() ?? null);
+        if (raw) {
+          energy = stepDitherEnvelope(envelopeRef.current, raw, dt);
+          phaseRef.current =
+            (phaseRef.current +
+              dt * (0.00045 + energy.mid * 0.0024 + energy.kick * 0.004)) %
+            (Math.PI * 200);
+        } else {
+          const res = fadeDitherEnvelope(envelopeRef.current, dt);
+          energy = res.energy;
+          settled = res.settled;
+        }
       } else {
         const res = fadeDitherEnvelope(envelopeRef.current, dt);
         energy = res.energy;
@@ -401,7 +424,9 @@ export function MastheadDither({
     };
   }, [
     analyser,
+    sampleBands,
     playing,
+    active,
     ditherMode,
     ambientMode,
     reducedMotion,

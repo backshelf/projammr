@@ -30,6 +30,7 @@ export interface AudioAnalysisResult {
   clipping: OfflineAnalyses["clipping"];
   silence: OfflineAnalyses["silence"];
   pitchTrack: OfflineAnalyses["pitchTrack"];
+  bandEnvelope: OfflineAnalyses["bandEnvelope"];
   features: OfflineAnalyses["features"];
 }
 

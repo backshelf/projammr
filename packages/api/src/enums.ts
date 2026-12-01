@@ -94,6 +94,7 @@ export const MEASURE_NAMES = [
   "correlationCurve",
   "clipping",
   "pitchTrack",
+  "bandEnvelope",
 ] as const;
 
 export type MeasureName = (typeof MEASURE_NAMES)[number];

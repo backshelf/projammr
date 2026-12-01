@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn a_flag_bit_above_the_offline_analysers_is_rejected_as_bad_argument() {
         assert_eq!(
-            Session::new(RATE, 1, FLAG_PEAKS | (1 << 13)).err(),
+            Session::new(RATE, 1, FLAG_PEAKS | (1 << 14)).err(),
             Some(DspError::BadArgument)
         );
         assert!(Session::new(RATE, 1, offline::FLAGS).is_ok());

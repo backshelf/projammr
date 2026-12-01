@@ -15,6 +15,7 @@ import { PoliciesProvider } from "@/lib/policies/provider";
 import { effectiveSettings } from "@/lib/settings/effective";
 import { SettingsProvider } from "@/lib/settings/provider";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
+import { ANALYSIS_VERSION } from "@workspace/dsp/version";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
 import type { ReactNode } from "react";
 
@@ -105,7 +106,7 @@ const makeAudio = (
         kind: "user",
       },
     },
-    analysisVersion: 5,
+    analysisVersion: ANALYSIS_VERSION,
     asset: {
       id: 100,
       projectId: 5,

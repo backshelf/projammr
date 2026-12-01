@@ -565,6 +565,19 @@ pub extern "C" fn analysis_pitch_track_len(handle: u32) -> u32 {
     offline_slice(handle, analysis::offline::Offline::pitch_track).1
 }
 
+/// Packed 5-band visualiser envelope bytes per 50 ms frame (`[sub, lowMid,
+/// mid, highMid, treble]` over −90..0 dBFS quantised to 0..255), or null
+/// without the band-envelope flag or before `analysis_finish`.
+#[unsafe(no_mangle)]
+pub extern "C" fn analysis_band_envelope_ptr(handle: u32) -> *const u8 {
+    offline_slice(handle, analysis::offline::Offline::band_envelope).0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn analysis_band_envelope_len(handle: u32) -> u32 {
+    offline_slice(handle, analysis::offline::Offline::band_envelope).1
+}
+
 /// Feature series `series` as bytes quantised over its own range (0 the
 /// onset envelope at 100 Hz, 1 the 40 log-mel band means per second, 2 the
 /// 12-bin chroma per second, the fingerprint); null for another series,

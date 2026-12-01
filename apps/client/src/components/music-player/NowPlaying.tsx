@@ -66,6 +66,7 @@ import {
 } from "@workspace/ui/components/dropdown-menu";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Logo } from "@workspace/ui/components/logo";
+import { useDitherBandSampler } from "@/components/music-player/use-band-envelope";
 import { MastheadDither } from "@workspace/ui/components/masthead-dither";
 import {
   Sheet,
@@ -600,15 +601,20 @@ function NowPlayingScope({ open }: { open: boolean }) {
 /** Cover-sampled audio-reactive glyph dither layered across the full-screen player. */
 function NowPlayingDither({
   cover,
+  trackAudioId,
+  active = true,
   dimmed = false,
 }: {
   cover: string | null;
+  trackAudioId: number | null;
+  active?: boolean;
   dimmed?: boolean;
 }) {
   useAnalysis();
   const routed = useRouted();
   const analyser = useAnalyser();
   const playing = useIsPlaying();
+  const sampleBands = useDitherBandSampler(trackAudioId, active && !routed);
   const coverUrl = cover ? imageUrl(cover, 256) : null;
 
   return (
@@ -616,7 +622,9 @@ function NowPlayingDither({
       fullBleed
       imageUrl={coverUrl}
       analyser={routed ? analyser : null}
+      sampleBands={routed ? null : sampleBands}
       playing={playing}
+      active={active}
       className={cn("z-0 motion-reveal", dimmed && "opacity-20")}
     />
   );
@@ -690,11 +698,17 @@ export default function NowPlaying() {
           <ArtField
             cover={current?.cover ?? null}
             scrim={"full"}
-            field={lavaField ? <LavaField /> : undefined}
+            field={
+              lavaField ? (
+                <LavaField active={open && view === "player"} />
+              ) : undefined
+            }
           />
         )}
         <NowPlayingDither
           cover={current?.cover ?? null}
+          trackAudioId={current?.trackAudio?.id ?? null}
+          active={open && view === "player"}
           dimmed={view !== "player"}
         />
 

@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use super::band_envelope::BandEnvelope;
 use super::spectrogram::Spectrogram;
 use crate::util::fft::{self, Complex, ForwardFft};
 use crate::util::mel::MelBank;
@@ -73,6 +74,7 @@ pub struct FrontEnd {
     second: Second,
     second_index: u64,
     pub spectrogram: Option<Spectrogram>,
+    band_envelope: Option<BandEnvelope>,
     onset: Vec<f32>,
     mel_seconds: Vec<[f32; MEL_BANDS]>,
     chroma_seconds: Vec<[f32; CHROMA_BINS]>,
@@ -80,7 +82,7 @@ pub struct FrontEnd {
 }
 
 impl FrontEnd {
-    pub fn new(rate: u32, spectrogram: bool) -> Self {
+    pub fn new(rate: u32, spectrogram: bool, band_envelope: bool) -> Self {
         let n = frame_len(rate);
         let fft = fft::forward(n);
         let bin_hz = f64::from(rate) / n as f64;
@@ -107,6 +109,7 @@ impl FrontEnd {
             second: Second::default(),
             second_index: 0,
             spectrogram: spectrogram.then(|| Spectrogram::new(rate)),
+            band_envelope: band_envelope.then(|| BandEnvelope::new(rate, n)),
             onset: Vec::new(),
             mel_seconds: Vec::new(),
             chroma_seconds: Vec::new(),
@@ -143,6 +146,9 @@ impl FrontEnd {
         if let Some(spectrogram) = &mut self.spectrogram {
             spectrogram.finish();
         }
+        if let Some(band_envelope) = &mut self.band_envelope {
+            band_envelope.finish();
+        }
         let raw = std::mem::take(&mut self.onset);
         self.onset = (0..raw.len())
             .map(|t| {
@@ -176,6 +182,11 @@ impl FrontEnd {
         &self.chroma_total
     }
 
+    /// Packed 5-band visualiser bytes per 50 ms frame, or empty when disabled.
+    pub fn band_envelope(&self) -> &[u8] {
+        self.band_envelope.as_ref().map_or(&[], BandEnvelope::bytes)
+    }
+
     fn analyse_hop(&mut self) {
         for ((out, &sample), &w) in self.frame.iter_mut().zip(&self.pending).zip(&self.window) {
             *out = sample * w;
@@ -187,6 +198,9 @@ impl FrontEnd {
             .process_with_scratch(&mut self.frame, &mut self.bins, &mut self.scratch);
         for (p, bin) in self.power.iter_mut().zip(&self.bins) {
             *p = (bin.re * bin.re + bin.im * bin.im) * self.power_scale;
+        }
+        if let Some(band_envelope) = &mut self.band_envelope {
+            band_envelope.push_power(&self.power);
         }
 
         self.mel.apply(&self.power, &mut self.mel_power);
@@ -274,7 +288,7 @@ mod tests {
     use crate::analysis::offline::test_signals::{RATE, click_train, sine};
 
     fn run(signal: &[f32], spectrogram: bool) -> FrontEnd {
-        let mut front = FrontEnd::new(RATE, spectrogram);
+        let mut front = FrontEnd::new(RATE, spectrogram, false);
         for chunk in signal.chunks(4096) {
             front.push(chunk);
         }

@@ -1,0 +1,1 @@
+ALTER TABLE "track_audios" ADD COLUMN "band_envelope" jsonb;

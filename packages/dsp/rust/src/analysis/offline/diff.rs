@@ -309,7 +309,7 @@ mod tests {
     }
 
     fn features_of(signal: &[f32]) -> Features {
-        let mut front = FrontEnd::new(RATE, false);
+        let mut front = FrontEnd::new(RATE, false, false);
         front.push(signal);
         front.finish();
         let mut features = Features::default();

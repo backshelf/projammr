@@ -59,7 +59,7 @@ process.on("message", (raw: unknown) => {
       send({ type: "step", step: "analyse" });
       const loudness = session.loudness;
       const offline = new OfflineAnalyses(session);
-      const estimators = 10;
+      const estimators = 11;
       let estimated = 0;
       const readEstimator = <T>(read: () => T): T => {
         const value = read();
@@ -76,6 +76,7 @@ process.on("message", (raw: unknown) => {
       const clipping = readEstimator(() => offline.clipping);
       const silence = readEstimator(() => offline.silence);
       const pitchTrack = readEstimator(() => offline.pitchTrack);
+      const bandEnvelope = readEstimator(() => offline.bandEnvelope);
       const features = readEstimator(() => offline.features);
 
       send({
@@ -94,6 +95,7 @@ process.on("message", (raw: unknown) => {
           clipping,
           silence,
           pitchTrack,
+          bandEnvelope,
           features,
         },
       });

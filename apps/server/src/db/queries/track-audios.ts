@@ -1998,6 +1998,7 @@ async function analyseTrackAudio(
       clipping,
       silence,
       pitchTrack,
+      bandEnvelope,
       features,
     } = measured;
 
@@ -2088,6 +2089,7 @@ async function analyseTrackAudio(
           clipping,
           silence,
           pitchTrack,
+          bandEnvelope,
           spectrogramKey,
           spectrogramBytes: tile?.bytes ?? 0,
           duplicateOfId,

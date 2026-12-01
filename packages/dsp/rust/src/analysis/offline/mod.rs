@@ -5,6 +5,7 @@
 //! once. `diff` compares two versions from their stored feature buffers
 //! without a session.
 
+mod band_envelope;
 mod curves;
 pub mod diff;
 mod fingerprint;
@@ -36,8 +37,10 @@ pub const FLAG_CURVES: u32 = 1 << 9;
 pub const FLAG_CLIPPING: u32 = 1 << 10;
 pub const FLAG_SILENCE: u32 = 1 << 11;
 pub const FLAG_PITCH: u32 = 1 << 12;
+pub const FLAG_BAND_ENVELOPE: u32 = 1 << 13;
 
-const FRONT_END: u32 = FLAG_FEATURES | FLAG_TEMPO | FLAG_KEY | FLAG_SECTIONS | FLAG_SPECTROGRAM;
+const FRONT_END: u32 =
+    FLAG_FEATURES | FLAG_TEMPO | FLAG_KEY | FLAG_SECTIONS | FLAG_SPECTROGRAM | FLAG_BAND_ENVELOPE;
 const TIMELINE: u32 = FLAG_CURVES | FLAG_CLIPPING | FLAG_SILENCE;
 pub const FLAGS: u32 = FRONT_END | TIMELINE | FLAG_PITCH;
 /// The offline flags that read the session's loudness meter.
@@ -104,7 +107,8 @@ impl Offline {
             flags,
             channels: channels as usize,
             mono: Vec::new(),
-            front_end: has(FRONT_END).then(|| FrontEnd::new(rate, has(FLAG_SPECTROGRAM))),
+            front_end: has(FRONT_END)
+                .then(|| FrontEnd::new(rate, has(FLAG_SPECTROGRAM), has(FLAG_BAND_ENVELOPE))),
             timeline: has(TIMELINE).then(|| {
                 Timeline::new(
                     rate,
@@ -234,6 +238,12 @@ impl Offline {
         self.finished_front_end()
             .and_then(|front_end| front_end.spectrogram.as_ref())
             .map_or(&[], |spectrogram| spectrogram.bytes())
+    }
+
+    /// 5 frequency-band bytes per 50 ms frame (sub, low-mid, mid, high-mid, treble).
+    pub fn band_envelope(&self) -> &[u8] {
+        self.finished_front_end()
+            .map_or(&[], FrontEnd::band_envelope)
     }
 
     pub fn timeline(&self) -> Option<&Timeline> {

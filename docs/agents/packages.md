@@ -988,7 +988,8 @@ src/host/bun.ts            dspWasmUrl, loadDsp()
 src/host/browser.ts        dspModuleUrl, compileDsp(), loadDsp()
 src/host/worklet.ts        DspProcessorOptions, loadDsp(options)
 src/spectrum.ts            SPECTRUM_LAYOUT and the spectrum meter, band centres, window and envelope helpers
-src/version.ts             ANALYSIS_VERSION (currently 5; tracks stored analysis format changes)
+src/band-envelope.ts       BandEnvelope (5-band 50 ms visualiser envelope) base64 encode/decode and interpolation
+src/version.ts             ANALYSIS_VERSION (currently 6; tracks stored analysis format changes)
 src/analysis.ts            AnalysisSession: the typed wrapper over one analysis_* session (see below)
 src/offline.ts             OfflineAnalyses (getters over a finished session), FeatureSet, alignFeatures, diffFeatures
 src/live.ts                createLiveLoudnessMeter/createLiveSpectrumMeter: process/take meters on it
@@ -1234,7 +1235,8 @@ the session mixes to mono once for the front end and the pitch track.
   local maxima above `mean + 1σ` and above 0, greedily by height, at least 8 s from each other and from both
   ends. Groups: agglomerative merging of segment centroids while the best cosine is ≥ 0.85, lettered by first
   appearance (`sectionGroupLetter`: A…Z, AA…).
-- **`spectrogram.rs`** — `SPECTROGRAM_BANDS = 160` log-spaced bands (`20 Hz`–`20 kHz`) over a 4096-pt Hann STFT at 10 ms hops (480 samples at 48 kHz) with `+4.0 dB/oct` spectral tilt around 1 kHz, peak-weighted hop aggregation (`0.65 * max + 0.35 * mean`) per 50 ms column (`SPECTROGRAM_COLUMN_MS = 50`), clamped to `[−80, 0]` dB (`u8`, column-major, lowest band first) for the server's grayscale PNG encoder (`ANALYSIS_VERSION = 5`).
+- **`spectrogram.rs`** — `SPECTROGRAM_BANDS = 160` log-spaced bands (`20 Hz`–`20 kHz`) over a 4096-pt Hann STFT at 10 ms hops (480 samples at 48 kHz) with `+4.0 dB/oct` spectral tilt around 1 kHz, peak-weighted hop aggregation (`0.65 * max + 0.35 * mean`) per 50 ms column (`SPECTROGRAM_COLUMN_MS = 50`), clamped to `[−80, 0]` dB (`u8`, column-major, lowest band first) for the server's grayscale PNG encoder.
+- **`band_envelope.rs`** — `BAND_ENVELOPE_BANDS = 5` musical bands (`0–172`, `172–517`, `517–2070`, `2070–6030`, `6030–20000 Hz`) aggregated per 50 ms frame (`20 Hz`) over `−90..0 dBFS` (`u8`) from `FrontEnd`'s power spectra, stored as base64 `{ hopMs, bands, data }` so touch visualisers (`LavaField`, `MastheadDither`) react without Web Audio routing (`ANALYSIS_VERSION = 6`).
 - **`curves.rs` (`Timeline`)** — feeds the session's `Loudness` itself, splitting each chunk at every 50 ms bin
   (`rate / 20`, the peaks' bin) and second boundary: the curve reads `Loudness::short_term` (primed and gated at
   −70) at each second's end, and a bin is `over` when `prev_true_peak` of any of its pieces exceeds 1. Clipping
@@ -1270,10 +1272,10 @@ _{ptr,len}`, `analysis_feature_{ptr,len,range}(h, series)`; `offline_features_{n
 `offline_diff_{change,loudness}_{ptr,len}`, `offline_diff_summary`, `offline_diff_free`. `FEATURES` and `DIFFS`
 are two more tables; `with_feature_pair` borrows `FEATURES` once to read both handles.
 
-**`src/offline.ts`** — the `ANALYSIS_*` flags for bits 4–12 and `ANALYSIS_OFFLINE`; `OfflineAnalyses(session)`
+**`src/offline.ts`** — the `ANALYSIS_*` flags for bits 4–13 and `ANALYSIS_OFFLINE`; `OfflineAnalyses(session)`
 reads `session.dsp`/`session.handle` (public readonly on `AnalysisSession`) and exposes `tempo`, `key`
 (`"F♯ minor"`), `sections` (lettered), `spectrogram` (`{ columns, bytes }`), `loudnessCurve` (`null` where gated),
-`correlationCurve`, `clipping`, `silence`, `pitchTrack`, `features` (`{ onset, mel, chroma }` each `{ bytes, min,
+`correlationCurve`, `clipping`, `silence`, `pitchTrack`, `bandEnvelope` (`{ hopMs, bands, data }`), `features` (`{ onset, mel, chroma }` each `{ bytes, min,
 max }`). Every decimal is re-rounded (`decimal`) because an `f32` rounded in Rust arrives as `-6.099999904632568`.
 `FeatureSet(dsp, features, loudnessCurve?)` loads stored buffers back (freed on a failing set), `alignFeatures`
 returns ms or `null`, `diffFeatures` returns `{ change, loudnessDelta, summary: { changedSeconds, changedShare,

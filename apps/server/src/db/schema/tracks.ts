@@ -20,6 +20,7 @@ import {
   createUpdateSchema,
 } from "drizzle-orm/zod";
 import { z } from "zod";
+import type { BandEnvelope } from "@workspace/dsp/band-envelope";
 import type { ClippedBin, Section, Silence } from "@workspace/dsp/offline";
 import type { Spectrum } from "@workspace/dsp/spectrum";
 import { assets, assetSchema } from "./assets.js";
@@ -256,6 +257,8 @@ export const trackAudios = pgTable(
     silence: jsonb("silence").$type<Silence>(),
     /** Dominant pitch per 50 ms, Hz, 0 where unvoiced. */
     pitchTrack: jsonb("pitch_track").$type<number[]>(),
+    /** Compact 5-band visualiser envelope per 50 ms frame (base64 packed bytes). */
+    bandEnvelope: jsonb("band_envelope").$type<BandEnvelope>(),
     /** Key of the stored spectrogram PNG under `static/analysis/`, or null before one is written. */
     spectrogramKey: text("spectrogram_key"),
     /** Bytes that PNG takes, counted towards the track's project. */
@@ -340,6 +343,13 @@ export const silenceSchema = z.object({
   tailMs: z.number(),
 });
 
+/** Compact 5-band visualiser envelope on the wire (base64 packed 0..255 bytes). */
+export const bandEnvelopeSchema = z.object({
+  hopMs: z.number(),
+  bands: z.number(),
+  data: z.string(),
+});
+
 /**
  * The measurement columns big enough that no read pulls them by default: each
  * is served lazily, through the measures route — `entities/track-audio/
@@ -355,6 +365,7 @@ export const LAZY_TRACK_AUDIO_COLUMNS = [
   "correlationCurve",
   "clipping",
   "pitchTrack",
+  "bandEnvelope",
 ] as const;
 
 type LazyTrackAudioColumn = (typeof LAZY_TRACK_AUDIO_COLUMNS)[number];

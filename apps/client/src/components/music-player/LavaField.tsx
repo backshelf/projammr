@@ -6,8 +6,10 @@ import {
   useAnalysis,
   useCurrentTrack,
   useIsPlaying,
+  useMusicPlayerStore,
   useRouted,
 } from "@/components/music-player/player-hooks";
+import { useBandEnvelope } from "@/components/music-player/use-band-envelope";
 import {
   BANDS,
   bandLevels,
@@ -19,6 +21,8 @@ import {
   type Theme,
 } from "@/components/music-player/lava-field";
 import { imageUrl } from "@/lib/utils";
+import { sampleBandEnvelope } from "@workspace/dsp/band-envelope";
+import { isCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useReducedMotion } from "@workspace/ui/lib/motion";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -34,18 +38,23 @@ const SIZE = 96;
  * reduced motion it is only ever the still resting frame; and it draws
  * nothing without a cover to sample.
  */
-export function LavaField() {
+export function LavaField({ active = true }: { active?: boolean }) {
   // The field is the audio made visible, so opening the sheet is what asks
-  // for analysis. The engine refuses that request outright on a coarse
-  // pointer, so a phone keeps playing with the screen locked; the draw below
-  // rests until `routed` says the graph is actually up.
+  // for analysis. The engine refuses Web Audio routing on a coarse pointer so
+  // a phone keeps playing with the screen locked; in that case we fall back to
+  // the server's pre-computed 5-band envelope sampled at `getProgress()`.
   useAnalysis();
   const routed = useRouted();
   const analyser = useAnalyser();
   const playing = useIsPlaying();
+  const { getProgress } = useMusicPlayerStore();
   const reduced = useReducedMotion();
   const current = useCurrentTrack();
   const { resolvedTheme } = useTheme();
+  const envelope = useBandEnvelope(
+    current?.trackAudio?.id ?? null,
+    active && !routed
+  );
   const ref = useRef<HTMLCanvasElement>(null);
   // The blobs outlive any one animation loop so that play/pause, a theme
   // switch or a new palette carry on from where the field is rather than
@@ -81,39 +90,66 @@ export function LavaField() {
     if (!ctx || palette.length === 0) return;
 
     const theme: Theme = resolvedTheme === "dark" ? "dark" : "light";
+    const liveAnalyser = routed && analyser ? analyser : null;
 
-    if (!routed || !analyser || reduced) {
+    if (reduced || !active || (!liveAnalyser && !envelope)) {
       drawField(ctx, blobs, palette, SIZE, theme);
       return;
     }
 
     let data: Uint8Array<ArrayBuffer> | null = null;
-    if (playing) {
-      configureAnalyser(analyser);
-      data = new Uint8Array(analyser.frequencyBinCount);
+    if (playing && liveAnalyser) {
+      configureAnalyser(liveAnalyser);
+      data = new Uint8Array(liveAnalyser.frequencyBinCount);
     }
     const levels = new Float32Array(BANDS.length);
+    const minFrameMs = isCoarsePointer() ? 40 : 0;
     let frame = 0;
 
     let lastT = performance.now();
+    let lastDraw = -Infinity;
     const tick = (t: number) => {
       const dt = Math.max(0, t - lastT);
       lastT = t;
+      if (document.hidden) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
       let settled = false;
-      if (data) {
-        analyser.getByteFrequencyData(data);
+      if (playing && data && liveAnalyser) {
+        liveAnalyser.getByteFrequencyData(data);
         bandLevels(data, levels);
+        stepBlobs(blobs, levels, t, dt);
+      } else if (
+        playing &&
+        envelope &&
+        sampleBandEnvelope(envelope, getProgress(), levels)
+      ) {
         stepBlobs(blobs, levels, t, dt);
       } else {
         settled = fadeBlobs(blobs, t, dt);
       }
-      drawField(ctx, blobs, palette, SIZE, theme);
+      if (t - lastDraw >= minFrameMs || settled) {
+        lastDraw = t;
+        drawField(ctx, blobs, palette, SIZE, theme);
+      }
       if (!settled) frame = requestAnimationFrame(tick);
     };
 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [routed, analyser, playing, reduced, palette, resolvedTheme, blobs]);
+  }, [
+    routed,
+    analyser,
+    envelope,
+    playing,
+    active,
+    reduced,
+    palette,
+    resolvedTheme,
+    blobs,
+    getProgress,
+  ]);
 
   if (!cover || palette.length === 0) return null;
 

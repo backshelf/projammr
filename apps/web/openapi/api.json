@@ -38711,6 +38711,26 @@
                           "items": {
                             "type": "number"
                           }
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "hopMs": {
+                              "type": "number"
+                            },
+                            "bands": {
+                              "type": "number"
+                            },
+                            "data": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "hopMs",
+                            "bands",
+                            "data"
+                          ],
+                          "additionalProperties": false
                         }
                       ]
                     }
@@ -38810,7 +38830,8 @@
                 "loudnessCurve",
                 "correlationCurve",
                 "clipping",
-                "pitchTrack"
+                "pitchTrack",
+                "bandEnvelope"
               ]
             },
             "required": true

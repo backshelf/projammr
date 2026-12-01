@@ -1,6 +1,7 @@
 import { getTableColumns } from "drizzle-orm";
 import { z } from "zod";
 import {
+  bandEnvelopeSchema,
   clipSchema,
   LAZY_TRACK_AUDIO_COLUMNS,
   sectionSchema,
@@ -29,6 +30,10 @@ export const TRACK_AUDIO_MEASURES = {
   },
   clipping: { column: trackAudios.clipping, schema: z.array(clipSchema) },
   pitchTrack: { column: trackAudios.pitchTrack, schema: z.array(z.number()) },
+  bandEnvelope: {
+    column: trackAudios.bandEnvelope,
+    schema: bandEnvelopeSchema,
+  },
 } as const;
 
 export type MeasureName = keyof typeof TRACK_AUDIO_MEASURES;

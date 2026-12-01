@@ -193,7 +193,7 @@ mod tests {
             .chain(noise(20.0, 0.3, 2))
             .collect();
 
-        let mut front = FrontEnd::new(RATE, false);
+        let mut front = FrontEnd::new(RATE, false, false);
         front.push(&signal);
         front.finish();
         let sections = segment(front.mel_seconds(), front.chroma_seconds());
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn a_steady_signal_is_one_section() {
-        let mut front = FrontEnd::new(RATE, false);
+        let mut front = FrontEnd::new(RATE, false, false);
         front.push(&noise(30.0, 0.3, 3));
         front.finish();
         let sections = segment(front.mel_seconds(), front.chroma_seconds());

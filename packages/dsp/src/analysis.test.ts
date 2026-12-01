@@ -164,7 +164,7 @@ describe("AnalysisSession", () => {
   });
 
   test("validates flag bits, channel alignment on push, and idempotent free", () => {
-    expect(() => new AnalysisSession(dsp, RATE, 1, 1 << 13)).toThrow(DspError);
+    expect(() => new AnalysisSession(dsp, RATE, 1, 1 << 14)).toThrow(DspError);
 
     const session = new AnalysisSession(dsp, RATE, 2, 0);
     expect(() => session.push(new Float32Array(3))).toThrow(RangeError);

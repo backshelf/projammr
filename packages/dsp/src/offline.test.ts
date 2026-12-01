@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { ANALYSIS_LOUDNESS, AnalysisSession } from "./analysis";
+import { decodeBandEnvelope } from "./band-envelope";
 import { loadDsp } from "./host/bun";
 import {
   alignFeatures,
@@ -107,6 +108,11 @@ describe("OfflineAnalyses", () => {
     expect(offline.pitchTrack).toHaveLength(240);
     expect(offline.pitchTrack[100]).toBeCloseTo(220, -0.5);
     expect(offline.pitchTrack[239]).toBe(0);
+    const decodedEnvelope = decodeBandEnvelope(offline.bandEnvelope);
+    expect(decodedEnvelope?.frames).toBe(240);
+    expect(decodedEnvelope?.bands).toBe(5);
+    expect(decodedEnvelope?.bytes[100 * 5 + 1]).toBeGreaterThan(100);
+    expect(decodedEnvelope?.bytes[239 * 5 + 1]).toBe(0);
     const features = offline.features!;
     expect(features.onset.bytes).toHaveLength(1200);
     expect(features.mel.bytes).toHaveLength(12 * MEL_BANDS);
