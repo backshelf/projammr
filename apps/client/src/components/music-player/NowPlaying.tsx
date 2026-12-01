@@ -598,7 +598,13 @@ function NowPlayingScope({ open }: { open: boolean }) {
 }
 
 /** Cover-sampled audio-reactive glyph dither layered across the full-screen player. */
-function NowPlayingDither({ cover }: { cover: string | null }) {
+function NowPlayingDither({
+  cover,
+  dimmed = false,
+}: {
+  cover: string | null;
+  dimmed?: boolean;
+}) {
   useAnalysis();
   const routed = useRouted();
   const analyser = useAnalyser();
@@ -611,7 +617,7 @@ function NowPlayingDither({ cover }: { cover: string | null }) {
       imageUrl={coverUrl}
       analyser={routed ? analyser : null}
       playing={playing}
-      className="z-0"
+      className={cn("z-0 motion-reveal", dimmed && "opacity-20")}
     />
   );
 }
@@ -687,7 +693,10 @@ export default function NowPlaying() {
             field={lavaField ? <LavaField /> : undefined}
           />
         )}
-        <NowPlayingDither cover={current?.cover ?? null} />
+        <NowPlayingDither
+          cover={current?.cover ?? null}
+          dimmed={view !== "player"}
+        />
 
         <div className={cn(CONTENT, !bare && "on-art")}>
           <header className={"flex h-12 shrink-0 items-center gap-1"}>
