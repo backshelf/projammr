@@ -42,7 +42,10 @@ import { RowActionSheet } from "./RowActionSheet";
 import { RowCard } from "./RowCard";
 import type { RowCardModel } from "./row-card-model";
 
-export type RowCardActions = RowActionsConfig & { target: RowActionsTarget };
+export type RowCardActions = RowActionsConfig & {
+  target: RowActionsTarget;
+  onRenameSave?: (title: string) => Promise<boolean>;
+};
 
 /**
  * A run of cards under one heading. An ungrouped list is a single section with
@@ -377,7 +380,15 @@ export function RowCardList({
   }, [nearEnd, loaded.hasMore, loaded.state, loadMore]);
 
   return (
-    <div className="-mx-(--gutter) border-t border-rule">
+    <div
+      data-select-mode={selection ? "true" : undefined}
+      className={cn(
+        "-mx-(--gutter) border-t border-rule",
+        // Reserve clearance below the last card while select mode is active so
+        // the floating BulkActionsBar never overlaps the final row.
+        selection && "pb-20"
+      )}
+    >
       {selection ? (
         <div className="flex min-h-11 items-center justify-between gap-2 border-b border-rule px-(--gutter) py-1.5">
           <span className={cn(LABEL, "text-ink-soft")}>Select</span>
@@ -543,6 +554,7 @@ export function RowCardList({
           config={actions}
           target={actions.target}
           play={sheetRow.play}
+          onRenameSave={actions.onRenameSave}
         />
       ) : null}
     </div>

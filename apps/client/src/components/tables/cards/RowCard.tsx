@@ -12,7 +12,10 @@ import { cn } from "@workspace/ui/lib/utils";
 import {
   memo,
   useCallback,
+  useMemo,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -168,6 +171,26 @@ export const RowCard = memo(function RowCard({
     [onOpenActions, row.id]
   );
   const { handlers: longPress, pressing } = useLongPress(openActions);
+  // Nested interactive controls (play button, expand chevron, actions trigger,
+  // selection checkbox/button) own their own press gestures and must not
+  // trigger the card's long-press action sheet.
+  const cardLongPress = useMemo(() => {
+    if (!onOpenActions || dragHandle) return undefined;
+    const isNestedControl = (target: EventTarget | null) =>
+      target instanceof Element &&
+      target.closest("button, input, label") !== null;
+    return {
+      ...longPress,
+      onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (isNestedControl(event.target)) return;
+        longPress.onPointerDown(event);
+      },
+      onContextMenu: (event: ReactMouseEvent<HTMLDivElement>) => {
+        if (isNestedControl(event.target)) return;
+        longPress.onContextMenu(event);
+      },
+    };
+  }, [onOpenActions, dragHandle, longPress]);
   const thumb = imageUrl(row.image, 256);
   const children = row.children ?? [];
   const canExpand =
@@ -194,7 +217,7 @@ export const RowCard = memo(function RowCard({
         // the action sheet is visible rather than a silent 450 ms.
         data-pressing={pressing || undefined}
         className="flex min-h-14 items-center gap-3 px-(--gutter) py-2.5 motion-settle data-pressing:scale-[0.985]"
-        {...(onOpenActions && !dragHandle ? longPress : {})}
+        {...cardLongPress}
       >
         {showThumb ? (
           <TrackCell image={thumb} size="xl" className="relative size-11">
@@ -223,7 +246,10 @@ export const RowCard = memo(function RowCard({
             <Identity row={row} />
           </button>
         ) : (
-          <AppLink href={row.href} className="min-w-0 flex-1">
+          <AppLink
+            href={row.href}
+            className="min-w-0 flex-1 [-webkit-touch-callout:none]"
+          >
             <Identity row={row} />
           </AppLink>
         )}
