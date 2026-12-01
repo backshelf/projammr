@@ -49,11 +49,26 @@ class FakeNode {
 }
 
 function fakeContext({ decodes = true }: { decodes?: boolean } = {}) {
+  const stateListeners = new Set<() => void>();
   return {
+    state: "running" as string,
     currentTime: 0,
     sampleRate: RATE,
     audioWorklet: { addModule: () => Promise.resolve() },
     resume: () => Promise.resolve(),
+    addEventListener: (type: string, listener: () => void) => {
+      if (type === "statechange") stateListeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: () => void) => {
+      if (type === "statechange") stateListeners.delete(listener);
+    },
+    emitStateChange(nextState: string) {
+      this.state = nextState;
+      for (const listener of [...stateListeners]) listener();
+    },
+    get stateListenerCount() {
+      return stateListeners.size;
+    },
     createGain: () => ({ gain: param(), connect() {}, disconnect() {} }),
     decodeAudioData: (buffer: ArrayBuffer) =>
       decodes
@@ -253,6 +268,46 @@ describe("createLabEngine transport", () => {
         bypass: [],
       },
     ]);
+  });
+
+  it("pauses and freezes playback when AudioContext transitions to interrupted or suspended, and removes listener on destroy", async () => {
+    const { lab, ctx, heard, node } = await setup({
+      fetchImpl: async () => streamed(RATE * 10, 2),
+    });
+    await lab.load(source, () => {}, signal());
+    lab.start({ position: 1, playing: true }, 0.012);
+    ctx.currentTime = 2.5;
+    heard.order.length = 0;
+    node.sent.length = 0;
+
+    // Screen lock / incoming call on iOS emits `statechange` with `"interrupted"`.
+    ctx.emitStateChange("interrupted");
+    expect(lab.playing).toBe(false);
+    expect(heard.order).toEqual(["pause"]);
+    expect(node.sent).toEqual([{ type: "pause" }]);
+    const frozen = lab.time;
+    expect(frozen).toBeCloseTo(3.5);
+    ctx.currentTime = 10;
+    expect(lab.time).toBeCloseTo(frozen);
+
+    // Already paused: another suspended statechange does not double-emit pause.
+    ctx.emitStateChange("suspended");
+    expect(heard.order).toEqual(["pause"]);
+
+    // Resuming back to running and then suspending also cleanly pauses.
+    lab.play();
+    heard.order.length = 0;
+    ctx.emitStateChange("running");
+    expect(lab.playing).toBe(true);
+    expect(heard.order).toEqual([]);
+
+    ctx.emitStateChange("suspended");
+    expect(lab.playing).toBe(false);
+    expect(heard.order).toEqual(["pause"]);
+
+    expect(ctx.stateListenerCount).toBe(1);
+    lab.destroy();
+    expect(ctx.stateListenerCount).toBe(0);
   });
 });
 

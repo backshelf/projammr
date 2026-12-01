@@ -354,6 +354,18 @@ export async function createLabEngine(
     events.pause();
   };
 
+  // iOS transitions an AudioContext to `"interrupted"` or `"suspended"` when
+  // the screen locks, a call arrives, or Siri takes the audio session. Without
+  // listening here, the Lab would stay stuck in `playing = true` over silence.
+  const onStateChange = () => {
+    if (!playing) return;
+    const state: string = ctx.state;
+    if (state === "suspended" || state === "interrupted") {
+      pause();
+    }
+  };
+  ctx.addEventListener?.("statechange", onStateChange);
+
   const seek = (seconds: number) => {
     const position = Math.min(duration, Math.max(0, seconds));
     seekSeq += 1;
@@ -521,6 +533,7 @@ export async function createLabEngine(
     },
     analyser,
     destroy() {
+      ctx.removeEventListener?.("statechange", onStateChange);
       clearTimeout(stopTimer);
       for (const slot of Object.values(pending)) {
         slot.reject(new LabUnavailable("The Lab closed"));

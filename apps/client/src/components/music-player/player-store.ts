@@ -29,6 +29,7 @@ import {
   MusicPlayerTrack,
   RepeatMode,
   trackLabel,
+  versionLabel,
 } from "@/components/music-player/types";
 import { bounceName } from "@/lib/dsp/bounce-name";
 import type {
@@ -62,7 +63,7 @@ import type { LoudnessHop } from "@workspace/dsp/analysis";
 import type { TrackAudioDiff } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { isCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
-import { imageUrl, mediaProxyUrl } from "@/lib/utils";
+import { IMAGE_WIDTHS, imageUrl, mediaProxyUrl } from "@/lib/utils";
 
 const nextRepeat: Record<RepeatMode, RepeatMode> = {
   off: "all",
@@ -381,6 +382,26 @@ const mediaSession = () =>
     ? navigator.mediaSession
     : null;
 
+const MEDIA_ARTWORK_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
+
+const MEDIA_ARTWORK_FALLBACK: MediaImage[] = [
+  { src: "/icon/default", sizes: "512x512", type: "image/png" },
+];
+
+const DEFAULT_SEEK_OFFSET_SECONDS = 10;
+
+function setMediaActionHandler(
+  session: MediaSession,
+  action: MediaSessionAction,
+  handler: MediaSessionActionHandler | null
+) {
+  try {
+    session.setActionHandler(action, handler);
+  } catch {
+    // Ignore action names unsupported by the current browser's MediaSession.
+  }
+}
+
 export type PlayerStoreOptions = {
   /** Builds the engine; tests pass fakes, a browser gets the hybrid engine. */
   createEngine?: (events: AudioEngineEvents) => AudioEngine;
@@ -483,6 +504,8 @@ export function createPlayerStore({
    */
   let keptQueueRead = false;
   let destroyed = false;
+  let mediaSessionBound = false;
+  let nextTrackRegistered: boolean | null = null;
   /** Starts the crossfade out of the playing track, while one is due. */
   let crossfadeTimer: ReturnType<typeof setTimeout> | undefined;
   /**
@@ -619,6 +642,7 @@ export function createPlayerStore({
       keepQueue();
     }
     syncCrossfade();
+    syncMediaSessionHandlers();
     const { targetLufs } = loudnessOf(derivedCurrent);
     if (lab.targetLufs !== targetLufs) lab = { ...lab, targetLufs };
     snapshot = {
@@ -798,16 +822,27 @@ export function createPlayerStore({
       session.setPositionState();
       return;
     }
+    const position = Number.isFinite(engine.time) ? engine.time : 0;
     session.setPositionState({
       duration,
       playbackRate: playbackSpeed(effectiveSettings()),
-      position: Math.min(duration, engine.time),
+      position: clamp(position, 0, duration),
     });
   }
 
   function setPlaybackState(state: MediaSessionPlaybackState) {
     const session = mediaSession();
     if (session) session.playbackState = state;
+  }
+
+  function syncMediaSessionHandlers() {
+    if (!mediaSessionBound) return;
+    const session = mediaSession();
+    if (!session) return;
+    const hasNext = Q.forward(queue, prefs.repeat) !== null;
+    if (hasNext === nextTrackRegistered) return;
+    nextTrackRegistered = hasNext;
+    setMediaActionHandler(session, "nexttrack", hasNext ? actions.next : null);
   }
 
   function setMediaMetadata() {
@@ -818,15 +853,19 @@ export function createPlayerStore({
       session.metadata = null;
       return;
     }
+    const version = versionLabel(track);
+    const baseTitle = trackLabel(track);
     session.metadata = new MediaMetadata({
-      title: track.title || track.asset.name,
+      title: version ? `${baseTitle} · ${version}` : baseTitle,
       artist: track.artists?.join(", ") || "",
       album: track.album || "",
-      // The lock screen and the notification shade draw the cover small; the
-      // 256px variant is what they need rather than the original upload.
       artwork: track.cover
-        ? [{ src: imageUrl(track.cover, 256), sizes: "256x256" }]
-        : [],
+        ? MEDIA_ARTWORK_WIDTHS.map((width) => ({
+            src: imageUrl(track.cover, width),
+            sizes: `${width}x${width}`,
+            type: "image/webp",
+          }))
+        : MEDIA_ARTWORK_FALLBACK,
     });
   }
 
@@ -1534,26 +1573,52 @@ export function createPlayerStore({
       const session = mediaSession();
       if (!session) return () => {};
 
+      const seekBy = (
+        direction: -1 | 1,
+        details?: MediaSessionActionDetails
+      ) => {
+        if (queue.pos < 0) return;
+        const step =
+          details?.seekOffset && details.seekOffset > 0
+            ? details.seekOffset
+            : policy.playback.seekSmallSeconds > 0
+              ? policy.playback.seekSmallSeconds
+              : DEFAULT_SEEK_OFFSET_SECONDS;
+        const max =
+          duration > 0 && Number.isFinite(duration) ? duration : Infinity;
+        const current = Number.isFinite(engine.time) ? engine.time : 0;
+        actions.seek(clamp(current + direction * step, 0, max));
+      };
+
       const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
         ["play", actions.play],
         ["pause", actions.pause],
         ["previoustrack", actions.prev],
-        ["nexttrack", actions.next],
         [
           "seekto",
           (details) => {
             if (details.seekTime != null) actions.seek(details.seekTime);
           },
         ],
+        ["seekbackward", (details) => seekBy(-1, details)],
+        ["seekforward", (details) => seekBy(1, details)],
       ];
 
+      mediaSessionBound = true;
+      nextTrackRegistered = null;
       handlers.forEach(([action, handler]) =>
-        session.setActionHandler(action, handler)
+        setMediaActionHandler(session, action, handler)
       );
+      syncMediaSessionHandlers();
       setMediaMetadata();
 
       return () => {
-        handlers.forEach(([action]) => session.setActionHandler(action, null));
+        mediaSessionBound = false;
+        nextTrackRegistered = null;
+        handlers.forEach(([action]) =>
+          setMediaActionHandler(session, action, null)
+        );
+        setMediaActionHandler(session, "nexttrack", null);
         session.metadata = null;
         session.playbackState = "none";
       };

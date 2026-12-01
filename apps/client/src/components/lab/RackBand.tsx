@@ -21,7 +21,9 @@ const HZ_RANGE = paramRange(Param.Eq1Hz);
 const GAIN_RANGE = paramRange(Param.Eq1GainDb);
 const Q_RANGE = paramRange(Param.Eq1Q);
 
-const FIELD = "text-micro fine:h-6 coarse:h-11";
+// Lead is the 16px step: below it iOS Safari zooms a focused input.
+const FIELD =
+  "text-lead md:text-micro fine:h-6 fine:text-micro coarse:h-11 coarse:text-lead";
 
 /** One band, for the keyboard route to the same values the curve's handles
  *  set by drag: filter, frequency, gain and Q as plain fields. Choosing
