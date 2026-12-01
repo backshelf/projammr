@@ -216,4 +216,40 @@ describe("PatchbayControls", () => {
       window.matchMedia = orig;
     }
   });
+
+  it("prevents immediate navigation on coarse tap of a linked node, pins cables, and exposes Open link in popover", async () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { root } = renderBay();
+      expect(root.className).toContain("coarse:[--pb-row:44px]");
+
+      const anchor = node(root, "s1").querySelector("a")!;
+      const clickEvent = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      const notPrevented = anchor.dispatchEvent(clickEvent);
+      expect(notPrevented).toBe(false);
+      expect(litNodes(root)).toEqual(["pipe|x.wav", "s1"]);
+
+      const popover = await waitFor(() => {
+        const found = document.body.querySelector(
+          '[data-slot="popover-content"]'
+        );
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      const openLink = popover.querySelector("a");
+      expect(openLink?.getAttribute("href")).toBe("/session/1");
+      expect(openLink?.textContent).toBe("Open Anthem");
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
 });

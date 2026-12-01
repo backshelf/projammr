@@ -73,4 +73,58 @@ describe("Heatmap", () => {
     buttons[3]?.click();
     expect(picked).toEqual(["2026-03-07"]);
   });
+
+  it("scales interactive cells on coarse pointers and scrolls wide grids to the right edge on mount", () => {
+    const scrollWidthDesc = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollWidth"
+    );
+    const clientWidthDesc = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientWidth"
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+      configurable: true,
+      get: () => 800,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 320,
+    });
+
+    try {
+      const { container } = render(
+        <Heatmap
+          days={days}
+          from={new Date("2025-03-09T00:00:00Z")}
+          to={to}
+          onSelectDay={() => {}}
+        />
+      );
+      const scroller = container.querySelector<HTMLElement>(
+        '[data-slot="heatmap-scroll"]'
+      )!;
+      expect(scroller.className).toContain("coarse:[--hm-cell:24px]");
+      expect(scroller.scrollLeft).toBe(480);
+    } finally {
+      if (scrollWidthDesc) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "scrollWidth",
+          scrollWidthDesc
+        );
+      } else {
+        delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+      }
+      if (clientWidthDesc) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "clientWidth",
+          clientWidthDesc
+        );
+      } else {
+        delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      }
+    }
+  });
 });

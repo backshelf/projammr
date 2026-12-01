@@ -1,3 +1,5 @@
+"use client";
+
 import { keyedByContent } from "@workspace/ui/lib/keyed";
 import type { HeatmapDay } from "@workspace/api/api";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -9,6 +11,7 @@ import {
   type HeatmapCell,
 } from "@workspace/ui/lib/heatmap";
 import { cn } from "@workspace/ui/lib/utils";
+import { useEffect, useRef, type CSSProperties } from "react";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -123,17 +126,40 @@ export function Heatmap({
     }
   }
 
-  // A year of 11px columns is wider than most columns it sits in, and the
-  // grid is fixed-width by nature — there is nothing to reflow. The outer box
-  // takes the column's width and scrolls the grid inside it, so the last
-  // weeks stay reachable instead of painting outside the content edge.
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Start wide calendar grids scrolled to the right edge so phones land on
+  // today's week rather than twelve months ago.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || strip) return;
+    if (el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth - el.clientWidth;
+    }
+  }, [strip, weeks]);
+
+  // A year of columns is wider than most containers it sits in, and the grid
+  // is fixed-width by nature — there is nothing to reflow. The outer box takes
+  // the column's width and scrolls the grid inside it, so the last weeks stay
+  // reachable instead of painting outside the content edge. Interactive cells
+  // scale up on coarse pointers via `--hm-cell` / `--hm-gap` so month headers,
+  // weekday labels and day buttons stay aligned.
   return (
-    <div className="max-w-full overflow-x-auto">
+    <div
+      ref={scrollRef}
+      data-slot="heatmap-scroll"
+      className={cn(
+        "max-w-full overflow-x-auto [--hm-cell:11px] [--hm-gap:3px]",
+        onSelectDay && "coarse:[--hm-cell:24px] coarse:[--hm-gap:4px]"
+      )}
+    >
       <div className="inline-flex flex-col gap-1">
         {!bare && (
           <div
-            className={`grid gap-[3px] pl-5 ${LABEL} text-ink-soft`}
-            style={{ gridTemplateColumns: `repeat(${weeks}, 11px)` }}
+            className={`grid gap-(--hm-gap) pl-5 ${LABEL} text-ink-soft`}
+            style={{
+              gridTemplateColumns: `repeat(${weeks}, var(--hm-cell))`,
+            }}
           >
             {Array.from({ length: weeks }, (_, week) => (
               <span key={week} className="leading-none">
@@ -147,12 +173,12 @@ export function Heatmap({
             initials plus the gap-1 beside them. */}
           {!bare && (
             <div
-              className={`grid w-4 grid-rows-7 gap-[3px] ${LABEL} text-ink-soft`}
+              className={`grid w-4 grid-rows-7 gap-(--hm-gap) ${LABEL} text-ink-soft`}
             >
               {weekdays.map((weekday, row) => (
                 <span
                   key={weekday}
-                  className="flex h-[11px] items-center leading-none"
+                  className="flex h-(--hm-cell) items-center leading-none"
                 >
                   {row % 2 === 1 ? weekday[0] : ""}
                 </span>
@@ -162,22 +188,22 @@ export function Heatmap({
           <div
             className={
               strip
-                ? "grid grid-flow-col grid-rows-1 gap-[3px]"
-                : "grid grid-flow-col grid-rows-7 gap-[3px]"
+                ? "grid grid-flow-col grid-rows-1 gap-(--hm-gap)"
+                : "grid grid-flow-col grid-rows-7 gap-(--hm-gap)"
             }
             style={
               sweep
                 ? ({
-                    gridAutoColumns: "11px",
+                    gridAutoColumns: "var(--hm-cell)",
                     "--n": datedCount,
-                  } as React.CSSProperties)
-                : { gridAutoColumns: "11px" }
+                  } as CSSProperties)
+                : { gridAutoColumns: "var(--hm-cell)" }
             }
           >
             {keyedByContent(cells, (cell) => cell.day ?? "pad").map(
               ({ key, item: cell }, index) => {
                 if (cell.day == null) {
-                  return <i key={key} className="size-[11px]" />;
+                  return <i key={key} className="size-(--hm-cell)" />;
                 }
 
                 const day = cell.day;
@@ -187,14 +213,14 @@ export function Heatmap({
                 const style = {
                   "--level": cell.level,
                   ...(sweep && { "--i": index - padding }),
-                } as React.CSSProperties;
+                } as CSSProperties;
                 const className = cn(
-                  "flex size-[11px] items-center justify-center rounded-[2px] font-mono text-micro leading-none not-italic select-none",
+                  "flex size-(--hm-cell) items-center justify-center rounded-[2px] font-mono text-micro leading-none not-italic select-none",
                   tier === 0 ? "text-ink-faint" : "text-art",
                   GLYPH_OPACITY[tier],
                   sweep && "heatmap__cell--sweep",
                   onSelectDay &&
-                    "motion-press hover:scale-125 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-art",
+                    "motion-press hover:scale-125 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-art coarse:text-small",
                   day === selectedDay &&
                     "bg-art/15 outline outline-1 outline-offset-1 outline-art"
                 );

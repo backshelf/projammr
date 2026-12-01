@@ -18,6 +18,7 @@ import {
 } from "@workspace/ui/lib/constellation";
 import { isTypingTarget } from "@workspace/ui/lib/keymap";
 import { AnimatePresence, useReducedMotion } from "@workspace/ui/lib/motion";
+import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { UndirectedGraph } from "graphology";
 import {
@@ -28,6 +29,7 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 import type Sigma from "sigma";
 import {
@@ -238,6 +240,7 @@ export function Constellation({
 }: ConstellationProps) {
   const webgl = useSyncExternalStore(noSubscription, hasWebGL, () => null);
   const [lost, setLost] = useState(false);
+  const frameRef = useRef<HTMLDivElement | null>(null);
 
   // An equal drawing (a re-render after opening a row) keeps its graph, and
   // the renderer keeps its camera.
@@ -254,9 +257,10 @@ export function Constellation({
   }
 
   return (
-    <div className={cn(CONSTELLATION_FRAME, className)}>
+    <div ref={frameRef} className={cn(CONSTELLATION_FRAME, className)}>
       {webgl && (
         <Stage
+          frameRef={frameRef}
           data={current}
           graph={graph}
           label={label}
@@ -270,6 +274,7 @@ export function Constellation({
 }
 
 function Stage({
+  frameRef,
   data,
   graph,
   label,
@@ -277,6 +282,7 @@ function Stage({
   link: Link,
   onLost,
 }: {
+  frameRef: RefObject<HTMLDivElement | null>;
   data: ConstellationData;
   graph: UndirectedGraph<NodeAttributes, EdgeAttributes>;
   label: string;
@@ -298,6 +304,8 @@ function Stage({
   const reducedMotion = useReducedMotion() ?? false;
   const [palette, setPalette] = useState<Palette | null>(null);
   const [note, setNote] = useState<Note | null>(null);
+  const [exploring, setExploring] = useState(false);
+  const scrollGuarded = coarse && !exploring;
 
   const adjacency = useMemo(() => adjacencyOf(data), [data]);
   const colours = useMemo(
@@ -534,12 +542,34 @@ function Stage({
   const zoomOut = () => void sigma?.getCamera().animatedUnzoom({ duration });
   const fit = () => void sigma?.getCamera().animatedReset({ duration });
 
-  const unpin = () => {
+  const unpin = useCallback(() => {
     if (pinnedRef.current === null) return;
     pinnedRef.current = null;
     paint();
     syncNote();
-  };
+  }, [paint, syncNote]);
+
+  // On coarse pointers, tapping outside the frame releases exploration mode so
+  // vertical page scrolling resumes without needing to reach the Done button.
+  useEffect(() => {
+    if (!coarse || !exploring) return;
+    const onOutsidePointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (frameRef.current?.contains(target)) return;
+      if (
+        target instanceof Element &&
+        target.closest('[data-slot="popover-content"]')
+      ) {
+        return;
+      }
+      unpin();
+      setExploring(false);
+    };
+    document.addEventListener("pointerdown", onOutsidePointerDown, true);
+    return () =>
+      document.removeEventListener("pointerdown", onOutsidePointerDown, true);
+  }, [coarse, exploring, frameRef, unpin]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!sigma || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -579,7 +609,11 @@ function Stage({
         aria-label={label}
         tabIndex={0}
         onKeyDown={onKeyDown}
-        className="absolute inset-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        className={cn(
+          "absolute inset-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+          scrollGuarded && "pointer-events-none",
+          coarse && exploring && "touch-none"
+        )}
       >
         <SigmaContainer<NodeAttributes, EdgeAttributes>
           ref={setSigma}
@@ -591,12 +625,48 @@ function Stage({
           style={{ background: "transparent" }}
         />
       </div>
+      {scrollGuarded && (
+        <div
+          data-slot="constellation-guard"
+          onClick={() => setExploring(true)}
+          className="absolute inset-0 z-10 flex touch-pan-y items-end justify-end p-3"
+        >
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              setExploring(true);
+            }}
+            className={cn(
+              LABEL,
+              "inline-flex min-h-11 items-center rounded-full border border-rule-strong bg-paper/90 px-3.5 text-ink backdrop-blur-sm motion-press"
+            )}
+          >
+            Tap to explore
+          </button>
+        </div>
+      )}
       <span
         ref={mountAnchor}
         aria-hidden
         className="pointer-events-none absolute"
       />
-      <div className="absolute top-2 right-2 flex gap-1">
+      <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+        {coarse && exploring && (
+          <button
+            type="button"
+            onClick={() => {
+              unpin();
+              setExploring(false);
+            }}
+            className={cn(
+              LABEL,
+              "mr-1 inline-flex min-h-11 items-center rounded-full border border-rule-strong bg-paper/95 px-3 text-ink backdrop-blur-sm motion-press"
+            )}
+          >
+            Done
+          </button>
+        )}
         <IconButton size="touch" aria-label="Zoom in" onClick={zoomIn}>
           <Plus />
         </IconButton>
@@ -637,7 +707,7 @@ function Stage({
               {noted.link && (
                 <Link
                   href={noted.link.href}
-                  className="mt-1 self-start text-micro text-ink underline-offset-2 hover:text-art hover:underline focus-visible:underline"
+                  className="mt-1 self-start text-micro text-ink underline-offset-2 hover:text-art hover:underline focus-visible:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
                 >
                   {noted.link.label}
                 </Link>

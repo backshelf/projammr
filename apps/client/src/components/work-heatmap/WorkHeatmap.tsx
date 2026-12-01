@@ -171,74 +171,80 @@ export function WorkHeatmap({
 
   return (
     <>
-      <SectionHead
-        action={
-          <div className="flex items-center gap-2">
-            <Select
-              value={collectionId != null ? String(collectionId) : ALL}
-              onValueChange={(value) =>
-                setFilter(
-                  HEATMAP_PARAM.collection,
-                  value === ALL ? undefined : value
-                )
-              }
-              items={collectionItems}
+      <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2.5 [&>div]:mb-0">
+        <SectionHead>WORK</SectionHead>
+        <div
+          data-slot="heatmap-filters"
+          className="flex flex-wrap items-center gap-2 phone:w-full"
+        >
+          <Select
+            value={collectionId != null ? String(collectionId) : ALL}
+            onValueChange={(value) =>
+              setFilter(
+                HEATMAP_PARAM.collection,
+                value === ALL ? undefined : value
+              )
+            }
+            items={collectionItems}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-36 phone:w-auto phone:min-w-[6.5rem] phone:flex-1"
             >
-              <SelectTrigger size="sm" className="w-36">
-                <SelectValue placeholder="Collection" />
-              </SelectTrigger>
-              <SelectContent>
-                {collectionItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={labelId != null ? String(labelId) : ALL}
-              onValueChange={(value) =>
-                setFilter(
-                  HEATMAP_PARAM.label,
-                  value === ALL ? undefined : value
-                )
-              }
-              items={labelItems}
+              <SelectValue placeholder="Collection" />
+            </SelectTrigger>
+            <SelectContent>
+              {collectionItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={labelId != null ? String(labelId) : ALL}
+            onValueChange={(value) =>
+              setFilter(HEATMAP_PARAM.label, value === ALL ? undefined : value)
+            }
+            items={labelItems}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-32 phone:w-auto phone:min-w-[6.5rem] phone:flex-1"
             >
-              <SelectTrigger size="sm" className="w-32">
-                <SelectValue placeholder="Label" />
-              </SelectTrigger>
-              <SelectContent>
-                {labelItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={daw ?? ALL}
-              onValueChange={(value) =>
-                setFilter(HEATMAP_PARAM.daw, value === ALL ? undefined : value)
-              }
-              items={dawItems}
+              <SelectValue placeholder="Label" />
+            </SelectTrigger>
+            <SelectContent>
+              {labelItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={daw ?? ALL}
+            onValueChange={(value) =>
+              setFilter(HEATMAP_PARAM.daw, value === ALL ? undefined : value)
+            }
+            items={dawItems}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-32 phone:w-auto phone:min-w-[6.5rem] phone:flex-1"
             >
-              <SelectTrigger size="sm" className="w-32">
-                <SelectValue placeholder="DAW" />
-              </SelectTrigger>
-              <SelectContent>
-                {dawItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        }
-      >
-        WORK
-      </SectionHead>
+              <SelectValue placeholder="DAW" />
+            </SelectTrigger>
+            <SelectContent>
+              {dawItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
       <div className="flex flex-col gap-3">
         <Heatmap
           days={days}
