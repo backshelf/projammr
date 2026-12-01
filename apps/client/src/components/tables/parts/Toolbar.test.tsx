@@ -159,4 +159,21 @@ describe("Toolbar", () => {
     await act(async () => {});
     expect((search as HTMLInputElement).value).toBe("");
   });
+
+  it("labels the mobile sheet trigger Sort on embedded tables and Options when selection is enabled", () => {
+    const sortOnly = renderGrid(undefined, undefined, {
+      persistStateInUrl: false,
+      enableSelection: false,
+    });
+    expect(screen.getByRole("button", { name: "Sort" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
+    sortOnly.unmount();
+
+    renderGrid(undefined, undefined, {
+      persistStateInUrl: false,
+      enableSelection: true,
+    });
+    expect(screen.getByRole("button", { name: "Options" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
+  });
 });

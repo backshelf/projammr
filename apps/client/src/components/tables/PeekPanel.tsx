@@ -251,8 +251,8 @@ export function PeekPanel({
             />
             <div className={PEEK_SCRIM} aria-hidden />
 
-            <div className="relative flex items-center justify-between gap-2 px-4 py-3">
-              <div className="flex items-center gap-1">
+            <div className="relative flex items-center justify-between gap-2 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
+              <div className="flex items-center gap-1 coarse:gap-2">
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -277,7 +277,7 @@ export function PeekPanel({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 coarse:gap-2">
                 <Button variant="ghost" size="sm" asChild>
                   <AppLink href={href}>Open full page</AppLink>
                 </Button>

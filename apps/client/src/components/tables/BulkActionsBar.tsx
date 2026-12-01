@@ -5,8 +5,16 @@ import {
   SHEET_ROW,
   SheetCancelRow,
 } from "@/components/dock/BottomSheet";
-import { X } from "@backshelf/icons";
-import type { Label, PriorityLevel, Status } from "@workspace/api/api";
+import { fieldKind } from "@/fields";
+import { customFieldKey, kindForField } from "@/fields/custom-field";
+import type { FieldValue } from "@/fields/types";
+import { Check, X } from "@backshelf/icons";
+import type {
+  CustomField,
+  Label,
+  PriorityLevel,
+  Status,
+} from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import {
   Collapsible,
@@ -23,19 +31,215 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
+import { Label as FieldLabel } from "@workspace/ui/components/label";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { FADE, LEAVE, m, SPRING } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { useState } from "react";
-
-import type { FieldValue } from "@/fields/types";
-import type { CustomField } from "@workspace/api/api";
+import { type FormEvent, useId, useState } from "react";
 
 import { sheetPrimitives } from "./cards/RowActionSheet";
 import { PriorityBadge } from "./Priority";
 import { SetFieldPopover } from "./SetFieldPopover";
 import type { ActionPrimitives, DeclaredActionItem } from "./RowActions";
 import { StatusOption } from "./RowActions";
+
+/**
+ * Inline sheet sub-view for "Set field…" on phones. Replaces the desktop
+ * `SetFieldPopover` so the mobile bulk sheet never stacks a floating popover
+ * over a bottom sheet, keeping every touch control at least 44px tall.
+ */
+function MobileSetFieldSection({
+  fields,
+  disabled,
+  onApply,
+}: {
+  fields: readonly CustomField[];
+  disabled?: boolean;
+  onApply: (key: string, value: FieldValue) => void | Promise<void>;
+}) {
+  const [fieldId, setFieldId] = useState<string>(() =>
+    String(fields[0]?.id ?? "")
+  );
+  const [raw, setRaw] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+
+  const field = fields.find((f) => String(f.id) === fieldId) ?? fields[0];
+  const config = field && kindForField(field);
+  const kind = config && fieldKind(config.type);
+  const DraftInput = kind?.DraftInput;
+
+  const apply = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!field || !config || !kind) return;
+    const parsed = kind.parse(raw, config);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    await onApply(customFieldKey(field), parsed.value);
+    setRaw("");
+    setError(null);
+  };
+
+  return (
+    <Collapsible>
+      <CollapsibleTrigger
+        disabled={disabled}
+        className={cn(SHEET_ROW, "justify-between")}
+      >
+        <span>Set field…</span>
+        <CollapsibleChevron />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="px-4 pt-1 pb-3">
+        <form aria-label="Set a field" onSubmit={apply} className="grid gap-3">
+          {fields.length > 1 && (
+            <div className="grid gap-1.5">
+              <span
+                id={`${id}-field-label`}
+                className="text-micro text-ink-soft"
+              >
+                Field
+              </span>
+              <div
+                role="radiogroup"
+                aria-labelledby={`${id}-field-label`}
+                className="flex flex-wrap gap-1.5"
+              >
+                {fields.map((candidate) => {
+                  const selected = String(candidate.id) === String(field?.id);
+                  return (
+                    <button
+                      key={candidate.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={disabled}
+                      className={cn(
+                        "inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-small motion-ink",
+                        selected
+                          ? "border-ink bg-ink text-paper"
+                          : "border-rule bg-paper text-ink-soft hover:text-ink"
+                      )}
+                      onClick={() => {
+                        setFieldId(String(candidate.id));
+                        setRaw("");
+                        setError(null);
+                      }}
+                    >
+                      {candidate.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {DraftInput && config && kind && field && (
+            <div className="grid gap-1.5">
+              <FieldLabel
+                id={`${id}-value-label`}
+                htmlFor={`${id}-value`}
+                className="text-micro text-ink-soft"
+              >
+                {fields.length === 1 ? field.name : "Value"}
+              </FieldLabel>
+              {config.type === "select" && config.options ? (
+                <div
+                  role="radiogroup"
+                  aria-labelledby={`${id}-value-label`}
+                  className="divide-y divide-rule rounded-md border border-rule"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={raw === ""}
+                    disabled={disabled}
+                    className={cn(
+                      "flex min-h-11 w-full items-center justify-between px-3 text-left text-small text-ink-soft",
+                      raw === "" && "text-ink"
+                    )}
+                    onClick={() => {
+                      setRaw("");
+                      setError(null);
+                    }}
+                  >
+                    <span>Clear value</span>
+                    {raw === "" && (
+                      <Check className="size-4 shrink-0 text-art" />
+                    )}
+                  </button>
+                  {config.options.map((option) => {
+                    const selected = raw === option.label;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={disabled}
+                        className="flex min-h-11 w-full items-center justify-between px-3 text-left text-small text-ink"
+                        onClick={() => {
+                          setRaw(option.label);
+                          setError(null);
+                        }}
+                      >
+                        <span className="truncate">{option.label}</span>
+                        {selected && (
+                          <Check className="size-4 shrink-0 text-art" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className={kind.entry === "toggle" ? undefined : "*:w-full"}
+                >
+                  <DraftInput
+                    key={field.id}
+                    id={`${id}-value`}
+                    raw={raw}
+                    config={config}
+                    onChange={(next) => {
+                      setRaw(next);
+                      setError(null);
+                    }}
+                    invalid={error !== null}
+                    aria-describedby={`${id}-note`}
+                    aria-labelledby={`${id}-value-label`}
+                  />
+                </div>
+              )}
+              <p
+                id={`${id}-note`}
+                role={error ? "alert" : undefined}
+                className={cn(
+                  "text-micro text-pretty",
+                  error ? "text-danger" : "text-ink-soft"
+                )}
+              >
+                {error ??
+                  (kind.entry === "toggle"
+                    ? "Ticked or not, every row takes this state."
+                    : "Leave it empty to clear the field.")}
+              </p>
+            </div>
+          )}
+
+          <Button
+            type="submit"
+            size="sm"
+            disabled={disabled}
+            className="min-h-11 w-full"
+          >
+            Apply to selection
+          </Button>
+        </form>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 /** A label as a menu option: a colour dot beside its name, the same pairing
  *  the labels cell's own picker uses. */
@@ -332,13 +536,11 @@ export function BulkActionsBar({
             )}
 
             {onSetField && fields && fields.length > 0 && (
-              <div className="px-4 py-2">
-                <SetFieldPopover
-                  fields={fields}
-                  disabled={busy}
-                  onApply={(key, value) => run(() => onSetField(key, value))}
-                />
-              </div>
+              <MobileSetFieldSection
+                fields={fields}
+                disabled={busy}
+                onApply={(key, value) => run(() => onSetField(key, value))}
+              />
             )}
 
             {actions?.map(({ id, label, onSelect }) => (

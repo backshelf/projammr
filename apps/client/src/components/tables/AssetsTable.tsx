@@ -16,13 +16,19 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@workspace/ui/components/avatar";
+import { Button } from "@workspace/ui/components/button";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
+import { LABEL } from "@workspace/ui/lib/shell";
+import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useMemo } from "react";
 
 import { AssetRowActions } from "./AssetRowActions";
 import { ACTION_COLUMN_SIZE, dateTimeColumn, idColumn } from "./columns";
+import { useDataTable } from "./data-table-context";
 import { createAppColumnHelper } from "./data-table-hook";
 import { DataTable, usePageTableState } from "./DataTable";
 import { OverflowChipList } from "./OverflowChipList";
+import { LoadMoreRetry } from "./parts/LoadMoreRetry";
 
 const columnHelper = createAppColumnHelper<AssetWithContext>();
 
@@ -162,6 +168,163 @@ function getColumns(projectId: number) {
   ]);
 }
 
+function AssetsMobileCards({ projectId }: { projectId: number }) {
+  const {
+    topLevelRows,
+    emptyText,
+    enableSelection,
+    selectMode,
+    exitSelectMode,
+    loaded,
+    loadMore,
+    retryLoad,
+  } = useDataTable<AssetWithContext>();
+
+  if (topLevelRows.length === 0) {
+    return (
+      <p className="py-8 text-center text-small text-ink-soft">{emptyText}</p>
+    );
+  }
+
+  const selecting = enableSelection && selectMode;
+
+  return (
+    <div
+      data-slot="assets-mobile-cards"
+      className={cn("border-t border-rule", selecting && "pb-20")}
+    >
+      {selecting && (
+        <div className="flex min-h-11 items-center justify-between gap-2 border-b border-rule py-1.5">
+          <span className={cn(LABEL, "text-ink-soft")}>Select</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="coarse:min-h-11"
+            onClick={exitSelectMode}
+          >
+            Done
+          </Button>
+        </div>
+      )}
+
+      <div role="list" aria-label="Files" className="divide-y divide-rule">
+        {topLevelRows.map((row) => {
+          const asset = row.original;
+          const formatLabel = extensionOf(asset.name);
+          const selected = row.getIsSelected();
+
+          return (
+            <div
+              key={asset.id}
+              role="listitem"
+              className="flex items-start gap-3 bg-paper py-3"
+            >
+              {selecting && (
+                <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
+                  <input
+                    type="checkbox"
+                    className="size-5 accent-[var(--art)]"
+                    aria-label={`Select file ${asset.name}`}
+                    checked={selected}
+                    onChange={() => row.toggleSelected()}
+                  />
+                </label>
+              )}
+
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="truncate text-body font-medium text-ink">
+                  {asset.name}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-micro text-ink-soft tabular-nums">
+                  <span>{formatLabel}</span>
+                  <span aria-hidden className="text-ink-faint">
+                    ·
+                  </span>
+                  <span>
+                    <Formatted>
+                      {(format) => format.bytes(asset.size)}
+                    </Formatted>
+                  </span>
+                  <span aria-hidden className="text-ink-faint">
+                    ·
+                  </span>
+                  <Formatted>
+                    {(format) => (
+                      <time
+                        dateTime={asset.createdAt}
+                        title={format.dateTime(asset.createdAt)}
+                      >
+                        {format.relative(asset.createdAt)}
+                      </time>
+                    )}
+                  </Formatted>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-soft">
+                  {asset.attachments.length === 0 ? (
+                    <span className="text-ink-faint">Unattached</span>
+                  ) : (
+                    <OverflowChipList
+                      items={asset.attachments}
+                      maxVisible={2}
+                      getKey={(attachment) =>
+                        `${attachment.kind}-${attachment.id}`
+                      }
+                      overflowLabel="attachments"
+                      listClassName="gap-x-2"
+                      renderItem={(attachment) => (
+                        <AppLink
+                          href={attachmentHref(attachment, projectId)}
+                          className="max-w-44 truncate text-small text-ink-soft underline-offset-4 hover:text-ink hover:underline"
+                        >
+                          {attachment.title}
+                        </AppLink>
+                      )}
+                    />
+                  )}
+                  {asset.uploadedBy && (
+                    <span className="truncate text-micro text-ink-faint">
+                      · {asset.uploadedBy.name}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {!selecting && (
+                <div className="shrink-0">
+                  <AssetRowActions asset={asset} projectId={projectId} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {loaded.state === "error" && (
+        <div className="py-3">
+          <LoadMoreRetry onRetry={() => void retryLoad()} />
+        </div>
+      )}
+
+      {loaded.hasMore && loaded.state !== "error" && (
+        <div className="border-t border-rule py-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-11 w-full"
+            disabled={loaded.state === "loading"}
+            onClick={() => void loadMore()}
+          >
+            {loaded.state === "loading" ? "Loading…" : "Load more"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AssetsTable({
   assets,
   rowCount,
@@ -174,6 +337,7 @@ export function AssetsTable({
   const columns = useMemo(() => getColumns(projectId), [projectId]);
   const mutate = useMutate();
   const pinnedIdentityColumn = useSetting("tables.pinnedIdentityColumn");
+  const isMobile = useIsMobile();
 
   const deleteAssets = useCallback(
     async (ids: number[]) => {
@@ -238,7 +402,11 @@ export function AssetsTable({
     >
       <DataTable.Toolbar />
 
-      <DataTable.Grid />
+      {isMobile ? (
+        <AssetsMobileCards projectId={projectId} />
+      ) : (
+        <DataTable.Grid />
+      )}
 
       <DataTable.Paging />
 

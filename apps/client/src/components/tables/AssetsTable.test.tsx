@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { stubGlobal } from "@workspace/test/globals";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { AssetWithContext } from "@workspace/api/api";
 
@@ -80,5 +81,32 @@ describe("AssetsTable", () => {
     });
 
     expect(screen.getByRole("link", { name: "LP One" })).toBeTruthy();
+  });
+
+  it("renders a responsive mobile card list below md without a horizontal grid", async () => {
+    stubGlobal("innerWidth", 375);
+    stubGlobal("matchMedia", () => ({
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    locate("");
+    const asset = {
+      ...assetsOf(1)[0]!,
+      uploadedBy: { id: "u1", name: "Alex", image: null },
+      attachments: [{ kind: "track", id: 1, title: "Intro" }],
+    } as unknown as AssetWithContext;
+
+    const { container } = await renderAssets([asset], 1);
+
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(
+      container.querySelector('[data-slot="assets-mobile-cards"]')
+    ).not.toBeNull();
+    expect(screen.getByRole("list", { name: "Files" })).toBeTruthy();
+    expect(screen.getByText("take-1.wav")).toBeTruthy();
+    expect(screen.getByText("WAV")).toBeTruthy();
+    expect(screen.getByText("2 KB")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Intro" })).toBeTruthy();
+    expect(screen.getByText(/Alex/)).toBeTruthy();
   });
 });

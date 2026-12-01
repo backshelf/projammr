@@ -242,4 +242,62 @@ describe("BulkActionsBar phone sheet", () => {
     });
     expect(onSetPriority).toHaveBeenCalledWith(23);
   });
+
+  it("renders Set field… inline inside the phone sheet without a nested popover", async () => {
+    stubGlobal("innerWidth", 375);
+    stubGlobal("matchMedia", () => ({
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const fields = [
+      customField(2, "Energy", "number"),
+      customField(1, "Mood", "select", [
+        { id: "a1", label: "Dark" },
+        { id: "b2", label: "Mellow" },
+      ]),
+    ];
+    const onSetField = mock();
+    renderBar({ fields, onSetField });
+    await act(async () => {});
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+    });
+
+    // No nested popover trigger/content — form is inline inside the sheet.
+    expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
+    fireEvent.change(screen.getByLabelText("Value"), {
+      target: { value: "9" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to selection" })
+      );
+    });
+    expect(onSetField).toHaveBeenCalledWith("cf_2", 9);
+
+    // Switching to a select field renders inline radio options inside the sheet.
+    onSetField.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Mood" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: "Mellow" }));
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to selection" })
+      );
+    });
+    expect(onSetField).toHaveBeenCalledWith("cf_1", "b2");
+  });
 });

@@ -120,6 +120,30 @@ describe("Cards", () => {
     expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
   });
 
+  it("renames a card inline inside RowActionSheet without opening PeekPanel", async () => {
+    const onCellSave = mock(async () => true);
+    await renderCards({
+      rowActions: { label: (row) => row.title },
+      onCellSave,
+    });
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for row One" })
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const input = screen.getByLabelText("New title");
+    fireEvent.change(input, { target: { value: "One (Mix 2)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+
+    expect(onCellSave).toHaveBeenCalledWith(10, "title", "One (Mix 2)");
+    expect(screen.queryByRole("button", { name: "Close panel" })).toBeNull();
+  });
+
   it("expands a card with children to show them, and collapses it again", async () => {
     await renderCards(hierarchy);
 
@@ -181,11 +205,11 @@ describe("Cards", () => {
   });
 
   describe("select mode", () => {
-    // The phone toolbar's Filter sheet is the only way in, so the tests go
-    // through it.
+    // The phone toolbar's Options/Filter sheet is the only way in, so the tests
+    // go through it.
     async function enterSelectMode() {
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+        fireEvent.click(screen.getByRole("button", { name: "Options" }));
       });
       await act(async () => {
         fireEvent.click(
@@ -199,11 +223,16 @@ describe("Cards", () => {
         name: `Select row ${title}`,
       });
 
-    it("selects cards instead of opening them, and Done leaves the mode", async () => {
-      await renderCards({ enableSelection: true });
+    it("selects cards instead of opening them, adds bottom clearance, and Done leaves the mode", async () => {
+      const { container } = await renderCards({ enableSelection: true });
 
       expect(screen.queryByRole("checkbox")).toBeNull();
       await enterSelectMode();
+
+      const selectContainer = container.querySelector(
+        '[data-select-mode="true"]'
+      );
+      expect(selectContainer?.className).toContain("pb-20");
 
       expect(screen.queryByRole("link", { name: "One" })).toBeNull();
       await act(async () => {

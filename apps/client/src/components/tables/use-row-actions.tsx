@@ -94,7 +94,11 @@ export function useRowActions<TData extends RowData, TChild = never>({
     (
       row: TData,
       rowId: number
-    ): RowActionsConfig & { target: RowActionsTarget } => {
+    ): RowActionsConfig & {
+      target: RowActionsTarget;
+      /** Saves a renamed title inline (used by the mobile RowActionSheet). */
+      onRenameSave?: (title: string) => Promise<boolean>;
+    } => {
       const ids = rowActionTargetIds(rowId, selectedIds);
       const many = ids.length > 1;
       const plural = many ? `${entityLabel}s` : entityLabel;
@@ -235,6 +239,10 @@ export function useRowActions<TData extends RowData, TChild = never>({
                 setPeekId(rowId);
                 setRenaming(true);
               }
+            : undefined,
+        onRenameSave:
+          canEdit && peek && canSave && !many
+            ? (title: string) => handleCellSave(rowId, peek.titleField, title)
             : undefined,
         onOpen: peek ? () => setPeekId(rowId) : undefined,
         onOpenPage:

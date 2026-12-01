@@ -21,6 +21,8 @@ export function BoardColumn({
   moveTargets,
   onMoveTo,
   canEdit = true,
+  panelId,
+  tabId,
   className,
 }: {
   status: Status;
@@ -33,18 +35,24 @@ export function BoardColumn({
   moveTargets?: Status[];
   onMoveTo?: (rowId: number, statusId: number) => void;
   canEdit?: boolean;
+  panelId?: string;
+  tabId?: string;
   className?: string;
 }) {
   // The synthetic "No status" column (`id === 0`) cannot be a drop target
   // because PATCH statusId requires a positive status id.
   const { setNodeRef, isOver } = useDroppable({
     id: status.id,
+    data: { statusId: status.id },
     disabled: status.id === 0 || !canEdit,
   });
 
   return (
     <div
       ref={setNodeRef}
+      id={panelId}
+      role={panelId ? "tabpanel" : undefined}
+      aria-labelledby={tabId}
       className={cn(
         "flex w-full shrink-0 snap-start flex-col gap-3 rounded-lg border border-rule bg-paper-sunk/40 p-3 motion-ink md:w-[min(18rem,78vw)]",
         "[contain-intrinsic-size:288px_480px] [content-visibility:auto]",

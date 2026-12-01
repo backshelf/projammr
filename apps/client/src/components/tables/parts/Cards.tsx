@@ -98,8 +98,8 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
   );
 
   // A tap on a card already goes to the row's page, so its sheet drops "Open"
-  // (the panel beside a table that is not there), and drops `playback` because
-  // `RowActionSheet` renders its own `SheetPlayItem` above `ActionItems`.
+  // (the panel beside a table that is not there). `playback` stays wired so
+  // `RowActionSheet` offers Play/Pause alongside "Play next" and "Add to queue".
   const getCardActions = useCallback(
     (id: number) => {
       const row = cardRowFor(id);
@@ -107,7 +107,6 @@ function CardList<TData extends RowData, TChild = never>(): ReactNode {
       return {
         ...buildRowActions(row.original as TData, id),
         onOpen: undefined,
-        playback: undefined,
       };
     },
     [cardRowFor, buildRowActions]

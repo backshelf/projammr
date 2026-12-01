@@ -1,6 +1,15 @@
 "use client";
 
-import { Check, Hash, Tag, Users, X } from "@backshelf/icons";
+import {
+  Check,
+  Hash,
+  Pencil,
+  PlaylistAdd,
+  Tag,
+  TrackNext,
+  Users,
+  X,
+} from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
   Collapsible,
@@ -28,7 +37,10 @@ import {
   type ReactNode,
 } from "react";
 
-import { usePlayback } from "@/components/music-player/use-playback";
+import {
+  type PlaybackSubject,
+  usePlayback,
+} from "@/components/music-player/use-playback";
 import type { RowCardPlay } from "./row-card-model";
 
 import {
@@ -83,17 +95,37 @@ function SheetSeparator({ className }: { className?: string }) {
   return <hr className={cn("my-1 border-rule", className)} />;
 }
 
-/** Playback as a row of the sheet, for the rows whose thumb also plays them. */
-function SheetPlayItem({ play }: { play: RowCardPlay }) {
-  const { showPause: playing, loading: resolving, toggle } = usePlayback(play);
+/**
+ * Playback entries at the top of the sheet for playable rows: live Play/Pause
+ * toggle alongside Play next and Add to queue / Queue collection.
+ */
+function SheetPlayItem({ playback }: { playback: PlaybackSubject }) {
+  const {
+    showPause: playing,
+    loading: resolving,
+    toggle,
+    queueNext,
+    queueLast,
+  } = usePlayback(playback);
+  const queueLabel =
+    playback.kind === "collection" ? "Queue collection" : "Add to queue";
+  const busyClass = resolving ? "opacity-50" : undefined;
+
   return (
-    <SheetActionItem
-      onSelect={() => void toggle()}
-      className={resolving ? "opacity-50" : undefined}
-    >
-      <PlayGlyph playing={playing} />
-      {playing ? "Pause" : "Play"}
-    </SheetActionItem>
+    <>
+      <SheetActionItem onSelect={() => void toggle()} className={busyClass}>
+        <PlayGlyph playing={playing} />
+        {playing ? "Pause" : "Play"}
+      </SheetActionItem>
+      <SheetActionItem onSelect={() => void queueNext()} className={busyClass}>
+        <TrackNext />
+        Play next
+      </SheetActionItem>
+      <SheetActionItem onSelect={() => void queueLast()} className={busyClass}>
+        <PlaylistAdd />
+        {queueLabel}
+      </SheetActionItem>
+    </>
   );
 }
 
@@ -130,6 +162,8 @@ export type RowActionSheetProps = {
   target: RowActionsTarget;
   /** Playback for the row, when it has any. */
   play?: RowCardPlay;
+  /** Saves a renamed title inline inside the sheet instead of opening PeekPanel. */
+  onRenameSave?: (title: string) => Promise<boolean>;
 };
 
 /**
@@ -145,8 +179,12 @@ export function RowActionSheet({
   config,
   target,
   play,
+  onRenameSave,
 }: RowActionSheetProps) {
   const chosenRef = useRef<(() => void) | null>(null);
+  const [renameDraft, setRenameDraft] = useState(title);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const [artistDraft, setArtistDraft] = useState("");
   const [trackNumDraft, setTrackNumDraft] = useState(
     config.reorder ? String(config.reorder.trackNumber) : "1"
@@ -157,9 +195,23 @@ export function RowActionSheet({
   const key = `${open}:${title}:${config.reorder?.trackNumber ?? ""}`;
   if (key !== prevKey) {
     setPrevKey(key);
+    setRenameDraft(title);
+    setRenameError(null);
+    setRenaming(false);
     setArtistDraft("");
     setTrackNumDraft(config.reorder ? String(config.reorder.trackNumber) : "1");
   }
+
+  const playbackSubject =
+    target.count === 1 ? (config.playback ?? play) : undefined;
+  const inlineRename = Boolean(onRenameSave && target.count === 1);
+  // Playback and inline rename are rendered directly by the sheet, so withhold
+  // them from `ActionItems` to avoid duplicating Play or launching PeekPanel.
+  const actionItemsConfig: RowActionsConfig = {
+    ...config,
+    playback: undefined,
+    onRename: inlineRename ? undefined : config.onRename,
+  };
 
   const runOnClose = useCallback(
     (action: () => void) => {
@@ -190,17 +242,78 @@ export function RowActionSheet({
         </SheetHeader>
         <div className="overflow-y-auto overscroll-contain py-1">
           <RunOnCloseContext value={runOnClose}>
-            {play ? (
+            {playbackSubject ? (
               <>
-                <SheetPlayItem play={play} />
+                <SheetPlayItem playback={playbackSubject} />
                 <SheetSeparator />
               </>
             ) : null}
             <ActionItems
-              config={config}
+              config={actionItemsConfig}
               target={target}
               primitives={sheetPrimitives}
             />
+            {inlineRename && onRenameSave && (
+              <Collapsible>
+                <CollapsibleTrigger className={ITEM}>
+                  <Pencil />
+                  <span>Rename</span>
+                  <CollapsibleChevron className="ml-auto" />
+                </CollapsibleTrigger>
+                <CollapsibleContent className="space-y-1.5 px-4 pt-1 pb-3">
+                  <form
+                    className="flex items-center gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (renaming) return;
+                      const next = renameDraft.trim();
+                      if (next === "") {
+                        setRenameError("Title is required");
+                        return;
+                      }
+                      if (next === title) {
+                        onOpenChange(false);
+                        return;
+                      }
+                      setRenaming(true);
+                      setRenameError(null);
+                      void onRenameSave(next)
+                        .then((ok) => {
+                          if (ok) onOpenChange(false);
+                          else setRenameError("Save failed");
+                        })
+                        .catch(() => setRenameError("Save failed"))
+                        .finally(() => setRenaming(false));
+                    }}
+                  >
+                    <Input
+                      value={renameDraft}
+                      onChange={(e) => {
+                        setRenameDraft(e.target.value);
+                        setRenameError(null);
+                      }}
+                      aria-label="New title"
+                      aria-invalid={renameError != null || undefined}
+                      disabled={renaming}
+                      className="flex-1 coarse:h-11"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={renaming}
+                      className="coarse:min-h-11"
+                    >
+                      Save
+                    </Button>
+                  </form>
+                  {renameError && (
+                    <p role="alert" className="text-micro text-danger">
+                      {renameError}
+                    </p>
+                  )}
+                </CollapsibleContent>
+              </Collapsible>
+            )}
             {config.labels &&
               config.labels.length > 0 &&
               config.onSetLabels && (

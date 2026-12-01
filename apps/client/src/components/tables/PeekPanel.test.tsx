@@ -223,4 +223,16 @@ describe("PeekPanel play and statusEdit", () => {
     expect(onSelect).toHaveBeenCalledWith(2);
     store.destroy();
   });
+
+  it("spaces header action buttons for coarse touch halos and pads top safe area", () => {
+    setup();
+    const prevBtn = screen.getByRole("button", { name: "Previous record" });
+    const closeBtn = screen.getByRole("button", { name: "Close panel" });
+
+    expect(prevBtn.parentElement?.className).toContain("coarse:gap-2");
+    expect(closeBtn.parentElement?.className).toContain("coarse:gap-2");
+    expect(prevBtn.parentElement?.parentElement?.className).toContain(
+      "env(safe-area-inset-top)"
+    );
+  });
 });
