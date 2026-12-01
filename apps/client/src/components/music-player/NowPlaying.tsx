@@ -15,7 +15,9 @@ import {
   useCurrentTrack,
   useIsPlaying,
   useLabAltering,
+  useLoadError,
   usePlayerActions,
+  usePlayerPrefs,
   useRouted,
   useRoutedNotice,
   useUpcoming,
@@ -27,6 +29,7 @@ import { LabView } from "@/components/lab/LabView";
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import {
   MuteButton,
+  SecondaryControls,
   Transport,
   VolumeSlider,
 } from "@/components/music-player/PlayerControls";
@@ -49,21 +52,15 @@ import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import {
-  Sliders,
+  ArrowUpRight,
   ChevronDown,
-  DotsVertical,
   Message,
   Playlist,
+  Sliders,
   Versions as VersionsIcon,
 } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useHaptics } from "@workspace/ui/components/haptics";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@workspace/ui/components/dropdown-menu";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Logo } from "@workspace/ui/components/logo";
 import { useDitherBandSampler } from "@/components/music-player/use-band-envelope";
@@ -74,11 +71,6 @@ import {
   SheetTitle,
 } from "@workspace/ui/components/sheet";
 import { Spinner } from "@workspace/ui/components/spinner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@workspace/ui/components/tooltip";
 import { AnimatePresence, LEAVE, m, OPTICAL } from "@workspace/ui/lib/motion";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -99,28 +91,23 @@ const QueueList = dynamic(() => import("./QueueList"), {
   ),
 });
 
-/**
- * The view is a full-bleed screen at every width, on a phone and on a
- * desktop alike: the lava field behind it is the whole page, not a card's
- * background. The entrance follows — a surface that rises from the bottom
- * edge is the mini-player growing, which holds regardless of viewport size.
- *
- * `SheetContent side="bottom"` already appends `EDGE_SPACER` for the bottom
- * safe area, so the content column adds only its own breathing room (`pb-4`)
- * and landscape left/right safe-area insets.
- */
 const SHEET =
   "inset-0 isolate h-dvh max-h-none overflow-hidden rounded-none border-0 pt-[env(safe-area-inset-top)] pb-0 [[data-keyboard]_&]:h-[calc(100dvh-var(--keyboard,0px))] [[data-keyboard]_&]:max-h-[calc(100dvh-var(--keyboard,0px))]";
 
-/**
- * The content column: full width on a phone, where there is no room to
- * spare, and centred to a media-player width above it so the art and
- * transport don't stretch across a desktop-width background.
- */
 const CONTENT = cn(
   "relative z-1 mx-auto flex min-h-0 w-full flex-1 flex-col gap-3 pb-4",
   "pr-[max(var(--gutter),env(safe-area-inset-right))] pl-[max(var(--gutter),env(safe-area-inset-left))]",
-  "md:max-w-lg md:pr-[max(1rem,env(safe-area-inset-right))] md:pl-[max(1rem,env(safe-area-inset-left))] lg:max-w-4xl"
+  "md:max-w-xl md:pr-[max(1.25rem,env(safe-area-inset-right))] md:pl-[max(1.25rem,env(safe-area-inset-left))] lg:max-w-4xl"
+);
+
+/** Studio hairline pill shared across the sheet header action and mode bar. */
+const STUDIO_PILL = cn(
+  "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs border border-rule-strong",
+  "bg-[color-mix(in_oklab,var(--paper)_48%,transparent)] px-2.5 font-mono text-micro text-ink-soft backdrop-blur-xs motion-ink",
+  "hover:border-ink-faint hover:text-ink",
+  "focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
+  "aria-pressed:border-[color-mix(in_oklab,var(--art)_55%,transparent)] aria-pressed:bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_20%)] aria-pressed:text-ink",
+  "coarse:min-h-11 [&_svg]:size-3.5"
 );
 
 /** The page the playing item came from, when it has one to go back to. */
@@ -131,38 +118,7 @@ const ownerHref = (track: MusicPlayerTrack | null) => {
     : null;
 };
 
-/** The view's overflow: what it offers beyond playback, which is the way out
- *  to the page the playing item belongs to. Switching version is the
- *  secondary row's, so it is reached by one control rather than two. */
-function OwnerMenu({
-  current,
-  href,
-  onNavigate,
-}: {
-  current: MusicPlayerTrack;
-  href: string;
-  onNavigate: () => void;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton size={"touch"} aria-label={"More"}>
-          <DotsVertical />
-        </IconButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align={"end"} className={"w-48"}>
-        <DropdownMenuItem asChild onSelect={onNavigate}>
-          <AppLink href={href}>
-            {`Go to ${ENTITIES[current.ownerType].nouns.singular}`}
-          </AppLink>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** The artwork at the size it was made for, or the panel that stands in for a
- *  track with none. */
+/** The artwork at full studio sleeve scale, or the recessed mark panel when bare. */
 function Cover({ cover }: { cover: string | undefined }) {
   const url = imageUrl(cover, 1024);
   const isPhone = useIsMobile();
@@ -171,19 +127,17 @@ function Cover({ cover }: { cover: string | undefined }) {
   return (
     <div
       className={
-        "mx-auto aspect-square w-full max-w-[42dvh] shrink-0 md:max-w-[26rem] lg:max-w-none"
+        "mx-auto aspect-square w-full max-w-[40dvh] shrink-0 md:max-w-[25rem] lg:max-w-none"
       }
     >
       {url ? (
-        // Until the cover has arrived — and again while it flies back to the
-        // dock — the copy in the sheet stays out of sight.
         <CoverMorph active={isPhone && coverInSheet}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={url}
             alt={""}
             className={cn(
-              "size-full rounded-lg object-cover shadow-float",
+              "size-full rounded-md object-cover shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_15%,transparent)]",
               isPhone && !coverInSheet && "invisible"
             )}
           />
@@ -191,7 +145,7 @@ function Cover({ cover }: { cover: string | undefined }) {
       ) : (
         <div
           className={
-            "grid size-full place-items-center rounded-lg bg-paper-sunk"
+            "grid size-full place-items-center rounded-md border border-rule bg-paper-sunk/80"
           }
         >
           <span className={"text-title opacity-25"} aria-hidden>
@@ -203,7 +157,7 @@ function Cover({ cover }: { cover: string | undefined }) {
   );
 }
 
-/** The playing track's identity: what it is, which version, and who by. */
+/** The playing track's identity: editorial title, version chip, and collection/artist byline. */
 function Identity({
   current,
   href,
@@ -213,17 +167,20 @@ function Identity({
   current: MusicPlayerTrack;
   href: string | null;
   onNavigate: () => void;
-  /** No artwork behind the type, so it sits on plain paper. */
   bare: boolean;
 }) {
   const title = trackLabel(current);
-  const byline = [artistLabel(current), current.album]
+  const byline = [current.album, artistLabel(current)]
     .filter(Boolean)
     .join(" · ");
 
   return (
     <div className={"min-w-0 shrink-0"}>
-      <p className={"truncate text-lead font-medium text-ink"}>
+      <p
+        className={
+          "line-clamp-2 text-subtitle leading-[1.1] font-medium tracking-[-0.015em] wrap-break-word text-ink phone:text-section"
+        }
+      >
         {href ? (
           <AppLink
             href={href}
@@ -235,31 +192,30 @@ function Identity({
         ) : (
           title
         )}
-        {current.trackAudio && (
-          <VersionBadge
-            version={current.trackAudio.version}
-            active
-            className={"ml-1.5 align-middle"}
-          />
-        )}
       </p>
-      <p
-        className={cn(
-          "truncate text-small",
-          bare ? "text-ink-soft" : "on-art-soft"
-        )}
-      >
-        {byline}
-      </p>
+      {(current.trackAudio || byline) && (
+        <div className={"mt-2 flex flex-wrap items-center gap-x-2 gap-y-1"}>
+          {current.trackAudio && (
+            <VersionBadge version={current.trackAudio.version} active />
+          )}
+          {byline && (
+            <span
+              className={cn(
+                "min-w-0 truncate text-small",
+                bare
+                  ? "text-ink-soft"
+                  : "[color:color-mix(in_oklab,var(--ink)_76%,var(--art))]"
+              )}
+            >
+              {byline}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-/**
- * The playing audio's level on the same ruler the track and collection rails
- * use: its integrated reading as a tick and caret when the server has
- * measured it, and the live meter running along it while it plays.
- */
 function PlayingLoudness({
   current,
   bare,
@@ -271,9 +227,6 @@ function PlayingLoudness({
   const version = current.trackAudio ? `v${current.trackAudio.version}` : null;
   const format = useFormat();
 
-  // Opening the sheet asks for analysis the same way the rail's live meters
-  // do; the engine is what turns that into nothing on a coarse pointer, so a
-  // locked phone keeps playing whatever routed the graph, if anything did.
   useAnalysis();
 
   return (
@@ -295,18 +248,6 @@ function PlayingLoudness({
   );
 }
 
-/**
- * The playing audio's spectral balance on the same window the track and
- * collection rails use: its stored long-term average as a filled curve when
- * the server has measured it, and the live spectrum running over it. A queued
- * attachment or a session render has no version to have been measured, so it
- * draws the live line alone.
- *
- * Below `lg:` in a single-column stack, the spectrum is hidden when viewport
- * height is under 62.5rem so it does not squeeze the art; at `lg:` and above
- * the two-column layout places the meters beside the cover so both fit on
- * standard laptop screens.
- */
 function PlayingSpectrum({
   current,
   bare,
@@ -347,11 +288,6 @@ function PlayingSpectrum({
   );
 }
 
-/**
- * The playing track at rest: its artwork, what it is and how loud. Stacks in
- * one column on narrower viewports and sits in two columns at `lg:` so the
- * art and both meters share the height cleanly.
- */
 function PlayerPane({
   current,
   href,
@@ -379,8 +315,10 @@ function PlayerPane({
             onNavigate={onNavigate}
             bare={bare}
           />
-          <PlayingLoudness current={current} bare={bare} />
-          <PlayingSpectrum current={current} bare={bare} />
+          <div className={"flex flex-col gap-4 border-t border-rule pt-4"}>
+            <PlayingLoudness current={current} bare={bare} />
+            <PlayingSpectrum current={current} bare={bare} />
+          </div>
         </div>
       ) : (
         <p className={"shrink-0 text-lead text-ink-soft"}>Nothing playing</p>
@@ -389,26 +327,19 @@ function PlayerPane({
   );
 }
 
-/**
- * What is playing and what follows it, with the reordering the queue affords.
- * Only the list scrolls, so the count and the current track stay in place
- * however long the queue is.
- */
 function QueueView({ current }: { current: MusicPlayerTrack | null }) {
   const upcoming = useUpcoming();
   const { clear } = usePlayerActions();
 
   return (
-    // A queue row is dragged up and down the list to reorder it, so the pane
-    // keeps the pointers that land on it rather than losing them to the
-    // dismissal the same movement would otherwise read as.
     <div
       className={"flex min-h-0 flex-1 flex-col gap-2"}
       data-base-ui-swipe-ignore
     >
       <div className={"flex shrink-0 items-center justify-between"}>
         <span className={cn(LABEL, "text-ink-soft")}>
-          Up next ({upcoming.length})
+          Up next{" "}
+          <span className={"font-mono tabular-nums"}>({upcoming.length})</span>
         </span>
         <Button
           variant={"ghost"}
@@ -420,26 +351,35 @@ function QueueView({ current }: { current: MusicPlayerTrack | null }) {
         </Button>
       </div>
 
-      {current && <CurrentTrackRow track={current} />}
+      <div
+        className={
+          "flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm border border-rule bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] backdrop-blur-xs"
+        }
+      >
+        {current && <CurrentTrackRow track={current} />}
 
-      <div className={"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
-        {upcoming.length > 0 ? (
-          <QueueList size={"full"} />
-        ) : (
-          <p className={"py-6 text-center text-small text-ink-soft"}>
-            Nothing queued
-          </p>
-        )}
+        <div className={"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
+          {upcoming.length > 0 ? (
+            <div className={"py-1"}>
+              <QueueList size={"full"} />
+            </div>
+          ) : (
+            <p
+              className={"py-8 text-center font-mono text-micro text-ink-faint"}
+            >
+              {current ? "Nothing queued after this track" : "Nothing queued"}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
 /**
- * The row under the transport: how loud, how fast, what is next, and — when
- * the playing track has more than one version — which version. These are the
- * settings a listener reaches for occasionally, so they sit a step quieter
- * than the transport and never take its space.
+ * Authoritative studio shelf below the transport: live volume fader with
+ * percentage readout on the left, labelled mode pills (`Comments`, `Lab`,
+ * `Up next`, `vN`) and playback overflow on the right.
  */
 function SecondaryRow({
   current,
@@ -460,109 +400,114 @@ function SecondaryRow({
 }) {
   const { view, setView } = useNowPlaying();
   const volumeControllable = useVolumeControllable();
+  const { volume, muted } = usePlayerPrefs();
+  const upcoming = useUpcoming();
 
   const showingQueue = view === "queue";
   const showingLab = view === "lab";
   const showingComments = view === "comments";
-  // Anything actively altering the sound marks its button, so the player pane
-  // says the record is not playing as mixed without opening the Lab.
   const labAltering = useLabAltering();
+  const volumePct = Math.round((muted ? 0 : volume) * 100);
 
   return (
-    <div className={"flex shrink-0 items-center justify-between gap-2"}>
-      <div className={"flex max-w-48 min-w-0 flex-1 items-center gap-2"}>
+    <div
+      className={
+        "flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-rule pt-2.5"
+      }
+    >
+      <div className={"flex items-center gap-2"}>
         <MuteButton size={"full"} />
-        {volumeControllable && <VolumeSlider />}
+        {volumeControllable && (
+          <div className={"hidden w-36 items-center gap-2 md:flex"}>
+            <VolumeSlider className={"flex-1"} />
+            <span
+              className={
+                "w-8 shrink-0 text-right font-mono text-micro text-ink-soft tabular-nums select-none"
+              }
+            >
+              {volumePct}%
+            </span>
+          </div>
+        )}
       </div>
 
-      <div className={"flex items-center gap-1"}>
+      <div className={"flex flex-wrap items-center justify-end gap-1.5"}>
         {commentsAvailable && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <IconButton
-                size={"touch"}
-                aria-label={
-                  commentCount > 0 ? `Comments (${commentCount})` : "Comments"
-                }
-                aria-pressed={showingComments}
-                className={showingComments ? "text-art" : undefined}
-                onClick={() => setView(showingComments ? "player" : "comments")}
-              >
-                <Message />
-                {commentCount > 0 && (
-                  <span
-                    aria-hidden
-                    className={
-                      "absolute top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-art px-1 text-micro/none text-paper tabular-nums"
-                    }
-                  >
-                    {commentCount}
-                  </span>
-                )}
-              </IconButton>
-            </TooltipTrigger>
-            <TooltipContent>
-              {commentCount > 0 ? `Comments (${commentCount})` : "Comments"}
-            </TooltipContent>
-          </Tooltip>
+          <button
+            type={"button"}
+            aria-label={
+              commentCount > 0 ? `Comments (${commentCount})` : "Comments"
+            }
+            aria-pressed={showingComments}
+            className={STUDIO_PILL}
+            onClick={() => setView(showingComments ? "player" : "comments")}
+          >
+            {showingComments && (
+              <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
+            )}
+            <Message aria-hidden />
+            <span>Comments</span>
+            {commentCount > 0 && (
+              <span className={"text-art tabular-nums"}>{commentCount}</span>
+            )}
+          </button>
         )}
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton
-              size={"touch"}
-              aria-label={labAltering ? "Lab, changing the sound" : "Lab"}
-              aria-pressed={showingLab}
-              className={showingLab ? "text-art" : undefined}
-              onClick={() => setView(showingLab ? "player" : "lab")}
-            >
-              <Sliders />
-              <span
-                aria-hidden
-                data-on={labAltering ? "" : undefined}
-                className={
-                  "absolute top-2.5 right-2.5 size-1.5 scale-0 rounded-full bg-art opacity-0 motion-settle data-on:scale-100 data-on:opacity-100"
-                }
-              />
-            </IconButton>
-          </TooltipTrigger>
-          <TooltipContent>
-            {labAltering ? "Lab (active)" : "Lab"}
-          </TooltipContent>
-        </Tooltip>
+        <button
+          type={"button"}
+          aria-label={labAltering ? "Lab, changing the sound" : "Lab"}
+          aria-pressed={showingLab}
+          className={STUDIO_PILL}
+          onClick={() => setView(showingLab ? "player" : "lab")}
+        >
+          {(labAltering || showingLab) && (
+            <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
+          )}
+          <Sliders aria-hidden />
+          <span>Lab</span>
+        </button>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton
-              size={"touch"}
-              aria-label={"Up next"}
-              aria-pressed={showingQueue}
-              className={showingQueue ? "text-art" : undefined}
-              onClick={() => setView(showingQueue ? "player" : "queue")}
-            >
-              <Playlist />
-            </IconButton>
-          </TooltipTrigger>
-          <TooltipContent>Up next</TooltipContent>
-        </Tooltip>
+        <button
+          type={"button"}
+          aria-label={"Up next"}
+          aria-pressed={showingQueue}
+          className={STUDIO_PILL}
+          onClick={() => setView(showingQueue ? "player" : "queue")}
+        >
+          {showingQueue && (
+            <i aria-hidden className={"size-1.5 rounded-full bg-art"} />
+          )}
+          <Playlist aria-hidden />
+          <span>Up next</span>
+          {upcoming.length > 0 && (
+            <span className={"text-ink-faint tabular-nums"}>
+              {upcoming.length}
+            </span>
+          )}
+        </button>
 
         {available && audios && current?.trackAudio && (
-          <Tooltip>
-            <TrackAudioDropdown
-              audios={audios}
-              selectedAudioId={current.trackAudio.id}
-              onSelect={onSelectVersion}
-              onManage={onManageVersions}
+          <TrackAudioDropdown
+            audios={audios}
+            selectedAudioId={current.trackAudio.id}
+            onSelect={onSelectVersion}
+            onManage={onManageVersions}
+          >
+            <button
+              type={"button"}
+              aria-label={"Versions"}
+              className={STUDIO_PILL}
             >
-              <TooltipTrigger asChild>
-                <IconButton size={"touch"} aria-label={"Versions"}>
-                  <VersionsIcon />
-                </IconButton>
-              </TooltipTrigger>
-            </TrackAudioDropdown>
-            <TooltipContent>Versions</TooltipContent>
-          </Tooltip>
+              <VersionsIcon aria-hidden />
+              <span className={"tabular-nums"}>
+                v{current.trackAudio.version}
+              </span>
+              <ChevronDown className={"size-3 text-ink-faint"} aria-hidden />
+            </button>
+          </TrackAudioDropdown>
         )}
+
+        <SecondaryControls.Overflow size={"full"} />
       </div>
     </div>
   );
@@ -573,32 +518,21 @@ const ROUTED_NOTICE_COPY: Record<RoutedNoticeReason, string> = {
   analysis: "Live analysis on · playback stops when the screen locks",
 };
 
-/**
- * The one line under the transport when a coarse pointer runs through Web
- * Audio — either because the Lab is live or because `analysisOnTouch` enabled
- * live meters/visuals — so the listener knows playback stops on screen lock.
- */
 function RoutedNotice() {
   const reason = useRoutedNotice();
   if (!reason) return null;
   return (
-    <p className={"text-center text-micro text-ink-soft"}>
+    <p className={"text-center font-mono text-micro text-ink-soft"}>
       {ROUTED_NOTICE_COPY[reason]}
     </p>
   );
 }
 
-/**
- * Pushes `NOW_PLAYING_SCOPE` while the sheet is open. It renders inside
- * `SheetContent` so its push lands above the sheet's modal push, which is what
- * lets the player and Lab keys answer under a modal that silences the page.
- */
 function NowPlayingScope({ open }: { open: boolean }) {
   useCommandScope(NOW_PLAYING_SCOPE, undefined, open);
   return null;
 }
 
-/** Cover-sampled audio-reactive glyph dither layered across the full-screen player. */
 function NowPlayingDither({
   cover,
   trackAudioId,
@@ -630,16 +564,20 @@ function NowPlayingDither({
   );
 }
 
-/**
- * The playing track at full size: its artwork as the ground, the transport a
- * thumb can reach, and the queue behind a toggle. One tree for every width —
- * the lava field always fills the page, and only the content column's max
- * width changes above the phone tier.
- */
+const VIEW_SUFFIX: Partial<
+  Record<"player" | "queue" | "lab" | "comments", string>
+> = {
+  queue: "Up next",
+  lab: "Lab",
+  comments: "Comments",
+};
+
 export default function NowPlaying() {
   const { open, setOpen, view, fromCover } = useNowPlaying();
   const current = useCurrentTrack();
   const art = useCurrentArt();
+  const loadError = useLoadError();
+  const { retry } = usePlayerActions();
   const router = useRouter();
   const haptic = useHaptics();
   const { lavaField } = useVisualsPolicy();
@@ -647,10 +585,16 @@ export default function NowPlaying() {
   const close = () => setOpen(false);
   const bare = !current?.cover;
   const href = ownerHref(current);
+  const failed =
+    loadError !== null &&
+    current !== null &&
+    loadError.assetId === current.asset.id;
+
   const heading =
     current?.collectionId != null && current.album
       ? `Playing from ${current.album}`
       : "Now playing";
+  const viewSuffix = VIEW_SUFFIX[view];
 
   const commentsAvailable =
     current?.trackAudio?.id != null && current.projectId != null;
@@ -658,9 +602,6 @@ export default function NowPlaying() {
     open && commentsAvailable ? current.trackAudio!.id : 0;
   const thread = useCommentThread(commentsAudioId);
 
-  // Fetched once here — the header menu, the secondary row and the Lab's
-  // match EQ all read the result, rather than each holding its own copy of
-  // the sibling versions.
   const {
     audios: versionAudios,
     select: selectVersion,
@@ -675,8 +616,6 @@ export default function NowPlaying() {
     <Sheet
       open={open}
       onOpenChange={(next, details) => {
-        // A swipe that took ends with the sheet already leaving under the
-        // finger, so the buzz is what separates it from one that snapped back.
         if (!next && details.reason === "swipe") haptic();
         setOpen(next);
       }}
@@ -685,10 +624,6 @@ export default function NowPlaying() {
         side={"bottom"}
         showCloseButton={false}
         aria-describedby={undefined}
-        // Opened from the dock's cover, the sheet only fades: the cover is
-        // morphing to its place in the sheet, and a view transition aims at
-        // where that place is when it starts — a sheet still below the screen
-        // would send the cover there.
         entrance={fromCover ? "fade" : "slide"}
         className={SHEET}
         style={art}
@@ -698,6 +633,7 @@ export default function NowPlaying() {
           <ArtField
             cover={current?.cover ?? null}
             scrim={"full"}
+            art={art}
             field={
               lavaField ? (
                 <LavaField active={open && view === "player"} />
@@ -713,27 +649,52 @@ export default function NowPlaying() {
         />
 
         <div className={cn(CONTENT, !bare && "on-art")}>
-          <header className={"flex h-12 shrink-0 items-center gap-1"}>
-            <IconButton size={"touch"} aria-label={"Close"} onClick={close}>
-              <ChevronDown />
-            </IconButton>
-            <SheetTitle
-              className={cn(LABEL, "min-w-0 flex-1 truncate text-center")}
-            >
-              {heading}
-            </SheetTitle>
-            {current && href ? (
-              <OwnerMenu current={current} href={href} onNavigate={close} />
-            ) : (
-              /* The title is centred between the two ends of the row, so the
-                 close button keeps its counterweight when there is no menu. */
-              <span className={"size-11 shrink-0"} aria-hidden />
+          <header
+            className={
+              "flex h-13 shrink-0 items-center justify-between gap-2 border-b border-rule/70"
+            }
+          >
+            <div className={"flex min-w-0 items-center gap-1"}>
+              <IconButton
+                size={"touch"}
+                aria-label={"Close"}
+                onClick={close}
+                className={"-ml-2"}
+              >
+                <ChevronDown />
+              </IconButton>
+              <SheetTitle
+                className={cn(
+                  LABEL,
+                  "flex min-w-0 items-center gap-1.5 truncate text-ink"
+                )}
+              >
+                <span aria-hidden className={"text-art"}>
+                  +
+                </span>
+                <span className={"min-w-0 truncate"}>{heading}</span>
+                {viewSuffix && (
+                  <span
+                    aria-hidden
+                    className={"shrink-0 font-mono text-ink-soft"}
+                  >
+                    {"// "}
+                    {viewSuffix}
+                  </span>
+                )}
+              </SheetTitle>
+            </div>
+
+            {current && href && (
+              <AppLink href={href} onClick={close} className={STUDIO_PILL}>
+                <span>
+                  {`Open ${ENTITIES[current.ownerType].nouns.singular}`}
+                </span>
+                <ArrowUpRight aria-hidden />
+              </AppLink>
             )}
           </header>
 
-          {/* The two panes trade places under a header that stays put: the one
-              leaving is gone before the one arriving fades up, so nothing
-              overlaps in the space they share. */}
           <AnimatePresence mode={"wait"} initial={false}>
             <m.div
               key={view}
@@ -765,18 +726,32 @@ export default function NowPlaying() {
             </m.div>
           </AnimatePresence>
 
-          {/* A finger on the scrubber is scrubbing, and the little vertical
-              travel it makes on the way is not a dismissal. The extra margin
-              keeps the scrub track clear of the loudness ruler above it, two
-              instruments rather than one. */}
-          <div className={"mt-3 shrink-0"} data-base-ui-swipe-ignore>
-            <Scrub
-              size={"full"}
-              marks={commentsAvailable ? thread.commentMarks : undefined}
-            />
+          <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
+            {failed ? (
+              <div
+                role={"alert"}
+                className={
+                  "flex items-center justify-between gap-3 rounded-xs border border-danger/35 bg-[color-mix(in_oklab,var(--paper)_78%,var(--danger)_14%)] px-3 py-2 font-mono text-micro text-danger"
+                }
+              >
+                <span>This audio can&apos;t be played right now.</span>
+                <Button variant={"outline"} size={"sm"} onClick={retry}>
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <Scrub
+                size={"full"}
+                marks={commentsAvailable ? thread.commentMarks : undefined}
+              />
+            )}
           </div>
 
-          <div className={"flex shrink-0 items-center justify-between"}>
+          <div
+            className={
+              "flex shrink-0 items-center justify-center gap-3 sm:gap-5"
+            }
+          >
             <Transport size={"full"} />
           </div>
 

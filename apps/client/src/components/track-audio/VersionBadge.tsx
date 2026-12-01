@@ -6,16 +6,17 @@ export function VersionBadge({
   className,
 }: {
   version?: number | null;
-  /** Solid accent fill, for where the badge names the version in focus. */
+  /** Studio accent tint, for where the badge names the version in focus. */
   active?: boolean;
   className?: string;
 }) {
   return (
     <span
       className={cn(
-        "inline-flex h-4 shrink-0 items-center rounded-sm border border-rule-strong px-1",
+        "inline-flex h-4 shrink-0 items-center rounded-xs border border-rule-strong px-1",
         "font-mono text-micro/none text-ink-soft tabular-nums",
-        active && "border-transparent bg-art text-paper",
+        active &&
+          "border-[color-mix(in_oklab,var(--art)_45%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_22%)] text-art",
         className
       )}
     >

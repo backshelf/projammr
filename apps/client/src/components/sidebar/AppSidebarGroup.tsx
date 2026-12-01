@@ -37,7 +37,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
   if (!project) {
     const allNotes = await cachedMyNotes();
     return (
-      <nav aria-label="Workspace" className="flex flex-col gap-3.5 py-2.5">
+      <nav aria-label="Workspace" className="flex flex-col gap-3.5 pt-2.5 pb-4">
         <SidebarSections
           sections={{
             notebook: notebookSection(isActionError(allNotes) ? [] : allNotes),
@@ -77,7 +77,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
     today && !isActionError(today) ? today.missingSamples : 0;
 
   return (
-    <nav aria-label="Project" className="flex flex-col gap-3.5 py-2.5">
+    <nav aria-label="Project" className="flex flex-col gap-3.5 pt-2.5 pb-4">
       <SidebarSections
         sections={{
           collections: {

@@ -274,12 +274,12 @@ export default async function CollectionPage({
             order={shell.entityPageSections.collection}
             sections={{
               overview: (
-                <section className={"min-w-0"}>
-                  <EmptySection
-                    label={"NOTES"}
-                    empty={isBlankStoredDocument(collection.notes)}
-                    add={canEdit ? "Notes" : undefined}
-                  >
+                <EmptySection
+                  label={"NOTES"}
+                  empty={isBlankStoredDocument(collection.notes)}
+                  add={canEdit ? "Notes" : undefined}
+                >
+                  <section className={"min-w-0"}>
                     <Description
                       entityType="collection"
                       entityId={collection.id}
@@ -289,8 +289,8 @@ export default async function CollectionPage({
                       }
                       label="NOTES"
                     />
-                  </EmptySection>
-                </section>
+                  </section>
+                </EmptySection>
               ),
               tracks: (
                 <EmptySection

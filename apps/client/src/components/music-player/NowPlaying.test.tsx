@@ -237,5 +237,8 @@ describe("Scrub comment marks", () => {
     expect(container.querySelectorAll('[data-slot="scrub-mark"]')).toHaveLength(
       0
     );
+    // Card scrub renders inline elapsed and remaining timecodes flanking the slider.
+    expect(screen.getByText("0:42")).toBeTruthy();
+    expect(screen.getByText("-2:17")).toBeTruthy();
   });
 });

@@ -33,77 +33,17 @@ import {
 /** The mini-player wears the position as a hairline it cannot be seeked by. */
 export type ScrubSize = PlayerSize | "hairline";
 
-type ScrubGeometry = {
-  root: string;
-  /** The element that takes the pointer; wider than the track where a thumb
-   *  needs somewhere to land. */
-  hit: string;
-  track: string;
-  /** Null where the surface has no room for the elapsed / remaining pair. */
-  times: string | null;
-  thumb: boolean;
-};
-
 const FOCUS_RING =
   "focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden";
 
-/** Where a pointer can hover, the times answer it and are otherwise out of the
- *  way; a coarse pointer never hovers, so there they stay put. */
-const HOVER_TIMES = cn(
-  "block py-1 fine:opacity-0",
-  "fine:group-focus-within/player:opacity-100 fine:group-hover/player:opacity-100"
-);
-
-/**
- * Anchored in the sidebar the times hold their space and only fade, because
- * the card is fixed to the bottom of that column: growing the row would push
- * the transport and the account row above it. A detached card has no such
- * neighbours, so it lets the times take their space only while shown.
- */
-const DETACHED_TIMES = cn(
-  HOVER_TIMES,
-  "fine:grid fine:grid-rows-[0fr] fine:motion-move",
-  "fine:group-focus-within/player:grid-rows-[1fr] fine:group-hover/player:grid-rows-[1fr]"
-);
-
-const GEOMETRY: Record<ScrubSize, ScrubGeometry> = {
-  hairline: {
-    root: "block",
-    hit: "block w-full",
-    track: "h-0.5",
-    times: null,
-    thumb: false,
-  },
-  card: {
-    root: "relative mt-1",
-    hit: cn(
-      "relative flex h-5 w-full cursor-pointer items-center rounded-full",
-      FOCUS_RING
-    ),
-    track: "h-1",
-    times: cn(HOVER_TIMES, "fine:motion-reveal"),
-    thumb: true,
-  },
-  full: {
-    root: "relative",
-    hit: cn(
-      "relative flex h-11 w-full cursor-pointer items-center rounded-full",
-      FOCUS_RING
-    ),
-    track: "h-1",
-    times: "block pt-1",
-    thumb: true,
-  },
-};
-
-const TRACK = cn(
-  "block w-full overflow-hidden rounded-full",
-  "bg-[color-mix(in_oklab,var(--ink)_22%,transparent)]"
+const TRACK_BASE = cn(
+  "block w-full overflow-hidden rounded-xs motion-ink",
+  "bg-[color-mix(in_oklab,var(--ink)_20%,transparent)]"
 );
 
 /**
  * The played part. Scaled rather than sized so the per-frame position update
- * stays on the compositor instead of laying the card out again.
+ * stays on the compositor instead of laying the surface out again.
  *
  * The frames that carry a jump rather than a tick of playback are marked
  * `data-seeking` on the slider, and only then does the scale transition: sixty
@@ -111,31 +51,25 @@ const TRACK = cn(
  * across the bar reads as a glitch.
  */
 const FILL = cn(
-  "block h-full w-full origin-left scale-x-(--v) rounded-full bg-art motion-ink",
+  "block h-full w-full origin-left scale-x-(--v) bg-art motion-ink",
   "group-data-seeking/scrub:transition-[scale]",
   "group-data-seeking/scrub:duration-(--dur-quick) group-data-seeking/scrub:ease-arrive"
 );
 
-const TIME = "text-micro text-ink-soft tabular-nums";
+const TIME_LEAD =
+  "shrink-0 font-mono text-micro/none text-ink-soft tabular-nums select-none";
+const TIME_TRAIL =
+  "shrink-0 font-mono text-micro/none text-ink-faint tabular-nums select-none";
 
-/** How long the fill glides over a jump; matches `--dur-quick`. Held until the
- *  glide is over rather than cleared on the next frame, because dropping the
- *  transition property mid-flight cancels it and the fill snaps anyway. */
+/** How long the fill glides over a jump; matches `--dur-quick`. */
 const GLIDE_MS = 140;
 
-/**
- * A jump the fill should travel rather than cut across: a tap on the bar or a
- * keyboard seek. A drag cancels it, because there the fill is following a
- * finger and any easing reads as lag.
- */
 type SeekGlide = { start: () => void; cancel: () => void };
 
 /**
- * A drag has one subtlety: the rAF progress channel keeps emitting while the
- * finger is down and would snap the fill back out from under it. So the
- * scrubber holds its own position for the length of the drag and seeks once
- * on release — a seek per pointermove is dozens of `currentTime` writes a
- * mobile decoder has to answer.
+ * Holds its own position for the length of a pointer drag so incoming rAF
+ * progress frames do not snap the fill back under the finger, seeking once on
+ * release.
  */
 function useScrubDrag(
   duration: number,
@@ -190,24 +124,22 @@ function useScrubDrag(
 }
 
 /**
- * The position of the playing track, and the way to change it.
+ * Studio timeline scrubber across compact, docked, and full-screen player
+ * surfaces.
  *
- * The playhead is painted straight onto the DOM by {@link useProgressFrames};
- * this component re-renders only for the duration, a drag, or a resize of the
- * surface around it.
+ * On `card`, tabular timecodes flank the squared-off 2px rail inline so time
+ * is always legible and zero dead space sits under the bar. On `full`, the
+ * rail carries timecoded comment ticks and a tactile studio fader cap with
+ * elapsed and remaining readouts aligned directly beneath.
  */
 export function Scrub({
   size,
-  detached = false,
   showTimes = true,
   marks,
   className,
 }: {
   size: ScrubSize;
-  /** Card only: the card floats over the page rather than sitting in the
-   *  sidebar column, and can grow downward to show the times. */
-  detached?: boolean;
-  /** Whether to render the elapsed / remaining row beneath the bar. */
+  /** Whether to render the elapsed / remaining timecodes. */
   showTimes?: boolean;
   /** Full only: timecoded comments drawn as subtle tick indicators on the bar. */
   marks?: readonly CommentMark[];
@@ -223,8 +155,6 @@ export function Scrub({
   const trailRef = useRef<HTMLSpanElement>(null);
   const { playerTime } = useFormat();
 
-  // The deadline, not a boolean: the frames the glide covers are the frames
-  // the fill may ease over, and the draw below is the only place that reads it.
   const glideUntilRef = useRef(0);
   const glide: SeekGlide = {
     start: () => {
@@ -259,7 +189,6 @@ export function Scrub({
     writeText(trailRef.current, readout.trail);
   });
 
-  const geometry = GEOMETRY[size];
   const markClusters = useMemo(
     () =>
       size === "full" && marks && marks.length > 0 && duration > 0
@@ -268,81 +197,142 @@ export function Scrub({
     [size, marks, duration]
   );
 
-  const bar = (
-    <span className={cn(TRACK, geometry.track)} aria-hidden>
-      <i className={FILL} />
-    </span>
-  );
-
-  if (size === "hairline")
+  if (size === "hairline") {
     return (
-      <div ref={rootRef} className={geometry.root} aria-hidden>
-        <span className={geometry.hit}>{bar}</span>
+      <div ref={rootRef} className={"block"} aria-hidden>
+        <span className={"block w-full"}>
+          <span className={cn(TRACK_BASE, "h-0.5 rounded-none")}>
+            <i className={FILL} />
+          </span>
+        </span>
       </div>
     );
+  }
 
-  // aria-valuenow and aria-valuetext are written by the draw above.
-  return (
-    <div ref={rootRef} className={cn(geometry.root, className)}>
-      <div
-        ref={sliderRef}
-        className={cn("group/scrub touch-none", geometry.hit)}
-        role={"slider"}
-        tabIndex={0}
-        aria-label={"Seek"}
-        aria-valuemin={0}
-        aria-valuemax={Math.round(duration)}
-        {...handlers}
-      >
-        {bar}
-        {markClusters.length > 0 && (
-          <span
-            className={
-              "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
-            }
-            aria-hidden
-          >
-            {markClusters.map((cluster) => {
-              const left = `${Math.min(100, Math.max(0, (cluster.positionMs / 1000 / duration) * 100))}%`;
-              return (
-                <span
-                  key={cluster.ids.join(",")}
-                  data-slot={"scrub-mark"}
-                  data-resolved={cluster.resolved ? "" : undefined}
-                  style={{ left }}
-                  className={cn(
-                    "absolute top-1/2 h-2.5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-paper/80",
-                    cluster.resolved ? "bg-ink-faint" : "bg-art"
-                  )}
-                />
-              );
-            })}
-          </span>
+  const isCard = size === "card";
+  const inlineRow = isCard && showTimes;
+  const dragging = dragPos !== null;
+
+  const slider = (
+    <div
+      ref={sliderRef}
+      className={cn(
+        "group/scrub relative flex cursor-pointer touch-none items-center rounded-xs",
+        inlineRow
+          ? "h-5 min-w-0 flex-1"
+          : isCard
+            ? "h-5 w-full"
+            : "h-7 w-full coarse:h-11",
+        FOCUS_RING
+      )}
+      role={"slider"}
+      tabIndex={0}
+      aria-label={"Seek"}
+      aria-valuemin={0}
+      aria-valuemax={Math.round(duration)}
+      {...handlers}
+    >
+      <span
+        className={cn(
+          TRACK_BASE,
+          isCard
+            ? "h-0.5 group-hover/scrub:h-1 group-focus-visible/scrub:h-1"
+            : "h-1 group-hover/scrub:h-1.5 group-focus-visible/scrub:h-1.5",
+          dragging && (isCard ? "h-1" : "h-1.5")
         )}
-        {geometry.thumb && (
+        aria-hidden
+      >
+        <i className={FILL} />
+      </span>
+
+      {markClusters.length > 0 && (
+        <span
+          className={
+            "pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
+          }
+          aria-hidden
+        >
+          {markClusters.map((cluster) => {
+            const left = `${Math.min(100, Math.max(0, (cluster.positionMs / 1000 / duration) * 100))}%`;
+            return (
+              <span
+                key={cluster.ids.join(",")}
+                data-slot={"scrub-mark"}
+                data-resolved={cluster.resolved ? "" : undefined}
+                style={{ left }}
+                className={cn(
+                  "absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-xs ring-1 ring-paper/80",
+                  cluster.resolved ? "bg-ink-faint" : "bg-art"
+                )}
+              />
+            );
+          })}
+        </span>
+      )}
+
+      {/* Tactile studio playhead: a crisp vertical needle at rest on compact
+          surfaces that steps up to a bordered studio fader cap on hover,
+          focus, drag, and in the full-screen listening room. */}
+      <span
+        className={
+          "pointer-events-none absolute inset-x-0 top-1/2 translate-x-[calc(var(--v)*100%)] -translate-y-1/2"
+        }
+        aria-hidden
+      >
+        <span
+          className={cn(
+            "block rounded-xs motion-ink",
+            isCard
+              ? cn(
+                  "-ml-px h-2 w-0.5 bg-art",
+                  "group-hover/scrub:-ml-[3px] group-hover/scrub:h-3 group-hover/scrub:w-1.5 group-hover/scrub:border group-hover/scrub:border-art group-hover/scrub:bg-paper group-hover/scrub:shadow-float",
+                  "group-focus-visible/scrub:-ml-[3px] group-focus-visible/scrub:h-3 group-focus-visible/scrub:w-1.5 group-focus-visible/scrub:border group-focus-visible/scrub:border-art group-focus-visible/scrub:bg-paper group-focus-visible/scrub:shadow-float",
+                  dragging &&
+                    "-ml-[3px] h-3 w-1.5 border border-art bg-paper shadow-float"
+                )
+              : cn(
+                  "-ml-[3px] h-3.5 w-1.5 border border-art bg-paper shadow-float",
+                  dragging && "h-4"
+                )
+          )}
+        />
+      </span>
+    </div>
+  );
+
+  if (isCard) {
+    return (
+      <div
+        ref={rootRef}
+        className={cn(
+          showTimes ? "flex items-center gap-2" : "block",
+          className
+        )}
+      >
+        {showTimes && (
+          <span ref={leadRef} className={cn(TIME_LEAD, "min-w-[4ch]")} />
+        )}
+        {slider}
+        {showTimes && (
           <span
-            className={
-              "pointer-events-none absolute inset-x-0 top-1/2 translate-x-[calc(var(--v)*100%)] -translate-y-1/2"
-            }
-            aria-hidden
-          >
-            <span
-              className={cn(
-                "-ml-1.5 block size-3 rounded-full bg-art shadow-float",
-                "opacity-0 motion-reveal",
-                "group-hover/scrub:opacity-100 group-focus-visible/scrub:opacity-100",
-                dragPos !== null && "opacity-100"
-              )}
-            />
-          </span>
+            ref={trailRef}
+            className={cn(TIME_TRAIL, "min-w-[4.5ch] text-right")}
+          />
         )}
       </div>
-      {showTimes && geometry.times && (
-        <span className={detached ? DETACHED_TIMES : geometry.times}>
-          <span className={"flex min-h-0 justify-between overflow-hidden"}>
-            <span ref={leadRef} className={TIME} />
-            <span ref={trailRef} className={TIME} />
-          </span>
+    );
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className={cn("relative flex flex-col gap-0.5", className)}
+    >
+      {slider}
+      {showTimes && (
+        <span className={"flex items-center justify-between"}>
+          <span ref={leadRef} className={TIME_LEAD} />
+          <span ref={trailRef} className={TIME_TRAIL} />
         </span>
       )}
     </div>

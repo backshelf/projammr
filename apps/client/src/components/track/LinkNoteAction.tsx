@@ -5,6 +5,7 @@ import type { PickerLoad } from "@/components/product-linking/EntityPicker";
 import { LinkPickerDialog } from "@/components/product-linking/LinkPickerDialog";
 import { NoteRow } from "@/components/product-linking/picker-rows";
 import { noteMatches, noteTitle } from "@/lib/utils";
+import { Link as LinkIcon } from "@backshelf/icons";
 import type { NoteSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
@@ -37,7 +38,10 @@ export function LinkNoteAction({
   return (
     <>
       {collapsed ? (
-        <SectionAction onClick={() => setOpen(true)}>Link a note</SectionAction>
+        <SectionAction onClick={() => setOpen(true)}>
+          <LinkIcon className="size-3 text-art" aria-hidden />
+          Link a note
+        </SectionAction>
       ) : (
         <Button
           variant={"ghost"}

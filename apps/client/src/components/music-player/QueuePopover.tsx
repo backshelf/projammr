@@ -13,6 +13,8 @@ import {
   PopoverTrigger,
 } from "@workspace/ui/components/popover";
 import { Spinner } from "@workspace/ui/components/spinner";
+import { LABEL } from "@workspace/ui/lib/shell";
+import { cn } from "@workspace/ui/lib/utils";
 import dynamic from "next/dynamic";
 
 // The sortable list pulls in dnd-kit, which every page would otherwise load
@@ -34,13 +36,18 @@ export function QueuePopover({ children }: { children: React.ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={"end"} className={"w-80 p-0"}>
+      <PopoverContent align={"end"} side={"top"} className={"w-80 p-0"}>
         <div
           className={
-            "flex items-center justify-between border-b border-rule px-3 py-2 text-small font-medium"
+            "flex items-center justify-between border-b border-rule px-3 py-2"
           }
         >
-          <span>Up next ({upcoming.length})</span>
+          <span className={cn(LABEL, "text-ink-soft")}>
+            Up next{" "}
+            <span className={"font-mono tabular-nums"}>
+              ({upcoming.length})
+            </span>
+          </span>
           <Button
             variant={"ghost"}
             size={"xs"}
@@ -50,16 +57,20 @@ export function QueuePopover({ children }: { children: React.ReactNode }) {
             Clear
           </Button>
         </div>
-        <div className={"max-h-80 overflow-y-auto py-1"}>
+        <div className={"max-h-80 overflow-y-auto"}>
           {current && <CurrentTrackRow track={current} />}
           {upcoming.length > 0 ? (
-            <QueueList size={"card"} />
+            <div className={"py-1"}>
+              <QueueList size={"card"} />
+            </div>
           ) : (
-            !current && (
-              <p className={"px-3 py-6 text-center text-small text-ink-soft"}>
-                Nothing queued
-              </p>
-            )
+            <p
+              className={
+                "px-3 py-5 text-center font-mono text-micro text-ink-faint"
+              }
+            >
+              {current ? "Nothing queued after this track" : "Nothing queued"}
+            </p>
           )}
         </div>
       </PopoverContent>

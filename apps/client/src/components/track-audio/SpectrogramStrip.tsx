@@ -255,15 +255,15 @@ export function SpectrogramStrip({
       hideHeader={hideHeader}
       className={
         expanded
-          ? "h-52 overflow-hidden rounded-xs bg-[color-mix(in_oklab,var(--paper)_48%,transparent)]"
-          : "h-28 overflow-hidden rounded-xs bg-[color-mix(in_oklab,var(--paper)_48%,transparent)] phone:h-22"
+          ? "h-52 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)]"
+          : "h-28 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] phone:h-22"
       }
       eyebrow={
         <button
           type="button"
           aria-pressed={expanded}
           onClick={toggleExpanded}
-          className="inline-flex cursor-pointer items-center gap-1 text-micro text-ink-soft motion-ink hover:text-ink"
+          className="inline-flex cursor-pointer items-center gap-1 font-mono text-micro text-ink-soft motion-ink hover:text-ink"
         >
           {expanded ? (
             <>

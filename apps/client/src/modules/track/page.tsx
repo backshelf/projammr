@@ -258,12 +258,12 @@ export default async function TrackPage({
                 order={shell.entityPageSections.track}
                 sections={{
                   overview: (
-                    <section className={"min-w-0"}>
-                      <EmptySection
-                        label={"NOTES"}
-                        empty={isBlankStoredDocument(track.notes)}
-                        add={canEdit ? "Notes" : undefined}
-                      >
+                    <EmptySection
+                      label={"NOTES"}
+                      empty={isBlankStoredDocument(track.notes)}
+                      add={canEdit ? "Notes" : undefined}
+                    >
+                      <section className={"min-w-0"}>
                         <Description
                           entityType="track"
                           entityId={track.id}
@@ -271,8 +271,8 @@ export default async function TrackPage({
                           text={track.notes ? JSON.stringify(track.notes) : ""}
                           label="NOTES"
                         />
-                      </EmptySection>
-                    </section>
+                      </section>
+                    </EmptySection>
                   ),
                   lyrics: (
                     <Suspense fallback={null}>

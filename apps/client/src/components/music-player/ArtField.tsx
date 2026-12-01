@@ -7,74 +7,89 @@ import { cn } from "@workspace/ui/lib/utils";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
- * The cover as a colour field rather than a picture. A cover is a busy image —
- * the detail that makes it good artwork is exactly what makes small type on
- * top of it unreadable — so it is blurred hard until only its colour survives.
- * The scale is what keeps the blur's soft edges outside the surface.
+ * Full-screen atmospheric cover field for Now Playing: blurred hard behind the
+ * lava field and legibility scrim so only its colour field survives.
  */
-const ART_LAYER = cn(
+const FULL_ART_LAYER = cn(
   "absolute inset-0 -z-2 scale-[1.35]",
   "bg-[image:var(--art-image)] bg-cover bg-center blur-[28px] saturate-[1.6]",
   "[--art-opacity:0.85] dark:[--art-opacity:0.7]"
 );
 
 /**
+ * Compact studio-deck colour wash (`card` / `MiniPlayer`): derived from the
+ * extracted `--art` and `--art-glow` pair rather than blurring a busy cover
+ * bitmap across small type. Casts a saturated key bloom behind the cover
+ * sleeve and a warm diagonal wash across the whole deck while keeping ink
+ * crisp without text-shadow halos.
+ */
+const CARD_WASH_LAYER = cn(
+  "pointer-events-none absolute inset-0 -z-1",
+  "bg-[radial-gradient(120%_145%_at_10%_18%,color-mix(in_oklab,var(--art)_34%,transparent)_0%,color-mix(in_oklab,var(--art-glow)_22%,transparent)_52%,transparent_92%),linear-gradient(132deg,color-mix(in_oklab,var(--art-glow)_30%,transparent)_0%,color-mix(in_oklab,var(--art)_18%,transparent)_54%,color-mix(in_oklab,var(--art-glow)_12%,transparent)_100%)]",
+  "shadow-[inset_0_1px_0_color-mix(in_oklab,var(--art)_24%,transparent)]"
+);
+
+/**
  * Both directions are linear and equally long, so at every instant the two
  * layers' opacities sum to the resting one and the field never dips to show
- * the surface through. The arrival is markedly slower than the accent's: the
- * layer is a bitmap that may still be loading, and a long fade covers the load
- * instead of snapping once the image lands.
+ * the bare surface through.
  */
 const ART_IN = { ...FADE.arrive, ease: "linear" } as const;
 const ART_OUT = { duration: FADE.arrive.duration, ease: "linear" } as const;
 
-const SCRIM_BASE = "pointer-events-none absolute inset-0 -z-1";
+const FULL_SCRIM =
+  "pointer-events-none absolute inset-0 -z-1 bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--paper)_55%,transparent)_0%,color-mix(in_oklab,var(--paper)_70%,transparent)_100%),linear-gradient(to_right,color-mix(in_oklab,var(--art-glow)_18%,transparent),transparent_70%)]";
 
 /**
- * The legibility floor. The card is small enough that every part of it sits
- * under type, so unlike the masthead's scrim this one holds a floor across the
- * whole surface, deepening toward the base where the transport sits. A screen
- * of type wants a flatter floor: it is already dense enough that a gradient
- * steep enough for the card would bury the artwork it is drawn over.
- */
-const SCRIMS: Record<PlayerSize, string> = {
-  card: "bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--paper)_40%,transparent)_0%,color-mix(in_oklab,var(--paper)_58%,transparent)_34%,color-mix(in_oklab,var(--paper)_74%,transparent)_62%,color-mix(in_oklab,var(--paper)_82%,transparent)_100%),linear-gradient(to_right,color-mix(in_oklab,var(--art-glow)_18%,transparent),transparent_70%)]",
-  full: "bg-[linear-gradient(to_bottom,color-mix(in_oklab,var(--paper)_55%,transparent)_0%,color-mix(in_oklab,var(--paper)_70%,transparent)_100%),linear-gradient(to_right,color-mix(in_oklab,var(--art-glow)_18%,transparent),transparent_70%)]",
-};
-
-/**
- * The playing track's cover as the ground of a player surface, under a scrim
- * that keeps the type on top of it legible.
+ * The playing track's artwork light across a player surface.
  *
- * A track change cross-fades because presence holds the outgoing cover on the
- * surface while the incoming one arrives over it: `background-image` cannot
- * animate, and a single layer would only fade the new cover in over the
- * surface's flat ground.
+ * Compact surfaces (`scrim="card"`) wear a rich `--art` / `--art-glow`
+ * gradient wash behind their crisp cover sleeve; the full-bleed sheet
+ * (`scrim="full"`) layers the blurred cover, optional `LavaField`, and its
+ * legibility scrim. Passing `art` freezes each outgoing track's accent pair on
+ * its exiting layer so track changes cross-fade smoothly in hue.
  */
 export function ArtField({
   cover,
   scrim,
+  art,
   field,
 }: {
   cover: string | null;
   scrim: PlayerSize;
-  /** Rendered after the cover layers and before the scrim — e.g. the
-   *  now-playing sheet's lava field. */
+  /** Inline `--art-*` variables for the track, held per layer across fades. */
+  art?: CSSProperties;
+  /** Rendered after the cover layers and before the scrim on full-screen views. */
   field?: ReactNode;
 }) {
-  return (
-    <>
-      {/* The first cover fades in as well: the field is the ground the surface
-          arrives on, and a bitmap cutting in under it would read as a flash. */}
+  if (scrim === "card") {
+    return (
       <AnimatePresence>
         <m.span
           key={cover ?? "none"}
-          className={ART_LAYER}
+          className={CARD_WASH_LAYER}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: ART_IN }}
+          exit={{ opacity: 0, transition: ART_OUT }}
+          style={art}
+          aria-hidden
+        />
+      </AnimatePresence>
+    );
+  }
+
+  return (
+    <>
+      <AnimatePresence>
+        <m.span
+          key={cover ?? "none"}
+          className={FULL_ART_LAYER}
           initial={{ opacity: 0 }}
           animate={{ opacity: "var(--art-opacity)", transition: ART_IN }}
           exit={{ opacity: 0, transition: ART_OUT }}
           style={
             {
+              ...art,
               "--art-image": cover ? `url("${imageUrl(cover, 256)}")` : "none",
             } as CSSProperties
           }
@@ -82,7 +97,7 @@ export function ArtField({
         />
       </AnimatePresence>
       {field}
-      <span className={cn(SCRIM_BASE, SCRIMS[scrim])} aria-hidden />
+      <span className={FULL_SCRIM} aria-hidden />
     </>
   );
 }

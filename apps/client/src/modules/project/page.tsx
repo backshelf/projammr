@@ -232,12 +232,12 @@ export default async function ProjectPage({
               ),
               jobs: <JobsSection />,
               overview: (
-                <section className={"min-w-0 wrap-anywhere"}>
-                  <EmptySection
-                    label={"DESCRIPTION"}
-                    empty={isBlankStoredDocument(project.description)}
-                    add={canEdit ? "Description" : undefined}
-                  >
+                <EmptySection
+                  label={"DESCRIPTION"}
+                  empty={isBlankStoredDocument(project.description)}
+                  add={canEdit ? "Description" : undefined}
+                >
+                  <section className={"min-w-0 wrap-anywhere"}>
                     <Description
                       entityType="project"
                       entityId={project.id}
@@ -249,8 +249,8 @@ export default async function ProjectPage({
                       }
                       label="DESCRIPTION"
                     />
-                  </EmptySection>
-                </section>
+                  </section>
+                </EmptySection>
               ),
               collections: (
                 <Suspense

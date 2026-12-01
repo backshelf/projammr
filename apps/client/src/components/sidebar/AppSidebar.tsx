@@ -1,3 +1,4 @@
+import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { AppLink } from "@/components/navigation/AppLink";
 import { AppSidebarGroup } from "@/components/sidebar/AppSidebarGroup";
 import AppSidebarHeader from "@/components/sidebar/AppSidebarHeader";
@@ -50,21 +51,17 @@ export const AppSidebar = () => {
       <Suspense fallback={null}>
         <SidebarProjects />
       </Suspense>
-      <SidebarContent>
+      <SidebarContent
+        className={
+          "[mask-image:linear-gradient(to_bottom,#000_calc(100%-16px),transparent_100%)]"
+        }
+      >
         <Loading>
           <SidebarGroups />
         </Loading>
       </SidebarContent>
-      {/* SidebarContent's flex-1 holds this at the bottom of the window. The
-          clearance for the player bar is conditional. */}
-      <SidebarFooter
-        className={
-          // The card is anchored over this footer wherever the sidebar is on
-          // screen, which is every width down to the phone tier; below it the
-          // sidebar is absent and the clearance goes away.
-          "border-t border-rule/70 pb-[calc(var(--player-card)+0.5rem)] phone:pb-2"
-        }
-      >
+      <MusicPlayer placement={"sidebar"} />
+      <SidebarFooter className={"border-t border-rule/70"}>
         <SidebarMenu>
           <SidebarMenuItem className={"flex items-center gap-0.5"}>
             <Suspense fallback={<SignedOutAccount />}>

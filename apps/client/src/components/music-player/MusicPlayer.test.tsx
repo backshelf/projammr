@@ -35,6 +35,8 @@ mock.module("@/components/music-player/now-playing-context", () => ({
 
 const { MiniPlayer } = await import("@/components/music-player/MiniPlayer");
 const { MusicPlayer } = await import("@/components/music-player/MusicPlayer");
+const { FloatingSidebarReveal } =
+  await import("@/components/sidebar/SidebarReveal");
 const { PlayerStoreContext } =
   await import("@/components/music-player/player-hooks");
 
@@ -50,15 +52,25 @@ import { TooltipProvider } from "@workspace/ui/components/tooltip";
 
 function makeStore(
   current: MusicPlayerTrack | null,
-  speed = 1,
-  bypass = false
+  options: {
+    speed?: number;
+    bypass?: boolean;
+    loadError?: { assetId: number; message: string } | null;
+    retry?: ReturnType<typeof mock>;
+  } = {}
 ): PlayerStore {
+  const {
+    speed = 1,
+    bypass = false,
+    loadError = null,
+    retry = mock(),
+  } = options;
   const snapshot: PlayerSnapshot = {
     current,
     upcoming: [],
     isPlaying: false,
     duration: 120,
-    loadError: null,
+    loadError,
     prefs: { volume: 1, muted: false, repeat: "off", shuffle: false },
     volumeControllable: true,
     compare: null,
@@ -82,7 +94,7 @@ function makeStore(
     getSnapshot: () => snapshot,
     getServerSnapshot: () => snapshot,
     subscribeProgress: () => () => {},
-    getProgress: () => 0,
+    getProgress: () => 45,
     subscribeLoudness: () => () => {},
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
@@ -98,6 +110,7 @@ function makeStore(
       setVolume: mock(),
       setAudition: mock(),
       setSpeed: mock(),
+      retry,
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
@@ -111,15 +124,21 @@ const track: MusicPlayerTrack = {
   ownerId: 10,
   projectId: 1,
   title: "Night Mix",
+  album: "Covers & Remixes",
+  artists: ["Alex"],
   metadataResolved: true,
   asset: { id: 5, name: "night.wav", assetPath: "/media/5" },
   trackAudio: { id: 20, version: 4, isPrimary: true, lufs: -11 },
 };
 
-function wrap(store: PlayerStore, children: React.ReactNode) {
+function wrap(
+  store: PlayerStore,
+  children: React.ReactNode,
+  sidebarOpen = false
+) {
   return (
     <TooltipProvider>
-      <SidebarProvider defaultOpen={false}>
+      <SidebarProvider open={sidebarOpen}>
         <PlayerStoreContext value={store}>{children}</PlayerStoreContext>
       </SidebarProvider>
     </TooltipProvider>
@@ -134,20 +153,49 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("MusicPlayer", () => {
-  it("hides the detached card when idle and renders it when a track is loaded", () => {
+  it("hides the floating deck when idle or when sidebar is open, and renders it when collapsed with a track", () => {
     const { container, rerender } = render(
-      wrap(makeStore(null), <MusicPlayer />)
+      wrap(makeStore(null), <MusicPlayer />, false)
     );
-    expect(container.querySelector("[data-bare]")).toBeNull();
-    expect(screen.queryByText("Nothing playing")).toBeNull();
+    expect(container.querySelector("[data-slot='music-player']")).toBeNull();
 
-    rerender(wrap(makeStore(track), <MusicPlayer />));
+    rerender(wrap(makeStore(track), <MusicPlayer />, true));
+    expect(container.querySelector("[data-slot='music-player']")).toBeNull();
+
+    rerender(wrap(makeStore(track), <MusicPlayer />, false));
     expect(container.querySelector("[data-bare]")).toBeTruthy();
+    expect(screen.getByText("Night Mix")).toBeTruthy();
+    expect(screen.getByText("v4")).toBeTruthy();
   });
 
-  it("shows a clickable LAB indicator only when Lab is actively altering sound and not bypassed", () => {
+  it("docks cleanly in the sidebar when active and collapses to zero content when idle", () => {
+    const { container, rerender } = render(
+      wrap(makeStore(null), <MusicPlayer placement="sidebar" />, true)
+    );
+    expect(container.querySelector("[data-slot='music-player']")).toBeNull();
+
+    rerender(wrap(makeStore(track), <MusicPlayer placement="sidebar" />, true));
+    expect(container.querySelector("[data-slot='music-player']")).toBeTruthy();
+    expect(screen.getByText("Covers & Remixes · Alex")).toBeTruthy();
+  });
+
+  it("keeps a standalone Show sidebar pill visible when collapsed and idle", () => {
     const { rerender } = render(
-      wrap(makeStore(track, 1.25, false), <MusicPlayer />)
+      wrap(makeStore(null), <FloatingSidebarReveal />, false)
+    );
+    expect(screen.getByRole("button", { name: "Show sidebar" })).toBeTruthy();
+
+    // Hidden once a track loads (the floating player deck owns the reveal control) or when expanded.
+    rerender(wrap(makeStore(track), <FloatingSidebarReveal />, false));
+    expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
+
+    rerender(wrap(makeStore(null), <FloatingSidebarReveal />, true));
+    expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
+  });
+
+  it("shows a clickable LAB indicator and speed readout only when Lab is altering sound and not bypassed", () => {
+    const { rerender } = render(
+      wrap(makeStore(track, { speed: 1.25, bypass: false }), <MusicPlayer />)
     );
 
     const labButton = screen.getByRole("button", {
@@ -156,14 +204,34 @@ describe("MusicPlayer", () => {
     fireEvent.click(labButton);
     expect(setView).toHaveBeenCalledWith("lab");
     expect(setOpen).toHaveBeenCalledWith(true);
+    expect(screen.getByText("1.25×")).toBeTruthy();
 
-    rerender(wrap(makeStore(track, 1.25, true), <MusicPlayer />));
+    rerender(
+      wrap(makeStore(track, { speed: 1.25, bypass: true }), <MusicPlayer />)
+    );
     expect(
       screen.queryByRole("button", { name: "Lab active, open Lab" })
     ).toBeNull();
   });
 
-  it("unmounts the desktop player card on phone viewports", () => {
+  it("surfaces audio load errors with a one-click Retry action", () => {
+    const retry = mock();
+    render(
+      wrap(
+        makeStore(track, {
+          loadError: { assetId: 5, message: "decode failed" },
+          retry,
+        }),
+        <MusicPlayer />
+      )
+    );
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("unmounts the desktop player deck on phone viewports", () => {
     const prev = window.innerWidth;
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
@@ -171,8 +239,8 @@ describe("MusicPlayer", () => {
     });
     try {
       const { container } = render(wrap(makeStore(track), <MusicPlayer />));
-      expect(container.querySelector("[data-bare]")).toBeNull();
-      expect(screen.queryByText("Nightfall")).toBeNull();
+      expect(container.querySelector("[data-slot='music-player']")).toBeNull();
+      expect(screen.queryByText("Night Mix")).toBeNull();
     } finally {
       Object.defineProperty(window, "innerWidth", {
         configurable: true,
@@ -184,7 +252,9 @@ describe("MusicPlayer", () => {
 
 describe("MiniPlayer", () => {
   it("renders a clickable LAB indicator when Lab is altering sound", () => {
-    render(wrap(makeStore(track, 1.25, false), <MiniPlayer />));
+    render(
+      wrap(makeStore(track, { speed: 1.25, bypass: false }), <MiniPlayer />)
+    );
 
     const labButton = screen.getByRole("button", {
       name: "Lab active, open Lab",
@@ -192,5 +262,21 @@ describe("MiniPlayer", () => {
     fireEvent.click(labButton);
     expect(setView).toHaveBeenCalledWith("lab");
     expect(setOpen).toHaveBeenCalledWith(true);
+  });
+
+  it("replaces Play with Retry when the loaded asset fails to decode", () => {
+    const retry = mock();
+    render(
+      wrap(
+        makeStore(track, {
+          loadError: { assetId: 5, message: "decode failed" },
+          retry,
+        }),
+        <MiniPlayer />
+      )
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

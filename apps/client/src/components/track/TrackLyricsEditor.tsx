@@ -4,6 +4,7 @@ import { NoteEditor } from "@/components/notebook/NoteEditor";
 import { LinkNoteAction } from "@/components/track/LinkNoteAction";
 import { useProjectRole } from "@/hooks/use-project-role";
 import type { NoteDetail } from "@workspace/api/api";
+import { Arrive } from "@workspace/ui/components/layout/arrive";
 import { CollapsibleSection } from "@workspace/ui/components/layout/collapsible-section";
 import { EmptySection } from "@workspace/ui/components/layout/empty-section";
 
@@ -38,29 +39,31 @@ export function TrackLyricsEditor({
         mayEdit ? <LinkNoteAction trackId={trackId} collapsed /> : undefined
       }
     >
-      <NoteEditor
-        {...source}
-        surface={"track"}
-        layout={({ status, menu, editor }) => (
-          <CollapsibleSection
-            label={"LYRICS"}
-            prominence={"primary"}
-            keepMounted
-            action={
-              <div className={"flex items-center gap-2"}>
-                {author && (
-                  <span className={"text-micro text-ink-soft"}>{author}</span>
-                )}
-                {!note && <LinkNoteAction trackId={trackId} />}
-                {status}
-                {menu}
-              </div>
-            }
-          >
-            {editor}
-          </CollapsibleSection>
-        )}
-      />
+      <Arrive>
+        <NoteEditor
+          {...source}
+          surface={"track"}
+          layout={({ status, menu, editor }) => (
+            <CollapsibleSection
+              label={"LYRICS"}
+              prominence={"primary"}
+              keepMounted
+              action={
+                <div className={"flex items-center gap-2"}>
+                  {author && (
+                    <span className={"text-micro text-ink-soft"}>{author}</span>
+                  )}
+                  {!note && <LinkNoteAction trackId={trackId} />}
+                  {status}
+                  {menu}
+                </div>
+              }
+            >
+              {editor}
+            </CollapsibleSection>
+          )}
+        />
+      </Arrive>
     </EmptySection>
   );
 }

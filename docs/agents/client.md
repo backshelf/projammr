@@ -2280,8 +2280,7 @@ gridcell claim `Enter`, so `Enter` reaches the keymap, while space on a cell sta
 
 **Sidebar** (`sidebar/`, desktop only — `ResponsiveSidebar` = `Sidebar collapsible="offcanvas" mobile="hidden"`):
 `AppSidebar` (RSC) streams two `cachedShellData()` readers — `AppSidebarHeader` (square-cover project switcher with `JobsTray` beside it, quiet `SidebarSearchTrigger` field, and `Home` via `SidebarNavLink` with an `--art` dot when `unassignedCount > 0`) and
-`AppSidebarGroup({ project? })` — plus a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger; footer clears the
-anchored player card (`--player-card`). `AppSidebarGroup` (RSC, reading `sidebar-reads.ts`) wraps
+`AppSidebarGroup({ project? })` — plus `<MusicPlayer placement="sidebar" />` (collapsing to zero height when idle) above a single-row footer with `SidebarAccount` (avatar dropdown: Profile, Sign out), a bare `IconSettings` link to `SETTINGS_HREF`, and a hide trigger (`SidebarContent` carries a bottom fade mask so scrolled lists never guillotine at the seam). `AppSidebarGroup` (RSC, reading `sidebar-reads.ts`) wraps
 `SidebarSections({ sections })` (client) in a `<nav>` landmark in song-first order (`Collections`, `Tracks`, `Studio`, `Notebook`): Collections (`SidebarCollectionItem` with right-aligned disclosure chevron, lazy `clientGetCollectionTrackSummaries`, ordered by `sidebar-lists.ts`), Tracks (`RecentlyEdited`), Studio (`STUDIO` is omitted for viewers without `canEdit` and collapsed by default for editors, linking `DAW Sets` with `unassignedCount`, `Plugins`, `Samples` with a `--warn` dot when `missingSampleCount > 0`, and `Repositories` `#repos`), and Notebook (`separator: true`, `hint: "Personal"`, with `note.track?.title` rendered on a quiet borderless second line, rendered even without a project). Collection and track rows wear `ArtSwatch variant="spine"` (a 2px vertical bar), filtered through `distinctArtwork(artwork, fallbackImage)` (`lib/art.ts`) so items inheriting the project/collection cover render as a quiet neutral hairline instead of repeating the parent's hue. Every navigation link goes through `SidebarNavLink` / `SidebarSubNavLink` (`SidebarNavLink.tsx`) for exact-path `isActive` and `aria-current="page"` state. `SidebarSections` shows them in the policy's
 `sidebarSections` order, leaves out those it hides and those the page did not hand over, and starts each collapsed as
 the policy says; a fold the viewer makes is held there for the session. `sidebar-lists.ts`'s `recentTracks`/
@@ -2292,7 +2291,7 @@ of archived tracks first while `recentsSkipArchived`, so the lists stay full; th
 `CollapsibleGroup({ label, hrefNew?, newLabel?, hrefAll?, collapsed, onCollapsedChange })` is controlled: it places the label flush on the left rail with the chevron trigger beside it and the bare "+" link at the right edge (`newLabel` names what the "+"
 creates — "New track" — since `label` names the group; it doubles as the link's `aria-label` and its Tooltip,
 and the chevron trigger's own `aria-label` toggles "Collapse {label}"/"Expand {label}" with open state). `SidebarReveal`
-(reopen trigger, lives in the player card). `AppSidebarHeader` wraps the project switcher in
+(inline reopen trigger inside the floating player deck) + `FloatingSidebarReveal` (standalone bottom-left reopen pill when the sidebar is collapsed with nothing playing). `AppSidebarHeader` wraps the project switcher in
 `LeaveProjectScope` (`LeaveProjectDropdownMenuItem.tsx`), which holds the `LeaveProjectDialog` beside the menu so it
 outlives the menu's content; `LeaveProjectDropdownMenuItem` (every build, only while a project is current) opens it.
 
@@ -2651,10 +2650,7 @@ graph; see above), `useRoutedNotice` (`showsRoutedNotice`), `useProgressFrames(d
 `draw(seconds)` on each `subscribeProgress` emission and after each commit, and the reader writes the DOM, never
 React state; `writeText`/`writeAttribute` skip unchanged writes). `types.ts`: `MusicPlayerTrack` (`ownerType:
 EntityKind`, `asset`, `trackAudio? { id, version, isPrimary, lufs? }`, accent hue/chroma,
-`metadataResolved?`), `PlayerSize = "card" | "full"`. UI: `MusicPlayer` (desktop `hidden md:flex` card anchored
-in the sidebar column, floating when the sidebar is collapsed; `ArtField`, `Transport`/`SecondaryControls
-.Volume/.Overflow` at `size="card"`, `QueuePopover` → lazy `QueueList` (dnd-kit), `SidebarReveal`, `Scrub
-size="card" detached`); `MiniPlayer` (dock slot, hairline `Scrub`, `TrackCell size="xl"` identity, clickable `useLabAltering()` badge opening the Lab, tap or upward
+`metadataResolved?`), `PlayerSize = "card" | "full"`. UI: `MusicPlayer` (`placement="sidebar"` docked above `SidebarFooter` via `HeightReveal` when a track is loaded and hidden when idle; `placement="floating"` detached bottom-left glass deck when the sidebar is collapsed; `ArtField scrim="card"` `--art` wash, 36px sleeve, `Transport`/`SecondaryControls.Volume/.Overflow` at `size="card"`, `QueuePopover` → lazy `QueueList` (dnd-kit), `SidebarReveal`, `Scrub size="card"` with inline tabular timecodes, `useLoadError()` retry); `MiniPlayer` (dock slot, hairline `Scrub`, `TrackCell size="xl"` identity, clickable `useLabAltering()` badge opening the Lab, `useLoadError()` retry, tap or upward
 drag calls `openFromCover`; the strip is an `m.div drag="y"` held to a 48 px stop, started from the identity's
 `onPointerDownCapture` through `useDragControls` on touch only, snapped back by `dragSnapToOrigin`, and committed by
 `flick.ts` `flickCommits(travel, velocityPxPerMs, reach)`; the click after a drag is swallowed);
@@ -3272,7 +3268,7 @@ matching `useIsMobile`), `fine`/`coarse` pointer, `rail-seam`. Dock reservation:
 `0px` until `body:has([data-slot="tabbar"]):not([data-keyboard])`/`body[data-miniplayer]` under the phone query;
 `--dock` is declared on `body` (a
 `var()` inside a custom property resolves on the declaring element) and `CANVAS`/`PAGE`/`PAGE_WIDE` carry
-`pb-(--dock)`; `--player-card` sizes the desktop card and the sidebar footer clearance. `.on-art` (75% paper shadow) and `.on-art-soft` (90% ink) are the
+`pb-(--dock)`. `.on-art` (75% paper shadow) and `.on-art-soft` (90% ink) are the
 over-artwork treatments — never re-spell them. Hover reveals: `REVEAL_ON_HOVER` matches an unnamed `group`; inside
 a `Row` (`group/row`) use the `/row` variant with a `fine:` gate. Editors use `md:text-small` so the 16px floor
 wins on phones. Dark mode = `.dark` class, from `appearance.theme` (Settings → The theme).

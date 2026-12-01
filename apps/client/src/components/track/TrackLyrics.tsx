@@ -3,7 +3,6 @@ import { TrackLyricsEditor } from "@/components/track/TrackLyricsEditor";
 import { cachedMe, cachedNote } from "@/lib/server-data";
 import type { GetTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { Arrive } from "@workspace/ui/components/layout/arrive";
 
 /**
  * A track's lyrics: the note linked to it, or a blank editor whose first
@@ -31,10 +30,8 @@ export async function TrackLyrics({
     detail && detail.author.id !== viewerId ? detail.author.name : null;
 
   return (
-    <Arrive>
-      <LyricsProvider>
-        <TrackLyricsEditor trackId={trackId} note={detail} author={author} />
-      </LyricsProvider>
-    </Arrive>
+    <LyricsProvider>
+      <TrackLyricsEditor trackId={trackId} note={detail} author={author} />
+    </LyricsProvider>
   );
 }

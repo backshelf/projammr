@@ -727,7 +727,7 @@ and the `data-motion="reduce"` twin, pinned equal by `styles/appearance.test.ts`
 `.dark` declare the neutral spine (`--paper/-sunk`, `--ink/-soft/-faint`, `--rule/-strong`, `--glass/
 -edge`), the artwork channel (`--art/-glow/-ink/-image`, resolved from inline `--art-light`/`--art-dark`
 pairs an `ArtProvider` sets — never `--art` directly), `--warn` (`oklch(0.53 0.16 65)` light) / `--danger`, the type scale (`--t-micro`…
-`--t-display`), layout tokens (`--column`, `--rail`, `--gutter`, `--measure`, `--menubar`, `--player-card`,
+`--t-display`), layout tokens (`--column`, `--rail`, `--gutter`, `--measure`, `--menubar`,
 `--density`, the entity masthead's `--masthead-band`/`--masthead-head`, where phones lower `--masthead-head` to `30vh`), the body face (`--font-body`, with
 `--font-system-sans`/`--font-system-serif` beside it),
 motion (`--dur-instant/-quick/-move/-settle/-arrive/-bloom`, `--ease-arrive`/`-leave`), and the phone-only

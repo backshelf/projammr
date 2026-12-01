@@ -15,6 +15,7 @@ import { playerInitial } from "@/components/music-player/player-initial";
 import { AppPullToRefresh } from "@/components/pwa/AppPullToRefresh";
 import { AppSidebar } from "@/components/sidebar/AppSidebar";
 import { AppSidebarProvider } from "@/components/sidebar/AppSidebarProvider";
+import { FloatingSidebarReveal } from "@/components/sidebar/SidebarReveal";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import { cachedPolicies } from "@/lib/policies/server";
 import { getCachedSession, isSignedOut } from "@/lib/session";
@@ -83,6 +84,7 @@ export default async function AppLayout({
                       <ShortcutsOverlay />
                       <AppSidebar />
                       <MusicPlayer />
+                      <FloatingSidebarReveal />
                       <Dock
                         currentProjectId={
                           Number(cookieStore.get("currentProject")?.value) ||

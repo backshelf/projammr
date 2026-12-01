@@ -17,7 +17,7 @@ import type { PlayerSize } from "@/components/music-player/types";
 import { GlyphSwap, PlayGlyph } from "@/components/music-player/PlayGlyph";
 import {
   Shuffle as ShuffleIcon,
-  DotsVertical,
+  DotsHorizontal,
   SkipBackFilled,
   SkipForwardFilled,
   Repeat as IconRepeat,
@@ -42,6 +42,8 @@ import {
 } from "@workspace/ui/components/popover";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Slider } from "@workspace/ui/components/slider";
+import { MENU_LABEL } from "@workspace/ui/lib/overlay";
+import { cn } from "@workspace/ui/lib/utils";
 
 const repeatLabel = { off: "Off", all: "All", one: "One" } as const;
 
@@ -153,6 +155,7 @@ export function VolumeSlider({ className }: { className?: string }) {
 
   return (
     <Slider
+      aria-label={"Volume"}
       className={className}
       value={[muted ? 0 : volume]}
       onValueChange={([value]) => value !== undefined && setVolume(value)}
@@ -164,14 +167,16 @@ export function VolumeSlider({ className }: { className?: string }) {
 }
 
 /**
- * A slider behind a popover, or the bare mute toggle on a platform that owns
- * the volume itself — iOS ignores a write to `audio.volume`, so a slider there
- * would move without effect while muting still works.
+ * A studio fader behind a popover with a live tabular percentage readout, or
+ * the bare mute toggle on a platform that owns the volume itself.
  */
 function VolumeControl({ size }: { size: PlayerSize }) {
   const volumeControllable = useVolumeControllable();
+  const { volume, muted } = usePlayerPrefs();
 
   if (!volumeControllable) return <MuteButton size={size} />;
+
+  const pct = Math.round((muted ? 0 : volume) * 100);
 
   return (
     <Popover>
@@ -180,9 +185,20 @@ function VolumeControl({ size }: { size: PlayerSize }) {
           <VolumeIcon />
         </IconButton>
       </PopoverTrigger>
-      <PopoverContent className={"flex w-40 flex-row items-center gap-2"}>
+      <PopoverContent
+        align={"start"}
+        side={"top"}
+        className={"flex w-48 flex-row items-center gap-2.5 px-3 py-2"}
+      >
         <MuteButton size={size} />
-        <VolumeSlider />
+        <VolumeSlider className={"flex-1"} />
+        <span
+          className={
+            "w-8 shrink-0 text-right font-mono text-micro text-ink-soft tabular-nums select-none"
+          }
+        >
+          {pct}%
+        </span>
       </PopoverContent>
     </Popover>
   );
@@ -201,6 +217,7 @@ function SpeedSlider({ className }: { className?: string }) {
   return (
     <div className={className} onKeyDown={(event) => event.stopPropagation()}>
       <Slider
+        aria-label={"Playback speed"}
         value={[speed]}
         onValueChange={([value]) => value !== undefined && setSpeed(value)}
         min={speedRange.min}
@@ -212,15 +229,15 @@ function SpeedSlider({ className }: { className?: string }) {
 }
 
 /**
- * The controls that do not earn a mark of their own on the surface. Shuffle
- * and repeat are only here for the card, which has no room for them beside the
- * transport; the speed slider is here on every surface.
+ * Studio overflow menu: shuffle and repeat on compact surfaces, playback speed
+ * with one-click reset, and quick Lab auditions.
  */
 function OverflowMenu({ size }: { size: PlayerSize }) {
   const { shuffle, repeat } = usePlayerPrefs();
   const { speed, auditions } = useLabSettings();
   const current = useCurrentTrack();
-  const { toggleShuffle, cycleRepeat, setAudition } = usePlayerActions();
+  const { toggleShuffle, cycleRepeat, setAudition, setSpeed } =
+    usePlayerActions();
   const { setOpen, setView } = useNowPlaying();
 
   const RepeatIcon = repeatIcon[repeat];
@@ -229,15 +246,16 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
   const dim = labAudition("dim");
   const normalise = labAudition("normalise");
   const normaliseTargetLufs = useLabTarget();
+  const speedChanged = Math.abs(speed - 1) >= 0.005;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <IconButton size={buttonSize(size)} aria-label={"More controls"}>
-          <DotsVertical />
+          <DotsHorizontal />
         </IconButton>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={"end"} className={"w-48"}>
+      <DropdownMenuContent align={"end"} side={"top"} className={"w-52"}>
         {size === "card" && (
           <>
             <DropdownMenuCheckboxItem
@@ -254,21 +272,38 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
               }}
             >
               <RepeatIcon className={"mr-2 size-3.5"} />
-              Repeat: {repeatLabel[repeat]}
+              <span className={"flex-1"}>Repeat</span>
+              <span className={"font-mono text-micro text-ink-soft"}>
+                {repeatLabel[repeat]}
+              </span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuLabel className={"font-normal text-ink-soft"}>
-          Speed: {speed.toFixed(2)}×
-        </DropdownMenuLabel>
-        <SpeedSlider className={"px-2 pt-1 pb-2"} />
+        <div className={"flex items-center justify-between px-2 pt-1.5 pb-0.5"}>
+          <span className={cn(MENU_LABEL, "p-0")}>
+            Speed ·{" "}
+            <span className={"font-mono tabular-nums"}>
+              {speed.toFixed(2)}×
+            </span>
+          </span>
+          {speedChanged && (
+            <button
+              type={"button"}
+              onClick={() => setSpeed(1)}
+              className={
+                "cursor-pointer font-mono text-micro text-art hover:underline focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+              }
+            >
+              Reset
+            </button>
+          )}
+        </div>
+        <SpeedSlider className={"px-2.5 pt-1.5 pb-2"} />
         {size === "card" && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel className={"font-normal text-ink-soft"}>
-              Lab
-            </DropdownMenuLabel>
+            <DropdownMenuLabel className={MENU_LABEL}>Lab</DropdownMenuLabel>
             <DropdownMenuCheckboxItem
               checked={mono.isOn(auditions)}
               onCheckedChange={(next) => setAudition(mono.set(next))}
@@ -294,7 +329,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
                 setOpen(true);
               }}
             >
-              Open Lab
+              Open Lab…
             </DropdownMenuItem>
           </>
         )}

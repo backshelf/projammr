@@ -113,13 +113,9 @@
      snapped to a whole pixel so row hairlines stay crisp. */
   --table-row-h: round(calc(2.75rem * var(--density)), 1px);
   /* Height of any app chrome above the scroll container that the rail must
-       clear. The sidebar and the player bar are the only chrome, and both sit
-       beside or below the page rather than above it, so nothing is deducted. */
+       clear. The sidebar sits beside the page rather than above it, so nothing
+       is deducted. */
   --menubar: 0rem;
-
-  /* Height of the fixed player bar. Anything sitting at the bottom of the
-       window clears it by this much rather than by a guessed padding. */
-  --player-card: 8.5rem;
 
   /* An entity page's masthead: the band its art fills and fades within
        (`--masthead-h` on the art, scrim, and dither), and the hero zone's

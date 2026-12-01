@@ -10,6 +10,7 @@ import {
   useCurrentTrack,
   useIsPlaying,
   useLabAltering,
+  useLoadError,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { Scrub } from "@/components/music-player/Scrub";
@@ -38,23 +39,16 @@ const PULL_REACH = 48;
 const PULL_SLOP = 8;
 
 /**
- * The phone's docked transport, above the tab bar: the playing track's
- * identity and the two controls a thumb reaches most often. Tinted the same
- * way as the desktop card — a blurred cover behind a paper scrim — because it
- * is the same surface at a smaller size, not a different one.
- *
- * A drag up the identity carries the whole strip with the finger, to the stop
- * at `PULL_REACH`, and opens the now-playing view when it commits — the same
- * motion that view's dismissal runs backwards. A pull that does not commit is
- * sprung back to the dock. The strip is sized from `--miniplayer-height`, not
- * from the `--miniplayer` reservation the dock flags on `body` a frame later,
- * so it never appears at zero height.
+ * The phone's docked studio transport, above the tab bar: crisp cover sleeve,
+ * record-lit `--art` gradient wash, hairline playhead along the top seam, and
+ * thumb-sized transport marks.
  */
 export function MiniPlayer() {
   const current = useCurrentTrack();
   const art = useCurrentArt();
   const isPlaying = useIsPlaying();
-  const { togglePlay, next } = usePlayerActions();
+  const loadError = useLoadError();
+  const { togglePlay, next, retry } = usePlayerActions();
   const { coverInSheet, openFromCover, setOpen, setView } = useNowPlaying();
   const isPhone = useIsMobile();
   const labAltering = useLabAltering();
@@ -62,17 +56,12 @@ export function MiniPlayer() {
   const pull = useDragControls();
   const pulledRef = useRef(false);
 
-  // The pull is the identity's: the play and next buttons and the scrubber own
-  // the pointers that land on them, and a mouse has the click this gesture
-  // stands in for. What moves is the whole strip, so the controls ride along.
   const startPull = (event: ReactPointerEvent) => {
     pulledRef.current = false;
     if (event.pointerType !== "touch") return;
     pull.start(event, { distanceThreshold: PULL_SLOP });
   };
 
-  // A pull that snapped back must not then open what the snap-back refused,
-  // and the click a finger leaves behind on release would do exactly that.
   const swallowPullClick = (event: ReactMouseEvent) => {
     if (!pulledRef.current) return;
     pulledRef.current = false;
@@ -83,6 +72,10 @@ export function MiniPlayer() {
   if (!current) return null;
 
   const bare = !current.cover;
+  const failed = loadError !== null && loadError.assetId === current.asset.id;
+  const byline = [current.album, artistLabel(current)]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <m.div
@@ -101,11 +94,13 @@ export function MiniPlayer() {
           openFromCover();
       }}
       className={
-        "grain-surface relative isolate flex h-(--miniplayer-height) items-center gap-2 overflow-hidden px-(--gutter)"
+        "grain-surface relative isolate flex h-(--miniplayer-height) items-center gap-2 overflow-hidden border-t border-rule bg-paper-sunk px-(--gutter)"
       }
       style={art}
     >
-      {!bare && <ArtField cover={current.cover ?? null} scrim={"card"} />}
+      {!bare && (
+        <ArtField cover={current.cover ?? null} scrim={"card"} art={art} />
+      )}
       <div className={"absolute inset-x-0 top-0"}>
         <Scrub size={"hairline"} />
       </div>
@@ -116,30 +111,37 @@ export function MiniPlayer() {
         onClick={openFromCover}
         onPointerDownCapture={startPull}
         onClickCapture={swallowPullClick}
-        className={cn("min-w-0 flex-1 touch-none text-left", !bare && "on-art")}
+        className={"min-w-0 flex-1 touch-none text-left"}
       >
         <TrackCell
           image={imageUrl(current.cover, 64)}
           size={"xl"}
-          // The dock only exists on a phone; a hidden boundary elsewhere would
-          // pair with the sheet's cover and animate from nowhere.
           wrapThumb={(thumb) => (
             <CoverMorph active={isPhone && !coverInSheet}>{thumb}</CoverMorph>
           )}
         >
           <span className={"min-w-0 flex-1"}>
-            <span className={"block truncate text-small text-ink"}>
-              {trackLabel(current)}
+            <span
+              className={
+                "flex min-w-0 items-center gap-1.5 text-small font-medium text-ink"
+              }
+            >
+              <span className={"min-w-0 truncate"}>{trackLabel(current)}</span>
               {current.trackAudio && (
-                <VersionBadge
-                  version={current.trackAudio.version}
-                  active
-                  className={"ml-1.5 align-middle"}
-                />
+                <VersionBadge version={current.trackAudio.version} active />
               )}
             </span>
-            <span className={"block truncate text-micro text-ink-soft"}>
-              {artistLabel(current)}
+            <span
+              className={cn(
+                "block truncate text-micro",
+                failed
+                  ? "font-mono text-danger"
+                  : bare
+                    ? "text-ink-soft"
+                    : "[color:color-mix(in_oklab,var(--ink)_74%,var(--art))]"
+              )}
+            >
+              {failed ? "Can't play · tap to retry" : byline}
             </span>
           </span>
         </TrackCell>
@@ -155,8 +157,9 @@ export function MiniPlayer() {
           aria-label={"Lab active, open Lab"}
           className={cn(
             LABEL,
-            "relative inline-flex h-4 shrink-0 items-center rounded-sm bg-art px-1 leading-none text-paper",
-            "motion-press hover:opacity-85 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
+            "relative inline-flex h-4 shrink-0 items-center rounded-xs border px-1 leading-none",
+            "border-[color-mix(in_oklab,var(--art)_48%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_24%)] text-art",
+            "motion-press hover:border-art focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
             "coarse:after:absolute coarse:after:-inset-2 coarse:after:content-['']"
           )}
         >
@@ -164,14 +167,26 @@ export function MiniPlayer() {
         </button>
       )}
 
-      <IconButton
-        size={"touch"}
-        variant={"play"}
-        aria-label={isPlaying ? "Pause" : "Play"}
-        onClick={togglePlay}
-      >
-        <PlayGlyph playing={isPlaying} />
-      </IconButton>
+      {failed ? (
+        <button
+          type={"button"}
+          onClick={retry}
+          className={
+            "inline-flex min-h-11 shrink-0 items-center rounded-xs px-2 font-mono text-micro text-ink underline underline-offset-2 hover:text-art"
+          }
+        >
+          Retry
+        </button>
+      ) : (
+        <IconButton
+          size={"touch"}
+          variant={"play"}
+          aria-label={isPlaying ? "Pause" : "Play"}
+          onClick={togglePlay}
+        >
+          <PlayGlyph playing={isPlaying} />
+        </IconButton>
+      )}
       <IconButton size={"touch"} aria-label={"Next"} onClick={next}>
         <SkipForwardFilled />
       </IconButton>
