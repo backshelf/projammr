@@ -141,9 +141,17 @@ describe("ShareRoomProvider", () => {
 
     act(() => result.current.select(1));
     playNow.mockClear();
+    playAt.mockClear();
     act(() => result.current.start());
     expect(playNow.mock.calls[0]?.[1]).toBe(1);
+    expect(playAt).not.toHaveBeenCalled();
 
+    playNow.mockClear();
+    act(() => result.current.start(42.5));
+    expect(playNow.mock.calls[0]?.[1]).toBe(1);
+    expect(playAt).toHaveBeenCalledWith(result.current.entry?.playable, 42.5);
+
+    playAt.mockClear();
     act(() => result.current.seek(2500));
     expect(playAt).toHaveBeenCalledWith(result.current.entry?.playable, 2.5);
   });

@@ -21,6 +21,8 @@ export function ShareFooter() {
         {isDefaultBrand(brand) ? (
           <a
             href={SITE.repository}
+            target={"_blank"}
+            rel={"noopener noreferrer"}
             className={
               "inline-flex items-center gap-1 align-middle hover:text-ink"
             }

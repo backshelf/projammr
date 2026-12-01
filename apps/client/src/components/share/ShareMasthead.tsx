@@ -128,7 +128,7 @@ export function ShareMasthead() {
   const shareBarcodeValue = `SHR-${token.slice(0, 8).toUpperCase()}`;
 
   return (
-    <div className={cn(onArt && "on-art")}>
+    <div className={cn("pt-[env(safe-area-inset-top)]", onArt && "on-art")}>
       <header
         className={cn(
           "masthead relative flex min-h-(--masthead-head) flex-col p-(--gutter) pb-7",
@@ -233,7 +233,7 @@ export function ShareMasthead() {
                         ? `Pause ${entry.title}`
                         : `Play ${entry.title}`
                     }
-                    onClick={loaded ? togglePlay : start}
+                    onClick={loaded ? togglePlay : () => start()}
                   >
                     <PlayGlyph playing={loaded && isPlaying} />
                   </IconButton>
@@ -265,6 +265,7 @@ export function ShareMasthead() {
                       assetId={entry.assetId}
                       playerTrack={entry.playable}
                       peaks={entry.peaks}
+                      durationSeconds={(entry.durationMs ?? 0) / 1000}
                       commentMarks={thread.commentMarks}
                       onMarkerClick={jumpToComment}
                       onPlay={start}

@@ -69,14 +69,14 @@ export function ShareStickyTransport() {
             animate={"shown"}
             exit={"leaving"}
             className={cn(
-              "border-b border-glass-edge bg-glass backdrop-blur-[20px] backdrop-saturate-[1.2]",
+              "border-b border-glass-edge bg-glass pt-[env(safe-area-inset-top)] backdrop-blur-[20px] backdrop-saturate-[1.2]",
               onArt && "on-art"
             )}
           >
             <div
               className={cn(
                 COLUMN,
-                "flex items-center gap-2.5 px-(--gutter) py-2"
+                "flex items-center gap-x-2.5 gap-y-1 px-(--gutter) py-2 phone:flex-wrap"
               )}
             >
               <div className={"flex shrink-0 items-center gap-0.5"}>
@@ -99,7 +99,7 @@ export function ShareStickyTransport() {
                       ? `Pause ${entry.title}`
                       : `Play ${entry.title}`
                   }
-                  onClick={loaded ? togglePlay : start}
+                  onClick={loaded ? togglePlay : () => start()}
                 >
                   <PlayGlyph playing={loaded && isPlaying} />
                 </IconButton>
@@ -125,7 +125,11 @@ export function ShareStickyTransport() {
               </div>
 
               {loaded && (
-                <div className={"w-28 shrink-0 phone:hidden"}>
+                <div
+                  className={
+                    "w-28 shrink-0 phone:order-last phone:w-full phone:basis-full"
+                  }
+                >
                   <Scrub size={"card"} showTimes={false} className={"mt-0"} />
                 </div>
               )}
