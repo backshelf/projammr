@@ -6,7 +6,7 @@ import { EdgeBarcode } from "./edge-barcode";
 afterEach(cleanup);
 
 describe("EdgeBarcode", () => {
-  it("renders flush vertical bars from y=0 with zero horizontal connecting line", () => {
+  it("renders flush rectangular vertical bars from y=0 with uniform height and hover-only digits", () => {
     const { container } = render(
       <EdgeBarcode value="036000291452" kind="UPC" />
     );
@@ -15,13 +15,22 @@ describe("EdgeBarcode", () => {
     expect(svg?.getAttribute("fill")).toBe("currentColor");
     expect(svg?.getAttribute("shape-rendering")).toBe("crispEdges");
 
+    expect(svg?.getAttribute("height")).toBe("52");
+
     const rects = [...container.querySelectorAll("rect")];
     expect(rects.length).toBeGreaterThan(20);
     for (const rect of rects) {
       expect(rect.getAttribute("y")).toBe("0");
+      expect(rect.getAttribute("height")).toBe("52");
     }
     expect(container.querySelector("line")).toBeNull();
-    expect(container.textContent).toContain("0 36000 29145 2");
+
+    const label = container.querySelector('[data-slot="edge-barcode-label"]');
+    expect(label?.textContent).toBe("0 36000 29145 2");
+    expect(label?.className).toContain("opacity-0");
+    expect(label?.className).toContain("fine:group-hover:opacity-100");
+    expect(label?.className).toContain("group-focus-visible:opacity-100");
+    expect(label?.className).not.toContain("bg-");
   });
 
   it("copies the encoded value on click and announces confirmation", async () => {

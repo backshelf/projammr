@@ -52,7 +52,7 @@ export function EdgeBarcode({
   );
 
   const width = compact ? 136 : 236;
-  const height = compact ? 36 : 64;
+  const height = compact ? 28 : 52;
   const unit = width / encoded.totalModules;
 
   const descriptor = kind
@@ -119,12 +119,20 @@ export function EdgeBarcode({
               x={(run.start * unit).toFixed(2)}
               y={0}
               width={(run.len * unit).toFixed(2)}
-              height={(run.isGuard ? height : height * 0.8).toFixed(2)}
+              height={height}
             />
           ))}
         </svg>
         {(showDigits || copied) && (
-          <span className="mt-1 rounded-xs bg-[color-mix(in_oklab,var(--paper)_58%,transparent)] px-1.5 py-0.5 font-mono text-micro tracking-[0.2em] text-ink/90 tabular-nums backdrop-blur-[2px]">
+          <span
+            data-slot="edge-barcode-label"
+            className={cn(
+              "pointer-events-none mt-1 font-mono text-micro tracking-[0.2em] text-ink/90 tabular-nums motion-reveal [text-shadow:0_0_12px_var(--paper),0_1px_4px_var(--paper)]",
+              copied
+                ? "opacity-100"
+                : "opacity-0 group-focus-visible:opacity-100 fine:group-hover:opacity-100"
+            )}
+          >
             {copied ? "COPIED" : encoded.display}
           </span>
         )}

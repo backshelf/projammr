@@ -290,10 +290,6 @@ export default async function SessionPage({
             crumbs={createBreadcrumbs(project, { collection, track, session })}
           />
         }
-        barcode={{
-          value: `SES-${String(session.id).padStart(4, "0")}`,
-          kind: "Session",
-        }}
         eyebrow={
           session.main ? (
             <>

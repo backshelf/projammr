@@ -1,7 +1,6 @@
 import type { JSX } from "react";
 import { ArrowUpRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
-import { EdgeBarcode } from "@workspace/ui/components/edge-barcode";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { MastheadDither } from "@workspace/ui/components/masthead-dither";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -55,12 +54,6 @@ export function SetMasthead({
       ? null
       : `${format.timeInSet(timeSinceCommit)} in this set since the last commit`;
   const hasByline = open.branch !== null || time !== null;
-  const barcodeValue = `DIT-${
-    (open.name || "SET")
-      .replace(/[^A-Za-z0-9]/g, "")
-      .slice(0, 8)
-      .toUpperCase() || "SET"
-  }`;
 
   return (
     <section
@@ -70,7 +63,6 @@ export function SetMasthead({
         flushTop ? "-mt-4 pt-9" : "pt-9"
       )}
     >
-      <EdgeBarcode value={barcodeValue} kind="Set" compact showDigits={false} />
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-(--masthead-h) overflow-hidden [--masthead-h:12rem]"

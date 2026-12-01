@@ -176,10 +176,6 @@ export default async function ProjectPage({
         }
         crumbs={<Breadcrumbs crumbs={createBreadcrumbs(project)} />}
         eyebrow={"Project"}
-        barcode={{
-          value: `PRJ-${String(project.id).padStart(4, "0")}`,
-          kind: "Project",
-        }}
         title={
           <InlineTitleEditor
             value={project.name}

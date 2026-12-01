@@ -22,7 +22,6 @@ import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { shareFacts, shareTitle } from "@/lib/share-links";
 import { Download as DownloadIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
-import { EdgeBarcode } from "@workspace/ui/components/edge-barcode";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { useArrival } from "@workspace/ui/components/motion/arrival";
@@ -96,7 +95,6 @@ export function DurationReadout({
  */
 export function ShareMasthead() {
   const {
-    token,
     sharelink,
     entries,
     entry,
@@ -125,8 +123,6 @@ export function ShareMasthead() {
       format.date(entry.createdAt)
     ) : null;
 
-  const shareBarcodeValue = `SHR-${token.slice(0, 8).toUpperCase()}`;
-
   return (
     <div className={cn("pt-[env(safe-area-inset-top)]", onArt && "on-art")}>
       <header
@@ -135,18 +131,6 @@ export function ShareMasthead() {
           "phone:pt-4"
         )}
       >
-        <EdgeBarcode
-          value={shareBarcodeValue}
-          kind="Share"
-          className="phone:hidden"
-        />
-        <EdgeBarcode
-          value={shareBarcodeValue}
-          kind="Share"
-          compact
-          showDigits={false}
-          className="hidden phone:flex"
-        />
         <div className={cn("mt-auto pt-14 phone:pt-8", COLUMN)}>
           <div className="flex items-end gap-5 phone:gap-3.5">
             {artwork && (

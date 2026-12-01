@@ -297,7 +297,7 @@ transition={SPRING.control}`, whose `reducedMotion` follows `data-motion` on `<h
   `settled` flag on its own, for a part that binds motion values of its own once the entrance is done
   (the client's scroll-driven masthead).
 - **`logo.tsx`** — `Logo`, a plain `<svg>` rendered from `lib/logo-paths.ts`'s `R3` ("Registration P") shape data (supporting `fillRule: "evenodd"`, shared with Satori PWA icon routes and `/favicon.svg`).
-- **`edge-barcode.tsx`** + **`lib/barcode.ts`** — `EdgeBarcode` (frameless flush top-right vertical bars in `--paper`, click-to-copy or `onEdit` callback) backed by pure TS `UPC-A`, `EAN-13`, and `Code-128B` encoders with merged contiguous runs.
+- **`edge-barcode.tsx`** + **`lib/barcode.ts`** — `EdgeBarcode` (frameless flush top-right uniform-height rectangular vertical bars in `--ink` with hover-revealed digits, click-to-copy or `onEdit` callback; rendered on collections and tracks only) backed by pure TS `UPC-A`, `EAN-13`, and `Code-128B` encoders with merged contiguous runs.
 - **`masthead-dither.tsx`** + **`lib/dither.ts`** — `MastheadDither` (cover-sampled `48×24` offscreen-canvas Marathon glyph matrix `· / × ◎ □ ■` tinted in `--art` with procedural lobe fallback, playback shimmer under `data-playing`, and `data-dither="off|subtle|full"` control).
 - **Interaction precedents for a new drawing:** the one pan, zoom, wheel and pinch surface is the
   `Constellation` (below), and it is sigma's own camera, not a hand-rolled handler; the only pointer-capture

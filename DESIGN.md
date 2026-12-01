@@ -442,7 +442,7 @@ desktop (collapsible via the rail header trigger or `⌘]`, showing the entity's
 ```
 ArtProvider image={resolveArtwork(…)}        ← arrival root + art vars + scroll container
 ├─ MastheadArt · MastheadScrim · MastheadDither ← absolute, behind everything (cover-sampled glyph matrix)
-├─ Masthead        (area head)  EdgeBarcode (top-right flush) · crumbs · eyebrow (+ //) · title · byline · [player row]
+├─ Masthead        (area head)  EdgeBarcode (collections & tracks, top-right flush) · crumbs · eyebrow (+ //) · title · byline · [player row]
 ├─ BODY            (area body)  sections in this order:
 │    notes/description → primary table → relations/links → attachments
 │    → comments → activity
@@ -450,7 +450,7 @@ ArtProvider image={resolveArtwork(…)}        ← arrival root + art vars + scr
      RailIdentity (interactive cover uploader + collapse button) → RailBlock… (status, progress, property editors, grid pairs)
 ```
 
-**Masthead.** The upper hero zone (breadcrumbs, open listening sky, cover sleeve, eyebrow, title, and byline) holds `min-h-(--masthead-head)` (40vh desktop, 28vh on phones) with content bottom-aligned inside `COLUMN`, while entity-specific controls (track waveform/version bar and recessed Analysis bay, collection Play, project readout) flow below it so expanding controls never jostle the title into the top edge. The art, scrim, and cover-sampled `<MastheadDither />` (`· / × ◎ □ ■` tinted in `--art`, controlled by `data-dither`, masked smoothly out before the band edge) are siblings of the columns in `ArtProvider`, while `<EdgeBarcode />` hangs flush from `top: 0, right: 0` with zero margin or horizontal connecting line (real UPC-A/EAN-13/Code-128 ISRC or deterministic catalogue ID).
+**Masthead.** The upper hero zone (breadcrumbs, open listening sky, cover sleeve, eyebrow, title, and byline) holds `min-h-(--masthead-head)` (40vh desktop, 28vh on phones) with content bottom-aligned inside `COLUMN`, while entity-specific controls (track waveform/version bar and recessed Analysis bay, collection Play, project readout) flow below it so expanding controls never jostle the title into the top edge. The art, scrim, and cover-sampled `<MastheadDither />` (`· / × ◎ □ ■` tinted in `--art`, controlled by `data-dither`, masked smoothly out before the band edge) are siblings of the columns in `ArtProvider`, while `<EdgeBarcode />` hangs flush from `top: 0, right: 0` on collection and track pages only with zero margin, uniform-height rectangular bars, and hover-revealed digits (real UPC-A/EAN-13/Code-128 ISRC or deterministic catalogue ID).
 
 **Brand mark & icons.** The canonical logo is `R3` ("Registration P", chamfered geometric P + bottom-right vinyl crop-mark L-bracket) in `packages/ui/src/lib/logo-paths.ts`. UI iconography comes from `@backshelf/icons` (`20×20`, `1.6px` stroke, sharp 90°/45° industrial geometry). Work heatmaps render save density as Marathon glyphs (`· / × ◎ □ ■`) in `--art`.
 
