@@ -1,14 +1,18 @@
 /**
  * The service worker's routing rule set, kept in a module so it can be tested.
  * `public/sw.js` is a classic worker script and cannot import this file, so it
- * carries the same `classify` body verbatim; `sw-classify.test.ts` compares the
- * two texts, which is what holds them equal.
+ * carries the same `classify`, `shellKey`, and `extractOfflineStaticAssets`
+ * bodies verbatim; `sw-classify.test.ts` compares the two texts, which is what
+ * holds them equal.
  */
 
 export const STATIC_CACHE = "pj-static-v1";
 export const IMAGE_CACHE = "pj-images-v1";
 export const SHELL_CACHE = "pj-shell-v1";
+export const SHARE_TARGET_CACHE = "pj-share-target-v1";
 export const OFFLINE_URL = "/offline";
+export const SHARE_TARGET_PATH = "/share-target";
+export const SHARE_TARGET_META_KEY = "/__share-target/meta";
 /** Covers under the phone's own budget; the oldest entry goes first. */
 export const IMAGE_CACHE_LIMIT = 200;
 
@@ -67,4 +71,14 @@ export function classify(
  */
 export function shellKey(url: URL): string {
   return url.pathname;
+}
+
+/**
+ * Finds the same-origin Next static CSS and font assets referenced in the
+ * precached `/offline` HTML so install can warm `STATIC_CACHE` before the
+ * user ever loses connectivity.
+ */
+export function extractOfflineStaticAssets(html: string): string[] {
+  const matches = html.match(/\/_next\/static\/[^"'\s<>]+\.(?:css|woff2)/g);
+  return matches ? Array.from(new Set(matches)) : [];
 }

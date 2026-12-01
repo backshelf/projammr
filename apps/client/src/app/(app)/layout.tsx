@@ -6,11 +6,13 @@ import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { DeepLinkProvider } from "@/components/deep-link/DeepLinkProvider";
 import { CommandProvider } from "@/components/commands/provider";
 import { Dock } from "@/components/dock/Dock";
+import { DockBridgeProvider } from "@/components/dock/DockContext";
 import { JobsProvider } from "@/components/jobs/JobsProvider";
 import { ShortcutsOverlay } from "@/components/hotkeys/ShortcutsOverlay";
 import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { MusicPlayerProvider } from "@/components/music-player/MusicPlayerProvider";
 import { playerInitial } from "@/components/music-player/player-initial";
+import { AppPullToRefresh } from "@/components/pwa/AppPullToRefresh";
 import { AppSidebar } from "@/components/sidebar/AppSidebar";
 import { AppSidebarProvider } from "@/components/sidebar/AppSidebarProvider";
 import { PoliciesProvider } from "@/lib/policies/provider";
@@ -69,38 +71,39 @@ export default async function AppLayout({
                   className={"min-h-0 flex-1"}
                 >
                   <CommandProvider>
-                    <a
-                      href={"#main-content"}
-                      className={
-                        "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
-                      }
-                    >
-                      Skip to content
-                    </a>
-                    <ShortcutsOverlay />
-                    <AppSidebar />
-                    <MusicPlayer />
-                    <Dock
-                      currentProjectId={
-                        Number(cookieStore.get("currentProject")?.value) || null
-                      }
-                    />
-                    <Suspense fallback={<CommandPaletteMount />}>
-                      <CommandPaletteRecents />
-                    </Suspense>
-                    <main
-                      id={"main-content"}
-                      tabIndex={-1}
-                      className={
-                        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
-                      }
-                    >
-                      <ClientCommandBar edge="top" />
-                      <div className={"min-h-0 flex-1 overflow-hidden"}>
-                        {children}
-                      </div>
-                      <ClientCommandBar edge="bottom" />
-                    </main>
+                    <DockBridgeProvider>
+                      <a
+                        href={"#main-content"}
+                        className={
+                          "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
+                        }
+                      >
+                        Skip to content
+                      </a>
+                      <ShortcutsOverlay />
+                      <AppSidebar />
+                      <MusicPlayer />
+                      <Dock
+                        currentProjectId={
+                          Number(cookieStore.get("currentProject")?.value) ||
+                          null
+                        }
+                      />
+                      <Suspense fallback={<CommandPaletteMount />}>
+                        <CommandPaletteRecents />
+                      </Suspense>
+                      <main
+                        id={"main-content"}
+                        tabIndex={-1}
+                        className={
+                          "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
+                        }
+                      >
+                        <ClientCommandBar edge="top" />
+                        <AppPullToRefresh>{children}</AppPullToRefresh>
+                        <ClientCommandBar edge="bottom" />
+                      </main>
+                    </DockBridgeProvider>
                   </CommandProvider>
                 </AppSidebarProvider>
               </CommandPaletteProvider>

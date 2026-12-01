@@ -1,9 +1,26 @@
 import type { MetadataRoute } from "next";
 import { cachedBrand } from "@/lib/brand";
+import { SHARE_TARGET_PATH } from "@/lib/sw-classify";
 import { PROJECTS_HREF } from "@/lib/utils";
 import { ICONS } from "./icon-ids";
 
 type IconEntry = (typeof ICONS)[number];
+
+type WebShareTarget = {
+  action: string;
+  method: "GET" | "POST";
+  enctype?: "application/x-www-form-urlencoded" | "multipart/form-data";
+  params: {
+    title?: string;
+    text?: string;
+    url?: string;
+    files?: { name: string; accept: string | string[] }[];
+  };
+};
+
+type AppManifest = MetadataRoute.Manifest & {
+  share_target?: WebShareTarget;
+};
 
 const SHORTCUT_ICON = ICONS.find((icon) => icon.id === "small") ?? ICONS[0];
 
@@ -16,7 +33,7 @@ function iconEntry({ id, size, purpose }: IconEntry) {
   };
 }
 
-export default async function manifest(): Promise<MetadataRoute.Manifest> {
+export default async function manifest(): Promise<AppManifest> {
   const brand = await cachedBrand();
 
   return {
@@ -44,5 +61,31 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
       ...shortcut,
       icons: [iconEntry(SHORTCUT_ICON)],
     })),
+    share_target: {
+      action: SHARE_TARGET_PATH,
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [
+          {
+            name: "audio",
+            accept: [
+              "audio/*",
+              ".mp3",
+              ".wav",
+              ".flac",
+              ".m4a",
+              ".aac",
+              ".ogg",
+              ".aiff",
+              ".aif",
+            ],
+          },
+        ],
+      },
+    },
   };
 }

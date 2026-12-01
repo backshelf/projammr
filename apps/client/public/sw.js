@@ -1,26 +1,37 @@
 /**
  * Projammr's service worker. A `public/` script cannot import a module, so the
- * `classify` body below is the same text as `src/lib/sw-classify.ts`, which is
- * where the rule set is documented and tested; `sw-classify.test.ts` compares
- * the two.
+ * `classify`, `shellKey`, and `extractOfflineStaticAssets` bodies below are
+ * the same text as `src/lib/sw-classify.ts`, which is where the rule set is
+ * documented and tested; `sw-classify.test.ts` compares the two.
  *
- * The worker never calls `skipWaiting()`: a new worker claiming the page
- * mid-session while the document still asks for the previous build's chunks
- * fails those chunk loads. It takes over on the next cold start.
+ * The worker never calls `skipWaiting()` during `install`: a new worker
+ * claiming the page mid-session while the document still asks for the previous
+ * build's chunks fails those chunk loads. It takes over on the next cold start
+ * or when the user explicitly clicks Reload on the update toast, which posts
+ * `{ type: "SKIP_WAITING" }`.
  */
 
 const STATIC_CACHE = "pj-static-v1";
 const IMAGE_CACHE = "pj-images-v1";
 const SHELL_CACHE = "pj-shell-v1";
+const SHARE_TARGET_CACHE = "pj-share-target-v1";
 const OFFLINE_URL = "/offline";
+const SHARE_TARGET_PATH = "/share-target";
+const SHARE_TARGET_META_KEY = "/__share-target/meta";
 const IMAGE_CACHE_LIMIT = 200;
 
-const CURRENT_CACHES = [STATIC_CACHE, IMAGE_CACHE, SHELL_CACHE];
+const CURRENT_CACHES = [
+  STATIC_CACHE,
+  IMAGE_CACHE,
+  SHELL_CACHE,
+  SHARE_TARGET_CACHE,
+];
 
 /** Cheap and needed the moment the network is gone; revalidated on every use. */
 const PRECACHE_ICONS = [
   "/icon/default",
   "/icon/maskable",
+  "/icon/small",
   "/apple-icon",
   "/manifest.webmanifest",
 ];
@@ -75,6 +86,11 @@ function shellKey(url) {
   return url.pathname;
 }
 
+function extractOfflineStaticAssets(html) {
+  const matches = html.match(/\/_next\/static\/[^"'\s<>]+\.(?:css|woff2)/g);
+  return matches ? Array.from(new Set(matches)) : [];
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(precache());
 });
@@ -83,12 +99,23 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(dropRetiredCaches());
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   // Everything the app caches is served from its own origin; a third party's
   // response is the browser's business.
   if (url.origin !== self.location.origin) return;
+
+  if (request.method === "POST" && url.pathname === SHARE_TARGET_PATH) {
+    event.respondWith(handleShareTarget(request));
+    return;
+  }
 
   const { strategy, cache } = classify(url, request);
   switch (strategy) {
@@ -118,9 +145,67 @@ self.addEventListener("fetch", (event) => {
 });
 
 /**
+ * Intercepts a Web Share Target `POST /share-target` multipart payload,
+ * stashes shared audio files and text metadata in Cache API, and redirects
+ * `303` to `/share-target?shared=1` so the client picker can import them.
+ */
+async function handleShareTarget(request) {
+  try {
+    const formData = await request.formData();
+    const cache = await caches.open(SHARE_TARGET_CACHE);
+    const existing = await cache.keys();
+    await Promise.all(existing.map((key) => cache.delete(key)));
+
+    const title = String(formData.get("title") ?? "").trim();
+    const text = String(formData.get("text") ?? "").trim();
+    const sharedUrl = String(formData.get("url") ?? "").trim();
+    const rawFiles = formData
+      .getAll("audio")
+      .filter((entry) => entry instanceof File && entry.size > 0);
+
+    const files = [];
+    for (let i = 0; i < rawFiles.length; i += 1) {
+      const file = rawFiles[i];
+      const key = `/__share-target/file/${i}`;
+      files.push({
+        key,
+        name: file.name || `shared-audio-${i + 1}`,
+        type: file.type || "audio/mpeg",
+        size: file.size,
+      });
+      await cache.put(
+        key,
+        new Response(file, {
+          headers: {
+            "Content-Type": file.type || "application/octet-stream",
+          },
+        })
+      );
+    }
+
+    await cache.put(
+      SHARE_TARGET_META_KEY,
+      new Response(
+        JSON.stringify({
+          title,
+          text,
+          url: sharedUrl,
+          files,
+          receivedAt: Date.now(),
+        }),
+        { headers: { "Content-Type": "application/json" } }
+      )
+    );
+  } catch {
+    // Fall through to the page, which renders a clean empty state.
+  }
+  return Response.redirect(`${SHARE_TARGET_PATH}?shared=1`, 303);
+}
+
+/**
  * The offline document is the one thing the worker cannot do its job without,
- * so its failure fails the install and the previous worker stays in place. The
- * icons are best-effort.
+ * so its failure fails the install and the previous worker stays in place. Its
+ * referenced CSS/font static assets and the brand icons are warmed best-effort.
  */
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
@@ -132,12 +217,32 @@ async function precache() {
   // page included) whose theme is `system`. With their cookies the page would
   // carry whichever theme they had at install and keep it after a change. An
   // instance that sets an explicit theme shows it offline to everyone.
-  await cache.add(
+  const offlineRes = await fetch(
     new Request(OFFLINE_URL, { cache: "reload", credentials: "omit" })
   );
-  await Promise.all(
-    PRECACHE_ICONS.map((path) => cache.add(path).catch(() => undefined))
-  );
+  if (!offlineRes.ok) {
+    throw new Error(`Offline precache failed with ${offlineRes.status}`);
+  }
+  await cache.put(OFFLINE_URL, offlineRes.clone());
+
+  const staticAssets = extractOfflineStaticAssets(await offlineRes.text());
+  const warmStatic =
+    staticAssets.length > 0
+      ? caches
+          .open(STATIC_CACHE)
+          .then((staticCache) =>
+            Promise.all(
+              staticAssets.map((asset) =>
+                staticCache.add(asset).catch(() => undefined)
+              )
+            )
+          )
+      : Promise.resolve();
+
+  await Promise.all([
+    warmStatic,
+    ...PRECACHE_ICONS.map((path) => cache.add(path).catch(() => undefined)),
+  ]);
 }
 
 async function dropRetiredCaches() {

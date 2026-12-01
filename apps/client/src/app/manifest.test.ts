@@ -48,4 +48,29 @@ describe("manifest", () => {
     expect(result.theme_color).toBe(THEME_COLOUR);
     expect(result.background_color).toBe(BACKGROUND_COLOUR);
   });
+
+  it("declares a POST multipart share_target accepting audio files and text metadata", async () => {
+    const result = await manifest();
+    expect(result.share_target).toEqual({
+      action: "/share-target",
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [
+          {
+            name: "audio",
+            accept: expect.arrayContaining([
+              "audio/*",
+              ".mp3",
+              ".wav",
+              ".flac",
+            ]),
+          },
+        ],
+      },
+    });
+  });
 });

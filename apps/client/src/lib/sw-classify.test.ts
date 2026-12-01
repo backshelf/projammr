@@ -3,9 +3,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   classify,
+  extractOfflineStaticAssets,
   IMAGE_CACHE,
   IMAGE_CACHE_LIMIT,
   OFFLINE_URL,
+  SHARE_TARGET_CACHE,
+  SHARE_TARGET_META_KEY,
+  SHARE_TARGET_PATH,
   SHELL_CACHE,
   shellKey,
   STATIC_CACHE,
@@ -117,9 +121,46 @@ describe("public/sw.js parity", () => {
     );
   });
 
-  it("precaches the offline page without cookies", () => {
+  it("extracts unique static CSS and font assets from offline HTML", () => {
+    const html = `
+      <link rel="stylesheet" href="/_next/static/css/app.css" />
+      <link rel="preload" href="/_next/static/media/font.woff2" as="font" />
+      <link rel="preload" href="/_next/static/media/font.woff2" as="font" />
+      <script src="/_next/static/chunks/main.js"></script>
+    `;
+    expect(extractOfflineStaticAssets(html)).toEqual([
+      "/_next/static/css/app.css",
+      "/_next/static/media/font.woff2",
+    ]);
+  });
+
+  it("precaches /icon/small and the offline page without cookies", () => {
+    expect(workerSource).toContain('"/icon/small"');
     expect(workerSource).toMatch(
       /new Request\(OFFLINE_URL, \{[^}]*credentials: "omit"/
+    );
+  });
+
+  it("mirrors share-target constants, SKIP_WAITING handling, and POST share-target redirect", () => {
+    for (const [name, value] of [
+      ["SHARE_TARGET_CACHE", SHARE_TARGET_CACHE],
+      ["SHARE_TARGET_PATH", SHARE_TARGET_PATH],
+      ["SHARE_TARGET_META_KEY", SHARE_TARGET_META_KEY],
+    ] as const) {
+      expect(workerSource).toContain(`const ${name} = "${value}";`);
+    }
+    const extractBody =
+      /extractOfflineStaticAssets\(html: string\): string\[\] \{\n(.*?)\n\}\n/s.exec(
+        moduleSource
+      )?.[1];
+    expect(extractBody).toBeTruthy();
+    expect(workerSource).toContain(
+      `function extractOfflineStaticAssets(html) {\n${extractBody}\n}`
+    );
+    expect(workerSource).toContain('event.data?.type === "SKIP_WAITING"');
+    expect(workerSource).toContain("self.skipWaiting()");
+    expect(workerSource).toContain(
+      "Response.redirect(`${SHARE_TARGET_PATH}?shared=1`, 303)"
     );
   });
 });
