@@ -295,7 +295,7 @@ fn build_agent() -> Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .root_certs(RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .unversioned_rustls_crypto_provider(Arc::new(crate::remote::tls_provider()))
         .build();
     Agent::config_builder()
         .tls_config(tls)

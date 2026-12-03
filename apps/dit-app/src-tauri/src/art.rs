@@ -144,7 +144,7 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .unversioned_rustls_crypto_provider(Arc::new(dit_core::remote::tls_provider()))
         .build();
     ureq::Agent::config_builder()
         .tls_config(tls)

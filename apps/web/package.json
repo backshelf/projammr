@@ -18,30 +18,30 @@
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.4.10",
     "@astrojs/react": "^7.1.9",
-    "@astrojs/sitemap": "^3.7.6",
+    "@astrojs/sitemap": "^3.7.7",
     "@astrojs/starlight": "^0.43.2",
     "@backshelf/icons": "github:backshelf/icons#v0.1.0",
     "@tailwindcss/vite": "^4.3.5",
     "@workspace/session-diff": "workspace:*",
     "@workspace/ui": "workspace:*",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "satteri": "^0.11.7",
     "sharp": "^0.35.6",
     "starlight-links-validator": "^0.27.1",
     "starlight-openapi": "^0.27.1",
-    "tailwindcss": "^4"
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@astrojs/ts-content-mapper": "^0.2.0",
     "@types/bun": "^1.4.5",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@workspace/demo": "workspace:*",
     "@workspace/eslint-config": "workspace:*",
     "eslint": "^10.16.0",
     "server": "workspace:*",
-    "typescript": "7.1.0-dev.20261128.1"
+    "typescript": "7.1.0-dev.20261202.1"
   }
 }

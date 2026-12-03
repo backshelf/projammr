@@ -581,7 +581,7 @@ fn an_unreachable_instance_is_neither_signed_out_nor_a_certificate_problem() {
 fn an_untrusted_certificate_names_the_host_and_the_docs() {
     let rcgen::CertifiedKey { cert, signing_key } =
         rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(super::tls_provider());
     let server_config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

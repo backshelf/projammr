@@ -66,6 +66,15 @@ pub use auth::{
 pub use client::{
     Client, HTTPS_DOCS_URL, Instance, Remote, Token, download_timeout, upload_timeout,
 };
+
+/// The rustls crypto provider shared across dit and the dit app.
+///
+/// `rustls` deprecated `ring::default_provider()` because `ring` does not implement post-quantum
+/// key exchange; `ring` is kept so builds do not require `aws-lc-rs`'s CMake/NASM toolchain.
+#[allow(deprecated)]
+pub fn tls_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
 pub use cover::{CoverError, CoverImage, CoverTarget, set_cover};
 #[cfg(feature = "store")]
 pub use hub::{

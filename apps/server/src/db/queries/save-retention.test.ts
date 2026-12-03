@@ -897,7 +897,10 @@ describe("sweepSaveContent", () => {
         throw new Error("killed");
       }
       const result = await execute(query);
-      unlinkedHere ||= (result.rows as Record<string, unknown>[]).some(
+      const rows = (
+        Array.isArray(result) ? result.flatMap((r) => r.rows) : result.rows
+      ) as Record<string, unknown>[];
+      unlinkedHere ||= rows.some(
         (row) => row.unlinked === true && row.repo_id === set.repoId
       );
       return result;

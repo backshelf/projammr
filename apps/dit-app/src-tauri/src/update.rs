@@ -79,7 +79,7 @@ pub fn plugin<R: Runtime>(
     }
     // The plugin's TLS stack names no crypto provider; the app's other clients use ring, and so does this one. A
     // provider that is already installed is the same one.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = dit_core::remote::tls_provider().install_default();
     Some(tauri_plugin_updater::Builder::new().build())
 }
 

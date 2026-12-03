@@ -25,12 +25,12 @@
   ],
   "devDependencies": {
     "@workspace/typescript-config": "workspace:*",
-    "knip": "^6.49.0",
-    "prettier": "^3.10.1",
+    "knip": "^6.51.0",
+    "prettier": "^3.10.2",
     "prettier-plugin-astro": "^1.1.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "turbo": "^2.11.13",
-    "typescript": "^7.1.0-dev.20261128.1"
+    "typescript": "^7.1.0-dev.20261202.1"
   },
   "overrides": {
     "form-data": "^4.0.6"
