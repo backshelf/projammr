@@ -51,13 +51,17 @@ export const savedViews = pgTable(
   ]
 );
 
-export type SavedView = typeof savedViews.$inferSelect;
-
 const savedViewConfigSchema = z.object({ query: z.string() });
 
 export const savedViewSchema = createSelectSchema(savedViews).extend({
   config: savedViewConfigSchema,
+  /** Whether the caller may toggle `shared` on this view. */
+  canShare: z.boolean(),
+  /** Whether the caller may delete (or edit non-sharing fields of) this view. */
+  canDelete: z.boolean(),
 });
+export type SavedView = z.infer<typeof savedViewSchema>;
+
 /** A listed view, with the member who owns it. */
 export const savedViewWithOwnerSchema = savedViewSchema.extend({
   owner: publicUserSchema.pick({ id: true, name: true }),

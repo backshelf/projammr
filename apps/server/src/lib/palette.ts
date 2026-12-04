@@ -8,6 +8,7 @@
  * near-white bins, then re-normalises the winner to a fixed lightness per theme
  * so contrast is predictable whatever the source looked like.
  */
+import { CHROMA_FLOOR, scorePaletteBins } from "@workspace/media/palette";
 import sharp from "sharp";
 
 export type Palette = {
@@ -20,69 +21,12 @@ export type Palette = {
   glowDark: string;
 };
 
-/** RGB channels are bucketed to this granularity before histogramming. */
-const QUANTISE_STEP = 2;
-/** Below this OkLCH chroma the winning bin reads as neutral: emit no hue. */
-const CHROMA_FLOOR = 0.04;
-
-const srgbToLin = (c: number) =>
-  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-
-function rgbToOklch(r8: number, g8: number, b8: number) {
-  const r = srgbToLin(r8 / 255);
-  const g = srgbToLin(g8 / 255);
-  const b = srgbToLin(b8 / 255);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
-  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-  const hue = (Math.atan2(B, A) * 180) / Math.PI;
-  return { L, C: Math.hypot(A, B), h: (hue + 360) % 360 };
-}
-
 const toHex = (r: number, g: number, b: number) =>
   "#" +
   [r, g, b]
     .map((v) => v.toString(16).padStart(2, "0"))
     .join("")
     .toUpperCase();
-
-/**
- * Bins the raw pixels of a downscaled image into a coarse RGB palette and
- * returns each bin's representative colour plus its pixel count.
- */
-function binPixels(data: Buffer, channels: number) {
-  const counts = new Map<
-    number,
-    { r: number; g: number; b: number; n: number }
-  >();
-  for (let i = 0; i < data.length; i += channels) {
-    const r = data[i]!;
-    const g = data[i + 1]!;
-    const b = data[i + 2]!;
-    const key =
-      (Math.round(r / QUANTISE_STEP) << 16) |
-      (Math.round(g / QUANTISE_STEP) << 8) |
-      Math.round(b / QUANTISE_STEP);
-    const bin = counts.get(key);
-    if (bin) {
-      bin.r += r;
-      bin.g += g;
-      bin.b += b;
-      bin.n += 1;
-    } else {
-      counts.set(key, { r, g, b, n: 1 });
-    }
-  }
-  return [...counts.values()].map((bin) => ({
-    r: Math.round(bin.r / bin.n),
-    g: Math.round(bin.g / bin.n),
-    b: Math.round(bin.b / bin.n),
-    count: bin.n,
-  }));
-}
 
 function normalise(
   hue: number,
@@ -111,21 +55,10 @@ export async function extractPalette(input: Buffer | string): Promise<Palette> {
     .raw()
     .toBuffer({ resolveWithObject: true });
 
-  const bins = binPixels(data, info.channels);
-  const total = bins.reduce((a, b) => a + b.count, 0);
-
-  const scored = bins
-    .map((bin) => {
-      const { L, C, h } = rgbToOklch(bin.r, bin.g, bin.b);
-      const share = bin.count / total;
-      const usable = L > 0.12 && L < 0.95 ? 1 : 0.15;
-      return { bin, L, C, h, score: C * Math.sqrt(share) * usable };
-    })
-    .sort((a, b) => b.score - a.score);
-
+  const scored = scorePaletteBins(data, { channels: info.channels });
   const top = scored[0]!;
   const chromatic = top.C > CHROMA_FLOOR;
-  const accentHex = toHex(top.bin.r, top.bin.g, top.bin.b);
+  const accentHex = toHex(top.r, top.g, top.b);
 
   return {
     accentHue: chromatic ? top.h : null,

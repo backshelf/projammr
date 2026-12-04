@@ -1,9 +1,19 @@
+import { signInUrlFor } from "@/lib/next-path";
+import { parseId } from "@/lib/route-pattern";
 import { getProxySession, isSignedOut } from "@/lib/session";
 import { serverApiBaseUrl } from "@workspace/api/lib/api-base-url";
 import { NextRequest, NextResponse } from "next/server";
 
 /** The paths the API answers on this origin. */
 const API_PATH = /^\/(api|\.well-known)(\/|$)/;
+
+/** Extracts the first segment under `/project/:id` when it is a canonical id. */
+const PROJECT_PATH = /^\/project\/([^/]+)(?:\/|$)/;
+
+function projectIdFromPath(pathname: string): number | null {
+  const segment = PROJECT_PATH.exec(pathname)?.[1];
+  return segment ? parseId(segment) : null;
+}
 
 /**
  * Merges `name=value` pairs from API `Set-Cookie` headers into the outgoing
@@ -79,17 +89,31 @@ export async function proxy(request: NextRequest) {
 
   const { session, setCookies } = await getProxySession(request.headers);
   if (isSignedOut(session)) {
-    return NextResponse.redirect(new URL("/", request.url));
+    const { pathname, search } = request.nextUrl;
+    return NextResponse.redirect(
+      new URL(signInUrlFor(pathname + search), request.url)
+    );
   }
 
-  if (setCookies.length > 0) {
+  const routeProjectId = projectIdFromPath(request.nextUrl.pathname);
+  const projectSetCookie =
+    routeProjectId !== null &&
+    request.cookies.get("currentProject")?.value !== String(routeProjectId)
+      ? `currentProject=${routeProjectId}; Path=/`
+      : null;
+
+  const outgoingSetCookies = projectSetCookie
+    ? [...setCookies, projectSetCookie]
+    : setCookies;
+
+  if (outgoingSetCookies.length > 0) {
     const headers = new Headers(request.headers);
     headers.set(
       "cookie",
-      mergeSetCookiesIntoCookieHeader(headers.get("cookie"), setCookies)
+      mergeSetCookiesIntoCookieHeader(headers.get("cookie"), outgoingSetCookies)
     );
     const response = NextResponse.next({ request: { headers } });
-    for (const cookie of setCookies) {
+    for (const cookie of outgoingSetCookies) {
       response.headers.append("Set-Cookie", cookie);
     }
     return response;

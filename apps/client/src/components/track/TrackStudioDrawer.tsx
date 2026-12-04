@@ -1,6 +1,8 @@
 "use client";
 
 import { setSessionMain } from "@/actions/sessions";
+import { TRACK_STUDIO_SCOPE } from "@/components/commands/entity";
+import { useCommandScope } from "@/components/commands/provider";
 import { useOpenDeepLink } from "@/components/deep-link/DeepLinkProvider";
 import { AppLink } from "@/components/navigation/AppLink";
 import { SessionPicker } from "@/components/product-linking/pickers";
@@ -24,9 +26,15 @@ import {
 } from "@/components/session/open-in-daw";
 import { useSessionDeepDiff } from "@/components/session/use-session-deep-diff";
 import { registerTrackStudioActions } from "@/components/track/track-studio-bridge";
-import { ENTITY_API } from "@/entities/api";
+import {
+  removeTrackSession,
+  renameSession,
+  trackSessionsChanged,
+  unlinkSessionFromTrack,
+} from "@/entities/mutations";
+import { useMutate } from "@/hooks/use-mutate";
 import { useParamWriter } from "@/hooks/use-param-writer";
-import { browserApi } from "@/lib/browser-api";
+import { onInvalidated } from "@/lib/mutation";
 import {
   clientGetProjectSamples,
   clientGetSession,
@@ -155,7 +163,7 @@ import {
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { changedTrackCount, diffSave } from "@workspace/session-diff";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -178,11 +186,9 @@ function parseTab(raw: string | null): StudioTab | null {
   return VALID_TABS.has(raw as StudioTab) ? (raw as StudioTab) : "overview";
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+function TrackStudioScope({ open }: { open: boolean }) {
+  useCommandScope(TRACK_STUDIO_SCOPE, undefined, open);
+  return null;
 }
 
 function notePreview(notes: GetSession["notes"]): string {
@@ -250,10 +256,10 @@ export function TrackStudioDrawer({
   canEdit: boolean;
   viewerId: string | null;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { write } = useParamWriter({ shallow: true });
+  const mutate = useMutate();
   const isMobile = useIsMobile();
   const format = useFormat();
   const shell = useShellPolicy();
@@ -324,28 +330,6 @@ export function TrackStudioDrawer({
     },
     [write, activeSessionId]
   );
-
-  // `w` opens the Studio drawer on Track pages.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.shiftKey ||
-        event.key !== "w" ||
-        isEditableTarget(event.target) ||
-        open
-      ) {
-        return;
-      }
-      event.preventDefault();
-      openStudio("overview");
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, openStudio]);
 
   const session =
     open && activeSessionId != null && sessionDetail?.id === activeSessionId
@@ -544,11 +528,53 @@ export function TrackStudioDrawer({
     return qs.size > 0 ? `${pathname}?${qs.toString()}` : pathname;
   }, [pathname, searchParams]);
 
-  const refreshTrackSessions = useCallback(async () => {
-    const res = await clientGetTrackSessions(trackId);
-    if (!isActionError(res)) setSessionsList(res);
-    router.refresh();
-  }, [trackId, router]);
+  // Refetch track sessions (and the active session's detail if still linked)
+  // whenever a studio session mutation invalidates `track-sessions`.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    let requestSeq = 0;
+
+    const unsubscribe = onInvalidated("track-sessions", () => {
+      const seq = ++requestSeq;
+      void (async () => {
+        const sessRes = await clientGetTrackSessions(trackId);
+        if (cancelled || seq !== requestSeq || isActionError(sessRes)) return;
+        setSessionsList(sessRes);
+
+        if (activeSessionId == null) {
+          if (sessRes[0]) {
+            write({ session: String(sessRes[0].id) });
+          }
+          return;
+        }
+
+        const stillLinked = sessRes.some((s) => s.id === activeSessionId);
+        if (!stillLinked) {
+          if (sessRes[0]) {
+            write({
+              session: String(sessRes[0].id),
+              branch: null,
+              from: null,
+              to: null,
+            });
+          } else {
+            closeDrawer();
+          }
+          return;
+        }
+
+        const detailRes = await clientGetSession(activeSessionId);
+        if (cancelled || seq !== requestSeq || isActionError(detailRes)) return;
+        setSessionDetail(detailRes);
+      })();
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [open, trackId, activeSessionId, write, closeDrawer]);
 
   const handleSetMain = (nextMain: boolean) => {
     if (activeSessionId == null) return;
@@ -558,70 +584,41 @@ export function TrackStudioDrawer({
         toast.error(res.error);
         return;
       }
-      setSessionDetail((prev) => (prev ? { ...prev, main: nextMain } : prev));
-      await refreshTrackSessions();
+      await mutate(trackSessionsChanged());
     });
   };
 
   const handleUnlink = async () => {
     if (activeSessionId == null) return;
-    const res = await ENTITY_API.session.patch(browserApi, activeSessionId, {
-      trackId: null,
-      main: false,
-    });
+    const res = await mutate(unlinkSessionFromTrack(activeSessionId));
     if (isActionError(res)) {
       toast.error(res.error);
       return;
     }
     toast("Unlinked from track");
-    const remaining = (sessionsList ?? []).filter(
-      (s) => s.id !== activeSessionId
-    );
-    setSessionsList(remaining);
-    if (remaining[0]) {
-      write({ session: String(remaining[0].id) });
-    } else {
-      closeDrawer();
-    }
-    router.refresh();
   };
 
   const handleDelete = async () => {
     if (activeSessionId == null) return;
-    const res = await ENTITY_API.session.remove(browserApi, activeSessionId);
+    const res = await mutate(removeTrackSession(activeSessionId));
     if (isActionError(res)) {
       toast.error(res.error);
       return;
     }
     toast("Session deleted");
     setDeleteDialogOpen(false);
-    const remaining = (sessionsList ?? []).filter(
-      (s) => s.id !== activeSessionId
-    );
-    setSessionsList(remaining);
-    if (remaining[0]) {
-      write({ session: String(remaining[0].id) });
-    } else {
-      closeDrawer();
-    }
-    router.refresh();
   };
 
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (activeSessionId == null || !editName.trim()) return;
-    const res = await ENTITY_API.session.patch(browserApi, activeSessionId, {
-      name: editName.trim(),
-    });
+    const trimmed = editName.trim();
+    if (activeSessionId == null || !trimmed) return;
+    const res = await mutate(renameSession(activeSessionId, trimmed));
     if (isActionError(res)) {
       toast.error(res.error);
       return;
     }
-    setSessionDetail((prev) =>
-      prev ? { ...prev, name: editName.trim() } : prev
-    );
     setEditDialogOpen(false);
-    await refreshTrackSessions();
   };
 
   const loadingSession = open && activeSessionId != null && session == null;
@@ -831,6 +828,7 @@ export function TrackStudioDrawer({
               : "w-full sm:max-w-[40rem] lg:max-w-[46rem]"
           )}
         >
+          <TrackStudioScope open={open} />
           <SheetHeader className="border-b border-rule px-6 py-4 pr-12">
             <div className="flex items-center gap-2">
               {studio.openOn != null && (

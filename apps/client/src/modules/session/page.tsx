@@ -69,7 +69,7 @@ import {
   withBranchHref,
 } from "@workspace/ui/lib/commit-log";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded } from "@/lib/loaded";
+import { loaded, loadedInProject } from "@/lib/loaded";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { Button } from "@workspace/ui/components/button";
@@ -97,7 +97,10 @@ export default async function SessionPage({
   searchParams?: RouteSearchParams;
 }) {
   const sessionResult = await cachedSession(sessionId);
-  const session = loaded(sessionResult);
+  const session = loadedInProject(sessionResult, projectId, {
+    collectionId,
+    trackId,
+  });
   const standalone = searchParam(searchParams.standalone) === "1";
   const requestedBranch = searchParam(searchParams.branch);
 
@@ -163,7 +166,9 @@ export default async function SessionPage({
   ]);
 
   const project = loaded(projectResult);
-  const collection = collectionResult ? loaded(collectionResult) : undefined;
+  const collection = collectionResult
+    ? loadedInProject(collectionResult, projectId)
+    : undefined;
   const branches = isActionError(branchesResult) ? [] : branchesResult;
   const saves = isActionError(savesResult) ? [] : savesResult;
   const activeBranchName = resolveBranchName({

@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import http from "node:http";
+import https from "node:https";
+import type { AddressInfo } from "node:net";
 import sharp from "sharp";
-import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { app } from "../app.js";
 import { MAX_PAGE_SIZE } from "../db/queries/pagination.js";
 import { VARIANT_WIDTHS, variantPath } from "../lib/images.js";
@@ -164,20 +166,41 @@ describe("images", () => {
         .toBuffer()
     );
 
-    const realFetch = globalThis.fetch;
-    stubGlobal("fetch", (async (
-      input: string | URL | Request,
-      init?: RequestInit
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "image/jpeg" });
+      res.end(imgBytes);
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    const { port } = server.address() as AddressInfo;
+
+    const realHttpsRequest = https.request.bind(https);
+    const httpsSpy = spyOn(https, "request").mockImplementation(((
+      options: string | URL | https.RequestOptions,
+      callback?: (res: http.IncomingMessage) => void
     ) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url === "https://1.1.1.1/imported-cover.jpg") {
-        return new Response(imgBytes, {
-          status: 200,
-          headers: { "content-type": "image/jpeg" },
-        });
+      if (
+        typeof options === "object" &&
+        options !== null &&
+        !(options instanceof URL) &&
+        options.hostname === "1.1.1.1"
+      ) {
+        return http.request(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: options.path,
+            method: options.method,
+            headers: options.headers,
+            signal: options.signal,
+            agent: false,
+          },
+          callback
+        );
       }
-      return realFetch(input, init);
-    }) as typeof fetch);
+      return realHttpsRequest(options as never, callback as never);
+    }) as typeof https.request);
 
     try {
       const asViewer = await request("viewer", "/images/import", {
@@ -220,7 +243,8 @@ describe("images", () => {
       expect(image.accentChroma).not.toBeNull();
       expect(Number.isInteger(image.variantsJobId)).toBe(true);
     } finally {
-      unstubAllGlobals();
+      httpsSpy.mockRestore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

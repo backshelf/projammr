@@ -44,7 +44,8 @@ export function NotebookShell({
   list: ReactNode;
   children: ReactNode;
 }) {
-  const editorOpen = usePathname() !== NOTES_HREF;
+  const pathname = usePathname();
+  const editorOpen = pathname !== NOTES_HREF;
   const notebook = useNotebookState(summaries);
 
   return (
@@ -62,6 +63,7 @@ export function NotebookShell({
         >
           <ScrollRoot
             pane="notes"
+            routeKey={pathname}
             className={cn(
               "scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px))] border-rule bg-paper-sunk md:block md:border-r",
               editorOpen && "hidden"
@@ -71,6 +73,7 @@ export function NotebookShell({
           </ScrollRoot>
           <ScrollRoot
             pane="note"
+            routeKey={pathname}
             className={cn(
               "scroll-pb-[calc(var(--dock,0px)+var(--keyboard,0px)+3.5rem)] md:block",
               !editorOpen && "hidden"

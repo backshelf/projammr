@@ -9,7 +9,7 @@ import {
 import { z, type ZodType } from "zod";
 import { instancePolicy } from "../lib/instance-policy.js";
 import { actorFrom, type Actor, type Scope } from "./actor.js";
-import { requireScope, toolFailure } from "./authorize.js";
+import { assertValidToolAuth, requireScope, toolFailure } from "./authorize.js";
 import { RESOURCES } from "./resources/index.js";
 import type { AnyToolSpec, ResourceSpec } from "./spec.js";
 import { TOOLS } from "./tools/index.js";
@@ -220,6 +220,7 @@ function buildServer(
   const offered = instancePolicy().integrations.mcpToolGroups;
 
   for (const tool of tools) {
+    assertValidToolAuth(tool.name, tool.auth);
     if (!actor.scopes.has(tool.scope) || !offered.includes(tool.scope)) {
       continue;
     }

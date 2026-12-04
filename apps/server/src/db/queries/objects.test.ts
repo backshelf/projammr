@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, rm } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -10,6 +10,7 @@ import {
   listStoredKeys,
   objectKey,
   removeStoredFile,
+  storageBackend,
   storedFileExists,
   storedFilePath,
   storeObjects,
@@ -589,7 +590,7 @@ describe("acceptObjects over many records", () => {
       expect(await held(repoId, [placed!, blocked!])).toEqual([]);
       expect(await temporariesOf([placed!, blocked!])).toEqual([]);
     } finally {
-      await rm(blockedPath, { recursive: true, force: true });
+      await rm(resolve(blockedPath), { recursive: true, force: true });
     }
   });
 });
@@ -896,14 +897,35 @@ describe("removeUnnamedObjectFiles", () => {
     const stuck = newObject("stuck");
     const absent = newObject("absent");
     await storeObjects([{ hash: stuck.hash, bytes: stuck.frame }]);
-    const directory = dirname(storedFilePath(objectKey(stuck.hash)));
+    const stuckKey = objectKey(stuck.hash);
 
+    if (process.platform === "win32") {
+      // Windows NTFS ignores POSIX directory modes on unlink, so intercept
+      // `remove` for `stuck`'s key to simulate an unlink failure while letting
+      // `absent` run the real path.
+      const backend = storageBackend();
+      const realRemove = backend.remove.bind(backend);
+      const removeSpy = spyOn(backend, "remove").mockImplementation((key) =>
+        key === stuckKey ? Promise.resolve(false) : realRemove(key)
+      );
+      try {
+        expect(
+          await removeUnnamedObjectFiles([stuck.hash, absent.hash])
+        ).toEqual([absent.hash]);
+        expect(await storedFileExists(stuckKey)).toBe(true);
+      } finally {
+        removeSpy.mockRestore();
+      }
+      return;
+    }
+
+    const directory = dirname(storedFilePath(stuckKey));
     await chmod(directory, 0o500);
     try {
       expect(await removeUnnamedObjectFiles([stuck.hash, absent.hash])).toEqual(
         [absent.hash]
       );
-      expect(await storedFileExists(objectKey(stuck.hash))).toBe(true);
+      expect(await storedFileExists(stuckKey)).toBe(true);
     } finally {
       await chmod(directory, 0o700);
     }

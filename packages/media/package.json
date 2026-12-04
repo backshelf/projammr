@@ -5,7 +5,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./palette": "./src/palette.ts"
   },
   "scripts": {
     "format": "bun --bun prettier --write \"**/*.ts\"",

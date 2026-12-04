@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 import { chmod, unlink, writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { app } from "./app.js";
 import { db } from "./db/index.js";
 import { images } from "./db/schema/images.js";
+import { storageBackend } from "./lib/storage.js";
 import {
   baseUrl,
   fakeWav,
@@ -41,6 +42,10 @@ describe("static files", () => {
     expect(full.headers.get("content-disposition")).toMatch(/^inline;/);
     expect(full.headers.get("accept-ranges")).toBe("bytes");
     expect(full.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(full.headers.get("x-frame-options")).toBe("DENY");
+    expect(full.headers.get("content-security-policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'"
+    );
     expect(full.headers.get("cache-control")).toBe("private, max-age=3600");
     const body = await full.arrayBuffer();
     expect(body.byteLength).toBeGreaterThan(200);
@@ -150,6 +155,34 @@ describe("static files", () => {
     expect(res.headers.get("content-type")).toBe("application/octet-stream");
     expect(res.headers.get("content-disposition")).toMatch(/^attachment;/);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'"
+    );
+  });
+
+  it("never serves uploaded SVG attachments inline even when spoofed as a raster image", async () => {
+    requireProject();
+    const svgPayload =
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+
+    for (const claimedType of ["image/svg+xml", "image/png"]) {
+      const asset = await uploadTypedAsset(
+        "notes.svg",
+        claimedType,
+        svgPayload
+      );
+      const res = await app.request(servedAt(asset.assetPath), {
+        headers: { Cookie: owner.cookie, Origin: trustedOrigin },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/octet-stream");
+      expect(res.headers.get("content-disposition")).toMatch(/^attachment;/);
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+      expect(res.headers.get("content-security-policy")).toBe(
+        "sandbox; default-src 'none'; frame-ancestors 'none'"
+      );
+    }
   });
 
   it("serves audio inline under its stored type until asked to download it", async () => {
@@ -290,9 +323,19 @@ describe("static files", () => {
     const countBefore = ((await before.json()) as { rowCount: number })
       .rowCount;
 
-    // Read-and-execute only, so the write fails with EACCES. A run as root
-    // would write anyway and fail this test rather than silently pass it.
-    await chmod("./static/assets", 0o500);
+    // On POSIX, read-and-execute only makes the write fail with EACCES (a run
+    // as root would write anyway and fail this test rather than silently pass).
+    // Windows NTFS ignores POSIX directory modes, so fail `putFromFile` with
+    // EACCES directly there.
+    const writeSpy =
+      process.platform === "win32"
+        ? spyOn(storageBackend(), "putFromFile").mockRejectedValueOnce(
+            Object.assign(new Error("EACCES: permission denied"), {
+              code: "EACCES",
+            })
+          )
+        : null;
+    if (!writeSpy) await chmod("./static/assets", 0o500);
     try {
       const form = new FormData();
       form.append(
@@ -310,7 +353,8 @@ describe("static files", () => {
       });
       expect(res.status).toBe(500);
     } finally {
-      await chmod("./static/assets", 0o755);
+      if (writeSpy) writeSpy.mockRestore();
+      else await chmod("./static/assets", 0o755);
     }
 
     const after = await request("owner", `/assets/project/${suite.projectId}`);
@@ -336,6 +380,9 @@ describe("static files", () => {
     expect(repeat.status).toBe(304);
     expect(repeat.headers.get("etag")).toBe(etag);
     expect(repeat.headers.get("cache-control")).toBe("private, max-age=3600");
+    expect(repeat.headers.get("content-security-policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'"
+    );
     expect((await repeat.arrayBuffer()).byteLength).toBe(0);
 
     // A tag from some other file is not this file's, so the bytes come back.

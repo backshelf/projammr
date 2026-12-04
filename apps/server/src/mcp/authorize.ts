@@ -7,10 +7,143 @@ import {
   type MemberRole,
   type Scope as ResourceScope,
 } from "../db/queries/authorization.js";
-import { ENTITIES, type EntityKind } from "../entities/index.js";
+import { ENTITIES, isEntityKind, type EntityKind } from "../entities/index.js";
+import { rawMemberRoleEnum } from "../db/schema/enums.js";
 import type { Actor, Scope } from "./actor.js";
 
 export type Gate = { projectId: number; role: MemberRole };
+
+/**
+ * Declarative authorization policy for an MCP tool. Every tool must declare
+ * one in its spec; `defineTool` validates the declaration and enforces it
+ * before invoking the tool's `run` handler.
+ */
+export type ToolAuth<Input = unknown> =
+  /** Directly addressed project id. */
+  | {
+      kind: "project";
+      role: MemberRole;
+      projectId: (input: Input) => number;
+    }
+  /** Directly addressed entity id (static or input-derived `EntityKind`). */
+  | {
+      kind: "entity";
+      entity: EntityKind | ((input: Input) => EntityKind);
+      role: MemberRole;
+      id: (input: Input) => number;
+    }
+  /** Single non-entity resource resolved to a `ResourceScope` (e.g. repo, commit, job, track audio). */
+  | {
+      kind: "resolved";
+      label: string;
+      role: MemberRole;
+      resolve: (input: Input) => Promise<ResourceScope> | ResourceScope;
+    }
+  /** Multi-target, optional-project, or composite authorization check. */
+  | {
+      kind: "custom";
+      authorize: (
+        actor: Actor,
+        input: Input
+      ) => Promise<Gate | void> | Gate | void;
+    }
+  /** Scoped strictly to the authenticated actor's own records (e.g. notebook, caller's projects). */
+  | {
+      kind: "actor";
+    };
+
+/** Resolved authorization context handed to a tool's `run` handler. */
+export type ToolAuthResult<A> = A extends
+  { kind: "project" } | { kind: "entity" } | { kind: "resolved" }
+  ? Gate
+  : A extends { kind: "custom"; authorize: (...args: never[]) => infer R }
+    ? Awaited<R>
+    : void;
+
+const MEMBER_ROLES: ReadonlySet<string> = new Set(rawMemberRoleEnum);
+
+function isMemberRole(value: unknown): value is MemberRole {
+  return typeof value === "string" && MEMBER_ROLES.has(value);
+}
+
+/** Runtime check that a tool carries a structurally valid declarative auth policy. */
+export function isValidToolAuth(auth: unknown): auth is ToolAuth {
+  if (typeof auth !== "object" || auth === null || !("kind" in auth)) {
+    return false;
+  }
+  const candidate = auth as Record<string, unknown>;
+  switch (candidate.kind) {
+    case "project":
+      return (
+        isMemberRole(candidate.role) &&
+        typeof candidate.projectId === "function"
+      );
+    case "entity":
+      return (
+        (typeof candidate.entity === "function" ||
+          (typeof candidate.entity === "string" &&
+            isEntityKind(candidate.entity))) &&
+        isMemberRole(candidate.role) &&
+        typeof candidate.id === "function"
+      );
+    case "resolved":
+      return (
+        typeof candidate.label === "string" &&
+        candidate.label.length > 0 &&
+        isMemberRole(candidate.role) &&
+        typeof candidate.resolve === "function"
+      );
+    case "custom":
+      return typeof candidate.authorize === "function";
+    case "actor":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Throws if a tool spec is missing or carries a malformed declarative auth policy. */
+export function assertValidToolAuth(
+  toolName: string,
+  auth: unknown
+): asserts auth is ToolAuth {
+  if (!isValidToolAuth(auth)) {
+    throw new Error(
+      `MCP tool "${toolName}" is missing a valid declarative auth policy`
+    );
+  }
+}
+
+/** Executes a tool's declarative authorization policy before its handler runs. */
+export async function authorizeTool<Input>(
+  actor: Actor,
+  auth: ToolAuth<Input>,
+  input: Input
+): Promise<Gate | void> {
+  switch (auth.kind) {
+    case "project":
+      return requireProject(actor, auth.projectId(input), auth.role);
+    case "entity": {
+      const entity =
+        typeof auth.entity === "function" ? auth.entity(input) : auth.entity;
+      return requireEntity(actor, entity, auth.id(input), auth.role);
+    }
+    case "resolved":
+      return requireResolved(
+        actor,
+        await auth.resolve(input),
+        auth.label,
+        auth.role
+      );
+    case "custom":
+      return await auth.authorize(actor, input);
+    case "actor":
+      if (!actor.id) {
+        throw new HTTPException(401, { message: "Authentication required" });
+      }
+      return;
+  }
+}
 
 /**
  * The actor's role in a project, at least `minRole`. A non-member gets the

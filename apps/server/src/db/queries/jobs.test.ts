@@ -15,11 +15,11 @@ import { waitFor } from "@workspace/test/wait-for";
 import { DEFAULT_INSTANCE_POLICY } from "../../lib/instance-policy.js";
 import { subscribeProject } from "../../lib/job-events.js";
 import { mediaQueue } from "../../lib/jobs.js";
-import {
-  MediaLimitError,
-  MediaTimeoutError,
-  type decodeInto as DecodeInto,
-} from "../../lib/media.js";
+import type {
+  AudioAnalysisResult,
+  analyseAudioInWorker as AnalyseAudioInWorker,
+} from "../../lib/audio-analysis.js";
+import { MediaLimitError, MediaTimeoutError } from "../../lib/media.js";
 import { db } from "../index.js";
 import { assets } from "../schema/assets.js";
 import { type DescribedJob, type Job, jobs } from "../schema/jobs.js";
@@ -31,17 +31,44 @@ import {
 } from "../../test/instance-policy.js";
 import { seedScale } from "../../test/priority.js";
 
+const EMPTY_ANALYSIS: AudioAnalysisResult = {
+  durationMs: 0,
+  peaks: [],
+  loudness: { lufs: -Infinity, lra: 0, truePeakDb: -Infinity },
+  spectrum: { hz: [], db: [] },
+  tempo: null,
+  key: null,
+  sections: [],
+  spectrogram: { columns: 0, bytes: new Uint8Array(0) },
+  loudnessCurve: [],
+  correlationCurve: [],
+  clipping: [],
+  silence: null,
+  pitchTrack: [],
+  bandEnvelope: null,
+  features: null,
+};
+
 /**
- * The jobs under test are audio analysis, so the one spawn it makes is
+ * The jobs under test are audio analysis, so the worker call it makes is
  * stubbed out: what matters here is how the runner moves a row through its
  * lifecycle, not what ffmpeg decodes. Stubbing it also lets a test hold a
  * handler mid-loop and look at the progress it has written so far.
  */
-const media = { decodeInto: mock<typeof DecodeInto>(async () => 0) };
+const audioAnalysis = {
+  analyseAudioInWorker: mock<typeof AnalyseAudioInWorker>(
+    async () => EMPTY_ANALYSIS
+  ),
+};
 
 // Copied out before the mock replaces the module's live bindings.
-const actualMedia = { ...(await import("../../lib/media.js")) };
-mock.module("../../lib/media.js", () => ({ ...actualMedia, ...media }));
+const actualAudioAnalysis = {
+  ...(await import("../../lib/audio-analysis.js")),
+};
+mock.module("../../lib/audio-analysis.js", () => ({
+  ...actualAudioAnalysis,
+  ...audioAnalysis,
+}));
 
 // Read at each retry, so a retry fires almost instantly instead of after the
 // real 5s/10s delay a production job waits out.
@@ -140,7 +167,9 @@ beforeEach(async () => {
     .update(trackAudios)
     .set({ analysisVersion: null })
     .where(inArray(trackAudios.id, trackAudioIds));
-  media.decodeInto.mockReset().mockResolvedValue(0);
+  audioAnalysis.analyseAudioInWorker
+    .mockReset()
+    .mockResolvedValue(EMPTY_ANALYSIS);
 });
 
 describe("the job runner", () => {
@@ -174,9 +203,9 @@ describe("the job runner", () => {
   it("writes progress through while the job is still running", async () => {
     const held = gate();
     let calls = 0;
-    media.decodeInto.mockImplementation(async () => {
+    audioAnalysis.analyseAudioInWorker.mockImplementation(async () => {
       if (++calls === 2) await held.opened;
-      return 0;
+      return EMPTY_ANALYSIS;
     });
 
     const job = await enqueueAudioBackfill(projectId);
@@ -211,11 +240,15 @@ describe("the job runner", () => {
   it("runs a job once however often it reaches the runner", async () => {
     const job = await enqueueAudioBackfill(projectId);
     await mediaQueue.idle();
-    expect(media.decodeInto).toHaveBeenCalledTimes(AUDIO_COUNT);
+    expect(audioAnalysis.analyseAudioInWorker).toHaveBeenCalledTimes(
+      AUDIO_COUNT
+    );
 
     await runJob(job.id);
 
-    expect(media.decodeInto).toHaveBeenCalledTimes(AUDIO_COUNT);
+    expect(audioAnalysis.analyseAudioInWorker).toHaveBeenCalledTimes(
+      AUDIO_COUNT
+    );
     expect((await getJob(job.id)).status).toBe("done");
   });
 
@@ -370,17 +403,19 @@ describe("audio_backfill", () => {
   it("scales each file's decode progress into its share of the whole pass", async () => {
     const gates = [gate(), gate(), gate()];
     let calls = 0;
-    media.decodeInto.mockImplementation(async (_path, _session, options) => {
-      const index = calls++;
-      // 0.9 through the decode step of the file's own nested analysis ladder
-      // (decode weight 80 of 100, so 0.72 of the file), so a bug that reports
-      // it as 0.9 of the whole pass (90%) or of the file (30%, 63.3%, 96.7%)
-      // reads nothing like the correctly nested figures below (24.0, 57.3,
-      // 90.7).
-      await options?.onProgress?.(0.9);
-      await gates[index]!.opened;
-      return 0;
-    });
+    audioAnalysis.analyseAudioInWorker.mockImplementation(
+      async (_file, options) => {
+        const index = calls++;
+        // 0.9 through the decode step of the file's own nested analysis ladder
+        // (decode weight 80 of 100, so 0.72 of the file), so a bug that reports
+        // it as 0.9 of the whole pass (90%) or of the file (30%, 63.3%, 96.7%)
+        // reads nothing like the correctly nested figures below (24.0, 57.3,
+        // 90.7).
+        await options.onProgress?.(0.9);
+        await gates[index]!.opened;
+        return EMPTY_ANALYSIS;
+      }
+    );
 
     const job = await enqueueAudioBackfill(projectId);
 
@@ -407,9 +442,9 @@ describe("audio_backfill", () => {
 
   it("keeps going past a file whose decode fails, and still analyses the rest", async () => {
     let calls = 0;
-    media.decodeInto.mockImplementation(async () => {
+    audioAnalysis.analyseAudioInWorker.mockImplementation(async () => {
       calls++;
-      return calls === 2 ? null : 0; // the second file cannot be read
+      return calls === 2 ? null : EMPTY_ANALYSIS; // the second file cannot be read
     });
 
     const job = await enqueueAudioBackfill(projectId);
@@ -419,7 +454,9 @@ describe("audio_backfill", () => {
     expect(done.status).toBe("done");
     // No retry of the whole pass: every file was reached once.
     expect(done.attempts).toBe(0);
-    expect(media.decodeInto).toHaveBeenCalledTimes(AUDIO_COUNT);
+    expect(audioAnalysis.analyseAudioInWorker).toHaveBeenCalledTimes(
+      AUDIO_COUNT
+    );
     expect(done.result).toMatchObject({ analysed: AUDIO_COUNT - 1 });
   });
 });
@@ -1053,9 +1090,9 @@ describe("job names", () => {
       })
       .returning();
     const held = gate();
-    media.decodeInto.mockImplementation(async () => {
+    audioAnalysis.analyseAudioInWorker.mockImplementation(async () => {
       await held.opened;
-      return 0;
+      return EMPTY_ANALYSIS;
     });
     const backfill = await enqueueAudioBackfill(projectId);
 

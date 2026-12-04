@@ -20,15 +20,14 @@ import {
   VARIANT_WIDTHS,
 } from "./lib/images.js";
 import { fileResponse } from "./lib/serve-file.js";
+import { isSafeInlineMime } from "./lib/sniff-mime.js";
 
 /**
- * The media types served in the browser rather than handed to the download
- * manager. Uploads are unrestricted — a music project legitimately stores
- * stems, PDFs and zips — so the guard is on serving: only audio and images
- * render on the API origin, and everything else is bytes to save. An uploaded
- * `text/html` replayed inline would run script where the session cookie lives.
+ * Sandbox CSP sent on every `/static/*` reply: harmless for `<img>`/`<audio>`
+ * subresources, while any direct navigation to a stored file runs in an opaque
+ * origin with scripts disabled and cannot be framed.
  */
-const INLINE_MIME = /^(audio|image)\//;
+const STATIC_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 
 const CACHE_CONTROL = "private, max-age=3600";
 const VARIANT_CACHE_CONTROL = "private, max-age=31536000, immutable";
@@ -178,11 +177,16 @@ staticFiles.use("/static/*", async (c) => {
   if (matchesEtag(c.req.header("if-none-match"), etag)) {
     c.header("ETag", etag);
     c.header("Cache-Control", cacheControl);
+    c.header("Content-Security-Policy", STATIC_CSP);
     return c.body(null, 304);
   }
 
   const filename = basename(record.name);
-  const headers = { ETag: etag, "Cache-Control": cacheControl };
+  const headers = {
+    ETag: etag,
+    "Cache-Control": cacheControl,
+    "Content-Security-Policy": STATIC_CSP,
+  };
 
   if (width) {
     const variant = await ensureVariantStat(record.assetPath, width, format);
@@ -195,11 +199,13 @@ staticFiles.use("/static/*", async (c) => {
     });
   }
 
-  const inline = INLINE_MIME.test(record.type);
+  const inline = isSafeInlineMime(record.type);
 
   // The stored MIME is authoritative for the types served inline: files are
   // named by a UUID plus an extension, and a type guessed from that extension
   // can differ from what was uploaded (`audio/x-wav` for `audio/wav`).
+  // Only allowlisted raster images and audio render inline; SVG, HTML, XML and
+  // everything else are served as `application/octet-stream` attachments.
   return fileResponse(c, storedKeyOf(c.req.path), {
     type: inline ? record.type : "application/octet-stream",
     filename,

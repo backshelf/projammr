@@ -13,6 +13,11 @@ import {
   deleteSavedView as deleteSavedViewCall,
   updateSavedView as updateSavedViewCall,
 } from "@/entities/project/api";
+import {
+  assignSession as assignSessionCall,
+  unassignSession as unassignSessionCall,
+  type AssignSessionBody,
+} from "@/entities/session/api";
 import { addRelation, removeRelation } from "@/entities/track/api";
 import { fieldWriteBody } from "@/fields/custom-field";
 import { browserApi } from "@/lib/browser-api";
@@ -222,3 +227,62 @@ export const updateSavedView = (
  */
 export const collectionTracksChanged = () =>
   defineMutation(async () => ({ ok: true }) as const, ["collection-tracks"]);
+
+/** Atomically assigns a session to an existing track or a newly created one. */
+export const assignSession = (sessionId: number, body: AssignSessionBody) =>
+  defineMutation(
+    () => assignSessionCall(browserApi, sessionId, body),
+    ["route", "track-sessions"]
+  );
+
+/**
+ * Unlinks a session from its track, optionally reverting a freshly created
+ * track if it is still untouched.
+ */
+export const unassignSession = (
+  sessionId: number,
+  revertCreatedTrackId?: number
+) =>
+  defineMutation(
+    () =>
+      unassignSessionCall(
+        browserApi,
+        sessionId,
+        revertCreatedTrackId !== undefined ? { revertCreatedTrackId } : {}
+      ),
+    ["route", "track-sessions"]
+  );
+
+/** Unlinks a session from its track and clears its main flag. */
+export const unlinkSessionFromTrack = (sessionId: number) =>
+  defineMutation(
+    () =>
+      ENTITY_API.session.patch(browserApi, sessionId, {
+        trackId: null,
+        main: false,
+      }),
+    ["route", "track-sessions"]
+  );
+
+/** Renames a session and updates any open track studio drawer. */
+export const renameSession = (sessionId: number, name: string) =>
+  defineMutation(
+    () => ENTITY_API.session.patch(browserApi, sessionId, { name }),
+    ["route", "track-sessions"]
+  );
+
+/** Deletes a session and updates any open track studio drawer. */
+export const removeTrackSession = (sessionId: number) =>
+  defineMutation(
+    () => ENTITY_API.session.remove(browserApi, sessionId),
+    ["route", "track-sessions"]
+  );
+
+/**
+ * Notifies a track's client-held studio session state without calling the API,
+ * for a caller whose write was a server action: that already refreshed the
+ * route through `written()`, so only the drawer's client state needs to
+ * refetch.
+ */
+export const trackSessionsChanged = () =>
+  defineMutation(async () => ({ ok: true }) as const, ["track-sessions"]);

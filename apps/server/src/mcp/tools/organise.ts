@@ -306,16 +306,20 @@ function createTool(module: EntityModule): AnyToolSpec {
         ? " Cover artwork is managed through `set_cover` and `remove_cover`."
         : ""),
     scope: "write",
+    auth: {
+      kind: "project",
+      role: "editor",
+      projectId: (rawInput) => (rawInput as { projectId: number }).projectId,
+    },
     input,
     output: module.schemas.row,
-    run: async (actor, rawInput) => {
+    run: async (actor, rawInput, gate) => {
       const record = rawInput as Record<string, unknown>;
       assertNoImageField(record);
       const { projectId, labels, ...rest } = record as {
         projectId: number;
         labels?: string[];
       } & Record<string, unknown>;
-      const gate = await requireProject(actor, projectId, "editor");
       const input = await resolveLevelName(
         { projectId, ...rest },
         gate.projectId
@@ -368,9 +372,15 @@ function patchTool(module: EntityModule): AnyToolSpec {
         ? " Cover artwork is managed through `set_cover` and `remove_cover`."
         : ""),
     scope: "write",
+    auth: {
+      kind: "entity",
+      entity: module.kind,
+      role: "editor",
+      id: (rawInput) => (rawInput as { id: number }).id,
+    },
     input,
     output: module.schemas.row,
-    run: async (actor, rawInput) => {
+    run: async (actor, rawInput, gate) => {
       const record = rawInput as Record<string, unknown>;
       assertNoImageField(record);
       const { id, labels, addLabels, removeLabels, ...rawPatch } = record as {
@@ -381,7 +391,6 @@ function patchTool(module: EntityModule): AnyToolSpec {
       } & Record<string, unknown>;
       const labelPatch: LabelPatch = { labels, addLabels, removeLabels };
       assertValidLabelPatch(labelPatch);
-      const gate = await requireEntity(actor, module.kind, id, "editor");
       const resolved = await resolveLevelName(rawPatch, gate.projectId);
       const row =
         Object.keys(resolved).length > 0
@@ -407,17 +416,22 @@ function patchTool(module: EntityModule): AnyToolSpec {
 /** `delete_<kind>` for every entity, gated at the module's own delete role. */
 function deleteTool(module: EntityModule): AnyToolSpec {
   const one = module.label.toLowerCase();
+  const minRole: MemberRole = module.deleteRole ?? "editor";
   return defineTool({
     name: `delete_${module.kind}`,
     title: `Delete ${one}`,
     description: `Permanently deletes one ${one}.`,
     scope: "write",
+    auth: {
+      kind: "entity",
+      entity: module.kind,
+      role: minRole,
+      id: ({ id }) => id,
+    },
     destructive: true,
     input: z.object({ id: z.number().int() }),
     output: module.schemas.row,
     run: async (actor, { id }) => {
-      const minRole: MemberRole = module.deleteRole ?? "editor";
-      await requireEntity(actor, module.kind, id, minRole);
       const deleted = await module.remove(id);
       if (module.recordsDelete) {
         await logDelete(
@@ -447,6 +461,11 @@ const bulkUpdateTool = defineTool({
     "set), `addLabels`, or `removeLabels` by name (top-level or inside " +
     "`patch`), auto-creating missing label names in the project.",
   scope: "write",
+  auth: {
+    kind: "project",
+    role: "editor",
+    projectId: ({ projectId }) => projectId,
+  },
   input: z.object({
     kind: kindEnum(listModules),
     projectId: z.number().int(),
@@ -469,11 +488,11 @@ const bulkUpdateTool = defineTool({
   output: z.object({ updated: z.number() }),
   run: async (
     actor,
-    { kind, projectId, selection, patch, labels, addLabels, removeLabels }
+    { kind, selection, patch, labels, addLabels, removeLabels },
+    gate
   ) => {
     const module = ENTITIES[kind];
     if (!module.list) throw new HTTPException(404, { message: "Unknown kind" });
-    const gate = await requireProject(actor, projectId, "editor");
 
     const rawPatch: Record<string, unknown> = { ...(patch ?? {}) };
     assertNoImageField(rawPatch);
@@ -584,6 +603,11 @@ const batchUpdateTracksTool = defineTool({
     "`removeLabels`), replace `notes` from markdown, and/or write `lyrics` " +
     "from markdown. Cover artwork is managed through `set_cover` and `remove_cover`.",
   scope: "write",
+  auth: {
+    kind: "project",
+    role: "editor",
+    projectId: ({ projectId }) => projectId,
+  },
   input: z
     .object({
       projectId: z.number().int(),
@@ -594,8 +618,7 @@ const batchUpdateTracksTool = defineTool({
     updated: z.number(),
     trackIds: z.array(z.number()),
   }),
-  run: async (actor, { projectId, updates }) => {
-    const gate = await requireProject(actor, projectId, "editor");
+  run: async (actor, { updates }, gate) => {
     const trackIds = updates.map((u) => u.id);
     if (new Set(trackIds).size !== trackIds.length) {
       throw new HTTPException(400, {
@@ -667,17 +690,22 @@ const setLabelsTool = defineTool({
     "Replaces one entity's full label set by name. A name not yet in the " +
     "project is created.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: ({ kind }) => kind,
+    role: "editor",
+    id: ({ id }) => id,
+  },
   input: z.object({
     kind: kindEnum(labelModules),
     id: z.number().int(),
     names: z.array(z.string().trim().min(1)),
   }),
   output: z.array(labelSchema),
-  run: async (actor, { kind, id, names }) => {
+  run: async (actor, { kind, id, names }, gate) => {
     const module = ENTITIES[kind];
     if (!module.labels)
       throw new HTTPException(404, { message: "Unknown kind" });
-    const gate = await requireEntity(actor, kind, id, "editor");
     return setEntityLabels(
       gate.projectId,
       module.labels,
@@ -693,12 +721,14 @@ const listLabelsTool = defineTool({
   title: "List labels",
   description: "Every label defined in a project.",
   scope: "read",
+  auth: {
+    kind: "project",
+    role: "viewer",
+    projectId: ({ projectId }) => projectId,
+  },
   input: z.object({ projectId: z.number().int() }),
   output: z.array(labelSchema),
-  run: async (actor, { projectId }) => {
-    await requireProject(actor, projectId, "viewer");
-    return getLabelsInProject(projectId);
-  },
+  run: async (_actor, { projectId }) => getLabelsInProject(projectId),
 });
 
 const createLabelTool = defineTool({
@@ -707,12 +737,15 @@ const createLabelTool = defineTool({
   description:
     "Creates a new label in a project, with an optional hex colour (`#rrggbb` or `#rrggbbaa`).",
   scope: "write",
+  auth: {
+    kind: "project",
+    role: "editor",
+    projectId: ({ projectId }) => projectId,
+  },
   input: newLabelSchema.extend({ projectId: z.number().int() }),
   output: labelSchema,
-  run: async (actor, { projectId, ...data }) => {
-    await requireProject(actor, projectId, "editor");
-    return createLabel(projectId, data, actor.id);
-  },
+  run: async (actor, { projectId, ...data }) =>
+    createLabel(projectId, data, actor.id),
 });
 
 const updateLabelTool = defineTool({
@@ -721,6 +754,11 @@ const updateLabelTool = defineTool({
   description:
     "Renames and/or recolours a project label. Provide at least one of `name` or `colourHex`.",
   scope: "write",
+  auth: {
+    kind: "project",
+    role: "editor",
+    projectId: ({ projectId }) => projectId,
+  },
   input: newLabelSchema
     .partial()
     .extend({
@@ -732,15 +770,13 @@ const updateLabelTool = defineTool({
       { message: "Provide a name or a colourHex" }
     ),
   output: labelSchema,
-  run: async (actor, { projectId, labelId, name, colourHex }) => {
-    await requireProject(actor, projectId, "editor");
-    return updateLabel(
+  run: async (actor, { projectId, labelId, name, colourHex }) =>
+    updateLabel(
       projectId,
       labelId,
       updateLabelSchema.parse({ name, colourHex }),
       actor.id
-    );
-  },
+    ),
 });
 
 const deleteLabelTool = defineTool({
@@ -749,13 +785,16 @@ const deleteLabelTool = defineTool({
   description:
     "Deletes a label from a project, removing it from every entity that carries it.",
   scope: "write",
+  auth: {
+    kind: "project",
+    role: "editor",
+    projectId: ({ projectId }) => projectId,
+  },
   destructive: true,
   input: z.object({ projectId: z.number().int(), labelId: z.number().int() }),
   output: labelSchema,
-  run: async (actor, { projectId, labelId }) => {
-    await requireProject(actor, projectId, "editor");
-    return deleteLabel(projectId, labelId, actor.id);
-  },
+  run: async (actor, { projectId, labelId }) =>
+    deleteLabel(projectId, labelId, actor.id),
 });
 
 const statusModules = entityModules().filter((m) => m.status);
@@ -767,17 +806,22 @@ const setStatusTool = defineTool({
     "Moves a track or collection to a status named in the project's own " +
     "vocabulary (its own statuses plus the global ones). The name must match exactly.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: ({ kind }) => kind,
+    role: "editor",
+    id: ({ id }) => id,
+  },
   input: z.object({
     kind: kindEnum(statusModules),
     id: z.number().int(),
     statusName: z.string().trim().min(1),
   }),
   output: anyRowSchema,
-  run: async (actor, { kind, id, statusName }) => {
+  run: async (actor, { kind, id, statusName }, gate) => {
     const module = ENTITIES[kind];
     if (!module.status)
       throw new HTTPException(404, { message: "Unknown kind" });
-    const gate = await requireEntity(actor, kind, id, "editor");
     const candidates = await getStatusesInProject(gate.projectId);
     const status = candidates.find((s) => s.name === statusName);
     if (!status) {
@@ -815,6 +859,12 @@ const setFieldTool = defineTool({
     "a number, true or false for a checkbox, and an option's label or id " +
     "for a select. null clears it.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: ({ kind }) => kind,
+    role: "editor",
+    id: ({ id }) => id,
+  },
   input: z.object({
     kind: kindEnum(fieldModules),
     id: z.number().int(),
@@ -822,12 +872,11 @@ const setFieldTool = defineTool({
     value: fieldValueSchema.nullable(),
   }),
   output: anyRowSchema,
-  run: async (actor, { kind, id, field, value }) => {
+  run: async (actor, { kind, id, field, value }, gate) => {
     const module = ENTITIES[kind];
     if (!module.customFields) {
       throw new HTTPException(404, { message: "Unknown kind" });
     }
-    const gate = await requireEntity(actor, kind, id, "editor");
     const named = (
       await getCustomFields(gate.projectId, module.customFields)
     ).find((candidate) => candidate.name === field);
@@ -865,10 +914,15 @@ function archiveTool(module: EntityModule, archived: boolean) {
       `. ${archived ? "Archiving" : "Unarchiving"} one that is already ` +
       `${archived ? "archived" : "live"} succeeds and changes nothing.`,
     scope: "write",
+    auth: {
+      kind: "entity",
+      entity: module.kind,
+      role: "editor",
+      id: ({ id }) => id,
+    },
     input: z.object({ id: z.number().int() }),
     output: anyRowSchema,
-    run: async (actor, { id }) => {
-      const gate = await requireEntity(actor, module.kind, id, "editor");
+    run: async (actor, { id }, gate) => {
       const changed = await archive.set([id], archived);
       await logArchives(
         activityContext(actor),
@@ -907,12 +961,14 @@ const createStatusTool = defineTool({
   title: "Create status",
   description: "Creates a new status in a project's vocabulary.",
   scope: "write",
+  auth: {
+    kind: "project",
+    role: "editor",
+    projectId: ({ projectId }) => projectId,
+  },
   input: newStatusSchema.extend({ projectId: z.number().int() }),
   output: statusSchema,
-  run: async (actor, input) => {
-    await requireProject(actor, input.projectId, "editor");
-    return createStatus(input, actor.id);
-  },
+  run: async (actor, input) => createStatus(input, actor.id),
 });
 
 const updateStatusTool = defineTool({
@@ -922,12 +978,13 @@ const updateStatusTool = defineTool({
     "Updates a project's own status (name, percentage, description or colour). " +
     "A global status cannot be changed.",
   scope: "write",
+  auth: {
+    kind: "custom",
+    authorize: (actor, { id }) => requireStatusWrite(actor, id),
+  },
   input: editStatusSchema.extend({ id: z.number().int() }),
   output: statusSchema,
-  run: async (actor, { id, ...patch }) => {
-    await requireStatusWrite(actor, id);
-    return updateStatus(id, patch, actor.id);
-  },
+  run: async (actor, { id, ...patch }) => updateStatus(id, patch, actor.id),
 });
 
 const deleteStatusTool = defineTool({
@@ -936,13 +993,14 @@ const deleteStatusTool = defineTool({
   description:
     "Deletes a project's own status. A global status cannot be deleted.",
   scope: "write",
+  auth: {
+    kind: "custom",
+    authorize: (actor, { id }) => requireStatusWrite(actor, id),
+  },
   destructive: true,
   input: z.object({ id: z.number().int() }),
   output: statusSchema,
-  run: async (actor, { id }) => {
-    await requireStatusWrite(actor, id);
-    return deleteStatus(id, actor.id);
-  },
+  run: async (actor, { id }) => deleteStatus(id, actor.id),
 });
 
 const addTracksToCollectionTool = defineTool({
@@ -952,18 +1010,18 @@ const addTracksToCollectionTool = defineTool({
     "Adds tracks from the collection's project to a collection, unnumbered; " +
     "a track already in it keeps its place.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: "collection",
+    role: "editor",
+    id: ({ collectionId }) => collectionId,
+  },
   idempotent: true,
   input: addTracksToCollectionSchema.extend({
     collectionId: z.number().int(),
   }),
   output: addedCountSchema,
-  run: async (actor, { collectionId, trackIds }) => {
-    const gate = await requireEntity(
-      actor,
-      "collection",
-      collectionId,
-      "editor"
-    );
+  run: async (actor, { collectionId, trackIds }, gate) => {
     await ENTITIES.track.assertInProject(trackIds, gate.projectId);
     return bulkAddTracksToCollection(collectionId, trackIds, actor.id);
   },
@@ -976,16 +1034,20 @@ const removeTrackFromCollectionTool = defineTool({
     "Takes a track out of a collection, dropping its track number there; " +
     "the track itself is kept.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: "collection",
+    role: "editor",
+    id: ({ collectionId }) => collectionId,
+  },
   destructive: true,
   input: z.object({
     collectionId: z.number().int(),
     trackId: z.number().int(),
   }),
   output: collectionTrackSchema,
-  run: async (actor, { collectionId, trackId }) => {
-    await requireEntity(actor, "collection", collectionId, "editor");
-    return removeTrackFromCollection(collectionId, trackId, actor.id);
-  },
+  run: async (actor, { collectionId, trackId }) =>
+    removeTrackFromCollection(collectionId, trackId, actor.id),
 });
 
 const setTrackNumberTool = defineTool({
@@ -995,6 +1057,12 @@ const setTrackNumberTool = defineTool({
     "Sets a track's number in a collection. When another track already holds " +
     "that number, the two swap. Answers the collection's tracks in their new order.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: "collection",
+    role: "editor",
+    id: ({ collectionId }) => collectionId,
+  },
   idempotent: true,
   input: trackNumberSchema.extend({
     collectionId: z.number().int(),
@@ -1002,7 +1070,6 @@ const setTrackNumberTool = defineTool({
   }),
   output: z.object({ tracks: tracksInCollectionSchema }),
   run: async (actor, { collectionId, trackId, trackNumber }) => {
-    await requireEntity(actor, "collection", collectionId, "editor");
     await updateTrackNumberInCollection(
       collectionId,
       trackId,
@@ -1022,18 +1089,18 @@ const setCollectionOrderTool = defineTool({
     "stay as unnumbered members. All `trackIds` must belong to the " +
     "collection's project and contain no duplicates.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: "collection",
+    role: "editor",
+    id: ({ collectionId }) => collectionId,
+  },
   idempotent: true,
   input: setCollectionOrderSchema
     .extend({ collectionId: z.number().int() })
     .strict(),
   output: collectionOrderResultSchema,
-  run: async (actor, { collectionId, trackIds }) => {
-    const gate = await requireEntity(
-      actor,
-      "collection",
-      collectionId,
-      "editor"
-    );
+  run: async (actor, { collectionId, trackIds }, gate) => {
     await ENTITIES.track.assertInProject(trackIds, gate.projectId);
     return setCollectionOrder(collectionId, trackIds, actor.id);
   },
@@ -1047,18 +1114,19 @@ const linkSessionsTool = defineTool({
     "track (`null` unlinks it) and whether it is that track's main session. " +
     "Making a session main clears the track's previous main.",
   scope: "write",
+  auth: {
+    kind: "custom",
+    authorize: async (actor, { moves }) => {
+      const [first] = moves;
+      if (!first) return undefined;
+      return requireEntity(actor, "session", first.sessionId, "editor");
+    },
+  },
   idempotent: true,
   input: sessionMovesSchema,
   output: z.object({ moved: z.number() }),
-  run: async (actor, { moves }) => {
-    const [first] = moves;
-    if (!first) return { moved: 0 };
-    const gate = await requireEntity(
-      actor,
-      "session",
-      first.sessionId,
-      "editor"
-    );
+  run: async (actor, { moves }, gate) => {
+    if (!gate) return { moved: 0 };
     spendToken("session-moves", actor.id);
     await bulkMoveSessions(moves, gate.projectId, actor.id);
     return { moved: moves.length };
@@ -1073,14 +1141,19 @@ const addTrackRelationTool = defineTool({
     "…); both tracks must be in the same project. `relation` names one of " +
     "the project's relation types (`get_project` lists them).",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: "track",
+    role: "editor",
+    id: ({ fromTrackId }) => fromTrackId,
+  },
   input: z.object({
     fromTrackId: z.number().int(),
     toTrackId: z.number().int().positive(),
     relation: typeNameSchema,
   }),
   output: trackRelationSchema,
-  run: async (actor, { fromTrackId, toTrackId, relation }) => {
-    const gate = await requireEntity(actor, "track", fromTrackId, "editor");
+  run: async (actor, { fromTrackId, toTrackId, relation }, gate) => {
     await ENTITIES.track.assertInProject([toTrackId], gate.projectId);
     const relationTypeId = await resolveRelationTypeName(
       gate.projectId,
@@ -1099,13 +1172,17 @@ const removeTrackRelationTool = defineTool({
   description:
     "Deletes one relation touching a track, by the relation's id; both tracks are kept.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: "track",
+    role: "editor",
+    id: ({ trackId }) => trackId,
+  },
   destructive: true,
   input: z.object({ trackId: z.number().int(), relationId: z.number().int() }),
   output: trackRelationSchema,
-  run: async (actor, { trackId, relationId }) => {
-    await requireEntity(actor, "track", trackId, "editor");
-    return deleteTrackRelation(trackId, relationId, actor.id);
-  },
+  run: async (actor, { trackId, relationId }) =>
+    deleteTrackRelation(trackId, relationId, actor.id),
 });
 
 const movableModules = entityModules().filter((m) => m.move);
@@ -1118,6 +1195,12 @@ const moveToProjectTool = defineTool({
     "caller is an editor. What it exclusively owns goes with it; what it " +
     "shared with rows that stay behind is unlinked.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: ({ kind }) => kind,
+    role: "editor",
+    id: ({ id }) => id,
+  },
   destructive: true,
   input: moveEntitySchema.extend({
     kind: kindEnum(movableModules),
@@ -1127,7 +1210,6 @@ const moveToProjectTool = defineTool({
   run: async (actor, { kind, id, projectId }) => {
     const module = ENTITIES[kind];
     if (!module.move) throw new HTTPException(404, { message: "Unknown kind" });
-    await requireEntity(actor, kind, id, "editor");
     spendToken("moves", actor.id);
     return module.move(id, projectId, actor.id);
   },

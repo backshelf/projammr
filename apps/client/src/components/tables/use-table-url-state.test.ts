@@ -13,6 +13,7 @@ import {
 import { act, cleanup, renderHook } from "@testing-library/react";
 
 const PATHNAME = "/project/1/tracks";
+let syncedSearch = "";
 const router = {
   push: mock(),
   replace: mock(),
@@ -20,10 +21,12 @@ const router = {
   prefetch: mock(),
 };
 
+const useSearchParamsMock = mock(() => new URLSearchParams(syncedSearch));
+
 mock.module("next/navigation", () => ({
   useRouter: mock(() => router),
   usePathname: mock(() => PATHNAME),
-  useSearchParams: mock(() => new URLSearchParams()),
+  useSearchParams: useSearchParamsMock,
 }));
 
 const { useTableUrlState } = await import("./use-table-url-state");
@@ -47,6 +50,7 @@ beforeAll(() => jest.useFakeTimers());
 afterAll(() => jest.useRealTimers());
 
 beforeEach(() => {
+  syncedSearch = "";
   router.push.mockClear();
   router.replace.mockClear();
   setOrigin();
@@ -341,5 +345,89 @@ describe("useTableUrlState popstate & saved view queries", () => {
     expect(router.push).toHaveBeenCalledWith(`${PATHNAME}?status=3`, {
       scroll: false,
     });
+  });
+
+  it("syncs Next.js useSearchParams on shallow table writes by omitting __NA/_N", async () => {
+    pushState.mockRestore();
+    replaceState.mockRestore();
+
+    const tree = ["root", { children: [] }];
+    nativeReplaceState(
+      { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: tree },
+      "",
+      PATHNAME
+    );
+
+    const passedData: unknown[] = [];
+    const origPush = window.history.pushState.bind(window.history);
+    const origReplace = window.history.replaceState.bind(window.history);
+
+    const wrapNext = (fn: typeof origPush): typeof window.history.pushState => {
+      return function nextPatched(
+        data: unknown,
+        unused: string,
+        url?: string | URL | null
+      ) {
+        passedData.push(data);
+        const record =
+          data && typeof data === "object"
+            ? (data as Record<string, unknown>)
+            : null;
+        if (record?.__NA || record?._N) {
+          return fn(data, unused, url);
+        }
+        const current = (window.history.state ?? {}) as Record<string, unknown>;
+        const merged: Record<string, unknown> = record ? { ...record } : {};
+        if (current.__NA) merged.__NA = current.__NA;
+        if (current.__PRIVATE_NEXTJS_INTERNALS_TREE) {
+          merged.__PRIVATE_NEXTJS_INTERNALS_TREE =
+            current.__PRIVATE_NEXTJS_INTERNALS_TREE;
+        }
+        if (url != null) {
+          const parsed = new URL(String(url), window.location.origin);
+          syncedSearch = parsed.search.replace(/^\?/, "");
+        }
+        return fn(merged, unused, url);
+      };
+    };
+
+    window.history.pushState = wrapNext(origPush);
+    window.history.replaceState = wrapNext(origReplace);
+
+    try {
+      const { result } = renderHook(() =>
+        useTableUrlState({ navigate: true, emptyQuery: "view=list" })
+      );
+      await act(async () => {});
+      // Mount canonicalisation (shallow replace)
+      advance(0);
+      expect(useSearchParamsMock().toString()).toBe("view=list");
+
+      // Layout-only visibility change (shallow push)
+      act(() => result.current.setColumnVisibility({ isrc: false }));
+      advance(0);
+      expect(useSearchParamsMock().get("cols")).toBe("-isrc");
+
+      // Layout-only column resize (shallow debounced replace)
+      act(() => result.current.setColumnSizing({ title: 220 }));
+      advance(300);
+      expect(useSearchParamsMock().get("w")).toBe("title:220");
+
+      // None of the shallow history calls passed Next's private keys.
+      for (const data of passedData) {
+        const record =
+          data && typeof data === "object"
+            ? (data as Record<string, unknown>)
+            : null;
+        expect(record?.__NA).toBeUndefined();
+        expect(record?._N).toBeUndefined();
+      }
+      expect((window.history.state as Record<string, unknown>).__NA).toBe(true);
+    } finally {
+      window.history.pushState = origPush;
+      window.history.replaceState = origReplace;
+      pushState = spyOn(window.history, "pushState");
+      replaceState = spyOn(window.history, "replaceState");
+    }
   });
 });

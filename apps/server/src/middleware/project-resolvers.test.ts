@@ -18,7 +18,15 @@ import {
   authorizeProject,
   type ProjectIdResolver,
 } from "./authorize-project.js";
-import { resolveEntityRoute } from "./project-resolvers.js";
+import {
+  resolveAssetRoute,
+  resolveEntityRoute,
+  resolveImageRoute,
+  resolveInviteRoute,
+  resolveSettingsRoute,
+  resolveStatusRoute,
+} from "./project-resolvers.js";
+import { jsonErrorHandler } from "../lib/http.js";
 import { resolveSession } from "./session.js";
 
 const suite = setupSuite("Resolvers");
@@ -222,5 +230,124 @@ describe("resolveImageRoute (user scope)", () => {
       (await request("owner", `/images/${avatar.id}`, { method: "DELETE" }))
         .status
     ).toBe(204);
+  });
+});
+
+describe("fail-closed non-numeric path segments", () => {
+  it("rejects unknown static GET paths with 400 before the handler runs", async () => {
+    requireProject();
+
+    const mounts: Array<[string, ProjectIdResolver]> = [
+      ["/projects", resolveEntityRoute(ENTITIES.project)],
+      ["/collections", resolveEntityRoute(ENTITIES.collection)],
+      ["/tracks", resolveEntityRoute(ENTITIES.track)],
+      ["/sessions", resolveEntityRoute(ENTITIES.session)],
+      ["/statuses", resolveStatusRoute],
+      ["/assets", resolveAssetRoute],
+      ["/images", resolveImageRoute],
+    ];
+
+    for (const [mount, resolver] of mounts) {
+      let handlerRan = false;
+      const root = new Hono<{ Variables: AuthType }>({ strict: false });
+      root.use("*", resolveSession);
+      const probe = root.basePath(baseUrl);
+      probe.use(`${mount}/*`, authenticated);
+      probe.use(`${mount}/*`, authorizeProject(resolver));
+      probe.get(`${mount}/unknown-static`, (c) => {
+        handlerRan = true;
+        return c.json({ leaked: true });
+      });
+      root.onError(jsonErrorHandler);
+
+      const res = await root.request(`${baseUrl}${mount}/unknown-static`, {
+        headers: { Cookie: outsider.cookie },
+      });
+      expect(res.status, `GET ${mount}/unknown-static`).toBe(400);
+      expect(handlerRan, `handler must not run for ${mount}`).toBe(false);
+    }
+  });
+
+  it("400s unknown non-numeric segments and 404s bare reads on the real app", async () => {
+    requireProject();
+
+    for (const mount of [
+      "/projects",
+      "/collections",
+      "/tracks",
+      "/sessions",
+      "/statuses",
+      "/assets",
+      "/images",
+    ]) {
+      expect(
+        (await request("outsider", `${mount}/unknown-static`)).status,
+        `GET ${mount}/unknown-static`
+      ).toBe(400);
+      expect((await request("outsider", mount)).status, `GET ${mount}`).toBe(
+        404
+      );
+    }
+  });
+
+  it("still allows explicitly listed unscoped static routes and refuses malformed settings/invite paths", async () => {
+    requireProject();
+
+    expect((await request("outsider", "/settings")).status).toBe(200);
+    expect((await request("outsider", "/settings/effective")).status).toBe(200);
+    expect((await request("outsider", "/settings/audit")).status).toBe(400);
+
+    let auditHandlerRan = false;
+    const settingsRoot = new Hono<{ Variables: AuthType }>({ strict: false });
+    settingsRoot.use("*", resolveSession);
+    const settingsProbe = settingsRoot.basePath(baseUrl);
+    settingsProbe.use("/settings/*", authenticated);
+    settingsProbe.use("/settings/*", authorizeProject(resolveSettingsRoute));
+    settingsProbe.get("/settings/audit", (c) => {
+      auditHandlerRan = true;
+      return c.json({ leaked: true });
+    });
+    settingsRoot.onError(jsonErrorHandler);
+
+    const missingScope = await settingsRoot.request(
+      `${baseUrl}/settings/audit`,
+      { headers: { Cookie: outsider.cookie } }
+    );
+    expect(missingScope.status).toBe(400);
+    expect(auditHandlerRan).toBe(false);
+
+    let acceptPostRan = false;
+    let acceptGetRan = false;
+    const inviteRoot = new Hono<{ Variables: AuthType }>({ strict: false });
+    inviteRoot.use("*", resolveSession);
+    const inviteProbe = inviteRoot.basePath(baseUrl);
+    inviteProbe.use("/invites/*", authenticated);
+    inviteProbe.use(
+      "/invites/*",
+      authorizeProject(resolveInviteRoute, { default: "admin" })
+    );
+    inviteProbe.post("/invites/:token/accept", (c) => {
+      acceptPostRan = true;
+      return c.json({ ok: true });
+    });
+    inviteProbe.get("/invites/:token/accept", (c) => {
+      acceptGetRan = true;
+      return c.json({ leaked: true });
+    });
+    inviteRoot.onError(jsonErrorHandler);
+
+    const acceptPost = await inviteRoot.request(
+      `${baseUrl}/invites/nonexistent-token/accept`,
+      { method: "POST", headers: { Cookie: outsider.cookie } }
+    );
+    expect(acceptPost.status).toBe(200);
+    expect(acceptPostRan).toBe(true);
+
+    const acceptGet = await inviteRoot.request(
+      `${baseUrl}/invites/nonexistent-token/accept`,
+      { method: "GET", headers: { Cookie: outsider.cookie } }
+    );
+    expect(acceptGet.status).toBe(404);
+    expect(acceptGetRan).toBe(false);
   });
 });

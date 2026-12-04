@@ -44,15 +44,21 @@ import { withDefaultLevel } from "./priority-levels.js";
 import { addUsage, projectScope, usageFor } from "./storage-usage.js";
 
 /**
- * The read paths must never spawn, so the real ffmpeg spawn is wrapped in a
- * spy that still calls through to it. Everything else in the module —
- * `isAudioName` above all — stays real. It is copied out before the mock
- * replaces the module's live bindings.
+ * The read paths must never spawn, so the real worker call is wrapped in a spy
+ * that still calls through to it. Everything else in the module stays real. It
+ * is copied out before the mock replaces the module's live bindings.
  */
-const actualMedia = { ...(await import("../../lib/media.js")) };
-const media = { decodeInto: mock(actualMedia.decodeInto) };
+const actualAudioAnalysis = {
+  ...(await import("../../lib/audio-analysis.js")),
+};
+const audioAnalysis = {
+  analyseAudioInWorker: mock(actualAudioAnalysis.analyseAudioInWorker),
+};
 
-mock.module("../../lib/media.js", () => ({ ...actualMedia, ...media }));
+mock.module("../../lib/audio-analysis.js", () => ({
+  ...actualAudioAnalysis,
+  ...audioAnalysis,
+}));
 
 const { cancelJob, getJob } = await import("./jobs.js");
 
@@ -187,7 +193,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await settleProjectJobs(projectId);
-  media.decodeInto.mockClear();
+  audioAnalysis.analyseAudioInWorker.mockClear();
 });
 
 describe("background audio analysis", () => {
@@ -284,7 +290,7 @@ describe("background audio analysis", () => {
     for (let i = 0; i < 5; i++) await enqueueAudioAnalysis([row!.id]);
     await settleSubjectJobs("audio_analysis", [row!.id]);
 
-    expect(media.decodeInto).toHaveBeenCalledTimes(1);
+    expect(audioAnalysis.analyseAudioInWorker).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -806,8 +812,8 @@ describe("job step progress", () => {
     const assetId = await makeAudioAsset("cancel-during-decode.wav", 1);
 
     const decoding = gate();
-    media.decodeInto.mockImplementation(
-      (_path, _session, options) =>
+    audioAnalysis.analyseAudioInWorker.mockImplementation(
+      (_file, options) =>
         new Promise((_resolve, reject) => {
           decoding.open();
           options?.signal?.addEventListener("abort", () => {
@@ -833,9 +839,11 @@ describe("job step progress", () => {
       expect(finished.stepIndex).toBe(0);
       expect(finished.finishedAt).not.toBeNull();
     } finally {
-      // Later tests in this file need decode to actually run, not hang on
+      // Later tests in this file need analysis to actually run, not hang on
       // an abort that never comes.
-      media.decodeInto.mockImplementation(actualMedia.decodeInto);
+      audioAnalysis.analyseAudioInWorker.mockImplementation(
+        actualAudioAnalysis.analyseAudioInWorker
+      );
     }
   });
 });
@@ -865,7 +873,7 @@ describe("getTrackAudioMeasure", () => {
 
     expect(await getTrackAudioMeasure(row!.id, "spectrum")).toEqual(ltas);
     expect(await getTrackAudioMeasure(99_999_999, "peaks")).toBeUndefined();
-    expect(media.decodeInto).not.toHaveBeenCalled();
+    expect(audioAnalysis.analyseAudioInWorker).not.toHaveBeenCalled();
   });
 
   it("queues analysis when peaks or spectrum are missing or stale and refreshes once settled", async () => {
@@ -946,9 +954,9 @@ describe("getCollectionAudioSummary", () => {
  * instead.
  */
 /**
- * How many times `decodeInto` read this track audio's file. Counting every call
- * would also count a retry another test left scheduled outside the queue,
- * which can still be decoding its own audio.
+ * How many times `analyseAudioInWorker` read this track audio's file. Counting
+ * every call would also count a retry another test left scheduled outside the
+ * queue, which can still be decoding its own audio.
  */
 async function decodesOf(trackAudioId: number): Promise<number> {
   const [row] = await db
@@ -957,7 +965,9 @@ async function decodesOf(trackAudioId: number): Promise<number> {
     .innerJoin(assets, eq(assets.id, trackAudios.assetId))
     .where(eq(trackAudios.id, trackAudioId));
   const file = storedFilePath(row!.assetPath);
-  return media.decodeInto.mock.calls.filter(([path]) => path === file).length;
+  return audioAnalysis.analyseAudioInWorker.mock.calls.filter(
+    ([path]) => path === file
+  ).length;
 }
 
 async function insertOutstandingAudio(
@@ -1001,7 +1011,7 @@ describe("getCollectionRuntimeMs", () => {
 
     expect(runtime.runtimeMs).toBeCloseTo(1000, -2);
     expect(runtime.complete).toBe(true);
-    expect(media.decodeInto).not.toHaveBeenCalled();
+    expect(audioAnalysis.analyseAudioInWorker).not.toHaveBeenCalled();
   });
 
   it("reports an incomplete runtime and queues the missing analysis", async () => {

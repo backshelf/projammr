@@ -4,7 +4,7 @@ import {
   patchEntity,
   type PatchableEntity,
   type PatchedEntity,
-} from "@/actions/patch-field";
+} from "@/lib/patch-entity";
 import type { ActionError } from "@workspace/api/api";
 
 /**
@@ -19,7 +19,19 @@ export const saveRichText = async (
   fieldName: string,
   content: string
 ): Promise<PatchedEntity | ActionError> => {
+  if (typeof fieldName !== "string" || fieldName.length === 0) {
+    return { error: "Invalid field name", status: 400 };
+  }
+  if (typeof content !== "string") {
+    return { error: "Invalid rich-text content", status: 400 };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return { error: "Invalid rich-text content", status: 400 };
+  }
   return patchEntity(entityType, entityId, {
-    [fieldName]: JSON.parse(content),
+    [fieldName]: parsed,
   });
 };

@@ -41,8 +41,7 @@ import {
 } from "@workspace/ui/components/table";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
-import { useRouter } from "next/navigation";
-import { useReducer, useState, useTransition } from "react";
+import { useReducer, useState } from "react";
 import { toast } from "sonner";
 
 const LAST_ADMIN_REASON =
@@ -50,10 +49,8 @@ const LAST_ADMIN_REASON =
 
 export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
   const { rows, rowCount, page, pageSize } = data;
-  const router = useRouter();
   const format = useFormat();
   const isMobile = useIsMobile();
-  const [pending, startTransition] = useTransition();
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [actionUserId, setActionUserId] = useState<string | null>(null);
   const [resetLink, dispatchResetLink] = useReducer(
@@ -70,13 +67,7 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
     setBusyUserId(null);
     if (isActionError(result)) {
       toast.error(result.error);
-      return;
     }
-    startTransition(() => {
-      // A patch changes what this page shows (role, disabled), so refresh the
-      // server component tree instead of hard-reloading the document.
-      router.refresh();
-    });
   };
 
   const handleCreateResetLink = async (userId: string) => {
@@ -97,8 +88,7 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
   const actionUserIsLastAdmin = actionUser
     ? isOnlyEnabledAdmin(actionUser, rows)
     : false;
-  const actionUserBusy =
-    actionUser != null && (busyUserId === actionUser.id || pending);
+  const actionUserBusy = actionUser != null && busyUserId === actionUser.id;
 
   return (
     <>
@@ -190,7 +180,7 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
           <TableBody>
             {rows.map((user) => {
               const isLastAdmin = isOnlyEnabledAdmin(user, rows);
-              const busy = busyUserId === user.id || pending;
+              const busy = busyUserId === user.id;
 
               return (
                 <TableRow key={user.id}>

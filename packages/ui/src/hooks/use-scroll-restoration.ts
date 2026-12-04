@@ -1,13 +1,20 @@
 "use client";
 
-import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+import { shallowUrl } from "@workspace/ui/lib/shallow-url";
+import {
+  useCallback,
+  useLayoutEffect,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 
 const STORAGE_KEY = "pj:scroll";
-const STAMP = "__pjEntry";
+/** Maximum number of entry/pane scroll offsets retained in memory and storage. */
+export const SCROLL_CACHE_MAX_ENTRIES = 50;
+/** Minimum interval between `sessionStorage` flushes while scrolling. */
+const FLUSH_THROTTLE_MS = 250;
 /** How long a restore keeps waiting for streamed content to reach the offset. */
 const RETRY_MS = 1000;
-
-type Offsets = Record<string, number>;
 
 type NavigationLike = {
   currentEntry?: { key?: string } | null;
@@ -26,35 +33,111 @@ function navigationKey(): string | undefined {
   return navigation?.currentEntry?.key;
 }
 
-function readOffsets(): Offsets {
+/* ── Bounded in-memory offset cache with throttled sessionStorage persistence ─
+ * Avoids parsing and re-stringifying the entire `pj:scroll` map on every rAF
+ * scroll frame, caps stored entries with LRU eviction, and tolerates storage
+ * quota/security errors.
+ */
+let offsetCache: Map<string, number> | null = null;
+let dirty = false;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function pruneCache(cache: Map<string, number>) {
+  while (cache.size > SCROLL_CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
+function getCache(): Map<string, number> {
+  if (offsetCache !== null) return offsetCache;
+  const cache = new Map<string, number>();
   try {
-    return JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "{}") as Offsets;
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [key, value] of Object.entries(
+          parsed as Record<string, unknown>
+        )) {
+          if (typeof value === "number" && Number.isFinite(value)) {
+            cache.set(key, value);
+          }
+        }
+        pruneCache(cache);
+      }
+    }
   } catch {
-    return {};
+    // Storage unavailable or corrupt JSON — start with an empty map.
+  }
+  offsetCache = cache;
+  return cache;
+}
+
+function readOffset(key: string): number {
+  const cache = getCache();
+  const value = cache.get(key);
+  if (value === undefined) return 0;
+  // Refresh LRU recency.
+  cache.delete(key);
+  cache.set(key, value);
+  return value;
+}
+
+function flushOffsets() {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (!dirty || offsetCache === null) return;
+  dirty = false;
+  try {
+    sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(offsetCache))
+    );
+  } catch {
+    // Ignore QuotaExceededError / SecurityError in restricted browsing modes.
   }
 }
 
 function writeOffset(key: string, top: number) {
-  const offsets = readOffsets();
-  offsets[key] = top;
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(offsets));
+  const cache = getCache();
+  cache.delete(key);
+  cache.set(key, top);
+  pruneCache(cache);
+  dirty = true;
+  if (flushTimer === null) {
+    flushTimer = setTimeout(flushOffsets, FLUSH_THROTTLE_MS);
+  }
+}
+
+/** Clears the in-memory scroll offset cache and pending flush timer (used in tests). */
+export function resetScrollRestorationCache() {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  offsetCache = null;
+  dirty = false;
 }
 
 /**
  * The identity of the history entry the page is standing on. The Navigation
  * API owns one per entry and Next never rewrites it. Where it is missing (iOS
- * before 18.4), the entry is stamped once and the stamp is put back whenever
- * Next's own history writes drop it, with the same value, never a new one:
- * a stamp that changed would orphan the offset saved under the old one.
+ * before 18.4), the entry is stamped once under our namespaced app state and
+ * put back whenever Next's own history writes drop it, with the same value,
+ * never a new one: a stamp that changed would orphan the offset saved under
+ * the old one.
  */
 function entryKey(): string {
   const platform = navigationKey();
   if (platform) return platform;
-  const state = (window.history.state ?? {}) as Record<string, unknown>;
-  const stamped = state[STAMP];
-  if (typeof stamped === "string") return stamped;
+  const stamped = shallowUrl.readState().entry;
+  if (stamped) return stamped;
   const key = crypto.randomUUID();
-  window.history.replaceState({ ...state, [STAMP]: key }, "");
+  shallowUrl.patchState({ entry: key });
   return key;
 }
 
@@ -64,24 +147,18 @@ function entryKey(): string {
  */
 function keepStamp(key: string) {
   if (navigationKey()) return;
-  const state = (window.history.state ?? {}) as Record<string, unknown>;
-  if (state[STAMP] === key) return;
-  window.history.replaceState({ ...state, [STAMP]: key }, "");
+  if (shallowUrl.readState().entry === key) return;
+  shallowUrl.patchState({ entry: key });
 }
 
-/* ── Pathname observer for persistent layout ScrollRoots ────────────────────
- * Layouts like `/notes/*` keep their `ScrollRoot` mounted across route changes.
- * Observing pathname changes via Navigation API, `popstate`, and history writes
- * lets `useScrollRestoration` reset/restore per route without requiring every
- * scroll container to import Next's router.
+/* ── Passive pathname observer (no history monkey-patching) ─────────────────
+ * Listens to `popstate` and the Navigation API's `currententrychange` when a
+ * caller omits `routeKey`. Persistent layouts in Next.js (e.g. `NotebookShell`,
+ * `ArtProvider`) pass `usePathname()` as `routeKey` directly.
  */
 const pathnameListeners = new Set<() => void>();
 let lastKnownPathname = "";
 let detachPathnameObserver: (() => void) | null = null;
-let installedPushState: History["pushState"] | null = null;
-let installedReplaceState: History["replaceState"] | null = null;
-let unwrappedPushState: History["pushState"] | null = null;
-let unwrappedReplaceState: History["replaceState"] | null = null;
 
 function notifyPathnameListeners() {
   if (pathnameListeners.size === 0) return;
@@ -95,57 +172,10 @@ function attachPathnameObserver() {
   lastKnownPathname = window.location.pathname;
   const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
 
-  if (!installedPushState) {
-    const origPushState = window.history.pushState;
-    unwrappedPushState = origPushState;
-    installedPushState = function patchedPushState(
-      this: History,
-      ...args: Parameters<History["pushState"]>
-    ) {
-      origPushState.apply(this, args);
-      notifyPathnameListeners();
-    };
-    window.history.pushState = installedPushState;
-  }
-
-  if (!installedReplaceState) {
-    const origReplaceState = window.history.replaceState;
-    unwrappedReplaceState = origReplaceState;
-    installedReplaceState = function patchedReplaceState(
-      this: History,
-      ...args: Parameters<History["replaceState"]>
-    ) {
-      origReplaceState.apply(this, args);
-      notifyPathnameListeners();
-    };
-    window.history.replaceState = installedReplaceState;
-  }
-
   window.addEventListener("popstate", notifyPathnameListeners);
   nav?.addEventListener?.("currententrychange", notifyPathnameListeners);
 
   detachPathnameObserver = () => {
-    // Only unwrap when nothing (such as Next.js AppRouter) has wrapped history
-    // on top of us; otherwise keep our wrapper in the chain so detaching never
-    // clobbers the router's patch.
-    if (
-      installedPushState &&
-      window.history.pushState === installedPushState &&
-      unwrappedPushState
-    ) {
-      window.history.pushState = unwrappedPushState;
-      installedPushState = null;
-      unwrappedPushState = null;
-    }
-    if (
-      installedReplaceState &&
-      window.history.replaceState === installedReplaceState &&
-      unwrappedReplaceState
-    ) {
-      window.history.replaceState = unwrappedReplaceState;
-      installedReplaceState = null;
-      unwrappedReplaceState = null;
-    }
     window.removeEventListener("popstate", notifyPathnameListeners);
     nav?.removeEventListener?.("currententrychange", notifyPathnameListeners);
     detachPathnameObserver = null;
@@ -167,12 +197,13 @@ const getPathname = () =>
   typeof window === "undefined" ? "" : window.location.pathname;
 const getServerPathname = () => "";
 
-function useObservedPathname(): string {
-  return useSyncExternalStore(
-    subscribePathname,
-    getPathname,
-    getServerPathname
+function useObservedPathname(enabled: boolean): string {
+  const subscribe = useCallback(
+    (onChange: () => void) =>
+      enabled ? subscribePathname(onChange) : () => {},
+    [enabled]
   );
+  return useSyncExternalStore(subscribe, getPathname, getServerPathname);
 }
 
 /**
@@ -207,9 +238,9 @@ function contentTargets(container: HTMLElement): Element[] {
  * so the panes keep their own offsets rather than the last one scrolled
  * writing over the rest; a page with a single container needs none.
  *
- * `routeKey` optionally pins restoration to a caller-supplied route key; when
- * omitted, pathname changes are observed automatically so persistent layout
- * scroll containers (such as `/notes/*`) reset and restore per route.
+ * `routeKey` pins restoration to a caller-supplied route key (such as Next's
+ * `usePathname()` in persistent layouts); when omitted, `popstate` and the
+ * Navigation API's `currententrychange` are observed passively.
  *
  * Streamed sections can leave the page shorter than the saved offset on the
  * first write, which the browser clamps. A ResizeObserver on the container's
@@ -222,7 +253,7 @@ export function useScrollRestoration(
   pane?: string,
   routeKey?: string
 ) {
-  const observedPathname = useObservedPathname();
+  const observedPathname = useObservedPathname(routeKey === undefined);
   const activeKey = routeKey ?? observedPathname;
 
   useLayoutEffect(() => {
@@ -233,7 +264,7 @@ export function useScrollRestoration(
 
     const entry = entryKey();
     const key = pane ? `${entry}#${pane}` : entry;
-    const target = readOffsets()[key] ?? 0;
+    const target = readOffset(key);
 
     let settled = target === 0;
     const apply = () => {
@@ -305,14 +336,22 @@ export function useScrollRestoration(
     };
     el.addEventListener("scroll", onScroll, { passive: true });
 
-    const onPageHide = () => writeOffset(key, el.scrollTop);
-    window.addEventListener("pagehide", onPageHide);
+    const flushCurrent = () => {
+      writeOffset(key, el.scrollTop);
+      flushOffsets();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushCurrent();
+    };
+    window.addEventListener("pagehide", flushCurrent);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       el.removeAttribute("data-scroll-root");
       cancelAnimationFrame(frame);
       el.removeEventListener("scroll", onScroll);
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", flushCurrent);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       for (const type of gestures) window.removeEventListener(type, cancel);
       window.clearTimeout(deadline);
       resizeObserver?.disconnect();

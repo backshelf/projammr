@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
 import { stubEnv, unstubAllEnvs } from "@workspace/test/env";
 import { Pool } from "pg";
@@ -48,21 +48,39 @@ function stubPgDump(behaviour: "succeeds" | "fails"): {
   const marker = join(dir, "called");
   const argv = join(dir, "argv");
   const environment = join(dir, "environment");
-  const body =
-    behaviour === "succeeds"
-      ? `while [ "$#" -gt 0 ]; do case "$1" in --file) FILE="$2"; shift 2;; *) shift;; esac; done\n[ -n "$FILE" ] && echo fake > "$FILE"\nexit 0`
-      : `echo "pg_dump: boom" 1>&2\nexit 1`;
-  const script = join(dir, "pg_dump");
-  writeFileSync(
-    script,
-    `#!/bin/sh\ntouch "${marker}"\n` +
-      `printf '%s\\n' "$@" > "${argv}"\n` +
-      `printf 'PGDATABASE=%s\\nPGUSER=%s\\nPGPASSWORD_SET=%s\\n' ` +
-      `"$PGDATABASE" "$PGUSER" "\${PGPASSWORD:+yes}" > "${environment}"\n` +
-      `${body}\n`
-  );
-  chmodSync(script, 0o755);
-  stubEnv("PATH", `${dir}:${process.env.PATH ?? ""}`);
+  if (process.platform === "win32") {
+    const helper = join(dir, "pg_dump.mjs");
+    writeFileSync(
+      helper,
+      `import { writeFileSync } from "node:fs";\n` +
+        `const args = process.argv.slice(2);\n` +
+        `writeFileSync(${JSON.stringify(marker)}, "");\n` +
+        `writeFileSync(${JSON.stringify(argv)}, args.join("\\n") + "\\n");\n` +
+        `writeFileSync(${JSON.stringify(environment)}, ` +
+        `\`PGDATABASE=\${process.env.PGDATABASE ?? ""}\\nPGUSER=\${process.env.PGUSER ?? ""}\\nPGPASSWORD_SET=\${process.env.PGPASSWORD ? "yes" : ""}\\n\`);\n` +
+        (behaviour === "succeeds"
+          ? `const idx = args.indexOf("--file");\nif (idx !== -1 && args[idx + 1]) writeFileSync(args[idx + 1], "fake\\n");\nprocess.exit(0);\n`
+          : `process.stderr.write("pg_dump: boom\\n");\nprocess.exit(1);\n`)
+    );
+    const cmd = join(dir, "pg_dump.cmd");
+    writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "${helper}" %*\r\n`);
+  } else {
+    const body =
+      behaviour === "succeeds"
+        ? `while [ "$#" -gt 0 ]; do case "$1" in --file) FILE="$2"; shift 2;; *) shift;; esac; done\n[ -n "$FILE" ] && echo fake > "$FILE"\nexit 0`
+        : `echo "pg_dump: boom" 1>&2\nexit 1`;
+    const script = join(dir, "pg_dump");
+    writeFileSync(
+      script,
+      `#!/bin/sh\ntouch "${marker}"\n` +
+        `printf '%s\\n' "$@" > "${argv}"\n` +
+        `printf 'PGDATABASE=%s\\nPGUSER=%s\\nPGPASSWORD_SET=%s\\n' ` +
+        `"$PGDATABASE" "$PGUSER" "\${PGPASSWORD:+yes}" > "${environment}"\n` +
+        `${body}\n`
+    );
+    chmodSync(script, 0o755);
+  }
+  stubEnv("PATH", `${dir}${delimiter}${process.env.PATH ?? ""}`);
   return { marker, argv, environment };
 }
 

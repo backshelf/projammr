@@ -32,16 +32,41 @@ afterEach(() => {
 });
 
 describe("securityHeaders", () => {
-  it("sets nosniff, referrer policy, and report-only CSP on every response", async () => {
+  it("sets nosniff, referrer policy, enforcing frame protection, and report-only CSP on every response", async () => {
     const headers = await headersFor();
     expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(headers.get("Referrer-Policy")).toBe(
       "strict-origin-when-cross-origin"
     );
+    expect(headers.get("X-Frame-Options")).toBe("DENY");
+    expect(headers.get("Content-Security-Policy")).toBe(
+      "frame-ancestors 'none'"
+    );
     const csp = headers.get("Content-Security-Policy-Report-Only");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("'wasm-unsafe-eval'");
-    expect(headers.get("Content-Security-Policy")).toBeNull();
+  });
+
+  it("preserves a route-specific Content-Security-Policy without overwriting or duplicating it", async () => {
+    const { securityHeaders } = await loadSecurityHeaders({});
+    const app = new Hono();
+    app.use("*", securityHeaders);
+    app.get(
+      "/static-like",
+      () =>
+        new Response("bytes", {
+          headers: {
+            "Content-Security-Policy":
+              "sandbox; default-src 'none'; frame-ancestors 'none'",
+          },
+        })
+    );
+    const res = await app.request("/static-like");
+    expect(res.headers.get("Content-Security-Policy")).toBe(
+      "sandbox; default-src 'none'; frame-ancestors 'none'"
+    );
+    expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 
   it("sends HSTS only when TLS_MODE is acme and omits it when unset or internal", async () => {

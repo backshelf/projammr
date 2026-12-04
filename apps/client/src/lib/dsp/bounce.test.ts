@@ -14,41 +14,43 @@ import {
 import type { PlayerCommand, PlayerMessage } from "./processor-protocol";
 
 /**
- * The player node a render creates; records every command it's sent and
+ * Builds a per-test player node class; records every command it's sent and
  * answers a `load` the way the worklet's player role does — `duration` once
  * the source sits in module memory, or `failed` when `loadOutcome` simulates
- * a load the processor could not hold (a phone out of memory, say).
+ * a load the processor could not hold (a phone out of memory, say). Closing
+ * over `loadOutcome` per test keeps state isolated across tests.
  */
-class FakeNode {
-  static last: FakeNode | null = null;
-  static loadOutcome: "duration" | "failed" = "duration";
-  sent: PlayerCommand[] = [];
-  onprocessorerror: (() => void) | null = null;
-  port: {
-    onmessage: ((event: MessageEvent<PlayerMessage>) => void) | null;
-    postMessage: (command: PlayerCommand) => void;
-  };
-  constructor() {
-    FakeNode.last = this;
-    const port: FakeNode["port"] = {
-      onmessage: null,
-      postMessage: (command: PlayerCommand) => {
-        this.sent.push(command);
-        if (command.type === "load") {
-          queueMicrotask(() => {
-            const message: PlayerMessage =
-              FakeNode.loadOutcome === "failed"
-                ? { type: "failed", slot: command.slot, reason: "memory" }
-                : { type: "duration", slot: command.slot, seconds: 0 };
-            port.onmessage?.({ data: message } as MessageEvent<PlayerMessage>);
-          });
-        }
-      },
+function createFakeNode(loadOutcome: "duration" | "failed") {
+  return class FakeNode {
+    sent: PlayerCommand[] = [];
+    onprocessorerror: (() => void) | null = null;
+    port: {
+      onmessage: ((event: MessageEvent<PlayerMessage>) => void) | null;
+      postMessage: (command: PlayerCommand) => void;
     };
-    this.port = port;
-  }
-  connect() {}
-  disconnect() {}
+    constructor() {
+      const port: FakeNode["port"] = {
+        onmessage: null,
+        postMessage: (command: PlayerCommand) => {
+          this.sent.push(command);
+          if (command.type === "load") {
+            queueMicrotask(() => {
+              const message: PlayerMessage =
+                loadOutcome === "failed"
+                  ? { type: "failed", slot: command.slot, reason: "memory" }
+                  : { type: "duration", slot: command.slot, seconds: 0 };
+              port.onmessage?.({
+                data: message,
+              } as MessageEvent<PlayerMessage>);
+            });
+          }
+        },
+      };
+      this.port = port;
+    }
+    connect() {}
+    disconnect() {}
+  };
 }
 
 type FakeAudioBuffer = {
@@ -102,9 +104,7 @@ function setup({
   decodedFrames = 48000 * 12,
   loadOutcome = "duration" as "duration" | "failed",
 } = {}) {
-  FakeNode.last = null;
-  FakeNode.loadOutcome = loadOutcome;
-  stubGlobal("AudioWorkletNode", FakeNode);
+  stubGlobal("AudioWorkletNode", createFakeNode(loadOutcome));
   const offline = fakeOfflineContext(fakeBuffer(decodedFrames));
   const rendered = fakeBuffer(decodedFrames, 2);
 
@@ -188,57 +188,63 @@ describe("bounce", () => {
     } = setup();
     const statuses: { phase: string; fraction?: number }[] = [];
 
+    const controller = new AbortController();
     const running = bounce(
       input,
       deps,
       (status) => statuses.push(status),
-      new AbortController().signal
+      controller.signal
     );
 
-    await waitFor(() => {
-      if (offline.suspends.length === 0)
-        throw new Error("waiting for checkpoints");
-    });
-    const checkpoints = offline.suspends.length;
-    expect(checkpoints).toBeGreaterThan(0);
-    expect(statuses[0]).toEqual({ phase: "rendering", fraction: 0 });
+    try {
+      // Every checkpoint suspend is registered before `startRendering` is
+      // called; awaiting `started` avoids `waitFor`'s short timeout tripping
+      // during cold `dsp.wasm` compilation under parallel test load.
+      await offline.started;
+      const checkpoints = offline.suspends.length;
+      expect(checkpoints).toBeGreaterThan(0);
+      expect(statuses[0]).toEqual({ phase: "rendering", fraction: 0 });
 
-    offline.suspends.forEach((checkpoint) => checkpoint.resolve());
-    await waitFor(() => {
-      const rendering = statuses.filter((s) => s.phase === "rendering");
-      if (rendering.length < checkpoints + 1)
-        throw new Error("waiting for progress");
-    });
+      offline.suspends.forEach((checkpoint) => checkpoint.resolve());
+      await waitFor(() => {
+        const rendering = statuses.filter((s) => s.phase === "rendering");
+        if (rendering.length < checkpoints + 1)
+          throw new Error("waiting for progress");
+      });
 
-    const fractions = statuses
-      .filter((s) => s.phase === "rendering")
-      .map((s) => s.fraction!);
-    expect(fractions[0]).toBe(0);
-    for (let i = 1; i < fractions.length; i++) {
-      expect(fractions[i]).toBeGreaterThan(fractions[i - 1]!);
+      const fractions = statuses
+        .filter((s) => s.phase === "rendering")
+        .map((s) => s.fraction!);
+      expect(fractions[0]).toBe(0);
+      for (let i = 1; i < fractions.length; i++) {
+        expect(fractions[i]).toBeGreaterThan(fractions[i - 1]!);
+      }
+
+      offline.resolveRendering(rendered);
+
+      const file = await running;
+
+      expect(statuses.some((s) => s.phase === "encoding")).toBe(true);
+
+      expect(encode).toHaveBeenCalledTimes(1);
+      const [encodedChannels, encodedRate] = encode.mock.calls[0]!;
+      expect(encodedChannels).toHaveLength(2); // the rendered buffer's own channel count
+      expect(encodedRate).toBe(48000);
+
+      expect(file).toBeInstanceOf(File);
+      expect(file.name).toBe(input.name);
+      expect(file.type).toBe("audio/flac");
+
+      expect(download).toHaveBeenCalledTimes(1);
+      expect(download).toHaveBeenCalledWith(file, input.name);
+
+      expect(uploadLimit).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+      expect(attach).not.toHaveBeenCalled();
+    } finally {
+      controller.abort();
+      void running.catch(() => {});
     }
-
-    offline.resolveRendering(rendered);
-
-    const file = await running;
-
-    expect(statuses.some((s) => s.phase === "encoding")).toBe(true);
-
-    expect(encode).toHaveBeenCalledTimes(1);
-    const [encodedChannels, encodedRate] = encode.mock.calls[0]!;
-    expect(encodedChannels).toHaveLength(2); // the rendered buffer's own channel count
-    expect(encodedRate).toBe(48000);
-
-    expect(file).toBeInstanceOf(File);
-    expect(file.name).toBe(input.name);
-    expect(file.type).toBe("audio/flac");
-
-    expect(download).toHaveBeenCalledTimes(1);
-    expect(download).toHaveBeenCalledWith(file, input.name);
-
-    expect(uploadLimit).not.toHaveBeenCalled();
-    expect(upload).not.toHaveBeenCalled();
-    expect(attach).not.toHaveBeenCalled();
   });
 
   it("rejects without rendering, encoding or downloading when the player could not hold the source", async () => {

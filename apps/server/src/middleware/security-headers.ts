@@ -12,12 +12,16 @@ const SECURITY_HEADER_ENTRIES = Object.entries(SECURITY_HEADERS);
 export const securityHeaders = createMiddleware(async (c, next) => {
   await next();
   for (const [name, value] of SECURITY_HEADER_ENTRIES) {
-    c.header(name, value);
+    // Preserve a stricter response-specific header set by the route itself
+    // (such as `/static/*`'s sandboxed `Content-Security-Policy`).
+    if (!c.res.headers.has(name)) {
+      c.header(name, value);
+    }
   }
   // Self-signed deployments (`tls internal`) must never send this: a browser
   // that remembers HSTS for a CA nobody outside the LAN trusts can be locked
   // out the next time that CA changes.
-  if (publicTlsMode) {
+  if (publicTlsMode && !c.res.headers.has("Strict-Transport-Security")) {
     c.header(
       "Strict-Transport-Security",
       "max-age=63072000; includeSubDomains"

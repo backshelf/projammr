@@ -7,9 +7,14 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     "apps/server": {
-      // The one-off backfills and the operator scripts the api image ships,
-      // all run by path. knip finds server.ts and the migrator through package scripts.
-      "entry": ["src/db/backfill-*.ts", "scripts/*.{ts,mjs}"],
+      // The one-off backfills, operator scripts, and parallel test files
+      // (`test:parallel` runs `bun test` through `scripts/run-tests.ts`, so
+      // knip's bun-test plugin only discovers the explicit paths in `test:serial`).
+      "entry": [
+        "src/db/backfill-*.ts",
+        "scripts/*.{ts,mjs}",
+        "src/**/*.test.ts",
+      ],
     },
     "apps/dit-app": {
       // The theme script index.html loads before React. knip finds the Vite config,

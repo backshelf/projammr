@@ -5,7 +5,8 @@ import { isActionError } from "@workspace/api/lib/action-result";
 declare const MUTATION: unique symbol;
 
 /** `route` is this route's server components. Any other key names a list held in client state. */
-export type InvalidationKey = "route" | "collection-tracks" | "machines";
+export type InvalidationKey =
+  "route" | "collection-tracks" | "machines" | "track-sessions";
 type StoreKey = Exclude<InvalidationKey, "route">;
 
 /** A mutation that has not run. Only `applyMutation` unwraps it, and it always applies `invalidates`. */

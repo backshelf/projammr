@@ -8,7 +8,6 @@ import {
 import {
   settings as sharingSettings,
   type ShareCommentPrivacy,
-  type ShareKind,
   type WhoMayInvite,
 } from "@workspace/settings/groups/project-sharing";
 import type { Sharelink } from "../schema/sharelinks.js";
@@ -16,22 +15,6 @@ import type { AssignableRole } from "./authorization.js";
 import { projectValues, resolveProjectValuesBatch } from "./settings.js";
 
 export type { DuplicateKeep };
-
-type SameUnion<A, B> = [A] extends [B]
-  ? [B] extends [A]
-    ? true
-    : false
-  : false;
-
-type Assert<T extends true> = T;
-
-/**
- * Compiles only while the share kinds the settings group offers are exactly the ones a share link is stored with.
- * @public the assertion is its own use, so the export only marks it as not dead.
- */
-export type ShareKindsMatchStorage = Assert<
-  SameUnion<ShareKind, Sharelink["shareType"]>
->;
 
 /**
  * Everything that shapes a project without being one of its rows: what a new

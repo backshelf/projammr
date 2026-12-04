@@ -77,20 +77,21 @@ describe("useParamWriter", () => {
     }
   });
 
-  it("strips Next.js router sentinels so Next.js syncs useSearchParams while keeping app history state", () => {
+  it("omits Next.js router sentinels so Next.js syncs useSearchParams while keeping app history state", () => {
     window.location.href = "https://projammr.test/project/5/track/10";
     const tree = ["root", { children: [] }];
     window.history.replaceState(
       {
         __NA: true,
         __PRIVATE_NEXTJS_INTERNALS_TREE: tree,
-        __pjEntry: "entry-42",
+        __pj: { entry: "entry-42" },
       },
       "",
       "/project/5/track/10"
     );
 
     const syncedUrls: string[] = [];
+    const passedStates: unknown[] = [];
     const origReplaceState = window.history.replaceState.bind(window.history);
     // Mirrors Next.js AppRouter's patched window.history.replaceState:
     // bails out when __NA or _N is set on `data`, otherwise copies internal
@@ -100,6 +101,7 @@ describe("useParamWriter", () => {
       unused: string,
       url?: string | URL | null
     ) {
+      passedStates.push(data);
       const record =
         data && typeof data === "object"
           ? (data as Record<string, unknown>)
@@ -124,6 +126,7 @@ describe("useParamWriter", () => {
         result.current.write({ studio: "overview", session: "812" });
       });
 
+      expect(passedStates).toEqual([{ __pj: { entry: "entry-42" } }]);
       expect(syncedUrls).toEqual([
         "/project/5/track/10?studio=overview&session=812",
       ]);
@@ -133,7 +136,7 @@ describe("useParamWriter", () => {
       expect(window.history.state).toEqual({
         __NA: true,
         __PRIVATE_NEXTJS_INTERNALS_TREE: tree,
-        __pjEntry: "entry-42",
+        __pj: { entry: "entry-42" },
       });
       expect(routerReplace).not.toHaveBeenCalled();
     } finally {

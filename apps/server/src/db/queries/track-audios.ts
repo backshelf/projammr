@@ -312,11 +312,15 @@ export async function bouncedFromOf(
 }
 
 /**
- * Attaches each version's bounce: the save it was rendered from and the commit
- * that recorded it. A version never bounced from a save carries null.
+ * Attaches each version's derived wire fields: the save/commit it was rendered
+ * from (`bouncedFrom`) and whether its analysis is still outstanding under the
+ * server's current `ANALYSIS_VERSION` (`analysisOutstanding`).
  */
-export async function withBouncedFrom<
-  A extends { bouncedFromSaveId: number | null },
+export async function hydrateTrackAudios<
+  A extends {
+    bouncedFromSaveId: number | null;
+    analysisVersion: number | null;
+  },
 >(audios: A[]) {
   const bounced = await bouncedFromOf(
     audios.flatMap((a) =>
@@ -329,6 +333,7 @@ export async function withBouncedFrom<
       audio.bouncedFromSaveId === null
         ? null
         : (bounced.get(audio.bouncedFromSaveId) ?? null),
+    analysisOutstanding: isOutstandingAnalysis(audio.analysisVersion),
   }));
 }
 
@@ -344,7 +349,7 @@ export async function getTrackAudios(trackId: number) {
   ]);
 
   return playableWithOwners(
-    await withBouncedFrom(audios),
+    await hydrateTrackAudios(audios),
     () => owners.get(trackId) ?? null
   );
 }
@@ -387,13 +392,13 @@ export async function getRecentTrackAudios(
   });
   const byId = new Map(audios.map((audio) => [audio.id, audio]));
   const ordered = ids.flatMap((id) => byId.get(id) ?? []);
-  const [owners, withBounced] = await Promise.all([
+  const [owners, hydrated] = await Promise.all([
     audioOwnersForTracks(ordered.map((a) => a.trackId)),
-    withBouncedFrom(ordered),
+    hydrateTrackAudios(ordered),
   ]);
 
   return {
-    audios: playableWithOwners(withBounced, (id) => owners.get(id) ?? null),
+    audios: playableWithOwners(hydrated, (id) => owners.get(id) ?? null),
     total,
   };
 }
@@ -790,7 +795,7 @@ const outstandingAnalysis = or(
 );
 
 /** The same rule as {@link outstandingAnalysis}, for a version already read into memory. */
-function isOutstandingAnalysis(analysisVersion: number | null): boolean {
+export function isOutstandingAnalysis(analysisVersion: number | null): boolean {
   return analysisVersion == null || analysisVersion < ANALYSIS_VERSION;
 }
 

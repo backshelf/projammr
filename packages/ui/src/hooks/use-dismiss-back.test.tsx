@@ -1,6 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { shallowUrl } from "@workspace/ui/lib/shallow-url";
 import { useDismissBack } from "./use-dismiss-back";
 
 function Probe({
@@ -16,10 +17,111 @@ function Probe({
   return null;
 }
 
+/**
+ * Simulates a real browser history stack + Next.js AppRouter history patch so
+ * tests can inspect every history entry (E0, E1, ...) across `pushState`,
+ * `replaceState`, and `history.back()` with real `popstate` dispatch.
+ */
+function installHistoryStack(
+  initialEntries: Array<{ url: string; state: unknown }>
+) {
+  const entries = initialEntries.map((e) => ({ ...e }));
+  let index = entries.length - 1;
+  const origPush = window.history.pushState.bind(window.history);
+  const origReplace = window.history.replaceState.bind(window.history);
+  const origBack = window.history.back.bind(window.history);
+  const syncedUrls: string[] = [];
+
+  const syncWindow = () => {
+    const current = entries[index]!;
+    origReplace(current.state, "", current.url);
+  };
+  syncWindow();
+
+  const copyNextInternal = (data: unknown) => {
+    const current = (entries[index]?.state ?? {}) as Record<string, unknown>;
+    const merged: Record<string, unknown> =
+      data && typeof data === "object"
+        ? { ...(data as Record<string, unknown>) }
+        : {};
+    if (current.__NA) merged.__NA = current.__NA;
+    if (current.__PRIVATE_NEXTJS_INTERNALS_TREE) {
+      merged.__PRIVATE_NEXTJS_INTERNALS_TREE =
+        current.__PRIVATE_NEXTJS_INTERNALS_TREE;
+    }
+    return merged;
+  };
+
+  window.history.pushState = (
+    data: unknown,
+    _unused: string,
+    url?: string | URL | null
+  ) => {
+    const record =
+      data && typeof data === "object"
+        ? (data as Record<string, unknown>)
+        : null;
+    const resolvedUrl = url != null ? String(url) : entries[index]!.url;
+    const nextState =
+      record?.__NA || record?._N ? data : copyNextInternal(data);
+    if (!record?.__NA && !record?._N && url) {
+      syncedUrls.push(resolvedUrl);
+    }
+    entries.splice(index + 1);
+    entries.push({ url: resolvedUrl, state: nextState });
+    index = entries.length - 1;
+    syncWindow();
+  };
+
+  window.history.replaceState = (
+    data: unknown,
+    _unused: string,
+    url?: string | URL | null
+  ) => {
+    const record =
+      data && typeof data === "object"
+        ? (data as Record<string, unknown>)
+        : null;
+    const resolvedUrl = url != null ? String(url) : entries[index]!.url;
+    const nextState =
+      record?.__NA || record?._N ? data : copyNextInternal(data);
+    if (!record?.__NA && !record?._N && url) {
+      syncedUrls.push(resolvedUrl);
+    }
+    entries[index] = { url: resolvedUrl, state: nextState };
+    syncWindow();
+  };
+
+  window.history.back = () => {
+    if (index <= 0) return;
+    index -= 1;
+    syncWindow();
+    window.dispatchEvent(
+      new PopStateEvent("popstate", { state: entries[index]!.state })
+    );
+  };
+
+  return {
+    entries,
+    get index() {
+      return index;
+    },
+    get current() {
+      return entries[index]!;
+    },
+    syncedUrls,
+    restore() {
+      window.history.pushState = origPush;
+      window.history.replaceState = origReplace;
+      window.history.back = origBack;
+    },
+  };
+}
+
 afterEach(() => {
   cleanup();
   unstubAllGlobals();
-  window.history.replaceState({}, "", "/");
+  window.history.replaceState(null, "", "/");
 });
 
 describe("useDismissBack", () => {
@@ -69,63 +171,62 @@ describe("useDismissBack", () => {
     expect(onDismiss2).not.toHaveBeenCalled();
   });
 
-  it("falls back to history.pushState preserving state and dismisses LIFO on popstate", () => {
+  it("falls back to shallowUrl.push preserving app state without leaking Next keys and dismisses LIFO on popstate", () => {
     stubGlobal("CloseWatcher", undefined);
-    window.history.replaceState({ __NA: true, __pjEntry: "e1" }, "", "/page");
+    window.location.href = "https://projammr.test/page";
+    const stack = installHistoryStack([
+      {
+        url: "/page",
+        state: { __NA: true, __pj: { entry: "e1" } },
+      },
+    ]);
 
-    const dismissA = mock(() => {});
-    const dismissB = mock(() => {});
+    try {
+      const dismissA = mock(() => {});
+      const dismissB = mock(() => {});
 
-    const view = render(
-      <>
-        <Probe open onDismiss={dismissA} />
-        <Probe open onDismiss={dismissB} />
-      </>
-    );
-
-    const topState = window.history.state as Record<string, unknown>;
-    expect(topState.__NA).toBe(true);
-    expect(topState.__pjEntry).toBe("e1");
-    expect(typeof topState.__pjDismiss).toBe("number");
-    const idB = topState.__pjDismiss as number;
-    const idA = idB - 1;
-
-    // Simulate first Back press landing on overlay A's state.
-    window.history.replaceState(
-      { __NA: true, __pjEntry: "e1", __pjDismiss: idA },
-      "",
-      "/page"
-    );
-    act(() => {
-      window.dispatchEvent(
-        new PopStateEvent("popstate", { state: window.history.state })
+      const view = render(
+        <>
+          <Probe open onDismiss={dismissA} />
+          <Probe open onDismiss={dismissB} />
+        </>
       );
-    });
-    expect(dismissB).toHaveBeenCalledTimes(1);
-    expect(dismissA).not.toHaveBeenCalled();
 
-    // Simulate second Back press landing back on the original page state.
-    window.history.replaceState({ __NA: true, __pjEntry: "e1" }, "", "/page");
-    act(() => {
-      window.dispatchEvent(
-        new PopStateEvent("popstate", { state: window.history.state })
-      );
-    });
-    expect(dismissA).toHaveBeenCalledTimes(1);
+      expect(stack.index).toBe(2);
+      const topState = window.history.state as Record<string, unknown>;
+      expect(topState.__NA).toBe(true);
+      expect(shallowUrl.readState()).toMatchObject({ entry: "e1" });
+      expect(typeof shallowUrl.readState().dismiss).toBe("number");
 
-    view.unmount();
+      // First Back press lands on overlay A's sentinel.
+      act(() => {
+        window.history.back();
+      });
+      expect(dismissB).toHaveBeenCalledTimes(1);
+      expect(dismissA).not.toHaveBeenCalled();
+
+      // Second Back press lands back on the original page entry.
+      act(() => {
+        window.history.back();
+      });
+      expect(dismissA).toHaveBeenCalledTimes(1);
+      expect(stack.index).toBe(0);
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+
+      view.unmount();
+    } finally {
+      stack.restore();
+    }
   });
 
   it("skips registration when enabled is false", () => {
     stubGlobal("CloseWatcher", undefined);
-    window.history.replaceState({ custom: 1 }, "", "/page");
+    window.history.replaceState({ __pj: { entry: "e1" } }, "", "/page");
 
     const onDismiss = mock(() => {});
     const view = render(<Probe open enabled={false} onDismiss={onDismiss} />);
 
-    expect(
-      (window.history.state as Record<string, unknown>).__pjDismiss
-    ).toBeUndefined();
+    expect(shallowUrl.readState().dismiss).toBeUndefined();
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
     });
@@ -133,48 +234,130 @@ describe("useDismissBack", () => {
     view.unmount();
   });
 
-  it("strips the sentinel in place instead of calling history.back when closing changed the URL", () => {
+  it("pops the sentinel and rewrites E0 when programmatic close clears overlay query params so Back leaves the page", () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href = "https://projammr.test/project/5/track/10";
+    const stack = installHistoryStack([
+      { url: "/project/5/track/all", state: { __NA: true } },
+      {
+        url: "/project/5/track/10",
+        state: { __NA: true, __pj: { entry: "e1" } },
+      },
+    ]);
+
+    try {
+      // Simulate opening Track Studio via shallow replaceState on E0.
+      shallowUrl.replace("/project/5/track/10?studio=overview&session=812");
+      expect(stack.current.url).toBe(
+        "/project/5/track/10?studio=overview&session=812"
+      );
+
+      const onDismiss = mock(() => {});
+      const view = render(<Probe open onDismiss={onDismiss} />);
+      // Sentinel E1 was pushed on top of E0.
+      expect(stack.index).toBe(2);
+      expect(typeof shallowUrl.readState().dismiss).toBe("number");
+
+      // Simulate switching tabs inside the drawer (shallow replace on E1).
+      shallowUrl.replace("/project/5/track/10?studio=history&session=812");
+
+      // Simulate clicking Close (✕): clears studio params on E1, then closes.
+      shallowUrl.replace("/project/5/track/10");
+      act(() => {
+        view.rerender(<Probe open={false} onDismiss={onDismiss} />);
+      });
+
+      // Sentinel E1 was popped and E0 now holds the bare track URL (no ?studio=).
+      expect(stack.index).toBe(1);
+      expect(window.location.pathname + window.location.search).toBe(
+        "/project/5/track/10"
+      );
+      expect(stack.entries[1]!.url).toBe("/project/5/track/10");
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+      expect(onDismiss).not.toHaveBeenCalled();
+
+      // Pressing Back now leaves the track page to /track/all instead of reopening Studio.
+      act(() => {
+        window.history.back();
+      });
+      expect(stack.index).toBe(0);
+      expect(window.location.pathname + window.location.search).toBe(
+        "/project/5/track/all"
+      );
+    } finally {
+      stack.restore();
+    }
+  });
+
+  it("also leaves E0 bare when opened directly via URL with ?studio=overview and closed with ✕", () => {
     stubGlobal("CloseWatcher", undefined);
     window.location.href =
       "https://projammr.test/project/5/track/10?studio=overview";
-    window.history.replaceState(
-      { __NA: true, __pjEntry: "e1" },
-      "",
-      "/project/5/track/10?studio=overview"
-    );
-
-    const back = mock(() => {});
-    const origBack = window.history.back;
-    window.history.back = back;
+    const stack = installHistoryStack([
+      { url: "/project/5/track/all", state: { __NA: true } },
+      {
+        url: "/project/5/track/10?studio=overview",
+        state: { __NA: true, __pj: { entry: "e1" } },
+      },
+    ]);
 
     try {
       const onDismiss = mock(() => {});
       const view = render(<Probe open onDismiss={onDismiss} />);
-      expect(
-        typeof (window.history.state as Record<string, unknown>).__pjDismiss
-      ).toBe("number");
+      expect(stack.index).toBe(2);
 
-      // Simulate URL-driven drawer closing by removing `?studio=overview`
-      // while preserving app state on the current entry, then closing.
-      window.history.replaceState(
-        window.history.state,
-        "",
-        "/project/5/track/10"
-      );
-      view.rerender(<Probe open={false} onDismiss={onDismiss} />);
+      // Closing clears ?studio=overview and closes the drawer.
+      shallowUrl.replace("/project/5/track/10");
+      act(() => {
+        view.rerender(<Probe open={false} onDismiss={onDismiss} />);
+      });
 
-      expect(back).not.toHaveBeenCalled();
+      expect(stack.index).toBe(1);
+      expect(stack.entries[1]!.url).toBe("/project/5/track/10");
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+
+      // Pressing Back goes straight to /track/all.
+      act(() => {
+        window.history.back();
+      });
+      expect(stack.index).toBe(0);
       expect(window.location.pathname + window.location.search).toBe(
-        "/project/5/track/10"
-      );
-      expect(
-        (window.history.state as Record<string, unknown>).__pjDismiss
-      ).toBeUndefined();
-      expect((window.history.state as Record<string, unknown>).__pjEntry).toBe(
-        "e1"
+        "/project/5/track/all"
       );
     } finally {
-      window.history.back = origBack;
+      stack.restore();
+    }
+  });
+
+  it("strips the sentinel in place without calling history.back when closing navigates to another pathname", () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href =
+      "https://projammr.test/project/5/track/10?studio=overview";
+    const stack = installHistoryStack([
+      {
+        url: "/project/5/track/10?studio=overview",
+        state: { __NA: true, __pj: { entry: "e1" } },
+      },
+    ]);
+
+    try {
+      const onDismiss = mock(() => {});
+      const view = render(<Probe open onDismiss={onDismiss} />);
+      expect(stack.index).toBe(1);
+
+      // Cross-pathname replace before unmount must NOT call history.back().
+      shallowUrl.replace("/project/5/track/10/session/812?standalone=1");
+      act(() => {
+        view.rerender(<Probe open={false} onDismiss={onDismiss} />);
+      });
+
+      expect(stack.index).toBe(1);
+      expect(window.location.pathname + window.location.search).toBe(
+        "/project/5/track/10/session/812?standalone=1"
+      );
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+    } finally {
+      stack.restore();
     }
   });
 });

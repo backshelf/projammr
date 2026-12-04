@@ -25,7 +25,7 @@
   ],
   "devDependencies": {
     "@workspace/typescript-config": "workspace:*",
-    "knip": "^6.51.0",
+    "knip": "^6.51.1",
     "prettier": "^3.10.2",
     "prettier-plugin-astro": "^1.1.2",
     "prettier-plugin-tailwindcss": "^0.8.1",

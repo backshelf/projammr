@@ -1,21 +1,25 @@
 # Reference: CI, Releases & GitHub Actions
 
-_Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agents/docker.md` and `docs/agents/testing.md`.
+_Updated 2026-12-04._ Split from `docs/agents/monorepo.md`. See also `docs/agents/docker.md` and `docs/agents/testing.md`.
 
-## Pull request & release CI (`ci.yml`)
+## Pull request, master push & release CI (`ci.yml`)
 
-`.github/workflows/ci.yml` runs on every pull request to `master`, and is called by `release.yml` on a tag (it
-declares `workflow_call`; the caller passes `secrets: inherit` or the `CI_*` secrets arrive empty). A pull request
-gets one job, `test-build`: the build, then every suite. The static jobs (`lint`, `format`, `typecheck`, `audit`)
-carry `if: github.event_name != 'pull_request'`, so they run for a release only; before that they are local gates
-(`bun .claude/scripts/run-gates.ts`). Actions minutes are the constraint: `ci.yml` does not run on a push to `master` (only `pages.yml` runs on pushes
-that touch site/docs inputs), and the browser suite, the app package and the upgrade check stay off pull requests. The images
+`.github/workflows/ci.yml` runs on every push to `master`, every pull request to `master`, and when `release.yml` calls
+it on a tag (it declares `workflow_call`; the caller passes `secrets: inherit` or the `CI_*` secrets arrive empty).
+Concurrency uses `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}`
+so PR pushes cancel stale runs while pushes to `master` finish. A pull request gets one job, `test-build`: the build,
+then every suite. The static jobs (`lint`, `format`, `typecheck`, `audit`) carry `if: github.event_name != 'pull_request'`,
+so they run on pushes to `master` and for releases; before a PR merges they are local gates
+(`bun .claude/scripts/run-gates.ts`). Actions minutes are the constraint: the browser suite, the app package and the
+upgrade check stay off pushes and pull requests. All third-party actions across `.github/workflows/` and
+`.github/actions/` are pinned by full 40-character commit SHA with the tag/branch as a trailing comment. The images
 are not built there; a Dockerfile or compose change is checked locally with
 `docker buildx bake -f docker-compose.yml -f docker-compose.build.yml api web` (the compose files need
 `BETTER_AUTH_SECRET` and `NOTES_MASTER_KEY` set to interpolate). All but `audit` share one composite action,
 `.github/actions/setup/action.yml` (installs Bun at the `packageManager`-pinned version,
 restores the Bun cache, installs Rust 1.97.1 with the wasm32 target, clippy and rustfmt through
-`dtolnay/rust-toolchain@master` (the `toolchain` input needs the `@master` ref), restores `Swatinem/rust-cache@v2`
+`dtolnay/rust-toolchain` pinned to a `master` commit SHA (the `toolchain` input needs the `master` line), restores
+`Swatinem/rust-cache`
 for the Rust workspaces, `packages/dsp/rust`, `packages/dit` and `apps/dit-app/src-tauri` (after the toolchain,
 because its key includes the rustc version), puts binaryen `version_116`'s `wasm-opt` on `PATH` unless the
 `wasm-opt` input is `"false"`, and runs `bun install --frozen-lockfile`).

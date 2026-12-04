@@ -1,6 +1,5 @@
 "use client";
 
-import { setProjectCookie } from "@/actions/cookie";
 import { acceptInvite } from "@/actions/members";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -54,7 +53,6 @@ export default function InviteFlow({
       toast.error(result.error);
       return;
     }
-    await setProjectCookie(result.projectId);
     toast.success("You've joined the project");
     router.replace(hrefFromParsedRoute({ kind: "project" }, result.projectId));
   };

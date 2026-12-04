@@ -15,7 +15,6 @@ const getInvitePreview = mock(async (): Promise<unknown> => ({
   expired: false,
 }));
 mock.module("@/actions/members", () => ({ acceptInvite, getInvitePreview }));
-mock.module("@/actions/cookie", () => ({ setProjectCookie: mock() }));
 mock.module("@/lib/server-data", () => ({
   cachedInstance: async () => ({
     registration: "closed",

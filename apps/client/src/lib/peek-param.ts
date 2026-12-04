@@ -1,3 +1,5 @@
+import { shallowUrl } from "@workspace/ui/lib/shallow-url";
+
 /**
  * The `peek` query param: the id of the row open in the side panel.
  *
@@ -79,7 +81,6 @@ export function writePeekToUrl(rowId: number | null): void {
   const next = url.pathname + url.search;
   if (next === window.location.pathname + window.location.search) return;
 
-  if (rowId == null)
-    window.history.replaceState(window.history.state, "", next);
-  else window.history.pushState(window.history.state, "", next);
+  if (rowId == null) shallowUrl.replace(next);
+  else shallowUrl.push(next);
 }

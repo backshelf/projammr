@@ -47,15 +47,17 @@ export const useCanvasRoot = () => use(CanvasRootContext);
  */
 export function ScrollRoot({
   pane,
+  routeKey,
   className,
   children,
 }: {
   pane?: string;
+  routeKey?: string;
   className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useScrollRestoration(ref, pane);
+  useScrollRestoration(ref, pane, routeKey);
 
   return (
     <CanvasRootProvider containerRef={ref}>

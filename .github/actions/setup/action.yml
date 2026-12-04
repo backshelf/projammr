@@ -10,9 +10,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: oven-sh/setup-bun@v2
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # No bun-version input: the action reads `packageManager` from package.json.
-    - uses: actions/cache@v6
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -21,7 +21,7 @@ runs:
     # app) pin in their rust-toolchain.toml, so rustup finds it installed rather than
     # fetching it again.
     - if: inputs.dsp == 'true'
-      uses: dtolnay/rust-toolchain@master
+      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
       with:
         toolchain: "1.97.1"
         targets: wasm32-unknown-unknown
@@ -29,7 +29,7 @@ runs:
     # The Rust workspaces: dsp, dit and the dit app. After the toolchain: the
     # cache key includes the rustc version.
     - if: inputs.dsp == 'true'
-      uses: Swatinem/rust-cache@v2
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       with:
         workspaces: |
           packages/dsp/rust

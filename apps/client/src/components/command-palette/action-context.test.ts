@@ -29,9 +29,8 @@ mock.module("@/actions/tracks", () => ({
   getTrackSummaries: mock(),
   getTrackLabels: mock(),
 }));
-const patchEntity = mock();
 const patchField = mock();
-mock.module("@/actions/patch-field", () => ({ patchEntity, patchField }));
+mock.module("@/actions/patch-field", () => ({ patchField }));
 const setEntityLabels = mock();
 const linkTracksToCollection = mock();
 mock.module("@/entities/mutations", () => ({

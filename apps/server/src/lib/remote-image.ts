@@ -1,6 +1,9 @@
 import { HTTPException } from "hono/http-exception";
+import type { LookupAddress } from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import http from "node:http";
+import https from "node:https";
+import { isIP, type LookupFunction } from "node:net";
 import { basename } from "node:path";
 import sharp from "sharp";
 import { instancePolicy, uploadLimitBytes } from "./instance-policy.js";
@@ -34,6 +37,7 @@ const MIME_EXTENSION: Record<string, string> = {
 };
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 type HostLookup = (hostname: string) => Promise<string[]>;
 
@@ -42,11 +46,18 @@ type FetchLike = (
   init?: RequestInit
 ) => Promise<Response>;
 
+type PinnedTransport = (
+  url: URL,
+  addresses: readonly string[],
+  init: { headers: Record<string, string>; signal: AbortSignal }
+) => Promise<Response>;
+
 type FetchRemoteImageOptions = {
   maxBytes?: number;
   allowedTypes?: readonly string[];
   timeoutMs?: number;
   fetch?: FetchLike;
+  transport?: PinnedTransport;
   lookup?: HostLookup;
 };
 
@@ -163,7 +174,15 @@ const defaultLookup: HostLookup = async (hostname) => {
   return records.map((record) => record.address);
 };
 
-async function assertPublicUrl(raw: string, lookup: HostLookup): Promise<URL> {
+type ResolvedTarget = {
+  url: URL;
+  addresses: string[];
+};
+
+async function assertPublicUrl(
+  raw: string,
+  lookup: HostLookup
+): Promise<ResolvedTarget> {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -192,25 +211,195 @@ async function assertPublicUrl(raw: string, lookup: HostLookup): Promise<URL> {
         message: "Image URL must point to a public address",
       });
     }
-    return parsed;
+    return { url: parsed, addresses: [host] };
   }
 
   let addresses: string[];
   try {
-    addresses = await lookup(host);
+    addresses = (await lookup(host)).map((addr) =>
+      addr.replace(/^\[|\]$/g, "")
+    );
   } catch {
     throw new HTTPException(400, {
       message: `Could not resolve image host "${host}"`,
     });
   }
 
-  if (addresses.length === 0 || addresses.some(isPrivateIp)) {
+  if (
+    addresses.length === 0 ||
+    addresses.some((addr) => isIP(addr) === 0 || isPrivateIp(addr))
+  ) {
     throw new HTTPException(400, {
       message: "Image URL must resolve to a public address",
     });
   }
 
-  return parsed;
+  return { url: parsed, addresses };
+}
+
+function createPinnedLookup(addresses: readonly string[]): LookupFunction {
+  const entries: LookupAddress[] = addresses.map((address) => ({
+    address,
+    family: isIP(address) === 6 ? 6 : 4,
+  }));
+
+  return (hostname, options, callback) => {
+    const cb = typeof options === "function" ? options : callback;
+    const opts = typeof options === "function" ? undefined : options;
+    const requestedFamily =
+      typeof opts === "number"
+        ? opts
+        : opts?.family === 4 || opts?.family === 6
+          ? opts.family
+          : undefined;
+
+    const matching = requestedFamily
+      ? entries.filter((entry) => entry.family === requestedFamily)
+      : entries;
+
+    if (matching.length === 0) {
+      const err = Object.assign(
+        new Error(`No pinned address for ${hostname}`),
+        { code: "ENOTFOUND" }
+      );
+      cb(err, "", 4);
+      return;
+    }
+
+    if (typeof opts === "object" && opts?.all) {
+      cb(null, matching);
+      return;
+    }
+
+    const first = matching[0]!;
+    cb(null, first.address, first.family);
+  };
+}
+
+/**
+ * Issues a single non-redirecting HTTP(S) GET pinned to the pre-validated
+ * `addresses`, preventing DNS rebinding between validation and connection while
+ * preserving the `Host` header, TLS SNI `servername`, and certificate hostname
+ * verification.
+ */
+export function pinnedFetch(
+  url: URL,
+  addresses: readonly string[],
+  init: { headers: Record<string, string>; signal: AbortSignal }
+): Promise<Response> {
+  const isHttps = url.protocol === "https:";
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const port = url.port ? Number(url.port) : isHttps ? 443 : 80;
+  const path = `${url.pathname}${url.search}`;
+  const headers: http.OutgoingHttpHeaders = {
+    ...init.headers,
+    Host: url.host,
+  };
+  const lookup = createPinnedLookup(addresses);
+
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const onResponse = (res: http.IncomingMessage) => {
+      if (settled) {
+        res.destroy();
+        return;
+      }
+      settled = true;
+
+      const responseHeaders = new Headers();
+      for (const [key, value] of Object.entries(res.headers)) {
+        if (value === undefined) continue;
+        if (Array.isArray(value)) {
+          for (const item of value) responseHeaders.append(key, item);
+        } else {
+          responseHeaders.set(key, value);
+        }
+      }
+
+      const status = res.statusCode ?? 500;
+      if (NULL_BODY_STATUSES.has(status)) {
+        res.resume();
+        resolve(new Response(null, { status, headers: responseHeaders }));
+        return;
+      }
+
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          let closed = false;
+          const closeOnce = () => {
+            if (closed) return;
+            closed = true;
+            controller.close();
+          };
+          const errorOnce = (err: unknown) => {
+            if (closed) return;
+            closed = true;
+            controller.error(err);
+          };
+          res.on("data", (chunk: Buffer) => {
+            if (closed) return;
+            controller.enqueue(
+              new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+            );
+          });
+          res.on("end", closeOnce);
+          res.on("error", errorOnce);
+          res.on("aborted", () =>
+            errorOnce(new Error("Remote image response aborted"))
+          );
+          res.on("close", () => {
+            if (!res.complete) {
+              errorOnce(new Error("Remote image response truncated"));
+            }
+          });
+        },
+        cancel() {
+          res.destroy();
+          req.destroy();
+        },
+      });
+
+      resolve(new Response(body, { status, headers: responseHeaders }));
+    };
+
+    const req = isHttps
+      ? https.request(
+          {
+            hostname: host,
+            port,
+            path,
+            method: "GET",
+            headers,
+            agent: false,
+            lookup,
+            signal: init.signal,
+            servername: isIP(host) === 0 ? host : undefined,
+          },
+          onResponse
+        )
+      : http.request(
+          {
+            hostname: host,
+            port,
+            path,
+            method: "GET",
+            headers,
+            agent: false,
+            lookup,
+            signal: init.signal,
+          },
+          onResponse
+        );
+
+    req.on("error", fail);
+    req.end();
+  });
 }
 
 function filenameFromDisposition(header: string | null): string | null {
@@ -368,21 +557,29 @@ export async function fetchRemoteImage(
   const maxBytes = options.maxBytes ?? uploadLimitBytes(policy);
   const allowedTypes = options.allowedTypes ?? policy.limits.imageTypes;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const fetchFn = options.fetch ?? globalThis.fetch;
   const lookup = options.lookup ?? defaultLookup;
+  const transport: PinnedTransport =
+    options.transport ??
+    (options.fetch
+      ? (url, _addresses, init) =>
+          options.fetch!(url.toString(), {
+            method: "GET",
+            redirect: "manual",
+            signal: init.signal,
+            headers: init.headers,
+          })
+      : pinnedFetch);
 
-  let current = await assertPublicUrl(rawUrl, lookup);
+  let target = await assertPublicUrl(rawUrl, lookup);
   let response: Response | null = null;
   const signal = AbortSignal.timeout(timeoutMs);
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     let res: Response;
     try {
-      res = await fetchFn(current.toString(), {
-        method: "GET",
-        redirect: "manual",
+      res = await transport(target.url, target.addresses, {
+        headers: { ...REMOTE_IMAGE_HEADERS },
         signal,
-        headers: REMOTE_IMAGE_HEADERS,
       });
     } catch {
       throw new HTTPException(400, {
@@ -403,8 +600,8 @@ export async function fetchRemoteImage(
           message: "Image URL exceeded maximum redirects",
         });
       }
-      current = await assertPublicUrl(
-        new URL(location, current).toString(),
+      target = await assertPublicUrl(
+        new URL(location, target.url).toString(),
         lookup
       );
       continue;
@@ -435,7 +632,7 @@ export async function fetchRemoteImage(
     kind: "bytes",
     bytes,
     name: deriveFilename(
-      current,
+      target.url,
       response.headers.get("content-disposition"),
       mime
     ),

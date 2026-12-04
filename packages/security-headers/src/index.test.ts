@@ -14,6 +14,8 @@ describe("securityHeaders", () => {
     expect(SECURITY_HEADERS).toEqual({
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "frame-ancestors 'none'",
       [CSP]: POLICY_WITHOUT_HASHES,
     });
     expect(securityHeaders()).toEqual(SECURITY_HEADERS);
@@ -30,6 +32,8 @@ describe("securityHeaders", () => {
     );
     expect(headers["X-Content-Type-Options"]).toBe("nosniff");
     expect(headers["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
+    expect(headers["X-Frame-Options"]).toBe("DENY");
+    expect(headers["Content-Security-Policy"]).toBe("frame-ancestors 'none'");
     expect(Object.keys(headers)).toEqual(Object.keys(SECURITY_HEADERS));
   });
 });

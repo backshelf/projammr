@@ -39,6 +39,7 @@ describe("ENTITY_COMMANDS", () => {
       ["comment-on-audio", "comment"],
       ["upload-audio", "upload"],
       ["delete-track", "delete"],
+      ["toggle-track-studio", "studio"],
     ] as const;
 
     for (const [id, name] of controls) {
@@ -54,6 +55,10 @@ describe("ENTITY_COMMANDS", () => {
       expect(handler).toHaveBeenCalledTimes(1);
       expect(other).not.toHaveBeenCalled();
     }
+
+    const studio = ENTITY_COMMANDS.find((c) => c.id === "toggle-track-studio");
+    expect(studio?.keys).toEqual(["w"]);
+    expect(studio?.alsoIn).toEqual(["track-studio"]);
   });
 
   it("gates and navigates running-order neighbours and stays silent at ends", () => {

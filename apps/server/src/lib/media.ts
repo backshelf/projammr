@@ -389,18 +389,22 @@ function spawnFfmpeg(
   args: string[],
   { signal, deadlineMs }: { signal?: AbortSignal; deadlineMs: number }
 ) {
-  const timeoutSignal = AbortSignal.timeout(deadlineMs);
-  const combined = signal
-    ? AbortSignal.any([signal, timeoutSignal])
-    : timeoutSignal;
   if (signal?.aborted) {
     throw new DOMException("aborted before ffmpeg started", "AbortError");
   }
-  if (timeoutSignal.aborted) {
+  if (deadlineMs <= 0) {
     throw new MediaTimeoutError(
       `ffmpeg exceeded ${deadlineMs}ms deadline before starting`
     );
   }
+  const timeoutController = new AbortController();
+  const timeoutTimer = setTimeout(() => timeoutController.abort(), deadlineMs);
+  timeoutTimer.unref();
+  const timeoutSignal = timeoutController.signal;
+  const combined = signal
+    ? AbortSignal.any([signal, timeoutSignal])
+    : timeoutSignal;
+
   const child = spawn(FFMPEG_PATH, args, { stdio: ["ignore", "pipe", "pipe"] });
   if (process.platform === "linux" && child.pid !== undefined) {
     try {
@@ -409,7 +413,14 @@ function spawnFfmpeg(
       // Child may have already exited or the container policy may disallow renicing.
     }
   }
-  const onAbort = () => child.kill("SIGKILL");
+  const onAbort = () => {
+    child.kill("SIGKILL");
+    // Destroying both pipes unblocks `for await (const chunk of child.stdout)`
+    // and lets `"close"` fire immediately on Windows even when the killed
+    // child's stdio handle would otherwise linger.
+    child.stdout.destroy();
+    child.stderr.destroy();
+  };
   combined.addEventListener("abort", onAbort, { once: true });
 
   const stderr = ffmpegStderr();
@@ -430,8 +441,11 @@ function spawnFfmpeg(
     durationMs: stderr.durationMs,
     stderrTail: stderr.text,
     exit,
-    /** Detaches `onAbort`; call once the caller's own stdout loop is done. */
-    cleanup: () => combined.removeEventListener("abort", onAbort),
+    /** Detaches `onAbort` and clears the deadline timer; call once the caller's own stdout loop is done. */
+    cleanup: () => {
+      clearTimeout(timeoutTimer);
+      combined.removeEventListener("abort", onAbort);
+    },
   };
 }
 
@@ -646,9 +660,14 @@ export async function decodeInto(
         }
       }
     }
-  } catch (error) {
+  } catch {
     child.kill("SIGKILL");
-    if (signal?.aborted) throw error;
+    child.stdout.destroy();
+    child.stderr.destroy();
+    await exit;
+    if (signal?.aborted) {
+      throw new DOMException("decode aborted", "AbortError");
+    }
     if (timedOut()) {
       throw new MediaTimeoutError(
         `decoding ${path} exceeded ${decodeDeadlineMs}ms deadline`
@@ -658,6 +677,7 @@ export async function decodeInto(
   } finally {
     cleanup();
   }
+  const code = await exit;
   if (signal?.aborted) {
     throw new DOMException("decode aborted", "AbortError");
   }
@@ -666,7 +686,7 @@ export async function decodeInto(
       `decoding ${path} exceeded ${decodeDeadlineMs}ms deadline`
     );
   }
-  if ((await exit) !== 0) return null;
+  if (code !== 0) return null;
   session.finish();
   return frames;
 }
@@ -755,11 +775,17 @@ export async function convertAudio(
         }
       }
     }
-  } catch (error) {
+  } catch {
     // A stream error unrelated to a cancel still leaves the child to be
-    // reaped below by its exit code; a cancel or deadline rethrows directly.
+    // reaped below by its exit code; a cancel or deadline rethrows once the
+    // process has exited so callers can unlink partial outputs on Windows.
     child.kill("SIGKILL");
-    if (signal?.aborted) throw error;
+    child.stdout.destroy();
+    child.stderr.destroy();
+    await exit;
+    if (signal?.aborted) {
+      throw new DOMException("convert aborted", "AbortError");
+    }
     if (timedOut()) {
       throw new MediaTimeoutError(
         `converting ${input} exceeded ${convertDeadlineMs}ms deadline`
@@ -768,6 +794,7 @@ export async function convertAudio(
   } finally {
     cleanup();
   }
+  const code = await exit;
   if (signal?.aborted) {
     throw new DOMException("convert aborted", "AbortError");
   }
@@ -776,7 +803,6 @@ export async function convertAudio(
       `converting ${input} exceeded ${convertDeadlineMs}ms deadline`
     );
   }
-  const code = await exit;
   if (code !== 0) {
     throw new Error(
       `ffmpeg could not convert ${input}: ${stderrTail().trim()}`

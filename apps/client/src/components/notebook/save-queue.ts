@@ -63,16 +63,26 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
     if (!identity && !patch.body) return Promise.resolve();
     dirty = null;
     set("saving");
-    inFlight = (async () => {
-      const res = identity
-        ? await deps.save(identity.id, identity.version, patch)
-        : await deps.create({
-            trackId: draft.trackId,
-            body: patch.body!,
-            lyricsMode: patch.lyricsMode ?? draft.lyricsMode,
-          });
+    let finished = false;
+    const run = (async () => {
+      let res: Result<NoteDetail>;
+      try {
+        res = identity
+          ? await deps.save(identity.id, identity.version, patch)
+          : await deps.create({
+              trackId: draft.trackId,
+              body: patch.body!,
+              lyricsMode: patch.lyricsMode ?? draft.lyricsMode,
+            });
+      } catch {
+        dirty = merge(patch, dirty); // keep the edit; retry on the next change
+        set("error");
+        return;
+      } finally {
+        finished = true;
+        inFlight = null;
+      }
       const created = !identity;
-      inFlight = null;
       if (res.data) {
         identity = { id: res.data.id, version: res.data.version };
         deps.onSaved(res.data, created);
@@ -88,7 +98,8 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
         set("error");
       }
     })();
-    return inFlight;
+    if (!finished) inFlight = run;
+    return run;
   };
 
   const queue = (patch: NoteEdit, delayMs: number) => {

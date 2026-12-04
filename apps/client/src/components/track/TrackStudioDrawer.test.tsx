@@ -8,6 +8,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import * as clientApi from "@/lib/client-api";
+import { ENTITY_COMMANDS } from "@/components/commands/entity";
+import { EntitySurfaceProvider } from "@/components/commands/entity-surface";
+import {
+  CommandRegistry,
+  ModalScopeBridge,
+} from "@/components/commands/provider";
+import type { ActionContext } from "@/components/commands/types";
 import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { fromCommitHref } from "@/components/track-audio/version-rows";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
@@ -96,8 +103,16 @@ mock.module("@/actions/sessions", () => ({
   setSessionMain: setSessionMainMock,
 }));
 
-const sessionPatchMock = mock(async () => ({ id: 812 }));
-const sessionRemoveMock = mock(async () => ({ ok: true }));
+const sessionPatchMock = mock<
+  (
+    api: unknown,
+    id: number,
+    body: Record<string, unknown>
+  ) => Promise<{ id: number }>
+>(async () => ({ id: 812 }));
+const sessionRemoveMock = mock<
+  (api: unknown, id: number) => Promise<{ ok: boolean }>
+>(async () => ({ ok: true }));
 mock.module("@/entities/api", () => ({
   ENTITY_API: {
     session: {
@@ -351,6 +366,16 @@ mock.module("@/lib/client-api", () => ({
 
 const { TrackStudioDrawer } = await import("./TrackStudioDrawer");
 
+mock.module("next/dynamic", () => ({
+  default: () => TrackStudioDrawer,
+}));
+
+const { TrackStudioDrawerHost } = await import("./TrackStudioDrawerHost");
+
+const COMMAND_CONTEXT = {
+  router: { push: routerPush, refresh: routerRefresh },
+} as unknown as ActionContext;
+
 const STUDIO_PROP: GetTrack["studio"] = {
   sessionCount: 1,
   commitCount: 1,
@@ -373,7 +398,15 @@ function Wrapper({ children }: { children: ReactNode }) {
   return (
     <PoliciesProvider policies={DEFAULT_POLICIES}>
       <CopyTextProvider>
-        <TooltipProvider>{children}</TooltipProvider>
+        <TooltipProvider>
+          <CommandRegistry commands={ENTITY_COMMANDS} context={COMMAND_CONTEXT}>
+            <ModalScopeBridge>
+              <EntitySurfaceProvider previousHref={null} nextHref={null}>
+                {children}
+              </EntitySurfaceProvider>
+            </ModalScopeBridge>
+          </CommandRegistry>
+        </TooltipProvider>
       </CopyTextProvider>
     </PoliciesProvider>
   );
@@ -436,23 +469,29 @@ describe("TrackStudioDrawer", () => {
     expect(getProjectSamplesMock).not.toHaveBeenCalled();
   });
 
-  it("opens on overview with the w shortcut outside editable inputs without triggering router.replace", () => {
+  it("toggles Track Studio with the w command outside editable inputs without triggering router.replace", async () => {
     const historyUrls: string[] = [];
     const origReplaceState = window.history.replaceState.bind(window.history);
+    let rerenderHost: (() => void) | null = null;
     window.history.replaceState = ((
       data: unknown,
       unused: string,
       url?: string | URL | null
     ) => {
-      if (typeof url === "string") historyUrls.push(url);
+      if (typeof url === "string") {
+        historyUrls.push(url);
+        const qIdx = url.indexOf("?");
+        currentSearch = qIdx >= 0 ? url.slice(qIdx + 1) : "";
+      }
       origReplaceState(data, unused, url);
+      rerenderHost?.();
     }) as typeof window.history.replaceState;
 
     try {
-      const { container } = render(
+      const view = render(
         <div>
           <input aria-label="Track note" />
-          <TrackStudioDrawer
+          <TrackStudioDrawerHost
             projectId={5}
             trackId={10}
             trackTitle="Nightfall"
@@ -463,16 +502,45 @@ describe("TrackStudioDrawer", () => {
         </div>,
         { wrapper: Wrapper }
       );
+      rerenderHost = () =>
+        view.rerender(
+          <div>
+            <input aria-label="Track note" />
+            <TrackStudioDrawerHost
+              projectId={5}
+              trackId={10}
+              trackTitle="Nightfall"
+              studio={STUDIO_PROP}
+              canEdit={true}
+              viewerId="u1"
+            />
+          </div>
+        );
 
-      const input = container.querySelector("input")!;
+      const input = view.container.querySelector("input")!;
+      input.focus();
       fireEvent.keyDown(input, { key: "w" });
       expect(historyUrls).toEqual([]);
       expect(replaceCalls).toEqual([]);
 
-      fireEvent.keyDown(window, { key: "w" });
+      input.blur();
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "w" });
+      });
       expect(historyUrls).toEqual([
         "/project/5/track/10?studio=overview&session=812",
       ]);
+      expect(replaceCalls).toEqual([]);
+
+      await waitFor(() => {
+        expect(screen.getByText("128 BPM")).toBeTruthy();
+      });
+
+      // Pressing `w` again while the drawer is open toggles it closed via TRACK_STUDIO_SCOPE.
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "w" });
+      });
+      expect(historyUrls.at(-1)).toBe("/project/5/track/10");
       expect(replaceCalls).toEqual([]);
     } finally {
       window.history.replaceState = origReplaceState;
@@ -1030,5 +1098,296 @@ describe("TrackStudioDrawer", () => {
     expect(
       document.querySelectorAll('[data-slot="sheet-handle"]')
     ).toHaveLength(1);
+  });
+
+  it("does not reopen on browser Back after closing with Close button when CloseWatcher is unavailable", async () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href = "https://projammr.test/project/5/track/10";
+
+    const entries: Array<{ url: string; state: unknown }> = [
+      { url: "/project/5/track/all", state: { __NA: true } },
+      { url: "/project/5/track/10", state: { __NA: true } },
+    ];
+    let index = 1;
+    const origPush = window.history.pushState.bind(window.history);
+    const origReplace = window.history.replaceState.bind(window.history);
+    const origBack = window.history.back.bind(window.history);
+
+    let rerenderDrawer: (() => void) | null = null;
+    const syncWindow = () => {
+      const cur = entries[index]!;
+      origReplace(cur.state, "", cur.url);
+      const parsed = new URL(cur.url, window.location.origin);
+      currentSearch = parsed.search.replace(/^\?/, "");
+    };
+    syncWindow();
+
+    const copyNext = (data: unknown) => {
+      const cur = (entries[index]?.state ?? {}) as Record<string, unknown>;
+      const merged: Record<string, unknown> =
+        data && typeof data === "object"
+          ? { ...(data as Record<string, unknown>) }
+          : {};
+      if (cur.__NA) merged.__NA = cur.__NA;
+      return merged;
+    };
+
+    window.history.pushState = (
+      data: unknown,
+      _unused: string,
+      url?: string | URL | null
+    ) => {
+      const nextUrl = url != null ? String(url) : entries[index]!.url;
+      entries.splice(index + 1);
+      entries.push({ url: nextUrl, state: copyNext(data) });
+      index = entries.length - 1;
+      syncWindow();
+    };
+    window.history.replaceState = (
+      data: unknown,
+      _unused: string,
+      url?: string | URL | null
+    ) => {
+      const nextUrl = url != null ? String(url) : entries[index]!.url;
+      entries[index] = { url: nextUrl, state: copyNext(data) };
+      syncWindow();
+      rerenderDrawer?.();
+    };
+    window.history.back = () => {
+      if (index <= 0) return;
+      index -= 1;
+      syncWindow();
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: entries[index]!.state })
+      );
+      rerenderDrawer?.();
+    };
+
+    try {
+      currentSearch = "";
+      const view = render(
+        <TrackStudioDrawerHost
+          projectId={5}
+          trackId={10}
+          trackTitle="Nightfall"
+          studio={STUDIO_PROP}
+          canEdit={true}
+          viewerId="u1"
+        />,
+        { wrapper: Wrapper }
+      );
+      rerenderDrawer = () =>
+        view.rerender(
+          <TrackStudioDrawerHost
+            projectId={5}
+            trackId={10}
+            trackTitle="Nightfall"
+            studio={STUDIO_PROP}
+            canEdit={true}
+            viewerId="u1"
+          />
+        );
+
+      // Open drawer with `w` hotkey.
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "w" });
+      });
+      await waitFor(() => {
+        expect(screen.getByText("128 BPM")).toBeTruthy();
+      });
+      // History has [track/all, E0 (?studio=overview), E1 (dismiss sentinel)].
+      expect(index).toBe(2);
+
+      // Close drawer via Close button.
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      });
+      // Sentinel is popped and E0 is rewritten to bare /project/5/track/10.
+      expect(index).toBe(1);
+      expect(window.location.pathname + window.location.search).toBe(
+        "/project/5/track/10"
+      );
+
+      // Pressing Back leaves the track page to /track/all instead of reopening Studio.
+      await act(async () => {
+        window.history.back();
+      });
+      expect(index).toBe(0);
+      expect(window.location.pathname + window.location.search).toBe(
+        "/project/5/track/all"
+      );
+    } finally {
+      window.history.pushState = origPush;
+      window.history.replaceState = origReplace;
+      window.history.back = origBack;
+    }
+  });
+
+  it("toggles main via setSessionMain without calling router.refresh() a second time and refetches from server", async () => {
+    const unstarredRow: Session = { ...BASE_SESSION_ROW, main: false };
+    const unstarredDetail: GetSession = { ...SESSION_DETAIL, main: false };
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+
+      const mainButton = await screen.findByRole("button", {
+        name: "Main set",
+      });
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(1);
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+
+      getTrackSessionsMock.mockImplementationOnce(async () => [unstarredRow]);
+      getSessionMock.mockImplementationOnce(async () => unstarredDetail);
+
+      fireEvent.click(mainButton);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Make main" })).toBeTruthy();
+      });
+      expect(setSessionMainMock).toHaveBeenCalledWith(812, false);
+      expect(routerRefresh).not.toHaveBeenCalled();
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(2);
+      expect(getSessionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
+      getSessionMock.mockImplementation(async () => SESSION_DETAIL);
+    }
+  });
+
+  it("renames a session through useMutate() and updates from track-sessions refetch rather than hand-patching", async () => {
+    const serverName = "ServerCanonical_v5.als";
+    const renamedRow: Session = { ...BASE_SESSION_ROW, name: serverName };
+    const renamedDetail: GetSession = { ...SESSION_DETAIL, name: serverName };
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+      await screen.findByText("128 BPM");
+
+      fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /Edit set details/ })
+      );
+
+      const input = await screen.findByPlaceholderText("Set name");
+      fireEvent.change(input, { target: { value: "TypedName_v5.als" } });
+
+      getTrackSessionsMock.mockImplementationOnce(async () => [renamedRow]);
+      getSessionMock.mockImplementationOnce(async () => renamedDetail);
+
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => {
+        expect(screen.getByText(serverName)).toBeTruthy();
+      });
+      expect(screen.queryByText("TypedName_v5.als")).toBeNull();
+      expect(sessionPatchMock).toHaveBeenCalledTimes(1);
+      expect(sessionPatchMock.mock.calls[0]?.slice(1)).toEqual([
+        812,
+        { name: "TypedName_v5.als" },
+      ]);
+      expect(routerRefresh).toHaveBeenCalledTimes(1);
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(2);
+      expect(getSessionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
+      getSessionMock.mockImplementation(async () => SESSION_DETAIL);
+    }
+  });
+
+  it("unlinks a session through useMutate() and selects the next session from the refetched server list", async () => {
+    const secondRow: Session = {
+      ...BASE_SESSION_ROW,
+      id: 813,
+      name: "Sunrise_v1.als",
+      main: false,
+    };
+    const historyUrls: string[] = [];
+    const origReplaceState = window.history.replaceState.bind(window.history);
+    window.history.replaceState = ((
+      data: unknown,
+      unused: string,
+      url?: string | URL | null
+    ) => {
+      if (typeof url === "string") historyUrls.push(url);
+      origReplaceState(data, unused, url);
+    }) as typeof window.history.replaceState;
+
+    getTrackSessionsMock
+      .mockImplementationOnce(async () => [BASE_SESSION_ROW, secondRow])
+      .mockImplementationOnce(async () => [secondRow]);
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+      await screen.findByText("128 BPM");
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /Unlink from this track/ })
+      );
+
+      await waitFor(() => {
+        expect(historyUrls).toContain(
+          "/project/5/track/10?studio=overview&session=813"
+        );
+      });
+      expect(sessionPatchMock).toHaveBeenCalledTimes(1);
+      expect(sessionPatchMock.mock.calls[0]?.slice(1)).toEqual([
+        812,
+        { trackId: null, main: false },
+      ]);
+      expect(routerRefresh).toHaveBeenCalledTimes(1);
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(2);
+      // Must not refetch the unlinked session detail.
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState = origReplaceState;
+      getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
+    }
+  });
+
+  it("deletes the last session through useMutate() and closes the drawer when the refetched list is empty", async () => {
+    const historyUrls: string[] = [];
+    const origReplaceState = window.history.replaceState.bind(window.history);
+    window.history.replaceState = ((
+      data: unknown,
+      unused: string,
+      url?: string | URL | null
+    ) => {
+      if (typeof url === "string") historyUrls.push(url);
+      origReplaceState(data, unused, url);
+    }) as typeof window.history.replaceState;
+
+    getTrackSessionsMock
+      .mockImplementationOnce(async () => [BASE_SESSION_ROW])
+      .mockImplementationOnce(async () => []);
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+      await screen.findByText("128 BPM");
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /Delete session/ })
+      );
+      const confirmBtn = await screen.findByRole("button", {
+        name: "Delete session",
+      });
+      fireEvent.click(confirmBtn);
+
+      await waitFor(() => {
+        expect(historyUrls).toContain("/project/5/track/10");
+      });
+      expect(sessionRemoveMock).toHaveBeenCalledTimes(1);
+      expect(sessionRemoveMock.mock.calls[0]?.slice(1)).toEqual([812]);
+      expect(routerRefresh).toHaveBeenCalledTimes(1);
+      expect(getTrackSessionsMock).toHaveBeenCalledTimes(2);
+      // Must not refetch the deleted session detail.
+      expect(getSessionMock).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState = origReplaceState;
+      getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
+    }
   });
 });

@@ -15,3 +15,34 @@ export function loaded<T>(result: T | ActionError): T {
   if (isNotFound(result)) notFound();
   throw new Error(result.error);
 }
+
+type ProjectOwned = {
+  projectId: number;
+  trackId?: number | null;
+  collections?: readonly { id: number }[] | null;
+  track?: { collections?: readonly { id: number }[] | null } | null;
+};
+
+/**
+ * Unwraps a project-scoped read and verifies it belongs to the URL's project
+ * (and, when the URL names a parent collection or track, that the row sits
+ * under that parent). Any mismatch renders the segment's not-found state.
+ */
+export function loadedInProject<T extends ProjectOwned>(
+  result: T | ActionError,
+  projectId: number,
+  parents?: { collectionId?: number; trackId?: number }
+): T {
+  const entity = loaded(result);
+  if (entity.projectId !== projectId) notFound();
+  if (parents?.trackId !== undefined && entity.trackId !== parents.trackId) {
+    notFound();
+  }
+  if (parents?.collectionId !== undefined) {
+    const collections = entity.collections ?? entity.track?.collections;
+    if (!collections?.some((c) => c.id === parents.collectionId)) {
+      notFound();
+    }
+  }
+  return entity;
+}

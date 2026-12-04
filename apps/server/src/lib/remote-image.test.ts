@@ -1,9 +1,12 @@
 import { describe, expect, it } from "bun:test";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import sharp from "sharp";
 import {
   decodeBase64Image,
   fetchRemoteImage,
   isPrivateIp,
+  pinnedFetch,
 } from "./remote-image.js";
 
 async function makeImageBytes(format: "jpeg" | "png" | "webp" = "jpeg") {
@@ -217,6 +220,126 @@ describe("fetchRemoteImage", () => {
           }),
       })
     ).rejects.toThrow(/Unsupported image type/);
+  });
+
+  it("pins each hop to the validated IP so DNS rebinding between check and connect cannot reach a private IP", async () => {
+    const jpeg = await makeImageBytes("jpeg");
+    let rebindCalls = 0;
+    const seenPins: { url: string; addresses: readonly string[] }[] = [];
+
+    const result = await fetchRemoteImage(
+      "https://rebind.example.com/art.jpg",
+      {
+        lookup: async () => {
+          rebindCalls++;
+          // Simulates a 0-TTL DNS rebinding attack: public IP on validation,
+          // loopback on any second resolution.
+          return rebindCalls === 1 ? ["93.184.216.34"] : ["127.0.0.1"];
+        },
+        transport: async (url, addresses) => {
+          seenPins.push({ url: url.toString(), addresses });
+          return new Response(Buffer.from(jpeg), { status: 200 });
+        },
+      }
+    );
+
+    expect(rebindCalls).toBe(1);
+    expect(seenPins).toEqual([
+      {
+        url: "https://rebind.example.com/art.jpg",
+        addresses: ["93.184.216.34"],
+      },
+    ]);
+    expect(result.type).toBe("image/jpeg");
+  });
+
+  it("re-validates and pins each redirect hop independently and blocks a host that rebinds on redirect", async () => {
+    const png = await makeImageBytes("png");
+    const counts = new Map<string, number>();
+    const seenPins: { host: string; addresses: readonly string[] }[] = [];
+
+    const result = await fetchRemoteImage("https://cdn.example.com/start", {
+      lookup: async (host) => {
+        const n = (counts.get(host) ?? 0) + 1;
+        counts.set(host, n);
+        if (host === "cdn.example.com") {
+          return n === 1 ? ["93.184.216.34"] : ["127.0.0.1"];
+        }
+        return n === 1 ? ["93.184.216.35"] : ["127.0.0.1"];
+      },
+      transport: async (url, addresses) => {
+        seenPins.push({ host: url.hostname, addresses });
+        if (url.hostname === "cdn.example.com") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://media.example.com/final.png" },
+          });
+        }
+        return new Response(Buffer.from(png), { status: 200 });
+      },
+    });
+
+    expect(seenPins).toEqual([
+      { host: "cdn.example.com", addresses: ["93.184.216.34"] },
+      { host: "media.example.com", addresses: ["93.184.216.35"] },
+    ]);
+    expect(result.type).toBe("image/png");
+
+    // If the same host rebinds to loopback before a self-redirect hop, the
+    // second hop is rejected before connecting.
+    let selfHopCalls = 0;
+    let transportCalls = 0;
+    await expect(
+      fetchRemoteImage("https://flip.example.com/hop1", {
+        lookup: async () => {
+          selfHopCalls++;
+          return selfHopCalls === 1 ? ["93.184.216.34"] : ["127.0.0.1"];
+        },
+        transport: async () => {
+          transportCalls++;
+          return new Response(null, {
+            status: 302,
+            headers: { location: "/hop2" },
+          });
+        },
+      })
+    ).rejects.toThrow(/public address/);
+    expect(transportCalls).toBe(1);
+  });
+
+  it("connects via pinnedFetch strictly to the pinned IP while sending the original Host header", async () => {
+    const jpeg = await makeImageBytes("jpeg");
+    let seenHost = "";
+    const server = http.createServer((req, res) => {
+      seenHost = req.headers.host ?? "";
+      res.writeHead(200, { "content-type": "image/jpeg" });
+      res.end(Buffer.from(jpeg));
+    });
+
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    try {
+      const { port } = server.address() as AddressInfo;
+      // `.invalid` is guaranteed unresolvable in DNS (RFC 2606), proving
+      // pinnedFetch connects directly to the pinned address without a second
+      // DNS lookup.
+      const res = await pinnedFetch(
+        new URL(`http://rebind.invalid:${port}/cover.jpg`),
+        ["127.0.0.1"],
+        {
+          headers: { Accept: "image/*" },
+          signal: AbortSignal.timeout(5_000),
+        }
+      );
+
+      expect(res.status).toBe(200);
+      expect(seenHost).toBe(`rebind.invalid:${port}`);
+      const body = new Uint8Array(await res.arrayBuffer());
+      expect(body.byteLength).toBe(jpeg.byteLength);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

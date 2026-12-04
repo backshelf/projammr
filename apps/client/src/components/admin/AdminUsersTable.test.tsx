@@ -87,7 +87,7 @@ afterEach(() => {
 });
 
 describe("AdminUsersTable", () => {
-  it("surfaces the last-admin reason inline on desktop and calls router.refresh on update", async () => {
+  it("surfaces the last-admin reason inline on desktop and relies on the written() action for refresh", async () => {
     render(<AdminUsersTable data={USERS_PAGE} />, { wrapper: MotionProvider });
 
     expect(
@@ -101,7 +101,7 @@ describe("AdminUsersTable", () => {
     expect(updateInstanceUserMock).toHaveBeenCalledWith("user-2", {
       instanceRole: "admin",
     });
-    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it("renders a responsive mobile card list with an action sheet below md", async () => {
@@ -141,6 +141,6 @@ describe("AdminUsersTable", () => {
     expect(updateInstanceUserMock).toHaveBeenCalledWith("user-2", {
       disabled: true,
     });
-    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 });

@@ -95,6 +95,7 @@ export const ROUTES: ProxyRoute[] = [
     service: null,
     to: "a 308 redirect to HTTPS",
   },
+  { scheme: "https", path: "/.well-known/*", service: "api", to: "api" },
   { scheme: "https", path: "/api/*", service: "api", to: "api" },
   {
     scheme: "https",

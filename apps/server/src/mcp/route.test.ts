@@ -30,6 +30,7 @@ const fixtureWriteTool = defineTool({
   title: "Delete thing",
   description: "A fixture destructive tool for the step-up test.",
   scope: "write",
+  auth: { kind: "actor" },
   destructive: true,
   input: z.object({}),
   output: z.object({ ok: z.boolean() }),

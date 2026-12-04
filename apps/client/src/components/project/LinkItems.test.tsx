@@ -137,4 +137,25 @@ describe("LinkItems", () => {
       links[2],
     ]);
   });
+
+  it("does not render anchors for links with disallowed URL schemes", () => {
+    const mixed: Link[] = [
+      { name: "Good", url: "https://example.com" },
+      { name: "Bad JS", url: "javascript:alert(1)" },
+      { name: "Bad Data", url: "data:text/html,<script>1</script>" },
+    ];
+
+    const { rerender } = render(
+      <LinkItems links={mixed} projectId={4} canEdit={false} />
+    );
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      "https://example.com"
+    );
+    expect(screen.getByText("Bad JS")).toBeTruthy();
+
+    rerender(<LinkItems links={mixed} projectId={4} canEdit />);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Remove Bad JS" })).toBeTruthy();
+  });
 });

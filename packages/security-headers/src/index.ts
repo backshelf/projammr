@@ -48,6 +48,8 @@ export function securityHeaders({
   return {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
     "Content-Security-Policy-Report-Only": contentSecurityPolicy(scriptHashes),
   };
 }

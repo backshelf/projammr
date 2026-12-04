@@ -8,9 +8,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import * as clientApi from "@/lib/client-api";
+import { onInvalidated } from "@/lib/mutation";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
-import type { Session, TrackSummary } from "@workspace/api/api";
+import type { TrackSummary } from "@workspace/api/api";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
 import type { ReactNode } from "react";
 import type { UnassignedSetItem } from "./UnassignedSetsList";
@@ -37,32 +38,103 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
-const sessionPatchMock = mock(
-  async (_api: unknown, _id: number, body: unknown) => ({
-    id: _id,
-    ...(body as object),
-  })
-);
-const trackCreateMock = mock(
-  async (_api: unknown, body: { title: string }) => ({
-    id: 99,
-    title: body.title,
-  })
-);
-const trackRemoveMock = mock(async (...args: [unknown, number]) => {
-  void args;
-  return { ok: true };
-});
+type ApiCall = {
+  path: string;
+  init?: { params?: { path?: Record<string, string> }; body?: unknown };
+};
 
-mock.module("@/entities/api", () => ({
-  ENTITY_API: {
-    session: {
-      patch: sessionPatchMock,
-    },
-    track: {
-      create: trackCreateMock,
-      remove: trackRemoveMock,
-    },
+let nextUnassignTrackRemoved = true;
+let holdAssign: (() => void) | null = null;
+let assignPending = false;
+
+const postCalls: ApiCall[] = [];
+const patchCalls: ApiCall[] = [];
+const deleteCalls: ApiCall[] = [];
+
+const browserPostMock = mock(
+  async (
+    path: string,
+    init?: { params?: { path?: Record<string, string> }; body?: unknown }
+  ) => {
+    postCalls.push({ path, init });
+
+    if (path === "/api/sessions/{id}/assign") {
+      if (assignPending) {
+        await new Promise<void>((resolve) => {
+          holdAssign = resolve;
+        });
+      }
+      const body = init?.body as
+        { trackId: number } | { createTrack: { title: string } };
+      const sessionId = Number(init?.params?.path?.id);
+      if ("createTrack" in body) {
+        const data = {
+          session: { id: sessionId, trackId: 99, main: true },
+          track: { id: 99, title: body.createTrack.title },
+          createdTrack: true,
+        };
+        return { data, response: new Response(null, { status: 200 }) };
+      }
+      const track = TRACKS.find((t) => t.id === body.trackId);
+      const data = {
+        session: { id: sessionId, trackId: body.trackId, main: true },
+        track: { id: body.trackId, title: track?.title ?? "Track" },
+        createdTrack: false,
+      };
+      return { data, response: new Response(null, { status: 200 }) };
+    }
+
+    if (path === "/api/sessions/{id}/unassign") {
+      const sessionId = Number(init?.params?.path?.id);
+      const body = (init?.body ?? {}) as { revertCreatedTrackId?: number };
+      const data = {
+        session: { id: sessionId, trackId: null, main: false },
+        trackRemoved:
+          body.revertCreatedTrackId !== undefined
+            ? nextUnassignTrackRemoved
+            : false,
+      };
+      return { data, response: new Response(null, { status: 200 }) };
+    }
+
+    throw new Error(`Unexpected POST ${path}`);
+  }
+);
+
+const browserPatchMock = mock(
+  async (
+    path: string,
+    init?: { params?: { path?: Record<string, string> }; body?: unknown }
+  ) => {
+    patchCalls.push({ path, init });
+    const id = Number(init?.params?.path?.id);
+    return {
+      data: { id, ...(init?.body as object) },
+      response: new Response(null, { status: 200 }),
+    };
+  }
+);
+
+const browserDeleteMock = mock(
+  async (
+    path: string,
+    init?: { params?: { path?: Record<string, string> }; body?: unknown }
+  ) => {
+    deleteCalls.push({ path, init });
+    return {
+      data: undefined,
+      response: new Response(null, { status: 204 }),
+    };
+  }
+);
+
+mock.module("@/lib/browser-api", () => ({
+  browserApi: {
+    GET: mock(),
+    POST: browserPostMock,
+    PATCH: browserPatchMock,
+    PUT: mock(),
+    DELETE: browserDeleteMock,
   },
 }));
 
@@ -103,15 +175,8 @@ const TRACKS: TrackSummary[] = [
   { id: 2, title: "Midnight Drive", artists: [] } as unknown as TrackSummary,
 ];
 
-let trackSessionsById: Record<number, Session[]> = {
-  1: [],
-  2: [{ id: 500, main: true } as unknown as Session],
-};
-
 const getTrackSummariesMock = mock(async () => TRACKS);
-const getTrackSessionsMock = mock(
-  async (trackId: number) => trackSessionsById[trackId] ?? []
-);
+const getTrackSessionsMock = mock(async () => []);
 
 mock.module("@/lib/client-api", () => ({
   ...clientApi,
@@ -146,13 +211,15 @@ function Wrapper({ children }: { children: ReactNode }) {
 afterEach(() => {
   cleanup();
   toastSuccessCalls.length = 0;
-  trackSessionsById = {
-    1: [],
-    2: [{ id: 500, main: true } as unknown as Session],
-  };
-  sessionPatchMock.mockClear();
-  trackCreateMock.mockClear();
-  trackRemoveMock.mockClear();
+  postCalls.length = 0;
+  patchCalls.length = 0;
+  deleteCalls.length = 0;
+  nextUnassignTrackRemoved = true;
+  assignPending = false;
+  holdAssign = null;
+  browserPostMock.mockClear();
+  browserPatchMock.mockClear();
+  browserDeleteMock.mockClear();
   getTrackSummariesMock.mockClear();
   getTrackSessionsMock.mockClear();
   toastSuccessMock.mockClear();
@@ -162,93 +229,75 @@ afterEach(() => {
 });
 
 describe("UnassignedSetsList", () => {
-  it("hoists fuzzy Suggested match, auto-sets main: true when target track has none, and reverts on Undo", async () => {
-    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
-      wrapper: Wrapper,
-    });
+  it("links to an existing track via one atomic assign without fetching track sessions or computing main, and unassigns with {} on Undo", async () => {
+    const trackSessionsInvalidated = mock();
+    const unsubscribe = onInvalidated(
+      "track-sessions",
+      trackSessionsInvalidated
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "Link to track" }));
+    try {
+      render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
+        wrapper: Wrapper,
+      });
 
-    await waitFor(() => {
-      expect(screen.getByText(/Suggested match/)).toBeTruthy();
-    });
+      fireEvent.click(screen.getByRole("button", { name: "Link to track" }));
 
-    const items = screen.getAllByRole("option");
-    expect(items[0]!.textContent).toContain("Want You Gone");
+      await waitFor(() => {
+        expect(screen.getByText(/Suggested match/)).toBeTruthy();
+      });
 
-    await act(async () => {
-      fireEvent.click(items[0]!);
-    });
+      const items = screen.getAllByRole("option");
+      expect(items[0]!.textContent).toContain("Want You Gone");
 
-    await waitFor(() => {
-      expect(sessionPatchMock).toHaveBeenCalledTimes(1);
-    });
-    expect(getTrackSessionsMock).toHaveBeenCalledWith(1);
-    expect(sessionPatchMock.mock.calls[0]![1]).toBe(50);
-    expect(sessionPatchMock.mock.calls[0]![2]).toEqual({
-      trackId: 1,
-      main: true,
-    });
-    expect(screen.queryByText("want_you_gone_v3.als")).toBeNull();
+      await act(async () => {
+        fireEvent.click(items[0]!);
+      });
 
-    // Trigger Undo from the toast action.
-    const toastCall = toastSuccessCalls.at(-1)!;
-    expect(toastCall.message).toContain("Want You Gone");
-    await act(async () => {
-      toastCall.options!.action!.onClick();
-    });
+      await waitFor(() => {
+        expect(postCalls).toHaveLength(1);
+      });
+      expect(getTrackSessionsMock).not.toHaveBeenCalled();
+      expect(patchCalls).toHaveLength(0);
+      expect(deleteCalls).toHaveLength(0);
+      expect(postCalls[0]).toEqual({
+        path: "/api/sessions/{id}/assign",
+        init: {
+          params: { path: { id: "50" } },
+          body: { trackId: 1 },
+        },
+      });
+      expect(routerRefresh).toHaveBeenCalledTimes(1);
+      expect(trackSessionsInvalidated).toHaveBeenCalledTimes(1);
 
-    await waitFor(() => {
-      expect(sessionPatchMock).toHaveBeenCalledTimes(2);
-    });
-    expect(sessionPatchMock.mock.calls[1]![2]).toEqual({
-      trackId: null,
-      main: false,
-    });
-    expect(screen.getByText("want_you_gone_v3.als")).toBeTruthy();
+      const toastCall = toastSuccessCalls.at(-1)!;
+      expect(toastCall.message).toContain("Want You Gone");
+      await act(async () => {
+        toastCall.options!.action!.onClick();
+      });
+
+      await waitFor(() => {
+        expect(postCalls).toHaveLength(2);
+      });
+      expect(patchCalls).toHaveLength(0);
+      expect(postCalls[1]).toEqual({
+        path: "/api/sessions/{id}/unassign",
+        init: {
+          params: { path: { id: "50" } },
+          body: {},
+        },
+      });
+      expect(routerRefresh).toHaveBeenCalledTimes(2);
+      expect(trackSessionsInvalidated).toHaveBeenCalledTimes(2);
+      expect(toastSuccessCalls.at(-1)!.message).toContain(
+        'Unlinked "want_you_gone_v3.als"'
+      );
+    } finally {
+      unsubscribe();
+    }
   });
 
-  it("sends main: false when target track already has a main session and preserves it on Undo", async () => {
-    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
-      wrapper: Wrapper,
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Link to track" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Midnight Drive")).toBeTruthy();
-    });
-
-    const items = screen.getAllByRole("option");
-    const midnightOption = items.find((el) =>
-      el.textContent?.includes("Midnight Drive")
-    )!;
-
-    await act(async () => {
-      fireEvent.click(midnightOption);
-    });
-
-    await waitFor(() => {
-      expect(sessionPatchMock).toHaveBeenCalledTimes(1);
-    });
-    expect(getTrackSessionsMock).toHaveBeenCalledWith(2);
-    expect(sessionPatchMock.mock.calls[0]![2]).toEqual({
-      trackId: 2,
-      main: false,
-    });
-
-    const toastCall = toastSuccessCalls.at(-1)!;
-    await act(async () => {
-      toastCall.options!.action!.onClick();
-    });
-
-    await waitFor(() => {
-      expect(sessionPatchMock).toHaveBeenCalledTimes(2);
-    });
-    expect(sessionPatchMock.mock.calls[1]![2]).toEqual({ trackId: null });
-  });
-
-  it("creates a track without dead bpm/key fields, promotes session to main, and reverts on Undo", async () => {
+  it("creates a track via one atomic assign request and reverts it via unassign with revertCreatedTrackId when untouched", async () => {
     render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
       wrapper: Wrapper,
     });
@@ -258,25 +307,18 @@ describe("UnassignedSetsList", () => {
     });
 
     await waitFor(() => {
-      expect(trackCreateMock).toHaveBeenCalledTimes(1);
+      expect(postCalls).toHaveLength(1);
     });
-    const createBody = trackCreateMock.mock.calls[0]![1] as Record<
-      string,
-      unknown
-    >;
-    expect(createBody).toEqual({
-      projectId: 5,
-      title: "want you gone",
+    expect(patchCalls).toHaveLength(0);
+    expect(deleteCalls).toHaveLength(0);
+    expect(postCalls[0]).toEqual({
+      path: "/api/sessions/{id}/assign",
+      init: {
+        params: { path: { id: "50" } },
+        body: { createTrack: { title: "want you gone" } },
+      },
     });
-    expect("bpm" in createBody).toBe(false);
-    expect("key" in createBody).toBe(false);
-
-    expect(sessionPatchMock).toHaveBeenCalledTimes(1);
-    expect(sessionPatchMock.mock.calls[0]![2]).toEqual({
-      trackId: 99,
-      main: true,
-    });
-    expect(screen.queryByText("want_you_gone_v3.als")).toBeNull();
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
 
     const toastCall = toastSuccessCalls.at(-1)!;
     expect(toastCall.message).toContain("want you gone");
@@ -285,14 +327,89 @@ describe("UnassignedSetsList", () => {
     });
 
     await waitFor(() => {
-      expect(trackRemoveMock).toHaveBeenCalledTimes(1);
+      expect(postCalls).toHaveLength(2);
     });
-    expect(sessionPatchMock.mock.calls[1]![2]).toEqual({
-      trackId: null,
-      main: false,
+    expect(patchCalls).toHaveLength(0);
+    expect(deleteCalls).toHaveLength(0);
+    expect(postCalls[1]).toEqual({
+      path: "/api/sessions/{id}/unassign",
+      init: {
+        params: { path: { id: "50" } },
+        body: { revertCreatedTrackId: 99 },
+      },
     });
-    expect(trackRemoveMock.mock.calls[0]![1]).toBe(99);
+    expect(routerRefresh).toHaveBeenCalledTimes(2);
+    expect(toastSuccessCalls.at(-1)!.message).toBe('Reverted "want you gone"');
+  });
+
+  it("informs the user when Undo unlinks the set but keeps the created track because it has changes", async () => {
+    nextUnassignTrackRemoved = false;
+
+    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "New track" }));
+    });
+
+    await waitFor(() => {
+      expect(postCalls).toHaveLength(1);
+    });
+
+    const toastCall = toastSuccessCalls.at(-1)!;
+    await act(async () => {
+      toastCall.options!.cancel!.onClick();
+    });
+
+    await waitFor(() => {
+      expect(postCalls).toHaveLength(2);
+    });
+    expect(postCalls[1]).toEqual({
+      path: "/api/sessions/{id}/unassign",
+      init: {
+        params: { path: { id: "50" } },
+        body: { revertCreatedTrackId: 99 },
+      },
+    });
+    expect(routerRefresh).toHaveBeenCalledTimes(2);
+    const undoToast = toastSuccessCalls.at(-1)!.message;
+    expect(undoToast).toContain('Unlinked "want_you_gone_v3.als"');
+    expect(undoToast).toContain('kept "want you gone"');
+    expect(undoToast).not.toContain("Reverted");
+  });
+
+  it("disables row actions while a mutation is in flight without keeping a local hiddenIds cache", async () => {
+    assignPending = true;
+
+    render(<UnassignedSetsList projectId={5} sessions={[ITEM]} total={1} />, {
+      wrapper: Wrapper,
+    });
+
+    const newTrackBtn = screen.getByRole("button", { name: "New track" });
+    const linkBtn = screen.getByRole("button", { name: "Link to track" });
+    const ignoreBtn = screen.getByRole("button", {
+      name: "Ignore want_you_gone_v3.als",
+    });
+
+    fireEvent.click(newTrackBtn);
+
+    await waitFor(() => {
+      expect((newTrackBtn as HTMLButtonElement).disabled).toBe(true);
+      expect((linkBtn as HTMLButtonElement).disabled).toBe(true);
+      expect((ignoreBtn as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    await act(async () => {
+      holdAssign?.();
+    });
+
+    await waitFor(() => {
+      expect((newTrackBtn as HTMLButtonElement).disabled).toBe(false);
+    });
+    // The row stays driven by server props rather than a hand-synced hiddenIds set.
     expect(screen.getByText("want_you_gone_v3.als")).toBeTruthy();
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("ignores a set via inboxDismissedAt and restores it on Undo", async () => {
@@ -307,14 +424,15 @@ describe("UnassignedSetsList", () => {
     });
 
     await waitFor(() => {
-      expect(sessionPatchMock).toHaveBeenCalledTimes(1);
+      expect(patchCalls).toHaveLength(1);
     });
-    const patchBody = sessionPatchMock.mock.calls[0]![2] as {
+    expect(patchCalls[0]!.path).toBe("/api/sessions/{id}");
+    const patchBody = patchCalls[0]!.init!.body as {
       inboxDismissedAt: string;
     };
     expect(typeof patchBody.inboxDismissedAt).toBe("string");
     expect(Number.isNaN(Date.parse(patchBody.inboxDismissedAt))).toBe(false);
-    expect(screen.queryByText("want_you_gone_v3.als")).toBeNull();
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
 
     const toastCall = toastSuccessCalls.at(-1)!;
     await act(async () => {
@@ -322,11 +440,11 @@ describe("UnassignedSetsList", () => {
     });
 
     await waitFor(() => {
-      expect(sessionPatchMock).toHaveBeenCalledTimes(2);
+      expect(patchCalls).toHaveLength(2);
     });
-    expect(sessionPatchMock.mock.calls[1]![2]).toEqual({
+    expect(patchCalls[1]!.init!.body).toEqual({
       inboxDismissedAt: null,
     });
-    expect(screen.getByText("want_you_gone_v3.als")).toBeTruthy();
+    expect(routerRefresh).toHaveBeenCalledTimes(2);
   });
 });

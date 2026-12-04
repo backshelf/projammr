@@ -1,9 +1,8 @@
 "use client";
 
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
+import { shallowUrl } from "@workspace/ui/lib/shallow-url";
 import { useEffect } from "react";
-
-const DISMISS_KEY = "__pjDismiss";
 
 interface CloseWatcherLike {
   addEventListener(type: "close", listener: () => void): void;
@@ -25,6 +24,14 @@ const historyStack: HistoryEntry[] = [];
 let listening = false;
 let closingForLink = false;
 let linkResetTimer: number | null = null;
+/**
+ * Target URL to apply onto the landed history entry after popping a sentinel
+ * whose URL changed on programmatic close (e.g. a URL-param drawer clearing
+ * `?studio=...`). Without this, popping the sentinel would land on the
+ * pre-sentinel entry with stale overlay params, or skipping `history.back()`
+ * would leave that entry behind for the next Back press to reopen.
+ */
+let pendingReplaceUrl: string | null = null;
 
 function getCloseWatcher(): CloseWatcherConstructor | null {
   if (typeof window === "undefined") return null;
@@ -33,27 +40,16 @@ function getCloseWatcher(): CloseWatcherConstructor | null {
 }
 
 function readDismissId(state: unknown): number | null {
-  if (!state || typeof state !== "object") return null;
-  const value = (state as Record<string, unknown>)[DISMISS_KEY];
-  return typeof value === "number" ? value : null;
-}
-
-function currentStateObject(): Record<string, unknown> {
-  const state = window.history.state;
-  return state && typeof state === "object"
-    ? (state as Record<string, unknown>)
-    : {};
-}
-
-function stripDismissKey(
-  state: Record<string, unknown>
-): Record<string, unknown> {
-  const next = { ...state };
-  delete next[DISMISS_KEY];
-  return next;
+  const id = shallowUrl.readState(state).dismiss;
+  return typeof id === "number" ? id : null;
 }
 
 function onPopState() {
+  const replaceUrl = pendingReplaceUrl;
+  if (replaceUrl !== null) {
+    pendingReplaceUrl = null;
+    shallowUrl.replace(replaceUrl);
+  }
   const activeId = readDismissId(window.history.state);
   while (historyStack.length > 0) {
     const top = historyStack[historyStack.length - 1]!;
@@ -80,11 +76,12 @@ function onCaptureClick(event: MouseEvent) {
 
 function syncListeners() {
   if (typeof window === "undefined") return;
-  if (historyStack.length > 0 && !listening) {
+  const needed = historyStack.length > 0 || pendingReplaceUrl !== null;
+  if (needed && !listening) {
     window.addEventListener("popstate", onPopState);
     document.addEventListener("click", onCaptureClick, true);
     listening = true;
-  } else if (historyStack.length === 0 && listening) {
+  } else if (!needed && listening) {
     window.removeEventListener("popstate", onPopState);
     document.removeEventListener("click", onCaptureClick, true);
     listening = false;
@@ -95,10 +92,12 @@ function syncListeners() {
  * Registers an open overlay on a LIFO hardware/gesture Back dismissal stack.
  *
  * Uses the native `CloseWatcher` API where supported (Android Chrome
- * predictive back), and falls back to pushing a state-preserving history
- * sentinel (`window.history.pushState`) with a `popstate` handler elsewhere
- * (iOS Safari, Firefox). Programmatic closes pop the sentinel cleanly unless
- * the close was triggered by a link navigation inside the overlay.
+ * predictive back), and falls back to pushing a history sentinel via
+ * `shallowUrl.push` with a `popstate` handler elsewhere (iOS Safari, Firefox).
+ * Programmatic closes pop the sentinel cleanly unless the close was triggered
+ * by a link or cross-pathname navigation; if closing changed query/hash params
+ * on the same pathname, the sentinel is popped and the closing URL is applied
+ * onto the landed entry so Back never reopens the overlay.
  */
 export function useDismissBack(
   open: boolean,
@@ -143,33 +142,37 @@ export function useDismissBack(
       onDismiss: () => onDismissRef.current(),
     };
 
-    const prevState = currentStateObject();
+    pendingReplaceUrl = null;
+    const prevAppState = shallowUrl.readState();
     const pushedHref = window.location.href;
-    window.history.pushState(
-      { ...prevState, [DISMISS_KEY]: entry.id },
-      "",
-      pushedHref
-    );
+    const pushedPathname = window.location.pathname;
+    shallowUrl.push(pushedHref, { ...prevAppState, dismiss: entry.id });
     historyStack.push(entry);
     syncListeners();
 
     return () => {
       const idx = historyStack.lastIndexOf(entry);
       if (idx !== -1) historyStack.splice(idx, 1);
-      syncListeners();
 
-      if (entry.poppedByHistory) return;
-      if (readDismissId(window.history.state) !== entry.id) return;
-
-      if (closingForLink || window.location.href !== pushedHref) {
-        window.history.replaceState(
-          stripDismissKey(currentStateObject()),
-          "",
-          window.location.href
-        );
-      } else {
-        window.history.back();
+      if (
+        !entry.poppedByHistory &&
+        readDismissId(window.history.state) === entry.id
+      ) {
+        if (closingForLink || window.location.pathname !== pushedPathname) {
+          shallowUrl.patchState({ dismiss: undefined });
+        } else if (window.location.href !== pushedHref) {
+          pendingReplaceUrl =
+            window.location.pathname +
+            window.location.search +
+            window.location.hash;
+          syncListeners();
+          window.history.back();
+          return;
+        } else {
+          window.history.back();
+        }
       }
+      syncListeners();
     };
   }, [open, enabled, onDismissRef]);
 }

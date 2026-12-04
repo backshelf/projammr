@@ -1,13 +1,14 @@
 "use client";
 
 import { AppLink } from "@/components/navigation/AppLink";
-import { ENTITY_API } from "@/entities/api";
-import { toastActionResult } from "@/lib/action-toast";
-import { browserApi } from "@/lib/browser-api";
 import {
-  clientGetTrackSessions,
-  clientGetTrackSummaries,
-} from "@/lib/client-api";
+  assignSession,
+  patchEntityFields,
+  unassignSession,
+} from "@/entities/mutations";
+import { useMutate } from "@/hooks/use-mutate";
+import { toastActionResult } from "@/lib/action-toast";
+import { clientGetTrackSummaries } from "@/lib/client-api";
 import { useFeedbackPolicy } from "@/lib/policies/provider";
 import { hrefFromParsedRoute } from "@/lib/utils";
 import { EyeOff, Link as LinkIcon, Plus } from "@backshelf/icons";
@@ -194,13 +195,13 @@ export function UnassignedSetsList({
   total: number;
 }) {
   const router = useRouter();
+  const mutate = useMutate();
   const format = useFormat();
   const feedback = useFeedbackPolicy();
 
-  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<number>>(
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<number>>(
     () => new Set()
   );
-  const [busyId, setBusyId] = useState<number | null>(null);
   const [tracks, setTracks] = useState<TrackSummary[] | null>(null);
   const [loadingTracks, setLoadingTracks] = useState(false);
 
@@ -215,56 +216,34 @@ export function UnassignedSetsList({
     }
   }, [projectId, tracks, loadingTracks]);
 
-  const hideLocally = useCallback((id: number) => {
-    setHiddenIds((prev) => new Set(prev).add(id));
-  }, []);
-
-  const restoreLocally = useCallback((id: number) => {
-    setHiddenIds((prev) => {
-      if (!prev.has(id)) return prev;
+  const setPending = useCallback((id: number, pending: boolean) => {
+    setPendingIds((prev) => {
+      if (pending === prev.has(id)) return prev;
       const next = new Set(prev);
-      next.delete(id);
+      if (pending) next.add(id);
+      else next.delete(id);
       return next;
     });
   }, []);
 
   const handleLinkToTrack = useCallback(
     async (item: UnassignedSetItem, track: TrackSummary) => {
-      setBusyId(item.id);
+      setPending(item.id, true);
       try {
-        const existingSessions = await clientGetTrackSessions(track.id);
-        if (isActionError(existingSessions)) {
-          toast.error(existingSessions.error);
-          return;
-        }
-        const shouldPromote = !existingSessions.some((s) => s.main);
-        const res = await ENTITY_API.session.patch(browserApi, item.id, {
-          trackId: track.id,
-          main: shouldPromote,
-        });
+        const res = await mutate(assignSession(item.id, { trackId: track.id }));
         if (isActionError(res)) {
           toast.error(res.error);
           return;
         }
-        hideLocally(item.id);
-        router.refresh();
         toastActionResult(
           {
             ok: true,
-            message: `Linked "${item.name}" to "${track.title}"`,
+            message: `Linked "${item.name}" to "${res.track.title}"`,
             undo: async () => {
-              const undone = await ENTITY_API.session.patch(
-                browserApi,
-                item.id,
-                shouldPromote
-                  ? { trackId: null, main: false }
-                  : { trackId: null }
-              );
+              const undone = await mutate(unassignSession(item.id));
               if (isActionError(undone)) {
                 return { ok: false, message: undone.error };
               }
-              restoreLocally(item.id);
-              router.refresh();
               return {
                 ok: true,
                 message: `Unlinked "${item.name}"`,
@@ -274,38 +253,27 @@ export function UnassignedSetsList({
           feedback.undoWindowMs
         );
       } finally {
-        setBusyId(null);
+        setPending(item.id, false);
       }
     },
-    [feedback.undoWindowMs, hideLocally, restoreLocally, router]
+    [feedback.undoWindowMs, mutate, setPending]
   );
 
   const handleCreateTrack = useCallback(
     async (item: UnassignedSetItem) => {
-      setBusyId(item.id);
+      setPending(item.id, true);
       try {
         const title = cleanSetTitle(item.name);
-        const created = await ENTITY_API.track.create(browserApi, {
-          projectId,
-          title,
-        });
-        if (isActionError(created)) {
-          toast.error(created.error);
+        const res = await mutate(
+          assignSession(item.id, { createTrack: { title } })
+        );
+        if (isActionError(res)) {
+          toast.error(res.error);
           return;
         }
 
-        const patched = await ENTITY_API.session.patch(browserApi, item.id, {
-          trackId: created.id,
-          main: true,
-        });
-        if (isActionError(patched)) {
-          toast.error(patched.error);
-          return;
-        }
-
-        hideLocally(item.id);
+        const created = res.track;
         setTracks(null);
-        router.refresh();
 
         const trackHref = hrefFromParsedRoute(
           { kind: "track", trackId: created.id },
@@ -321,68 +289,58 @@ export function UnassignedSetsList({
             label: "Undo",
             onClick: () => {
               void (async () => {
-                const unlinked = await ENTITY_API.session.patch(
-                  browserApi,
-                  item.id,
-                  { trackId: null, main: false }
+                const undone = await mutate(
+                  unassignSession(item.id, created.id)
                 );
-                if (isActionError(unlinked)) {
-                  toast.error(unlinked.error);
+                if (isActionError(undone)) {
+                  toast.error(undone.error);
                   return;
                 }
-                const removed = await ENTITY_API.track.remove(
-                  browserApi,
-                  created.id
-                );
-                if (isActionError(removed)) {
-                  toast.error(removed.error);
-                  return;
+                if (undone.trackRemoved) {
+                  setTracks(null);
+                  toast.success(`Reverted "${created.title}"`);
+                } else {
+                  toast.success(
+                    `Unlinked "${item.name}" — kept "${created.title}" because it has changes`
+                  );
                 }
-                restoreLocally(item.id);
-                setTracks((prev) =>
-                  prev ? prev.filter((t) => t.id !== created.id) : prev
-                );
-                router.refresh();
-                toast.success(`Reverted "${created.title}"`);
               })();
             },
           },
         });
       } finally {
-        setBusyId(null);
+        setPending(item.id, false);
       }
     },
-    [feedback.undoWindowMs, hideLocally, projectId, restoreLocally, router]
+    [feedback.undoWindowMs, mutate, projectId, router, setPending]
   );
 
   const handleIgnore = useCallback(
     async (item: UnassignedSetItem) => {
-      setBusyId(item.id);
+      setPending(item.id, true);
       try {
-        const res = await ENTITY_API.session.patch(browserApi, item.id, {
-          inboxDismissedAt: new Date().toISOString(),
-        });
+        const res = await mutate(
+          patchEntityFields("session", item.id, {
+            inboxDismissedAt: new Date().toISOString(),
+          })
+        );
         if (isActionError(res)) {
           toast.error(res.error);
           return;
         }
-        hideLocally(item.id);
-        router.refresh();
         toastActionResult(
           {
             ok: true,
             message: `Ignored "${item.name}"`,
             undo: async () => {
-              const undone = await ENTITY_API.session.patch(
-                browserApi,
-                item.id,
-                { inboxDismissedAt: null }
+              const undone = await mutate(
+                patchEntityFields("session", item.id, {
+                  inboxDismissedAt: null,
+                })
               );
               if (isActionError(undone)) {
                 return { ok: false, message: undone.error };
               }
-              restoreLocally(item.id);
-              router.refresh();
               return {
                 ok: true,
                 message: `Restored "${item.name}"`,
@@ -392,24 +350,21 @@ export function UnassignedSetsList({
           feedback.undoWindowMs
         );
       } finally {
-        setBusyId(null);
+        setPending(item.id, false);
       }
     },
-    [feedback.undoWindowMs, hideLocally, restoreLocally, router]
+    [feedback.undoWindowMs, mutate, setPending]
   );
 
-  const visible = sessions.filter((s) => !hiddenIds.has(s.id));
-  const remainingTotal = Math.max(visible.length, total - hiddenIds.size);
-
-  if (visible.length === 0) return null;
+  if (sessions.length === 0) return null;
 
   return (
     <Arrive>
       <section id="unassigned-sets">
         <SectionHead
-          count={remainingTotal}
+          count={total}
           action={
-            remainingTotal > visible.length ? (
+            total > sessions.length ? (
               <AppLink
                 href={hrefFromParsedRoute({ kind: "session-all" }, projectId)}
                 className="text-micro text-ink-soft hover:text-ink"
@@ -422,8 +377,8 @@ export function UnassignedSetsList({
           UNASSIGNED DAW SETS
         </SectionHead>
         <Rows>
-          {visible.map((item) => {
-            const busy = busyId === item.id;
+          {sessions.map((item) => {
+            const busy = pendingIds.has(item.id);
             const meta = setMetaParts(item, format).join(" · ");
             return (
               <Row key={item.id} className="flex-wrap justify-between gap-y-2">

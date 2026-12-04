@@ -20,18 +20,18 @@ const UNREFRESHED: Record<string, string> = {
   acceptInvite: "the caller navigates to the project it joined",
   leaveProject:
     "it redirects home itself; a refresh would re-render the left project as not-found",
-  patchEntity:
-    "save-description.ts autosaves through it on a 1.5s debounce; refreshing " +
-    "would re-render the page under the cursor. patchField wraps it instead.",
+  saveRichText:
+    "Description autosaves through it on a 1.5s debounce; refreshing would " +
+    "re-render the page under the cursor. patchField wraps patchEntity in written() instead.",
 };
 
 /**
- * A write reaches the API either directly or through the entity registry, and
- * both have to count: `patch-field.ts` names no HTTP verb of its own, so a
- * registry-only match is the difference between this sweep covering the
- * entity writes and silently skipping them.
+ * A write reaches the API either directly, through the entity registry, or via
+ * the shared server-only `patchEntity` helper, and all three have to count:
+ * `patch-field.ts` and `save-description.ts` name no HTTP verb of their own.
  */
-const WRITE = /serverApi\.(POST|PUT|PATCH|DELETE)\b|\bENTITY_API[.[]/;
+const WRITE =
+  /serverApi\.(POST|PUT|PATCH|DELETE)\b|\bENTITY_API[.[]|\bpatchEntity\(/;
 
 /**
  * Every exported top-level function, with its body. Prettier closes a

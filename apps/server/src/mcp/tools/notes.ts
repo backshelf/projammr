@@ -42,6 +42,19 @@ function docOf(row: unknown, field: "notes" | "description"): BlockDocument {
   );
 }
 
+async function loadEntityNotes(
+  kind: EntityKind,
+  id: number
+): Promise<{ markdown: string }> {
+  const module = ENTITIES[kind];
+  const row = await module.row(id);
+  if (!row)
+    throw new HTTPException(404, { message: `${module.label} not found` });
+  return {
+    markdown: blocksToMarkdown(docOf(row, notesField(kind)), "document"),
+  };
+}
+
 /**
  * One entity's notes (a project's `description`, everything else's `notes`)
  * as markdown. Gated at viewer, the same as reading the entity itself.
@@ -52,13 +65,26 @@ export async function readNotes(
   id: number
 ): Promise<{ markdown: string }> {
   await requireEntity(actor, kind, id, "viewer");
+  return loadEntityNotes(kind, id);
+}
+
+async function saveEntityNotes(
+  actor: Actor,
+  kind: EntityKind,
+  id: number,
+  projectId: number,
+  build: (existing: BlockDocument) => BlockDocument
+): Promise<{ markdown: string }> {
   const module = ENTITIES[kind];
-  const row = await module.row(id);
-  if (!row)
+  const existing = await module.row(id);
+  if (!existing)
     throw new HTTPException(404, { message: `${module.label} not found` });
-  return {
-    markdown: blocksToMarkdown(docOf(row, notesField(kind)), "document"),
-  };
+  const field = notesField(kind);
+  const blocks = build(docOf(existing, field));
+  const after = await patchEntityAs(actor, module, projectId, id, {
+    [field]: blocks,
+  });
+  return { markdown: blocksToMarkdown(docOf(after, field), "document") };
 }
 
 async function updateEntityNotes(
@@ -68,16 +94,7 @@ async function updateEntityNotes(
   build: (existing: BlockDocument) => BlockDocument
 ): Promise<{ markdown: string }> {
   const gate = await requireEntity(actor, kind, id, "editor");
-  const module = ENTITIES[kind];
-  const existing = await module.row(id);
-  if (!existing)
-    throw new HTTPException(404, { message: `${module.label} not found` });
-  const field = notesField(kind);
-  const blocks = build(docOf(existing, field));
-  const after = await patchEntityAs(actor, module, gate.projectId, id, {
-    [field]: blocks,
-  });
-  return { markdown: blocksToMarkdown(docOf(after, field), "document") };
+  return saveEntityNotes(actor, kind, id, gate.projectId, build);
 }
 
 /**
@@ -120,16 +137,10 @@ export type LyricsRead = {
   can?: NoteRights;
 };
 
-/**
- * A track's lyrics as markdown, in lyrics mode. `markdown: null` covers both
- * "no note" and "a note the actor may not read" — the two cases must look
- * the same, or the id would leak which of them it is.
- */
-export async function readLyrics(
+async function loadTrackLyrics(
   actor: Actor,
   trackId: number
 ): Promise<LyricsRead> {
-  await requireEntity(actor, "track", trackId, "viewer");
   const noteId = await noteIdForTrack(trackId);
   if (noteId == null) return { markdown: null };
   try {
@@ -146,6 +157,19 @@ export async function readLyrics(
     }
     throw err;
   }
+}
+
+/**
+ * A track's lyrics as markdown, in lyrics mode. `markdown: null` covers both
+ * "no note" and "a note the actor may not read" — the two cases must look
+ * the same, or the id would leak which of them it is.
+ */
+export async function readLyrics(
+  actor: Actor,
+  trackId: number
+): Promise<LyricsRead> {
+  await requireEntity(actor, "track", trackId, "viewer");
+  return loadTrackLyrics(actor, trackId);
 }
 
 export type LyricsWrite = { markdown: string; noteId: number; version: number };
@@ -172,18 +196,11 @@ async function saveOrExplainStale<T>(
   }
 }
 
-/**
- * Writes a track's lyrics: creates and links a note where there is none,
- * saves over a note the actor may write, and refuses — naming the author —
- * a note someone else holds. A stale version answers 409 without retrying;
- * the caller reads again and decides.
- */
-export async function writeLyrics(
+async function saveTrackLyrics(
   actor: Actor,
   trackId: number,
   markdown: string
 ): Promise<LyricsWrite> {
-  await requireEntity(actor, "track", trackId, "viewer");
   const noteId = await noteIdForTrack(trackId);
 
   if (noteId == null) {
@@ -221,6 +238,21 @@ export async function writeLyrics(
     noteId: saved.id,
     version: saved.version,
   };
+}
+
+/**
+ * Writes a track's lyrics: creates and links a note where there is none,
+ * saves over a note the actor may write, and refuses — naming the author —
+ * a note someone else holds. A stale version answers 409 without retrying;
+ * the caller reads again and decides.
+ */
+export async function writeLyrics(
+  actor: Actor,
+  trackId: number,
+  markdown: string
+): Promise<LyricsWrite> {
+  await requireEntity(actor, "track", trackId, "viewer");
+  return saveTrackLyrics(actor, trackId, markdown);
 }
 
 /** The shape every notebook tool that leaves a note readable answers with. */
@@ -402,10 +434,16 @@ export const NOTES_TOOLS = [
       "track's, collection's or session's notes. For the caller's personal " +
       "notebook, addressed by `noteId`, use `read_note` instead.",
     scope: "read",
+    auth: {
+      kind: "entity",
+      entity: ({ kind }) => kind,
+      role: "viewer",
+      id: ({ id }) => id,
+    },
     idempotent: true,
     input: readNotesInput,
     output: notesOutput,
-    run: (actor, { kind, id }) => readNotes(actor, kind, id),
+    run: (_actor, { kind, id }) => loadEntityNotes(kind, id),
   }),
   defineTool({
     name: "write_notes",
@@ -416,10 +454,18 @@ export const NOTES_TOOLS = [
       "`<!-- keep:id -->` placeholder. For the caller's personal notebook, " +
       "addressed by `noteId`, use `write_note` instead.",
     scope: "write",
+    auth: {
+      kind: "entity",
+      entity: ({ kind }) => kind,
+      role: "editor",
+      id: ({ id }) => id,
+    },
     input: writeNotesInput,
     output: notesOutput,
-    run: (actor, { kind, id, markdown }) =>
-      writeNotes(actor, kind, id, markdown),
+    run: (actor, { kind, id, markdown }, gate) =>
+      saveEntityNotes(actor, kind, id, gate.projectId, (existing) =>
+        markdownToBlocks(markdown, "document", existing)
+      ),
   }),
   defineTool({
     name: "append_notes",
@@ -429,10 +475,19 @@ export const NOTES_TOOLS = [
       "project's description, or a track's, collection's or session's notes) " +
       "without disturbing existing blocks, including non-markdown blocks.",
     scope: "write",
+    auth: {
+      kind: "entity",
+      entity: ({ kind }) => kind,
+      role: "editor",
+      id: ({ id }) => id,
+    },
     input: appendNotesInput,
     output: notesOutput,
-    run: (actor, { kind, id, markdown }) =>
-      appendNotes(actor, kind, id, markdown),
+    run: (actor, { kind, id, markdown }, gate) =>
+      saveEntityNotes(actor, kind, id, gate.projectId, (existing) => [
+        ...existing,
+        ...markdownToBlocks(markdown, "document"),
+      ]),
   }),
   defineTool({
     name: "read_lyrics",
@@ -442,10 +497,16 @@ export const NOTES_TOOLS = [
       "`markdown: null` means the track has no lyrics note, or the caller may not " +
       "read the one it has.",
     scope: "read",
+    auth: {
+      kind: "entity",
+      entity: "track",
+      role: "viewer",
+      id: ({ trackId }) => trackId,
+    },
     idempotent: true,
     input: readLyricsInput,
     output: readLyricsOutput,
-    run: (actor, { trackId }) => readLyrics(actor, trackId),
+    run: (actor, { trackId }) => loadTrackLyrics(actor, trackId),
   }),
   defineTool({
     name: "write_lyrics",
@@ -456,10 +517,16 @@ export const NOTES_TOOLS = [
       "not the caller's to overwrite, and 409 when the note changed since it was " +
       "last read.",
     scope: "write",
+    auth: {
+      kind: "entity",
+      entity: "track",
+      role: "viewer",
+      id: ({ trackId }) => trackId,
+    },
     input: writeLyricsInput,
     output: writeLyricsOutput,
     run: (actor, { trackId, markdown }) =>
-      writeLyrics(actor, trackId, markdown),
+      saveTrackLyrics(actor, trackId, markdown),
   }),
   defineTool({
     name: "list_notes",
@@ -470,6 +537,7 @@ export const NOTES_TOOLS = [
       "an entity's own notes — use `read_notes` for a project's, track's, " +
       "collection's or session's notes.",
     scope: "read",
+    auth: { kind: "actor" },
     idempotent: true,
     input: z.object({}),
     output: listNotebookOutput,
@@ -484,6 +552,7 @@ export const NOTES_TOOLS = [
       "A note the caller may not read, including one that does not exist, " +
       "answers a 404 error.",
     scope: "read",
+    auth: { kind: "actor" },
     idempotent: true,
     input: noteIdInput,
     output: noteStateOutput,
@@ -498,6 +567,7 @@ export const NOTES_TOOLS = [
       "— use `write_notes` for those. Answers 409 when the note changed " +
       "elsewhere since it was last read.",
     scope: "write",
+    auth: { kind: "actor" },
     input: writeNoteInput,
     output: noteStateOutput,
     run: (actor, { noteId, markdown }) => writeNote(actor, noteId, markdown),
@@ -511,6 +581,7 @@ export const NOTES_TOOLS = [
       "another track's lyrics, read it with `read_note` and write it with " +
       "`write_lyrics`.",
     scope: "write",
+    auth: { kind: "actor" },
     input: createNoteInput,
     output: noteStateOutput,
     run: (actor, { markdown, trackId }) =>
@@ -525,6 +596,7 @@ export const NOTES_TOOLS = [
       "while it is not already linked to one; answers 409 when the track " +
       "already has a note.",
     scope: "write",
+    auth: { kind: "actor" },
     input: linkNoteInput,
     output: noteStateOutput,
     run: (actor, { noteId, trackId }) =>
@@ -538,6 +610,7 @@ export const NOTES_TOOLS = [
       "was linked to as lyrics. A project editor may unlink someone else's " +
       "note; `note` is then null, since only the author can read it afterwards.",
     scope: "write",
+    auth: { kind: "actor" },
     input: noteIdInput,
     output: z.object({ note: noteStateOutput.nullable() }),
     run: (actor, { noteId }) => unlinkNotebookNote(actor, noteId),
@@ -548,6 +621,7 @@ export const NOTES_TOOLS = [
     description:
       "Permanently deletes one of the caller's notebook notes. Only its author may.",
     scope: "write",
+    auth: { kind: "actor" },
     destructive: true,
     input: noteIdInput,
     output: deleteNoteOutput,

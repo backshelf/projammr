@@ -15,7 +15,6 @@ import {
 } from "../../db/queries/pagination.js";
 import { decodeBase64Image, fetchRemoteImage } from "../../lib/remote-image.js";
 import { spendToken } from "../../middleware/rate-limit.js";
-import { requireEntity, requireProject } from "../authorize.js";
 import { defineTool, type AnyToolSpec } from "../spec.js";
 
 const coverKindSchema = z.enum(imageParentKinds());
@@ -29,20 +28,19 @@ const listImagesTool = defineTool({
     "image's `id` with `set_cover` to reuse existing artwork across entities " +
     "without re-uploading it.",
   scope: "read",
+  auth: {
+    kind: "project",
+    role: "viewer",
+    projectId: ({ projectId }) => projectId,
+  },
   input: z.object({
     projectId: z.number().int(),
     page: z.number().int().min(1).optional(),
     pageSize: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
   }),
   output: projectImagesPageSchema,
-  run: async (actor, { projectId, page, pageSize }) => {
-    await requireProject(actor, projectId, "viewer");
-    return getImagesInProject(
-      projectId,
-      page ?? 1,
-      pageSize ?? DEFAULT_PAGE_SIZE
-    );
-  },
+  run: async (_actor, { projectId, page, pageSize }) =>
+    getImagesInProject(projectId, page ?? 1, pageSize ?? DEFAULT_PAGE_SIZE),
 });
 
 const setCoverTool = defineTool({
@@ -57,6 +55,12 @@ const setCoverTool = defineTool({
     "available), or `imageId` (an existing image already stored in the same " +
     "project).",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: ({ kind }) => kind,
+    role: "editor",
+    id: ({ id }) => id,
+  },
   input: z.object({
     kind: coverKindSchema,
     id: z.number().int(),
@@ -85,7 +89,7 @@ const setCoverTool = defineTool({
       ),
   }),
   output: imageUploadResultSchema,
-  run: async (actor, { kind, id, url, imageId, data, filename }) => {
+  run: async (actor, { kind, id, url, imageId, data, filename }, gate) => {
     const sources = [url, imageId, data].filter(
       (value) => value != null
     ).length;
@@ -94,8 +98,6 @@ const setCoverTool = defineTool({
         message: "Provide exactly one of url, imageId, or data",
       });
     }
-
-    const gate = await requireEntity(actor, kind, id, "editor");
 
     if (url != null || data != null) {
       spendToken("image-upload", actor.id);
@@ -129,6 +131,12 @@ const removeCoverTool = defineTool({
     "Removes the cover artwork from a project, collection or track. The " +
     "stored image row itself is kept in the project.",
   scope: "write",
+  auth: {
+    kind: "entity",
+    entity: ({ kind }) => kind,
+    role: "editor",
+    id: ({ id }) => id,
+  },
   destructive: true,
   idempotent: true,
   input: z.object({
@@ -136,8 +144,7 @@ const removeCoverTool = defineTool({
     id: z.number().int(),
   }),
   output: z.object({ removed: z.literal(true) }),
-  run: async (actor, { kind, id }) => {
-    const gate = await requireEntity(actor, kind, id, "editor");
+  run: async (_actor, { kind, id }, gate) => {
     await removeImageFromParent(kind, id, gate.projectId);
     return { removed: true as const };
   },

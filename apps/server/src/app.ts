@@ -446,6 +446,17 @@ app.use("/auth/oauth2/register", rateLimit("oauth-register"));
 app.use("/auth/sign-in/email", rateLimit("auth-signin"));
 app.use("/auth/sign-up/email", rateLimit("auth-signup"));
 app.use("/auth/sign-in/anonymous", rateLimit("guest-signin"));
+// Mail-sending auth endpoints are callable before sign-in (and can flood an
+// inbox or SMTP relay), so they share the tightest pre-auth bucket.
+app.use("/auth/request-password-reset", rateLimit("auth-signup"));
+app.use("/auth/send-verification-email", rateLimit("auth-signup"));
+// Account-credential and deletion endpoints check the current password (or
+// send confirmation mail) outside `/sign-in/email`'s per-account lockout;
+// meter them beside `/me/email` (keyed per user when signed in, falling back
+// to `clientAddress` otherwise).
+app.use("/auth/change-password", rateLimit("email-change"));
+app.use("/auth/change-email", rateLimit("email-change"));
+app.use("/auth/delete-user", rateLimit("email-change"));
 // `/device/token` is deliberately unmetered: `dit login` polls it every few
 // seconds for the code's lifetime, and the plugin answers a faster poll with
 // `slow_down` itself.

@@ -90,25 +90,68 @@ describe("proxy", () => {
     ).toBe("203.0.113.5");
   });
 
-  it("redirects signed-out visitors on gated pages and lets members through", async () => {
+  it("redirects signed-out visitors to /sign-in with their deep link and lets members through", async () => {
     getProxySession.mockResolvedValue({
       session: { kind: "signed-out" },
       setCookies: [],
     });
     isSignedOut.mockReturnValue(true);
-    const redirected = await proxy(requestFor("/project/1"));
+    const redirected = await proxy(requestFor("/project/1/track/7?view=board"));
     expect(redirected?.status).toBe(307);
-    expect(new URL(redirected!.headers.get("location")!).pathname).toBe("/");
+    const location = new URL(redirected!.headers.get("location")!);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("next")).toBe(
+      "/project/1/track/7?view=board"
+    );
+    expect(redirected!.headers.getSetCookie()).toEqual([]);
 
     getProxySession.mockResolvedValue({
       session: { kind: "member" },
       setCookies: [],
     });
     isSignedOut.mockReturnValue(false);
-    expect(await proxy(requestFor("/project/1"))).toBeUndefined();
+    expect(
+      await proxy(requestFor("/project/1", { cookie: "currentProject=1" }))
+    ).toBeUndefined();
+    expect(await proxy(requestFor("/projects"))).toBeUndefined();
   });
 
-  it("propagates refreshed session cookies to both the RSC request and the browser response", async () => {
+  it("sets currentProject cookie on canonical /project/:id routes when missing or different and forwards it to RSC", async () => {
+    getProxySession.mockResolvedValue({
+      session: { kind: "member" },
+      setCookies: [],
+    });
+    isSignedOut.mockReturnValue(false);
+
+    const fresh = await proxy(requestFor("/project/42/track/9"));
+    expect(fresh).toBeDefined();
+    expect(fresh!.headers.getSetCookie()).toEqual([
+      "currentProject=42; Path=/",
+    ]);
+    expect(fresh!.headers.get("x-middleware-request-cookie")).toBe(
+      "currentProject=42"
+    );
+
+    const switched = await proxy(
+      requestFor("/project/42", {
+        cookie: "sidebar_state=true; currentProject=7",
+      })
+    );
+    expect(switched).toBeDefined();
+    expect(switched!.headers.getSetCookie()).toEqual([
+      "currentProject=42; Path=/",
+    ]);
+    expect(switched!.headers.get("x-middleware-request-cookie")).toBe(
+      "sidebar_state=true; currentProject=42"
+    );
+
+    // Non-canonical ids and static segments under /project never set the cookie.
+    expect(await proxy(requestFor("/project/new"))).toBeUndefined();
+    expect(await proxy(requestFor("/project/01"))).toBeUndefined();
+    expect(await proxy(requestFor("/project/abc"))).toBeUndefined();
+  });
+
+  it("propagates refreshed session cookies alongside currentProject to both the RSC request and the browser response", async () => {
     const refreshed =
       "__Secure-better-auth.session_data=fresh-token; Path=/; HttpOnly; Secure; Max-Age=300";
     getProxySession.mockResolvedValue({
@@ -125,9 +168,12 @@ describe("proxy", () => {
     );
 
     expect(res).toBeDefined();
-    expect(res!.headers.getSetCookie()).toEqual([refreshed]);
+    expect(res!.headers.getSetCookie()).toEqual([
+      refreshed,
+      "currentProject=1; Path=/",
+    ]);
     expect(res!.headers.get("x-middleware-request-cookie")).toBe(
-      "__Secure-better-auth.session_token=abc; __Secure-better-auth.session_data=fresh-token"
+      "__Secure-better-auth.session_token=abc; __Secure-better-auth.session_data=fresh-token; currentProject=1"
     );
   });
 });

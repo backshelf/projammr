@@ -32,3 +32,17 @@ export function normaliseUrl(url: string): string {
   const trimmed = url.trim();
   return /^https?:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
+
+const SAFE_HREF = /^(https?:|mailto:|\/|#)/i;
+
+/**
+ * Returns `href` trimmed when its scheme is safe to render as an anchor
+ * (`http:`, `https:`, `mailto:`, same-origin path or fragment), or `null`
+ * otherwise (`javascript:`, `data:`, etc.).
+ */
+export function safeHref(href: unknown): string | null {
+  if (typeof href !== "string") return null;
+  const trimmed = href.trim();
+  if (trimmed.startsWith("//")) return null;
+  return SAFE_HREF.test(trimmed) ? trimmed : null;
+}

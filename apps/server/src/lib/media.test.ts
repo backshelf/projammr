@@ -13,7 +13,7 @@ import {
   restoreInstancePolicy,
   stubInstancePolicy,
 } from "../test/instance-policy.js";
-import { makeStallingFifo, writeTone } from "../test/media.js";
+import { makeStallingInput, writeTone } from "../test/media.js";
 import { mediaQueue } from "./jobs.js";
 import {
   AUDIO_SIGNATURE_BYTES,
@@ -156,9 +156,10 @@ describe("decodeInto", () => {
     try {
       // No `durationSeconds` hint, on purpose: this is the unknown-duration
       // path, so `decodeInto` pays for a real probe spawn before the real
-      // decode spawn it's timing progress against. `apps/server`'s
-      // `bun run test` raises the per-test default for exactly this case.
+      // decode spawn it's timing progress against. `cpuDutyCycle` paces the
+      // decode past two `PROGRESS_INTERVAL_MS` ticks even on fast CPUs.
       await decodeInto(longTone, session, {
+        cpuDutyCycle: 0.25,
         onProgress: (fraction) => {
           fractions.push(fraction);
         },
@@ -260,13 +261,11 @@ describe("the instance's longest input", () => {
 });
 
 describe("deadlines", () => {
-  // Every fixture is tracked and removed on every exit path — a leftover
-  // fifo in the shared temp directory would otherwise confuse the next run.
-  const cleanup: string[] = [];
+  // Every fixture is tracked and closed on every exit path — a leftover
+  // fifo or named pipe server would otherwise linger past the test.
+  const closers: (() => Promise<void>)[] = [];
   afterEach(async () => {
-    await Promise.all(
-      cleanup.splice(0).map((path) => rm(path, { force: true }))
-    );
+    await Promise.all(closers.splice(0).map((close) => close()));
   });
 
   // Comfortably above the 200ms deadline under test, so a genuine regression
@@ -277,13 +276,14 @@ describe("deadlines", () => {
   it(
     "kills a decode child stalled reading a fifo and rejects instead of hanging",
     async () => {
-      const fifo = join(dir, `stall-${crypto.randomUUID()}`);
-      cleanup.push(fifo);
-      await makeStallingFifo(fifo);
+      const stalled = await makeStallingInput(dir);
+      closers.push(stalled.close);
 
       const session = await newSession();
       try {
-        const decoding = decodeInto(fifo, session, { probeTimeoutMs: 200 });
+        const decoding = decodeInto(stalled.path, session, {
+          probeTimeoutMs: 200,
+        });
         await expect(decoding).rejects.toBeInstanceOf(MediaLimitError);
         await expect(decoding).rejects.toMatchObject({
           code: "media_unreadable",
@@ -298,13 +298,12 @@ describe("deadlines", () => {
   it(
     "releases the queue slot once a stalled decode is killed, so the queue drains",
     async () => {
-      const fifo = join(dir, `stall-queue-${crypto.randomUUID()}`);
-      cleanup.push(fifo);
-      await makeStallingFifo(fifo);
+      const stalled = await makeStallingInput(dir);
+      closers.push(stalled.close);
 
       const session = await newSession();
       mediaQueue.enqueue("stall-queue-drain", async () => {
-        await decodeInto(fifo, session, { probeTimeoutMs: 200 }).catch(
+        await decodeInto(stalled.path, session, { probeTimeoutMs: 200 }).catch(
           () => {}
         );
         session.free();

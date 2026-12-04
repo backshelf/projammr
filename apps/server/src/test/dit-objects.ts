@@ -1,4 +1,5 @@
-import { rm } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
+import { resolve } from "node:path";
 import { inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { acceptObjects } from "../db/queries/objects.js";
@@ -46,7 +47,24 @@ export async function removeObjects(hashes: string[]): Promise<void> {
     await db.delete(repoObjects).where(inArray(repoObjects.objectHash, batch));
     await db.delete(objects).where(inArray(objects.hash, batch));
     await Promise.all(
-      batch.map((hash) => rm(storedFilePath(objectKey(hash)), { force: true }))
+      batch.map((hash) =>
+        unlink(resolve(storedFilePath(objectKey(hash)))).catch(
+          (err: unknown) => {
+            const code = (err as NodeJS.ErrnoException)?.code;
+            // Parallel suites share deterministic fixture hashes; on Windows,
+            // concurrent unlink/read of the same content-addressed file raises
+            // EPERM (STATUS_DELETE_PENDING) or EBUSY.
+            if (
+              code === "ENOENT" ||
+              (process.platform === "win32" &&
+                (code === "EPERM" || code === "EBUSY"))
+            ) {
+              return;
+            }
+            throw err;
+          }
+        )
+      )
     );
   }
 }

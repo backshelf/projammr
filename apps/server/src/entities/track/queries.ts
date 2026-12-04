@@ -91,9 +91,9 @@ import {
   recomputeUsage,
 } from "../../db/queries/storage-usage.js";
 import {
+  hydrateTrackAudios,
   lockTrackVersions,
   spectrogramKeysForTracksMatching,
-  withBouncedFrom,
 } from "../../db/queries/track-audios.js";
 import {
   assets,
@@ -476,9 +476,9 @@ export async function getTrack(trackId: number): Promise<TrackDetail> {
       artworkForTrack(result),
       fieldBagOf("track", trackId),
       trackStudioSummary(result.sessions),
-      withBouncedFrom(result.audios),
+      hydrateTrackAudios(result.audios),
       result.primaryAudio && !primaryInAudios
-        ? withBouncedFrom([result.primaryAudio])
+        ? hydrateTrackAudios([result.primaryAudio])
         : Promise.resolve([]),
     ]);
 

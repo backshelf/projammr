@@ -183,10 +183,11 @@ export function GroupByMenu({
  * current one), save the current view under a name, share or unshare an own
  * view, delete one, or set/clear it as this project and kind's default. A view
  * that is not the caller's own shows a shared mark with the owner's name; the
- * default carries a filled star; `savedViewActions` decides which of the
- * write actions the row's trailing menu offers, the same rule the phone sheet
- * applies. Setting or clearing the default is not gated by that rule: it is a
- * personal setting, not a change to the view itself.
+ * default carries a filled star; the server's `view.canShare` and
+ * `view.canDelete` flags decide which write actions the row's trailing menu
+ * offers, matching the phone sheet. Setting or clearing the default is not
+ * gated by those flags: it is a personal setting, not a change to the view
+ * itself.
  */
 export function SavedViewsMenu({
   views,

@@ -2499,6 +2499,9 @@
                               }
                             ]
                           },
+                          "analysisOutstanding": {
+                            "type": "boolean"
+                          },
                           "asset": {
                             "type": "object",
                             "properties": {
@@ -2778,6 +2781,7 @@
                           "duplicateOfId",
                           "primaryPinned",
                           "bouncedFromSaveId",
+                          "analysisOutstanding",
                           "asset",
                           "bouncedFrom",
                           "owner"
@@ -9544,6 +9548,12 @@
                         ],
                         "additionalProperties": false
                       },
+                      "canShare": {
+                        "type": "boolean"
+                      },
+                      "canDelete": {
+                        "type": "boolean"
+                      },
                       "owner": {
                         "type": "object",
                         "properties": {
@@ -9571,6 +9581,8 @@
                       "name",
                       "kind",
                       "config",
+                      "canShare",
+                      "canDelete",
                       "owner"
                     ],
                     "additionalProperties": false
@@ -9698,6 +9710,12 @@
                         "query"
                       ],
                       "additionalProperties": false
+                    },
+                    "canShare": {
+                      "type": "boolean"
+                    },
+                    "canDelete": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -9709,7 +9727,9 @@
                     "shared",
                     "name",
                     "kind",
-                    "config"
+                    "config",
+                    "canShare",
+                    "canDelete"
                   ],
                   "additionalProperties": false
                 }
@@ -9865,6 +9885,12 @@
                         "query"
                       ],
                       "additionalProperties": false
+                    },
+                    "canShare": {
+                      "type": "boolean"
+                    },
+                    "canDelete": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -9876,7 +9902,9 @@
                     "shared",
                     "name",
                     "kind",
-                    "config"
+                    "config",
+                    "canShare",
+                    "canDelete"
                   ],
                   "additionalProperties": false
                 }
@@ -19439,6 +19467,9 @@
                           }
                         ]
                       },
+                      "analysisOutstanding": {
+                        "type": "boolean"
+                      },
                       "asset": {
                         "type": "object",
                         "properties": {
@@ -19718,6 +19749,7 @@
                       "duplicateOfId",
                       "primaryPinned",
                       "bouncedFromSaveId",
+                      "analysisOutstanding",
                       "asset",
                       "bouncedFrom",
                       "owner"
@@ -20031,6 +20063,9 @@
                               }
                             ]
                           },
+                          "analysisOutstanding": {
+                            "type": "boolean"
+                          },
                           "asset": {
                             "type": "object",
                             "properties": {
@@ -20310,6 +20345,7 @@
                           "duplicateOfId",
                           "primaryPinned",
                           "bouncedFromSaveId",
+                          "analysisOutstanding",
                           "asset",
                           "bouncedFrom",
                           "owner"
@@ -23311,6 +23347,9 @@
                               }
                             ]
                           },
+                          "analysisOutstanding": {
+                            "type": "boolean"
+                          },
                           "asset": {
                             "type": "object",
                             "properties": {
@@ -23505,6 +23544,7 @@
                           "duplicateOfId",
                           "primaryPinned",
                           "bouncedFromSaveId",
+                          "analysisOutstanding",
                           "asset",
                           "bouncedFrom"
                         ],
@@ -23722,6 +23762,9 @@
                                 }
                               ]
                             },
+                            "analysisOutstanding": {
+                              "type": "boolean"
+                            },
                             "asset": {
                               "type": "object",
                               "properties": {
@@ -23916,6 +23959,7 @@
                             "duplicateOfId",
                             "primaryPinned",
                             "bouncedFromSaveId",
+                            "analysisOutstanding",
                             "asset",
                             "bouncedFrom"
                           ],
@@ -27420,6 +27464,1275 @@
             }
           }
         ]
+      }
+    },
+    "/api/sessions/{id}/assign": {
+      "post": {
+        "operationId": "postApiSessionsByIdAssign",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Atomically assign a session to a track in the same project",
+        "description": "Atomically assign a session to a track in the same project. Pass `{ trackId }` to link to an existing track — the server promotes the session to `main: true` only when it is the first set on that track, never clobbering an existing main. Pass `{ createTrack }` to create a new track with the project's defaults and link the session as its main set in a single transaction.",
+        "responses": {
+          "200": {
+            "description": "Session assigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "daw": {
+                          "type": "string"
+                        },
+                        "dawName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "dawCapabilities": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "priorityId": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "main": {
+                          "type": "boolean"
+                        },
+                        "trackId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "inboxDismissedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "missingAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "projectId": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "localFilepath": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "localFileCreatedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "localFileUpdatedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "localFileMachineName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "fingerprint": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "repoId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "ditSetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "currentBranchId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "notesText": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "tempo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "timeSignature": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 16
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rootNote": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scale": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tracksCount": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scenesCount": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "dawVersion": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "notes": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "structure": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tracks": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "default": "other",
+                                        "type": "string",
+                                        "enum": [
+                                          "audio",
+                                          "midi",
+                                          "return",
+                                          "group",
+                                          "master",
+                                          "other"
+                                        ]
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "devices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "groupId": {
+                                        "type": "number"
+                                      },
+                                      "color": {
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "name",
+                                      "devices"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "clips": {
+                                  "type": "object",
+                                  "properties": {
+                                    "audio": {
+                                      "type": "number"
+                                    },
+                                    "midi": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "audio",
+                                    "midi"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "scenes": {
+                                  "type": "number"
+                                },
+                                "plugins": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "object",
+                                    "properties": {
+                                      "host": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9][a-z0-9-]{0,15}$"
+                                      },
+                                      "manufacturer": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "host"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "truncated": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "tracks"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "createdAt",
+                        "updatedAt",
+                        "name",
+                        "daw",
+                        "dawName",
+                        "dawCapabilities",
+                        "priorityId",
+                        "main",
+                        "trackId",
+                        "inboxDismissedAt",
+                        "missingAt",
+                        "projectId",
+                        "localFilepath",
+                        "localFileCreatedAt",
+                        "localFileUpdatedAt",
+                        "localFileMachineName",
+                        "fingerprint",
+                        "repoId",
+                        "ditSetId",
+                        "currentBranchId",
+                        "notesText",
+                        "tempo",
+                        "timeSignature",
+                        "rootNote",
+                        "scale",
+                        "tracksCount",
+                        "scenesCount",
+                        "dawVersion",
+                        "notes",
+                        "structure"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "track": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "priorityId": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "statusId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "projectId": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "notesText": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "image": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isrc": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 26
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "iswc": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 26
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "releaseDate": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "explicit": {
+                          "type": "boolean"
+                        },
+                        "archivedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "artists": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "createdAt",
+                        "updatedAt",
+                        "title",
+                        "priorityId",
+                        "statusId",
+                        "projectId",
+                        "notesText",
+                        "image",
+                        "isrc",
+                        "iswc",
+                        "releaseDate",
+                        "explicit",
+                        "archivedAt",
+                        "artists",
+                        "notes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "createdTrack": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "session",
+                    "track",
+                    "createdTrack"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "trackId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "trackId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "createTrack": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "artists": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "statusId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "priorityId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "explicit": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "title"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "createTrack"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{id}/unassign": {
+      "post": {
+        "operationId": "postApiSessionsByIdUnassign",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Unlink a session from its track (`trackId",
+        "description": "Unlink a session from its track (`trackId: null`, `main: false`). When `revertCreatedTrackId` is passed for undoing a freshly created track, that track is removed in the same transaction only if the session was linked to it and the track is still untouched (no edits, other sessions, audio versions, notes, comments, attachments, collections, relations, custom fields, sharelinks, or added labels); otherwise the track is preserved and `trackRemoved` is `false`.",
+        "responses": {
+          "200": {
+            "description": "Session unassigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "daw": {
+                          "type": "string"
+                        },
+                        "dawName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "dawCapabilities": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "priorityId": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "main": {
+                          "type": "boolean"
+                        },
+                        "trackId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "inboxDismissedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "missingAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "projectId": {
+                          "type": "integer",
+                          "minimum": -2147483648,
+                          "maximum": 2147483647
+                        },
+                        "localFilepath": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "localFileCreatedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "localFileUpdatedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "localFileMachineName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "fingerprint": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "repoId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "ditSetId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "currentBranchId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "notesText": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "tempo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "timeSignature": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 16
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rootNote": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 4
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scale": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tracksCount": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scenesCount": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "dawVersion": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "notes": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "structure": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tracks": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "default": "other",
+                                        "type": "string",
+                                        "enum": [
+                                          "audio",
+                                          "midi",
+                                          "return",
+                                          "group",
+                                          "master",
+                                          "other"
+                                        ]
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "devices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "id": {
+                                        "type": "number"
+                                      },
+                                      "groupId": {
+                                        "type": "number"
+                                      },
+                                      "color": {
+                                        "type": "string",
+                                        "pattern": "^#[0-9a-f]{6}$"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "name",
+                                      "devices"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "clips": {
+                                  "type": "object",
+                                  "properties": {
+                                    "audio": {
+                                      "type": "number"
+                                    },
+                                    "midi": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "audio",
+                                    "midi"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "scenes": {
+                                  "type": "number"
+                                },
+                                "plugins": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "object",
+                                    "properties": {
+                                      "host": {
+                                        "type": "string",
+                                        "pattern": "^[a-z0-9][a-z0-9-]{0,15}$"
+                                      },
+                                      "manufacturer": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "host"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "truncated": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "tracks"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "createdAt",
+                        "updatedAt",
+                        "name",
+                        "daw",
+                        "dawName",
+                        "dawCapabilities",
+                        "priorityId",
+                        "main",
+                        "trackId",
+                        "inboxDismissedAt",
+                        "missingAt",
+                        "projectId",
+                        "localFilepath",
+                        "localFileCreatedAt",
+                        "localFileUpdatedAt",
+                        "localFileMachineName",
+                        "fingerprint",
+                        "repoId",
+                        "ditSetId",
+                        "currentBranchId",
+                        "notesText",
+                        "tempo",
+                        "timeSignature",
+                        "rootNote",
+                        "scale",
+                        "tracksCount",
+                        "scenesCount",
+                        "dawVersion",
+                        "notes",
+                        "structure"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "trackRemoved": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "session",
+                    "trackRemoved"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient project role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revertCreatedTrackId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/api/sessions": {
@@ -37853,6 +39166,9 @@
                               }
                             ]
                           },
+                          "analysisOutstanding": {
+                            "type": "boolean"
+                          },
                           "asset": {
                             "type": "object",
                             "properties": {
@@ -38132,6 +39448,7 @@
                           "duplicateOfId",
                           "primaryPinned",
                           "bouncedFromSaveId",
+                          "analysisOutstanding",
                           "asset",
                           "bouncedFrom",
                           "owner"
@@ -44589,8 +45906,8 @@
                         "project-sharing.shareKind": {
                           "type": "string",
                           "enum": [
-                            "connected",
-                            "snapshot"
+                            "snapshot",
+                            "connected"
                           ]
                         },
                         "project-sharing.shareExpiresDays": {
@@ -44621,9 +45938,9 @@
                         "project-sharing.inviteRole": {
                           "type": "string",
                           "enum": [
-                            "viewer",
+                            "admin",
                             "editor",
-                            "admin"
+                            "viewer"
                           ]
                         },
                         "project-sharing.inviteDays": {
@@ -63618,8 +64935,8 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "connected",
-                            "snapshot"
+                            "snapshot",
+                            "connected"
                           ]
                         },
                         "source": {
@@ -63675,22 +64992,22 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             }
                           },
@@ -64186,9 +65503,9 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "viewer",
+                            "admin",
                             "editor",
-                            "admin"
+                            "viewer"
                           ]
                         },
                         "source": {
@@ -64244,25 +65561,25 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             }
                           },
@@ -91372,8 +92689,8 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "connected",
-                            "snapshot"
+                            "snapshot",
+                            "connected"
                           ]
                         },
                         "source": {
@@ -91429,22 +92746,22 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             }
                           },
@@ -91940,9 +93257,9 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "viewer",
+                            "admin",
                             "editor",
-                            "admin"
+                            "viewer"
                           ]
                         },
                         "source": {
@@ -91998,25 +93315,25 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             }
                           },
@@ -102313,8 +103630,8 @@
                       {
                         "type": "string",
                         "enum": [
-                          "connected",
-                          "snapshot"
+                          "snapshot",
+                          "connected"
                         ]
                       },
                       {
@@ -102368,9 +103685,9 @@
                       {
                         "type": "string",
                         "enum": [
-                          "viewer",
+                          "admin",
                           "editor",
-                          "admin"
+                          "viewer"
                         ]
                       },
                       {
@@ -124350,8 +125667,8 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "connected",
-                            "snapshot"
+                            "snapshot",
+                            "connected"
                           ]
                         },
                         "source": {
@@ -124407,22 +125724,22 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "connected",
-                                "snapshot"
+                                "snapshot",
+                                "connected"
                               ]
                             }
                           },
@@ -124918,9 +126235,9 @@
                         "effective": {
                           "type": "string",
                           "enum": [
-                            "viewer",
+                            "admin",
                             "editor",
-                            "admin"
+                            "viewer"
                           ]
                         },
                         "source": {
@@ -124976,25 +126293,25 @@
                             "user": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             },
                             "project": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             },
                             "instance": {
                               "type": "string",
                               "enum": [
-                                "viewer",
+                                "admin",
                                 "editor",
-                                "admin"
+                                "viewer"
                               ]
                             }
                           },
@@ -145942,6 +147259,9 @@
                                     }
                                   ]
                                 },
+                                "analysisOutstanding": {
+                                  "type": "boolean"
+                                },
                                 "name": {
                                   "type": "string"
                                 },
@@ -146666,6 +147986,9 @@
                                   }
                                 ]
                               },
+                              "analysisOutstanding": {
+                                "type": "boolean"
+                              },
                               "name": {
                                 "type": "string"
                               },
@@ -147273,6 +148596,9 @@
                                   }
                                 ]
                               },
+                              "analysisOutstanding": {
+                                "type": "boolean"
+                              },
                               "name": {
                                 "type": "string"
                               },
@@ -147846,6 +149172,9 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "analysisOutstanding": {
+                                "type": "boolean"
                               },
                               "name": {
                                 "type": "string"
@@ -148510,6 +149839,9 @@
                                   }
                                 ]
                               },
+                              "analysisOutstanding": {
+                                "type": "boolean"
+                              },
                               "name": {
                                 "type": "string"
                               },
@@ -148990,6 +150322,9 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "analysisOutstanding": {
+                                "type": "boolean"
                               },
                               "name": {
                                 "type": "string"
@@ -149604,6 +150939,9 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "analysisOutstanding": {
+                                "type": "boolean"
                               },
                               "name": {
                                 "type": "string"

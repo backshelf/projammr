@@ -25,8 +25,6 @@ mock.module("@/actions/members", () => ({
   updateMemberRole: mock(),
 }));
 
-mock.module("@/actions/cookie", () => ({ setProjectCookie: mock() }));
-
 mock.module("next/navigation", () => ({
   useRouter: () => ({ push: mock() }),
 }));

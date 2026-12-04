@@ -1,6 +1,5 @@
 "use client";
 
-import { useProjectRole } from "@/hooks/use-project-role";
 import { DotsVertical, Users } from "@backshelf/icons";
 import type { SavedView } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
@@ -11,15 +10,13 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 
-import { savedViewActions } from "./saved-view-actions";
-
 /**
  * What trails a saved view's name in the desktop picker and the phone sheet
  * alike: the shared mark with the owner's name on a view that is not the
- * caller's, and a menu with whichever of Share/Unshare and Delete
- * `savedViewActions` allows, plus Set as default / Clear default, which any
- * member may use regardless of that rule — it is a personal setting, not a
- * change to the view. Delete only asks: the caller owns the confirm.
+ * caller's, and a menu with Share/Unshare and Delete gated by the server's
+ * `view.canShare` and `view.canDelete` flags, plus Set as default / Clear
+ * default, which any member may use — it is a personal setting, not a change
+ * to the view. Delete only asks: the caller owns the confirm.
  */
 export function SavedViewRowExtras({
   view,
@@ -40,8 +37,6 @@ export function SavedViewRowExtras({
   onSetDefault: (viewId: number) => Promise<boolean>;
   onClearDefault: (viewId: number) => Promise<boolean>;
 }) {
-  const role = useProjectRole();
-  const actions = savedViewActions(view, me, role?.can ?? null);
   const sharedBy = `Shared by ${view.owner.name}`;
 
   return (
@@ -74,14 +69,14 @@ export function SavedViewRowExtras({
               Set as default
             </DropdownMenuItem>
           )}
-          {actions.share && (
+          {view.canShare && (
             <DropdownMenuItem
               onClick={() => void onShare(view.id, !view.shared)}
             >
               {view.shared ? "Unshare" : "Share"}
             </DropdownMenuItem>
           )}
-          {actions.delete && (
+          {view.canDelete && (
             <DropdownMenuItem
               variant="destructive"
               onClick={() => onRequestDelete(view)}

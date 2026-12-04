@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { APIError } from "better-auth/api";
 import { db } from "../db/index.js";
 import { deleteAccount } from "../db/queries/account-deletion.js";
-import { setRegistration } from "../db/queries/settings.js";
+import { instanceRows, setRegistration } from "../db/queries/settings.js";
 import { assets } from "../db/schema/assets.js";
 import { users } from "../db/schema/auth.js";
 import { trackAudios } from "../db/schema/tracks.js";
@@ -78,10 +78,16 @@ export async function signUpAndSignIn(
   // The instance these tests run against was claimed by its first account long
   // ago, so its registration is closed — the state a real instance settles in.
   // A suite is the operator of its own instance: it reopens registration rather
-  // than minting an invite for each of the actors it needs. The tests that
-  // exercise a closed instance run in the serial phase, where no other file is
-  // signing up beside them.
-  await setRegistration("open", null);
+  // than minting an invite for each of the actors it needs. Only write when the
+  // row is not already open so 20 parallel workers do not hammer the same row
+  // on every sign-up; the 403 retry below still catches a bootstrap close.
+  const rows = await instanceRows();
+  if (
+    rows.find((row) => row.key === "instance-access.registration")?.value !==
+    "open"
+  ) {
+    await setRegistration("open", null);
+  }
 
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const email = `${slug}-${Date.now()}-${Math.random()

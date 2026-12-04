@@ -1,7 +1,7 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { setProjectCookie } from "@/actions/cookie";
 import { serverApi } from "@/lib/server-api";
 import { written } from "@/lib/write-action";
 import {
@@ -87,7 +87,7 @@ export const leaveProject = async (projectId: number): Promise<ActionError> => {
     }
   );
   if (isActionError(outcome)) return outcome;
-  await setProjectCookie(undefined);
+  (await cookies()).delete("currentProject");
   redirect("/");
 };
 

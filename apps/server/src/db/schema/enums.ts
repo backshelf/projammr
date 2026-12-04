@@ -1,12 +1,7 @@
-import type { SettingScope } from "@workspace/settings";
+import { MEMBER_ROLES, type SettingScope } from "@workspace/settings";
 import { pgEnum } from "drizzle-orm/pg-core";
 
-export const rawMemberRoleEnum = [
-  "owner",
-  "admin",
-  "editor",
-  "viewer",
-] as const;
+export const rawMemberRoleEnum = MEMBER_ROLES;
 
 export const memberRoleEnum = pgEnum("member_role", rawMemberRoleEnum);
 

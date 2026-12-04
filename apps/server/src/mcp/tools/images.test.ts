@@ -1,8 +1,13 @@
-import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import http from "node:http";
+import https from "node:https";
+import type { AddressInfo } from "node:net";
 import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import sharp from "sharp";
-import * as instancePolicyModule from "../../lib/instance-policy.js";
 import { setupSuite } from "../../test/fixtures.js";
+import {
+  restoreInstancePolicy,
+  stubInstancePolicy,
+} from "../../test/instance-policy.js";
 import {
   callTool,
   ensureMcpServerListening,
@@ -86,20 +91,41 @@ describe("MCP cover tools", () => {
     const token = await mintMcpToken(editor, ["read", "write"]);
     const jpeg = await vividJpeg();
 
-    const realFetch = globalThis.fetch;
-    stubGlobal("fetch", (async (
-      input: string | URL | Request,
-      init?: RequestInit
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "image/jpeg" });
+      res.end(Buffer.from(jpeg));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    const { port } = server.address() as AddressInfo;
+
+    const realHttpsRequest = https.request.bind(https);
+    const httpsSpy = spyOn(https, "request").mockImplementation(((
+      options: string | URL | https.RequestOptions,
+      callback?: (res: http.IncomingMessage) => void
     ) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url === "https://1.1.1.1/images?image=cover-test.jpg") {
-        return new Response(jpeg, {
-          status: 200,
-          headers: { "content-type": "image/jpeg" },
-        });
+      if (
+        typeof options === "object" &&
+        options !== null &&
+        !(options instanceof URL) &&
+        options.hostname === "1.1.1.1"
+      ) {
+        return http.request(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: options.path,
+            method: options.method,
+            headers: options.headers,
+            signal: options.signal,
+            agent: false,
+          },
+          callback
+        );
       }
-      return realFetch(input, init);
-    }) as typeof fetch);
+      return realHttpsRequest(options as never, callback as never);
+    }) as typeof https.request);
 
     try {
       const setRes = await callTool(token, "set_cover", {
@@ -168,7 +194,8 @@ describe("MCP cover tools", () => {
       ).json()) as { image: string | null };
       expect(afterRemove.image).toBeNull();
     } finally {
-      unstubAllGlobals();
+      httpsSpy.mockRestore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 
@@ -225,7 +252,7 @@ describe("MCP cover tools", () => {
     expect(track.image).toBe(fromDataUrl.assetPath);
   });
 
-  it("refuses invalid set_cover inputs, base64 errors, size limits, and private URLs, and ignores raw image on update_collection", async () => {
+  it("refuses invalid set_cover inputs, base64 errors, size limits, private URLs, and raw image on update_collection", async () => {
     suite.requireProject();
     const collectionId = await suite.mkCollection("MCP Guarded Album");
     const token = await mintMcpToken(editor, ["read", "write"]);
@@ -233,16 +260,17 @@ describe("MCP cover tools", () => {
     const jpeg = await vividJpeg();
     const jpegBase64 = Buffer.from(jpeg).toString("base64");
 
-    // Raw image passed to update_collection is stripped, not persisted.
-    await callTool(token, "update_collection", {
+    // Raw image passed to update_collection is refused, leaving the row untouched.
+    const badUpdate = await callTool(token, "update_collection", {
       id: collectionId,
       title: "MCP Guarded Album Renamed",
       image: "https://example.com/should-be-dropped.jpg",
     });
+    expect(resultOf(badUpdate)?.isError).toBe(true);
     const reread = (await (
       await suite.request("editor", `/collections/${collectionId}`)
     ).json()) as { title: string; image: string | null };
-    expect(reread.title).toBe("MCP Guarded Album Renamed");
+    expect(reread.title).toBe("MCP Guarded Album");
     expect(reread.image).toBeNull();
 
     // Zero or multiple cover sources -> 400.
@@ -298,10 +326,9 @@ describe("MCP cover tools", () => {
     expect(resultOf(nonImage)?.content?.[0]?.text).toContain("400");
 
     // Base64 exceeding instance upload limit -> 400.
-    const limitSpy = spyOn(
-      instancePolicyModule,
-      "uploadLimitBytes"
-    ).mockReturnValueOnce(jpeg.byteLength - 1);
+    stubInstancePolicy({
+      limits: { maxUploadMb: (jpeg.byteLength - 1) / (1024 * 1024) },
+    });
     try {
       const oversized = await callTool(token, "set_cover", {
         kind: "collection",
@@ -312,7 +339,7 @@ describe("MCP cover tools", () => {
       expect(resultOf(oversized)?.content?.[0]?.text).toContain("400");
       expect(resultOf(oversized)?.content?.[0]?.text).toContain("upload limit");
     } finally {
-      limitSpy.mockRestore();
+      restoreInstancePolicy();
     }
 
     // Private URL -> 400.

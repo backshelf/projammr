@@ -1,3 +1,7 @@
+import {
+  INVITE_ROLES,
+  type InviteRole,
+} from "@workspace/settings/groups/project-sharing";
 import { and, count, eq, getTableColumns, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
@@ -279,7 +283,7 @@ export const projectMemberSchema = memberSchema.extend({
  * transfer, so the role a member can be set to stops one rung below.
  */
 export const updateMemberRoleSchema = z.object({
-  role: z.enum(rawMemberRoleEnum).exclude(["owner"]),
+  role: z.enum(INVITE_ROLES),
 });
 
 export async function getProjectMembers(projectId: number) {
@@ -386,7 +390,7 @@ export async function assertStatusUsable(
   }
 }
 
-export type AssignableRole = Exclude<MemberRole, "owner">;
+export type AssignableRole = InviteRole;
 
 export type MemberChange =
   { kind: "role"; role: AssignableRole } | { kind: "remove" };

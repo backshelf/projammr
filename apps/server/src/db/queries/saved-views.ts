@@ -28,13 +28,41 @@ export type SavedViewKind = z.infer<typeof savedViewKindSchema>;
 /** The member a saved-view query acts for, and their role in the project. */
 type Actor = { id: string; role: MemberRole };
 
-/** The caller's own views plus every shared one, each with its owner. */
+/**
+ * The single saved-view authorization predicate shared by every write query
+ * (`updateSavedView`, `deleteSavedView`) and the response serializer.
+ *
+ * Writes require at least the editor role. Only the view's owner may share or
+ * unshare it; either the owner or a project admin/owner may edit the rest or
+ * delete it.
+ */
+function savedViewPermissions(
+  view: { ownerId: string },
+  actor: Actor
+): { canShare: boolean; canDelete: boolean } {
+  const isOwner = view.ownerId === actor.id;
+  const canWrite = roleSatisfies(actor.role, "editor");
+  const isAdmin = roleSatisfies(actor.role, "admin");
+  return {
+    canShare: canWrite && isOwner,
+    canDelete: canWrite && (isOwner || isAdmin),
+  };
+}
+
+function withPermissions<V extends { ownerId: string }>(
+  view: V,
+  actor: Actor
+): V & { canShare: boolean; canDelete: boolean } {
+  return { ...view, ...savedViewPermissions(view, actor) };
+}
+
+/** The caller's own views plus every shared one, each with its owner and caller permissions. */
 export async function getSavedViews(
   projectId: number,
   actor: Actor,
   kind?: SavedViewKind
 ): Promise<SavedViewWithOwner[]> {
-  return db
+  const rows = await db
     .select({
       ...getTableColumns(savedViews),
       owner: { id: users.id, name: users.name },
@@ -49,6 +77,8 @@ export async function getSavedViews(
       )
     )
     .orderBy(asc(savedViews.name), asc(savedViews.id));
+
+  return rows.map((row) => withPermissions(row, actor));
 }
 
 /**
@@ -74,27 +104,7 @@ export async function createSavedView(
     })
     .returning();
   if (!row) throw new Error("Failed to create saved view");
-  return row;
-}
-
-/**
- * The rows a write may touch. `(project, id)` is the pair the routes address,
- * so a view from another project is not found rather than rewritten. Unless
- * `anyOwner`, the view must also be the actor's own; the check sits in the
- * write's own WHERE, so there is no window in which another member's view
- * could change.
- */
-function writableView(
-  projectId: number,
-  viewId: number,
-  actor: Actor,
-  anyOwner: boolean
-) {
-  return and(
-    eq(savedViews.projectId, projectId),
-    eq(savedViews.id, viewId),
-    anyOwner ? undefined : eq(savedViews.ownerId, actor.id)
-  );
+  return withPermissions(row, actor);
 }
 
 /**
@@ -109,29 +119,34 @@ export async function updateSavedView(
   actor: Actor,
   data: z.infer<typeof editSavedViewSchema>
 ): Promise<SavedView> {
-  const isAdmin = roleSatisfies(actor.role, "admin");
   const changesSharing = data.shared !== undefined;
-  const [row] = await db
-    .update(savedViews)
-    .set({ ...data, updatedAt: new Date() })
-    .where(writableView(projectId, viewId, actor, isAdmin && !changesSharing))
-    .returning();
-  if (row) return row;
 
-  // An admin may change the rest of any view, so learning that this one exists
-  // tells them nothing their role does not already let them find out.
-  if (isAdmin && changesSharing) {
-    const [existing] = await db
-      .select({ id: savedViews.id })
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: savedViews.id, ownerId: savedViews.ownerId })
       .from(savedViews)
-      .where(writableView(projectId, viewId, actor, true));
-    if (existing) {
+      .where(
+        and(eq(savedViews.projectId, projectId), eq(savedViews.id, viewId))
+      )
+      .for("update");
+    if (!existing) throw new HTTPException(404);
+
+    const perms = savedViewPermissions(existing, actor);
+    if (!perms.canDelete) throw new HTTPException(404);
+    if (changesSharing && !perms.canShare) {
       throw new HTTPException(403, {
         message: "Only the view's owner can share or unshare it",
       });
     }
-  }
-  throw new HTTPException(404);
+
+    const [row] = await tx
+      .update(savedViews)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(savedViews.id, existing.id))
+      .returning();
+    if (!row) throw new HTTPException(404);
+    return withPermissions(row, actor);
+  });
 }
 
 /** The owner, or an admin or owner of the project, deletes a view. */
@@ -140,12 +155,23 @@ export async function deleteSavedView(
   viewId: number,
   actor: Actor
 ): Promise<SavedView> {
-  const [row] = await db
-    .delete(savedViews)
-    .where(
-      writableView(projectId, viewId, actor, roleSatisfies(actor.role, "admin"))
-    )
-    .returning();
-  if (!row) throw new HTTPException(404);
-  return row;
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: savedViews.id, ownerId: savedViews.ownerId })
+      .from(savedViews)
+      .where(
+        and(eq(savedViews.projectId, projectId), eq(savedViews.id, viewId))
+      )
+      .for("update");
+    if (!existing || !savedViewPermissions(existing, actor).canDelete) {
+      throw new HTTPException(404);
+    }
+
+    const [row] = await tx
+      .delete(savedViews)
+      .where(eq(savedViews.id, existing.id))
+      .returning();
+    if (!row) throw new HTTPException(404);
+    return withPermissions(row, actor);
+  });
 }

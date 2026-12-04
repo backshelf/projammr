@@ -24,6 +24,7 @@
     "@tanstack/react-virtual": "^3.14.32",
     "@workspace/api": "workspace:*",
     "@workspace/dsp": "workspace:*",
+    "@workspace/media": "workspace:*",
     "@workspace/security-headers": "workspace:*",
     "@workspace/session-diff": "workspace:*",
     "@workspace/settings": "workspace:*",

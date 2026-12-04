@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { defineGroup, defineSetting, wholeNumber } from "../define.js";
 import { optionsOf } from "../options.js";
+import { MEMBER_ROLES, type MemberRole } from "../types.js";
 
 /**
- * What a share link plays: the current version of what it names, or a
- * snapshot frozen at the moment it was made. Mirrors the server's
- * `SHARELINK_TYPES`; the server's `Sharelink["shareType"]` derives from this.
+ * What a share link plays: a snapshot frozen at the moment it was made, or
+ * the current version of what it names. Canonical list for both project
+ * settings and the server's `sharelink_type` enum.
  */
-export const SHARE_KINDS = ["connected", "snapshot"] as const;
+export const SHARE_KINDS = ["snapshot", "connected"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
 
 const SHARE_KIND_LABELS: Readonly<Record<ShareKind, string>> = {
@@ -26,9 +27,12 @@ const SHARE_COMMENT_PRIVACY_LABELS: Readonly<
   private: "Guests see only their own comments",
 };
 
-/** The roles an invite may grant, lowest to highest: mirrors the server's `AssignableRole`. */
-export const INVITE_ROLES = ["viewer", "editor", "admin"] as const;
-export type InviteRole = (typeof INVITE_ROLES)[number];
+/** The roles an invite or member role change may grant (every role except owner). */
+export type InviteRole = Exclude<MemberRole, "owner">;
+
+export const INVITE_ROLES = MEMBER_ROLES.filter(
+  (role): role is InviteRole => role !== "owner"
+) as [InviteRole, ...InviteRole[]];
 
 const INVITE_ROLE_LABELS: Readonly<Record<InviteRole, string>> = {
   viewer: "Viewer",
@@ -36,12 +40,12 @@ const INVITE_ROLE_LABELS: Readonly<Record<InviteRole, string>> = {
   admin: "Admin",
 };
 
-/**
- * The lowest role that may create an invite. Mirrors the server's
- * `WhoMayInvite`, highest to lowest.
- */
-export const WHO_MAY_INVITE_ROLES = ["owner", "admin", "editor"] as const;
-export type WhoMayInvite = (typeof WHO_MAY_INVITE_ROLES)[number];
+/** The lowest role that may create an invite (every role above viewer). */
+export type WhoMayInvite = Exclude<MemberRole, "viewer">;
+
+export const WHO_MAY_INVITE_ROLES = MEMBER_ROLES.filter(
+  (role): role is WhoMayInvite => role !== "viewer"
+) as [WhoMayInvite, ...WhoMayInvite[]];
 
 const WHO_MAY_INVITE_LABELS: Readonly<Record<WhoMayInvite, string>> = {
   owner: "The owner only",

@@ -44,6 +44,7 @@ import {
   hasAudioSignature,
   isAudioName,
 } from "../lib/media.js";
+import { sniffAssetMime } from "../lib/sniff-mime.js";
 import { multipartRequestBody } from "../lib/multipart.js";
 import {
   requireUploadedFile,
@@ -130,13 +131,17 @@ app.post(
       // that did not happen, and the static handler would serve a 404 for it.
       const assetPath = await storeUpload("assets", file);
 
+      // Sniff the MIME type from the staged file's leading bytes instead of
+      // trusting the client-claimed multipart Content-Type.
+      const mimeType = sniffAssetMime(file.head, file.type, file.name);
+
       const asset = await createAsset({
         assetPath,
         // The upload's name is a display label; a path fragment in it must not
         // survive into a row that a download names the file from.
         name: basename(file.name),
         size: file.size,
-        type: file.type,
+        type: mimeType,
         createdByUser: c.get("user").id,
         projectId,
         // ms epoch → timestamptz. Omitting undefined fields would make drizzle

@@ -17,6 +17,11 @@ export const SETTING_SOURCES = [...SETTING_SCOPES, "env", "default"] as const;
 
 export type SettingSource = (typeof SETTING_SOURCES)[number];
 
+/** Project membership roles, highest to lowest. */
+export const MEMBER_ROLES = ["owner", "admin", "editor", "viewer"] as const;
+
+export type MemberRole = (typeof MEMBER_ROLES)[number];
+
 /** The scopes a lock can be set at. */
 export const SETTING_LOCK_SCOPES = [
   "project",
@@ -109,7 +114,7 @@ export interface SettingDefinition<
   readonly default: V;
   readonly control: SettingControl;
   /** The lowest project role that may write the key at project scope. */
-  readonly minRole?: "viewer" | "editor" | "admin" | "owner";
+  readonly minRole?: MemberRole;
   /**
    * Who receives the key: `public` also signed-out pages, `all` every member,
    * `admin` instance admins only.

@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { rm } from "node:fs/promises";
+import net from "node:net";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect } from "bun:test";
 import { and, eq, inArray, type SQL } from "drizzle-orm";
@@ -121,13 +124,38 @@ export async function writeTone(
 }
 
 /**
- * Creates a named pipe at `path` with no writer, so opening it for reading
- * blocks forever — the cheapest way to make ffmpeg hang on purpose. The
- * caller must remove it on every exit path (`rm(path, { force: true })`); a
- * fifo nobody cleans up confuses the next run that reuses its temp directory.
+ * Creates a stalling input that ffmpeg can open under `-protocol_whitelist
+ * file,pipe` and blocks forever waiting for bytes: a named pipe server
+ * (`\\.\pipe\...`) on Windows, or a `mkfifo` with no writer on POSIX. Call
+ * `close()` on every exit path so no pipe or FIFO is left behind.
  */
-export async function makeStallingFifo(path: string): Promise<void> {
-  await execFileAsync("mkfifo", [path]);
+export async function makeStallingInput(
+  dir: string
+): Promise<{ path: string; close: () => Promise<void> }> {
+  if (process.platform === "win32") {
+    const pipePath = `\\\\.\\pipe\\projammr-stall-${crypto.randomUUID()}`;
+    const sockets = new Set<net.Socket>();
+    const server = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      // Leave the connection open without writing so ffmpeg blocks on read.
+    });
+    await new Promise<void>((resolve) => server.listen(pipePath, resolve));
+    return {
+      path: pipePath,
+      close: async () => {
+        for (const socket of sockets) socket.destroy();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      },
+    };
+  }
+
+  const fifo = join(dir, `stall-${crypto.randomUUID()}`);
+  await execFileAsync("mkfifo", [fifo]);
+  return {
+    path: fifo,
+    close: () => rm(fifo, { force: true }),
+  };
 }
 
 /**

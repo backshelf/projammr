@@ -23,6 +23,8 @@ const justTwo: Views["views"][number] = {
   projectId: 1,
   ownerId: "user-1",
   shared: false,
+  canShare: true,
+  canDelete: true,
   owner: { id: "user-1", name: "Owner" },
   name: "Just Two",
   kind: "track",
@@ -34,6 +36,8 @@ const othersView: Views["views"][number] = {
   id: 9,
   ownerId: "user-2",
   shared: true,
+  canShare: false,
+  canDelete: false,
   owner: { id: "user-2", name: "Alex" },
   name: "Alex's View",
   config: { query: "q=Alex" },
@@ -230,7 +234,10 @@ describe("SavedViews", () => {
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
     editor.unmount();
 
-    await renderOwningUrl(viewsConfig([othersView]), "admin");
+    await renderOwningUrl(
+      viewsConfig([{ ...othersView, canDelete: true }]),
+      "admin"
+    );
     await openViews();
     fireEvent.click(
       screen.getByRole("button", { name: /more actions for alex's view/i })

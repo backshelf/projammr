@@ -19,6 +19,8 @@ const view = (id: number, name: string): SavedView => ({
   kind: "track",
   projectId: 1,
   shared: false,
+  canShare: true,
+  canDelete: true,
   config: { query: "" },
   owner: { id: "u1", name: "Owner" },
   ownerId: "u1",

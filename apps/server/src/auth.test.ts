@@ -3,9 +3,10 @@ import { eq } from "drizzle-orm";
 import { app } from "./app.js";
 import { auth, sessionUpdateAgeSeconds } from "./auth.js";
 import { db } from "./db/index.js";
+import { changeInstanceUser } from "./db/queries/instance-users.js";
 import { setRegistration } from "./db/queries/settings.js";
 import { mintResetLink } from "./db/queries/reset-link.js";
-import { deviceCodes, verifications } from "./db/schema/auth.js";
+import { deviceCodes, users, verifications } from "./db/schema/auth.js";
 import { betterAuthUrl } from "./lib/env.js";
 import { DEFAULT_INSTANCE_POLICY } from "./lib/instance-policy.js";
 import {
@@ -735,5 +736,75 @@ describe("the device grant", () => {
       .map((plugin) => plugin.id);
 
     expect(servers).toEqual(["device-authorization"]);
+  });
+});
+
+/** Collects every `Set-Cookie` pair (including `better-auth.session_data`). */
+function allCookiesFrom(res: Response): string {
+  return res.headers
+    .getSetCookie()
+    .map((header) => header.split(";")[0]!)
+    .join("; ");
+}
+
+describe("disabled account session cookie cache", () => {
+  it("immediately rejects a replayed session_data cookie after an admin disables the account", async () => {
+    const actor = await signUpAndSignIn("Cookie Cache Disable", {
+      plain: true,
+    });
+    const signIn = await signInAttempt(actor.email, password);
+    expect(signIn.status).toBe(200);
+    const cachedCookies = allCookiesFrom(signIn);
+    expect(cachedCookies).toContain("better-auth.session_token=");
+    expect(cachedCookies).toContain("better-auth.session_data=");
+
+    expect(
+      (
+        await app.request(`${baseUrl}/me`, {
+          headers: cookieHeaders(cachedCookies),
+        })
+      ).status
+    ).toBe(200);
+
+    await changeInstanceUser(actor.userId, { disabled: true }, actor.userId);
+
+    // Replaying the still-valid `session_data` cookie must be refused at once,
+    // not honoured for the 5-minute cookieCache window.
+    expect(
+      (
+        await app.request(`${baseUrl}/me`, {
+          headers: cookieHeaders(cachedCookies),
+        })
+      ).status
+    ).toBe(401);
+
+    const getSession = await app.request(`${baseUrl}${authUrl}/get-session`, {
+      headers: cookieHeaders(cachedCookies),
+    });
+    expect(getSession.status).toBe(200);
+    expect(await getSession.json()).toBeNull();
+  });
+
+  it("immediately rejects a cached session cookie when disabledAt is set directly in the database", async () => {
+    const actor = await signUpAndSignIn("Cookie Cache Direct Disable", {
+      plain: true,
+    });
+    const signIn = await signInAttempt(actor.email, password);
+    expect(signIn.status).toBe(200);
+    const cachedCookies = allCookiesFrom(signIn);
+    expect(cachedCookies).toContain("better-auth.session_data=");
+
+    await db
+      .update(users)
+      .set({ disabledAt: new Date() })
+      .where(eq(users.id, actor.userId));
+
+    expect(
+      (
+        await app.request(`${baseUrl}/me`, {
+          headers: cookieHeaders(cachedCookies),
+        })
+      ).status
+    ).toBe(401);
   });
 });

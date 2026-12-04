@@ -65,7 +65,7 @@ import {
   resolveRelationFilterName,
   withRelationFilterName,
 } from "../relation-type-names.js";
-import { requireEntity, requireProject } from "../authorize.js";
+import { requireProject } from "../authorize.js";
 import { defineTool } from "../spec.js";
 
 /**
@@ -86,18 +86,7 @@ export type ProjectMcpDetail = ProjectDetail & {
   customFields: Awaited<ReturnType<typeof getCustomFields>>;
 };
 
-/**
- * One project's detail plus the vocabulary a caller needs before organising
- * inside it: its statuses, its priority scale, relation types, labels, members
- * and custom fields. Gated at viewer, so a caller outside the project gets a 404 (no
- * existence leak) and a member below viewer, if that ever exists, gets the
- * same 403 the HTTP route would answer.
- */
-export async function getProjectDetail(
-  actor: Actor,
-  projectId: number
-): Promise<ProjectMcpDetail> {
-  await requireProject(actor, projectId, "viewer");
+async function loadProjectDetail(projectId: number): Promise<ProjectMcpDetail> {
   const [
     project,
     statuses,
@@ -126,6 +115,21 @@ export async function getProjectDetail(
   };
 }
 
+/**
+ * One project's detail plus the vocabulary a caller needs before organising
+ * inside it: its statuses, its priority scale, relation types, labels, members
+ * and custom fields. Gated at viewer, so a caller outside the project gets a 404 (no
+ * existence leak) and a member below viewer, if that ever exists, gets the
+ * same 403 the HTTP route would answer.
+ */
+export async function getProjectDetail(
+  actor: Actor,
+  projectId: number
+): Promise<ProjectMcpDetail> {
+  await requireProject(actor, projectId, "viewer");
+  return loadProjectDetail(projectId);
+}
+
 const listProjectsTool = defineTool({
   name: "list_projects",
   title: "List projects",
@@ -134,6 +138,7 @@ const listProjectsTool = defineTool({
     "count (`trackCount`), its archived track count (`archivedTrackCount`) " +
     "and the timestamp of its most recent activity.",
   scope: "read",
+  auth: { kind: "actor" },
   idempotent: true,
   input: z.object({}),
   output: z.object({ projects: projectsForUserSchema }),
@@ -162,10 +167,15 @@ const getProjectTool = defineTool({
     "its `name`), labels, members and custom fields. A track's or " +
     "collection's `fields` are keyed cf_<field id>.",
   scope: "read",
+  auth: {
+    kind: "project",
+    role: "viewer",
+    projectId: ({ projectId }) => projectId,
+  },
   idempotent: true,
   input: z.object({ projectId: z.number().int() }),
   output: projectMcpDetailSchema,
-  run: (actor, { projectId }) => getProjectDetail(actor, projectId),
+  run: (_actor, { projectId }) => loadProjectDetail(projectId),
 });
 
 /** The entities with a project-scoped listing: collection, track, session. */
@@ -323,15 +333,19 @@ function listTool(module: EntityModule & { list: EntityList }) {
       filtering +
       trackExtras,
     scope: "read",
+    auth: {
+      kind: "project",
+      role: "viewer",
+      projectId: (rawInput) => (rawInput as { projectId: number }).projectId,
+    },
     idempotent: true,
     input,
     output,
-    run: async (actor, rawInput) => {
+    run: async (_actor, rawInput) => {
       const { projectId, compact, ...query } = rawInput as {
         projectId: number;
         compact?: boolean;
       } & Record<string, unknown>;
-      await requireProject(actor, projectId, "viewer");
       await assertListKeys(module, projectId, query);
       const page = await list.page(projectId, {
         projectId,
@@ -374,11 +388,16 @@ function getTool(module: EntityModule & { list: EntityList }) {
       mcpDetail?.description ??
       `One ${one}'s detail: relations, labels, artwork and the rest of what the app shows for it.`,
     scope: "read",
+    auth: {
+      kind: "entity",
+      entity: module.kind,
+      role: "viewer",
+      id: ({ id }) => id,
+    },
     idempotent: true,
     input: z.object({ id: z.number().int() }),
     output,
-    run: async (actor, { id }) => {
-      const gate = await requireEntity(actor, module.kind, id, "viewer");
+    run: async (_actor, { id }, gate) => {
       const detail = (await module.load(id, gate.role)) as Record<
         string,
         unknown
@@ -395,13 +414,18 @@ const listCollectionTracksTool = defineTool({
   title: "List collection tracks",
   description: "Every track in a collection, in track-number order.",
   scope: "read",
+  auth: {
+    kind: "entity",
+    entity: "collection",
+    role: "viewer",
+    id: ({ collectionId }) => collectionId,
+  },
   idempotent: true,
   input: z.object({ collectionId: z.number().int() }),
   output: z.object({ tracks: tracksInCollectionSchema }),
-  run: async (actor, { collectionId }) => {
-    await requireEntity(actor, "collection", collectionId, "viewer");
-    return { tracks: await getTracksInCollection(collectionId) };
-  },
+  run: async (_actor, { collectionId }) => ({
+    tracks: await getTracksInCollection(collectionId),
+  }),
 });
 
 /**
@@ -421,6 +445,12 @@ const listTrackSessionsTool = defineTool({
     "recently updated. Omits DAW `structure` by default; pass " +
     "`includeStructure: true` or call `get_session` when you need it.",
   scope: "read",
+  auth: {
+    kind: "entity",
+    entity: "track",
+    role: "viewer",
+    id: ({ trackId }) => trackId,
+  },
   idempotent: true,
   input: z.object({
     trackId: z.number().int(),
@@ -432,8 +462,7 @@ const listTrackSessionsTool = defineTool({
       ),
   }),
   output: z.object({ sessions: z.array(trackSessionListItemSchema) }),
-  run: async (actor, { trackId, includeStructure }) => {
-    await requireEntity(actor, "track", trackId, "viewer");
+  run: async (_actor, { trackId, includeStructure }) => {
     const rows = await getTrackSessions(trackId);
     if (includeStructure) return { sessions: rows };
     return {
@@ -457,6 +486,11 @@ const searchTool = defineTool({
     "commits, plugins, samples, comments, and assets. Ranked live-first by " +
     "group priority and match relevance.",
   scope: "read",
+  auth: {
+    kind: "project",
+    role: "viewer",
+    projectId: ({ projectId }) => projectId,
+  },
   idempotent: true,
   input: z.object({
     projectId: z.number().int(),
@@ -465,8 +499,7 @@ const searchTool = defineTool({
     limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).optional(),
   }),
   output: z.object({ results: z.array(searchResultSchema) }),
-  run: async (actor, { projectId, q, types, limit }) => {
-    await requireProject(actor, projectId, "viewer");
+  run: async (_actor, { projectId, q, types, limit }) => {
     if (!q) return { results: [] };
     const results = await searchProject(
       projectId,
@@ -485,13 +518,17 @@ const getActivityTool = defineTool({
     "Recent activity in a project, newest first. Pass `entityType` + " +
     "`entityId` to scope it to one entity.",
   scope: "read",
+  auth: {
+    kind: "project",
+    role: "viewer",
+    projectId: ({ projectId }) => projectId,
+  },
   idempotent: true,
   input: activityQuerySchema.extend({ projectId: z.number().int() }),
   output: z.object({ activity: z.array(activityWithUserSchema) }),
-  run: async (actor, { projectId, ...opts }) => {
-    await requireProject(actor, projectId, "viewer");
-    return { activity: await getProjectActivity(projectId, opts) };
-  },
+  run: async (_actor, { projectId, ...opts }) => ({
+    activity: await getProjectActivity(projectId, opts),
+  }),
 });
 
 export const READ_TOOLS = [

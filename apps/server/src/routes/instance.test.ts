@@ -1,13 +1,15 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { SETTINGS } from "@workspace/settings";
+import { stubEnv, unstubAllEnvs } from "@workspace/test/env";
 import { desc, eq } from "drizzle-orm";
 import { app } from "../app.js";
 import { db } from "../db/index.js";
-import { setRegistration } from "../db/queries/settings.js";
+import { instanceRows, setRegistration } from "../db/queries/settings.js";
 import { checkLockout, recordFailure } from "../db/queries/signin-attempts.js";
 import { adminAudit } from "../db/schema/admin-audit.js";
 import { users, type InstanceRole } from "../db/schema/auth.js";
 import { instanceSettingValues, settingsAudit } from "../db/schema/settings.js";
+import { redirectLogs } from "../lib/log.js";
 import { appVersion } from "../lib/version.js";
 import {
   authUrl,
@@ -205,6 +207,78 @@ describe("closed registration", () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).user.isAnonymous).toBe(true);
+  });
+
+  it("still requires email verification on an invite-only instance with mail enabled so an invited address cannot be squatted into a live session", async () => {
+    suite.requireProject();
+    const invitedEmail = uniqueEmail("squat-target");
+    await invite(invitedEmail);
+    await setRegistration("closed", null);
+    // Warm the instance rows cache so `cachedRegistrationMode()` reports "closed".
+    await instanceRows();
+
+    const cacheKeys = [
+      require.resolve("../lib/env.js"),
+      require.resolve("../lib/mail.js"),
+      require.resolve("../lib/auth-mail.js"),
+      require.resolve("../auth.js"),
+    ];
+    const saved = cacheKeys.map((key) => [key, require.cache[key]] as const);
+    const mailLines: string[] = [];
+    const restoreLogs = redirectLogs((line) => mailLines.push(line));
+    try {
+      for (const key of cacheKeys) delete require.cache[key];
+      stubEnv("SMTP_URL", "json");
+      stubEnv("MAIL_FROM", "Projammr <noreply@test>");
+      stubEnv("MCP_DISABLED", "1");
+
+      const { auth: mailAuth } = await import("../auth.js");
+
+      // Squatter tries to register the invited address without proving inbox control.
+      const signUpRes = await mailAuth.handler(
+        new Request("http://localhost:3000/api/auth/sign-up/email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: invitedEmail,
+            password,
+            name: "Squatter",
+          }),
+        })
+      );
+      expect(signUpRes.status).toBe(200);
+      const signUpBody = (await signUpRes.json()) as {
+        token: string | null;
+      };
+      expect(signUpBody.token).toBeNull();
+      expect(signUpRes.headers.get("set-cookie")).toBeNull();
+
+      // Verification mail was dispatched to the invited address.
+      expect(
+        mailLines.some(
+          (line) => line.includes(invitedEmail) && line.includes("Verify")
+        )
+      ).toBe(true);
+
+      // Squatter cannot sign in before the real inbox verifies the email.
+      const signInRes = await mailAuth.handler(
+        new Request("http://localhost:3000/api/auth/sign-in/email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: invitedEmail, password }),
+        })
+      );
+      expect(signInRes.status).toBe(403);
+      expect((await signInRes.json()).code).toBe("EMAIL_NOT_VERIFIED");
+    } finally {
+      restoreLogs();
+      unstubAllEnvs();
+      for (const [key, entry] of saved) {
+        if (entry) require.cache[key] = entry;
+        else delete require.cache[key];
+      }
+      await setRegistration("open", null);
+    }
   });
 });
 

@@ -110,6 +110,52 @@ describe("assets", () => {
     expect(misnamed.status).toBe(201);
   });
 
+  it("sniffs uploaded asset MIME types server-side instead of trusting the multipart header", async () => {
+    requireProject();
+
+    const postAsset = async (
+      bytes: BlobPart,
+      name: string,
+      claimedType: string
+    ) => {
+      const form = new FormData();
+      form.append("file", new File([bytes], name, { type: claimedType }));
+      form.append("projectId", String(suite.projectId));
+      const res = await app.request(`${baseUrl}/assets/upload`, {
+        method: "POST",
+        headers: { Cookie: suite.owner.cookie, Origin: trustedOrigin },
+        body: form,
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as {
+        id: number;
+        assetPath: string;
+        type: string;
+      };
+    };
+
+    const svgSpoofed = await postAsset(
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+      "notes.svg",
+      "image/png"
+    );
+    expect(svgSpoofed.type).toBe("image/svg+xml");
+
+    const textSpoofed = await postAsset(
+      "definitely not a png",
+      "spoof.png",
+      "image/png"
+    );
+    expect(textSpoofed.type).toBe("application/octet-stream");
+
+    const realJpeg = await postAsset(
+      await testImage(),
+      "cover.bin",
+      "application/octet-stream"
+    );
+    expect(realJpeg.type).toBe("image/jpeg");
+  });
+
   describe("under the instance's upload policy", () => {
     afterEach(() => {
       restoreInstancePolicy();

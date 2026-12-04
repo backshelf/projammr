@@ -4,7 +4,7 @@ import { patchField } from "@/actions/patch-field";
 import { AppLink } from "@/components/navigation/AppLink";
 import { LinkFormDialog } from "@/components/project/LinkFormDialog";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
-import { linkKeys, removeLinkAt } from "@/lib/links";
+import { linkKeys, removeLinkAt, safeHref } from "@/lib/links";
 import { Pencil, Trash } from "@backshelf/icons";
 import { Link as LinkType } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -82,17 +82,24 @@ function EditableLinkRow({
   const removeGate = useDeleteGate(undefined, handleRemove);
 
   if (!link) return null;
+  const href = safeHref(link.url);
 
   return (
     <>
       <Row className="group">
-        <AppLink
-          href={link.url}
-          {...anchorProps}
-          className="-my-2.5 flex min-w-0 flex-1 items-center self-stretch py-2.5"
-        >
-          <LinkLabel link={link} />
-        </AppLink>
+        {href ? (
+          <AppLink
+            href={href}
+            {...anchorProps}
+            className="-my-2.5 flex min-w-0 flex-1 items-center self-stretch py-2.5"
+          >
+            <LinkLabel link={link} />
+          </AppLink>
+        ) : (
+          <div className="-my-2.5 flex min-w-0 flex-1 items-center self-stretch py-2.5">
+            <LinkLabel link={link} />
+          </div>
+        )}
         <div className="flex shrink-0 items-center gap-1 coarse:gap-4">
           <LinkFormDialog
             projectId={projectId}
@@ -138,20 +145,28 @@ export default function LinkItems({
   const keys = linkKeys(links);
   return (
     <Rows>
-      {links.map((link, index) =>
-        canEdit ? (
-          <EditableLinkRow
-            key={keys[index]}
-            links={links}
-            index={index}
-            projectId={projectId}
-          />
-        ) : (
-          <Row as={AppLink} key={keys[index]} href={link.url} {...anchorProps}>
+      {links.map((link, index) => {
+        if (canEdit) {
+          return (
+            <EditableLinkRow
+              key={keys[index]}
+              links={links}
+              index={index}
+              projectId={projectId}
+            />
+          );
+        }
+        const href = safeHref(link.url);
+        return href ? (
+          <Row as={AppLink} key={keys[index]} href={href} {...anchorProps}>
             <LinkLabel link={link} />
           </Row>
-        )
-      )}
+        ) : (
+          <Row key={keys[index]}>
+            <LinkLabel link={link} />
+          </Row>
+        );
+      })}
     </Rows>
   );
 }

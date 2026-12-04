@@ -1105,12 +1105,13 @@ describe("refusing to move a session a dit repo holds", () => {
     const { source, target } = await seedPair();
     const sessionId = await seedSession(source);
     const repo = await adoptIntoRepo(source, sessionId);
+    const sessionName = await nameOfSession(sessionId);
 
     await expect(
       moveSessionToProject(sessionId, target, actorId)
     ).rejects.toMatchObject({
       status: 409,
-      message: refusal(await nameOfSession(sessionId), repo.name),
+      message: refusal(sessionName, repo.name),
     });
 
     expect(await projectOfSession(sessionId)).toBe(source);
@@ -1121,12 +1122,13 @@ describe("refusing to move a session a dit repo holds", () => {
     const free = await seedSession(source);
     const held = await seedSession(source);
     const repo = await adoptIntoRepo(source, held);
+    const heldName = await nameOfSession(held);
 
     await expect(
       moveEntities("session", [free, held], source, target, actorId)
     ).rejects.toMatchObject({
       status: 409,
-      message: refusal(await nameOfSession(held), repo.name),
+      message: refusal(heldName, repo.name),
     });
 
     expect(await projectOfSession(free)).toBe(source);
@@ -1139,11 +1141,12 @@ describe("refusing to move a session a dit repo holds", () => {
     const second = await seedSession(source);
     const firstRepo = await adoptIntoRepo(source, first);
     await adoptIntoRepo(source, second);
+    const firstName = await nameOfSession(first);
 
     await expect(
       moveEntities("session", [second, first], source, target, actorId)
     ).rejects.toMatchObject({
-      message: refusal(await nameOfSession(first), firstRepo.name),
+      message: refusal(firstName, firstRepo.name),
     });
   });
 
@@ -1153,12 +1156,13 @@ describe("refusing to move a session a dit repo holds", () => {
     const free = await seedSession(source, trackId);
     const held = await seedSession(source, trackId);
     const repo = await adoptIntoRepo(source, held);
+    const heldName = await nameOfSession(held);
 
     await expect(
       moveTrackToProject(trackId, target, actorId)
     ).rejects.toMatchObject({
       status: 409,
-      message: refusal(await nameOfSession(held), repo.name),
+      message: refusal(heldName, repo.name),
     });
 
     expect(await projectOfTrack(trackId)).toBe(source);
@@ -1173,12 +1177,13 @@ describe("refusing to move a session a dit repo holds", () => {
     const held = await seedSession(source, trackId);
     const repo = await adoptIntoRepo(source, held);
     await db.insert(collectionTracks).values({ collectionId, trackId });
+    const heldName = await nameOfSession(held);
 
     await expect(
       moveCollectionToProject(collectionId, target, actorId)
     ).rejects.toMatchObject({
       status: 409,
-      message: refusal(await nameOfSession(held), repo.name),
+      message: refusal(heldName, repo.name),
     });
 
     expect(await projectOfCollection(collectionId)).toBe(source);
@@ -1258,17 +1263,21 @@ describe("a move racing an adoption into a repo", () => {
         .set({ projectId: target })
         .where(eq(sessions.id, sessionId));
     });
-    const adopted = rejection(
-      adoptSet(repo, actorId, {
-        ditSetId: unique("set"),
-        fileName: "a.als",
-        sessionId,
-      })
-    );
-    await move.blocking();
-    await move.commit();
+    try {
+      const adopted = rejection(
+        adoptSet(repo, actorId, {
+          ditSetId: unique("set"),
+          fileName: "a.als",
+          sessionId,
+        })
+      );
+      await move.blocking();
+      await move.commit();
 
-    expect(await adopted).toMatchObject({ status: 404 });
+      expect(await adopted).toMatchObject({ status: 404 });
+    } finally {
+      await move.commit();
+    }
     expect(await rowOf(sessionId)).toEqual({ projectId: target, repoId: null });
     // The held update stands in for a move without remapping the priority, so
     // the row would block its source project's teardown.
@@ -1286,11 +1295,15 @@ describe("a move racing an adoption into a repo", () => {
         .set({ repoId: repo.id, ditSetId: unique("set") })
         .where(eq(sessions.id, sessionId));
     });
-    const moved = rejection(moveSessionToProject(sessionId, target, actorId));
-    await adoption.blocking();
-    await adoption.commit();
+    try {
+      const moved = rejection(moveSessionToProject(sessionId, target, actorId));
+      await adoption.blocking();
+      await adoption.commit();
 
-    expect(await moved).toMatchObject({ status: 409 });
+      expect(await moved).toMatchObject({ status: 409 });
+    } finally {
+      await adoption.commit();
+    }
     expect(await rowOf(sessionId)).toEqual({
       projectId: source,
       repoId: repo.id,
@@ -1309,13 +1322,17 @@ describe("a move racing an adoption into a repo", () => {
         .set({ repoId: repo.id, ditSetId: unique("set") })
         .where(eq(sessions.id, sessionId));
     });
-    const moved = rejection(
-      moveEntities("session", [free, sessionId], source, target, actorId)
-    );
-    await adoption.blocking();
-    await adoption.commit();
+    try {
+      const moved = rejection(
+        moveEntities("session", [free, sessionId], source, target, actorId)
+      );
+      await adoption.blocking();
+      await adoption.commit();
 
-    expect(await moved).toMatchObject({ status: 409 });
+      expect(await moved).toMatchObject({ status: 409 });
+    } finally {
+      await adoption.commit();
+    }
     expect(await rowOf(free)).toEqual({ projectId: source, repoId: null });
     expect(await rowOf(sessionId)).toEqual({
       projectId: source,
@@ -1363,9 +1380,14 @@ describe("a move racing a session written onto its track", () => {
    */
   async function moveQueuedOn(trackId: number, anchor: number, target: number) {
     const held = await holdTransaction(lockingSession(anchor));
-    const moved = rejection(moveTrackToProject(trackId, target, actorId));
-    await held.blocking();
-    return { held, moved };
+    try {
+      const moved = rejection(moveTrackToProject(trackId, target, actorId));
+      await held.blocking();
+      return { held, moved };
+    } catch (error) {
+      await held.commit();
+      throw error;
+    }
   }
 
   const newSession = (projectId: number, trackId: number) => ({
@@ -1382,12 +1404,16 @@ describe("a move racing a session written onto its track", () => {
     const anchor = await seedSession(source, track);
     const { held, moved } = await moveQueuedOn(track, anchor, target);
 
-    const created = rejection(createSession(newSession(source, track)));
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const created = rejection(createSession(newSession(source, track)));
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await created).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await created).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     expect(await sessionsOn(track)).toEqual([
       { id: anchor, projectId: target },
     ]);
@@ -1405,20 +1431,25 @@ describe("a move racing a session written onto its track", () => {
     // The create takes the track, then queues on the track's main, which it
     // has to clear; the move then queues on the track behind the create.
     const held = await holdTransaction(lockingSession(main!.id));
-    // `main` is left unset so the project's default makes it the track's main.
-    const fresh = { ...newSession(source, track), main: undefined };
-    const created = withProjectPolicyForTest(
-      source,
-      { defaults: { newSessionMain: true } },
-      () => createSession(fresh)
-    );
-    await held.blocking();
-    const moved = rejection(moveTrackToProject(track, target, actorId));
-    await held.blocking(2);
-    await held.commit();
+    let createdSession: Awaited<ReturnType<typeof createSession>>;
+    try {
+      // `main` is left unset so the project's default makes it the track's main.
+      const fresh = { ...newSession(source, track), main: undefined };
+      const created = withProjectPolicyForTest(
+        source,
+        { defaults: { newSessionMain: true } },
+        () => createSession(fresh)
+      );
+      await held.blocking();
+      const moved = rejection(moveTrackToProject(track, target, actorId));
+      await held.blocking(2);
+      await held.commit();
 
-    const createdSession = await created;
-    expect(await moved).toBeNull();
+      createdSession = await created;
+      expect(await moved).toBeNull();
+    } finally {
+      await held.commit();
+    }
     expect(await sessionsOn(track)).toEqual([
       { id: main!.id, projectId: target },
       { id: createdSession.id, projectId: target },
@@ -1433,18 +1464,22 @@ describe("a move racing a session written onto its track", () => {
     const session = await seedSession(source, elsewhere);
     const { held, moved } = await moveQueuedOn(track, anchor, target);
 
-    const relinked = rejection(
-      bulkMoveSessions(
-        [{ sessionId: session, trackId: track, main: false }],
-        source,
-        actorId
-      )
-    );
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const relinked = rejection(
+        bulkMoveSessions(
+          [{ sessionId: session, trackId: track, main: false }],
+          source,
+          actorId
+        )
+      );
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await relinked).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await relinked).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     expect(await rowOf(session)).toEqual({
       projectId: source,
       trackId: elsewhere,
@@ -1462,20 +1497,24 @@ describe("a move racing a session written onto its track", () => {
     // The re-link takes the track, then queues on the session it re-links;
     // the move then queues on the track behind the re-link.
     const held = await holdTransaction(lockingSession(session));
-    const relinked = rejection(
-      bulkMoveSessions(
-        [{ sessionId: session, trackId: track, main: false }],
-        source,
-        actorId
-      )
-    );
-    await held.blocking();
-    const moved = rejection(moveTrackToProject(track, target, actorId));
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const relinked = rejection(
+        bulkMoveSessions(
+          [{ sessionId: session, trackId: track, main: false }],
+          source,
+          actorId
+        )
+      );
+      await held.blocking();
+      const moved = rejection(moveTrackToProject(track, target, actorId));
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await relinked).toBeNull();
-    expect(await moved).toBeNull();
+      expect(await relinked).toBeNull();
+      expect(await moved).toBeNull();
+    } finally {
+      await held.commit();
+    }
     expect(await rowOf(session)).toEqual({ projectId: target, trackId: track });
   });
 
@@ -1488,18 +1527,22 @@ describe("a move racing a session written onto its track", () => {
     const elsewhere = await seedTrack(source);
     const { held, moved } = await moveQueuedOn(track, anchor, target);
 
-    const relinked = rejection(
-      bulkMoveSessions(
-        [{ sessionId: session, trackId: elsewhere, main: false }],
-        source,
-        actorId
-      )
-    );
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const relinked = rejection(
+        bulkMoveSessions(
+          [{ sessionId: session, trackId: elsewhere, main: false }],
+          source,
+          actorId
+        )
+      );
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await relinked).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await relinked).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     expect(await rowOf(session)).toEqual({ projectId: target, trackId: track });
   });
 
@@ -1510,12 +1553,16 @@ describe("a move racing a session written onto its track", () => {
     const session = await seedSession(source);
     const { held, moved } = await moveQueuedOn(track, anchor, target);
 
-    const patched = rejection(updateSession(session, { trackId: track }));
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const patched = rejection(updateSession(session, { trackId: track }));
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await patched).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await patched).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     expect(await rowOf(session)).toEqual({ projectId: source, trackId: null });
   });
 
@@ -1527,12 +1574,16 @@ describe("a move racing a session written onto its track", () => {
     const elsewhere = await seedTrack(source);
     const { held, moved } = await moveQueuedOn(track, anchor, target);
 
-    const patched = rejection(updateSession(session, { trackId: elsewhere }));
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const patched = rejection(updateSession(session, { trackId: elsewhere }));
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await patched).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await patched).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     expect(await rowOf(session)).toEqual({ projectId: target, trackId: track });
   });
 
@@ -1543,19 +1594,23 @@ describe("a move racing a session written onto its track", () => {
     const session = await seedSession(source);
     const { held, moved } = await moveQueuedOn(track, anchor, target);
 
-    const patched = rejection(
-      bulkUpdateSessions(
-        source,
-        { ids: [session] },
-        { trackId: track },
-        actorId
-      )
-    );
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const patched = rejection(
+        bulkUpdateSessions(
+          source,
+          { ids: [session] },
+          { trackId: track },
+          actorId
+        )
+      );
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await patched).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await patched).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     expect(await rowOf(session)).toEqual({ projectId: source, trackId: null });
   });
 
@@ -1566,12 +1621,16 @@ describe("a move racing a session written onto its track", () => {
     const anchor = await seedSession(source, track);
     const first = await moveQueuedOn(track, anchor, target);
 
-    const second = rejection(moveTrackToProject(track, other, actorId));
-    await first.held.blocking(2);
-    await first.held.commit();
+    try {
+      const second = rejection(moveTrackToProject(track, other, actorId));
+      await first.held.blocking(2);
+      await first.held.commit();
 
-    expect(await first.moved).toBeNull();
-    expect(await second).toMatchObject({ status: 404 });
+      expect(await first.moved).toBeNull();
+      expect(await second).toMatchObject({ status: 404 });
+    } finally {
+      await first.held.commit();
+    }
     expect(await projectOfTrack(track)).toBe(target);
     expect(await sessionsOn(track)).toEqual([
       { id: anchor, projectId: target },
@@ -1584,14 +1643,18 @@ describe("a move racing a session written onto its track", () => {
     const session = await seedSession(source);
     // Both moves queue on the held session, the second behind the first.
     const held = await holdTransaction(lockingSession(session));
-    const moved = rejection(moveSessionToProject(session, target, actorId));
-    await held.blocking();
-    const second = rejection(moveSessionToProject(session, other, actorId));
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const moved = rejection(moveSessionToProject(session, target, actorId));
+      await held.blocking();
+      const second = rejection(moveSessionToProject(session, other, actorId));
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await second).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await second).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     expect(await rowOf(session)).toEqual({ projectId: target, trackId: null });
   });
 
@@ -1607,18 +1670,22 @@ describe("a move racing a session written onto its track", () => {
         .where(eq(collections.id, collection))
         .for("update");
     });
-    const moved = rejection(
-      moveCollectionToProject(collection, target, actorId)
-    );
-    await held.blocking();
-    const second = rejection(
-      moveCollectionToProject(collection, other, actorId)
-    );
-    await held.blocking(2);
-    await held.commit();
+    try {
+      const moved = rejection(
+        moveCollectionToProject(collection, target, actorId)
+      );
+      await held.blocking();
+      const second = rejection(
+        moveCollectionToProject(collection, other, actorId)
+      );
+      await held.blocking(2);
+      await held.commit();
 
-    expect(await moved).toBeNull();
-    expect(await second).toMatchObject({ status: 404 });
+      expect(await moved).toBeNull();
+      expect(await second).toMatchObject({ status: 404 });
+    } finally {
+      await held.commit();
+    }
     const [row] = await db
       .select({ projectId: collections.projectId })
       .from(collections)
@@ -1640,20 +1707,24 @@ describe("a move racing a session written onto its track", () => {
         .for("no key update");
     });
 
-    const patched = rejection(
-      bulkUpdateSessions(
-        source,
-        { ids: [session] },
-        { trackId: track },
-        actorId
-      )
-    );
-    await held.blocking();
-    // Another write lands on the session while the bulk patch waits.
-    await updateSession(session, { name: unique("Renamed") });
-    await held.commit();
+    try {
+      const patched = rejection(
+        bulkUpdateSessions(
+          source,
+          { ids: [session] },
+          { trackId: track },
+          actorId
+        )
+      );
+      await held.blocking();
+      // Another write lands on the session while the bulk patch waits.
+      await updateSession(session, { name: unique("Renamed") });
+      await held.commit();
 
-    expect(await patched).toBeNull();
+      expect(await patched).toBeNull();
+    } finally {
+      await held.commit();
+    }
     const recorded = await db
       .select({ changes: activity.changes })
       .from(activity)
@@ -1687,22 +1758,26 @@ describe("a move racing a session written onto its track", () => {
       .values({ fieldId: filled!.id, trackId: track, textValue: "old" });
     const move = await moveQueuedOn(track, anchor, target);
 
-    // The write locks the value it updates, then inserts one whose foreign-key
-    // check takes the track; the move later drops the updated value. Were the
-    // track locked against that check, each would wait on the other.
-    const written = rejection(
-      setValues("track", source, [track], {
-        [fieldKey(filled!.id)]: "new",
-        [fieldKey(empty!.id)]: "added",
-      })
-    );
-    const queued = move.held.blocking(2);
-    queued.catch(() => {});
-    await Promise.race([written, queued]);
-    await move.held.commit();
+    try {
+      // The write locks the value it updates, then inserts one whose foreign-key
+      // check takes the track; the move later drops the updated value. Were the
+      // track locked against that check, each would wait on the other.
+      const written = rejection(
+        setValues("track", source, [track], {
+          [fieldKey(filled!.id)]: "new",
+          [fieldKey(empty!.id)]: "added",
+        })
+      );
+      const queued = move.held.blocking(2);
+      queued.catch(() => {});
+      await Promise.race([written, queued]);
+      await move.held.commit();
 
-    expect(await written).toBeNull();
-    expect(await move.moved).toBeNull();
+      expect(await written).toBeNull();
+      expect(await move.moved).toBeNull();
+    } finally {
+      await move.held.commit();
+    }
     expect(await rowOf(anchor)).toEqual({ projectId: target, trackId: track });
   });
 });

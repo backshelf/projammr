@@ -13,6 +13,7 @@ import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { MusicPlayerProvider } from "@/components/music-player/MusicPlayerProvider";
 import { playerInitial } from "@/components/music-player/player-initial";
 import { AppPullToRefresh } from "@/components/pwa/AppPullToRefresh";
+import { ClearImageCache } from "@/components/pwa/ClearImageCache";
 import { AppSidebar } from "@/components/sidebar/AppSidebar";
 import { AppSidebarProvider } from "@/components/sidebar/AppSidebarProvider";
 import { FloatingSidebarReveal } from "@/components/sidebar/SidebarReveal";
@@ -49,6 +50,7 @@ export default async function AppLayout({
           "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
         }
       >
+        <ClearImageCache />
         <div className={"min-h-0 flex-1 overflow-hidden"}>{children}</div>
       </main>
     );

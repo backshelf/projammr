@@ -1,17 +1,20 @@
 name: CI
 
-# A pull request gets one job: the build and every test suite. The static
-# gates (lint, format, typecheck, knip, audit) are local ones
-# (`bun .claude/scripts/run-gates.ts`) and run here only for a release.
+# Pushes to `master` and `release.yml` (`workflow_call`) run every job, including
+# the static gates (lint, format, typecheck, knip, audit). A pull request gets
+# one job (`test-build`: the build and every test suite); static gates run
+# locally (`bun .claude/scripts/run-gates.ts`) before merge.
 on:
+  push:
+    branches: [master]
   pull_request:
     branches: [master]
   # `release.yml` calls this on a tag, with `secrets: inherit` for the CI_* secrets.
   workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
@@ -41,7 +44,7 @@ jobs:
       FFMPEG_PATH: ffmpeg
       LOG_LEVEL: error
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
       - name: Install ffmpeg
         run: |
@@ -74,7 +77,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
       # only-warn turns every rule into a warning locally; lint:ci passes
       # --max-warnings 0 through turbo so any of them fails the job.
@@ -86,7 +89,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
       # turbo only reaches workspaces that declare a `format` script, so the
       # gate is that running the real thing changes nothing. A separate
@@ -104,7 +107,7 @@ jobs:
       BETTER_AUTH_SECRET: ${{ secrets.CI_BETTER_AUTH_SECRET }}
       NOTES_MASTER_KEY: ${{ secrets.CI_NOTES_MASTER_KEY }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
       # turbo runs server#typegen ahead of it.
       - run: bun run typecheck
@@ -118,8 +121,8 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # The root script carries an --ignore flag for each advisory with no
       # fixed release: braces (GHSA-vfj7-8cjw-p6xm), reached only through dev
       # tooling. Drop each flag once a fix ships.

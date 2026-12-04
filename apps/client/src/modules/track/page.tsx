@@ -78,7 +78,7 @@ import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded } from "@/lib/loaded";
+import { loaded, loadedInProject } from "@/lib/loaded";
 import { Suspense } from "react";
 
 export default async function TrackPage({
@@ -117,8 +117,10 @@ export default async function TrackPage({
   ]);
 
   const project = loaded(projectResult);
-  const track = loaded(trackResult);
-  const collection = collectionResult ? loaded(collectionResult) : undefined;
+  const track = loadedInProject(trackResult, projectId, { collectionId });
+  const collection = collectionResult
+    ? loadedInProject(collectionResult, projectId)
+    : undefined;
   const viewerId = sessionUser(session)?.id ?? null;
 
   const statusProm = cachedStatuses(projectId);

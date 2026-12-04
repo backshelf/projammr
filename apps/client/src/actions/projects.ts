@@ -1,6 +1,5 @@
 "use server";
 
-import { setProjectCookie } from "@/actions/cookie";
 import type { CustomFieldParams } from "@/fields/custom-field";
 import { serverApi } from "@/lib/server-api";
 import { projectHeatmap } from "@/lib/shared-reads";
@@ -69,7 +68,7 @@ export const deleteProject = async (
 
   const cookieStore = await cookies();
   if (cookieStore.get("currentProject")?.value === String(projectId)) {
-    await setProjectCookie(undefined);
+    cookieStore.delete("currentProject");
   }
   return outcome;
 };

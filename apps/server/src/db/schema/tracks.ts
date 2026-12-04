@@ -383,7 +383,14 @@ export const trackAudioLazyColumns = lazyColumnMask(false);
 
 export const trackAudioSchema = createSelectSchema(trackAudios)
   .omit(trackAudioLazyFieldsMask)
-  .extend({ silence: silenceSchema.nullable() });
+  .extend({
+    silence: silenceSchema.nullable(),
+    /**
+     * Whether this version's analysis has not yet completed under the server's
+     * current `ANALYSIS_VERSION`.
+     */
+    analysisOutstanding: z.boolean(),
+  });
 const bouncedFromSchema = z.object({
   saveId: z.number(),
   /** The session the save belongs to, where the version links back to. */

@@ -43,6 +43,7 @@ import {
   getCommentTarget,
   updateComment,
 } from "./comments.js";
+import { isOutstandingAnalysis } from "./track-audios.js";
 
 // `nullsToUndefined` (applied below) recurses into arrays, so a stored `null`
 // inside `loudnessCurve` (a gated second) comes out `undefined` too, not just
@@ -51,6 +52,7 @@ import {
 type SharelinkTrackAudio = Omit<TrackAudio, "loudnessCurve"> &
   Pick<Asset, "name" | "type" | "size" | "assetPath"> & {
     loudnessCurve: (number | undefined)[] | undefined;
+    analysisOutstanding: boolean;
   };
 
 export type SharelinkTrack = {
@@ -308,12 +310,32 @@ async function withArtwork(
   }));
 }
 
+function withSharelinkAnalysisOutstanding(
+  tracksList: SharelinkTrackWithArtwork[]
+): SharelinkTrackWithArtwork[] {
+  return tracksList.map((track) =>
+    track.trackAudio.id == null
+      ? track
+      : {
+          ...track,
+          trackAudio: {
+            ...track.trackAudio,
+            analysisOutstanding: isOutstandingAnalysis(
+              track.trackAudio.analysisVersion ?? null
+            ),
+          },
+        }
+  );
+}
+
 async function getSharelinkTracks(
   sharelink: Sharelink
 ): Promise<SharelinkTrackWithArtwork[]> {
   if (sharelink.shareType === "connected") {
-    return withArtwork(
-      await liveEntityTracks(sharelink.entityType, sharelink.entityId)
+    return withSharelinkAnalysisOutstanding(
+      await withArtwork(
+        await liveEntityTracks(sharelink.entityType, sharelink.entityId)
+      )
     );
   }
 
@@ -345,10 +367,12 @@ async function getSharelinkTracks(
   // The cover comes from the path frozen into the row, not from the track,
   // which may have been re-covered since. A row with none had none when the
   // snapshot was taken.
-  return snapshotTracks.map(({ artwork, ...track }) => ({
-    ...nullsToUndefined(track),
-    artwork: artwork ?? null,
-  }));
+  return withSharelinkAnalysisOutstanding(
+    snapshotTracks.map(({ artwork, ...track }) => ({
+      ...nullsToUndefined(track),
+      artwork: artwork ?? null,
+    }))
+  );
 }
 
 /**

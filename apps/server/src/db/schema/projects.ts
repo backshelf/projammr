@@ -41,7 +41,10 @@ export const projects = pgTable("projects", {
 export type Project = typeof projects.$inferSelect;
 export type NewProject = typeof projects.$inferInsert;
 
-const projectLinkSchema = z.object({ name: z.string(), url: z.url() });
+const projectLinkSchema = z.object({
+  name: z.string(),
+  url: z.url({ protocol: /^https?$/ }),
+});
 
 export const projectSchema = createSelectSchema(projects).extend({
   description: blockDocumentSchema.nullable(),

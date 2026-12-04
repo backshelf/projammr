@@ -287,6 +287,43 @@ describe("projects", () => {
     expect(patched.status).toBe(400);
   });
 
+  it("refuses project links with non-http(s) schemes and accepts http and https", async () => {
+    requireProject();
+    const other = await suite.throwawayProject("Link Schemes");
+
+    for (const url of [
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "ftp://files.example.com/stems.zip",
+    ]) {
+      const created = await request("owner", "/projects", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `Bad Scheme ${Date.now()}`,
+          links: [{ name: "Bad", url }],
+        }),
+      });
+      expect(created.status, `POST ${url}`).toBe(400);
+
+      const patched = await requestAs(other.owner, `/projects/${other.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ links: [{ name: "Bad", url }] }),
+      });
+      expect(patched.status, `PATCH ${url}`).toBe(400);
+    }
+
+    const validLinks = [
+      { name: "HTTPS", url: "https://drive.test/folder" },
+      { name: "HTTP", url: "http://example.com/notes" },
+    ];
+    const ok = await requestAs(other.owner, `/projects/${other.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ links: validLinks }),
+    });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).links).toEqual(validLinks);
+  });
+
   it("attaches an asset to the project for an editor but not a viewer", async () => {
     requireProject();
     const asset = await uploadAsset("project-attachment.jpeg");
@@ -2501,6 +2538,8 @@ describe("saved view ownership", () => {
     name: string;
     ownerId: string;
     shared: boolean;
+    canShare: boolean;
+    canDelete: boolean;
     owner: { id: string; name: string };
   };
 
@@ -2526,7 +2565,7 @@ describe("saved view ownership", () => {
     request("editor", path, init);
 
   async function listAs(
-    send: (path: string) => Promise<Response>
+    send: (path: string) => Response | Promise<Response>
   ): Promise<ListedView[]> {
     const res = await send(viewsPath());
     expect(res.status).toBe(200);
@@ -2722,6 +2761,99 @@ describe("saved view ownership", () => {
     expect(listed.find((v) => v.id === view.id)?.owner).toEqual({
       id: leaver.userId,
       name: leaver.name,
+    });
+  });
+
+  it("returns caller-specific canShare and canDelete permissions across GET, POST, and PATCH", async () => {
+    requireProject();
+    const admin = await seedAdmin("Permissions");
+    const stamp = Date.now();
+
+    const editorView = await saveView(asEditor, `Perms editor ${stamp}`);
+    expect(editorView).toMatchObject({ canShare: true, canDelete: true });
+
+    const sharedRes = await request("editor", viewPath(editorView.id), {
+      method: "PATCH",
+      body: JSON.stringify({ shared: true }),
+    });
+    expect(sharedRes.status).toBe(200);
+    expect(await sharedRes.json()).toMatchObject({
+      canShare: true,
+      canDelete: true,
+    });
+
+    const ownerView = await saveView(asOwner, `Perms owner ${stamp}`);
+    expect(ownerView).toMatchObject({ canShare: true, canDelete: true });
+    const ownerShared = await request("owner", viewPath(ownerView.id), {
+      method: "PATCH",
+      body: JSON.stringify({ shared: true }),
+    });
+    expect(ownerShared.status).toBe(200);
+
+    // A viewer keeps views saved while an editor, but cannot share or delete them.
+    const [viewerOwn] = await db
+      .insert(savedViews)
+      .values({
+        projectId: suite.projectId,
+        ownerId: viewer.userId,
+        name: `Perms viewer own ${stamp}`,
+        kind: "track",
+        config: { query: "" },
+      })
+      .returning();
+
+    const permsById = (views: ListedView[]) =>
+      new Map(
+        views.map((v) => [
+          v.id,
+          { canShare: v.canShare, canDelete: v.canDelete },
+        ])
+      );
+
+    // Viewer: neither own nor shared views grant share or delete.
+    const viewerPerms = permsById(
+      await listAs((path) => request("viewer", path))
+    );
+    expect(viewerPerms.get(viewerOwn!.id)).toEqual({
+      canShare: false,
+      canDelete: false,
+    });
+    expect(viewerPerms.get(editorView.id)).toEqual({
+      canShare: false,
+      canDelete: false,
+    });
+
+    // Editor: full permissions on own view, none on another member's shared view.
+    const editorPerms = permsById(
+      await listAs((path) => request("editor", path))
+    );
+    expect(editorPerms.get(editorView.id)).toEqual({
+      canShare: true,
+      canDelete: true,
+    });
+    expect(editorPerms.get(ownerView.id)).toEqual({
+      canShare: false,
+      canDelete: false,
+    });
+
+    // Admin: may delete/edit another member's shared view, but never share it.
+    const adminPerms = permsById(
+      await listAs((path) => requestAs(admin, path))
+    );
+    expect(adminPerms.get(editorView.id)).toEqual({
+      canShare: false,
+      canDelete: true,
+    });
+
+    // PATCH by an admin on another member's view returns the admin's permissions.
+    const adminPatched = await requestAs(admin, viewPath(editorView.id), {
+      method: "PATCH",
+      body: JSON.stringify({ name: `Perms editor renamed ${stamp}` }),
+    });
+    expect(adminPatched.status).toBe(200);
+    expect(await adminPatched.json()).toMatchObject({
+      canShare: false,
+      canDelete: true,
     });
   });
 });

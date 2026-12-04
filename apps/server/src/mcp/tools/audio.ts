@@ -36,11 +36,7 @@ import {
 } from "../../entities/session/queries.js";
 import { messageSchema } from "../../lib/http.js";
 import { spendToken } from "../../middleware/rate-limit.js";
-import {
-  requireEntity,
-  requireProject,
-  requireResolved,
-} from "../authorize.js";
+import { requireResolved } from "../authorize.js";
 import { defineTool } from "../spec.js";
 
 /** `auditProjectAudio` plus the findings it feeds, the one assembly both `audit_audio` and `get_track_audio_facts` share. */
@@ -122,12 +118,15 @@ export const AUDIO_TOOLS = [
       " hundred tracks, page trackIds from list_tracks instead of auditing" +
       " the whole project in one call.",
     scope: "read",
+    auth: {
+      kind: "project",
+      role: "viewer",
+      projectId: ({ projectId }) => projectId,
+    },
     input: auditAudioInput,
     output: audioAuditSchema,
-    run: async (actor, { projectId, trackIds }) => {
-      await requireProject(actor, projectId, "viewer");
-      return auditWithFindings(projectId, trackIds);
-    },
+    run: async (_actor, { projectId, trackIds }) =>
+      auditWithFindings(projectId, trackIds),
   }),
   defineTool({
     name: "get_track_audio_facts",
@@ -141,10 +140,15 @@ export const AUDIO_TOOLS = [
       " comparison against the detected values — the detectors are" +
       " heuristics, so that comparison is yours to make, not a finding code).",
     scope: "read",
+    auth: {
+      kind: "entity",
+      entity: "track",
+      role: "viewer",
+      id: ({ trackId }) => trackId,
+    },
     input: trackAudioFactsInput,
     output: trackAudioFactsOutput,
-    run: async (actor, { trackId }) => {
-      const gate = await requireEntity(actor, "track", trackId, "viewer");
+    run: async (_actor, { trackId }, gate) => {
       const [audit, mainSession] = await Promise.all([
         auditWithFindings(gate.projectId, [trackId]),
         getMainSessionForTrack(trackId),
@@ -172,10 +176,15 @@ export const AUDIO_TOOLS = [
       " sessions' attachments, each carrying its link state (already a" +
       " version, or not).",
     scope: "read",
+    auth: {
+      kind: "entity",
+      entity: "track",
+      role: "viewer",
+      id: ({ trackId }) => trackId,
+    },
     input: trackAudioFactsInput,
     output: listCandidateAudiosOutput,
-    run: async (actor, { trackId }) => {
-      await requireEntity(actor, "track", trackId, "viewer");
+    run: async (_actor, { trackId }) => {
       const candidates = await getCandidateAudios(trackId);
       return { candidates };
     },
@@ -191,10 +200,15 @@ export const AUDIO_TOOLS = [
       " `analysisJobIds` carries the ids of the `audio_analysis` jobs queued" +
       " for the newly linked rows — poll them with get_job.",
     scope: "write",
+    auth: {
+      kind: "entity",
+      entity: "track",
+      role: "editor",
+      id: ({ trackId }) => trackId,
+    },
     input: linkAudioVersionsInput,
     output: linkTrackAudiosResultSchema,
-    run: async (actor, { trackId, assetIds, primaryAssetId }) => {
-      const gate = await requireEntity(actor, "track", trackId, "editor");
+    run: async (_actor, { trackId, assetIds, primaryAssetId }, gate) => {
       await assertInProject(
         assets,
         [...assetIds, primaryAssetId],
@@ -209,15 +223,16 @@ export const AUDIO_TOOLS = [
     title: "Set a track's primary audio version",
     description: "Makes this track audio the track's primary version.",
     scope: "write",
+    auth: {
+      kind: "resolved",
+      label: "track audio",
+      role: "editor",
+      resolve: async ({ trackAudioId }) =>
+        projectScope(await projectIdForTrackAudio(trackAudioId)),
+    },
     input: trackAudioIdInput,
     output: messageSchema,
-    run: async (actor, { trackAudioId }) => {
-      await requireResolved(
-        actor,
-        projectScope(await projectIdForTrackAudio(trackAudioId)),
-        "track audio",
-        "editor"
-      );
+    run: async (_actor, { trackAudioId }) => {
       const result = await setPrimaryTrackAudio(trackAudioId);
       if (!result) {
         throw new HTTPException(404, { message: "track audio not found" });
@@ -230,16 +245,17 @@ export const AUDIO_TOOLS = [
     title: "Unlink an audio version",
     description: "Unlinks a track audio and resequences the track's versions.",
     scope: "write",
+    auth: {
+      kind: "resolved",
+      label: "track audio",
+      role: "editor",
+      resolve: async ({ trackAudioId }) =>
+        projectScope(await projectIdForTrackAudio(trackAudioId)),
+    },
     destructive: true,
     input: trackAudioIdInput,
     output: messageSchema,
-    run: async (actor, { trackAudioId }) => {
-      await requireResolved(
-        actor,
-        projectScope(await projectIdForTrackAudio(trackAudioId)),
-        "track audio",
-        "editor"
-      );
+    run: async (_actor, { trackAudioId }) => {
       const deleted = await unlinkTrackAudio(trackAudioId);
       if (!deleted) {
         throw new HTTPException(404, { message: "track audio not found" });
@@ -256,19 +272,24 @@ export const AUDIO_TOOLS = [
       " no-op. Poll the returned job ids with get_job until each reaches" +
       " done, failed or cancelled.",
     scope: "write",
+    auth: {
+      kind: "custom",
+      authorize: async (actor, { trackAudioIds }) => {
+        await Promise.all(
+          trackAudioIds.map(async (id) =>
+            requireResolved(
+              actor,
+              projectScope(await projectIdForTrackAudio(id)),
+              "track audio",
+              "editor"
+            )
+          )
+        );
+      },
+    },
     input: queueAnalysisInput,
     output: z.object({ jobIds: z.array(z.number()) }),
-    run: async (actor, { trackAudioIds }) => {
-      await Promise.all(
-        trackAudioIds.map(async (id) =>
-          requireResolved(
-            actor,
-            projectScope(await projectIdForTrackAudio(id)),
-            "track audio",
-            "editor"
-          )
-        )
-      );
+    run: async (_actor, { trackAudioIds }) => {
       const jobs = await enqueueAudioAnalysis(trackAudioIds);
       return { jobIds: jobs.map((job) => job.id) };
     },
@@ -283,10 +304,14 @@ export const AUDIO_TOOLS = [
       " returned job with get_job until it reaches done, failed or" +
       " cancelled.",
     scope: "write",
+    auth: {
+      kind: "project",
+      role: "admin",
+      projectId: ({ projectId }) => projectId,
+    },
     input: queueBackfillInput,
     output: jobSchema,
     run: async (actor, { projectId }) => {
-      await requireProject(actor, projectId, "admin");
       spendToken("audio-backfill", actor.id);
       const job = await enqueueAudioBackfill(projectId, {
         createdBy: actor.id,
@@ -302,17 +327,15 @@ export const AUDIO_TOOLS = [
       " queue_analysis or queue_backfill until `status` is done, failed or" +
       " cancelled.",
     scope: "read",
+    auth: {
+      kind: "resolved",
+      label: "job",
+      role: "viewer",
+      resolve: async ({ jobId }) => projectScope(await projectIdForJob(jobId)),
+    },
     input: jobIdInput,
     output: jobSchema,
-    run: async (actor, { jobId }) => {
-      await requireResolved(
-        actor,
-        projectScope(await projectIdForJob(jobId)),
-        "job",
-        "viewer"
-      );
-      return getJob(jobId);
-    },
+    run: async (_actor, { jobId }) => getJob(jobId),
   }),
   defineTool({
     name: "list_jobs",
@@ -323,10 +346,14 @@ export const AUDIO_TOOLS = [
       " they finished within that many milliseconds; failed jobs stay" +
       " until cleared.",
     scope: "read",
+    auth: {
+      kind: "project",
+      role: "viewer",
+      projectId: ({ projectId }) => projectId,
+    },
     input: listJobsInput,
     output: listJobsOutput,
-    run: async (actor, { projectId, status, recentMs }) => {
-      await requireProject(actor, projectId, "viewer");
+    run: async (_actor, { projectId, status, recentMs }) => {
       const jobs = await getProjectJobs(projectId, {
         statuses: status,
         recentMs,
@@ -342,16 +369,14 @@ export const AUDIO_TOOLS = [
       " once. A running job is asked to stop and reaches `cancelled` once" +
       " its run gives up.",
     scope: "write",
+    auth: {
+      kind: "resolved",
+      label: "job",
+      role: "editor",
+      resolve: async ({ jobId }) => projectScope(await projectIdForJob(jobId)),
+    },
     input: jobIdInput,
     output: jobSchema,
-    run: async (actor, { jobId }) => {
-      await requireResolved(
-        actor,
-        projectScope(await projectIdForJob(jobId)),
-        "job",
-        "editor"
-      );
-      return cancelJobOrThrow(jobId);
-    },
+    run: async (_actor, { jobId }) => cancelJobOrThrow(jobId),
   }),
 ];

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, type PropsWithChildren } from "react";
+import { usePathname } from "next/navigation";
 import type { Artwork } from "@workspace/api/api";
 import { artVarsFromArtwork } from "@/lib/art";
 import { CanvasRootProvider } from "@workspace/ui/components/layout/scroll-root";
@@ -54,8 +55,9 @@ export function ArtProvider({
   const vars = artVarsFromArtwork(artwork);
   const coverUrl = artwork ? imageUrl(artwork.assetPath, 256) : null;
   const railCollapsed = useRailCollapsed();
+  const pathname = usePathname();
   const canvasRef = useRef<HTMLDivElement>(null);
-  useScrollRestoration(canvasRef);
+  useScrollRestoration(canvasRef, undefined, pathname);
   useSyncDockArt(vars);
 
   return (

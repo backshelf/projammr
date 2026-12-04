@@ -6,8 +6,10 @@ import {
   stubInstancePolicy,
 } from "../test/instance-policy.js";
 import { authInfoFor, type Actor, type Scope } from "./actor.js";
+import { isValidToolAuth } from "./authorize.js";
 import { createMcpHandlerFor } from "./registry.js";
 import { defineTool, type AnyToolSpec } from "./spec.js";
+import { TOOLS } from "./tools/index.js";
 
 function actorFor(scopes: Scope[]): Actor {
   return {
@@ -23,6 +25,7 @@ const readTool = defineTool({
   title: "Read thing",
   description: "Reads a fixture thing.",
   scope: "read",
+  auth: { kind: "actor" },
   input: z.object({}),
   output: z.object({ value: z.string() }),
   run: async () => ({ value: "ok" }),
@@ -33,6 +36,7 @@ const writeTool = defineTool({
   title: "Write thing",
   description: "Writes a fixture thing.",
   scope: "write",
+  auth: { kind: "actor" },
   input: z.object({}),
   output: z.object({ value: z.string() }),
   run: async () => ({ value: "written" }),
@@ -43,6 +47,7 @@ const missingTool = defineTool({
   title: "Missing thing",
   description: "Always answers 404.",
   scope: "read",
+  auth: { kind: "actor" },
   input: z.object({}),
   output: z.object({ value: z.string() }),
   run: async () => {
@@ -57,6 +62,7 @@ const datedTool = defineTool({
   title: "Dated thing",
   description: "Answers a row carrying a timestamp.",
   scope: "read",
+  auth: { kind: "actor" },
   input: z.object({ since: z.date().optional() }),
   output: z.object({ createdAt: z.date() }),
   run: async () => ({ createdAt }),
@@ -67,6 +73,7 @@ const strictFilterTool = defineTool({
   title: "Strict filter thing",
   description: "Takes fixed filter keys.",
   scope: "read",
+  auth: { kind: "actor" },
   input: z.object({
     projectId: z.number().int(),
     status: z.number().int().optional(),
@@ -81,6 +88,7 @@ const looseFilterTool = defineTool({
   description:
     "Intersects a base object with a loose custom-field query schema.",
   scope: "read",
+  auth: { kind: "actor" },
   input: z.object({ projectId: z.number().int() }).and(
     z
       .object({
@@ -249,5 +257,141 @@ describe("buildServer", () => {
     expect(badLoose.body.result?.isError).toBe(true);
     expect(badLoose.body.result?.content?.[0]?.text).toContain('"statusId"');
     expect(badLoose.body.result?.content?.[0]?.text).toContain('"cf_abc"');
+  });
+
+  it("requires every registered MCP tool to declare a valid auth policy", () => {
+    expect(TOOLS.length).toBeGreaterThan(0);
+    for (const tool of TOOLS) {
+      expect(
+        isValidToolAuth(tool.auth),
+        `tool "${tool.name}" must declare a valid auth policy`
+      ).toBe(true);
+    }
+  });
+
+  it("rejects tools missing or carrying malformed auth policies at definition and registration time", async () => {
+    expect(() =>
+      defineTool({
+        name: "missing_auth",
+        title: "Missing auth",
+        description: "Missing auth policy.",
+        scope: "read",
+        input: z.object({}),
+        output: z.object({ ok: z.boolean() }),
+        run: async () => ({ ok: true }),
+      } as unknown as Parameters<typeof defineTool>[0])
+    ).toThrow(/declarative auth policy/);
+
+    expect(() =>
+      defineTool({
+        name: "bad_role",
+        title: "Bad role",
+        description: "Malformed role.",
+        scope: "read",
+        auth: {
+          kind: "project",
+          role: "superuser",
+          projectId: () => 1,
+        },
+        input: z.object({}),
+        output: z.object({ ok: z.boolean() }),
+        run: async () => ({ ok: true }),
+      } as unknown as Parameters<typeof defineTool>[0])
+    ).toThrow(/declarative auth policy/);
+
+    const forged = {
+      ...readTool,
+      name: "forged_no_auth",
+      auth: undefined,
+    } as unknown as AnyToolSpec;
+    const forgedHandler = createMcpHandlerFor([forged], []);
+    const actor = actorFor(["read"]);
+    const request = new Request("http://localhost/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "tools/list",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {
+              name: "test",
+              version: "0",
+            },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    });
+    const res = await forgedHandler.fetch(request, {
+      authInfo: authInfoFor(actor, { sub: actor.id }, "test-token"),
+    });
+    expect(res.status).toBe(500);
+  });
+
+  it("executes custom declarative auth before calling the tool handler", async () => {
+    let handlerRan = false;
+    const guarded = defineTool({
+      name: "guarded_thing",
+      title: "Guarded thing",
+      description: "Refuses in auth before handler.",
+      scope: "read",
+      auth: {
+        kind: "custom",
+        authorize: () => {
+          throw new HTTPException(403, { message: "Denied by policy" });
+        },
+      },
+      input: z.object({}),
+      output: z.object({ ok: z.boolean() }),
+      run: async () => {
+        handlerRan = true;
+        return { ok: true };
+      },
+    });
+
+    const guardedHandler = createMcpHandlerFor([guarded], []);
+    const actor = actorFor(["read"]);
+    const request = new Request("http://localhost/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "tools/call",
+        "mcp-name": "guarded_thing",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "guarded_thing",
+          arguments: {},
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {
+              name: "test",
+              version: "0",
+            },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    });
+    const res = await guardedHandler.fetch(request, {
+      authInfo: authInfoFor(actor, { sub: actor.id }, "test-token"),
+    });
+    const body = (await res.json()) as JsonRpcResponse;
+    expect(body.result?.isError).toBe(true);
+    expect(body.result?.content?.[0]?.text).toContain("403: Denied by policy");
+    expect(handlerRan).toBe(false);
   });
 });

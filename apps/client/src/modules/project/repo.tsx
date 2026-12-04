@@ -3,7 +3,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { LastPushLine } from "@/components/repo/LastPush";
 import { RepoPushSamples } from "@/components/repo/RepoPushSamples";
 import { cachedFormatters } from "@/lib/formatters";
-import { loaded } from "@/lib/loaded";
+import { loaded, loadedInProject } from "@/lib/loaded";
 import { storageLine } from "@/lib/repo-copy";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedProject, cachedRepo } from "@/lib/server-data";
@@ -22,7 +22,6 @@ import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { withBranchHref } from "@workspace/ui/lib/commit-log";
 import { PAGE } from "@workspace/ui/lib/shell";
-import { notFound } from "next/navigation";
 
 export default async function RepoPage({
   projectId,
@@ -39,9 +38,7 @@ export default async function RepoPage({
   ]);
 
   const project = loaded(projectResult);
-  const repo = loaded(repoResult);
-  // The API gates a repo on membership of its own project, not on the URL's.
-  if (repo.projectId !== projectId) notFound();
+  const repo = loadedInProject(repoResult, projectId);
 
   const href = hrefFromParsedRoute({ kind: "repo", repoId }, projectId);
 

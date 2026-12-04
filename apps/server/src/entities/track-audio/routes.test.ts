@@ -1,3 +1,4 @@
+import { ANALYSIS_VERSION } from "@workspace/dsp/version";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import { app } from "../../app.js";
@@ -912,5 +913,81 @@ describe("track audios", () => {
     const elsewhere = await analysedVersion(otherTrackId, "pair-other-1.wav");
     expect((await pairDiff(v1, elsewhere)).status).toBe(404);
     expect((await pairDiff(elsewhere, v1)).status).toBe(404);
+  });
+
+  it("reports analysisOutstanding on track-audio responses for unanalysed, stale, and current versions", async () => {
+    requireProject();
+    await withProjectPolicyForTest(
+      suite.projectId,
+      { audio: { autoAnalyse: false } },
+      async () => {
+        const trackId = await mkTrack("Analysis Outstanding Track");
+        const asset = await uploadAsset("outstanding.wav");
+        await makeAudible(asset.assetPath);
+
+        const linked = await request("owner", `/tracks/${trackId}/audios`, {
+          method: "POST",
+          body: JSON.stringify({ assetIds: [asset.id] }),
+        });
+        expect(linked.status).toBe(201);
+        const [initial] = await linkedAudios<{
+          id: number;
+          analysisVersion: number | null;
+          analysisOutstanding: boolean;
+        }>(linked);
+        expect(initial!.analysisVersion).toBeNull();
+        expect(initial!.analysisOutstanding).toBe(true);
+
+        const fetchStates = async () => {
+          const list = (await (
+            await request("viewer", `/tracks/${trackId}/audios`)
+          ).json()) as { id: number; analysisOutstanding: boolean }[];
+          const detail = (await (
+            await request("viewer", `/tracks/${trackId}`)
+          ).json()) as {
+            audios: { id: number; analysisOutstanding: boolean }[];
+            primaryAudio: { id: number; analysisOutstanding: boolean } | null;
+          };
+          return {
+            listed: list.find((a) => a.id === initial!.id)!.analysisOutstanding,
+            detailAudios: detail.audios.find((a) => a.id === initial!.id)!
+              .analysisOutstanding,
+            detailPrimary: detail.primaryAudio?.analysisOutstanding,
+          };
+        };
+
+        // Never analysed -> true everywhere.
+        expect(await fetchStates()).toEqual({
+          listed: true,
+          detailAudios: true,
+          detailPrimary: true,
+        });
+
+        // Analysed under an older ANALYSIS_VERSION -> still true.
+        await db
+          .update(trackAudios)
+          .set({ analysisVersion: ANALYSIS_VERSION - 1 })
+          .where(eq(trackAudios.id, initial!.id));
+        expect(await fetchStates()).toEqual({
+          listed: true,
+          detailAudios: true,
+          detailPrimary: true,
+        });
+
+        // Analysed under the current ANALYSIS_VERSION -> false everywhere.
+        const queued = await request(
+          "owner",
+          `/track-audios/${initial!.id}/analysis`,
+          { method: "POST" }
+        );
+        expect(queued.status).toBe(202);
+        await settleJobs([((await queued.json()) as { jobId: number }).jobId]);
+        expect(await fetchStates()).toEqual({
+          listed: false,
+          detailAudios: false,
+          detailPrimary: false,
+        });
+      }
+    );
   });
 });

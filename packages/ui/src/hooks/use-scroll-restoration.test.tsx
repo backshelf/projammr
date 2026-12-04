@@ -1,7 +1,12 @@
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
+import {
+  resetScrollRestorationCache,
+  SCROLL_CACHE_MAX_ENTRIES,
+} from "@workspace/ui/hooks/use-scroll-restoration";
+import { shallowUrl } from "@workspace/ui/lib/shallow-url";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 
 const page = { scrollHeight: 2000, clientHeight: 800 };
 const offsets = new WeakMap<HTMLElement, number>();
@@ -56,7 +61,8 @@ afterEach(() => {
   cleanup();
   watchers.length = 0;
   sessionStorage.clear();
-  window.history.replaceState({}, "");
+  resetScrollRestorationCache();
+  window.history.replaceState(null, "", "/");
   unstubAllGlobals();
   page.scrollHeight = 2000;
   page.clientHeight = 800;
@@ -71,9 +77,9 @@ process.on("exit", () => {
 const frame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-function mount() {
+function mount(routeKey?: string) {
   const { container } = render(
-    <ScrollRoot>
+    <ScrollRoot routeKey={routeKey}>
       <div>{"the page"}</div>
     </ScrollRoot>
   );
@@ -101,24 +107,50 @@ async function scrollTo(el: HTMLElement, top: number) {
   return el;
 }
 
-const stamp = () => (window.history.state as Record<string, unknown>).__pjEntry;
+const stamp = () => shallowUrl.readState().entry;
 
 describe("useScrollRestoration", () => {
   it("restores saved offset on revisit, does not restore a fresh forward entry, and survives Next state replacement", async () => {
-    const el = await scrollTo(mount(), 500);
-    const original = stamp();
-    expect(typeof original).toBe("string");
+    const origReplace = window.history.replaceState.bind(window.history);
+    // Simulate Next's patched replaceState that preserves Next internal keys
+    // when callers pass app-only state without `__NA`/`_N`.
+    window.history.replaceState = (
+      data: unknown,
+      unused: string,
+      url?: string | URL | null
+    ) => {
+      const record =
+        data && typeof data === "object"
+          ? (data as Record<string, unknown>)
+          : null;
+      if (record?.__NA || record?._N) {
+        return origReplace(data, unused, url);
+      }
+      const current = (window.history.state ?? {}) as Record<string, unknown>;
+      const merged: Record<string, unknown> = record ? { ...record } : {};
+      if (current.__NA) merged.__NA = current.__NA;
+      return origReplace(merged, unused, url);
+    };
 
-    window.history.replaceState({ __NA: true }, "");
-    await scrollTo(el, 520);
-    expect(stamp()).toBe(original);
-    expect((window.history.state as { __NA?: boolean }).__NA).toBe(true);
-    cleanup();
-    expect(mount().scrollTop).toBe(520);
-    cleanup();
+    try {
+      const el = await scrollTo(mount(), 500);
+      const original = stamp();
+      expect(typeof original).toBe("string");
 
-    window.history.replaceState({}, "");
-    expect(mount().scrollTop).toBe(0);
+      // Next replaces history.state with its own internal state, dropping `__pj`.
+      window.history.replaceState({ __NA: true }, "");
+      await scrollTo(el, 520);
+      expect(stamp()).toBe(original);
+      expect((window.history.state as { __NA?: boolean }).__NA).toBe(true);
+      cleanup();
+      expect(mount().scrollTop).toBe(520);
+      cleanup();
+
+      window.history.replaceState(null, "");
+      expect(mount().scrollTop).toBe(0);
+    } finally {
+      window.history.replaceState = origReplace;
+    }
   });
 
   it("retries restoration as streamed content grows and stops after user gesture", async () => {
@@ -206,74 +238,172 @@ describe("useScrollRestoration", () => {
     }
   });
 
-  it("resets and restores scroll across route changes in a persistent layout ScrollRoot", async () => {
+  it("resets and restores scroll across route changes in a persistent layout ScrollRoot via routeKey", async () => {
     window.location.href = "https://projammr.test/notes/1";
-    const entry1State = { __pjEntry: "note-1" };
-    const entry2State = { __pjEntry: "note-2" };
+    const entry1State = { __pj: { entry: "note-1" } };
+    const entry2State = { __pj: { entry: "note-2" } };
     window.history.replaceState(entry1State, "", "/notes/1");
-    const el = mount();
+    const { container, rerender } = render(
+      <ScrollRoot routeKey="/notes/1">
+        <div>{"the page"}</div>
+      </ScrollRoot>
+    );
+    const el = container.firstElementChild as HTMLElement;
     await scrollTo(el, 420);
 
     // Navigate to /notes/2 without unmounting ScrollRoot.
-    act(() => {
-      window.history.pushState(entry2State, "", "/notes/2");
-    });
+    window.history.pushState(entry2State, "", "/notes/2");
+    rerender(
+      <ScrollRoot routeKey="/notes/2">
+        <div>{"the page"}</div>
+      </ScrollRoot>
+    );
     expect(el.scrollTop).toBe(0);
     await scrollTo(el, 150);
 
     // Navigate back to /notes/1: restores 420.
-    act(() => {
-      window.history.replaceState(entry1State, "", "/notes/1");
-      window.dispatchEvent(
-        new PopStateEvent("popstate", { state: entry1State })
-      );
-    });
+    window.history.replaceState(entry1State, "", "/notes/1");
+    rerender(
+      <ScrollRoot routeKey="/notes/1">
+        <div>{"the page"}</div>
+      </ScrollRoot>
+    );
     expect(el.scrollTop).toBe(420);
   });
 
-  it("does not clobber an outer router's history wrappers on unmount", () => {
+  it("never globally monkey-patches window.history.pushState or replaceState", () => {
     const basePush = window.history.pushState;
     const baseReplace = window.history.replaceState;
-    let routerSawReplace = 0;
 
+    mount();
+    expect(window.history.pushState).toBe(basePush);
+    expect(window.history.replaceState).toBe(baseReplace);
+
+    cleanup();
+    expect(window.history.pushState).toBe(basePush);
+    expect(window.history.replaceState).toBe(baseReplace);
+  });
+
+  it("does not write sessionStorage on every scroll frame and flushes on throttle, pagehide, and visibilitychange", () => {
+    const store = new Map<string, string>();
+    let writes = 0;
+    stubGlobal("sessionStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        writes += 1;
+        store.set(k, v);
+      },
+      removeItem: (k: string) => store.delete(k),
+      clear: () => store.clear(),
+    });
+    const rafQueue: FrameRequestCallback[] = [];
+    stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    stubGlobal("cancelAnimationFrame", () => {
+      rafQueue.length = 0;
+    });
+    const flushRaf = () => {
+      const pending = rafQueue.splice(0);
+      for (const cb of pending) cb(0);
+    };
+    jest.useFakeTimers();
     try {
-      // Child ScrollRoot mounts first (bottom-up passive effects before AppRouter).
-      mount();
+      const el = mount();
+      // Multiple rAF scroll frames update memory without serialising on each frame.
+      for (const top of [100, 200, 300]) {
+        el.scrollTop = top;
+        el.dispatchEvent(new Event("scroll"));
+        flushRaf();
+      }
+      expect(writes).toBe(0);
 
-      // Outer router (e.g. Next.js AppRouter) wraps history methods on top.
-      const prevReplace = window.history.replaceState;
-      const outerReplace: typeof window.history.replaceState = function (
-        this: History,
-        ...args
-      ) {
-        routerSawReplace += 1;
-        return prevReplace.apply(this, args);
-      };
-      window.history.replaceState = outerReplace;
+      // pagehide flushes immediately to sessionStorage.
+      act(() => {
+        window.dispatchEvent(new Event("pagehide"));
+      });
+      expect(writes).toBe(1);
+      const saved = JSON.parse(store.get("pj:scroll") ?? "{}");
+      expect(saved[stamp()!]).toBe(300);
 
-      // Navigating to another page unmounts the old ScrollRoot.
-      cleanup();
+      // visibilitychange -> hidden also flushes.
+      el.scrollTop = 450;
+      el.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(writes).toBe(1);
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "hidden",
+      });
+      try {
+        act(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+      } finally {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => "visible",
+        });
+      }
+      expect(writes).toBe(2);
+      const savedAfterHide = JSON.parse(store.get("pj:scroll") ?? "{}");
+      expect(savedAfterHide[stamp()!]).toBe(450);
 
-      // The outer router's wrapper must still be installed and receive calls.
-      expect(window.history.replaceState).toBe(outerReplace);
-      window.history.replaceState(
-        null,
-        "",
-        "/project/5/track/10?studio=overview"
-      );
-      expect(routerSawReplace).toBe(1);
-
-      // Re-mounting a ScrollRoot must not stack another wrapper on top.
-      mount();
-      expect(window.history.replaceState).toBe(outerReplace);
-
-      // Once the outer router unwraps, ScrollRoot restores the original method.
-      window.history.replaceState = prevReplace;
-      cleanup();
-      expect(window.history.replaceState).toBe(baseReplace);
+      // Throttled timer flushes without needing pagehide/visibilitychange.
+      el.scrollTop = 600;
+      el.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(writes).toBe(2);
+      jest.advanceTimersByTime(250);
+      expect(writes).toBe(3);
+      const savedAfterThrottle = JSON.parse(store.get("pj:scroll") ?? "{}");
+      expect(savedAfterThrottle[stamp()!]).toBe(600);
     } finally {
-      window.history.pushState = basePush;
-      window.history.replaceState = baseReplace;
+      jest.useRealTimers();
     }
+  });
+
+  it("prunes stored offsets to the LRU cap", async () => {
+    const entry = { key: "k0" };
+    stubGlobal("navigation", { currentEntry: entry });
+
+    const total = SCROLL_CACHE_MAX_ENTRIES + 12;
+    for (let i = 0; i < total; i++) {
+      entry.key = `k${i}`;
+      const el = mount(`/route/${i}`);
+      await scrollTo(el, 100 + i);
+      if (i === total - 1) {
+        window.dispatchEvent(new Event("pagehide"));
+      }
+      cleanup();
+    }
+
+    const stored = JSON.parse(sessionStorage.getItem("pj:scroll") ?? "{}");
+    const keys = Object.keys(stored);
+    expect(keys).toHaveLength(SCROLL_CACHE_MAX_ENTRIES);
+    // Oldest entries were evicted; most recent entry survived.
+    expect(stored.k0).toBeUndefined();
+    expect(stored[`k${total - 1}`]).toBe(100 + total - 1);
+  });
+
+  it("handles QuotaExceededError from sessionStorage.setItem without throwing", async () => {
+    stubGlobal("sessionStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("QuotaExceededError", "QuotaExceededError");
+      },
+      removeItem: () => {},
+      clear: () => {},
+    });
+
+    const el = await scrollTo(mount(), 320);
+    expect(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    }).not.toThrow();
+    // In-memory cache still restores offsets within the same tab session.
+    cleanup();
+    expect(mount().scrollTop).toBe(320);
+    expect(el).toBeTruthy();
   });
 });

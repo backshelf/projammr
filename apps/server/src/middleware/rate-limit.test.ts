@@ -8,7 +8,12 @@ import {
   takeToken,
 } from "./rate-limit.js";
 import { app } from "../app.js";
-import { authUrl, baseUrl } from "../test/fixtures.js";
+import {
+  authUrl,
+  baseUrl,
+  cookieHeaders,
+  signUpAndSignIn,
+} from "../test/fixtures.js";
 import {
   restoreInstancePolicy,
   stubInstancePolicy,
@@ -229,5 +234,83 @@ describe("auth rate limiting", () => {
         })
       ).status
     ).toBe(429);
+  });
+
+  it("meters change-password, change-email, delete-user, request-password-reset, and send-verification-email", async () => {
+    const expectThrottled = async (
+      burst: number,
+      send: () => Response | Promise<Response>
+    ) => {
+      for (let i = 0; i < burst; i += 1) {
+        expect((await send()).status).not.toBe(429);
+      }
+      const refused = await send();
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThanOrEqual(
+        1
+      );
+    };
+
+    const pwActor = await signUpAndSignIn("Rate Limit Change Password");
+    await expectThrottled(5, () =>
+      app.request(`${baseUrl}${authUrl}/change-password`, {
+        method: "POST",
+        headers: cookieHeaders(pwActor.cookie),
+        body: JSON.stringify({
+          currentPassword: "wrong-password",
+          newPassword: "new-password-123",
+        }),
+      })
+    );
+
+    const emailActor = await signUpAndSignIn("Rate Limit Change Email");
+    await expectThrottled(5, () =>
+      app.request(`${baseUrl}${authUrl}/change-email`, {
+        method: "POST",
+        headers: cookieHeaders(emailActor.cookie),
+        body: JSON.stringify({
+          newEmail: `changed-${crypto.randomUUID()}@example.com`,
+        }),
+      })
+    );
+
+    const deleteActor = await signUpAndSignIn("Rate Limit Delete User");
+    await expectThrottled(5, () =>
+      app.request(`${baseUrl}${authUrl}/delete-user`, {
+        method: "POST",
+        headers: cookieHeaders(deleteActor.cookie),
+        body: JSON.stringify({ password: "wrong-password" }),
+      })
+    );
+
+    const resetCaller = callerEnv(crypto.randomUUID());
+    await expectThrottled(5, () =>
+      app.request(
+        `${baseUrl}${authUrl}/request-password-reset`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: `reset-${crypto.randomUUID()}@example.com`,
+          }),
+        },
+        resetCaller
+      )
+    );
+
+    const verifyCaller = callerEnv(crypto.randomUUID());
+    await expectThrottled(5, () =>
+      app.request(
+        `${baseUrl}${authUrl}/send-verification-email`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: `verify-${crypto.randomUUID()}@example.com`,
+          }),
+        },
+        verifyCaller
+      )
+    );
   });
 });

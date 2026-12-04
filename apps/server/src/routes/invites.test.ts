@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "bun:test";
 import { db } from "../db/index.js";
+import { users } from "../db/schema/auth.js";
 import { invites, members } from "../db/schema/projects.js";
 import { setupSuite, signUpAndSignIn, type Actor } from "../test/fixtures.js";
 import {
@@ -136,5 +137,71 @@ describe("invites", () => {
     const res = await accept(wrong, token);
     expect(res.status).toBe(409);
     expect(await isMember(wrong)).toBe(false);
+  });
+
+  it("never downgrades an existing owner or editor when accepting a lower-role invite, and still upgrades a viewer", async () => {
+    requireProject();
+    const project = await suite.throwawayProject("Role Guard");
+
+    const inviteInto = async (email: string, role: "viewer" | "editor") => {
+      const res = await requestAs(
+        project.owner,
+        `/projects/${project.id}/invites`,
+        {
+          method: "POST",
+          body: JSON.stringify({ email, role }),
+        }
+      );
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { token: string }).token;
+    };
+
+    const roleInProject = async (userId: string) => {
+      const [row] = await db
+        .select({ role: members.role })
+        .from(members)
+        .where(
+          and(eq(members.projectId, project.id), eq(members.userId, userId))
+        );
+      return row?.role ?? null;
+    };
+
+    // Sole owner changes email to match a pending viewer invite and accepts it:
+    // role must stay owner so the last-owner invariant cannot be broken.
+    const ownerNewEmail = `owner-guard-${crypto.randomUUID()}@example.com`;
+    const viewerTokenForOwner = await inviteInto(ownerNewEmail, "viewer");
+    await db
+      .update(users)
+      .set({ email: ownerNewEmail })
+      .where(eq(users.id, project.owner.userId));
+    expect((await accept(project.owner, viewerTokenForOwner)).status).toBe(200);
+    expect(await roleInProject(project.owner.userId)).toBe("owner");
+
+    // Existing editor accepting a viewer invite keeps editor.
+    const editorNewEmail = `editor-guard-${crypto.randomUUID()}@example.com`;
+    const viewerTokenForEditor = await inviteInto(editorNewEmail, "viewer");
+    await db
+      .update(users)
+      .set({ email: editorNewEmail })
+      .where(eq(users.id, project.editor.userId));
+    expect((await accept(project.editor, viewerTokenForEditor)).status).toBe(
+      200
+    );
+    expect(await roleInProject(project.editor.userId)).toBe("editor");
+
+    // Existing viewer accepting an editor invite is upgraded to editor.
+    const viewerActor = await signUpAndSignIn("Invites Upgrade Viewer");
+    const joinAsViewer = await inviteInto(viewerActor.email, "viewer");
+    expect((await accept(viewerActor, joinAsViewer)).status).toBe(200);
+    expect(await roleInProject(viewerActor.userId)).toBe("viewer");
+
+    const viewerNewEmail = `viewer-upgrade-${crypto.randomUUID()}@example.com`;
+    const editorTokenForViewer = await inviteInto(viewerNewEmail, "editor");
+    await db
+      .update(users)
+      .set({ email: viewerNewEmail })
+      .where(eq(users.id, viewerActor.userId));
+    expect((await accept(viewerActor, editorTokenForViewer)).status).toBe(200);
+    expect(await roleInProject(viewerActor.userId)).toBe("editor");
   });
 });

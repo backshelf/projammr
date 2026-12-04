@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
-import { zstdDecompressSync } from "node:zlib";
 import { HTTPException } from "hono/http-exception";
 import { byteReader } from "./byte-reader.js";
-import { readZstdFrame } from "./zstd-frame.js";
+import {
+  PackVerifyError,
+  verifyPackRecordInWorker,
+} from "./dit-worker-client.js";
 
 /*
  * A pack is the objects one push uploads, as a run of records:
@@ -67,33 +68,39 @@ const truncated = () =>
   });
 
 /**
- * What `frame` decompresses to. The decoder alone takes trailing bytes and a
- * truncated frame, so the frame's structure is walked first and must be one
- * whole frame, and the output must be the size the frame's header declares.
+ * Verifies `frame` in the dit worker: it must be exactly one complete zstd
+ * frame within the byte limit, decompress to a buffer starting with `kind`,
+ * and hash to `hash`. Maps worker validation failures to HTTP exceptions and
+ * returns the frame bytes transferred back from the worker.
  */
-function decompress(hash: string, frame: Uint8Array): Uint8Array {
-  const notOneFrame = () =>
-    new HTTPException(400, { message: `Object ${hash} is not one zstd frame` });
-
-  const info = readZstdFrame(frame);
-  if (!info) throw notOneFrame();
-  if (info.contentSize !== null && info.contentSize > MAX_OBJECT_BYTES) {
-    throw tooLarge();
-  }
-
-  let content: Uint8Array;
+async function verifyFrame(
+  hash: string,
+  kind: number,
+  frame: Uint8Array
+): Promise<Uint8Array> {
   try {
-    content = zstdDecompressSync(frame, { maxOutputLength: MAX_OBJECT_BYTES });
+    return await verifyPackRecordInWorker(hash, kind, frame, MAX_OBJECT_BYTES);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") {
-      throw tooLarge();
+    if (error instanceof PackVerifyError) {
+      switch (error.code) {
+        case "too_large":
+          throw tooLarge();
+        case "not_one_frame":
+          throw new HTTPException(400, {
+            message: `Object ${hash} is not one zstd frame`,
+          });
+        case "kind_mismatch":
+          throw new HTTPException(400, {
+            message: `Object ${hash} does not start with its kind byte ${kind}`,
+          });
+        case "hash_mismatch":
+          throw new HTTPException(400, {
+            message: `Object ${hash} does not match its content`,
+          });
+      }
     }
-    throw notOneFrame();
+    throw error;
   }
-  if (info.contentSize !== null && content.length !== info.contentSize) {
-    throw notOneFrame();
-  }
-  return content;
 }
 
 /**
@@ -133,18 +140,8 @@ export async function* packRecords(
     const frame = await read(length);
     if (frame.length < length) throw truncated();
 
-    const content = decompress(hash, frame);
-    if (content[0] !== kind) {
-      throw new HTTPException(400, {
-        message: `Object ${hash} does not start with its kind byte ${kind}`,
-      });
-    }
-    if (createHash("sha256").update(content).digest("hex") !== hash) {
-      throw new HTTPException(400, {
-        message: `Object ${hash} does not match its content`,
-      });
-    }
+    const verifiedFrame = await verifyFrame(hash, kind, frame);
 
-    yield { hash, kind, frame };
+    yield { hash, kind, frame: verifiedFrame };
   }
 }

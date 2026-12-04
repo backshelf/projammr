@@ -168,4 +168,50 @@ describe("createSaveQueue", () => {
     });
     expect(queue.state).toBe("saved");
   });
+
+  it("recovers after a thrown network error on save and retries on the next settle", async () => {
+    const deps = makeDeps();
+    deps.save.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    deps.save.mockResolvedValue(ok(note(5, 2)));
+    const queue = createSaveQueue({ id: 5, version: 1 }, {}, deps);
+
+    queue.queue({ body: body("verse one") }, 0);
+    await queue.settle();
+    expect(queue.state).toBe("error");
+    expect(deps.save).toHaveBeenCalledTimes(1);
+
+    queue.queue({ lyricsMode: true }, 0);
+    await queue.settle();
+
+    expect(deps.save).toHaveBeenCalledTimes(2);
+    expect(deps.save).toHaveBeenLastCalledWith(5, 1, {
+      body: body("verse one"),
+      lyricsMode: true,
+    });
+    expect(queue.state).toBe("saved");
+  });
+
+  it("recovers after a thrown network error on draft create and retries on the next settle", async () => {
+    const deps = makeDeps();
+    deps.create.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    deps.create.mockResolvedValue(ok(note(9, 1)));
+    const queue = createSaveQueue(null, { trackId: 7 }, deps);
+
+    queue.queue({ body: body("chorus") }, 0);
+    await queue.settle();
+    expect(queue.state).toBe("error");
+    expect(queue.identity).toBeNull();
+
+    queue.queue({ body: body("chorus v2") }, 0);
+    await queue.settle();
+
+    expect(deps.create).toHaveBeenCalledTimes(2);
+    expect(deps.create).toHaveBeenLastCalledWith({
+      trackId: 7,
+      body: body("chorus v2"),
+      lyricsMode: undefined,
+    });
+    expect(queue.identity).toEqual({ id: 9, version: 1 });
+    expect(queue.state).toBe("saved");
+  });
 });

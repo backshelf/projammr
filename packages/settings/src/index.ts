@@ -1,5 +1,6 @@
 export type * from "./types.js";
 export {
+  MEMBER_ROLES,
   SETTING_LOCK_SCOPES,
   SETTING_SCOPES,
   SETTING_SOURCES,

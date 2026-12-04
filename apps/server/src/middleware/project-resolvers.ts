@@ -23,7 +23,7 @@ import {
 } from "../db/queries/statuses.js";
 import { projectIdForTrackAudio } from "../db/queries/track-audios.js";
 import { rawCommentTargetEnum } from "../db/schema/enums.js";
-import { ENTITIES, isEntityKind } from "../entities/index.js";
+import { ENTITIES, isEntityKind, type EntityKind } from "../entities/index.js";
 import type { EntityModule } from "../entities/types.js";
 import { isReadMethod, type ProjectIdResolver } from "./authorize-project.js";
 import {
@@ -42,27 +42,89 @@ import {
  */
 
 /**
+ * Rejects an unknown or malformed id segment inside the resolver itself so a
+ * non-numeric path never falls through as `unscoped`. Matches the status and
+ * wording `idParam()` uses downstream.
+ */
+function invalidPathId(): never {
+  throw new HTTPException(400, { message: "Invalid path parameter: id" });
+}
+
+/**
+ * Explicit allowlist of static, unscoped GET/HEAD leading segments on entity
+ * mounts. Empty today: every entity read addresses a row by numeric id. Adding
+ * a genuinely unscoped static read requires listing it here; every other
+ * non-numeric segment fails closed with 400 before any handler runs.
+ */
+const ENTITY_STATIC_UNSCOPED_READS: Partial<
+  Record<EntityKind, ReadonlySet<string>>
+> = {};
+
+/** Static unscoped GET/HEAD leading segments on `/statuses`. None exist today. */
+const STATUS_STATIC_UNSCOPED_READS: ReadonlySet<string> = new Set();
+
+/** Static unscoped GET/HEAD leading segments on `/assets`. None exist today. */
+const ASSET_STATIC_UNSCOPED_READS: ReadonlySet<string> = new Set();
+
+/** Non-id write leading segments on `/assets` that carry `projectId` in the body. */
+const ASSET_BODY_SCOPED_WRITES: ReadonlySet<string> = new Set([
+  "upload",
+  "lookup",
+  "bulk",
+]);
+
+/** Non-id POST leading segments on `/images` that optionally carry `projectId` in the body. */
+const IMAGE_BODY_SCOPED_POSTS: ReadonlySet<string> = new Set([
+  "upload",
+  "import",
+]);
+
+/** Static GET/HEAD leading segments on `/settings` that read caller defaults when `?project` is absent. */
+const SETTINGS_UNSCOPED_READS: ReadonlySet<string | undefined> = new Set([
+  undefined,
+  "effective",
+]);
+
+/**
  * How an entity mount resolves to a project: the row named in the path, or the
- * `projectId` a create carries — always required, since every entity but
- * `project` itself belongs to one. A module whose bodies name rows in other
- * ways — the session bulk routes, `project` itself — supplies its own
- * `resolveRoute`.
+ * `projectId` a create or bulk write carries — always required, since every
+ * entity but `project` itself belongs to one. A module whose bodies name rows
+ * in other ways (`project` itself, whose `POST /projects` names no parent
+ * project) supplies its own `resolveRoute`, still wrapped here so non-numeric
+ * path segments fail closed with 400 unless explicitly listed above.
  */
 export function resolveEntityRoute(m: EntityModule): ProjectIdResolver {
-  if (m.resolveRoute) return m.resolveRoute;
+  const staticReads = ENTITY_STATIC_UNSCOPED_READS[m.kind];
+  if (m.resolveRoute) {
+    const custom = m.resolveRoute;
+    return async (c, userId) => {
+      const seg = segments(c)[2];
+      if (seg !== undefined && pathId(c) == null) {
+        if (isReadMethod(c.req.method) && staticReads?.has(seg)) {
+          return unscoped;
+        }
+        invalidPathId();
+      }
+      if (seg === undefined && isReadMethod(c.req.method)) {
+        return null;
+      }
+      return custom(c, userId);
+    };
+  }
   return async (c) => {
     const id = pathId(c);
     if (id != null) return projectScope(await m.projectIdFor(id));
-    // A read with no third path segment at all (`GET /<kind>`) matches no
-    // route — no entity mount has a bare one. A read whose third segment
-    // doesn't parse as an id (`GET /tracks/not-a-number`) still matches
-    // `/:id`; passing it through unscoped lets that route's own id validator
-    // turn it into a 400 rather than this resolver preempting it with a 404.
-    // Every id-less write does exist, though: the `POST` create and, when the
-    // module lists, the `PATCH`/`DELETE /bulk` routes, and both carry their
-    // `projectId` in the body.
+
+    const seg = segments(c)[2];
     if (isReadMethod(c.req.method)) {
-      return segments(c)[2] === undefined ? null : unscoped;
+      if (seg === undefined) return null;
+      if (staticReads?.has(seg)) return unscoped;
+      invalidPathId();
+    }
+    // The only non-id writes on an entity mount are bare `POST /<kind>` and
+    // `/<kind>/bulk*`, both of which carry `projectId` in the body.
+    if (seg !== undefined && seg !== "bulk") {
+      invalidPathId();
     }
     return requireProjectInBody(c);
   };
@@ -119,16 +181,14 @@ export const resolveCommentRoute: ProjectIdResolver = async (c) => {
 export const resolveStatusRoute: ProjectIdResolver = async (c) => {
   const id = pathId(c);
   if (id == null) {
-    // The statuses mount has no list route — `GET /projects/:id/statuses` is
-    // the list — so a bare `GET /statuses` matches nothing and 404s here
-    // rather than falling through. A segment that is no id
-    // (`/statuses/not-a-number`) does fall through, unscoped, so that the
-    // `GET`/`PATCH`/`DELETE /:id` validator answers it with a 400. The only
-    // id-less write is the `POST` create, and it carries its `projectId` in
-    // the body.
+    const seg = segments(c)[2];
     if (isReadMethod(c.req.method)) {
-      return segments(c)[2] === undefined ? null : unscoped;
+      if (seg === undefined) return null;
+      if (STATUS_STATIC_UNSCOPED_READS.has(seg)) return unscoped;
+      invalidPathId();
     }
+    // The only id-less write is `POST /statuses`, carrying `projectId` in the body.
+    if (seg !== undefined) invalidPathId();
     return requireProjectInBody(c);
   }
 
@@ -153,7 +213,14 @@ export const resolveStatusRoute: ProjectIdResolver = async (c) => {
  */
 export const resolveInviteRoute: ProjectIdResolver = async (c) => {
   const seg = segments(c);
-  if (seg[3] === "accept") return unscoped;
+  if (
+    c.req.method === "POST" &&
+    seg.length === 4 &&
+    seg[2] !== undefined &&
+    seg[3] === "accept"
+  ) {
+    return unscoped;
+  }
   return seg[2] ? projectScope(await projectIdForInvite(seg[2])) : null;
 };
 
@@ -172,12 +239,13 @@ export const resolveAssetRoute: ProjectIdResolver = async (c) => {
   const id = pathId(c);
   if (id != null) return projectScope(await projectIdForAsset(id));
 
-  // The routes that address one asset (`GET /:id`, `DELETE /:id`,
-  // `POST /:id/convert`) resolve through the path id above; a bare or
-  // malformed id-less read matches nothing here. Both id-less writes (`/upload`, `/lookup`) carry their `projectId`
-  // in the body.
   if (isReadMethod(c.req.method)) {
-    return segments(c)[2] === undefined ? null : unscoped;
+    if (seg[2] === undefined) return null;
+    if (ASSET_STATIC_UNSCOPED_READS.has(seg[2])) return unscoped;
+    invalidPathId();
+  }
+  if (seg[2] === undefined || !ASSET_BODY_SCOPED_WRITES.has(seg[2])) {
+    invalidPathId();
   }
   return requireProjectInBody(c);
 };
@@ -255,26 +323,28 @@ const settingsScope = (
     : null;
 
 /**
- * `/settings`: the two reads name their project in the `project` query
- * (absent: the caller's own settings over the instance's), the change log
- * names its scope and id in the query, and every other route names them in the
- * path, `/settings/:scope/:id…`. A query naming no scope or one the route does
- * not take passes through unscoped for the route's own validator to answer
- * with a 400.
+ * `/settings`: the two reads (`GET /settings` and `GET /settings/effective`)
+ * name their project in the `project` query (absent: the caller's own settings
+ * over the instance's), `GET /settings/audit` names its scope and id in the
+ * query (missing or unknown scope fails closed with 400), and every other
+ * route names them in the path, `/settings/:scope/:id…`.
  */
 export const resolveSettingsRoute: ProjectIdResolver = (c, userId) => {
   const route = segments(c)[2];
-  if (route === undefined || route === "effective") {
+  if (isReadMethod(c.req.method) && SETTINGS_UNSCOPED_READS.has(route)) {
     const project = c.req.query("project");
     return project === undefined
       ? unscoped
       : settingsScope("project", project, userId);
   }
-  if (route === "audit") {
+  if (route === "audit" && isReadMethod(c.req.method)) {
     const scope = c.req.query("scope");
-    return scope === undefined || !Object.hasOwn(SETTINGS_SCOPES, scope)
-      ? unscoped
-      : settingsScope(scope, c.req.query("id"), userId);
+    if (scope === undefined || !Object.hasOwn(SETTINGS_SCOPES, scope)) {
+      throw new HTTPException(400, {
+        message: "Invalid query parameter: scope",
+      });
+    }
+    return settingsScope(scope, c.req.query("id"), userId);
   }
   const [, , scope, id] = segments(c);
   return settingsScope(scope, id, userId);
@@ -311,13 +381,24 @@ export const resolveImageRoute: ProjectIdResolver = async (c, userId) => {
   const id = pathId(c);
   if (id != null) return projectIdForImage(id);
 
-  const body = await readBody(c);
-  const projectId = numberOf(
-    typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>).projectId
-      : null
-  );
-  return projectId == null
-    ? { kind: "user", id: userId }
-    : { kind: "project", id: projectId };
+  if (
+    c.req.method === "POST" &&
+    seg[2] !== undefined &&
+    IMAGE_BODY_SCOPED_POSTS.has(seg[2])
+  ) {
+    const body = await readBody(c);
+    const projectId = numberOf(
+      typeof body === "object" && body !== null
+        ? (body as Record<string, unknown>).projectId
+        : null
+    );
+    return projectId == null
+      ? { kind: "user", id: userId }
+      : { kind: "project", id: projectId };
+  }
+
+  if (seg[2] === undefined && isReadMethod(c.req.method)) {
+    return null;
+  }
+  invalidPathId();
 };

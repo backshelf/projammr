@@ -11,10 +11,16 @@ mock.module("@/lib/browser-api", () => ({
 }));
 
 const {
+  assignSession,
   collectionTracksChanged,
   linkTracksToCollection,
   moveEntity,
   patchEntityField,
+  removeTrackSession,
+  renameSession,
+  trackSessionsChanged,
+  unassignSession,
+  unlinkSessionFromTrack,
 } = await import("./mutations");
 
 describe("entity mutation invalidation contracts", () => {
@@ -42,5 +48,36 @@ describe("entity mutation invalidation contracts", () => {
       "collection-tracks",
     ]);
     expect(moveEntity("track", 1, 2).invalidates).toEqual([]);
+  });
+
+  it("declares route + track-sessions invalidation on studio session writes and track-sessions only after server actions", () => {
+    expect(assignSession(12, { trackId: 4 }).invalidates).toEqual([
+      "route",
+      "track-sessions",
+    ]);
+    expect(
+      assignSession(12, { createTrack: { title: "Demo" } }).invalidates
+    ).toEqual(["route", "track-sessions"]);
+    expect(unassignSession(12).invalidates).toEqual([
+      "route",
+      "track-sessions",
+    ]);
+    expect(unassignSession(12, 99).invalidates).toEqual([
+      "route",
+      "track-sessions",
+    ]);
+    expect(unlinkSessionFromTrack(12).invalidates).toEqual([
+      "route",
+      "track-sessions",
+    ]);
+    expect(renameSession(12, "Mix v2").invalidates).toEqual([
+      "route",
+      "track-sessions",
+    ]);
+    expect(removeTrackSession(12).invalidates).toEqual([
+      "route",
+      "track-sessions",
+    ]);
+    expect(trackSessionsChanged().invalidates).toEqual(["track-sessions"]);
   });
 });

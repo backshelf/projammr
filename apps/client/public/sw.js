@@ -280,12 +280,23 @@ async function staleWhileRevalidate(event, request, cacheName, key) {
   return cached;
 }
 
-/** Only the image cache has a budget; the shell cache holds a handful of routes and the offline page. */
+/**
+ * Refreshes a cached entry from the network. For private artwork in
+ * `IMAGE_CACHE`, an authorization refusal (`401`/`403`) evicts the stale entry
+ * (and `401` drops the whole image cache) so revoked access never keeps serving
+ * cached covers. Only the image cache has a size budget.
+ */
 async function revalidate(cache, cacheName, request, key) {
   const response = await fetch(request);
   if (storable(response)) {
     await cache.put(key, response.clone());
     if (cacheName === IMAGE_CACHE) await trim(cache, IMAGE_CACHE_LIMIT);
+  } else if (
+    cacheName === IMAGE_CACHE &&
+    (response.status === 401 || response.status === 403)
+  ) {
+    await cache.delete(key);
+    if (response.status === 401) await caches.delete(IMAGE_CACHE);
   }
   return response;
 }

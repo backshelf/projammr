@@ -23,6 +23,8 @@ const ownView: SavedView = {
   projectId: 1,
   ownerId: "user-1",
   shared: false,
+  canShare: true,
+  canDelete: true,
   owner: { id: "user-1", name: "Owner" },
   name: "Mine",
   kind: "track",
@@ -34,6 +36,8 @@ const othersView: SavedView = {
   id: 9,
   ownerId: "user-2",
   shared: true,
+  canShare: false,
+  canDelete: false,
   owner: { id: "user-2", name: "Alex" },
   name: "Alex's View",
   config: { query: "q=Alex" },
@@ -96,7 +100,7 @@ describe("FilterSheet", () => {
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
 
     cleanup();
-    renderSheet(viewsConfig([othersView]), "admin");
+    renderSheet(viewsConfig([{ ...othersView, canDelete: true }]), "admin");
     await openRowMenu(/more actions for alex's view/i);
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();

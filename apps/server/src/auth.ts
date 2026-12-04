@@ -9,12 +9,13 @@ import {
   jwt,
   openAPI,
 } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
 import { db } from "./db/index.js";
 import type { MemberRole } from "./db/queries/authorization.js";
 import { deleteAccount } from "./db/queries/account-deletion.js";
 import { reassignGuestComments } from "./db/queries/guests.js";
-import { admitSignUp, cachedRegistrationMode } from "./db/queries/settings.js";
-import { authSessions } from "./db/schema/auth.js";
+import { admitSignUp } from "./db/queries/settings.js";
+import { authSessions, users } from "./db/schema/auth.js";
 import { jwks } from "./db/schema/oauth.js";
 import {
   checkLockout,
@@ -177,10 +178,12 @@ export const sessionUpdateAgeSeconds = (lifetimeDays: number): number =>
  * not plain values, and are assigned directly onto this object rather than
  * spread in from elsewhere — `{...obj}` reads an accessor once and copies the
  * value it returned, which would freeze it at server boot. Better Auth
- * re-reads both on every sign-in and reset request, so they track
- * `PATCH /settings/instance/instance` toggling registration and a refreshed instance
- * policy without this config being rebuilt. Verification is asked only of a
- * self-service sign-up: an invite-only instance never requires it.
+ * re-reads both on every sign-in and reset request, so they track a refreshed
+ * instance policy without this config being rebuilt. Verification applies on
+ * closed (invite-only) instances as well as open ones whenever mail is
+ * configured: sign-up admits an invited address by email without requiring
+ * the invite token, so requiring verification prevents someone who merely
+ * knows an invited address from registering it into a live session.
  *
  * Better Auth copies the password length bounds out at construction instead,
  * so they are pinned to the widest range any instance can set, and the
@@ -193,11 +196,7 @@ const emailAndPasswordOptions: BetterAuthOptions["emailAndPassword"] = {
   maxPasswordLength: PASSWORD_LENGTH_CEILING,
   sendResetPassword: emailEnabled ? sendResetPasswordMail : undefined,
   get requireEmailVerification() {
-    return (
-      emailEnabled &&
-      instancePolicy().access.requireVerifiedEmail &&
-      cachedRegistrationMode() === "open"
-    );
+    return emailEnabled && instancePolicy().access.requireVerifiedEmail;
   },
   get resetPasswordTokenExpiresIn() {
     return linkLifetimeSeconds();
@@ -451,10 +450,12 @@ export const auth = betterAuth({
     },
   },
 
-  // Only the session identity is cached, so a project role change still takes
-  // effect on the next request — authorization reads `members` regardless, and
-  // `isInstanceAdmin` reads `users.instanceRole` rather than the session's copy
-  // of it for the same reason.
+  // Only the session identity is cached, and `cookieCache.version` keys it on
+  // the account's live `disabledAt`, `instanceRole`, and `updatedAt` columns
+  // so disabling, demoting, updating, or deleting an account invalidates any
+  // replayed `session_data` cookie immediately instead of waiting out the
+  // 5-minute TTL. Project authorization still reads `members` regardless, and
+  // `isInstanceAdmin` reads `users.instanceRole` directly.
   //
   // The lifetime is read once, here, from the running policy: Better Auth
   // copies it out at construction, so a changed `sessionLifetimeDays` applies
@@ -469,6 +470,18 @@ export const auth = betterAuth({
     cookieCache: {
       enabled: true,
       maxAge: 60 * 5,
+      version: async (_session, user) => {
+        const [row] = await db
+          .select({
+            disabledAt: users.disabledAt,
+            instanceRole: users.instanceRole,
+            updatedAt: users.updatedAt,
+          })
+          .from(users)
+          .where(eq(users.id, user.id));
+        if (!row) return "missing";
+        return `${row.disabledAt ? row.disabledAt.getTime() : "active"}:${row.instanceRole}:${row.updatedAt.getTime()}`;
+      },
     },
     additionalFields: {
       deviceName: { type: "string", required: false, input: false } as const,
@@ -482,11 +495,15 @@ export const auth = betterAuth({
   // request headers, and nothing in front of this API sets one: Next's rewrite
   // forwards `x-forwarded-host` alone. Every caller therefore lands in one
   // shared per-path bucket, which turns a limit into a way for any one reader
-  // to lock everybody out. The per-account lockout below needs no address at
-  // all; `middleware/rate-limit.ts`'s `auth-signin` bucket (mounted in
-  // `app.ts`, keyed on the caller's own address) covers how fast anyone can
-  // drive it, and the per-caller limiter there covers every other route,
-  // keyed on the user id.
+  // to lock everybody out. Rate limiting is owned by `middleware/rate-limit.ts`
+  // mounts in `app.ts` instead: pre-auth and mail-sending endpoints
+  // (`/sign-in/email`, `/sign-up/email`, `/sign-in/anonymous`,
+  // `/request-password-reset`, `/send-verification-email`, `/device/code`,
+  // `/device`, `/oauth2/register`) key on `clientAddress` (or user id when
+  // signed in), credential and account mutations (`/change-password`,
+  // `/change-email`, `/delete-user`) key per user, and `/sign-in/email` adds
+  // the per-account lockout below. Session reads (`/get-session`) and
+  // `/device/token` polling are deliberately unmetered.
   rateLimit: {
     enabled: false,
   },

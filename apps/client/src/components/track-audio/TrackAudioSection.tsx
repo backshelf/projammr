@@ -11,7 +11,6 @@ import {
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { usePlayback } from "@/components/music-player/use-playback";
-import { analysisOutstanding } from "@/components/track-audio/analysis-outstanding";
 import { AudioAnalysisWatcher } from "@/components/track-audio/AudioAnalysisWatcher";
 import { AudioCommentPanel } from "@/components/track-audio/AudioCommentPanel";
 import {
@@ -398,7 +397,7 @@ export function TrackAudioSection({
                   />
                 </span>
 
-                {analysisOutstanding(selected) && (
+                {selected.analysisOutstanding && (
                   <AudioAnalysisWatcher key={selected.id} eachJob />
                 )}
 

@@ -23,11 +23,6 @@ import {
   projectIdForRepo,
   repoWithSetsSchema,
 } from "../../db/queries/repos.js";
-import {
-  requireEntity,
-  requireProject,
-  requireResolved,
-} from "../authorize.js";
 import { defineTool } from "../spec.js";
 
 /**
@@ -47,6 +42,11 @@ const listReposTool = defineTool({
     "push machine and adopted set count (`setCount`). Pass `includeSets: true` " +
     "to also include every adopted set and its branches with tip commits.",
   scope: "read",
+  auth: {
+    kind: "project",
+    role: "viewer",
+    projectId: ({ projectId }) => projectId,
+  },
   idempotent: true,
   input: z.object({
     projectId: z.number().int(),
@@ -58,8 +58,7 @@ const listReposTool = defineTool({
       ),
   }),
   output: z.object({ repos: z.array(mcpRepoSchema) }),
-  run: async (actor, { projectId, includeSets }) => {
-    await requireProject(actor, projectId, "viewer");
+  run: async (_actor, { projectId, includeSets }) => {
     const repos = await listRepos(projectId);
     return {
       repos: repos.map(({ sets, ...repo }) => ({
@@ -78,18 +77,16 @@ const getRepoTool = defineTool({
     "One dit repo with its storage, local paths, last push machine, and all " +
     "adopted sets with their active branches and tips.",
   scope: "read",
+  auth: {
+    kind: "resolved",
+    label: "repo",
+    role: "viewer",
+    resolve: async ({ repoId }) => projectScope(await projectIdForRepo(repoId)),
+  },
   idempotent: true,
   input: z.object({ repoId: z.number().int() }),
   output: repoWithSetsSchema,
-  run: async (actor, { repoId }) => {
-    await requireResolved(
-      actor,
-      projectScope(await projectIdForRepo(repoId)),
-      "repo",
-      "viewer"
-    );
-    return getRepo(repoId);
-  },
+  run: async (_actor, { repoId }) => getRepo(repoId),
 });
 
 const listBranchesTool = defineTool({
@@ -99,13 +96,18 @@ const listBranchesTool = defineTool({
     "A session's active dit branches, main first then in creation order, each " +
     "with its head commit hash, current flag, and commit and save stats.",
   scope: "read",
+  auth: {
+    kind: "entity",
+    entity: "session",
+    role: "viewer",
+    id: ({ sessionId }) => sessionId,
+  },
   idempotent: true,
   input: z.object({ sessionId: z.number().int() }),
   output: z.object({ branches: z.array(sessionBranchSchema) }),
-  run: async (actor, { sessionId }) => {
-    await requireEntity(actor, "session", sessionId, "viewer");
-    return { branches: await getSessionBranches(sessionId) };
-  },
+  run: async (_actor, { sessionId }) => ({
+    branches: await getSessionBranches(sessionId),
+  }),
 });
 
 const listCommitsTool = defineTool({
@@ -115,6 +117,12 @@ const listCommitsTool = defineTool({
     "A session's dit commits across active branches, newest first, each with the saves it covers and `timeInSet`, the seconds the set was open across that window. " +
     "Pass `branch` to keep one branch's commits (an unknown branch answers none), `since` (an ISO instant) to keep those committed after it, or `before` (a commit id) to page older commits.",
   scope: "read",
+  auth: {
+    kind: "entity",
+    entity: "session",
+    role: "viewer",
+    id: ({ sessionId }) => sessionId,
+  },
   idempotent: true,
   input: savesQuerySchema.extend({
     sessionId: z.number().int(),
@@ -123,16 +131,13 @@ const listCommitsTool = defineTool({
     before: z.number().int().positive().optional(),
   }),
   output: z.object({ commits: z.array(sessionCommitSchema) }),
-  run: async (actor, { sessionId, branch, since, before, limit }) => {
-    await requireEntity(actor, "session", sessionId, "viewer");
-    return {
-      commits: await getSessionCommits(sessionId, limit, {
-        branch,
-        since: since === undefined ? undefined : new Date(since),
-        before,
-      }),
-    };
-  },
+  run: async (_actor, { sessionId, branch, since, before, limit }) => ({
+    commits: await getSessionCommits(sessionId, limit, {
+      branch,
+      since: since === undefined ? undefined : new Date(since),
+      before,
+    }),
+  }),
 });
 
 const getCommitTool = defineTool({
@@ -141,16 +146,16 @@ const getCommitTool = defineTool({
   description:
     "One dit commit with every save it covers, each with its meta. Its `timeInSet` is the seconds the set was open across the window it covers, null when none.",
   scope: "read",
+  auth: {
+    kind: "resolved",
+    label: "commit",
+    role: "viewer",
+    resolve: async ({ id }) => projectScope(await projectIdForCommit(id)),
+  },
   idempotent: true,
   input: z.object({ id: z.number().int() }),
   output: sessionCommitSchema,
-  run: async (actor, { id }) => {
-    await requireResolved(
-      actor,
-      projectScope(await projectIdForCommit(id)),
-      "commit",
-      "viewer"
-    );
+  run: async (_actor, { id }) => {
     const commit = await getCommit(id);
     if (!commit) throw new HTTPException(404, { message: "commit not found" });
     return commit;
@@ -165,6 +170,12 @@ const diffCommitsTool = defineTool({
     "(chips, readouts, tracks, samples). `from` and `to` are `save:<id>` or `commit:<id>`; a commit stands for the save it names. " +
     "Pass `deep: true` to also include structured deep diff detail (mixer, devices, parameters, clips, automation) or its pruned/unavailable status.",
   scope: "read",
+  auth: {
+    kind: "entity",
+    entity: "session",
+    role: "viewer",
+    id: ({ sessionId }) => sessionId,
+  },
   idempotent: true,
   input: z.object({
     sessionId: z.number().int(),
@@ -180,8 +191,7 @@ const diffCommitsTool = defineTool({
   output: saveDiffSchema.extend({
     deep: deepDiffResponseSchema.optional(),
   }),
-  run: async (actor, { sessionId, from, to, deep }) => {
-    await requireEntity(actor, "session", sessionId, "viewer");
+  run: async (_actor, { sessionId, from, to, deep }) => {
     const summary = await diffStates(sessionId, from, to);
     if (!deep) return summary;
     return {

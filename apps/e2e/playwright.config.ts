@@ -4,6 +4,9 @@ import { OWNER_STATE } from "./tests/fixtures";
 /** The first sign-up: the `setup` project's one spec, which no other project runs. */
 const SIGN_UP_SPEC = /sign-up\.spec\.ts$/;
 
+/** Overlay/drawer Back-button dismissal specs exercised on WebKit (no CloseWatcher). */
+const OVERLAY_BACK_SPEC = /overlay-back\.spec\.ts$/;
+
 /**
  * The browser suite runs against the stack `src/stack.ts` brings up, and it
  * needs that stack to be fresh: the first sign-up makes the instance admin and
@@ -39,6 +42,12 @@ export default defineConfig({
       testIgnore: SIGN_UP_SPEC,
       dependencies: ["setup"],
       use: { ...devices["Desktop Chrome"], storageState: OWNER_STATE },
+    },
+    {
+      name: "webkit",
+      testMatch: OVERLAY_BACK_SPEC,
+      dependencies: ["setup"],
+      use: { ...devices["Desktop Safari"], storageState: OWNER_STATE },
     },
   ],
 });

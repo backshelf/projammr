@@ -1,19 +1,11 @@
-import { promisify } from "node:util";
-import { gzip } from "node:zlib";
 import { eq, inArray } from "drizzle-orm";
-import {
-  type Daw,
-  type DeepDiff,
-  type SetMeta,
-  loadDit,
-} from "@workspace/dit/wasm";
+import type { Daw, DeepDiff, SetMeta } from "@workspace/dit/wasm";
 import { db } from "../db/index.js";
 import { saveContent } from "../db/queries/commits.js";
 import { objects as objectsTable, saveObjects } from "../db/schema/objects.js";
+import { deepDiffInWorker, materialiseInWorker } from "./dit-worker-client.js";
 import { storedBody } from "./object-body.js";
 import { sampleBytes, sampleLeaves } from "./sample-objects.js";
-
-const gzipAsync = promisify(gzip);
 
 /** Object kind bytes, matching `dit_core::store::ObjectKind`. */
 const KIND_BLOB = 1;
@@ -36,7 +28,8 @@ function buildPack(
   let total = 0;
   for (const { body } of records)
     total += RECORD_HEADER_BYTES + body.byteLength;
-  const pack = Buffer.allocUnsafe(total);
+  // Allocate an unpooled ArrayBuffer so the pack transfers zero-copy to the dit worker.
+  const pack = Buffer.from(new Uint8Array(total).buffer);
   let offset = 0;
   for (const { hash, kind, body } of records) {
     Buffer.from(hash, "hex").copy(pack, offset);
@@ -271,7 +264,7 @@ export async function deepDiffSaves(
   }
 
   const pack = await loadTextOnlyPack(fromTree, toTree, kindByHash);
-  return loadDit().deepDiff(
+  return deepDiffInWorker(
     daw,
     pack,
     Buffer.from(fromTree, "hex"),
@@ -326,11 +319,11 @@ export async function saveFile(saveId: number): Promise<Uint8Array> {
     }
   }
 
-  const xml = loadDit().materialise(
+  return materialiseInWorker(
     "ableton",
     buildPack(records),
     Buffer.from(tree, "hex"),
-    Buffer.from(side, "hex")
+    Buffer.from(side, "hex"),
+    { gzip: true }
   );
-  return new Uint8Array(await gzipAsync(xml));
 }

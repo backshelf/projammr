@@ -9,6 +9,7 @@ import {
 } from "@/lib/table-params";
 import { usePathname, useRouter } from "next/navigation";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
+import { shallowUrl } from "@workspace/ui/lib/shallow-url";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /**
@@ -515,7 +516,7 @@ export function useTableUrlState({
 
     const timer = setTimeout(() => {
       if (isMountCanonicalisation) {
-        window.history.replaceState(window.history.state, "", url);
+        shallowUrl.replace(url);
       } else if (navigate && !isLayoutOnly) {
         // The server reads these params; a real navigation triggers the RSC
         // refetch. scroll:false keeps the table in view across page changes.
@@ -524,9 +525,9 @@ export function useTableUrlState({
       } else if (replace) {
         // No router navigation (no RSC refetch, no scroll change);
         // router.push/replace would re-render the tree.
-        window.history.replaceState(window.history.state, "", url);
+        shallowUrl.replace(url);
       } else {
-        window.history.pushState(window.history.state, "", url);
+        shallowUrl.push(url);
       }
     }, delay);
     return () => clearTimeout(timer);

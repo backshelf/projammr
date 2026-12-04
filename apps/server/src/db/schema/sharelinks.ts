@@ -9,13 +9,14 @@ import {
   index,
   unique,
 } from "drizzle-orm/pg-core";
+import { SHARE_KINDS } from "@workspace/settings/groups/project-sharing";
 import { sql } from "drizzle-orm";
 import { createSelectSchema } from "drizzle-orm/zod";
 import { baseSchema } from "./base.js";
 import { trackAudios } from "./tracks.js";
 
 export const SHARELINK_ENTITIES = ["collection", "track"] as const;
-export const SHARELINK_TYPES = ["snapshot", "connected"] as const;
+export const SHARELINK_TYPES = SHARE_KINDS;
 /** @public drizzle-kit reads the enums this directory exports. */
 export const sharelinkEntityEnum = pgEnum(
   "sharelink_entity",

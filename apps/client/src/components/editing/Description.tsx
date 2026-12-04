@@ -3,6 +3,7 @@
 import { saveRichText } from "@/actions/save-description";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { useProjectRole } from "@/hooks/use-project-role";
+import { safeHref } from "@/lib/links";
 import { Check } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type {
@@ -42,14 +43,6 @@ const BlockNoteEditor: ComponentType<BlockEditorProps> = dynamic(
 
 type StoredBlock = ReturnType<typeof parseInitialValue>[number];
 type SaveStatus = "idle" | "saving" | "saved" | "error";
-
-const SAFE_HREF = /^(https?:|mailto:|\/|#)/i;
-
-function safeHref(href: unknown): string | null {
-  if (typeof href !== "string") return null;
-  const trimmed = href.trim();
-  return SAFE_HREF.test(trimmed) ? trimmed : null;
-}
 
 function inlineKeyOf(item: unknown): string {
   if (typeof item === "string") return `s:${item}`;

@@ -1,5 +1,8 @@
-import { zstdDecompressSync } from "node:zlib";
+import { promisify } from "node:util";
+import { zstdDecompress } from "node:zlib";
 import { objectKey, readStoredBytes } from "./storage.js";
+
+const zstdDecompressAsync = promisify(zstdDecompress);
 
 /** The most bytes one object may decompress to, as on upload. */
 const MAX_OBJECT_BYTES = 64 * 1024 * 1024;
@@ -11,7 +14,7 @@ const MAX_OBJECT_BYTES = 64 * 1024 * 1024;
  */
 export async function storedBody(hash: string, kind: number): Promise<Buffer> {
   const frame = await readStoredBytes(objectKey(hash));
-  const content = zstdDecompressSync(frame, {
+  const content = await zstdDecompressAsync(frame, {
     maxOutputLength: MAX_OBJECT_BYTES,
   });
   if (content[0] !== kind) {

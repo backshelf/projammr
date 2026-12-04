@@ -42,7 +42,7 @@ import { pluralizeCount } from "@workspace/session-diff/format";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import type { SaveMeta, SessionSave } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded } from "@/lib/loaded";
+import { loaded, loadedInProject } from "@/lib/loaded";
 import { roleSatisfies } from "@/lib/roles";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
@@ -74,7 +74,11 @@ export default async function SessionHistoryPage({
   searchParams: RouteSearchParams;
 }) {
   const standalone = searchParam(searchParams.standalone) === "1";
-  const initialSession = loaded(await cachedSession(sessionId));
+  const initialSession = loadedInProject(
+    await cachedSession(sessionId),
+    projectId,
+    { collectionId, trackId }
+  );
   if (initialSession.trackId != null && !standalone) {
     const targetTrackHref = hrefFromParsedRoute(
       {
@@ -131,8 +135,13 @@ export default async function SessionHistoryPage({
   ]);
 
   const project = loaded(projectResult);
-  const session = loaded(sessionResult);
-  const collection = collectionResult ? loaded(collectionResult) : undefined;
+  const session = loadedInProject(sessionResult, projectId, {
+    collectionId,
+    trackId,
+  });
+  const collection = collectionResult
+    ? loadedInProject(collectionResult, projectId)
+    : undefined;
   const branches = isActionError(branchesResult) ? [] : branchesResult;
   const activeBranchName = resolveBranchName({
     requested: requestedBranch,

@@ -163,4 +163,82 @@ describe("public/sw.js parity", () => {
       "Response.redirect(`${SHARE_TARGET_PATH}?shared=1`, 303)"
     );
   });
+
+  it("evicts cached private artwork on 403 and drops IMAGE_CACHE on 401 during SWR revalidation", async () => {
+    const stores = new Map<string, Map<string, Response>>();
+    const keyOf = (key: Request | string) =>
+      typeof key === "string" ? key : key.url;
+
+    const fakeCaches = {
+      open: async (name: string) => {
+        let store = stores.get(name);
+        if (!store) {
+          store = new Map();
+          stores.set(name, store);
+        }
+        return {
+          match: async (k: Request | string) => store.get(keyOf(k)),
+          put: async (k: Request | string, res: Response) => {
+            store.set(keyOf(k), res);
+          },
+          delete: async (k: Request | string) => store.delete(keyOf(k)),
+          keys: async () => Array.from(store.keys()),
+        };
+      },
+      delete: async (name: string) => stores.delete(name),
+      keys: async () => Array.from(stores.keys()),
+      match: async () => undefined,
+    };
+
+    const listeners = new Map<string, (event: unknown) => void>();
+    const fakeSelf = {
+      location: { origin: ORIGIN },
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        listeners.set(type, fn);
+      },
+      skipWaiting: () => {},
+    };
+
+    let fetchResponse = new Response("ok", { status: 200 });
+    const fakeFetch = async () => fetchResponse;
+
+    const loadWorker = new Function("self", "caches", "fetch", workerSource);
+    loadWorker(fakeSelf, fakeCaches, fakeFetch);
+
+    const onFetch = listeners.get("fetch")!;
+    const coverA = new Request(`${ORIGIN}/media/images/cover-a.png`);
+    const coverB = new Request(`${ORIGIN}/media/images/cover-b.png`);
+
+    const imageCache = await fakeCaches.open(IMAGE_CACHE);
+    await imageCache.put(coverA, new Response("cached-a", { status: 200 }));
+    await imageCache.put(coverB, new Response("cached-b", { status: 200 }));
+
+    const dispatchFetch = async (request: Request) => {
+      let responsePromise: Promise<Response> | undefined;
+      const bgTasks: Promise<unknown>[] = [];
+      onFetch({
+        request,
+        respondWith: (p: Promise<Response>) => {
+          responsePromise = p;
+        },
+        waitUntil: (p: Promise<unknown>) => {
+          bgTasks.push(p);
+        },
+      });
+      const response = await responsePromise!;
+      await Promise.all(bgTasks);
+      return response;
+    };
+
+    // 403 evicts only the denied cover and does not re-cache the 403.
+    fetchResponse = new Response("forbidden", { status: 403 });
+    await dispatchFetch(coverA);
+    expect(await imageCache.match(coverA)).toBeUndefined();
+    expect(await imageCache.match(coverB)).toBeDefined();
+
+    // 401 evicts the entry and purges the entire IMAGE_CACHE.
+    fetchResponse = new Response("unauthorized", { status: 401 });
+    await dispatchFetch(coverB);
+    expect(stores.has(IMAGE_CACHE)).toBe(false);
+  });
 });

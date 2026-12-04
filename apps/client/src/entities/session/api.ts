@@ -196,3 +196,57 @@ export const sessionApi: TableEntityApi<
     return toActionResult(res, "Failed to fetch sessions");
   },
 };
+
+/** Request body for atomically assigning a session to an existing or newly created track. */
+export type AssignSessionBody =
+  | { trackId: number }
+  | {
+      createTrack: {
+        title: string;
+        artists?: string[];
+        statusId?: number;
+        priorityId?: number;
+        explicit?: boolean;
+      };
+    };
+
+/**
+ * Atomically assigns a session to an existing track or creates a new track
+ * with the project's defaults and links the session as its main set.
+ */
+export async function assignSession(
+  api: ApiClient,
+  id: number,
+  body: AssignSessionBody
+) {
+  const res = await api.POST("/api/sessions/{id}/assign", {
+    params: { path: { id: String(id) } },
+    body,
+  });
+
+  return toActionResult<NonNullable<typeof res.data>>(
+    res,
+    "Failed to assign session"
+  );
+}
+
+/**
+ * Unlinks a session from its track (`trackId: null`, `main: false`). When
+ * `revertCreatedTrackId` is passed, the server removes that track in the same
+ * transaction only if it is still untouched.
+ */
+export async function unassignSession(
+  api: ApiClient,
+  id: number,
+  options: { revertCreatedTrackId?: number } = {}
+) {
+  const res = await api.POST("/api/sessions/{id}/unassign", {
+    params: { path: { id: String(id) } },
+    body: options,
+  });
+
+  return toActionResult<NonNullable<typeof res.data>>(
+    res,
+    "Failed to unassign session"
+  );
+}

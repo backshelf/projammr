@@ -1,3 +1,4 @@
+import { INVITE_ROLES } from "@workspace/settings/groups/project-sharing";
 import { and, eq, getTableColumns, gt, isNull, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
@@ -108,7 +109,7 @@ export async function hasOpenInviteFor(
  */
 export const createInviteSchema = z.object({
   email: z.email(),
-  role: z.enum(rawMemberRoleEnum).exclude(["owner"]).optional(),
+  role: z.enum(INVITE_ROLES).optional(),
 });
 
 export const inviteWithInviterSchema = inviteSchema.extend({
@@ -251,9 +252,13 @@ export async function deleteInvite(id: number) {
  * (404, 409, 410) the user's email must equal it, ignoring case, or the answer
  * is a 403 `invite_email_mismatch` before anything is written.
  *
- * The row is locked for the whole transaction, so the checks and the writes
- * see the same state: a second concurrent accept blocks, re-reads the invite
- * as taken, and gets a 409.
+ * The invite row and any existing membership row are locked for the whole
+ * transaction, so the checks and writes see the same state: a second
+ * concurrent accept blocks, re-reads the invite as taken, and gets a 409.
+ * Accepting an invite never lowers an existing member's role (preserving the
+ * project's last-owner invariant even if an owner changes email to match an
+ * open invite); it only inserts a missing membership or upgrades a strictly
+ * lower role.
  */
 export async function acceptInvite(
   token: string,
@@ -284,17 +289,39 @@ export async function acceptInvite(
         });
       }
 
-      await tx
-        .insert(members)
-        .values({
-          projectId: invite.projectId,
-          userId: user.id,
-          role: invite.role,
-        })
-        .onConflictDoUpdate({
-          target: [members.userId, members.projectId],
-          set: { role: invite.role },
-        });
+      const [existing] = await tx
+        .select({ role: members.role })
+        .from(members)
+        .where(
+          and(
+            eq(members.projectId, invite.projectId),
+            eq(members.userId, user.id)
+          )
+        )
+        .for("update");
+
+      if (!existing) {
+        await tx
+          .insert(members)
+          .values({
+            projectId: invite.projectId,
+            userId: user.id,
+            role: invite.role,
+          })
+          .onConflictDoNothing({
+            target: [members.userId, members.projectId],
+          });
+      } else if (!roleSatisfies(existing.role, invite.role)) {
+        await tx
+          .update(members)
+          .set({ role: invite.role })
+          .where(
+            and(
+              eq(members.projectId, invite.projectId),
+              eq(members.userId, user.id)
+            )
+          );
+      }
 
       const [accepted] = await tx
         .update(invites)

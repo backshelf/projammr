@@ -65,7 +65,7 @@ import { releasePhrase } from "@/lib/release";
 import { TableSkeleton } from "@/components/tables/TableSkeleton";
 import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded } from "@/lib/loaded";
+import { loaded, loadedInProject } from "@/lib/loaded";
 import { Suspense, type ReactNode } from "react";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
 
@@ -121,7 +121,7 @@ export default async function CollectionPage({
   ]);
 
   const project = loaded(projectResult);
-  const collection = loaded(collectionResult);
+  const collection = loadedInProject(collectionResult, projectId);
 
   // The table and its filter menus fetch behind their own boundary, so the
   // masthead and rail paint without waiting on them. Guard against rejected
