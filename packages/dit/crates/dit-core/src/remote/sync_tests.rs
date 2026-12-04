@@ -416,6 +416,8 @@ fn clone_materialises_sets_branches_and_pushed_samples_skips_managed_and_refuses
         b"RIFF-KICK-BYTES"
     );
     assert!(!target.join("Samples/Imported/unpushed.wav").exists());
+    // DAW project folder markers are scaffolded so the DAW treats the clone as a real project.
+    assert!(target.join("Test Project Info").is_dir());
     // Backup set was NOT materialised.
     assert!(!target.join("Backup").exists());
 }

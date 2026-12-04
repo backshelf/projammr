@@ -207,6 +207,7 @@ mod tests {
             signal,
             web_path: None,
             track: None,
+            untracked: None,
         }
     }
 

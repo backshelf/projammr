@@ -50,6 +50,10 @@ impl Daw for Ableton {
         project::is_project_folder(dir)
     }
 
+    fn prepare_project_folder(&self, dir: &Path) -> io::Result<()> {
+        project::prepare_project_folder(dir)
+    }
+
     fn find_sets(&self, project: &Path) -> io::Result<Vec<PathBuf>> {
         project::find_sets(project)
     }

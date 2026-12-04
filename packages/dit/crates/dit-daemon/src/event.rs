@@ -57,6 +57,21 @@ pub enum Origin {
     Adopt,
 }
 
+/// Why an open set is not tracked by a repo (`OpenSetInfo::repo` is `None`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UntrackedReason {
+    /// Its parent folder is a DAW project folder dit does not track yet (for example previously declined).
+    ProjectFolder { folder: PathBuf },
+    /// A direct-child set file inside an already-tracked repo whose first save has not landed yet
+    /// (settling after a save, or held by a pending rename proposal).
+    PendingFirstSave { repo: PathBuf },
+    /// Inside a subfolder of an already-tracked repo (such as `Backup/` or an accidental nested project folder);
+    /// dit only tracks sets directly inside a project folder.
+    NestedInRepo { repo: PathBuf },
+    /// Outside any tracked repo and not inside a DAW project folder.
+    OutsideProject,
+}
+
 /// The set the DAW has open, resolved against the repos.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenSetInfo {
@@ -66,6 +81,8 @@ pub struct OpenSetInfo {
     pub repo: Option<PathBuf>,
     pub set_id: Option<String>,
     pub branch: Option<String>,
+    /// Why the set is not tracked when `repo` is `None`; always `None` when `repo` is `Some`.
+    pub untracked: Option<UntrackedReason>,
 }
 
 /// What the app shell reads: everything the panel shows changes through one of these.

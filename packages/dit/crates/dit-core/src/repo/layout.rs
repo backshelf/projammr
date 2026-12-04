@@ -64,11 +64,12 @@ impl Repo {
         Self::init_waiting(dir, daw, LOCK_TIMEOUT)
     }
 
-    /// Creates `.dit/` in `dir` for a clone destination, creating `dir` when it
-    /// does not exist yet without requiring `daw.is_project_folder` first.
+    /// Creates `.dit/` in `dir` for a clone destination, creating `dir` and any DAW project markers when they do not
+    /// exist yet without requiring `daw.is_project_folder` first.
     #[cfg(feature = "remote")]
     pub(crate) fn init_for_clone(dir: &Path, daw: &'static dyn Daw) -> Result<Repo, RepoError> {
         fs::create_dir_all(dir).map_err(io_error)?;
+        daw.prepare_project_folder(dir).map_err(io_error)?;
         Self::init_inner(dir, daw, LOCK_TIMEOUT)
     }
 

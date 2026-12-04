@@ -709,4 +709,137 @@ describe("SetScreen", () => {
       screen.queryByRole("heading", { name: "Changed tracks" })
     ).toBeNull();
   });
+
+  test("shows untracked guidance and Track this project action instead of Nothing to commit", async () => {
+    const baseSnapshot = quiet();
+    const calls = mockApp(baseSnapshot);
+
+    const projectUntracked = quiet({
+      open: {
+        ...(baseSnapshot.open as OpenSet),
+        path: "/Users/me/Music/New Idea Project/New Idea.als",
+        name: "New Idea",
+        repo: null,
+        branch: null,
+        webPath: null,
+        track: null,
+        untracked: {
+          kind: "project-folder",
+          folder: "/Users/me/Music/New Idea Project",
+          name: "New Idea Project",
+        },
+      },
+      saves: [],
+      lastCommit: null,
+    });
+    const { rerender } = showSet(projectUntracked);
+
+    expect(screen.queryByText("Nothing to commit")).toBeNull();
+    expect(screen.getByText(/isn\u2019t tracked/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Track this project" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "track_folder")).toEqual([
+        { folder: "/Users/me/Music/New Idea Project" },
+      ])
+    );
+
+    // Nested inside a subfolder of an already-tracked repo explains where to move it.
+    const nested = quiet({
+      open: {
+        ...(baseSnapshot.open as OpenSet),
+        path: "/Users/me/Music/hold on to now! Project/hold on to NEW Project/hold on to NEW.als",
+        name: "hold on to NEW",
+        repo: null,
+        branch: null,
+        webPath: null,
+        track: null,
+        untracked: {
+          kind: "nested-in-repo",
+          repo: "/Users/me/Music/hold on to now! Project",
+          name: "hold on to now! Project",
+        },
+      },
+      saves: [],
+      lastCommit: null,
+    });
+    rerender(
+      <Chrome nav="home">
+        <SetScreen snapshot={nested} open={nested.open as OpenSet} />
+      </Chrome>
+    );
+    expect(screen.queryByText("Nothing to commit")).toBeNull();
+    expect(
+      screen.getByText(/inside a subfolder of hold on to now! Project/i)
+    ).toBeTruthy();
+
+    // Direct child waiting for first save shows waiting line, hidden while a rename proposal is active.
+    const pendingSave = quiet({
+      open: {
+        ...(baseSnapshot.open as OpenSet),
+        path: "/Users/me/Music/science Project/New.als",
+        name: "New",
+        repo: null,
+        branch: null,
+        webPath: null,
+        track: null,
+        untracked: {
+          kind: "pending-first-save",
+          repo: "/Users/me/Music/science Project",
+          name: "science Project",
+        },
+      },
+      saves: [],
+      lastCommit: null,
+    });
+    rerender(
+      <Chrome nav="home">
+        <SetScreen snapshot={pendingSave} open={pendingSave.open as OpenSet} />
+      </Chrome>
+    );
+    expect(screen.getByText(/Waiting for first save/i)).toBeTruthy();
+
+    const withRename = {
+      ...pendingSave,
+      renameProposals: [
+        {
+          repo: "/Users/me/Music/science Project",
+          oldSetId: "a1b2c3d4",
+          oldFile: "/Users/me/Music/science Project/Old.als",
+          newFile: "/Users/me/Music/science Project/New.als",
+          oldName: "Old",
+          newName: "New",
+          confidence: 0.94,
+        },
+      ],
+    };
+    rerender(
+      <Chrome nav="home">
+        <SetScreen snapshot={withRename} open={withRename.open as OpenSet} />
+      </Chrome>
+    );
+    expect(screen.queryByText(/Waiting for first save/i)).toBeNull();
+
+    // Outside any project folder shows plain Not tracked guidance.
+    const outside = quiet({
+      open: {
+        ...(baseSnapshot.open as OpenSet),
+        path: "/Users/me/Desktop/jam.als",
+        name: "jam",
+        repo: null,
+        branch: null,
+        webPath: null,
+        track: null,
+        untracked: { kind: "outside-project" },
+      },
+      saves: [],
+      lastCommit: null,
+    });
+    rerender(
+      <Chrome nav="home">
+        <SetScreen snapshot={outside} open={outside.open as OpenSet} />
+      </Chrome>
+    );
+    expect(screen.queryByText("Nothing to commit")).toBeNull();
+    expect(screen.getByText("Not tracked")).toBeTruthy();
+  });
 });

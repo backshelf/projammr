@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::renders::shown_file;
 use dit_core::{Clause, SetMeta, StructureTrack, TrackKind};
-use dit_daemon::event::{DaemonEvent, OpenSetInfo, Origin};
+use dit_daemon::event::{DaemonEvent, OpenSetInfo, Origin, UntrackedReason};
 use dit_daemon::queue::PushEvent;
 use dit_daemon::script::{ScriptEvent, ScriptMessage, ScriptTrack};
 use dit_daemon::{RenderEvent, RenderState};
@@ -21,7 +21,7 @@ use crate::snapshot::{
     Connection, HeadCommit, HubProject, LastCommit, MergeConflictSnapshot, OpenSet, OpenTrack,
     PendingRestore, PushPhase, PushProgress, PushState, RenameProposal, RenderCard, RenderSet,
     RepoRow, RestoreState, SavePush, SaveRow, ScriptPhase, Settings, Snapshot, TrackChoice,
-    TrackProposal, UpdateState,
+    TrackProposal, UntrackedSet, UpdateState,
 };
 
 /// How many notices the panel keeps: the newest.
@@ -893,6 +893,21 @@ impl Reducer {
             signal: info.signal.into(),
             web_path: None,
             track: None,
+            untracked: info.untracked.as_ref().map(|reason| match reason {
+                UntrackedReason::ProjectFolder { folder } => UntrackedSet::ProjectFolder {
+                    folder: folder.display().to_string(),
+                    name: name_of(folder),
+                },
+                UntrackedReason::PendingFirstSave { repo } => UntrackedSet::PendingFirstSave {
+                    repo: repo.display().to_string(),
+                    name: name_of(repo),
+                },
+                UntrackedReason::NestedInRepo { repo } => UntrackedSet::NestedInRepo {
+                    repo: repo.display().to_string(),
+                    name: name_of(repo),
+                },
+                UntrackedReason::OutsideProject => UntrackedSet::OutsideProject,
+            }),
         });
         if let Some(offer) = &self.snapshot.adopt_offer {
             let still_inside = info.is_some_and(|info| info.path.starts_with(&offer.folder));
@@ -1304,6 +1319,7 @@ mod tests {
             repo: Some(repo()),
             set_id: Some("a1b2c3d4".to_string()),
             branch: Some("main".to_string()),
+            untracked: None,
         }
     }
 
@@ -1353,6 +1369,7 @@ mod tests {
                 signal: crate::snapshot::Signal::Script,
                 web_path: None,
                 track: None,
+                untracked: None,
             })
         );
         assert_eq!(
@@ -1380,11 +1397,23 @@ mod tests {
             repo: None,
             set_id: None,
             branch: None,
+            untracked: Some(UntrackedReason::ProjectFolder { folder: repo() }),
             ..open_info()
         })));
 
         assert_eq!(reducer.snapshot().bar_title, "science123");
         assert!(reducer.snapshot().saves.is_empty());
+        assert_eq!(
+            reducer
+                .snapshot()
+                .open
+                .as_ref()
+                .and_then(|open| open.untracked.as_ref()),
+            Some(&UntrackedSet::ProjectFolder {
+                folder: "/Music/science Project".to_string(),
+                name: "science Project".to_string(),
+            })
+        );
     }
 
     #[test]

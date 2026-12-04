@@ -14,6 +14,7 @@ import { skylineStructure } from "../set/skyline-model";
 import { StatusLines } from "../set/status-lines";
 import { liveLines, pushLines } from "../set/status-model";
 import { TrackProposalCard } from "../set/track-proposal";
+import { UntrackedNotice } from "../set/untracked-set";
 
 /** The width the cover is asked for: the band is 400px, so double that keeps it sharp on a Retina screen. */
 const ART_WIDTH = 800;
@@ -91,7 +92,14 @@ export function SetScreen({
       {snapshot.trackProposal && (
         <TrackProposalCard set={open.path} proposal={snapshot.trackProposal} />
       )}
-      {snapshot.saves.length > 0 ? (
+      {open.repo === null ? (
+        <UntrackedNotice
+          open={open}
+          hasRenameProposal={snapshot.renameProposals.some(
+            (proposal) => proposal.newFile === open.path
+          )}
+        />
+      ) : snapshot.saves.length > 0 ? (
         <CommitBox
           key={`${open.path}:${snapshot.lastCommit?.at ?? ""}`}
           set={open.path}

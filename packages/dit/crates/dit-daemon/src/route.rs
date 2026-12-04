@@ -167,6 +167,7 @@ mod tests {
             repo: Some(dir.to_path_buf()),
             set_id: Some(set.to_string()),
             branch: Some("main".to_string()),
+            untracked: None,
         }
     }
 

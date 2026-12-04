@@ -51,6 +51,9 @@ impl Daw for TestDaw {
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.ends_with(" Project"))
     }
+    fn prepare_project_folder(&self, dir: &Path) -> std::io::Result<()> {
+        fs::create_dir_all(dir.join("Test Project Info"))
+    }
     fn find_sets(&self, project: &Path) -> std::io::Result<Vec<PathBuf>> {
         let mut sets = Vec::new();
         for entry in fs::read_dir(project)? {

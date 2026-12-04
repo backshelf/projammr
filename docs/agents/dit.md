@@ -34,7 +34,7 @@ workspace dependencies. `dit-daw-ableton` depends on it with `default-features =
 feature pulls in C code the wasm build must not reach.
 
 - `daw.rs`: the `Daw` trait a DAW module implements (`id`, `display_name`, `set_extensions`, `managed_subfolders`,
-  `is_project_folder`, `find_sets`, `decode`/`encode` between file bytes and document, `split` into a `Tree`,
+  `is_project_folder`, `prepare_project_folder`, `find_sets`, `decode`/`encode` between file bytes and document, `split` into a `Tree`,
   `mask`/`unmask` of volatile values through a side list, `parse` into `SetMeta`, `sample_refs`, `list_backups`,
   `describe_part_diff`, `blob_diff_digest`, `extract_locators`, `merge_documents`), `PartDiff`, `Backup`, and
   `DawError` (`Corrupt`, `Malformed`, `Unsupported`; strings only, so the wasm crate can map it to a numeric code).
@@ -903,7 +903,7 @@ offer: `Repo::init`, list it, track it, record its sets as `Origin::Adopt`), `De
 
 **Events** (`DaemonEvent`): `SaveRecorded { repo, set_id, branch, file, save, at, unreadable, origin }` (`origin` is
 `Watch`, `CatchUp` or `Adopt`; `at` is the save's time), `Committed { …, kind, message }` (checkpoints),
-`OpenSet(Option<OpenSetInfo { path, signal, repo, set_id, branch }>)`, `LiveRunning(bool)`, `Script(ScriptEvent)` (the
+`OpenSet(Option<OpenSetInfo { path, signal, repo, set_id, branch, untracked }>)` (`untracked` is `Some(UntrackedReason)` when `repo` is `None`: `ProjectFolder`, `PendingFirstSave` — which also auto-arms a direct-child set file if not already settling or held by a rename proposal — `NestedInRepo`, or `OutsideProject`), `LiveRunning(bool)`, `Script(ScriptEvent)` (the
 script's messages passed on as they came, for the live skyline), `AdoptOffer { folder, set }` (the open set is in a
 project folder dit does not track and the producer has not declined; once per folder), `RepoTracked`,
 `RepoUnreachable { repo, message }`, `RepoBusy` (locked for over a minute), `GaveUp { repo, file }` (torn for ten
@@ -2011,7 +2011,7 @@ claimed through `commit-shortcut.ts`: the panel's one keymap runs the claim, bec
 handled and a second listener never sees it. A blank message commits the cli's default; the refusal is the cli's
 line, shown in the danger ink. The saves are `SaveRowBody` rows (no `source`, its own `empty` copy) with
 `diffSaves` chips read against the next older readable save, the oldest against `headMeta`, and a status-pie dot for
-the push state. "Nothing to commit" with the last commit stands where the commit box and saves would be. The track
+the push state. When `open.repo` is null, `UntrackedNotice` (`src/set/untracked-set.tsx`) stands in place of the commit box — offering a `"Track this project"` button (`track_folder`) for an untracked DAW project folder, a waiting line for a direct-child set settling its first save (omitted when a rename proposal is active), a subfolder hint for a set nested under a tracked repo, or a plain `"Not tracked"` note outside any project folder. For a tracked set with nothing waiting, "Nothing to commit" with the last commit stands where the commit box and saves would be. The track
 proposal (`TrackProposalCard`, `"Which track is this?"`, normal-case title) answers with `propose_track`. Live, script, offline, refused and pushing lines come
 from `set/status-model.ts` and are the snapshot's words in the spec's copy. "Track a folder…" in the `⋯` menu is the
 folder picker, then `track_folder`, then home (the app has raised the adopt offer); a refusal shows at the top of the

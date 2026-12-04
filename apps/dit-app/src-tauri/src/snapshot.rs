@@ -116,6 +116,20 @@ pub struct OpenTrack {
     pub title: String,
 }
 
+/// Why the open set is not tracked by a repo (`OpenSet::repo` is `None`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum UntrackedSet {
+    /// Its parent folder is a DAW project folder that dit does not track yet.
+    ProjectFolder { folder: String, name: String },
+    /// A direct-child set file inside an already-tracked repo waiting for its first save to land.
+    PendingFirstSave { repo: String, name: String },
+    /// Inside a subfolder of an already-tracked repo (for example `Backup/` or an accidental nested project folder).
+    NestedInRepo { repo: String, name: String },
+    /// Outside any tracked repo and not inside a DAW project folder.
+    OutsideProject,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenSet {
@@ -128,6 +142,8 @@ pub struct OpenSet {
     pub web_path: Option<String>,
     /// The track the set's hub session is linked to, when assigned.
     pub track: Option<OpenTrack>,
+    /// Why the set is not tracked when `repo` is `None`; `None` when tracked.
+    pub untracked: Option<UntrackedSet>,
 }
 
 /// One active branch of the open set, for the masthead's branch picker.

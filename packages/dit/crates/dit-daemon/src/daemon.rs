@@ -25,7 +25,7 @@ use dit_core::{
 use crate::Clock;
 use crate::catchup;
 use crate::checkpoint::{self, Outcome};
-use crate::event::{DaemonEvent, Input, OpenSetInfo, Origin};
+use crate::event::{DaemonEvent, Input, OpenSetInfo, Origin, UntrackedReason};
 use crate::fswatch::{FsEvent, Fswatch, Subscription, strip_verbatim};
 use crate::openset::Chain;
 use crate::rename::{MatchOutcome, RenameProposal, RenameTracker};
@@ -1146,12 +1146,16 @@ impl Daemon {
         let (winner, held) = self.chain.current_held(now);
         let info = winner.map(|set| {
             let resolved = self.resolve(&set.path);
+            let untracked = resolved
+                .is_none()
+                .then(|| self.classify_untracked(&set.path));
             OpenSetInfo {
                 path: set.path,
                 signal: set.signal,
                 repo: resolved.as_ref().map(|(root, _)| root.clone()),
                 set_id: resolved.as_ref().map(|(_, key)| key.set_id.clone()),
                 branch: resolved.map(|(_, key)| key.branch),
+                untracked,
             }
         });
         if info != self.open_info {
@@ -1159,6 +1163,18 @@ impl Daemon {
             self.emit(DaemonEvent::OpenSet(info.clone()));
             if let Some(info) = &info {
                 self.offer_adoption(info);
+                if let Some(UntrackedReason::PendingFirstSave { repo }) = &info.untracked {
+                    let canonical = info
+                        .path
+                        .canonicalize()
+                        .unwrap_or_else(|_| info.path.clone());
+                    if canonical.is_file()
+                        && !self.slots.contains_key(&canonical)
+                        && !self.renames.has_pending_for(repo, &canonical)
+                    {
+                        self.arm(repo, &canonical, Kind::Set);
+                    }
+                }
             }
         }
         // Only a signal that says the DAW has the set open counts as open time: not a newest save, and not an
@@ -1204,6 +1220,39 @@ impl Daemon {
             .working_file(&canonical)
             .ok()??;
         Some((root, Key { set_id, branch }))
+    }
+
+    /// Explains why an open set file is not tracked by a repo yet.
+    fn classify_untracked(&self, path: &Path) -> UntrackedReason {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let parent = canonical.parent().map(Path::to_path_buf);
+        if let Some(outer) = self.repo_of(&canonical) {
+            let is_direct_set = parent
+                .as_deref()
+                .is_some_and(|dir| strip_verbatim(dir) == strip_verbatim(&outer))
+                && canonical.extension().is_some_and(|ext| {
+                    let ext = ext.to_string_lossy().to_lowercase();
+                    self.repos.get(&outer).is_some_and(|tracked| {
+                        tracked
+                            .repo
+                            .daw()
+                            .set_extensions()
+                            .iter()
+                            .any(|known| known.to_lowercase() == ext)
+                    })
+                });
+            return if is_direct_set {
+                UntrackedReason::PendingFirstSave { repo: outer }
+            } else {
+                UntrackedReason::NestedInRepo { repo: outer }
+            };
+        }
+        if let Some(folder) = parent
+            && self.config.registry.for_project_folder(&folder).is_some()
+        {
+            return UntrackedReason::ProjectFolder { folder };
+        }
+        UntrackedReason::OutsideProject
     }
 
     fn offer_adoption(&mut self, info: &OpenSetInfo) {
@@ -1944,6 +1993,98 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, DaemonEvent::AdoptOffer { .. }))
         );
+    }
+
+    #[test]
+    fn untracked_open_sets_report_why_and_direct_child_sets_auto_arm() {
+        let mut h = with_recorded_set();
+        let doc = |path: &Path| {
+            Input::Script(ScriptEvent::Message(ScriptMessage::Document {
+                path: Some(path.display().to_string()),
+                at: T0,
+            }))
+        };
+        h.daemon.on_event(Input::Script(ScriptEvent::Connected {
+            live: "x".into(),
+            script: "1".into(),
+        }));
+
+        // 1. Declined DAW project folder outside any tracked repo -> ProjectFolder.
+        let untracked_project = h.dir.parent().unwrap().join("Declined Project");
+        fs::create_dir_all(&untracked_project).unwrap();
+        let project_set = untracked_project.join("Idea.fset");
+        write_set(&project_set, "i", T0);
+        h.daemon.on_event(Input::Decline(untracked_project.clone()));
+        h.drain();
+        h.daemon.on_event(doc(&project_set));
+        assert_eq!(
+            h.daemon
+                .open_info
+                .as_ref()
+                .and_then(|i| i.untracked.clone()),
+            Some(UntrackedReason::ProjectFolder {
+                folder: untracked_project.canonicalize().unwrap(),
+            })
+        );
+
+        // 2. Plain non-project folder -> OutsideProject.
+        let loose_dir = h.dir.parent().unwrap().join("Desktop");
+        fs::create_dir_all(&loose_dir).unwrap();
+        let loose_set = loose_dir.join("Loose.fset");
+        write_set(&loose_set, "l", T0);
+        h.daemon.on_event(doc(&loose_set));
+        assert_eq!(
+            h.daemon
+                .open_info
+                .as_ref()
+                .and_then(|i| i.untracked.clone()),
+            Some(UntrackedReason::OutsideProject)
+        );
+
+        // 3. Nested subfolder inside a tracked repo -> NestedInRepo (no adopt offer).
+        let nested_dir = h.dir.join("Nested Project");
+        fs::create_dir_all(&nested_dir).unwrap();
+        let nested_set = nested_dir.join("Nested.fset");
+        write_set(&nested_set, "n", T0);
+        h.drain();
+        h.daemon.on_event(doc(&nested_set));
+        assert_eq!(
+            h.daemon
+                .open_info
+                .as_ref()
+                .and_then(|i| i.untracked.clone()),
+            Some(UntrackedReason::NestedInRepo {
+                repo: h.dir.clone(),
+            })
+        );
+        assert!(
+            !h.drain()
+                .iter()
+                .any(|e| matches!(e, DaemonEvent::AdoptOffer { .. }))
+        );
+
+        // 4. Direct-child untracked set inside a tracked repo -> PendingFirstSave, and auto-armed
+        // even without an fs event so settling records it and resolves the open set.
+        let new_direct = h.dir.join("Brand New.fset");
+        write_set(&new_direct, "fresh", T0);
+        h.at(0);
+        h.daemon.on_event(doc(&new_direct));
+        assert_eq!(
+            h.daemon
+                .open_info
+                .as_ref()
+                .and_then(|i| i.untracked.clone()),
+            Some(UntrackedReason::PendingFirstSave {
+                repo: h.dir.clone(),
+            })
+        );
+
+        h.at(2_100);
+        h.daemon.on_event(Input::Tick);
+        assert_eq!(h.recorded(&h.drain()), 1);
+        let open = h.daemon.open_info.as_ref().expect("open set resolved");
+        assert_eq!(open.repo.as_deref(), Some(h.dir.as_path()));
+        assert_eq!(open.untracked, None);
     }
 
     #[test]

@@ -67,6 +67,13 @@ export type OpenTrack = {
   title: string;
 };
 
+/** Why the open set is not tracked by dit (`OpenSet.repo` is null). */
+export type UntrackedSet =
+  | { kind: "project-folder"; folder: string; name: string }
+  | { kind: "pending-first-save"; repo: string; name: string }
+  | { kind: "nested-in-repo"; repo: string; name: string }
+  | { kind: "outside-project" };
+
 export type OpenSet = {
   /** The set file's path. */
   path: string;
@@ -81,6 +88,8 @@ export type OpenSet = {
   webPath: string | null;
   /** The track the set's hub session is linked to; null when unassigned. */
   track: OpenTrack | null;
+  /** Why the set is not tracked when `repo` is null; null when tracked. */
+  untracked: UntrackedSet | null;
 };
 
 /** One active branch of the open set, for the masthead's branch picker. */

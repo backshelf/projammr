@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const PROJECT_FOLDER_SUFFIX: &str = " project";
+const PROJECT_INFO_DIR: &str = "Ableton Project Info";
 
 /// Live wraps a project in a folder named "<title> Project".
 pub(crate) fn is_project_folder(dir: &Path) -> bool {
@@ -13,6 +14,12 @@ pub(crate) fn is_project_folder(dir: &Path) -> bool {
             .file_name()
             .and_then(OsStr::to_str)
             .is_some_and(|name| name.to_lowercase().ends_with(PROJECT_FOLDER_SUFFIX))
+}
+
+/// Live requires `Ableton Project Info/` inside a `<title> Project` folder to recognise it as an existing project
+/// when saving additional sets into it.
+pub(crate) fn prepare_project_folder(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir.join(PROJECT_INFO_DIR))
 }
 
 /// The `.als` files directly inside `project`, sorted by path. `Backup/` copies are not sets, so
@@ -82,5 +89,19 @@ mod tests {
     fn find_sets_errors_on_a_missing_folder() {
         let root = tempfile::tempdir().unwrap();
         assert!(find_sets(&root.path().join("Gone Project")).is_err());
+    }
+
+    #[test]
+    fn prepare_project_folder_creates_ableton_project_info_idempotently() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Cloned Project");
+        std::fs::create_dir(&project).unwrap();
+
+        prepare_project_folder(&project).unwrap();
+        assert!(project.join("Ableton Project Info").is_dir());
+
+        // Safe to run again on an already-prepared project folder.
+        prepare_project_folder(&project).unwrap();
+        assert!(project.join("Ableton Project Info").is_dir());
     }
 }

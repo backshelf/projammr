@@ -517,6 +517,7 @@ mod tests {
             signal,
             web_path: None,
             track: None,
+            untracked: None,
         }
     }
 
@@ -750,6 +751,7 @@ mod tests {
             repo: Some(fx.repo.root().to_path_buf()),
             set_id: Some(fx.set_id.clone()),
             branch: Some("main".to_string()),
+            untracked: None,
         })));
         assert!(
             reducer
@@ -767,6 +769,7 @@ mod tests {
             repo: Some(fx.repo.root().to_path_buf()),
             set_id: Some(fx.set_id.clone()),
             branch: Some("alt-mix".to_string()),
+            untracked: None,
         })));
         assert!(
             !reducer
@@ -785,6 +788,7 @@ mod tests {
             repo: Some(fx.repo.root().to_path_buf()),
             set_id: Some(fx.set_id.clone()),
             branch: Some("main".to_string()),
+            untracked: None,
         })));
         assert!(
             reducer

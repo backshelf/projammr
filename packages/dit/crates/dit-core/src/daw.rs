@@ -62,6 +62,11 @@ pub trait Daw: Send + Sync {
     /// Folders inside a project the DAW owns and dit leaves alone.
     fn managed_subfolders(&self) -> &'static [&'static str];
     fn is_project_folder(&self, dir: &Path) -> bool;
+    /// Creates any DAW-specific marker files or folders inside a freshly cloned project folder so the DAW recognises
+    /// it as a project (for example Ableton Live's `Ableton Project Info/`). Default is a no-op.
+    fn prepare_project_folder(&self, _dir: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
     fn find_sets(&self, project: &Path) -> std::io::Result<Vec<PathBuf>>;
     /// File bytes to document.
     fn decode(&self, file: &[u8]) -> Result<Vec<u8>, DawError>;

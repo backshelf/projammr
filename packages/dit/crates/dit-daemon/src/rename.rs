@@ -137,6 +137,13 @@ impl RenameTracker {
             || self.pending.values().any(|p| p.repo == repo)
     }
 
+    /// Whether a rename proposal targeting `new_file` inside `repo` is currently pending.
+    pub fn has_pending_for(&self, repo: &Path, new_file: &Path) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.repo == repo && p.new_file == new_file)
+    }
+
     /// All currently pending rename proposals, sorted deterministically.
     pub fn pending_proposals(&self) -> Vec<RenameProposal> {
         let mut out: Vec<RenameProposal> = self.pending.values().cloned().collect();
