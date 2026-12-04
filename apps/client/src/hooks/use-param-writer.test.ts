@@ -15,6 +15,7 @@ const { useParamWriter } = await import("./use-param-writer");
 afterEach(() => {
   currentSearch = "";
   routerReplace.mockClear();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("useParamWriter", () => {
@@ -73,6 +74,70 @@ describe("useParamWriter", () => {
       );
     } finally {
       replaceStateSpy.mockRestore();
+    }
+  });
+
+  it("strips Next.js router sentinels so Next.js syncs useSearchParams while keeping app history state", () => {
+    window.location.href = "https://projammr.test/project/5/track/10";
+    const tree = ["root", { children: [] }];
+    window.history.replaceState(
+      {
+        __NA: true,
+        __PRIVATE_NEXTJS_INTERNALS_TREE: tree,
+        __pjEntry: "entry-42",
+      },
+      "",
+      "/project/5/track/10"
+    );
+
+    const syncedUrls: string[] = [];
+    const origReplaceState = window.history.replaceState.bind(window.history);
+    // Mirrors Next.js AppRouter's patched window.history.replaceState:
+    // bails out when __NA or _N is set on `data`, otherwise copies internal
+    // Next keys from current history.state and syncs useSearchParams().
+    window.history.replaceState = function nextPatchedReplaceState(
+      data: unknown,
+      unused: string,
+      url?: string | URL | null
+    ) {
+      const record =
+        data && typeof data === "object"
+          ? (data as Record<string, unknown>)
+          : null;
+      if (record?.__NA || record?._N) {
+        return origReplaceState(data, unused, url);
+      }
+      const current = (window.history.state ?? {}) as Record<string, unknown>;
+      const merged: Record<string, unknown> = record ? { ...record } : {};
+      if (current.__NA) merged.__NA = current.__NA;
+      if (current.__PRIVATE_NEXTJS_INTERNALS_TREE) {
+        merged.__PRIVATE_NEXTJS_INTERNALS_TREE =
+          current.__PRIVATE_NEXTJS_INTERNALS_TREE;
+      }
+      if (url != null) syncedUrls.push(String(url));
+      return origReplaceState(merged, unused, url);
+    };
+
+    try {
+      const { result } = renderHook(() => useParamWriter({ shallow: true }));
+      act(() => {
+        result.current.write({ studio: "overview", session: "812" });
+      });
+
+      expect(syncedUrls).toEqual([
+        "/project/5/track/10?studio=overview&session=812",
+      ]);
+      expect(window.location.pathname + window.location.search).toBe(
+        "/project/5/track/10?studio=overview&session=812"
+      );
+      expect(window.history.state).toEqual({
+        __NA: true,
+        __PRIVATE_NEXTJS_INTERNALS_TREE: tree,
+        __pjEntry: "entry-42",
+      });
+      expect(routerReplace).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState = origReplaceState;
     }
   });
 });

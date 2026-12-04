@@ -230,4 +230,50 @@ describe("useScrollRestoration", () => {
     });
     expect(el.scrollTop).toBe(420);
   });
+
+  it("does not clobber an outer router's history wrappers on unmount", () => {
+    const basePush = window.history.pushState;
+    const baseReplace = window.history.replaceState;
+    let routerSawReplace = 0;
+
+    try {
+      // Child ScrollRoot mounts first (bottom-up passive effects before AppRouter).
+      mount();
+
+      // Outer router (e.g. Next.js AppRouter) wraps history methods on top.
+      const prevReplace = window.history.replaceState;
+      const outerReplace: typeof window.history.replaceState = function (
+        this: History,
+        ...args
+      ) {
+        routerSawReplace += 1;
+        return prevReplace.apply(this, args);
+      };
+      window.history.replaceState = outerReplace;
+
+      // Navigating to another page unmounts the old ScrollRoot.
+      cleanup();
+
+      // The outer router's wrapper must still be installed and receive calls.
+      expect(window.history.replaceState).toBe(outerReplace);
+      window.history.replaceState(
+        null,
+        "",
+        "/project/5/track/10?studio=overview"
+      );
+      expect(routerSawReplace).toBe(1);
+
+      // Re-mounting a ScrollRoot must not stack another wrapper on top.
+      mount();
+      expect(window.history.replaceState).toBe(outerReplace);
+
+      // Once the outer router unwraps, ScrollRoot restores the original method.
+      window.history.replaceState = prevReplace;
+      cleanup();
+      expect(window.history.replaceState).toBe(baseReplace);
+    } finally {
+      window.history.pushState = basePush;
+      window.history.replaceState = baseReplace;
+    }
+  });
 });

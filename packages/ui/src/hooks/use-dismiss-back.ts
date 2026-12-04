@@ -144,10 +144,11 @@ export function useDismissBack(
     };
 
     const prevState = currentStateObject();
+    const pushedHref = window.location.href;
     window.history.pushState(
       { ...prevState, [DISMISS_KEY]: entry.id },
       "",
-      window.location.href
+      pushedHref
     );
     historyStack.push(entry);
     syncListeners();
@@ -160,7 +161,7 @@ export function useDismissBack(
       if (entry.poppedByHistory) return;
       if (readDismissId(window.history.state) !== entry.id) return;
 
-      if (closingForLink) {
+      if (closingForLink || window.location.href !== pushedHref) {
         window.history.replaceState(
           stripDismissKey(currentStateObject()),
           "",

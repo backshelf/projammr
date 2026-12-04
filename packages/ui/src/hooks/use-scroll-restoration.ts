@@ -78,8 +78,13 @@ function keepStamp(key: string) {
 const pathnameListeners = new Set<() => void>();
 let lastKnownPathname = "";
 let detachPathnameObserver: (() => void) | null = null;
+let installedPushState: History["pushState"] | null = null;
+let installedReplaceState: History["replaceState"] | null = null;
+let unwrappedPushState: History["pushState"] | null = null;
+let unwrappedReplaceState: History["replaceState"] | null = null;
 
 function notifyPathnameListeners() {
+  if (pathnameListeners.size === 0) return;
   const current = window.location.pathname;
   if (current === lastKnownPathname) return;
   lastKnownPathname = current;
@@ -89,28 +94,58 @@ function notifyPathnameListeners() {
 function attachPathnameObserver() {
   lastKnownPathname = window.location.pathname;
   const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
-  const origPushState = window.history.pushState.bind(window.history);
-  const origReplaceState = window.history.replaceState.bind(window.history);
 
-  window.history.pushState = function patchedPushState(
-    ...args: Parameters<History["pushState"]>
-  ) {
-    origPushState(...args);
-    notifyPathnameListeners();
-  };
-  window.history.replaceState = function patchedReplaceState(
-    ...args: Parameters<History["replaceState"]>
-  ) {
-    origReplaceState(...args);
-    notifyPathnameListeners();
-  };
+  if (!installedPushState) {
+    const origPushState = window.history.pushState;
+    unwrappedPushState = origPushState;
+    installedPushState = function patchedPushState(
+      this: History,
+      ...args: Parameters<History["pushState"]>
+    ) {
+      origPushState.apply(this, args);
+      notifyPathnameListeners();
+    };
+    window.history.pushState = installedPushState;
+  }
+
+  if (!installedReplaceState) {
+    const origReplaceState = window.history.replaceState;
+    unwrappedReplaceState = origReplaceState;
+    installedReplaceState = function patchedReplaceState(
+      this: History,
+      ...args: Parameters<History["replaceState"]>
+    ) {
+      origReplaceState.apply(this, args);
+      notifyPathnameListeners();
+    };
+    window.history.replaceState = installedReplaceState;
+  }
 
   window.addEventListener("popstate", notifyPathnameListeners);
   nav?.addEventListener?.("currententrychange", notifyPathnameListeners);
 
   detachPathnameObserver = () => {
-    window.history.pushState = origPushState;
-    window.history.replaceState = origReplaceState;
+    // Only unwrap when nothing (such as Next.js AppRouter) has wrapped history
+    // on top of us; otherwise keep our wrapper in the chain so detaching never
+    // clobbers the router's patch.
+    if (
+      installedPushState &&
+      window.history.pushState === installedPushState &&
+      unwrappedPushState
+    ) {
+      window.history.pushState = unwrappedPushState;
+      installedPushState = null;
+      unwrappedPushState = null;
+    }
+    if (
+      installedReplaceState &&
+      window.history.replaceState === installedReplaceState &&
+      unwrappedReplaceState
+    ) {
+      window.history.replaceState = unwrappedReplaceState;
+      installedReplaceState = null;
+      unwrappedReplaceState = null;
+    }
     window.removeEventListener("popstate", notifyPathnameListeners);
     nav?.removeEventListener?.("currententrychange", notifyPathnameListeners);
     detachPathnameObserver = null;

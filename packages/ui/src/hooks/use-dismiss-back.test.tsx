@@ -132,4 +132,49 @@ describe("useDismissBack", () => {
     expect(onDismiss).not.toHaveBeenCalled();
     view.unmount();
   });
+
+  it("strips the sentinel in place instead of calling history.back when closing changed the URL", () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href =
+      "https://projammr.test/project/5/track/10?studio=overview";
+    window.history.replaceState(
+      { __NA: true, __pjEntry: "e1" },
+      "",
+      "/project/5/track/10?studio=overview"
+    );
+
+    const back = mock(() => {});
+    const origBack = window.history.back;
+    window.history.back = back;
+
+    try {
+      const onDismiss = mock(() => {});
+      const view = render(<Probe open onDismiss={onDismiss} />);
+      expect(
+        typeof (window.history.state as Record<string, unknown>).__pjDismiss
+      ).toBe("number");
+
+      // Simulate URL-driven drawer closing by removing `?studio=overview`
+      // while preserving app state on the current entry, then closing.
+      window.history.replaceState(
+        window.history.state,
+        "",
+        "/project/5/track/10"
+      );
+      view.rerender(<Probe open={false} onDismiss={onDismiss} />);
+
+      expect(back).not.toHaveBeenCalled();
+      expect(window.location.pathname + window.location.search).toBe(
+        "/project/5/track/10"
+      );
+      expect(
+        (window.history.state as Record<string, unknown>).__pjDismiss
+      ).toBeUndefined();
+      expect((window.history.state as Record<string, unknown>).__pjEntry).toBe(
+        "e1"
+      );
+    } finally {
+      window.history.back = origBack;
+    }
+  });
 });
