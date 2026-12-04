@@ -204,7 +204,9 @@ impl Session {
             tilt_db_per_octave: f64::from(tilt_db_per_octave),
             floor_db: f64::from(floor_db),
         };
+        let bands_len = layout.bands;
         self.spectrum = Some(Spectrum::new(self.rate, layout)?);
+        self.live_spectrum_out = Vec::with_capacity(bands_len);
         Ok(())
     }
 
@@ -224,8 +226,9 @@ impl Session {
         if self.flags & FLAG_LIVE == 0 {
             return None;
         }
-        let bands = self.spectrum.as_mut()?.take_latest()?.to_vec();
-        self.live_spectrum_out = bands;
+        let bands = self.spectrum.as_mut()?.take_latest()?;
+        self.live_spectrum_out.clear();
+        self.live_spectrum_out.extend_from_slice(bands);
         Some(self.live_spectrum_out.as_ptr())
     }
 }

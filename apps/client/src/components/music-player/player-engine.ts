@@ -3,6 +3,7 @@ import { rampParam, type AudioOutputs } from "@/lib/dsp/audio-output";
 import type { LabLoudness, LabSettings } from "@/lib/dsp/lab-settings";
 import {
   DSP_PROCESSOR,
+  type MeterCommand,
   type MeterMessage,
   type MeterRoleOptions,
   type PlayerSide,
@@ -173,6 +174,8 @@ export type ElementEngine = Omit<AudioEngine, "load" | "lab"> & {
   fadeOut: (seconds: number) => void;
   /** Cancels a pending fade-out's pause and ramps the output back up over `seconds`. */
   fadeIn: (seconds: number) => void;
+  /** Suppresses the element meter tap while another engine (the Lab) is live. */
+  setMeterMuted?: (muted: boolean) => void;
 };
 
 /**
@@ -196,7 +199,7 @@ type Graph = {
   /** Where each element's gain goes: the output's analyser. */
   destination: AudioNode;
   /** The meter tap every routed element feeds, once its worklet has loaded. */
-  meter: AudioNode | null;
+  meter: AudioWorkletNode | null;
 };
 
 /** An element's own path through the graph. */
@@ -237,7 +240,8 @@ type Voice = {
 async function attachMeters(
   graph: Graph,
   routes: () => Route[],
-  events: AudioEngineEvents
+  events: AudioEngineEvents,
+  isActive: () => boolean
 ) {
   const processor = await loadProcessor(graph.ctx);
   if (!processor.ok) return;
@@ -254,6 +258,10 @@ async function attachMeters(
       else events.spectrum?.("a", message.db);
     };
     graph.meter = node;
+    node.port.postMessage({
+      type: "active",
+      active: isActive(),
+    } satisfies MeterCommand);
     for (const route of routes()) route.fade.connect(node);
   } catch {
     // metering is an extra; playback never depends on it
@@ -324,6 +332,8 @@ export function createAudioEngine(
   let rate = 1;
   let graph: Graph | null = null;
   let building = false;
+  let meterMuted = false;
+  let meterActiveSent: boolean | null = null;
   let fadeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The asset the playing element was loaded with; null while it has no source. */
   let assetId: number | null = null;
@@ -352,6 +362,23 @@ export function createAudioEngine(
   let primary = createVoice();
   const volumeControllable = probeVolumeControl();
 
+  const shouldMeter = () =>
+    !meterMuted && (!primary.el.paused || tail !== null);
+
+  const syncMeterActive = () => {
+    const active = shouldMeter();
+    if (!graph?.meter) {
+      meterActiveSent = null;
+      return;
+    }
+    if (meterActiveSent === active) return;
+    meterActiveSent = active;
+    graph.meter.port.postMessage({
+      type: "active",
+      active,
+    } satisfies MeterCommand);
+  };
+
   /**
    * A new element with the engine's listeners on it. Each listener reports
    * only while its element is the playing one, so the element a crossfade is
@@ -365,11 +392,24 @@ export function createAudioEngine(
     const playing = () => voice === primary;
     const handlers: [string, () => void][] = [
       ["error", () => playing() && reportError()],
-      ["play", () => playing() && events.play()],
-      ["pause", () => playing() && events.pause()],
+      [
+        "play",
+        () => {
+          syncMeterActive();
+          if (playing()) events.play();
+        },
+      ],
+      [
+        "pause",
+        () => {
+          syncMeterActive();
+          if (playing()) events.pause();
+        },
+      ],
       [
         "ended",
         () => {
+          syncMeterActive();
           if (playing()) events.ended();
           else if (voice === tail?.voice) endTail(false);
         },
@@ -539,7 +579,7 @@ export function createAudioEngine(
         }
       }
       if (events.loudness || events.spectrum) {
-        void attachMeters(built, routes, events);
+        void attachMeters(built, routes, events, shouldMeter);
       }
       events.analysis?.();
     } finally {
@@ -558,6 +598,7 @@ export function createAudioEngine(
       // the element saying it is in error is.
       if (el.error && el === primary.el) reportError();
     });
+    syncMeterActive();
     if (compareB) void compareB.play().catch(() => {});
   };
 
@@ -565,6 +606,7 @@ export function createAudioEngine(
     endTail(true);
     primary.el.pause();
     compareB?.pause();
+    syncMeterActive();
   };
 
   /**
@@ -688,6 +730,10 @@ export function createAudioEngine(
       if (graph && route) {
         rampParam(graph.ctx, route.fade.gain, primary.level, seconds);
       }
+    },
+    setMeterMuted: (muted) => {
+      meterMuted = muted;
+      syncMeterActive();
     },
     crossfade(next, seconds) {
       // Checked before anything is made: where iOS keeps the volume and

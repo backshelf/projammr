@@ -139,6 +139,35 @@ describe("DspProcessor", () => {
     expect(posted).toHaveLength(0);
   });
 
+  it("stops metering and posting while deactivated via MeterCommand", async () => {
+    const node = await meterNode();
+    const posted: MeterMessage[] = [];
+    node.port.postMessage = (message) => posted.push(message as MeterMessage);
+
+    node.port.onmessage!({
+      data: { type: "active", active: false },
+    } as MessageEvent);
+
+    const length = SPECTRUM_LAYOUT.fftSize + QUANTUM * 4;
+    const channel = Float32Array.from({ length }, (_, i) =>
+      Math.sin((2 * Math.PI * 997 * i) / SAMPLE_RATE)
+    );
+    for (let offset = 0; offset < length; offset += QUANTUM) {
+      const quantum = channel.subarray(offset, offset + QUANTUM);
+      node.process([[quantum, quantum]]);
+    }
+    expect(posted).toHaveLength(0);
+
+    node.port.onmessage!({
+      data: { type: "active", active: true },
+    } as MessageEvent);
+    for (let offset = 0; offset < length; offset += QUANTUM) {
+      const quantum = channel.subarray(offset, offset + QUANTUM);
+      node.process([[quantum, quantum]]);
+    }
+    expect(posted.length).toBeGreaterThan(0);
+  });
+
   it("rejects options with no compiled module", () => {
     expect(
       () => new registered!.ctor({ processorOptions: { role: "meter" } })

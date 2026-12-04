@@ -13,6 +13,7 @@ import {
   startTransition,
   use,
   useCallback,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -81,6 +82,11 @@ export function NowPlayingProvider({
     setShowing(CLOSED);
   }
 
+  useEffect(() => {
+    document.body.toggleAttribute("data-now-playing", showing.open);
+    return () => document.body.removeAttribute("data-now-playing");
+  }, [showing.open]);
+
   const value = useMemo(
     () => ({ ...showing, setOpen, openFromCover, view, setView }),
     [showing, setOpen, openFromCover, view]
@@ -95,3 +101,10 @@ export const useNowPlaying = () => {
     throw new Error("Now-playing hooks require a NowPlayingProvider");
   return nowPlaying;
 };
+
+/**
+ * Whether the full-screen now-playing sheet is open, or `false` outside
+ * `NowPlayingProvider` (share pages, isolated tests). Used by occluded page
+ * visuals and meters to pause their frame loops while covered.
+ */
+export const useNowPlayingOpen = () => use(NowPlayingContext)?.open ?? false;

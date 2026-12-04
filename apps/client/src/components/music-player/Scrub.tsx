@@ -136,6 +136,7 @@ export function Scrub({
   size,
   showTimes = true,
   marks,
+  active = true,
   className,
 }: {
   size: ScrubSize;
@@ -143,6 +144,8 @@ export function Scrub({
   showTimes?: boolean;
   /** Full only: timecoded comments drawn as subtle tick indicators on the bar. */
   marks?: readonly CommentMark[];
+  /** Allows occluded decks (e.g. sidebar player under full-screen NowPlaying) to pause DOM updates. */
+  active?: boolean;
   className?: string;
 }) {
   const duration = useDuration();
@@ -187,7 +190,7 @@ export function Scrub({
     writeAttribute(sliderRef.current, "aria-valuetext", readout.valueText);
     writeText(leadRef.current, readout.lead);
     writeText(trailRef.current, readout.trail);
-  });
+  }, active);
 
   const markClusters = useMemo(
     () =>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useNowPlayingOpen } from "@/components/music-player/now-playing-context";
 import {
   useCurrentAssetId,
   useDuration,
@@ -135,6 +136,7 @@ function ActiveWave({
   const { getProgress } = useMusicPlayerStore();
   const { seek } = usePlayerActions();
   const playback = usePlaybackPolicy();
+  const covered = useNowPlayingOpen();
 
   const {
     ref: waveRef,
@@ -158,7 +160,7 @@ function ActiveWave({
     writeAttribute(wave, "aria-valuetext", readout.valueText);
     writeText(leadRef.current, readout.lead);
     writeText(trailRef.current, readout.trail);
-  });
+  }, !covered);
 
   const { hover, surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,

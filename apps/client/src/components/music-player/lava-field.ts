@@ -213,7 +213,8 @@ const LIGHTNESS_RANGE: Record<Theme, [number, number]> = {
   light: [0.55, 0.8],
   dark: [0.35, 0.6],
 };
-const CHROMA_CAP = 0.2;
+const CHROMA_CAP = 0.24;
+const CHROMA_BOOST = 1.25;
 
 type ClampedColour = { L: number; C: number; h: number };
 
@@ -224,21 +225,22 @@ type ClampedColour = { L: number; C: number; h: number };
 function blobColour(colour: PaletteColour, theme: Theme): ClampedColour {
   const [lo, hi] = LIGHTNESS_RANGE[theme];
   const L = Math.min(Math.max(colour.L, lo), hi);
-  const C = Math.min(colour.C, CHROMA_CAP);
+  const C = Math.min(colour.C * CHROMA_BOOST, CHROMA_CAP);
   return { L, C, h: colour.h };
 }
 
-function blobColourString(colour: PaletteColour, theme: Theme, alpha: number) {
-  const { L, C, h } = blobColour(colour, theme);
-  return `oklch(${L} ${C} ${h} / ${alpha})`;
+function blobColourString(c: ClampedColour, alpha: number) {
+  return `oklch(${c.L} ${c.C} ${c.h} / ${alpha})`;
 }
 
 /**
- * Clears the canvas and paints each blob as a radial gradient from its centre
- * (at its own alpha) to transparent at its radius. Bass first so the largest
- * blob sits underneath. Dark theme composites with `"lighter"` so overlapping
- * masses glow; light theme stays `"source-over"` since additive light on
- * paper goes white.
+ * Clears the canvas and paints each blob as a bell-curve radial gradient from
+ * its centre (at its own alpha) to transparent at its radius. Smooth multi-stop
+ * falloff on a small backing canvas lets GPU bilinear upscaling form a
+ * continuous colour field without a per-frame full-viewport blur filter. Bass
+ * first so the largest blob sits underneath. Dark theme composites with
+ * `"lighter"` so overlapping masses glow; light theme stays `"source-over"`
+ * since additive light on paper goes white.
  */
 export function drawField(
   ctx: CanvasRenderingContext2D,
@@ -250,16 +252,20 @@ export function drawField(
   ctx.clearRect(0, 0, size, size);
   ctx.globalCompositeOperation = theme === "dark" ? "lighter" : "source-over";
 
-  blobs.forEach((b, i) => {
+  for (let i = 0; i < blobs.length; i++) {
+    const b = blobs[i]!;
     const colour = colours[i % colours.length];
-    if (!colour) return;
+    if (!colour) continue;
+    const clamped = blobColour(colour, theme);
     const cx = b.x * size;
     const cy = b.y * size;
-    const radius = b.r * size;
+    const radius = b.r * 1.18 * size;
     const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-    gradient.addColorStop(0, blobColourString(colour, theme, b.a));
-    gradient.addColorStop(1, blobColourString(colour, theme, 0));
+    gradient.addColorStop(0, blobColourString(clamped, b.a));
+    gradient.addColorStop(0.35, blobColourString(clamped, b.a * 0.65));
+    gradient.addColorStop(0.7, blobColourString(clamped, b.a * 0.2));
+    gradient.addColorStop(1, blobColourString(clamped, 0));
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, size, size);
-  });
+  }
 }

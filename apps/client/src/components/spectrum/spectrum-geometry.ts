@@ -37,6 +37,27 @@ export function curvePath(
   return d;
 }
 
+/**
+ * Fast polyline builder using pre-formatted x-coordinate strings (avoiding
+ * per-frame `Math.log` calls for constant frequency axes like the live meter).
+ */
+export function curvePathFromX(
+  xs: readonly string[],
+  db: ArrayLike<number>,
+  window: readonly [number, number]
+) {
+  const [floor, ceiling] = window;
+  const invSpan = 1 / (ceiling - floor);
+  let d = "";
+  for (let i = 0; i < xs.length; i++) {
+    const fraction = ((db[i] ?? floor) - floor) * invSpan;
+    const clamped = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction;
+    const y = (VIEW_HEIGHT - clamped * VIEW_HEIGHT).toFixed(1);
+    d += `${i === 0 ? "M" : "L"}${xs[i]} ${y}`;
+  }
+  return d;
+}
+
 /** The curve closed down to the floor, for a fill under it. */
 export function areaPath(
   hz: readonly number[],

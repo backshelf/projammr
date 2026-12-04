@@ -27,10 +27,8 @@
  */
 
 import { Chain, CHAIN_QUANTUM } from "@workspace/dsp/chain";
-import {
-  createLiveLoudnessMeter,
-  createLiveSpectrumMeter,
-} from "@workspace/dsp/live";
+import type { LoudnessHop } from "@workspace/dsp/analysis";
+import { createLiveMeterPair, type LiveMeterPair } from "@workspace/dsp/live";
 import {
   Block,
   Meter,
@@ -44,6 +42,7 @@ import { loadDsp } from "@workspace/dsp/host/worklet";
 import {
   DSP_PROCESSOR,
   type DspProcessorOptions,
+  type MeterCommand,
   type MeterMessage,
   type PlayerCommand,
   type PlayerMessage,
@@ -53,49 +52,62 @@ import {
   type SourceSlot,
 } from "@/lib/dsp/processor-protocol";
 
+/** How often live loudness frames post across the worklet port (~33 Hz). */
+const LOUDNESS_POST_SECONDS = 0.03;
+
 /**
  * Meters the node's own input: channel count is read from the render
  * quantum, not assumed, so the same processor serves a mono or a stereo tap
  * without the main thread having to know which before the source is
  * connected. A `MediaElementAudioSourceNode`'s channel count tracks its
- * media, so this rebuilds both sessions whenever the quantum's channel count
- * changes underneath it — a track switching between mono and stereo, or a
- * source that starts without a `src` and gets one later — rather than
+ * media, so this rebuilds its shared session whenever the quantum's channel
+ * count changes underneath it — a track switching between mono and stereo, or
+ * a source that starts without a `src` and gets one later — rather than
  * metering every later quantum as whatever shape the first one happened to
  * be.
  */
 class MeterRole {
   readonly #dsp: ReturnType<typeof loadDsp>;
-  #loudness: ReturnType<typeof createLiveLoudnessMeter> | null = null;
-  #spectrum: ReturnType<typeof createLiveSpectrumMeter> | null = null;
+  #meters: LiveMeterPair | null = null;
   #channels = 0;
+  #active = true;
+  #sinceLoudness = 0;
+  #pendingLoudness: LoudnessHop | null = null;
 
   constructor(module: WebAssembly.Module) {
     this.#dsp = loadDsp({ processorOptions: { module } });
   }
 
-  process(input: Float32Array[], post: (message: MeterMessage) => void) {
-    if (input.length === 0) return;
-    if (!this.#loudness || !this.#spectrum || input.length !== this.#channels) {
-      this.#loudness?.free();
-      this.#spectrum?.free();
-      this.#channels = input.length;
-      this.#loudness = createLiveLoudnessMeter(
-        this.#dsp,
-        sampleRate,
-        this.#channels
-      );
-      this.#spectrum = createLiveSpectrumMeter(
-        this.#dsp,
-        sampleRate,
-        this.#channels
-      );
+  command(command: MeterCommand) {
+    if (command.type === "active") {
+      this.#active = command.active;
+      if (!command.active) {
+        this.#sinceLoudness = 0;
+        this.#pendingLoudness = null;
+      }
     }
-    this.#loudness.process(input);
-    this.#spectrum.process(input);
-    const frame = this.#loudness.take();
-    if (frame) post({ type: "loudness", frame });
-    const db = this.#spectrum.take();
+  }
+
+  process(input: Float32Array[], post: (message: MeterMessage) => void) {
+    if (!this.#active || input.length === 0) return;
+    if (!this.#meters || input.length !== this.#channels) {
+      this.#meters?.free();
+      this.#channels = input.length;
+      this.#meters = createLiveMeterPair(this.#dsp, sampleRate, this.#channels);
+    }
+    this.#meters.process(input);
+    const frame = this.#meters.takeLoudness();
+    if (frame) this.#pendingLoudness = frame;
+    this.#sinceLoudness += input[0]?.length ?? 0;
+    if (
+      this.#pendingLoudness &&
+      this.#sinceLoudness >= LOUDNESS_POST_SECONDS * sampleRate
+    ) {
+      this.#sinceLoudness = 0;
+      post({ type: "loudness", frame: this.#pendingLoudness });
+      this.#pendingLoudness = null;
+    }
+    const db = this.#meters.takeSpectrum();
     if (db) post({ type: "spectrum", db });
   }
 }
@@ -104,8 +116,8 @@ const STEREO = 2;
 const BYTES_PER_FRAME = STEREO * Float32Array.BYTES_PER_ELEMENT;
 /** How often a playing node reports its position. */
 const POSITION_SECONDS = 0.05;
-/** How often a running compressor reports its gain reduction. */
-const GAIN_REDUCTION_SECONDS = 0.01;
+/** How often a running compressor reports its gain reduction (~33 Hz). */
+const GAIN_REDUCTION_SECONDS = 0.03;
 /**
  * Frames of lead-in a chain is offered in one call while a source placed
  * before its own start plays it: silence up to the source's start, then the
@@ -115,8 +127,9 @@ const GAIN_REDUCTION_SECONDS = 0.01;
 const LEAD_FRAMES = CHAIN_QUANTUM * 64;
 
 type LiveMeters = {
-  loudness: ReturnType<typeof createLiveLoudnessMeter>;
-  spectrum: ReturnType<typeof createLiveSpectrumMeter>;
+  pair: LiveMeterPair;
+  sinceLoudness: number;
+  pendingLoudness: LoudnessHop | null;
 };
 
 /** One decoded source in module memory, interleaved stereo, and its chain. */
@@ -243,8 +256,9 @@ class PlayerRole {
 
   #meters(): LiveMeters {
     return {
-      loudness: createLiveLoudnessMeter(this.#dsp, sampleRate, STEREO),
-      spectrum: createLiveSpectrumMeter(this.#dsp, sampleRate, STEREO),
+      pair: createLiveMeterPair(this.#dsp, sampleRate, STEREO),
+      sinceLoudness: 0,
+      pendingLoudness: null,
     };
   }
 
@@ -522,11 +536,19 @@ class PlayerRole {
     side: PlayerSide,
     post: (message: PlayerMessage) => void
   ) {
-    meters.loudness.process(channels);
-    meters.spectrum.process(channels);
-    const frame = meters.loudness.take();
-    if (frame) post({ type: "loudness", side, frame });
-    const db = meters.spectrum.take();
+    meters.pair.process(channels);
+    const frame = meters.pair.takeLoudness();
+    if (frame) meters.pendingLoudness = frame;
+    meters.sinceLoudness += channels[0]?.length ?? 0;
+    if (
+      meters.pendingLoudness &&
+      meters.sinceLoudness >= LOUDNESS_POST_SECONDS * sampleRate
+    ) {
+      meters.sinceLoudness = 0;
+      post({ type: "loudness", side, frame: meters.pendingLoudness });
+      meters.pendingLoudness = null;
+    }
+    const db = meters.pair.takeSpectrum();
     if (db) post({ type: "spectrum", side, db });
   }
 
@@ -641,7 +663,10 @@ class DspProcessor extends AudioWorkletProcessor {
     super();
     const { role, module } = roleOptions(options.processorOptions);
     if (role === "meter") {
-      this.#meter = new MeterRole(module);
+      const meter = new MeterRole(module);
+      this.#meter = meter;
+      this.port.onmessage = (event: MessageEvent<MeterCommand>) =>
+        meter.command(event.data);
       return;
     }
     const player = new PlayerRole(module);

@@ -35,6 +35,9 @@ function isLive(active: boolean, routed: boolean): boolean {
  * are no frames to wait for, so the reader settles and stops rather than
  * spinning a frame loop on levels that will never arrive.
  */
+/** Cap meter DOM repaints to ~30 fps so 60–120 Hz displays avoid redundant work. */
+const MIN_FRAME_MS = 33;
+
 export function useSideFrames<T>(
   subscribe: SideSubscribe<T>,
   active: boolean,
@@ -53,18 +56,50 @@ export function useSideFrames<T>(
       : () => {};
 
     let frame = 0;
-    let last = performance.now();
+    let stopped = false;
+    let lastDraw = performance.now();
+    let hasDrawn = false;
+
     const tick = (now: number) => {
-      const dt = Math.min(100, now - last); // a backgrounded tab resumes without a jump
-      last = now;
+      frame = 0;
+      if (stopped || document.hidden) return;
+      const elapsed = now - lastDraw;
+      if (hasDrawn && elapsed < MIN_FRAME_MS) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      hasDrawn = true;
+      lastDraw = now;
+      const dt = Math.min(100, Math.max(0, elapsed)); // a backgrounded tab resumes without a jump
       const keepGoing = drawRef.current(sides, dt, live);
       if (live || keepGoing !== false) frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
+
+    const schedule = () => {
+      if (!stopped && !document.hidden && !frame) {
+        lastDraw = performance.now();
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else {
+        schedule();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
 
     return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       unsubscribe();
-      cancelAnimationFrame(frame);
+      if (frame) cancelAnimationFrame(frame);
     };
   }, [live, subscribe, drawRef]);
 }

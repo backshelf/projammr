@@ -17,11 +17,18 @@ pub struct Settings {
     pub makeup_db: f32,
 }
 
+const LIN_TO_DB_SCALE: f32 = 20.0 / std::f32::consts::LN_10;
+const DB_TO_LN_SCALE: f32 = std::f32::consts::LN_10 / 20.0;
+
 pub struct Compressor {
     rate: f32,
     settings: Settings,
     attack_coef: f32,
     release_coef: f32,
+    makeup_gain: f32,
+    /// Linear peak level at or below the bottom of the knee where static gain
+    /// reduction is zero, letting quiet frames skip `ln`/`exp` when settled.
+    knee_low_lin: f32,
     /// The smoothed gain reduction, in dB (0 or more).
     state_db: f32,
 }
@@ -33,6 +40,8 @@ impl Compressor {
             settings,
             attack_coef: 0.0,
             release_coef: 0.0,
+            makeup_gain: 1.0,
+            knee_low_lin: 0.0,
             state_db: 0.0,
         };
         compressor.apply(settings);
@@ -59,6 +68,8 @@ impl Compressor {
         self.settings = settings;
         self.attack_coef = time_coef(settings.attack_ms, self.rate);
         self.release_coef = time_coef(settings.release_ms, self.rate);
+        self.makeup_gain = db_to_gain(settings.makeup_db);
+        self.knee_low_lin = db_to_gain(settings.threshold_db - settings.knee_db * 0.5);
     }
 
     /// The current gain reduction, in dB (0 or more).
@@ -106,17 +117,38 @@ impl Block for Compressor {
     }
 
     fn process(&mut self, samples: &mut [f32]) {
+        let makeup = self.makeup_gain;
+        let knee_low = self.knee_low_lin;
+        let attack = self.attack_coef;
+        let release = self.release_coef;
         for frame in samples.chunks_exact_mut(CHANNELS) {
-            let peak = frame[0].abs().max(frame[1].abs()).max(1e-9);
-            let x_db = 20.0 * peak.log10();
-            let wanted = x_db - self.gain_computer(x_db);
-            let coef = if wanted > self.state_db {
-                self.attack_coef
+            let peak = frame[0].abs().max(frame[1].abs());
+            if peak <= knee_low {
+                if self.state_db <= 1e-6 {
+                    self.state_db = 0.0;
+                    frame[0] *= makeup;
+                    frame[1] *= makeup;
+                    continue;
+                }
+                self.state_db *= release;
+                if self.state_db <= 1e-6 {
+                    self.state_db = 0.0;
+                }
             } else {
-                self.release_coef
+                let x_db = peak.max(1e-9).ln() * LIN_TO_DB_SCALE;
+                let wanted = x_db - self.gain_computer(x_db);
+                let coef = if wanted > self.state_db {
+                    attack
+                } else {
+                    release
+                };
+                self.state_db = coef * self.state_db + (1.0 - coef) * wanted;
+            }
+            let gain = if self.state_db == 0.0 {
+                makeup
+            } else {
+                makeup * (-self.state_db * DB_TO_LN_SCALE).exp()
             };
-            self.state_db = coef * self.state_db + (1.0 - coef) * wanted;
-            let gain = db_to_gain(self.settings.makeup_db - self.state_db);
             frame[0] *= gain;
             frame[1] *= gain;
         }

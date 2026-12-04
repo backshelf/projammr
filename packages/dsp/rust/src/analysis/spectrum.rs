@@ -4,7 +4,7 @@
 //! five numbers `analysis_spectrum_layout` passes in.
 
 use crate::error::DspError;
-use crate::util::fft::FftPair;
+use crate::util::fft::{Complex, FftPair};
 use crate::util::window::hann;
 
 /// The five numbers `SPECTRUM_LAYOUT` (`packages/dsp/src/spectrum.ts`) holds,
@@ -35,6 +35,9 @@ pub struct Spectrum {
     last: Vec<usize>,
     tilt: Vec<f64>,
     fft: FftPair,
+    fft_in: Vec<f32>,
+    fft_out: Vec<Complex>,
+    fft_scratch: Vec<Complex>,
     ring: Vec<f32>,
     filled: usize,
     /// Power per bin of the newest window.
@@ -89,6 +92,9 @@ impl Spectrum {
             tilt[b] = layout.tilt_db_per_octave * (fc / 1000.0).log2();
         }
 
+        let fft = FftPair::new(n);
+        let fft_out = fft.forward.make_output_vec();
+        let fft_scratch = vec![Complex::default(); fft.forward.get_scratch_len()];
         Ok(Self {
             n,
             hop,
@@ -97,7 +103,10 @@ impl Spectrum {
             first,
             last,
             tilt,
-            fft: FftPair::new(n),
+            fft,
+            fft_in: vec![0.0; n],
+            fft_out,
+            fft_scratch,
             ring: vec![0.0; n],
             filled: 0,
             latest: vec![0.0; half + 1],
@@ -161,20 +170,16 @@ impl Spectrum {
     }
 
     fn analyse(&mut self) {
-        let mut input: Vec<f32> = self
-            .ring
-            .iter()
-            .zip(&self.window)
-            .map(|(&sample, &window)| sample * window)
-            .collect();
-        let mut spectrum = self.fft.forward.make_output_vec();
+        for ((dst, &sample), &window) in self.fft_in.iter_mut().zip(&self.ring).zip(&self.window) {
+            *dst = sample * window;
+        }
         // SAFETY net: a fixed-size real FFT plan never rejects a full-length
         // real input, so this only fails on a programming error.
         self.fft
             .forward
-            .process(&mut input, &mut spectrum)
+            .process_with_scratch(&mut self.fft_in, &mut self.fft_out, &mut self.fft_scratch)
             .expect("forward FFT of a full window never fails");
-        for ((bin, latest), sum) in spectrum.iter().zip(&mut self.latest).zip(&mut self.sum) {
+        for ((bin, latest), sum) in self.fft_out.iter().zip(&mut self.latest).zip(&mut self.sum) {
             let power =
                 f64::from(bin.re) * f64::from(bin.re) + f64::from(bin.im) * f64::from(bin.im);
             *latest = power;

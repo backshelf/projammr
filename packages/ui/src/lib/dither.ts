@@ -414,3 +414,130 @@ export function glyphTierFor(value: number): DitherGlyphTier | -1 {
   if (value < 0.84) return 4;
   return 5;
 }
+
+/**
+ * Pre-computed per-cell static weights for fast canvas rendering: calm-zone
+ * masks, cover luminance samples (or procedural lobes), deterministic jitter,
+ * and reusable 1-D trig scratch tables so animated frames do zero allocations
+ * and no per-cell transcendental math.
+ */
+export interface DitherGridCache {
+  readonly cols: number;
+  readonly rows: number;
+  readonly hasGrid: boolean;
+  readonly subtle: boolean;
+  readonly fullBleed: boolean;
+  readonly grid: Float32Array | null;
+  readonly base: Float32Array;
+  readonly jitter: Float32Array;
+  readonly weight: Float32Array;
+  readonly sinCol: Float32Array;
+  readonly cosRow: Float32Array;
+}
+
+/** Cheap deterministic integer hash in `[0, 1)` for high-frequency audio sparkle. */
+export function fastSparkleHash(
+  col: number,
+  row: number,
+  phaseStep: number
+): number {
+  let h =
+    Math.imul((col + phaseStep) | 0, 374761393) ^ Math.imul(row | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+export function buildDitherGridCache(
+  cols: number,
+  rows: number,
+  grid: Float32Array | null,
+  subtle: boolean,
+  fullBleed: boolean
+): DitherGridCache {
+  const count = cols * rows;
+  const hasGrid = grid !== null;
+  const base = new Float32Array(count);
+  const jitter = new Float32Array(count);
+  const weight = new Float32Array(count);
+
+  for (let row = 0; row < rows; row++) {
+    const ny = row / rows;
+    const topStripCalm = fullBleed
+      ? 1
+      : 0.36 + 0.64 * smoothstep(0.02, 0.12, ny);
+    const verticalDissolve = fullBleed ? 1 : 1 - smoothstep(0.32, 0.92, ny);
+    const transportCalm = fullBleed ? 1 - 0.66 * smoothstep(0.74, 0.94, ny) : 1;
+    const ty = (ny - 0.44) / 0.28;
+    const sy = (ny - 0.62) / 0.26;
+    const by = (ny - 0.1) / 0.1;
+    const cy = (ny - 0.48) * 1.35;
+    const dy1 = (ny - 0.24) * 1.45;
+    const dy2 = (ny - 0.14) * 1.9;
+    const gy = hasGrid
+      ? Math.min(
+          DITHER_SAMPLE_H - 1,
+          Math.max(0, Math.floor(ny * DITHER_SAMPLE_H))
+        )
+      : 0;
+    const rowOffset = row * cols;
+
+    for (let col = 0; col < cols; col++) {
+      const nx = col / cols;
+      const idx = rowOffset + col;
+
+      let calm: number;
+      if (fullBleed) {
+        const cx = (nx - 0.5) * 1.45;
+        const centerDist = Math.sqrt(cx * cx + cy * cy);
+        const centerCalm = 0.34 + 0.66 * smoothstep(0.18, 0.72, centerDist);
+        calm = centerCalm * transportCalm;
+      } else {
+        const tx = (nx - 0.26) / 0.42;
+        const titleCalm = 1 - 0.66 * Math.exp(-(tx * tx + ty * ty) * 1.6);
+        const sx = (nx - 0.78) / 0.34;
+        const specCalm = 1 - 0.44 * Math.exp(-(sx * sx + sy * sy) * 1.8);
+        const bx = (nx - 0.88) / 0.18;
+        const barcodeCalm = 1 - 0.52 * Math.exp(-(bx * bx + by * by) * 2.0);
+        calm =
+          topStripCalm * titleCalm * specCalm * barcodeCalm * verticalDissolve;
+      }
+      if (subtle) calm *= 0.62;
+
+      const hash = deterministicHash(col, row) - 0.5;
+      if (hasGrid) {
+        const gx = Math.min(
+          DITHER_SAMPLE_W - 1,
+          Math.max(0, Math.floor(nx * DITHER_SAMPLE_W))
+        );
+        const sample = grid[gy * DITHER_SAMPLE_W + gx] ?? 0;
+        const spatialBias = fullBleed ? 0.88 : 0.62 + 0.42 * nx;
+        const w = 0.9 * calm;
+        base[idx] = sample * spatialBias * w;
+        jitter[idx] = hash * 0.14 * w;
+        weight[idx] = w;
+      } else {
+        const dx1 = (nx - 0.74) * 1.15;
+        const lobe1 = Math.exp(-(dx1 * dx1 + dy1 * dy1) * 3.4);
+        const dx2 = (nx - 0.38) * 1.3;
+        const lobe2 = Math.exp(-(dx2 * dx2 + dy2 * dy2) * 5.2) * 0.7;
+        base[idx] = (lobe1 + lobe2) * calm;
+        jitter[idx] = hash * 0.22 * calm;
+        weight[idx] = calm;
+      }
+    }
+  }
+
+  return {
+    cols,
+    rows,
+    hasGrid,
+    subtle,
+    fullBleed,
+    grid,
+    base,
+    jitter,
+    weight,
+    sinCol: new Float32Array(cols),
+    cosRow: new Float32Array(rows),
+  };
+}

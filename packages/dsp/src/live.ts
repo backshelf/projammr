@@ -146,16 +146,28 @@ export type LiveSpectrumMeter = {
   free: () => void;
 };
 
+export type LiveMeterPair = {
+  /** Feeds one render quantum, one `Float32Array` per channel, into one shared session. */
+  process: (channels: Float32Array[]) => void;
+  /** The newest closed 10 ms loudness hop, or `null` since the last call closed none. */
+  takeLoudness: () => LoudnessHop | null;
+  /** The newest spectrum window's band levels, once per hop; `null` until one lands. */
+  takeSpectrum: () => Float32Array | null;
+  /** Closes the underlying session; the meter pair is unusable after this. */
+  free: () => void;
+};
+
 /**
- * A long-term average spectrum meter for the audio thread, its arithmetic
- * run once in Rust.
+ * Combined live loudness + spectrum meter sharing one `AnalysisSession` and one
+ * interleaved scratch buffer, so callers that read both avoid duplicating
+ * EBU R128 filtering and channel interleaving on the audio thread.
  */
-export function createLiveSpectrumMeter(
+export function createLiveMeterPair(
   dsp: Dsp,
   sampleRate: number,
   channels: number,
   layout: SpectrumLayout = SPECTRUM_LAYOUT
-): LiveSpectrumMeter {
+): LiveMeterPair {
   const session = new AnalysisSession(
     dsp,
     sampleRate,
@@ -174,7 +186,10 @@ export function createLiveSpectrumMeter(
     process(frames) {
       scratch.push(session, frames);
     },
-    take() {
+    takeLoudness() {
+      return session.takeLoudness();
+    },
+    takeSpectrum() {
       return session.takeSpectrum();
     },
     free() {
@@ -184,5 +199,23 @@ export function createLiveSpectrumMeter(
         session.free();
       }
     },
+  };
+}
+
+/**
+ * A long-term average spectrum meter for the audio thread, its arithmetic
+ * run once in Rust.
+ */
+export function createLiveSpectrumMeter(
+  dsp: Dsp,
+  sampleRate: number,
+  channels: number,
+  layout: SpectrumLayout = SPECTRUM_LAYOUT
+): LiveSpectrumMeter {
+  const pair = createLiveMeterPair(dsp, sampleRate, channels, layout);
+  return {
+    process: pair.process,
+    take: pair.takeSpectrum,
+    free: pair.free,
   };
 }

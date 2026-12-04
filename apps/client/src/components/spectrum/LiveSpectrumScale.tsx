@@ -2,6 +2,7 @@
 
 import { belongsTo, type PlaybackOwner } from "@/components/art/playing-light";
 import { LabCaption } from "@/components/loudness/LabCaption";
+import { useNowPlayingOpen } from "@/components/music-player/now-playing-context";
 import {
   useAnalysis,
   useAudibleSide,
@@ -9,7 +10,7 @@ import {
   useCurrentTrack,
   useIsPlaying,
 } from "@/components/music-player/player-hooks";
-import { curvePath } from "@/components/spectrum/spectrum-geometry";
+import { curvePathFromX, xOf } from "@/components/spectrum/spectrum-geometry";
 import {
   SpectrumScale,
   type SpectrumSize,
@@ -32,8 +33,9 @@ const SETTLED_DB = 0.5;
 
 const SIDES = ["a", "b", "mix"] as const;
 
-/** The band centres the live meter reports; the drawing takes its x from these. */
+/** The band centres the live meter reports, pre-projected onto the viewBox x axis. */
 const LIVE_HZ = spectrumBandCentres(SPECTRUM_LAYOUT);
+const LIVE_X = LIVE_HZ.map((hz) => xOf(hz).toFixed(1));
 
 /**
  * {@link SpectrumScale} with the playing audio's spectrum running over it,
@@ -84,14 +86,21 @@ export function LiveSpectrumScale({
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref);
 
+  const covered = useNowPlayingOpen();
+  const occluded = owner !== "any" && covered;
+
   const mine = owner === "any" ? current != null : belongsTo(current, owner);
-  const live = mine && isPlaying && inView;
+  const live = mine && isPlaying && inView && !occluded;
   const comparing = live && other != null;
 
   useAnalysis(live);
 
   const audibleRef = useRef<SVGPathElement>(null);
   const otherRef = useRef<SVGPathElement>(null);
+  const lastPathRef = useRef<{ audible: string; other: string }>({
+    audible: "",
+    other: "",
+  });
 
   const levelsRef = useRef<Sides<Float32Array>>({
     a: null,
@@ -100,6 +109,7 @@ export function LiveSpectrumScale({
   });
 
   useSpectrumFrames(live, (sides, dt, active) => {
+    if (!active && (!inView || occluded)) return false;
     const [floor] = window;
     let moving = false;
 
@@ -118,10 +128,20 @@ export function LiveSpectrumScale({
     if (!reduced) {
       const shown = levelsRef.current[audible];
       const behind = other ? levelsRef.current[other] : null;
-      if (shown && audibleRef.current)
-        audibleRef.current.setAttribute("d", curvePath(LIVE_HZ, shown, window));
-      if (comparing && behind && otherRef.current)
-        otherRef.current.setAttribute("d", curvePath(LIVE_HZ, behind, window));
+      if (shown && audibleRef.current) {
+        const d = curvePathFromX(LIVE_X, shown, window);
+        if (d !== lastPathRef.current.audible) {
+          lastPathRef.current.audible = d;
+          audibleRef.current.setAttribute("d", d);
+        }
+      }
+      if (comparing && behind && otherRef.current) {
+        const d = curvePathFromX(LIVE_X, behind, window);
+        if (d !== lastPathRef.current.other) {
+          lastPathRef.current.other = d;
+          otherRef.current.setAttribute("d", d);
+        }
+      }
     }
 
     return moving;

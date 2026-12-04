@@ -27,8 +27,8 @@ import { useReducedMotion } from "@workspace/ui/lib/motion";
 import { useTheme } from "@/components/theme/AppThemeProvider";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-/** The backing store's edge: low-resolution on purpose, since `.miniplayer__field` in globals.css stretches and blurs it into a continuous field. */
-const SIZE = 96;
+/** The backing store's edge: small on purpose so smooth radial gradients upscale cleanly without a per-frame CSS blur pass. */
+const SIZE = 64;
 
 /**
  * The now-playing sheet's background: the cover's own colours as large, soft
@@ -103,18 +103,17 @@ export function LavaField({ active = true }: { active?: boolean }) {
       data = new Uint8Array(liveAnalyser.frequencyBinCount);
     }
     const levels = new Float32Array(BANDS.length);
-    const minFrameMs = isCoarsePointer() ? 40 : 0;
+    const minFrameMs = isCoarsePointer() ? 40 : 33;
     let frame = 0;
+    let stopped = false;
 
     let lastT = performance.now();
     let lastDraw = -Infinity;
     const tick = (t: number) => {
+      frame = 0;
+      if (stopped || document.hidden) return;
       const dt = Math.max(0, t - lastT);
       lastT = t;
-      if (document.hidden) {
-        frame = requestAnimationFrame(tick);
-        return;
-      }
       let settled = false;
       if (playing && data && liveAnalyser) {
         liveAnalyser.getByteFrequencyData(data);
@@ -136,8 +135,30 @@ export function LavaField({ active = true }: { active?: boolean }) {
       if (!settled) frame = requestAnimationFrame(tick);
     };
 
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    const schedule = () => {
+      if (!stopped && !document.hidden && !frame) {
+        lastT = performance.now();
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else {
+        schedule();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [
     routed,
     analyser,

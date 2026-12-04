@@ -36,7 +36,7 @@ await $`cargo build --release --target wasm32-unknown-unknown`
   .cwd(CRATE)
   .env({ ...process.env, RUSTFLAGS: "-C target-feature=+simd128" });
 await $`mkdir -p ${PKG}`;
-await $`wasm-opt -Oz ${OPT_FEATURES} ${RAW} -o ${OUT}`;
+await $`wasm-opt -O3 ${OPT_FEATURES} ${RAW} -o ${OUT}`;
 
 const bytes = await Bun.file(OUT).bytes();
 const gzipped = Bun.gzipSync(bytes).byteLength;

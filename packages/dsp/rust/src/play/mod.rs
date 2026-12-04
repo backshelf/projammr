@@ -59,6 +59,7 @@ fn ramp_step(from: f32, to: f32, frames: usize) -> f32 {
     }
 }
 
+#[inline]
 fn db_to_gain(db: f32) -> f32 {
-    10f32.powf(db / 20.0)
+    (db * (std::f32::consts::LN_10 / 20.0)).exp()
 }

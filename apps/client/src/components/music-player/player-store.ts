@@ -674,31 +674,53 @@ export function createPlayerStore({
   }
 
   let frame = 0;
+  let visibilityCleanup: (() => void) | null = null;
 
   function stopProgressLoop() {
+    visibilityCleanup?.();
+    visibilityCleanup = null;
     if (!frame) return;
     cancelAnimationFrame(frame);
     frame = 0;
   }
 
-  // On coarse touch devices (including 120Hz phones), capping playhead writes
-  // to ~30fps keeps scrubbers and clocks smooth while cutting DOM work 2–4x.
-  const COARSE_FRAME_MS = 33;
+  // Capping playhead DOM writes to ~30 fps keeps scrubbers and clocks smooth
+  // across 60–120 Hz displays while cutting per-frame DOM work 2–4x.
+  const PROGRESS_FRAME_MS = 33;
 
   function startProgressLoop() {
-    if (frame) return;
+    if (frame || visibilityCleanup) return;
     let lastEmit = -Infinity;
     const tick = (now: number) => {
-      if (
-        !document.hidden &&
-        (!isCoarsePointer() || now - lastEmit >= COARSE_FRAME_MS)
-      ) {
+      frame = 0;
+      if (document.hidden) return;
+      if (now - lastEmit >= PROGRESS_FRAME_MS) {
         lastEmit = now;
         emitProgress(engine.time);
       }
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
+    const schedule = () => {
+      if (!document.hidden && !frame) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else {
+        schedule();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+      visibilityCleanup = () =>
+        document.removeEventListener("visibilitychange", onVisibility);
+    }
+    schedule();
   }
 
   const engine: AudioEngine =

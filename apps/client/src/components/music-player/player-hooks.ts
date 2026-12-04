@@ -225,21 +225,24 @@ export const useRoutedNotice = (): RoutedNoticeReason | null => {
  * Anything that needs the position at event time reads
  * `useMusicPlayerStore().getProgress()` instead.
  */
-export function useProgressFrames(draw: (seconds: number) => void) {
+export function useProgressFrames(
+  draw: (seconds: number) => void,
+  active = true
+) {
   const store = useMusicPlayerStore();
   const drawRef = useLatestRef(draw);
 
-  // Layout, not passive, so a remount paints the position before the browser
-  // shows the empty readout. It calls this render's `draw` directly: the ref
-  // only catches up in a passive effect, after this one.
+  // Layout, not passive, so a remount or reveal paints the position before the
+  // browser shows the empty or stale readout. It calls this render's `draw`
+  // directly: the ref only catches up in a passive effect, after this one.
   useLayoutEffect(() => {
-    draw(store.getProgress());
+    if (active) draw(store.getProgress());
   });
 
-  useEffect(
-    () => store.subscribeProgress((seconds) => drawRef.current(seconds)),
-    [store, drawRef]
-  );
+  useEffect(() => {
+    if (!active) return;
+    return store.subscribeProgress((seconds) => drawRef.current(seconds));
+  }, [store, drawRef, active]);
 }
 
 /** Sets a text node only when it changed; a draw runs every frame but the

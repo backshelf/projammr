@@ -36,6 +36,8 @@ export type AudioOutputs = {
   open: () => Promise<AudioOutput | null>;
   /** The output once opened, for synchronous readers. */
   readonly current: AudioOutput | null;
+  /** Suspends the audio context while playback is paused so the audio thread sleeps. */
+  suspend: () => void;
   close: () => void;
 };
 
@@ -93,6 +95,11 @@ export function createAudioOutput(): AudioOutputs {
     },
     get current() {
       return current;
+    },
+    suspend() {
+      if (current && current.ctx.state === "running") {
+        void current.ctx.suspend?.().catch(() => {});
+      }
     },
     close() {
       if (current) void current.ctx.close().catch(() => {});

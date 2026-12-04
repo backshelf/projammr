@@ -68,7 +68,7 @@ function PlayerDeck({
   detached: boolean;
   className?: string;
 }) {
-  const { setOpen, setView } = useNowPlaying();
+  const { open: nowPlayingOpen, setOpen, setView } = useNowPlaying();
   const labAltering = useLabAltering();
   const { speed } = useLabSettings();
   const upcoming = useUpcoming();
@@ -208,7 +208,7 @@ function PlayerDeck({
           </button>
         </div>
       ) : (
-        <Scrub size={"card"} />
+        <Scrub size={"card"} active={!nowPlayingOpen} />
       )}
 
       {/* Row 3: 3-zone symmetric studio transport — Play stays dead-centre. */}

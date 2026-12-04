@@ -52,7 +52,6 @@ pub struct Stretcher {
     earlier_weight: Vec<f32>,
 
     fft_in: Vec<f32>,
-    spectrum: Vec<Complex>,
     fft_out: Vec<f32>,
     scratch: Vec<Complex>,
 
@@ -65,13 +64,17 @@ pub struct Stretcher {
     /// Whether the last hop ran the vocoder, so its phases carry on.
     vocoding: bool,
 
-    magnitudes: [Vec<f32>; CHANNELS],
-    phases: [Vec<f32>; CHANNELS],
-    previous_phases: [Vec<f32>; CHANNELS],
-    output_phases: [Vec<f32>; CHANNELS],
+    /// Raw forward-FFT spectra for this hop, the previous hop, and the
+    /// previous/current synthesised spectrum. Identity phase locking rotates
+    /// non-peak bins directly by their peak's complex phasor, avoiding
+    /// per-bin `atan2`/`sin`/`cos` calls.
+    in_spectrum: [Vec<Complex>; CHANNELS],
+    prev_in_spectrum: [Vec<Complex>; CHANNELS],
+    out_spectrum: [Vec<Complex>; CHANNELS],
     magnitude_sum: Vec<f32>,
     previous_magnitude_sum: Vec<f32>,
     peaks: Vec<usize>,
+    peak_rotations: Vec<Complex>,
     flux: [f32; FLUX_HISTORY],
     flux_count: usize,
     flux_next: usize,
@@ -105,6 +108,7 @@ impl Stretcher {
             .get_scratch_len()
             .max(fft.inverse.get_scratch_len());
         let bins = || vec![0.0; BINS];
+        let complex_bins = || vec![Complex::default(); BINS];
         let mut stretcher = Self {
             ratio: 1.0,
             analysis: window::sqrt_hann(FRAME),
@@ -115,7 +119,6 @@ impl Stretcher {
             frame_weight,
             earlier_weight,
             fft_in: vec![0.0; FRAME],
-            spectrum: vec![Complex::default(); BINS],
             fft_out: vec![0.0; FRAME],
             scratch: vec![Complex::default(); scratch_len],
             fft,
@@ -124,13 +127,13 @@ impl Stretcher {
             read_pos: 0.0,
             advance: HOP as f64,
             vocoding: false,
-            magnitudes: [bins(), bins()],
-            phases: [bins(), bins()],
-            previous_phases: [bins(), bins()],
-            output_phases: [bins(), bins()],
+            in_spectrum: [complex_bins(), complex_bins()],
+            prev_in_spectrum: [complex_bins(), complex_bins()],
+            out_spectrum: [complex_bins(), complex_bins()],
             magnitude_sum: bins(),
             previous_magnitude_sum: bins(),
             peaks: Vec::with_capacity(BINS),
+            peak_rotations: Vec::with_capacity(BINS),
             flux: [0.0; FLUX_HISTORY],
             flux_count: 0,
             flux_next: 0,
@@ -163,8 +166,10 @@ impl Stretcher {
         self.read_pos = 0.0;
         self.vocoding = false;
         self.flux_count = 0;
-        for buffer in self.overlap.iter_mut() {
-            buffer.fill(0.0);
+        for c in 0..CHANNELS {
+            self.overlap[c].fill(0.0);
+            self.prev_in_spectrum[c].fill(Complex::default());
+            self.out_spectrum[c].fill(Complex::default());
         }
         self.weight.fill(0.0);
     }
@@ -264,14 +269,11 @@ impl Stretcher {
             // Only fails on mismatched lengths, which the buffers rule out.
             let _ = self.fft.forward.process_with_scratch(
                 &mut self.fft_in,
-                &mut self.spectrum,
+                &mut self.in_spectrum[c],
                 &mut self.scratch,
             );
-            for (k, bin) in self.spectrum.iter().enumerate() {
-                let (magnitude, phase) = bin.to_polar();
-                self.magnitudes[c][k] = magnitude;
-                self.phases[c][k] = phase;
-                self.magnitude_sum[k] += magnitude;
+            for (sum, bin) in self.magnitude_sum.iter_mut().zip(&self.in_spectrum[c]) {
+                *sum += bin.norm();
             }
         }
     }
@@ -303,8 +305,10 @@ impl Stretcher {
         transient
     }
 
-    /// Sets the output phases for this frame from the analysis phases and the
-    /// analysis hop actually taken since the last frame.
+    /// Sets the output spectra for this frame from the analysis spectra and
+    /// the analysis hop actually taken since the last frame. Peak bins advance
+    /// by their true frequency; every other bin is rotated by its nearest
+    /// peak's complex phasor so only peak bins evaluate trig functions.
     fn lock_phases(&mut self, reset: bool, hop: f32) {
         self.peaks.clear();
         let m = &self.magnitude_sum;
@@ -316,45 +320,55 @@ impl Stretcher {
 
         let bin_hz = std::f32::consts::TAU / FRAME as f32;
         for c in 0..CHANNELS {
-            let (phases, output) = (&self.phases[c], &mut self.output_phases[c]);
+            let input = &self.in_spectrum[c];
+            let prev_in = &mut self.prev_in_spectrum[c];
+            let output = &mut self.out_spectrum[c];
             if reset || self.peaks.is_empty() {
-                output.copy_from_slice(phases);
+                output.copy_from_slice(input);
             } else {
+                self.peak_rotations.clear();
                 for &k in &self.peaks {
+                    let curr_phase = input[k].im.atan2(input[k].re);
+                    let prev_phase = prev_in[k].im.atan2(prev_in[k].re);
+                    let prev_out_phase = output[k].im.atan2(output[k].re);
                     let omega = bin_hz * k as f32;
-                    let deviation = principal(phases[k] - self.previous_phases[c][k] - omega * hop);
+                    let deviation = principal(curr_phase - prev_phase - omega * hop);
                     let frequency = omega + deviation / hop;
-                    output[k] = principal(output[k] + frequency * HOP as f32);
+                    let target_phase = principal(prev_out_phase + frequency * HOP as f32);
+                    let (sin, cos) = (target_phase - curr_phase).sin_cos();
+                    self.peak_rotations.push(Complex::new(cos, sin));
                 }
                 let mut p = 0;
                 for k in 0..BINS {
                     while p + 1 < self.peaks.len() && 2 * k > self.peaks[p] + self.peaks[p + 1] {
                         p += 1;
                     }
-                    let peak = self.peaks[p];
-                    if peak != k {
-                        output[k] = principal(output[peak] + phases[k] - phases[peak]);
-                    }
+                    let rot = self.peak_rotations[p];
+                    let bin = input[k];
+                    output[k] = Complex::new(
+                        bin.re * rot.re - bin.im * rot.im,
+                        bin.re * rot.im + bin.im * rot.re,
+                    );
                 }
             }
-            self.previous_phases[c].copy_from_slice(phases);
+            // The Nyquist bin of an even-length frame is real.
+            output[BINS - 1].im = 0.0;
+            prev_in.copy_from_slice(input);
         }
     }
 
     fn synthesise(&mut self) {
         for c in 0..CHANNELS {
-            for (k, bin) in self.spectrum.iter_mut().enumerate() {
-                *bin = Complex::from_polar(self.magnitudes[c][k], self.output_phases[c][k]);
-            }
-            // The Nyquist bin of an even-length frame is real.
-            self.spectrum[BINS - 1].im = 0.0;
             let _ = self.fft.inverse.process_with_scratch(
-                &mut self.spectrum,
+                &mut self.out_spectrum[c],
                 &mut self.fft_out,
                 &mut self.scratch,
             );
-            for (i, sample) in self.fft_out.iter().enumerate() {
-                self.overlap[c][i] += sample * self.synthesis[i];
+            for (ov, (sample, syn)) in self.overlap[c]
+                .iter_mut()
+                .zip(self.fft_out.iter().zip(&self.synthesis))
+            {
+                *ov += sample * syn;
             }
         }
         for (weight, add) in self.weight.iter_mut().zip(&self.frame_weight) {

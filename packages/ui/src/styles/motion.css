@@ -16,14 +16,12 @@
   --art-opacity: 0.85;
 }
 
-/* The blur and the colour live on a tone layer the size of the masthead, and
-   the image on a field layer inside it, 150% of the masthead each way, so the
-   drift can travel without pulling an edge into view. The drift moves the
-   field with `translate`, which the compositor animates without repainting,
-   where shifting `background-position` repainted and re-blurred the whole
-   field every frame. The tone layer clips the field before it blurs, so the
-   colour still softens toward the masthead's edges as it did when the image
-   was the masthead's own background.
+/* The tone layer clips the oversized field and carries the resting opacity
+   (multiplying with Motion's entrance/scroll opacity on the frame above).
+   The blur and saturation live on `.masthead__field` itself — the same element
+   that animates `translate` — so the browser rasterises the blurred artwork
+   once into a cached texture and translates it on the compositor instead of
+   re-running a 64px Gaussian blur across the masthead every frame.
 
    A translate of -p/3 on a 150% layer lands the image exactly where
    `background-position: p` did on a 150%-sized background, so the waypoints
@@ -34,7 +32,6 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  filter: blur(var(--art-blur)) saturate(var(--art-sat-mid));
   /* The art's resting light. The frame above it is Motion's — the entrance
      and the scroll write its opacity — so the two multiply and neither has to
      know about the other. The transition carries the playing state's step up
@@ -51,6 +48,8 @@
   height: 150%;
   background-size: 100% 100%;
   translate: -12.667% -11.333%;
+  filter: blur(var(--art-blur)) saturate(var(--art-sat-mid));
+  will-change: transform;
 }
 
 .dark .masthead__art {
@@ -247,11 +246,11 @@
   );
 }
 
-/* The lava field draws at 96 px and is stretched over the sheet, so the blur
-   is what turns five gradients into a continuous field. */
+/* The lava field paints smooth bell-curve radial gradients onto a small
+   canvas and lets the GPU's bilinear upscaler stretch it into a continuous
+   field without a per-frame full-viewport CSS blur pass. */
 .miniplayer__field {
-  filter: blur(40px) saturate(1.3);
-  transform: scale(1.2); /* keep the blur's soft edges outside the surface */
+  transform: scale(1.12);
 }
 
 /* The status pie fills to its percentage rather than appearing at it. It is
@@ -296,6 +295,7 @@
     animation: none;
   }
 
+  .masthead__field,
   .wash::after,
   .grain-surface::after {
     will-change: auto;
@@ -306,6 +306,18 @@
   }
 }
 
+/* Pause ambient animations on the occluded page behind the full-screen player. */
+body[data-now-playing]
+  :is(
+    .masthead__field,
+    .wash__lobe--deep,
+    .wash__lobe--lift,
+    .wash::after,
+    .grain-surface::after
+  ) {
+  animation-play-state: paused;
+}
+
 /* Ambient art motion off (`data-ambient` on <html>): the resting art and a
    still wash, as reduced motion shows them, with every other motion left
    alone. The phone rule above holds whatever the attribute says, so `on`
@@ -313,6 +325,7 @@
 :root[data-ambient="off"]
   :is(.masthead__field, .wash__lobe--deep, .wash__lobe--lift) {
   animation: none;
+  will-change: auto;
 }
 
 :root[data-ambient="off"] :is(.wash, .grain-surface)::after {

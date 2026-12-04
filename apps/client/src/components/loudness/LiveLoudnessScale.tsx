@@ -11,6 +11,7 @@ import {
   type LiveSides,
 } from "@/components/loudness/use-loudness-frames";
 import { LabCaption } from "@/components/loudness/LabCaption";
+import { useNowPlayingOpen } from "@/components/music-player/now-playing-context";
 import {
   useAnalysis,
   useAudibleSide,
@@ -137,7 +138,9 @@ export function LiveLoudnessScale({
     return () => observer.disconnect();
   }, []);
 
-  const visibleLive = live && visible;
+  const covered = useNowPlayingOpen();
+  const occluded = owner !== "any" && covered;
+  const visibleLive = live && visible && !occluded;
 
   useAnalysis(live);
 
@@ -155,7 +158,7 @@ export function LiveLoudnessScale({
   });
 
   useLoudnessFrames(visibleLive, (sides: LiveSides, dt, active) => {
-    if (!active && !visible) return false;
+    if (!active && (!visible || occluded)) return false;
     const s = stateRef.current;
     let moving = false;
 

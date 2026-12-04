@@ -4,6 +4,7 @@ import {
   playbackState,
   type PlaybackOwner,
 } from "@/components/art/playing-light";
+import { useNowPlayingOpen } from "@/components/music-player/now-playing-context";
 import {
   PlayerStoreContext,
   useAnalyser,
@@ -27,6 +28,7 @@ function LiveMastheadDitherBound({
   const isPlaying = useIsPlaying();
   const routed = useRouted();
   const analyser = useAnalyser();
+  const covered = useNowPlayingOpen();
 
   const ownerPlaying = playbackState(current, isPlaying, owner) === "playing";
   // Request Web Audio routing once this page's own record is actively playing
@@ -34,7 +36,7 @@ function LiveMastheadDitherBound({
   useAnalysis(ownerPlaying);
   const sampleBands = useDitherBandSampler(
     current?.trackAudio?.id ?? null,
-    ownerPlaying && !routed
+    ownerPlaying && !routed && !covered
   );
 
   return (
@@ -43,6 +45,7 @@ function LiveMastheadDitherBound({
       analyser={routed ? analyser : null}
       sampleBands={routed ? null : sampleBands}
       playing={ownerPlaying}
+      active={!covered}
     />
   );
 }

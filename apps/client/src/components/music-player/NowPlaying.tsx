@@ -103,10 +103,10 @@ const CONTENT = cn(
 /** Studio hairline pill shared across the sheet header action and mode bar. */
 const STUDIO_PILL = cn(
   "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs border border-rule-strong",
-  "bg-[color-mix(in_oklab,var(--paper)_48%,transparent)] px-2.5 font-mono text-micro text-ink-soft backdrop-blur-xs motion-ink",
+  "bg-[color-mix(in_oklab,var(--paper)_68%,transparent)] px-2.5 font-mono text-micro text-ink-soft motion-ink",
   "hover:border-ink-faint hover:text-ink",
   "focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
-  "aria-pressed:border-[color-mix(in_oklab,var(--art)_55%,transparent)] aria-pressed:bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_20%)] aria-pressed:text-ink",
+  "aria-pressed:border-[color-mix(in_oklab,var(--art)_55%,transparent)] aria-pressed:bg-[color-mix(in_oklab,var(--paper)_78%,var(--art)_20%)] aria-pressed:text-ink",
   "coarse:min-h-11 [&_svg]:size-3.5"
 );
 
@@ -625,6 +625,7 @@ export default function NowPlaying() {
         showCloseButton={false}
         aria-describedby={undefined}
         entrance={fromCover ? "fade" : "slide"}
+        overlayClassName={"supports-backdrop-filter:backdrop-blur-none"}
         className={SHEET}
         style={art}
       >

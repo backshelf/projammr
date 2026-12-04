@@ -27,6 +27,8 @@ export type HybridEngineDeps = {
   createPlain: (events: AudioEngineEvents) => ElementEngine;
   /** The Lab; created on first engagement, rejecting with `LabUnavailable`. */
   createLab: (events: AudioEngineEvents) => Promise<LabEngine>;
+  /** Suspends the shared audio context while playback is paused. */
+  suspend?: () => void;
   /** Releases what the two engines share, once both are destroyed. */
   destroy?: () => void;
 };
@@ -187,6 +189,7 @@ export function createHybridEngine(
       // download began: a six-second download moves the playhead six seconds.
       const now: Handover = { position: plain.time, playing: plain.playing };
       live = "lab";
+      plain.setMeterMuted?.(true);
       engine.start(now, HANDOVER_RAMP_SECONDS);
       plain.fadeOut(HANDOVER_RAMP_SECONDS);
       events.labState?.({ phase: "live", source: engine.source });
@@ -352,6 +355,7 @@ export function createHybridEngine(
   function handBack(at: Handover | null, seconds: number) {
     if (live !== "lab" || !lab) return;
     live = "plain";
+    plain.setMeterMuted?.(false);
     syncPrepared();
     if (at) {
       plain.seek(at.position);
@@ -397,11 +401,15 @@ export function createHybridEngine(
       else if (wasLab) events.labState?.({ phase: "off" });
     },
     play: () => onLive(plain.play, (engine) => engine.play()),
-    pause: () => onLive(plain.pause, (engine) => engine.pause()),
+    pause: () => {
+      onLive(plain.pause, (engine) => engine.pause());
+      deps.suspend?.();
+    },
     stop() {
       if (fallBack()) events.labState?.({ phase: "off" });
       source = null;
       plain.stop();
+      deps.suspend?.();
     },
     seek: (seconds) =>
       onLive(

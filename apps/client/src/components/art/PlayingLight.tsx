@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useNowPlayingOpen } from "@/components/music-player/now-playing-context";
 import {
   useAudibleSide,
   useCurrentTrack,
@@ -56,6 +57,7 @@ export function PlayingLight({ owner }: { owner: PlaybackOwner }) {
   const audible = useAudibleSide();
   const reduced = useReducedMotion();
   const { artBreathes } = useVisualsPolicy();
+  const covered = useNowPlayingOpen();
   const state = playbackState(current, isPlaying, owner);
   const markerRef = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(true);
@@ -83,10 +85,17 @@ export function PlayingLight({ owner }: { owner: PlaybackOwner }) {
     return () => observer.disconnect();
   }, []);
 
-  const breathing = state === "playing" && !reduced && artBreathes && visible;
+  const breathing =
+    state === "playing" && !reduced && artBreathes && visible && !covered;
   // Starts mid-swing, at the rest level, so the breath begins where the
   // stylesheet's playing brightness already is.
-  const levelsRef = useRef({ art: 0.5, haze: 0.5 });
+  const levelsRef = useRef({
+    art: 0.5,
+    haze: 0.5,
+    sinceWrite: 0,
+    lastArt: "",
+    lastHaze: "",
+  });
   // The two elements the breath writes, and the theme's swing curve, looked up
   // outside the per-frame callback rather than traversing the DOM at 60fps.
   const targetsRef = useRef<{
@@ -120,7 +129,7 @@ export function PlayingLight({ owner }: { owner: PlaybackOwner }) {
     targetsRef.current = { art, haze };
     // Set the smoothing transitions once per active breathing window instead
     // of writing style properties every frame.
-    art?.style.setProperty("transition", "opacity 200ms linear");
+    art?.style.setProperty("transition", "opacity 80ms linear");
     // The lobe keeps this transition after the breath stops, so it eases back
     // to full as slowly as it moved.
     haze?.style.setProperty("transition", "opacity 1.2s linear");
@@ -137,7 +146,7 @@ export function PlayingLight({ owner }: { owner: PlaybackOwner }) {
       targets.art = container.querySelector<HTMLElement>(".masthead__tone");
       targets.haze = container.querySelector<HTMLElement>(".wash__lobe--deep");
       if (active) {
-        targets.art?.style.setProperty("transition", "opacity 200ms linear");
+        targets.art?.style.setProperty("transition", "opacity 80ms linear");
         targets.haze?.style.setProperty("transition", "opacity 1.2s linear");
       }
     }
@@ -148,7 +157,13 @@ export function PlayingLight({ owner }: { owner: PlaybackOwner }) {
       art.style.removeProperty("opacity");
       art.style.removeProperty("transition");
       haze?.style.removeProperty("opacity");
-      levelsRef.current = { art: 0.5, haze: 0.5 };
+      levelsRef.current = {
+        art: 0.5,
+        haze: 0.5,
+        sinceWrite: 0,
+        lastArt: "",
+        lastHaze: "",
+      };
       return false;
     }
 
@@ -158,14 +173,23 @@ export function PlayingLight({ owner }: { owner: PlaybackOwner }) {
     const l = levelsRef.current;
     l.art = follow(l.art, energy, dt, ART);
     l.haze = follow(l.haze, energy, dt, HAZE);
+    l.sinceWrite += dt;
+    if (l.sinceWrite < 50) return;
+    l.sinceWrite = 0;
 
     const swing = swingRef.current;
-    const opacity = swing.rest + (l.art - 0.5) * swing.range;
-    art.style.setProperty("opacity", opacity.toFixed(3));
-    haze?.style.setProperty(
-      "opacity",
-      (1 - swing.haze + l.haze * swing.haze).toFixed(3)
-    );
+    const artVal = (swing.rest + (l.art - 0.5) * swing.range).toFixed(3);
+    if (artVal !== l.lastArt) {
+      l.lastArt = artVal;
+      art.style.setProperty("opacity", artVal);
+    }
+    if (haze) {
+      const hazeVal = (1 - swing.haze + l.haze * swing.haze).toFixed(3);
+      if (hazeVal !== l.lastHaze) {
+        l.lastHaze = hazeVal;
+        haze.style.setProperty("opacity", hazeVal);
+      }
+    }
   });
 
   return <span ref={markerRef} aria-hidden style={{ display: "none" }} />;

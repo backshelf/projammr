@@ -26,6 +26,7 @@ export function createBrowserEngine(events: AudioEngineEvents): AudioEngine {
         requestCopy: requestLabCopy,
       });
     },
+    suspend: () => output.suspend(),
     destroy: () => output.close(),
   });
 }

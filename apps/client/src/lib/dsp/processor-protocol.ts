@@ -30,7 +30,10 @@ export type PlayerRoleOptions = {
 
 export type DspProcessorOptions = MeterRoleOptions | PlayerRoleOptions;
 
-/** What a `"meter"`-role node posts: a loudness frame every 10 ms, a spectrum frame every hop. */
+/** Commands the main thread sends a `"meter"`-role node. */
+export type MeterCommand = { type: "active"; active: boolean };
+
+/** What a `"meter"`-role node posts: loudness frames (throttled for display) and a spectrum frame per hop. */
 export type MeterMessage =
   | { type: "loudness"; frame: LoudnessHop }
   | { type: "spectrum"; db: Float32Array };

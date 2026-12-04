@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   areaPath,
   curvePath,
+  curvePathFromX,
   envelopePath,
   fillToLevelPath,
   VIEW_HEIGHT,
@@ -31,6 +32,13 @@ describe("spectrum-geometry", () => {
     expect(d.startsWith("M")).toBe(true);
     expect(d.match(/L/g)).toHaveLength(HZ.length - 1);
     expect(curvePath([], [], WINDOW)).toBe("");
+    expect(
+      curvePathFromX(
+        HZ.map((hz) => xOf(hz).toFixed(1)),
+        DB,
+        WINDOW
+      )
+    ).toBe(d);
   });
 
   it("closes areaPath to the floor at both ends and returns empty for no bands", () => {

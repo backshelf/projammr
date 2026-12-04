@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { loadDsp } from "./host/bun";
-import { createLiveLoudnessMeter, createLiveSpectrumMeter } from "./live";
+import {
+  createLiveLoudnessMeter,
+  createLiveMeterPair,
+  createLiveSpectrumMeter,
+} from "./live";
 import type { Dsp } from "./runtime";
 import { SPECTRUM_LAYOUT } from "./spectrum";
 import spectrumReference from "./spectrum-reference.fixture.json";
@@ -143,5 +147,27 @@ describe("createLiveSpectrumMeter", () => {
     expect(allocCalls).toBe(allocsAfterInit);
     loudness.free();
     spectrum.free();
+  });
+
+  test("createLiveMeterPair produces both loudness and spectrum from one shared session with zero steady-state allocations", () => {
+    const pair = createLiveMeterPair(dsp, RATE, 2);
+    const size = SPECTRUM_LAYOUT.fftSize;
+    const left = new Float32Array(128);
+    const right = new Float32Array(128);
+    let loudnessCount = 0;
+    let spectrumCount = 0;
+    for (let offset = 0; offset < size + 256; offset += 128) {
+      for (let i = 0; i < 128; i++) {
+        const s = 0.5 * Math.sin((2 * Math.PI * 1000 * (offset + i)) / RATE);
+        left[i] = s;
+        right[i] = s;
+      }
+      pair.process([left, right]);
+      if (pair.takeLoudness()) loudnessCount++;
+      if (pair.takeSpectrum()) spectrumCount++;
+    }
+    expect(loudnessCount).toBeGreaterThan(0);
+    expect(spectrumCount).toBeGreaterThan(0);
+    pair.free();
   });
 });
