@@ -1,10 +1,12 @@
+import { availableParallelism } from "node:os";
+
 /**
  * Runs a test command with a whole-run wall-clock timeout so a leaked handle
  * or stalled worker cannot hang the suite indefinitely. Stdout and stderr
  * stream directly to the caller's terminal.
  *
  * Usage:
- *   bun scripts/run-tests.ts [--label=name] [--timeout-ms=300000] [--pool-max=8] -- <cmd...>
+ *   bun scripts/run-tests.ts [--label=name] [--timeout-ms=300000] [--pool-max=8] [--max-workers=8] -- <cmd...>
  */
 
 const DEFAULT_TIMEOUT_MS = 300_000;
@@ -13,11 +15,13 @@ function parseArgs(argv: string[]): {
   label: string;
   timeoutMs: number;
   poolMax?: number;
+  maxWorkers?: number;
   command: string[];
 } {
   let label = "tests";
   let timeoutMs = DEFAULT_TIMEOUT_MS;
   let poolMax: number | undefined;
+  let maxWorkers: number | undefined;
   const sep = argv.indexOf("--");
   const flagArgs = sep === -1 ? [] : argv.slice(0, sep);
   const command = sep === -1 ? argv : argv.slice(sep + 1);
@@ -37,6 +41,12 @@ function parseArgs(argv: string[]): {
         throw new Error(`Invalid --pool-max value: ${arg}`);
       }
       poolMax = parsed;
+    } else if (arg.startsWith("--max-workers=")) {
+      const parsed = Number(arg.slice("--max-workers=".length));
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        throw new Error(`Invalid --max-workers value: ${arg}`);
+      }
+      maxWorkers = parsed;
     } else {
       throw new Error(`Unknown flag: ${arg}`);
     }
@@ -46,7 +56,7 @@ function parseArgs(argv: string[]): {
     throw new Error("Missing command after --");
   }
 
-  return { label, timeoutMs, poolMax, command };
+  return { label, timeoutMs, poolMax, maxWorkers, command };
 }
 
 function killTree(proc: Bun.Subprocess): void {
@@ -66,10 +76,17 @@ function killTree(proc: Bun.Subprocess): void {
   }
 }
 
-const { label, timeoutMs, poolMax, command } = parseArgs(process.argv.slice(2));
+const { label, timeoutMs, poolMax, maxWorkers, command } = parseArgs(
+  process.argv.slice(2)
+);
+const args = [...command.slice(1)];
+if (maxWorkers !== undefined && command[0] === "bun" && args[0] === "test") {
+  const workers = Math.max(1, Math.min(availableParallelism(), maxWorkers));
+  args.splice(1, 0, `--parallel=${workers}`);
+}
 const resolved = [
   command[0] === "bun" ? process.execPath : command[0]!,
-  ...command.slice(1),
+  ...args,
 ];
 
 const env: Record<string, string | undefined> = { ...process.env };

@@ -150,6 +150,7 @@ ENV GOMEMLIMIT=1400MiB \
 # layers. `packages/dsp` copies only its manifest and TS source (its Rust crate
 # stays in `build-dsp`).
 COPY packages/typescript-config packages/typescript-config
+COPY packages/media packages/media
 COPY packages/security-headers packages/security-headers
 COPY packages/session-diff packages/session-diff
 COPY packages/settings packages/settings
