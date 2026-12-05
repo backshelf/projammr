@@ -487,8 +487,9 @@ mod linux {
     use std::process::Command;
 
     use super::linux_parse::{
-        parse_hyprctl_clients, parse_sway_tree, parse_wmctrl_output, parse_xprop_client_list,
-        parse_xprop_window, wine_exe_from_cmdline,
+        X11WindowCache, parse_hyprctl_clients, parse_sway_tree, parse_wmctrl_output,
+        parse_xprop_active_window, parse_xprop_client_list, parse_xprop_window,
+        wine_exe_from_cmdline,
     };
     use super::{Window, owner_from_exe_path};
 

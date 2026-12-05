@@ -10,10 +10,7 @@
       // Operator scripts and parallel test files
       // (`test:parallel` runs `bun test` through `scripts/run-tests.ts`, so
       // knip's bun-test plugin only discovers the explicit paths in `test:serial`).
-      "entry": [
-        "scripts/*.{ts,mjs}",
-        "src/**/*.test.ts",
-      ],
+      "entry": ["scripts/*.{ts,mjs}", "src/**/*.test.ts"],
     },
     "apps/dit-app": {
       // The theme script index.html loads before React. knip finds the Vite config,
@@ -31,9 +28,13 @@
       ],
     },
     "apps/client": {
-      // The service worker the browser registers by URL, and the Turbopack loader
-      // next.config.ts names by path.
-      "entry": ["public/sw.js", "turbopack/*.cjs"],
+      // The service worker the browser registers by URL, the Turbopack loader
+      // next.config.ts names by path, and the AudioWorklet built by scripts/build-worklet.ts.
+      "entry": [
+        "public/sw.js",
+        "turbopack/*.cjs",
+        "src/lib/dsp/processor.worklet.ts",
+      ],
       "ignoreDependencies": [
         // Loaded by name from postcss.config.mjs, which re-exports @workspace/ui's config.
         "@tailwindcss/postcss",

@@ -342,11 +342,16 @@ struct Open(Arc<AtomicUsize>);
 impl Open {
     /// Counts a connection, unless `max` are already open.
     fn take(open: &Arc<AtomicUsize>, max: usize) -> Option<Open> {
-        open.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
-            (count < max).then_some(count + 1)
-        })
-        .ok()
-        .map(|_| Open(open.clone()))
+        let mut count = open.load(Ordering::SeqCst);
+        loop {
+            if count >= max {
+                return None;
+            }
+            match open.compare_exchange_weak(count, count + 1, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return Some(Open(open.clone())),
+                Err(actual) => count = actual,
+            }
+        }
     }
 }
 

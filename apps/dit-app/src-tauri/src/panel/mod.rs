@@ -60,12 +60,19 @@ impl PanelState {
 
     /// Ends one folder-picker hold; returns `true` when the last hold ends and the panel should take focus again.
     fn end_picking(&self) -> bool {
-        let previous = self
-            .picking_folder
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
-                Some(count.saturating_sub(1))
-            })
-            .unwrap_or(0);
+        let mut previous = self.picking_folder.load(Ordering::SeqCst);
+        loop {
+            let next = previous.saturating_sub(1);
+            match self.picking_folder.compare_exchange_weak(
+                previous,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break,
+                Err(actual) => previous = actual,
+            }
+        }
         previous == 1 && self.restore_after_pick.swap(false, Ordering::SeqCst)
     }
 
