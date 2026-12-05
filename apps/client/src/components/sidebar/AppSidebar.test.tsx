@@ -14,9 +14,7 @@ mock.module("@/lib/session", () => ({
 }));
 mock.module("@/lib/server-data", () => ({
   cachedShellData: () => never(),
-}));
-mock.module("@/components/sidebar/sidebar-reads", () => ({
-  cachedSidebarProjectToday: () => never(),
+  cachedProjectToday: () => never(),
 }));
 mock.module("@/components/music-player/MusicPlayer", () => ({
   MusicPlayer: () => null,

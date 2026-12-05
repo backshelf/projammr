@@ -322,7 +322,7 @@ function specKey<T extends FieldValues>(spec: FieldSpec<T>): string {
   }
 }
 
-function disclosureHasError<T extends FieldValues>(
+export function disclosureHasError<T extends FieldValues>(
   fields: FieldSpec<T>[],
   errors: Record<string, unknown>
 ): boolean {
@@ -330,7 +330,12 @@ function disclosureHasError<T extends FieldValues>(
     if (spec.kind === "pair" || spec.kind === "disclosure") {
       return disclosureHasError(spec.fields, errors);
     }
-    if (spec.kind === "custom") return false;
+    if (spec.kind === "custom") {
+      return (
+        errors[spec.key] != null ||
+        Object.keys(errors).some((key) => key.startsWith(`${spec.key}.`))
+      );
+    }
     return errors[spec.name as string] != null;
   });
 }

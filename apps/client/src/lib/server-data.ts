@@ -22,6 +22,7 @@ import {
   invalidateCachedInstance,
   readCachedInstance,
 } from "@/lib/instance-cache";
+import { parseId } from "@/lib/route-pattern";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type {
@@ -149,5 +150,5 @@ export const cachedShellData = cache(async () => {
 
 export async function currentProjectIdCookie() {
   const cookieStore = await cookies();
-  return Number(cookieStore.get("currentProject")?.value ?? 0);
+  return parseId(cookieStore.get("currentProject")?.value ?? "") ?? 0;
 }

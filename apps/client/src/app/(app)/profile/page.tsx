@@ -3,6 +3,7 @@ import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { getMyHeatmap } from "@/actions/me";
 import { cachedFormatters } from "@/lib/formatters";
 import { hasSaves, yearHeatmapQuery } from "@/lib/heatmap-range";
+import { loaded } from "@/lib/loaded";
 import { cachedInstance, cachedMe } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -29,12 +30,7 @@ export default async function Page() {
     ),
     cachedInstance(),
   ]);
-  if (isActionError(me)) {
-    if (me.status === 401) {
-      redirect("/auth/recover?next=%2Fprofile");
-    }
-    redirect("/");
-  }
+  loaded(me);
 
   // An instance this page could not read is assumed to have mail: the mailed
   // paths fail loudly and recoverably, where the no-mail paths would ask for a

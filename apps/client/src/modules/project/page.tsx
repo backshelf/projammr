@@ -101,6 +101,8 @@ export default async function ProjectPage({
 
   const project = loaded(projectResult);
 
+  const view = query.view === "board" ? "board" : "list";
+
   // The byline, the collections table and the members rail all fetch behind
   // their own boundaries, so the masthead paints without waiting on them.
   const statusesPromise = cachedStatuses(projectId);
@@ -108,9 +110,12 @@ export default async function ProjectPage({
   // feed deliberately does not.
   const collectionsPromise = cachedCollectionSummaries(projectId);
   const labelsPromise = cachedLabels(projectId);
-  const collectionsPagePromise = getCollectionsPageForProject(projectId, {
-    pageSize: settings.values["tables.rowsPerLoad"],
-  });
+  const collectionsPagePromise =
+    view === "board"
+      ? undefined
+      : getCollectionsPageForProject(projectId, {
+          pageSize: settings.values["tables.rowsPerLoad"],
+        });
   // Only the total matters here; a single row is enough to carry it.
   const sessionCountPromise = getSessionsPageForProject(projectId, {
     pageSize: 1,
@@ -129,8 +134,6 @@ export default async function ProjectPage({
     (result) =>
       isActionError(result) ? null : { days: result, query: heatmapQuery }
   );
-
-  const view = query.view === "board" ? "board" : "list";
 
   const createdAt = new Date(project.createdAt);
   const updatedAt = new Date(project.updatedAt);
@@ -477,7 +480,7 @@ async function ProjectCollectionsSection({
   canEdit: boolean;
   action: ReactNode;
   collectionsPromise: ReturnType<typeof getCollectionSummaries>;
-  pagePromise: ReturnType<typeof getCollectionsPageForProject>;
+  pagePromise: ReturnType<typeof getCollectionsPageForProject> | undefined;
   statusesPromise: ReturnType<typeof getStatuses>;
   labelsPromise: ReturnType<typeof getLabels>;
 }) {
@@ -494,7 +497,7 @@ async function ProjectCollectionsSection({
           <SectionHead action={action}>COLLECTIONS</SectionHead>
           <Suspense fallback={<TableSkeleton />}>
             <Arrive>
-              {view === "board" ? (
+              {view === "board" || !pagePromise ? (
                 <ProjectCollectionsBoard
                   projectId={projectId}
                   statusesPromise={statusesPromise}

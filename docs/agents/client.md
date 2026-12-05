@@ -127,9 +127,9 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   renders CenteredPageShell inShell inside the layout below, so TopStrip and the
                                   role provider stay mounted.
 (app)/project/[projectId]/layout.tsx
-                                  parseId(projectId) → notFound() on a non-canonical id → loaded() → cachedEffectiveSettings(project.id)
-                                  (after `loaded`, so a non-member 404s before the read; read together with
-                                  `cachedPolicies(project.id)` and `viewerFormat(project.id)`) → ProjectProvider {id,name,role} >
+                                  parseId(projectId) → notFound() on a non-canonical id → fires `cachedProject(id)`,
+                                  `cachedEffectiveSettings(id)`, `cachedPolicies(id)` and `viewerFormat(id)` in parallel,
+                                  then `loaded(projectResult)` (a non-member 404s before rendering children) → ProjectProvider {id,name,role} >
                                   SettingsProvider projectId (nested; see Settings) > PoliciesProvider >
                                   SettingsFormatProvider (both rebuild from the nested store, so a project's format and
                                   playback conventions reach everything under the project);
@@ -182,7 +182,7 @@ manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
                                   PWA manifest + icons (`/icon/default`, `/icon/maskable` at 512px, `/icon/small`
                                   at 192px, 180px apple icon) drawn with logoImage() (its mark is logoMark(size, fill),
                                   also the poster's) from @workspace/ui/lib/logo-paths; `ICONS` in icon-ids.ts (id, size, purpose) feeds
-                                  both the manifest and the icon route. Shortcuts: Projects (`/`) and Notes
+                                  both the manifest and the icon route. Shortcuts: Projects (`/projects`) and Notes
                                   (`/notes`), each with the 192px icon. The splash is the brand's background
                                   colour, and an uploaded icon or logo is drawn on it; the generated mark sits on
                                   PAPER_DARK (the colour's default); `appleWebApp.statusBarStyle` is `default` (gotcha 22);

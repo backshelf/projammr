@@ -133,7 +133,7 @@ export async function proxy(request: NextRequest) {
   const projectSetCookie =
     routeProjectId !== null &&
     request.cookies.get("currentProject")?.value !== String(routeProjectId)
-      ? `currentProject=${routeProjectId}; Path=/`
+      ? `currentProject=${routeProjectId}; Path=/; SameSite=Lax`
       : null;
 
   const outgoingSetCookies = projectSetCookie

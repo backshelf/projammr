@@ -126,7 +126,7 @@ describe("proxy", () => {
     const fresh = await proxy(requestFor("/project/42/track/9"));
     expect(fresh).toBeDefined();
     expect(fresh!.headers.getSetCookie()).toEqual([
-      "currentProject=42; Path=/",
+      "currentProject=42; Path=/; SameSite=Lax",
     ]);
     expect(fresh!.headers.get("x-middleware-request-cookie")).toBe(
       "currentProject=42"
@@ -139,7 +139,7 @@ describe("proxy", () => {
     );
     expect(switched).toBeDefined();
     expect(switched!.headers.getSetCookie()).toEqual([
-      "currentProject=42; Path=/",
+      "currentProject=42; Path=/; SameSite=Lax",
     ]);
     expect(switched!.headers.get("x-middleware-request-cookie")).toBe(
       "sidebar_state=true; currentProject=42"
@@ -170,7 +170,7 @@ describe("proxy", () => {
     expect(res).toBeDefined();
     expect(res!.headers.getSetCookie()).toEqual([
       refreshed,
-      "currentProject=1; Path=/",
+      "currentProject=1; Path=/; SameSite=Lax",
     ]);
     expect(res!.headers.get("x-middleware-request-cookie")).toBe(
       "__Secure-better-auth.session_token=abc; __Secure-better-auth.session_data=fresh-token; currentProject=1"

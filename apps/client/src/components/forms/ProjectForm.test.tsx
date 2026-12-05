@@ -6,6 +6,8 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 const createProject = mock(async () => ({ id: 1, name: "Project" }));
 mock.module("@/actions/projects", () => ({ createProject }));
@@ -28,7 +30,8 @@ mock.module("@workspace/ui/hooks/use-hydrated", () => ({
   useHydrated: () => false,
 }));
 
-const { ProjectForm } = await import("./ProjectForm");
+const { ProjectForm, validateLinks } = await import("./ProjectForm");
+const { disclosureHasError } = await import("./components/EntityForm");
 
 afterEach(() => {
   cleanup();
@@ -101,5 +104,56 @@ describe("ProjectForm", () => {
       })
     );
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects javascript: and data: URLs in validateLinks and detects custom errors in disclosureHasError", () => {
+    const errors = validateLinks([
+      { name: "Bad JS", url: "javascript:alert(1)" },
+      { name: "Bad Data", url: "data:text/html,<script>" },
+      { name: "Good HTTPS", url: "https://bandcamp.com/album" },
+    ]);
+    expect(errors["links.0.url"]).toBe("Enter a valid URL, including https://");
+    expect(errors["links.1.url"]).toBe("Enter a valid URL, including https://");
+    expect(errors["links.2.url"]).toBeUndefined();
+
+    const fields = [
+      { kind: "custom" as const, key: "links", render: () => null },
+    ];
+    expect(
+      disclosureHasError(fields, { "links.0.url": { message: "bad" } })
+    ).toBe(true);
+    expect(disclosureHasError(fields, { other: { message: "bad" } })).toBe(
+      false
+    );
+  });
+
+  it("keeps docs/agents/client.md, browser-api.ts, manifest.ts, and sidebar-reads aligned", () => {
+    const clientRoot = path.resolve(import.meta.dirname, "../../..");
+    const repoRoot = path.resolve(clientRoot, "../..");
+    const doc = readFileSync(
+      path.join(repoRoot, "docs/agents/client.md"),
+      "utf8"
+    );
+    expect(doc).toContain("Shortcuts: Projects (`/projects`) and Notes");
+    expect(doc).toContain("in parallel");
+
+    const browserApiSrc = readFileSync(
+      path.join(clientRoot, "src/lib/browser-api.ts"),
+      "utf8"
+    );
+    expect(browserApiSrc).toContain("proxy.ts");
+    expect(browserApiSrc).not.toContain("next.config.ts");
+
+    const manifestSrc = readFileSync(
+      path.join(clientRoot, "src/app/manifest.ts"),
+      "utf8"
+    );
+    expect(manifestSrc).toContain("NOTES_HREF");
+
+    expect(
+      existsSync(
+        path.join(clientRoot, "src/components/sidebar/sidebar-reads.ts")
+      )
+    ).toBe(false);
   });
 });

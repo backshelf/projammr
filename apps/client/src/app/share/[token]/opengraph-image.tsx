@@ -1,6 +1,6 @@
 import { brandMarkDataUrl, logoMark } from "@/app/logo-image";
 import { cachedBrand } from "@/lib/brand";
-import { getForwardedFor } from "@/lib/request-cookie";
+import { getCookie, getForwardedFor } from "@/lib/request-cookie";
 import { shareFacts, shareTitle } from "@/lib/share-links";
 import { posterCover } from "@/lib/share-metadata";
 import { loadSharelink } from "@/lib/share-read";
@@ -73,11 +73,17 @@ export async function generateImageMetadata({ params }: Props) {
  *  give. The API keys its share limits on the caller's address, so the
  *  request's own is forwarded. */
 async function fetchCover(token: string, trackAudioId: number) {
-  const forwardedFor = await getForwardedFor();
+  const [forwardedFor, cookie] = await Promise.all([
+    getForwardedFor(),
+    getCookie(),
+  ]);
+  const headers: Record<string, string> = {};
+  if (forwardedFor) headers["x-forwarded-for"] = forwardedFor;
+  if (cookie) headers.cookie = cookie;
   try {
     const res = await fetch(
       `${serverApiBaseUrl}/api/share/${encodeURIComponent(token)}/cover/${trackAudioId}?w=1024&format=jpeg`,
-      { headers: forwardedFor ? { "x-forwarded-for": forwardedFor } : {} }
+      { headers }
     );
     if (!res.ok) return null;
     const bytes = Buffer.from(await res.arrayBuffer());
@@ -93,11 +99,12 @@ export default async function Image({ params }: Props) {
   if (isActionError(sharelink)) return new Response(null, { status: 404 });
 
   const posterSource = posterCover(sharelink);
+  const brandPromise = cachedBrand();
   const [brand, mark, cover, [redaction, departure, plexMono]] =
     await Promise.all([
-      cachedBrand(),
-      cachedBrand().then((brand) =>
-        brand.logoImagePath ? brandMarkDataUrl(brand.logoImagePath, 40) : null
+      brandPromise,
+      brandPromise.then((b) =>
+        b.logoImagePath ? brandMarkDataUrl(b.logoImagePath, 40) : null
       ),
       posterSource ? fetchCover(token, posterSource.trackAudioId) : null,
       fonts,

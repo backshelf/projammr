@@ -48,7 +48,7 @@ export const inDitLabel = (inDit: boolean): "Yes" | "No" =>
   inDit ? "Yes" : "No";
 
 function AssignSessionCell({ sessionId }: { sessionId: number }) {
-  const canEdit = useProjectRole()?.can?.("editor") ?? true;
+  const canEdit = useProjectRole()?.can?.("editor") ?? false;
   if (!canEdit) return <span className="text-ink-soft">—</span>;
   return (
     <LinkToDialog targetKind="session" targetId={sessionId}>

@@ -8,12 +8,12 @@ import {
   SidebarSections,
   type SidebarSectionContent,
 } from "@/components/sidebar/SidebarSections";
-import { cachedSidebarProjectToday } from "@/components/sidebar/sidebar-reads";
 import { distinctArtwork } from "@/lib/art";
 import { roleSatisfies } from "@/lib/roles";
 import {
   cachedCollectionSummaries,
   cachedMyNotes,
+  cachedProjectToday,
   cachedTrackSummaries,
 } from "@/lib/server-data";
 import { settingsHref } from "@/lib/settings/href";
@@ -52,7 +52,7 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
     cachedCollectionSummaries(project.id),
     cachedTrackSummaries(project.id),
     cachedMyNotes(),
-    canEdit ? cachedSidebarProjectToday(project.id) : Promise.resolve(null),
+    canEdit ? cachedProjectToday(project.id) : Promise.resolve(null),
   ]);
 
   if (isActionError(collections)) {

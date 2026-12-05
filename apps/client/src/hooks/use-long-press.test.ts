@@ -80,4 +80,18 @@ describe("longPressHandlers", () => {
     jest.advanceTimersByTime(450);
     expect(order).toEqual(["cleared", "pressed"]);
   });
+
+  it("clears any pending timer when a second touch starts before the first settles", () => {
+    const onLongPress = mock();
+    const handlers = longPressHandlers(onLongPress, { ms: 450, slop: 8 });
+
+    handlers.onPointerDown(touch(0, 0));
+    jest.advanceTimersByTime(300);
+    handlers.onPointerDown(touch(0, 0));
+    jest.advanceTimersByTime(200);
+    expect(onLongPress).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(250);
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+  });
 });
