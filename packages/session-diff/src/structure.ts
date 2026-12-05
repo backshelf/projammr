@@ -384,6 +384,7 @@ export const structureFacet: Facet = {
   id: "structure",
   capability: "structure",
   compare(before, after) {
+    if (before.structure == null || after.structure == null) return null;
     const { b, pairs, renames, added, removed } = trackChanges(before, after);
     const chips: DiffChip[] = [];
 
@@ -514,12 +515,13 @@ export function diffStructure(
     }
   };
 
+  const hasBefore = before?.structure != null;
   b.forEach((now, i) => {
     while (nextRemoved <= i) pushRemoved(nextRemoved++);
     const was = pairs.get(now);
     const formerName = renamedTrack.get(now);
-    const devices = deviceRows(before ? was : undefined, now);
-    const status: TrackRow["status"] = !before
+    const devices = deviceRows(hasBefore ? was : undefined, now);
+    const status: TrackRow["status"] = !hasBefore
       ? "same"
       : formerName != null
         ? "renamed"
