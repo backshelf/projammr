@@ -14,7 +14,10 @@ import { db } from "./db/index.js";
 import type { MemberRole } from "./db/queries/authorization.js";
 import { deleteAccount } from "./db/queries/account-deletion.js";
 import { reassignGuestComments } from "./db/queries/guests.js";
-import { admitSignUp } from "./db/queries/settings.js";
+import {
+  admitSignUp,
+  finalizeFirstAdminSignUp,
+} from "./db/queries/settings.js";
 import { authSessions, users } from "./db/schema/auth.js";
 import { jwks } from "./db/schema/oauth.js";
 import {
@@ -435,6 +438,12 @@ export const auth = betterAuth({
           }
 
           return { data: { ...user, instanceRole } };
+        },
+        after: async (user) => {
+          if (isGuest(user)) return;
+          if ((user as { instanceRole?: string }).instanceRole === "admin") {
+            await finalizeFirstAdminSignUp();
+          }
         },
       },
     },

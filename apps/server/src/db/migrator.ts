@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, readdir, stat, unlink } from "node:fs/promises";
+import { mkdir, readdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -77,8 +77,15 @@ function dumpEnvironment(connectionString: string): NodeJS.ProcessEnv {
   const url = new URL(connectionString);
   const sslMode = url.searchParams.get("sslmode");
 
+  // Strip ambient `PG*` variables so stale operator shell settings never
+  // override fields omitted from `connectionString` (e.g. default port or sslmode).
+  const baseEnv: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.toUpperCase().startsWith("PG")) baseEnv[key] = value;
+  }
+
   return {
-    ...process.env,
+    ...baseEnv,
     PGHOST: url.hostname,
     PGDATABASE: decodeURIComponent(url.pathname.replace(/^\//, "")),
     ...(url.port ? { PGPORT: url.port } : {}),
@@ -105,13 +112,15 @@ async function dumpBeforeMigrate(pool: Pool, tag: string): Promise<void> {
 
   await mkdir(BACKUPS_DIR, { recursive: true });
   const file = join(BACKUPS_DIR, `pre-${tag}-${Date.now()}.dump`);
+  const tmpFile = `${file}.tmp`;
 
-  const result = spawnSync("pg_dump", ["--format=custom", "--file", file], {
+  const result = spawnSync("pg_dump", ["--format=custom", "--file", tmpFile], {
     stdio: ["ignore", "ignore", "pipe"],
     env: dumpEnvironment(target),
   });
 
   if (result.error) {
+    await unlink(tmpFile).catch(() => {});
     if ((result.error as NodeJS.ErrnoException).code === "ENOENT") {
       logger.warn("pg_dump is not on PATH; skipping the pre-migrate backup");
       return;
@@ -119,9 +128,17 @@ async function dumpBeforeMigrate(pool: Pool, tag: string): Promise<void> {
     throw result.error;
   }
   if (result.status !== 0) {
+    await unlink(tmpFile).catch(() => {});
     throw new Error(
       `pg_dump exited ${result.status}: ${result.stderr.toString().trim()}`
     );
+  }
+
+  try {
+    await rename(tmpFile, file);
+  } catch (error) {
+    await unlink(tmpFile).catch(() => {});
+    throw error;
   }
 
   await pruneBackups(BACKUPS_DIR);
@@ -164,25 +181,41 @@ export async function pruneBackups(dir: string): Promise<void> {
  * bound to a throwaway database instead, so it never touches the pool every
  * other suite shares.
  */
-export async function applyMigrations(pool: Pool = db.$client): Promise<void> {
+export interface ApplyMigrationsOptions {
+  /**
+   * Optional work executed inside `MIGRATION_LOCK` after pending migrations
+   * have been applied (even when none were pending), so concurrent replicas
+   * serialise one-time bootstrap steps such as Better Auth's OAuth seeding.
+   */
+  afterMigrate?: () => Promise<void>;
+}
+
+export async function applyMigrations(
+  pool: Pool = db.$client,
+  options?: ApplyMigrationsOptions
+): Promise<void> {
   const client = await pool.connect();
   try {
+    // Disable the pool's 30 s statement timeout BEFORE waiting on the
+    // advisory lock: another replica holding `MIGRATION_LOCK` during a slow
+    // pg_dump + DDL migration would otherwise time out every waiting replica.
+    await client.query("set statement_timeout = 0");
     await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK]);
 
     const pending = await pendingMigrations(client);
-    if (pending.length === 0) return;
+    if (pending.length > 0) {
+      if (process.env.MIGRATE_BACKUP !== "0") {
+        await dumpBeforeMigrate(pool, pending[0]!.name);
+      }
 
-    if (process.env.MIGRATE_BACKUP !== "0") {
-      await dumpBeforeMigrate(pool, pending[0]!.name);
+      await migrate(drizzle({ client }), {
+        migrationsFolder: MIGRATIONS_FOLDER,
+      });
     }
 
-    // Migrations can rebuild large indexes or backfill tables past the pool's
-    // 30 s statement timeout; disable it for the duration on this session and
-    // restore the pool's setting before releasing the client.
-    await client.query("set statement_timeout = 0");
-    await migrate(drizzle({ client }), {
-      migrationsFolder: MIGRATIONS_FOLDER,
-    });
+    if (options?.afterMigrate) {
+      await options.afterMigrate();
+    }
   } finally {
     await client.query("reset statement_timeout").catch(() => {});
     await client

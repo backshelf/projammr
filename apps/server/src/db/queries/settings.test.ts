@@ -13,6 +13,7 @@ import {
 import {
   admitSignUp,
   cachedRegistrationMode,
+  finalizeFirstAdminSignUp,
   forgetInstanceRows,
   instanceRows,
   setRegistration,
@@ -29,6 +30,18 @@ import {
 type Database = typeof db;
 
 const REGISTRATION = "instance-access.registration";
+const CLOSE_AFTER_FIRST = "instance-access.closeAfterFirst";
+const INVITES_BYPASS = "instance-access.invitesBypass";
+
+/** Writes an arbitrary instance setting value directly to the database. */
+const setSettingDirectly = (database: Database, key: string, value: unknown) =>
+  database
+    .insert(instanceSettingValues)
+    .values({ key, value })
+    .onConflictDoUpdate({
+      target: instanceSettingValues.key,
+      set: { value },
+    });
 
 /** Mirrors `FIRST_ADMIN_CLAIM_KEY` in `settings.ts`, a key no group registers. */
 const FIRST_ADMIN_CLAIM = "bootstrap.firstAdminClaim";
@@ -88,12 +101,48 @@ async function mkInvite(database: Database, email: string): Promise<void> {
 }
 
 describe("admitSignUp", () => {
-  it("makes the first account the instance admin and closes registration", async () => {
+  it("makes the first account the instance admin and closes registration after creation", async () => {
     await withMigratedDatabase(async (database) => {
       expect(await storedRegistration(database)).toBe("open");
 
       expect(await admitSignUp("first@example.com", database)).toBe("admin");
+      // Registration stays open until Better Auth actually persists the user.
+      expect(await storedRegistration(database)).toBe("open");
 
+      await mkUserRow(database, {
+        email: "first@example.com",
+        instanceRole: "admin",
+      });
+      expect(await finalizeFirstAdminSignUp(database)).toBe(true);
+      expect(await storedRegistration(database)).toBe("closed");
+    });
+  }, 30_000);
+
+  it("does not strand a fresh instance if the first admin insert fails (case-insensitive retry and stale claim recovery)", async () => {
+    await withMigratedDatabase(async (database) => {
+      expect(await admitSignUp("First@Example.com", database)).toBe("admin");
+      expect(await storedRegistration(database)).toBe("open");
+
+      // Better Auth's insert failed: retrying the same email in different case
+      // still succeeds as admin instead of locking the instance out.
+      expect(await admitSignUp("first@example.com", database)).toBe("admin");
+
+      // If that attempt also never lands and the claim goes stale, another
+      // address can claim the instance as its first admin.
+      await setClaimDirectly(
+        database,
+        "first@example.com",
+        new Date(Date.now() - 11 * 60 * 1000)
+      );
+      expect(await admitSignUp("second@example.com", database)).toBe("admin");
+
+      // Once the user row lands, even a sign-up racing before the after-hook
+      // closes registration behind the first admin.
+      await mkUserRow(database, {
+        email: "second@example.com",
+        instanceRole: "admin",
+      });
+      expect(await admitSignUp("stranger@example.com", database)).toBeNull();
       expect(await storedRegistration(database)).toBe("closed");
     });
   }, 30_000);
@@ -168,6 +217,11 @@ describe("admitSignUp", () => {
         .where(eq(instanceSettingValues.key, REGISTRATION));
 
       expect(await admitSignUp("first@example.com", database)).toBe("admin");
+      await mkUserRow(database, {
+        email: "first@example.com",
+        instanceRole: "admin",
+      });
+      expect(await finalizeFirstAdminSignUp(database)).toBe(true);
       expect(await storedRegistration(database)).toBe("closed");
     });
   }, 30_000);
@@ -177,25 +231,29 @@ describe("admitSignUp", () => {
       restoreInstancePolicy();
     });
 
-    it("leaves registration open behind the first account when the instance does not close after it", async () => {
-      stubInstancePolicy({ access: { closeAfterFirst: false } });
+    it("leaves registration open behind the first account when closeAfterFirst is false in tx (even if cached policy is stale)", async () => {
+      // Cached policy says true, DB says false: admitSignUp/finalize must read tx.
+      stubInstancePolicy({ access: { closeAfterFirst: true } });
       await withMigratedDatabase(async (database) => {
+        await setSettingDirectly(database, CLOSE_AFTER_FIRST, false);
         expect(await admitSignUp("first@example.com", database)).toBe("admin");
         expect(await storedRegistration(database)).toBe("open");
 
-        // Better Auth writes the account once admitted; the next sign-up is
-        // an ordinary one, still let in by the open registration.
+        // Better Auth writes the account once admitted; finalizing respects
+        // closeAfterFirst = false and keeps registration open.
         await mkUserRow(database, {
           email: "first@example.com",
           instanceRole: "admin",
         });
+        expect(await finalizeFirstAdminSignUp(database)).toBe(false);
+        expect(await storedRegistration(database)).toBe("open");
         expect(await admitSignUp("second@example.com", database)).toBe("user");
       });
     }, 30_000);
 
     it("gives a concurrent pair of first sign-ups exactly one admin, even though registration stays open", async () => {
-      stubInstancePolicy({ access: { closeAfterFirst: false } });
       await withMigratedDatabase(async (database) => {
+        await setSettingDirectly(database, CLOSE_AFTER_FIRST, false);
         // Better Auth's insert never runs in this test, so both calls still
         // see an empty users table: the durable claim, not the registration
         // row, is the only thing stopping a second admin.
@@ -211,8 +269,8 @@ describe("admitSignUp", () => {
     }, 30_000);
 
     it("admits a stale claim's email to someone else", async () => {
-      stubInstancePolicy({ access: { closeAfterFirst: false } });
       await withMigratedDatabase(async (database) => {
+        await setSettingDirectly(database, CLOSE_AFTER_FIRST, false);
         expect(await admitSignUp("first@example.com", database)).toBe("admin");
 
         // The first sign-up's account never landed, and its claim is well
@@ -228,8 +286,8 @@ describe("admitSignUp", () => {
     }, 30_000);
 
     it("honours the same email retrying its own still-fresh claim", async () => {
-      stubInstancePolicy({ access: { closeAfterFirst: false } });
       await withMigratedDatabase(async (database) => {
+        await setSettingDirectly(database, CLOSE_AFTER_FIRST, false);
         expect(await admitSignUp("first@example.com", database)).toBe("admin");
 
         // Better Auth's insert failed after admission; the same address
@@ -238,11 +296,12 @@ describe("admitSignUp", () => {
       });
     }, 30_000);
 
-    it("refuses an invited address while closed when invites do not bypass registration", async () => {
-      stubInstancePolicy({ access: { invitesBypass: false } });
+    it("refuses an invited address while closed when invitesBypass is false in tx (even if cached policy is stale)", async () => {
+      stubInstancePolicy({ access: { invitesBypass: true } });
       await withMigratedDatabase(async (database) => {
         await mkUserRow(database, { instanceRole: "admin" });
         await setRegistrationDirectly(database, "closed");
+        await setSettingDirectly(database, INVITES_BYPASS, false);
         await mkInvite(database, "invited@example.com");
 
         expect(await admitSignUp("invited@example.com", database)).toBeNull();

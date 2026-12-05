@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { instancePolicy } from "../../lib/instance-policy.js";
 import { db } from "../index.js";
 import { signinAttempts } from "../schema/signin-attempts.js";
@@ -52,41 +52,55 @@ export async function checkLockout(email: string): Promise<LockoutStatus> {
 
 /**
  * Records one failed sign-in for `email` and returns the lock it produced, if
- * any. Failures outside the account's current 15-minute window don't carry
- * over: a window that has elapsed since its first failure starts fresh at one,
- * the way a account that stopped being attacked is never punished by attempts
- * from long before. Locked in a transaction with `FOR UPDATE` so two failures
- * racing the same account can't both read the same starting count and both
- * miss the lock they should have produced together.
+ * any. Window expiry is measured from the later of `window_started_at` and the
+ * last `locked_until`, so active backoff ladders escalate all the way to
+ * `lockoutMaxMinutes` instead of resetting while the account is locked, while
+ * a 15-minute quiet period after the last failure or lock expiry still starts
+ * fresh at one. Computed atomically inside PostgreSQL's `ON CONFLICT DO UPDATE`
+ * so concurrent first failures can never overwrite each other.
  */
 export async function recordFailure(email: string): Promise<Date | null> {
   const emailHash = emailHashOf(email);
   const now = Date.now();
+  const nowDate = new Date(now);
+  const nowIso = nowDate.toISOString();
+  const cutoffIso = new Date(now - WINDOW_MS).toISOString();
+  const { lockoutFreeFailures, lockoutBaseMinutes, lockoutMaxMinutes } =
+    instancePolicy().access;
 
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select()
-      .from(signinAttempts)
-      .where(eq(signinAttempts.emailHash, emailHash))
-      .for("update");
+  const firstLockMs = lockAfter(1, now);
+  const firstLockedUntil = firstLockMs == null ? null : new Date(firstLockMs);
 
-    const windowExpired =
-      !row || now - row.windowStartedAt.getTime() > WINDOW_MS;
-    const failures = windowExpired ? 1 : row.failures + 1;
-    const windowStartedAt = windowExpired ? new Date(now) : row.windowStartedAt;
-    const lockMs = lockAfter(failures, now);
-    const lockedUntil = lockMs == null ? null : new Date(lockMs);
+  const nowTs = sql`(${nowIso}::timestamptz AT TIME ZONE 'UTC')`;
+  const cutoffTs = sql`(${cutoffIso}::timestamptz AT TIME ZONE 'UTC')`;
+  const windowExpiredSql = sql`GREATEST(${signinAttempts.windowStartedAt}, COALESCE(${signinAttempts.lockedUntil}, ${signinAttempts.windowStartedAt})) <= ${cutoffTs}`;
+  const nextFailuresSql = sql`(CASE WHEN ${windowExpiredSql} THEN 1 ELSE ${signinAttempts.failures} + 1 END)`;
 
-    await tx
-      .insert(signinAttempts)
-      .values({ emailHash, failures, windowStartedAt, lockedUntil })
-      .onConflictDoUpdate({
-        target: signinAttempts.emailHash,
-        set: { failures, windowStartedAt, lockedUntil },
-      });
+  const [updated] = await db
+    .insert(signinAttempts)
+    .values({
+      emailHash,
+      failures: 1,
+      windowStartedAt: nowDate,
+      lockedUntil: firstLockedUntil,
+    })
+    .onConflictDoUpdate({
+      target: signinAttempts.emailHash,
+      set: {
+        failures: nextFailuresSql,
+        windowStartedAt: sql`CASE WHEN ${windowExpiredSql} THEN ${nowTs} ELSE ${signinAttempts.windowStartedAt} END`,
+        lockedUntil: sql`CASE
+          WHEN ${nextFailuresSql} <= ${lockoutFreeFailures} THEN NULL
+          ELSE ${nowTs} + (LEAST(
+            ${lockoutMaxMinutes}::double precision,
+            ${lockoutBaseMinutes}::double precision * power(2, LEAST(${nextFailuresSql} - ${lockoutFreeFailures} - 1, 30))
+          ) * interval '1 minute')
+        END`,
+      },
+    })
+    .returning({ lockedUntil: signinAttempts.lockedUntil });
 
-    return lockedUntil;
-  });
+  return updated?.lockedUntil ?? null;
 }
 
 /**

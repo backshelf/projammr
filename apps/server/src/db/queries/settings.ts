@@ -35,7 +35,6 @@ import { z } from "zod";
 import { mcpEnabled } from "../../lib/env.js";
 import { ApiError, invalidRequest, parseRequest } from "../../lib/http.js";
 import {
-  instancePolicy,
   policySource,
   refreshInstancePolicy,
   runningInstancePolicy,
@@ -1320,6 +1319,8 @@ export async function publicSettings(): Promise<Record<string, unknown>> {
 }
 
 const REGISTRATION = SETTINGS["instance-access.registration"];
+const CLOSE_AFTER_FIRST = SETTINGS["instance-access.closeAfterFirst"];
+const INVITES_BYPASS = SETTINGS["instance-access.invitesBypass"];
 
 /**
  * The registration mode as of the last read of the instance rows, for a
@@ -1415,81 +1416,150 @@ interface FirstAdminClaim {
  *
  * The whole decision runs in one transaction under an advisory lock, which is
  * what makes "the first user" a single account rather than however many
- * sign-ups happen to arrive together. The lock is released when the
- * transaction commits — before Better Auth inserts the user row it asked
- * about — so the claim cannot be the user count alone: the second caller would
- * still read zero users and also call itself the first. A durable claim row
- * (`FIRST_ADMIN_CLAIM_KEY`) records who won the race instead, written
- * whenever the "open, no accounts" branch admits an admin, whether or not
- * `closeAfterFirst` also closes registration. A concurrent second sign-up
- * wakes up to that claim already held for a different, still-fresh email and
- * is admitted as `"user"` instead — the same instance a closed registration
- * would have given it. The same email retrying, or a claim older than
- * {@link FIRST_ADMIN_CLAIM_STALE_MS}, is treated as no claim at all, so a
- * first sign-up whose account never lands cannot strand the instance without
- * an admin forever.
+ * sign-ups happen to arrive together. `registration`, `closeAfterFirst`, and
+ * `invitesBypass` are all read directly from `tx` so policy writes can never
+ * race with the process-local cache.
  *
- * Read committed is what the re-read after the lock depends on: the
- * transaction takes its snapshot per statement, so the row the first caller
- * committed is visible to the second.
+ * While no real accounts exist yet, `registration` stays `"open"` and a
+ * durable claim row (`FIRST_ADMIN_CLAIM_KEY`) acts as the exclusive gate —
+ * closing registration only happens in {@link finalizeFirstAdminSignUp} after
+ * Better Auth's user insert succeeds (or lazily on the next sign-up once an
+ * account exists). If the first admin's user insert fails, retrying the same
+ * email (case-insensitively) or any email after {@link FIRST_ADMIN_CLAIM_STALE_MS}
+ * recovers cleanly without stranding the instance.
  */
 export async function admitSignUp(
   email: string,
   database: Database = db
 ): Promise<InstanceRole | null> {
+  const normalizedEmail = email.trim().toLowerCase();
+  let closedRegistration = false;
+
   const admission = await database.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${BOOTSTRAP_LOCK})`);
 
-    const { value, invalid } = resolveSetting(
-      REGISTRATION,
-      layersOf({ instance: await instanceTarget.rows(tx, [REGISTRATION.key]) })
-        .layers
+    const stored = await instanceTarget.rows(tx, [
+      REGISTRATION.key,
+      CLOSE_AFTER_FIRST.key,
+      INVITES_BYPASS.key,
+      FIRST_ADMIN_CLAIM_KEY,
+    ]);
+    const policyRows = stored.filter(
+      (row) => row.key !== FIRST_ADMIN_CLAIM_KEY
     );
+    const claimRow = stored.find((row) => row.key === FIRST_ADMIN_CLAIM_KEY);
+    const { layers } = layersOf({ instance: policyRows });
+
+    const resolvedReg = resolveSetting(REGISTRATION, layers);
     // A stored mode the registry no longer accepts fails closed: the gate never
     // opens an instance on a row it cannot read, even though the readouts show
     // the default for it.
-    const registration = invalid === undefined ? value : "closed";
-    const { closeAfterFirst, invitesBypass } = instancePolicy().access;
+    const registration =
+      resolvedReg.invalid === undefined ? resolvedReg.value : "closed";
+    const closeAfterFirst = resolveSetting(CLOSE_AFTER_FIRST, layers).value;
+    const invitesBypass = resolveSetting(INVITES_BYPASS, layers).value;
+
+    const invitedOrRefused = async (): Promise<InstanceRole | null> =>
+      invitesBypass && (await hasOpenInviteFor(email, tx))
+        ? ("user" as const)
+        : null;
 
     if (registration === "open") {
-      if (await hasAccounts(tx)) return "user" as const;
+      if (await hasAccounts(tx)) {
+        if (claimRow !== undefined) {
+          await tx
+            .delete(instanceSettingValues)
+            .where(eq(instanceSettingValues.key, FIRST_ADMIN_CLAIM_KEY));
+          if (closeAfterFirst) {
+            await instanceTarget.write(
+              tx,
+              { key: REGISTRATION.key, value: "closed" },
+              null
+            );
+            closedRegistration = true;
+            return invitedOrRefused();
+          }
+        }
+        return "user" as const;
+      }
 
-      const [claimRow] = await instanceTarget.rows(tx, [FIRST_ADMIN_CLAIM_KEY]);
       const claim = claimRow?.value as FirstAdminClaim | undefined;
       const claimIsStale =
         claimRow !== undefined &&
         Date.now() - claimRow.updatedAt.getTime() > FIRST_ADMIN_CLAIM_STALE_MS;
 
-      if (claim !== undefined && claim.email !== email && !claimIsStale) {
-        return "user" as const;
+      if (
+        claim !== undefined &&
+        claim.email.trim().toLowerCase() !== normalizedEmail &&
+        !claimIsStale
+      ) {
+        return closeAfterFirst ? invitedOrRefused() : ("user" as const);
       }
 
       await instanceTarget.write(
         tx,
         {
           key: FIRST_ADMIN_CLAIM_KEY,
-          value: { email } satisfies FirstAdminClaim,
+          value: { email: normalizedEmail } satisfies FirstAdminClaim,
         },
         null
       );
 
-      if (closeAfterFirst) {
-        await instanceTarget.write(
-          tx,
-          { key: REGISTRATION.key, value: "closed" },
-          null
-        );
-      }
       return "admin" as const;
     }
 
-    return invitesBypass && (await hasOpenInviteFor(email, tx))
-      ? ("user" as const)
-      : null;
+    return invitedOrRefused();
   });
 
-  // The bootstrap closed registration; every reader's cached copy says open.
-  if (admission === "admin") forgetInstanceRows();
+  if (closedRegistration) forgetInstanceRows();
 
   return admission;
+}
+
+/**
+ * Completes the first-admin bootstrap once Better Auth has persisted the
+ * account row: clears `FIRST_ADMIN_CLAIM_KEY` and, if `closeAfterFirst` is
+ * enabled in `tx`, flips registration to `"closed"`. No-op once the bootstrap
+ * claim is gone or if no real account exists yet.
+ */
+export async function finalizeFirstAdminSignUp(
+  database: Database = db
+): Promise<boolean> {
+  const closed = await database.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${BOOTSTRAP_LOCK})`);
+
+    const stored = await instanceTarget.rows(tx, [
+      REGISTRATION.key,
+      CLOSE_AFTER_FIRST.key,
+      FIRST_ADMIN_CLAIM_KEY,
+    ]);
+    const claimRow = stored.find((row) => row.key === FIRST_ADMIN_CLAIM_KEY);
+    if (!claimRow || !(await hasAccounts(tx))) return false;
+
+    const policyRows = stored.filter(
+      (row) => row.key !== FIRST_ADMIN_CLAIM_KEY
+    );
+    const { layers } = layersOf({ instance: policyRows });
+    const resolvedReg = resolveSetting(REGISTRATION, layers);
+    const registration =
+      resolvedReg.invalid === undefined ? resolvedReg.value : "closed";
+    const closeAfterFirst = resolveSetting(CLOSE_AFTER_FIRST, layers).value;
+
+    await tx
+      .delete(instanceSettingValues)
+      .where(eq(instanceSettingValues.key, FIRST_ADMIN_CLAIM_KEY));
+
+    if (registration === "open" && closeAfterFirst) {
+      await instanceTarget.write(
+        tx,
+        { key: REGISTRATION.key, value: "closed" },
+        null
+      );
+      return true;
+    }
+    return false;
+  });
+
+  if (closed) forgetInstanceRows();
+  return closed;
 }

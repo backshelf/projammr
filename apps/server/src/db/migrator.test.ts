@@ -39,7 +39,7 @@ const appliedMigrationNames = async (pool: Pool): Promise<string[]> => {
  * It also records the arguments and the connection environment it was handed,
  * so a test can assert where the credentials travelled.
  */
-function stubPgDump(behaviour: "succeeds" | "fails"): {
+function stubPgDump(behaviour: "succeeds" | "fails" | "partial-fail"): {
   marker: string;
   argv: string;
   environment: string;
@@ -57,10 +57,12 @@ function stubPgDump(behaviour: "succeeds" | "fails"): {
         `writeFileSync(${JSON.stringify(marker)}, "");\n` +
         `writeFileSync(${JSON.stringify(argv)}, args.join("\\n") + "\\n");\n` +
         `writeFileSync(${JSON.stringify(environment)}, ` +
-        `\`PGDATABASE=\${process.env.PGDATABASE ?? ""}\\nPGUSER=\${process.env.PGUSER ?? ""}\\nPGPASSWORD_SET=\${process.env.PGPASSWORD ? "yes" : ""}\\n\`);\n` +
+        `\`PGDATABASE=\${process.env.PGDATABASE ?? ""}\\nPGUSER=\${process.env.PGUSER ?? ""}\\nPGPASSWORD_SET=\${process.env.PGPASSWORD ? "yes" : ""}\\nPGSSLMODE=\${process.env.PGSSLMODE ?? ""}\\nPGSERVICE=\${process.env.PGSERVICE ?? ""}\\n\`);\n` +
         (behaviour === "succeeds"
           ? `const idx = args.indexOf("--file");\nif (idx !== -1 && args[idx + 1]) writeFileSync(args[idx + 1], "fake\\n");\nprocess.exit(0);\n`
-          : `process.stderr.write("pg_dump: boom\\n");\nprocess.exit(1);\n`)
+          : behaviour === "partial-fail"
+            ? `const idx = args.indexOf("--file");\nif (idx !== -1 && args[idx + 1]) writeFileSync(args[idx + 1], "partial\\n");\nprocess.stderr.write("pg_dump: truncated\\n");\nprocess.exit(1);\n`
+            : `process.stderr.write("pg_dump: boom\\n");\nprocess.exit(1);\n`)
     );
     const cmd = join(dir, "pg_dump.cmd");
     writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "${helper}" %*\r\n`);
@@ -68,14 +70,16 @@ function stubPgDump(behaviour: "succeeds" | "fails"): {
     const body =
       behaviour === "succeeds"
         ? `while [ "$#" -gt 0 ]; do case "$1" in --file) FILE="$2"; shift 2;; *) shift;; esac; done\n[ -n "$FILE" ] && echo fake > "$FILE"\nexit 0`
-        : `echo "pg_dump: boom" 1>&2\nexit 1`;
+        : behaviour === "partial-fail"
+          ? `while [ "$#" -gt 0 ]; do case "$1" in --file) FILE="$2"; shift 2;; *) shift;; esac; done\n[ -n "$FILE" ] && echo partial > "$FILE"\necho "pg_dump: truncated" 1>&2\nexit 1`
+          : `echo "pg_dump: boom" 1>&2\nexit 1`;
     const script = join(dir, "pg_dump");
     writeFileSync(
       script,
       `#!/bin/sh\ntouch "${marker}"\n` +
         `printf '%s\\n' "$@" > "${argv}"\n` +
-        `printf 'PGDATABASE=%s\\nPGUSER=%s\\nPGPASSWORD_SET=%s\\n' ` +
-        `"$PGDATABASE" "$PGUSER" "\${PGPASSWORD:+yes}" > "${environment}"\n` +
+        `printf 'PGDATABASE=%s\\nPGUSER=%s\\nPGPASSWORD_SET=%s\\nPGSSLMODE=%s\\nPGSERVICE=%s\\n' ` +
+        `"$PGDATABASE" "$PGUSER" "\${PGPASSWORD:+yes}" "$PGSSLMODE" "$PGSERVICE" > "${environment}"\n` +
         `${body}\n`
     );
     chmodSync(script, 0o755);
@@ -131,7 +135,7 @@ describe("applyMigrations", () => {
 
       await expect(applyMigrations(pool)).rejects.toThrow(/pg_dump/);
 
-      expect(Bun.file(marker).exists()).resolves.toBe(true);
+      await expect(Bun.file(marker).exists()).resolves.toBe(true);
       // Nothing was ever applied: the dump ran and failed before drizzle's
       // own migrate() — which creates the bookkeeping table — ever runs.
       const { rows } = await pool.query(
@@ -149,7 +153,7 @@ describe("applyMigrations", () => {
       const { marker } = stubPgDump("succeeds");
       await applyMigrations(pool);
 
-      expect(Bun.file(marker).exists()).resolves.toBe(false);
+      await expect(Bun.file(marker).exists()).resolves.toBe(false);
     }, "migrator_test");
   }, 30_000);
 
@@ -200,9 +204,13 @@ describe("applyMigrations", () => {
         await applyMigrations(timedPool);
 
         const disableIndex = statements.indexOf("set statement_timeout = 0");
+        const lockIndex = statements.findIndex((s) =>
+          s.includes("pg_advisory_lock")
+        );
         const resetIndex = statements.indexOf("reset statement_timeout");
         expect(disableIndex).toBeGreaterThanOrEqual(0);
-        expect(resetIndex).toBeGreaterThan(disableIndex);
+        expect(lockIndex).toBeGreaterThan(disableIndex);
+        expect(resetIndex).toBeGreaterThan(lockIndex);
 
         // Restore connect before Pool.prototype.query, which passes a callback to connect().
         timedPool.connect = originalConnect;
@@ -214,6 +222,75 @@ describe("applyMigrations", () => {
         timedPool.connect = originalConnect;
         await timedPool.end();
       }
+    }, "migrator_test");
+  }, 30_000);
+
+  it("strips ambient PG* env vars and unlinks partial .tmp dumps on pg_dump failure", async () => {
+    await withThrowawayDatabase(async (pool) => {
+      // Warm one pool connection before stubbing PGSSLMODE so node-postgres's
+      // own pool connect doesn't inherit the test's ambient PGSSLMODE, and
+      // restore env before withThrowawayDatabase tears down with adminPool.
+      const warm = await pool.connect();
+      warm.release();
+      stubEnv("PGSERVICE", "leaked-ambient-service");
+      stubEnv("PGSSLMODE", "verify-full");
+      const stub = stubPgDump("partial-fail");
+
+      try {
+        await expect(applyMigrations(pool)).rejects.toThrow(/pg_dump/);
+
+        const environment = readFileSync(stub.environment, "utf8");
+        expect(environment).toContain("PGSERVICE=\n");
+        expect(environment).toContain("PGSSLMODE=\n");
+
+        // The --file passed to pg_dump was a .tmp path and must have been unlinked.
+        const argvLines = readFileSync(stub.argv, "utf8").trim().split(/\r?\n/);
+        const fileArg = argvLines[argvLines.indexOf("--file") + 1]!;
+        expect(fileArg.endsWith(".dump.tmp")).toBe(true);
+        await expect(Bun.file(fileArg).exists()).resolves.toBe(false);
+        await expect(
+          Bun.file(fileArg.replace(/\.tmp$/, "")).exists()
+        ).resolves.toBe(false);
+      } finally {
+        unstubAllEnvs();
+      }
+    }, "migrator_test");
+  }, 30_000);
+
+  it("holds MIGRATION_LOCK during afterMigrate so concurrent callers serialise", async () => {
+    await withThrowawayDatabase(async (pool) => {
+      stubEnv("MIGRATE_BACKUP", "0");
+      const lockHeldDuringCallback: boolean[] = [];
+      let active = 0;
+      let maxActive = 0;
+
+      const afterMigrate = async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        // Probe on another session: must return false while MIGRATION_LOCK is held.
+        const probe = await pool.connect();
+        try {
+          const { rows } = await probe.query<{ acquired: boolean }>(
+            "select pg_try_advisory_lock($1) as acquired",
+            [0x4d494752]
+          );
+          lockHeldDuringCallback.push(rows[0]?.acquired === false);
+          if (rows[0]?.acquired) {
+            await probe.query("select pg_advisory_unlock($1)", [0x4d494752]);
+          }
+        } finally {
+          probe.release();
+        }
+        active -= 1;
+      };
+
+      await Promise.all([
+        applyMigrations(pool, { afterMigrate }),
+        applyMigrations(pool, { afterMigrate }),
+      ]);
+
+      expect(lockHeldDuringCallback).toEqual([true, true]);
+      expect(maxActive).toBe(1);
     }, "migrator_test");
   }, 30_000);
 });
