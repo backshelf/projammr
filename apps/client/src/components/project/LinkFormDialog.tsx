@@ -11,7 +11,7 @@ import {
 } from "@workspace/ui/components/dialog";
 import { Input } from "@workspace/ui/components/input";
 import { Label } from "@workspace/ui/components/label";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { Link } from "@workspace/api/api";
 import { normaliseUrl, replaceLinkAt } from "@/lib/links";
@@ -34,6 +34,7 @@ export function LinkFormDialog({
   const [name, setName] = useState(edit?.link.name ?? "");
   const [url, setUrl] = useState(edit?.link.url ?? "");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const resetForm = useCallback(() => {
@@ -45,10 +46,11 @@ export function LinkFormDialog({
   const handleSave = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      if (saving || !name.trim() || !url.trim()) return;
+      if (savingRef.current || !name.trim() || !url.trim()) return;
 
       const link = { name: name.trim(), url: normaliseUrl(url) };
 
+      savingRef.current = true;
       setSaving(true);
       try {
         const newLinks = edit
@@ -68,10 +70,11 @@ export function LinkFormDialog({
       } catch {
         setError("Failed to save link");
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
     },
-    [saving, name, url, links, edit, projectId]
+    [name, url, links, edit, projectId]
   );
 
   const submitLabel = edit

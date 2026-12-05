@@ -47,7 +47,7 @@ export default function InlineTitleEditor({
   compact,
 }: InlineTitleEditorProps) {
   const projectRole = useProjectRole();
-  const canEdit = projectRole?.can("editor") ?? true;
+  const canEdit = projectRole?.can("editor") ?? false;
   const isMobile = useIsMobile();
   const edit = useInlineEdit({ entityType, entityId, fieldName, value });
   useEntityKey("rename", edit.begin, canEdit && !edit.isEditing);

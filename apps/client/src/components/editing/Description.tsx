@@ -313,7 +313,7 @@ export default function Description({
 
   const { resolvedTheme } = useTheme();
   const projectRole = useProjectRole();
-  const canEdit = projectRole?.can("editor") ?? true;
+  const canEdit = projectRole?.can("editor") ?? false;
   const revealed = useSectionRevealed();
 
   // Mount the rich BlockNote editor only on explicit edit intent (or when the

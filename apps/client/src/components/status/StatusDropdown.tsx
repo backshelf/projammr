@@ -79,7 +79,7 @@ export const StatusDropdown = (props: StatusDropdownProps) => {
     });
   };
 
-  const canEdit = useProjectRole()?.can?.("editor") ?? true;
+  const canEdit = useProjectRole()?.can?.("editor") ?? false;
 
   if (!canEdit) {
     if (shown) {

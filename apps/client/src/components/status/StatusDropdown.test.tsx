@@ -59,14 +59,16 @@ function renderDropdown(
   props: Partial<ComponentProps<typeof StatusDropdown>> = {}
 ) {
   return render(
-    <StatusDropdown
-      statuses={Promise.resolve([mixing()])}
-      targetId={7}
-      targetKind="track"
-      {...props}
-    >
-      Set status
-    </StatusDropdown>,
+    <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+      <StatusDropdown
+        statuses={Promise.resolve([mixing()])}
+        targetId={7}
+        targetKind="track"
+        {...props}
+      >
+        Set status
+      </StatusDropdown>
+    </ProjectProvider>,
     { wrapper: MotionProvider }
   );
 }
