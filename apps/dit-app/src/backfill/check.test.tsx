@@ -31,6 +31,9 @@ async function choose(field: HTMLInputElement, option: string): Promise<void> {
   const item = await screen.findByRole("option", { name: option });
   fireEvent.pointerDown(item);
   fireEvent.click(item);
+  await waitFor(() =>
+    expect(document.querySelector('[data-slot="combobox-content"]')).toBeNull()
+  );
 }
 
 describe("Check", () => {
@@ -151,9 +154,7 @@ describe("Check", () => {
     const calls = mockBackfillApp(view);
     renderWindow(view);
 
-    await act(async () => {
-      await choose(picker("Goes into"), "Collabs");
-    });
+    await choose(picker("Goes into"), "Collabs");
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Apply to all folders" })

@@ -438,10 +438,7 @@ describe("PATCH /settings/:scope/:id", () => {
 
     // Resetting deletes the override row so resolution inherits the instance default again.
     const projectReset = await write(owner, project(), {
-      reset: [
-        "project-audio.storageCapGb",
-        "project-sharing.shareExpiresDays",
-      ],
+      reset: ["project-audio.storageCapGb", "project-sharing.shareExpiresDays"],
     });
     expect(projectReset["project-audio.storageCapGb"]).toMatchObject({
       effective: 10,

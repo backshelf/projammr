@@ -988,9 +988,7 @@ export async function writeSettings(
     reset = [],
     ...values
   } = parseRequest(patchSchema(settingsFor(target.scope)), patch);
-  const set = Object.entries(values).filter(
-    ([, value]) => value !== undefined
-  );
+  const set = Object.entries(values).filter(([, value]) => value !== undefined);
   const resetKeys = [...new Set(reset)];
   const setting = set.map(([key]) => key);
   const keys = [...setting, ...resetKeys];

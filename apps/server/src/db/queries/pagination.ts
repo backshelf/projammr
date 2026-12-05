@@ -577,7 +577,10 @@ export function selectionFilters(
   if (!("all" in selection)) return {};
   const filters: Record<string, string | number | undefined> = {};
   for (const [key, value] of Object.entries(selection)) {
-    if (key !== "all" && (typeof value === "string" || typeof value === "number")) {
+    if (
+      key !== "all" &&
+      (typeof value === "string" || typeof value === "number")
+    ) {
       filters[key] = value;
     }
   }

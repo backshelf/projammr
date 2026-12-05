@@ -231,9 +231,6 @@ export function withoutDangerousAuditions(settings: LabSettings): LabSettings {
   };
 }
 
-export const clampSpeed = (speed: number) =>
-  Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed));
-
 /** Source seconds heard per second of playback. */
 export const playbackSpeed = (settings: LabSettings) =>
   settings.mode === "pitch" ? 1 : settings.speed;

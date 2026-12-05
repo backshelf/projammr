@@ -649,13 +649,17 @@ mod tests {
         let (events, _heard) = mpsc::channel();
         let beat = Beat::start(pulse.clone(), report, Arc::new(clock.clone()), events);
 
-        wait_for("the first beat", || pulse.seen.lock().unwrap().len() == 1);
+        wait_for("the first beat", || {
+            pulse.seen.lock().unwrap().len() == 1 && beat.shared.lock().beater.failures() == 1
+        });
         // Failed: the next waits 5 s on the fake clock.
         clock.set(1_004_999);
         thread::sleep(Duration::from_millis(300));
         assert_eq!(pulse.seen.lock().unwrap().len(), 1);
         clock.set(1_005_000);
-        wait_for("the retry", || pulse.seen.lock().unwrap().len() == 2);
+        wait_for("the retry", || {
+            pulse.seen.lock().unwrap().len() == 2 && beat.shared.lock().beater.failures() == 2
+        });
         // Failed again: 10 s.
         clock.set(1_014_999);
         thread::sleep(Duration::from_millis(300));

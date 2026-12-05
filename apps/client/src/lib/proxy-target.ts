@@ -9,7 +9,7 @@ export const STATIC_MEDIA_CSP =
  * Checks whether a single path segment (raw or percent-encoded) is safe to
  * forward into an upstream path without dot-segment or separator traversal.
  */
-export function isSafeProxySegment(segment: string): boolean {
+function isSafeProxySegment(segment: string): boolean {
   if (!segment || segment === "." || segment === "..") return false;
   if (segment.includes("/") || segment.includes("\\")) return false;
   let decoded: string;

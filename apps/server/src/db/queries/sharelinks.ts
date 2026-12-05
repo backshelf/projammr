@@ -122,7 +122,7 @@ type SharelinkTrack = {
 
 /** A shared track once its cover has been resolved — what a guest reads, since
  *  the share page tints itself from the artwork it cannot otherwise fetch. */
-export type SharelinkTrackWithArtwork = SharelinkTrack & {
+type SharelinkTrackWithArtwork = SharelinkTrack & {
   artwork: Artwork | null;
 };
 

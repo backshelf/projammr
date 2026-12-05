@@ -127,7 +127,10 @@ pub fn bounced_from(remote: &Remote, session_id: i64, render_mtime_ms: i64) -> O
             let commits: Vec<CommitBody> = remote
                 .get(&format!("/sessions/{session_id}/commits?limit=500"))
                 .ok()?;
-            commits.into_iter().flat_map(|commit| commit.saves).collect()
+            commits
+                .into_iter()
+                .flat_map(|commit| commit.saves)
+                .collect()
         }
     };
     saves

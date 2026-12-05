@@ -647,10 +647,15 @@ mod tests {
         }];
 
         let server = MockServer::route(|req| match (req.method.as_str(), req.path_only()) {
+            ("GET", "/api/uploads/limits") => Reply::json(
+                200,
+                r#"{"maxFileSizeBytes":104857600,"audioTypes":[".wav"]}"#,
+            ),
             ("GET", "/api/sessions/5") => Reply::json(
                 200,
                 r#"{"id":5,"projectId":3,"track":{"id":9,"title":"Canopy"}}"#,
             ),
+            ("GET", "/api/sessions/5/saves") => Reply::json(200, "[]"),
             ("GET", "/api/sessions/5/commits") => Reply::json(200, "[]"),
             ("POST", "/api/assets/lookup") => Reply::json(200, "[]"),
             ("POST", "/api/assets/upload") => Reply::json(201, r#"{"id":88}"#),

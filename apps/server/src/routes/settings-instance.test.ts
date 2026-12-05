@@ -456,7 +456,10 @@ describe("brand images", () => {
       expect(await read(avatar.assetPath, suite.outsider.cookie)).toBe(200);
 
       expect(await read("images/no-such-image.jpeg", guest)).toBe(403);
-      expect(await read("images/no-such-image.jpeg")).toBe(404);
+      expect(await read("images/no-such-image.jpeg")).toBe(401);
+      expect(
+        await read("images/no-such-image.jpeg", suite.outsider.cookie)
+      ).toBe(404);
     } finally {
       await deleteBrandImage(brand.id);
       // An avatar belongs to no project, so no project delete reaps it.

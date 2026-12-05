@@ -173,6 +173,7 @@ describe("notes routes", () => {
       body: JSON.stringify({ trackId }),
     });
     expect(linkRes.status).toBe(200);
+    const linked = (await linkRes.json()) as { version: number };
 
     const linkedTrack = await (
       await request("owner", `/tracks/${trackId}`)
@@ -186,7 +187,7 @@ describe("notes routes", () => {
     const editRes = await request("owner", `/notes/${note.id}`, {
       method: "PATCH",
       body: JSON.stringify({
-        version: note.version,
+        version: linked.version,
         body: doc("Secret verse"),
       }),
     });

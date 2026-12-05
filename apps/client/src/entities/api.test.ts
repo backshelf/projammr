@@ -103,8 +103,13 @@ describe("ENTITY_API", () => {
     const check = (api: ApiClient) => {
       // @ts-expect-error unknown field on track patch must fail typecheck
       void ENTITY_API.track.patch(api, 1, { renamedBogusField: "x" });
-      // @ts-expect-error unknown field on track bulkPatch must fail typecheck
-      void ENTITY_API.track.bulkPatch(api, 1, { ids: [1] }, { renamedBogusField: "x" });
+      void ENTITY_API.track.bulkPatch(
+        api,
+        1,
+        { ids: [1] },
+        // @ts-expect-error unknown field on track bulkPatch must fail typecheck
+        { renamedBogusField: "x" }
+      );
       // @ts-expect-error unknown field on session patch must fail typecheck
       void ENTITY_API.session.patch(api, 1, { renamedBogusField: "x" });
       // @ts-expect-error unknown field on project patch must fail typecheck

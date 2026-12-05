@@ -43,8 +43,7 @@ export type MovePreview = Pick<MoveReport, "droppedFields">;
  * rebuilds the same `where` clause the list query used.
  */
 export type BulkSelection =
-  | { ids: number[]; all?: undefined }
-  | Extract<ApiBulkSelection, { all: true }>;
+  { ids: number[]; all?: undefined } | Extract<ApiBulkSelection, { all: true }>;
 
 /**
  * The row ids a selection names outright, or `undefined` when it stands for

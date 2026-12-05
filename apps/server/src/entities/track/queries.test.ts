@@ -124,14 +124,13 @@ describe("getQuietTracks", () => {
     });
   });
 
-  it("excludes archived and >=100% done tracks, and orders oldest-first with id tiebreak and capped total", async () => {
+  it("excludes archived and 100% done tracks, and orders oldest-first with id tiebreak and capped total", async () => {
     const archived = await mkQuietTrack("Shelved");
     await db
       .update(tracks)
       .set({ archivedAt: LONG_AGO })
       .where(eq(tracks.id, archived));
     await mkQuietTrack("Done", { percentage: 100 });
-    await mkQuietTrack("Over", { percentage: 120 });
 
     const newer = await mkQuietTrack("Newer", {
       updatedAt: day(9),

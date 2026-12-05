@@ -182,9 +182,10 @@ describe("preferredFirst", () => {
       ),
       "utf8"
     );
-    const match = /const LOSSLESS_EXTENSIONS:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\];/.exec(
-      rustRules
-    );
+    const match =
+      /const LOSSLESS_EXTENSIONS:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\];/.exec(
+        rustRules
+      );
     expect(match).not.toBeNull();
     const rustExts = [...match![1]!.matchAll(/"([^"]+)"/g)].map(
       (m) => `.${m[1]}`

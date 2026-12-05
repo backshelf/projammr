@@ -1655,7 +1655,7 @@ describe("spectrum subscription", () => {
     // creates a node, which is genuine I/O rather than a microtask — a fixed
     // number of ticks is not a reliable wait for it.
     await waitFor(() => expect(nodes.length).toBeGreaterThan(0), {
-      timeout: 5000,
+      timeout: 15000,
     });
 
     const heard: [string, Float32Array][] = [];

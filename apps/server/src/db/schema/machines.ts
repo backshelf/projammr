@@ -132,11 +132,7 @@ export const adminMachinesSchema = z.object({
 });
 
 /** A machine name in a request body: non-empty once trimmed, cut by {@link cutMachineName}. */
-export const machineNameSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .transform(cutMachineName);
+const machineNameSchema = z.string().trim().min(1).transform(cutMachineName);
 
 /**
  * The machine name a pushed row carries: cut and trimmed as a beat's is, so it

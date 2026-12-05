@@ -56,7 +56,7 @@ type LazyMeasurement<T> = {
  * reason is handed the same map back.
  */
 /** Maximum cached measure entries retained per store before LRU eviction. */
-export const DEFAULT_MEASURE_CACHE_CAP = 200;
+const DEFAULT_MEASURE_CACHE_CAP = 200;
 
 export function createMeasurementStore<T>(
   fetchOne: (trackAudioId: number) => Promise<T | null | ActionError>,

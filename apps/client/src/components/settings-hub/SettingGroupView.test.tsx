@@ -114,7 +114,7 @@ describe("an advanced group", () => {
     expect(resetButton()).toBeNull();
   });
 
-  it("resets every row in one write of nulls from its folded head, once confirmed", async () => {
+  it("resets every row in one reset write from its folded head, once confirmed", async () => {
     mount({
       ...everyDefault(),
       [SIGN_IN]: {
@@ -152,7 +152,7 @@ describe("an advanced group", () => {
       body: Record<string, unknown>;
     };
     expect(params.path).toEqual({ scope: "instance", id: "instance" });
-    expect(body).toEqual(Object.fromEntries(KEYS.map((key) => [key, null])));
+    expect(body).toEqual({ reset: [...KEYS] });
     expect(resetButton()).toBeNull();
   });
 });

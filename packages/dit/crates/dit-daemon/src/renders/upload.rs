@@ -21,9 +21,7 @@ const NO_TRACK_CODE: &str = "session_has_no_track";
 /// Normalizes an audio extension reported by the hub (which sends dotted extensions like `".wav"`)
 /// or local callers (`"wav"`, `".MP3"`) into lowercase dotless form (`"wav"`, `"mp3"`).
 pub fn normalize_audio_ext(raw: &str) -> String {
-    raw.trim()
-        .trim_start_matches('.')
-        .to_ascii_lowercase()
+    raw.trim().trim_start_matches('.').to_ascii_lowercase()
 }
 
 fn deserialize_audio_types<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -64,7 +62,9 @@ impl Limits {
             return false;
         };
         let normalized = normalize_audio_ext(ext);
-        self.audio_types.iter().any(|allowed| allowed == &normalized)
+        self.audio_types
+            .iter()
+            .any(|allowed| allowed == &normalized)
     }
 }
 

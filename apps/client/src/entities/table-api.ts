@@ -1,5 +1,9 @@
 import type { PageResult } from "@/components/tables/generic-table-types";
-import type { BulkSelection, MovePreview, TableEntityApi } from "@/entities/api";
+import type {
+  BulkSelection,
+  MovePreview,
+  TableEntityApi,
+} from "@/entities/api";
 import type {
   CollectionBulkPatch,
   CollectionPatch,

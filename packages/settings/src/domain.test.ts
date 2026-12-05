@@ -23,11 +23,24 @@ describe("shared domain helpers", () => {
   });
 
   it("aligns isDawId and dawIdSchema on valid and invalid DAW ids", () => {
-    for (const id of ["ableton", "reaper", "manual", "fl-studio", "a", "a".repeat(32)]) {
+    for (const id of [
+      "ableton",
+      "reaper",
+      "manual",
+      "fl-studio",
+      "a",
+      "a".repeat(32),
+    ]) {
       expect(isDawId(id)).toBe(true);
       expect(dawIdSchema.safeParse(id).success).toBe(true);
     }
-    for (const id of ["", "-ableton", "Ableton", "ableton_live", "a".repeat(33)]) {
+    for (const id of [
+      "",
+      "-ableton",
+      "Ableton",
+      "ableton_live",
+      "a".repeat(33),
+    ]) {
       expect(isDawId(id)).toBe(false);
       expect(dawIdSchema.safeParse(id).success).toBe(false);
     }
@@ -35,7 +48,9 @@ describe("shared domain helpers", () => {
 
   it("truncates machine names at 64 UTF-16 code units without splitting surrogate pairs (Rust hub_name parity)", () => {
     expect(cutMachineName("  Studio Mac  ")).toBe("Studio Mac");
-    expect(cutMachineName("a".repeat(70))).toBe("a".repeat(MACHINE_NAME_MAX_LENGTH));
+    expect(cutMachineName("a".repeat(70))).toBe(
+      "a".repeat(MACHINE_NAME_MAX_LENGTH)
+    );
     // 63 ASCII chars + 1 emoji (2 UTF-16 code units) => 65 units; must drop the whole emoji -> 63 units.
     const boundary = `${"a".repeat(63)}🎹`;
     expect(boundary.length).toBe(65);

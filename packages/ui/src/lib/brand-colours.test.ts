@@ -11,16 +11,18 @@ import { INK, INK_DARK, PAPER_DARK, PAPER_LIGHT } from "./brand-colours";
 function achromaticOklchToHex(lightness: number): string {
   const linear = lightness ** 3;
   const srgb =
-    linear <= 0.0031308
-      ? 12.92 * linear
-      : 1.055 * linear ** (1 / 2.4) - 0.055;
+    linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055;
   const channel = Math.min(255, Math.max(0, Math.round(srgb * 255)))
     .toString(16)
     .padStart(2, "0");
   return `#${channel}${channel}${channel}`;
 }
 
-function readTokenLightness(css: string, selector: string, token: string): number {
+function readTokenLightness(
+  css: string,
+  selector: string,
+  token: string
+): number {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const blockMatch = new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`).exec(css);
   if (!blockMatch) {

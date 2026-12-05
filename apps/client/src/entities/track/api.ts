@@ -19,7 +19,7 @@ import type { ActionError, TracksPageQuery } from "@workspace/api/api";
  * collection's (archived tracks keep their place there, flagged), else the
  * view's own `archived` query param, else live ones only.
  */
-export function archivedScopeOf(
+function archivedScopeOf(
   scope?: EntityTableScope["track"],
   view?: Pick<TableSearchParams, "archived">
 ): TracksPageQuery["archived"] {

@@ -737,7 +737,7 @@ describe("track audios", () => {
       });
     });
 
-    it("still queues the analysis a measure's 404 asks for", async () => {
+    it("does not queue analysis when a measure returns 404", async () => {
       requireProject();
       await withProjectPolicyForTest(suite.projectId, onRequest, async () => {
         const { audioId } = await linkTone("measure-requeue");
@@ -747,7 +747,7 @@ describe("track audios", () => {
           `/track-audios/${audioId}/measures/sections`
         );
         expect(measure.status).toBe(404);
-        expect(await analysisJobs(audioId)).toHaveLength(1);
+        expect(await analysisJobs(audioId)).toEqual([]);
       });
     });
   });

@@ -216,10 +216,15 @@ fn through_the_app_accept_and_reject_are_the_apps_to_do() {
 /// A hub of one session (5, project 3) that takes whatever is sent it.
 fn hub(no_track: bool) -> MockServer {
     MockServer::route(move |request| match request.path_only() {
+        "/api/uploads/limits" => Reply::json(
+            200,
+            r#"{"maxFileSizeBytes":104857600,"audioTypes":[".wav"]}"#,
+        ),
         "/api/sessions/5" => Reply::json(
             200,
             r#"{"id":5,"projectId":3,"track":{"id":9,"title":"Canopy"}}"#,
         ),
+        "/api/sessions/5/saves" => Reply::json(200, "[]"),
         "/api/sessions/5/commits" => Reply::json(200, "[]"),
         "/api/assets/lookup" => Reply::json(200, "[]"),
         "/api/assets/upload" => Reply::json(201, r#"{"id":77}"#),
@@ -343,11 +348,16 @@ fn write_wav(path: &std::path::Path, seconds: u32, mtime_secs: u64) {
 #[test]
 fn renders_add_uploads_directly_to_track_and_supports_session_primary() {
     let server = MockServer::route(|req| match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/uploads/limits") => Reply::json(
+            200,
+            r#"{"maxFileSizeBytes":104857600,"audioTypes":[".wav"]}"#,
+        ),
         ("GET", "/api/tracks/9") => Reply::json(200, r#"{"id":9,"projectId":3}"#),
         ("GET", "/api/sessions/5") => Reply::json(
             200,
             r#"{"id":5,"projectId":3,"track":{"id":9,"title":"Canopy"}}"#,
         ),
+        ("GET", "/api/sessions/5/saves") => Reply::json(200, "[]"),
         ("GET", "/api/sessions/5/commits") => Reply::json(200, "[]"),
         ("POST", "/api/assets/lookup") => Reply::json(200, "[]"),
         ("POST", "/api/assets/upload") => Reply::json(201, r#"{"id":77}"#),

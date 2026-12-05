@@ -36,7 +36,7 @@ function setCookieName(header: string): string | null {
  * `existingSetCookies`. Used when the API reports a revoked/missing session so
  * the browser drops the stale versionless cache cookie instead of looping.
  */
-export function clearStaleSessionCookieHeaders(
+function clearStaleSessionCookieHeaders(
   requestHeaders: Headers,
   existingSetCookies: readonly string[] = []
 ): string[] {
