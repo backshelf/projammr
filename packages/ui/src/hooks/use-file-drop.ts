@@ -46,7 +46,10 @@ export function useFileDrop({
       e.preventDefault();
       if (!disabled) setDragging(true);
     },
-    onDragLeave: () => setDragging(false),
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      setDragging(false);
+    },
     onDrop: (e: React.DragEvent) => {
       e.preventDefault();
       setDragging(false);

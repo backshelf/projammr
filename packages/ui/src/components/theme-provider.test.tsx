@@ -28,6 +28,7 @@ describe("useThemeHotkey", () => {
     fireEvent.keyDown(window, { key: "d", metaKey: true });
     fireEvent.keyDown(window, { key: "d", ctrlKey: true });
     fireEvent.keyDown(window, { key: "d", altKey: true });
+    fireEvent.keyDown(window, { key: "D", shiftKey: true });
     fireEvent.keyDown(window, { key: "d", repeat: true });
     fireEvent.keyDown(getByLabelText("field"), { key: "d" });
     fireEvent.keyDown(window, { key: "e" });

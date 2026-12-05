@@ -21,6 +21,10 @@ type HistoryEntry = {
 
 let nextEntryId = 1;
 const historyStack: HistoryEntry[] = [];
+/** Sentinel ids whose overlay closed programmatically while another entry was on top. */
+const closedSentinels = new Set<number>();
+/** Number of programmatic `history.back()` calls currently awaiting their `popstate`. */
+let pendingPops = 0;
 let listening = false;
 let closingForLink = false;
 let linkResetTimer: number | null = null;
@@ -44,13 +48,52 @@ function readDismissId(state: unknown): number | null {
   return typeof id === "number" ? id : null;
 }
 
+function triggerProgrammaticBack() {
+  pendingPops += 1;
+  syncListeners();
+  window.history.back();
+}
+
 function onPopState() {
-  const replaceUrl = pendingReplaceUrl;
-  if (replaceUrl !== null) {
-    pendingReplaceUrl = null;
-    shallowUrl.replace(replaceUrl);
-  }
   const activeId = readDismissId(window.history.state);
+
+  if (pendingPops > 0) {
+    pendingPops -= 1;
+
+    // If we landed on an older programmatically closed sentinel (e.g. from a
+    // simultaneous nested close), keep draining before settling URL state.
+    if (activeId !== null && closedSentinels.has(activeId)) {
+      closedSentinels.delete(activeId);
+      triggerProgrammaticBack();
+      return;
+    }
+
+    if (pendingPops === 0 && pendingReplaceUrl !== null) {
+      const replaceUrl = pendingReplaceUrl;
+      pendingReplaceUrl = null;
+      if (historyStack.length === 0) {
+        shallowUrl.replace(replaceUrl);
+      }
+    }
+
+    // If a new overlay opened while an earlier programmatic pop was still in
+    // flight, the queued `history.back()` may have popped the new sentinel;
+    // restore it instead of dismissing the freshly opened overlay.
+    if (pendingPops === 0 && historyStack.length > 0) {
+      const top = historyStack[historyStack.length - 1]!;
+      if (activeId !== top.id) {
+        const prevAppState = shallowUrl.readState();
+        shallowUrl.push(window.location.href, {
+          ...prevAppState,
+          dismiss: top.id,
+        });
+      }
+    }
+
+    syncListeners();
+    return;
+  }
+
   while (historyStack.length > 0) {
     const top = historyStack[historyStack.length - 1]!;
     if (top.id === activeId) break;
@@ -58,6 +101,15 @@ function onPopState() {
     top.poppedByHistory = true;
     top.onDismiss();
   }
+
+  // If user Back landed on a sentinel whose overlay already closed earlier,
+  // drain it so Back does not stall on an orphaned entry.
+  if (activeId !== null && closedSentinels.has(activeId)) {
+    closedSentinels.delete(activeId);
+    triggerProgrammaticBack();
+    return;
+  }
+
   syncListeners();
 }
 
@@ -76,7 +128,11 @@ function onCaptureClick(event: MouseEvent) {
 
 function syncListeners() {
   if (typeof window === "undefined") return;
-  const needed = historyStack.length > 0 || pendingReplaceUrl !== null;
+  const needed =
+    historyStack.length > 0 ||
+    closedSentinels.size > 0 ||
+    pendingPops > 0 ||
+    pendingReplaceUrl !== null;
   if (needed && !listening) {
     window.addEventListener("popstate", onPopState);
     document.addEventListener("click", onCaptureClick, true);
@@ -142,7 +198,6 @@ export function useDismissBack(
       onDismiss: () => onDismissRef.current(),
     };
 
-    pendingReplaceUrl = null;
     const prevAppState = shallowUrl.readState();
     const pushedHref = window.location.href;
     const pushedPathname = window.location.pathname;
@@ -154,22 +209,29 @@ export function useDismissBack(
       const idx = historyStack.lastIndexOf(entry);
       if (idx !== -1) historyStack.splice(idx, 1);
 
-      if (
-        !entry.poppedByHistory &&
-        readDismissId(window.history.state) === entry.id
-      ) {
+      if (!entry.poppedByHistory) {
+        const currentId = readDismissId(window.history.state);
         if (closingForLink || window.location.pathname !== pushedPathname) {
-          shallowUrl.patchState({ dismiss: undefined });
-        } else if (window.location.href !== pushedHref) {
-          pendingReplaceUrl =
-            window.location.pathname +
-            window.location.search +
-            window.location.hash;
-          syncListeners();
-          window.history.back();
-          return;
+          if (currentId === entry.id) {
+            shallowUrl.patchState({ dismiss: undefined });
+          } else {
+            closedSentinels.delete(entry.id);
+          }
         } else {
-          window.history.back();
+          if (window.location.href !== pushedHref) {
+            pendingReplaceUrl =
+              window.location.pathname +
+              window.location.search +
+              window.location.hash;
+          }
+          if (currentId === entry.id) {
+            triggerProgrammaticBack();
+            return;
+          }
+          // Another overlay's sentinel is currently on top (simultaneous nested
+          // close or async `history.back()` still settling); record this id so
+          // `onPopState` drains it as soon as history reaches it.
+          closedSentinels.add(entry.id);
         }
       }
       syncListeners();

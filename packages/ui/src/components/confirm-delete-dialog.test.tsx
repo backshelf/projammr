@@ -116,4 +116,61 @@ describe("ConfirmDeleteDialog", () => {
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
+
+  it("blocks synchronous double-submit and catches rejected onConfirm without closing", async () => {
+    let resolveConfirm!: () => void;
+    const onConfirm = mock(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveConfirm = resolve;
+        })
+    );
+    const onOpenChange = mock<(open: boolean) => void>();
+
+    render(
+      <ConfirmDeleteDialog
+        open
+        onOpenChange={onOpenChange}
+        title="Delete item?"
+        onConfirm={onConfirm}
+      />
+    );
+
+    const button = screen.getByRole("button", { name: "Delete" });
+    // Fire two clicks synchronously in the same tick before React commits pending=true.
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveConfirm();
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    cleanup();
+
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const failingConfirm = mock(async () => {
+        throw new Error("Delete failed");
+      });
+      const onOpenChangeFail = mock<(open: boolean) => void>();
+      render(
+        <ConfirmDeleteDialog
+          open
+          onOpenChange={onOpenChangeFail}
+          title="Delete item?"
+          onConfirm={failingConfirm}
+        />
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      });
+      expect(unhandled).toEqual([]);
+      expect(onOpenChangeFail).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });

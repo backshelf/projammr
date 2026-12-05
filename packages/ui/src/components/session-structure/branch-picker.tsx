@@ -19,7 +19,13 @@ import {
 } from "@workspace/ui/lib/formatters";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 export type BranchPickerProps = {
   /** Active branches for the session (`GET /sessions/:id/branches`). */
@@ -42,7 +48,7 @@ export type BranchPickerProps = {
 function branchMeta(
   branch: SessionBranch,
   format: Formatters,
-  asOf: Date
+  asOf: Date | null
 ): string {
   const count =
     branch.commitCount > 0
@@ -51,8 +57,11 @@ function branchMeta(
         ? pluralizeCount(branch.saveCount, "save")
         : "No saves yet";
   const stamp = branch.lastCommitAt ?? branch.lastSaveAt;
-  return stamp ? `${count} · ${format.relative(stamp, asOf)}` : count;
+  return stamp && asOf ? `${count} · ${format.relative(stamp, asOf)}` : count;
 }
+
+const noSubscribe = () => () => {};
+const currentMinute = () => Math.floor(Date.now() / 60_000);
 
 /**
  * Keyboard-accessible branch listbox for a session's active dit branches.
@@ -65,8 +74,7 @@ export function BranchPicker({
   value,
   onChange,
   format,
-  // eslint-disable-next-line @eslint-react/purity
-  asOf = new Date(),
+  asOf,
   disabled = false,
   size = "sm",
   label = "Branch",
@@ -74,6 +82,16 @@ export function BranchPicker({
   className,
 }: BranchPickerProps) {
   const formats = format ?? defaultFormatters();
+  const clientMinute = useSyncExternalStore(
+    noSubscribe,
+    currentMinute,
+    () => null
+  );
+  const effectiveAsOf = useMemo(
+    () =>
+      asOf ?? (clientMinute !== null ? new Date(clientMinute * 60_000) : null),
+    [asOf, clientMinute]
+  );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -193,7 +211,7 @@ export function BranchPicker({
                   }}
                   description={
                     <span className="tabular-nums">
-                      {branchMeta(branch, formats, asOf)}
+                      {branchMeta(branch, formats, effectiveAsOf)}
                     </span>
                   }
                 >

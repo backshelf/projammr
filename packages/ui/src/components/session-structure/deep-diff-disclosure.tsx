@@ -208,3 +208,38 @@ export function DeepTrackDisclosure({
     </>
   );
 }
+
+/**
+ * Controlled `<details>` wrapper for outline group tracks: renders the initial
+ * `open` attribute cleanly for SSR while preserving user clicks and imperative
+ * `details.open = true` stepper reveals across React re-renders.
+ */
+export function GroupDisclosure({
+  defaultOpen,
+  unchanged,
+  className,
+  children,
+}: {
+  defaultOpen: boolean;
+  unchanged: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [prevDefaultOpen, setPrevDefaultOpen] = useState(defaultOpen);
+  if (defaultOpen !== prevDefaultOpen) {
+    setPrevDefaultOpen(defaultOpen);
+    if (defaultOpen) setOpen(true);
+  }
+
+  return (
+    <details
+      data-unchanged={unchanged ? "" : undefined}
+      className={className}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      {children}
+    </details>
+  );
+}

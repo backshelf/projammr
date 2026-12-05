@@ -360,4 +360,111 @@ describe("useDismissBack", () => {
       stack.restore();
     }
   });
+
+  it("drains all sentinels when nested overlays close in the same commit with async history.back()", () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href = "https://projammr.test/page";
+    const stack = installHistoryStack([
+      { url: "/page", state: { __NA: true, __pj: { entry: "e1" } } },
+    ]);
+
+    // Make history.back() asynchronous like real browsers so simultaneous
+    // cleanups observe the pre-pop history.state.
+    const pendingBackCallbacks: Array<() => void> = [];
+    const syncBack = window.history.back;
+    window.history.back = () => {
+      pendingBackCallbacks.push(() => syncBack());
+    };
+    const flushBack = () => {
+      while (pendingBackCallbacks.length > 0) {
+        const next = pendingBackCallbacks.shift()!;
+        act(() => next());
+      }
+    };
+
+    try {
+      const dismissA = mock(() => {});
+      const dismissB = mock(() => {});
+      const view = render(
+        <>
+          <Probe open onDismiss={dismissA} />
+          <Probe open onDismiss={dismissB} />
+        </>
+      );
+      expect(stack.index).toBe(2);
+
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open={false} onDismiss={dismissB} />
+          </>
+        );
+      });
+      flushBack();
+
+      expect(stack.index).toBe(0);
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+      expect(dismissA).not.toHaveBeenCalled();
+      expect(dismissB).not.toHaveBeenCalled();
+    } finally {
+      stack.restore();
+    }
+  });
+
+  it("does not dismiss a newly opened overlay when an earlier programmatic history.back() settles asynchronously", () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href =
+      "https://projammr.test/project/5/track/10?studio=overview";
+    const stack = installHistoryStack([
+      {
+        url: "/project/5/track/10?studio=overview",
+        state: { __NA: true, __pj: { entry: "e1" } },
+      },
+    ]);
+
+    const pendingBackCallbacks: Array<() => void> = [];
+    const syncBack = window.history.back;
+    window.history.back = () => {
+      pendingBackCallbacks.push(() => syncBack());
+    };
+
+    try {
+      const dismissA = mock(() => {});
+      const dismissC = mock(() => {});
+      const view = render(
+        <>
+          <Probe open onDismiss={dismissA} />
+          <Probe open={false} onDismiss={dismissC} />
+        </>
+      );
+      expect(stack.index).toBe(1);
+
+      // Close A (clearing ?studio= so pendingReplaceUrl is queued with async history.back()),
+      // then immediately open C before A's popstate arrives.
+      shallowUrl.replace("/project/5/track/10");
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open onDismiss={dismissC} />
+          </>
+        );
+      });
+
+      // Now flush A's in-flight popstate: C must NOT be dismissed.
+      while (pendingBackCallbacks.length > 0) {
+        const next = pendingBackCallbacks.shift()!;
+        act(() => next());
+      }
+
+      expect(dismissC).not.toHaveBeenCalled();
+
+      // A genuine user Back press afterwards still dismisses C cleanly.
+      act(() => syncBack());
+      expect(dismissC).toHaveBeenCalledTimes(1);
+    } finally {
+      stack.restore();
+    }
+  });
 });

@@ -333,6 +333,18 @@ describe("BranchGraph", () => {
 
     fireEvent.keyDown(group, { key: "Escape" });
     expect(onClear).toHaveBeenCalledTimes(1);
+
+    // Pressing Escape while an anchor selection is pending clears only the
+    // pending anchor without also calling onClear(); a second Escape calls onClear().
+    onClear.mockClear();
+    fireEvent.keyDown(group, { key: "Enter" });
+    expect(alt2Btn.dataset.marked).toBe("anchor");
+    fireEvent.keyDown(group, { key: "Escape" });
+    expect(alt2Btn.dataset.marked).toBeUndefined();
+    expect(onClear).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(group, { key: "Escape" });
+    expect(onClear).toHaveBeenCalledTimes(1);
   });
 
   it("renders a curved Bezier merge edge, distinct merge node, and accessible merge description", () => {

@@ -193,8 +193,16 @@ export function CommitRuler({
     [from, to, formats]
   );
   const moves = useMemo(() => navigable(states), [states]);
+  const hasNonSaveMoves = useMemo(
+    () => moves.some((m) => m.kind !== "save"),
+    [moves]
+  );
+  const stateKeys = useMemo(() => new Set(states.map((s) => s.key)), [states]);
 
   const [anchor, setAnchor] = useState<RulerState | null>(null);
+  if (anchor && !stateKeys.has(anchor.key)) {
+    setAnchor(null);
+  }
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [brush, setBrush] = useState<[number, number] | null>(null);
   const [announced, setAnnounced] = useState("");
@@ -410,10 +418,7 @@ export function CommitRuler({
                     onChoose={choose}
                     onFocus={(focused) => setActiveKey(focused.key)}
                     register={register}
-                    inert={
-                      state.kind === "save" &&
-                      moves.some((m) => m.kind !== "save")
-                    }
+                    inert={state.kind === "save" && hasNonSaveMoves}
                   />
                 ))}
               </div>

@@ -20,6 +20,11 @@ function Tabs({
   // announces the value on each, so the tab that is already showing is
   // remembered and only a real move between tabs rings.
   const rungForRef = React.useRef(value ?? defaultValue);
+  React.useEffect(() => {
+    if (value !== undefined) {
+      rungForRef.current = value;
+    }
+  }, [value]);
 
   return (
     <TabsPrimitive.Root

@@ -41,7 +41,11 @@ interface ResponsivePickerContextValue {
   open: boolean;
   setOpen: (open: boolean) => void;
   closeOnSelect: boolean;
+  listRef: React.RefObject<HTMLDivElement | null>;
 }
+
+const LIST_ACTION_SELECTOR =
+  '[data-slot="responsive-picker-item"]:not(:disabled):not([aria-disabled="true"]), [data-slot="responsive-picker-create"]:not(:disabled)';
 
 const ResponsivePickerContext =
   React.createContext<ResponsivePickerContextValue | null>(null);
@@ -174,8 +178,10 @@ function ResponsivePicker({
     [onOpenChange, openProp, searchValueProp]
   );
 
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+
   const ctx = React.useMemo<ResponsivePickerContextValue>(
-    () => ({ isMobile, open, setOpen, closeOnSelect }),
+    () => ({ isMobile, open, setOpen, closeOnSelect, listRef }),
     [closeOnSelect, isMobile, open, setOpen]
   );
 
@@ -290,6 +296,11 @@ function ResponsivePickerBuiltInBody({
 
   const canCreate = Boolean(onCreate && trimmed && !exactMatch);
 
+  const firstEnabled = React.useMemo(
+    () => filtered.find((opt) => !opt.disabled),
+    [filtered]
+  );
+
   return (
     <>
       {searchable && (
@@ -299,7 +310,12 @@ function ResponsivePickerBuiltInBody({
           placeholder={searchPlaceholder}
           autoFocus={autoFocusSearch}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && canCreate) {
+            if (e.key !== "Enter") return;
+            if (firstEnabled) {
+              e.preventDefault();
+              onSelect?.(firstEnabled.value);
+              if (closeOnSelect) setOpen(false);
+            } else if (canCreate) {
               e.preventDefault();
               onCreate?.(trimmed);
               onQueryChange("");
@@ -438,9 +454,10 @@ function ResponsivePickerSearch({
   className,
   autoFocus = true,
   "aria-label": ariaLabel = "Filter options",
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof Input>) {
-  const { isMobile } = useResponsivePicker("ResponsivePickerSearch");
+  const { isMobile, listRef } = useResponsivePicker("ResponsivePickerSearch");
   return (
     <div
       data-slot="responsive-picker-search"
@@ -456,6 +473,21 @@ function ResponsivePickerSearch({
         // Never auto-focus on phone so opening the sheet does not force the
         // virtual keyboard up before the user sees the options.
         autoFocus={autoFocus && !isMobile}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented) return;
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          const items = Array.from(
+            listRef.current?.querySelectorAll<HTMLButtonElement>(
+              LIST_ACTION_SELECTOR
+            ) ?? []
+          );
+          if (items.length === 0) return;
+          event.preventDefault();
+          const target =
+            event.key === "ArrowDown" ? items[0] : items[items.length - 1];
+          target?.focus();
+        }}
         className={cn(
           "pl-8 text-base md:text-small coarse:min-h-11 coarse:text-base",
           isMobile && "min-h-11 text-base md:text-base",
@@ -469,10 +501,22 @@ function ResponsivePickerSearch({
 function ResponsivePickerList({
   className,
   onKeyDown,
+  ref,
   ...props
 }: React.ComponentProps<"div">) {
+  const { listRef } = useResponsivePicker("ResponsivePickerList");
+  const assignRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      listRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [listRef, ref]
+  );
+
   return (
     <div
+      ref={assignRef}
       role="listbox"
       data-slot="responsive-picker-list"
       onKeyDown={(event) => {
@@ -488,7 +532,7 @@ function ResponsivePickerList({
         }
         const items = Array.from(
           event.currentTarget.querySelectorAll<HTMLButtonElement>(
-            '[data-slot="responsive-picker-item"]:not(:disabled):not([aria-disabled="true"])'
+            LIST_ACTION_SELECTOR
           )
         );
         if (items.length === 0) return;
@@ -615,14 +659,12 @@ function ResponsivePickerCreate({
   onSelect?: () => void;
 }) {
   const { isMobile } = useResponsivePicker("ResponsivePickerCreate");
-  const haptic = useHaptics();
 
   return (
     <button
       type="button"
       data-slot="responsive-picker-create"
       onClick={(event) => {
-        haptic();
         onClick?.(event);
         if (!event.defaultPrevented) onSelect?.();
       }}
@@ -653,14 +695,12 @@ function ResponsivePickerClear({
   onSelect?: () => void;
 }) {
   const { isMobile } = useResponsivePicker("ResponsivePickerClear");
-  const haptic = useHaptics();
 
   return (
     <button
       type="button"
       data-slot="responsive-picker-clear"
       onClick={(event) => {
-        haptic();
         onClick?.(event);
         if (!event.defaultPrevented) onSelect?.();
       }}
