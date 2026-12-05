@@ -49,6 +49,15 @@ function every(task: () => void, ms: number): () => void {
   return () => clearTimeout(timeout);
 }
 
+const activeStops = new Set<() => void>();
+
+/** Stops every active policy timer registered in this process. */
+export function stopAllPolicyTimers(): void {
+  for (const stop of [...activeStops]) {
+    stop();
+  }
+}
+
 /**
  * Runs `task` every `intervalMs(policy)` for as long as the process lives. A
  * refresh that changes the interval (or the `runAgainOn` value) re-arms the
@@ -75,8 +84,11 @@ export function startPolicyTimer(
     if (runAgain) task();
   });
 
-  return () => {
+  const stop = () => {
+    activeStops.delete(stop);
     unsubscribe();
     disarm();
   };
+  activeStops.add(stop);
+  return stop;
 }

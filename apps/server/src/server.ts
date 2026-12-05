@@ -11,10 +11,13 @@ import {
 } from "./db/queries/settings.js";
 import { startStorageAudits } from "./db/queries/storage-audit.js";
 import { beginShutdown, IDLE_TIMEOUT_SECONDS } from "./lib/connections.js";
+import { closeSharedPool } from "./lib/dit-worker-client.js";
 import { MAX_REQUEST_BODY_BYTES } from "./lib/instance-policy.js";
 import { errorFields, log } from "./lib/log.js";
+import { stopAllPolicyTimers } from "./lib/policy-timer.js";
 import { loadPronunciation } from "./lib/pronunciation.js";
 import { setListeningPort } from "./lib/self-origin.js";
+import { createShutdownController } from "./lib/shutdown.js";
 import { loadThesaurus } from "./lib/thesaurus.js";
 
 const logger = log("server");
@@ -25,8 +28,31 @@ const logger = log("server");
  */
 const SHUTDOWN_TIMEOUT_MS = 8_000;
 
+const lifecycle: {
+  server?: ReturnType<typeof Bun.serve>;
+  stopSettingsRefresh?: () => void;
+} = {};
+
+const { shutdown } = createShutdownController({
+  timeoutMs: SHUTDOWN_TIMEOUT_MS,
+  stopTimers: () => {
+    stopAllPolicyTimers();
+    lifecycle.stopSettingsRefresh?.();
+  },
+  beginShutdown,
+  stopServer: async () => {
+    await lifecycle.server?.stop();
+  },
+  closeWorkerPool: closeSharedPool,
+  closeDb: async () => {
+    await db.$client.end();
+  },
+  exit: (code) => process.exit(code),
+});
+
 process.on("uncaughtException", (err) => {
   logger.error("uncaught exception", errorFields(err));
+  void shutdown("uncaughtException", 1);
 });
 
 process.on("unhandledRejection", (reason) => {
@@ -72,6 +98,7 @@ const server = Bun.serve({
   // every other route to a fixed cap far below this.
   maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
 });
+lifecycle.server = server;
 
 setListeningPort(server.port ?? DEFAULT_PORT);
 
@@ -80,28 +107,8 @@ logger.info("listening", {
   pid: process.pid,
 });
 
-/**
- * Ends the responses that stay open until their client leaves, stops taking
- * requests, lets the others in flight finish, releases the pool and exits, so
- * a container stop ends the process at once instead of waiting out the
- * orchestrator's timeout. Media jobs mid-run are not waited for: the runner
- * queues them again on the next boot.
- */
-async function shutdown(signal: NodeJS.Signals): Promise<void> {
-  logger.info("shutting down", { signal });
-  setTimeout(() => {
-    logger.error("shutdown timed out");
-    process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS);
-
-  beginShutdown();
-  await server.stop();
-  await db.$client.end();
-  process.exit(0);
-}
-
-process.once("SIGTERM", (signal) => void shutdown(signal));
-process.once("SIGINT", (signal) => void shutdown(signal));
+process.once("SIGTERM", (signal) => void shutdown(signal, 0));
+process.once("SIGINT", (signal) => void shutdown(signal, 0));
 
 // Importing the app loaded every module that owns a job kind, so the
 // handlers are registered before any resumed row reaches the runner.
@@ -121,7 +128,7 @@ startDeviceCodeReaper();
 
 // Every process follows a settings change another one made, on the cache's
 // interval; the writing process has already applied its own.
-startInstanceSettingsRefresh();
+lifecycle.stopSettingsRefresh = startInstanceSettingsRefresh();
 
 // The pronouncing dictionary and WordNet each cost a few hundred milliseconds
 // and tens of megabytes to index, so they load lazily on the first lyrics

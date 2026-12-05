@@ -445,3 +445,69 @@ describe("ffmpeg thread capping", () => {
     expect(wavThreads.some((i) => i > wavInputAt)).toBe(true);
   });
 });
+
+describe("ISO BMFF audio signature filtering and callback error propagation", () => {
+  it("rejects AVIF, HEIC, and generic MP4 video ftyp headers while accepting M4A/M4B audio brands", () => {
+    const ftyp = (major: string, compat: string[] = []) => {
+      const size = 16 + compat.length * 4;
+      const bytes = new Uint8Array(size);
+      bytes[3] = size;
+      bytes.set(new TextEncoder().encode("ftyp"), 4);
+      bytes.set(new TextEncoder().encode(major), 8);
+      compat.forEach((brand, index) => {
+        bytes.set(new TextEncoder().encode(brand), 16 + index * 4);
+      });
+      return bytes;
+    };
+
+    expect(hasAudioSignature(ftyp("M4A ", ["isom", "iso2"]))).toBe(true);
+    expect(hasAudioSignature(ftyp("M4B ", ["isom"]))).toBe(true);
+    expect(hasAudioSignature(ftyp("isom", ["iso2", "M4A "]))).toBe(true);
+
+    expect(hasAudioSignature(ftyp("avif", ["mif1", "avif"]))).toBe(false);
+    expect(hasAudioSignature(ftyp("heic", ["mif1", "heic"]))).toBe(false);
+    expect(hasAudioSignature(ftyp("mp42", ["isom", "avc1"]))).toBe(false);
+    expect(hasAudioSignature(ftyp("isom", ["iso2", "mp41"]))).toBe(false);
+  });
+
+  it("propagates session.push and onProgress errors from decodeInto instead of returning null", async () => {
+    const pushBoom = new Error("wasm session push exploded");
+    const failingSession = {
+      push() {
+        throw pushBoom;
+      },
+      finish() {},
+    };
+    await expect(decodeInto(wav, failingSession as never)).rejects.toThrow(
+      "wasm session push exploded"
+    );
+
+    const progressBoom = new Error("progress db write failed");
+    const okSession = {
+      push() {},
+      finish() {},
+    };
+    const progressWav = join(dir, "progress-callback.wav");
+    await writeTone(progressWav, { seconds: 5 });
+    await expect(
+      decodeInto(progressWav, okSession as never, {
+        onProgress: async () => {
+          throw progressBoom;
+        },
+      })
+    ).rejects.toThrow("progress db write failed");
+  });
+
+  it("propagates onProgress errors from convertAudio instead of swallowing them", async () => {
+    const src = join(dir, "convert-callback-src.wav");
+    await writeTone(src, { seconds: 5 });
+    const output = join(dir, "callback-error.mp3");
+    await expect(
+      convertAudio(src, output, ".mp3", 128, {
+        onProgress: async () => {
+          throw new Error("convert progress callback failed");
+        },
+      })
+    ).rejects.toThrow("convert progress callback failed");
+  });
+});

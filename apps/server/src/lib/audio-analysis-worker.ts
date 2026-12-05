@@ -36,14 +36,15 @@ process.on("message", (raw: unknown) => {
   if (message.type !== "analyse") return;
 
   void (async () => {
-    const dsp = await getDsp();
-    const session = new AnalysisSession(
-      dsp,
-      DECODE_SAMPLE_RATE,
-      DECODE_CHANNELS,
-      message.flags
-    );
+    let session: AnalysisSession | undefined;
     try {
+      const dsp = await getDsp();
+      session = new AnalysisSession(
+        dsp,
+        DECODE_SAMPLE_RATE,
+        DECODE_CHANNELS,
+        message.flags
+      );
       const frames = await decodeInto(message.file, session, {
         onProgress: (fraction) => send({ type: "progress", fraction }),
         signal: abortController.signal,
@@ -123,7 +124,7 @@ process.on("message", (raw: unknown) => {
         });
       }
     } finally {
-      session.free();
+      session?.free();
       // Do not disconnect immediately: large spectrogram/feature IPC payloads
       // flush asynchronously over the socket. The parent sends `done` once it
       // has received the result or error message.

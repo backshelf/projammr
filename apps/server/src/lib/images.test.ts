@@ -206,4 +206,32 @@ describe("ensureVariant and removeVariants", () => {
       await rm(storedFilePath(temp), { force: true });
     }
   });
+
+  it("auto-orients images using EXIF orientation before resizing variants", async () => {
+    const key = imageKey();
+    // 400x200 raw landscape pixels tagged with EXIF Orientation 6 (90° CW):
+    // once auto-oriented, the image is portrait (height > width).
+    const rotatedJpeg = await sharp({
+      create: {
+        width: 400,
+        height: 200,
+        channels: 3,
+        background: { r: 20, g: 180, b: 90 },
+      },
+    })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+
+    await writeFile(storedFilePath(key), rotatedJpeg);
+    try {
+      const rendered = await renderVariant(key, 64, "webp");
+      const meta = await sharp(rendered).metadata();
+      expect(meta.width).toBe(64);
+      expect(meta.height).toBe(128);
+    } finally {
+      await removeVariants(key);
+      await rm(storedFilePath(key), { force: true });
+    }
+  });
 });

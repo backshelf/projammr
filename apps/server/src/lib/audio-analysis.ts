@@ -174,6 +174,31 @@ export async function analyseAudioInWorker(
       },
     });
 
+    // Drain stderr concurrently into a bounded tail buffer while the worker
+    // runs so verbose logs (>64 KiB) cannot fill the OS pipe and deadlock it.
+    const MAX_STDERR_CHARS = 16 * 1024;
+    const stderrPromise = (async () => {
+      const reader = proc.stderr.getReader();
+      const decoder = new TextDecoder();
+      let tail = "";
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          tail += decoder.decode(value, { stream: true });
+          if (tail.length > MAX_STDERR_CHARS) {
+            tail = tail.slice(-MAX_STDERR_CHARS);
+          }
+        }
+        tail += decoder.decode();
+      } catch {
+        // Ignore read errors if the pipe closes on abort or kill.
+      } finally {
+        reader.releaseLock();
+      }
+      return tail;
+    })();
+
     if (process.platform === "linux" && proc.pid > 0) {
       try {
         setPriority(proc.pid, WORKER_NICE_PRIORITY);
@@ -209,7 +234,7 @@ export async function analyseAudioInWorker(
         });
         return;
       }
-      const stderrText = await new Response(proc.stderr).text().catch(() => "");
+      const stderrText = await stderrPromise;
       const detail = stderrText.trim();
       finish({
         ok: false,

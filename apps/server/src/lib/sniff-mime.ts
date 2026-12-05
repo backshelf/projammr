@@ -1,4 +1,4 @@
-import { hasAudioSignature } from "./media.js";
+import { hasAudioSignature, isoBmffBrands, MP4_AUDIO_BRANDS } from "./media.js";
 
 /**
  * Raster image MIME types that browsers can render inline without executing
@@ -46,8 +46,6 @@ const MP4_MEDIA_BRANDS = new Set([
   "3gp5",
 ]);
 
-const MP4_AUDIO_BRANDS = new Set(["M4A ", "M4B ", "M4P "]);
-
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: false });
 
 function normalizeMime(raw: string): string {
@@ -86,20 +84,9 @@ function sniffIsoBmff(
   claimed: string,
   lowerName: string
 ): string | null {
-  if (head.byteLength < 12 || asciiAt(head, 4, 4) !== "ftyp") return null;
-
-  const declaredSize =
-    ((head[0]! << 24) | (head[1]! << 16) | (head[2]! << 8) | head[3]!) >>> 0;
-  const end = Math.min(
-    head.byteLength,
-    declaredSize >= 12 ? Math.min(declaredSize, 64) : 64
-  );
-
-  const majorBrand = asciiAt(head, 8, 4);
-  const brands = [majorBrand];
-  for (let offset = 16; offset + 4 <= end; offset += 4) {
-    brands.push(asciiAt(head, offset, 4));
-  }
+  const brands = isoBmffBrands(head);
+  if (!brands) return null;
+  const majorBrand = brands[0]!;
 
   if (brands.includes("avif") || brands.includes("avis")) {
     return "image/avif";

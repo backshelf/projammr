@@ -139,4 +139,30 @@ describe("LocalStorageBackend", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("durably writes large batches in putObjects with bounded concurrency", async () => {
+    const root = await mkdtemp(join(tmpdir(), "projammr-local-batch-"));
+    const backend = new LocalStorageBackend(root);
+    try {
+      const batch = Array.from({ length: 48 }, (_, i) => {
+        const hex = i.toString(16).padStart(64, "0");
+        return {
+          key: `objects/${hex.slice(0, 2)}/${hex}`,
+          bytes: new TextEncoder().encode(`object-${i}`),
+        };
+      });
+      await backend.putObjects(batch);
+
+      for (const [i, item] of batch.entries()) {
+        expect(
+          new TextDecoder().decode(await backend.readBytes(item.key))
+        ).toBe(`object-${i}`);
+      }
+      const listed = await backend.listEntries();
+      expect(listed).toHaveLength(48);
+      expect(listed.some((entry) => entry.key.includes(".tmp-"))).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -143,6 +143,33 @@ function hasSecondFrameHeader(head: Uint8Array): boolean {
   );
 }
 
+/** ISO BMFF `ftyp` brands that specifically identify audio containers. */
+export const MP4_AUDIO_BRANDS: ReadonlySet<string> = new Set([
+  "M4A ",
+  "M4B ",
+  "M4P ",
+]);
+
+/**
+ * Extracts the major and compatible brands from an ISO BMFF `ftyp` box at the
+ * start of `head`, or `null` when `head` does not start with an `ftyp` box.
+ */
+export function isoBmffBrands(head: Uint8Array): string[] | null {
+  if (head.byteLength < 12 || !tagAt(head, 4, "ftyp")) return null;
+  const declaredSize =
+    ((head[0]! << 24) | (head[1]! << 16) | (head[2]! << 8) | head[3]!) >>> 0;
+  const end = Math.min(
+    head.byteLength,
+    declaredSize >= 12 ? Math.min(declaredSize, 64) : 64
+  );
+  const majorBrand = String.fromCharCode(...head.subarray(8, 12));
+  const brands = [majorBrand];
+  for (let offset = 16; offset + 4 <= end; offset += 4) {
+    brands.push(String.fromCharCode(...head.subarray(offset, offset + 4)));
+  }
+  return brands;
+}
+
 /**
  * Whether a file's first `AUDIO_SIGNATURE_BYTES` carry the signature of a
  * format `AUDIO_EXTENSIONS` names. `isAudioName` only reads the extension, so a
@@ -153,7 +180,9 @@ function hasSecondFrameHeader(head: Uint8Array): boolean {
 export function hasAudioSignature(head: Uint8Array): boolean {
   if (tagAt(head, 0, "RIFF", "RF64", "BW64")) return tagAt(head, 8, "WAVE");
   if (tagAt(head, 0, "FORM")) return tagAt(head, 8, "AIFF", "AIFC");
-  if (tagAt(head, 0, "fLaC", "OggS") || tagAt(head, 4, "ftyp")) return true;
+  if (tagAt(head, 0, "fLaC", "OggS")) return true;
+  const brands = isoBmffBrands(head);
+  if (brands?.some((brand) => MP4_AUDIO_BRANDS.has(brand))) return true;
   // An ID3 tag can front mp3, aac or flac; past it are MPEG or ADTS frames,
   // whose 11-bit sync word is the only signature a bare mp3 or aac has.
   if (String.fromCharCode(...head.subarray(0, 3)) === "ID3") return true;
@@ -625,6 +654,8 @@ export async function decodeInto(
   let frames = 0;
   let carry: Buffer = Buffer.alloc(0);
   let lastReport = 0;
+  let hasCallbackError = false;
+  let callbackError: unknown;
   try {
     for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
       const bytes = carry.length === 0 ? chunk : Buffer.concat([carry, chunk]);
@@ -635,7 +666,13 @@ export async function decodeInto(
       const samples = new Float32Array(usable / 4);
       Buffer.from(samples.buffer).set(bytes.subarray(0, usable));
       const t0 = sleepRatio > 0 ? performance.now() : 0;
-      session.push(samples);
+      try {
+        session.push(samples);
+      } catch (err) {
+        hasCallbackError = true;
+        callbackError = err;
+        throw err;
+      }
       carry = bytes.subarray(usable);
       frames += usable / FRAME_BYTES;
 
@@ -656,7 +693,13 @@ export async function decodeInto(
             : Math.round((durationMs()! / 1000) * DECODE_SAMPLE_RATE);
         if (expectedFrames) {
           lastReport = now;
-          await onProgress(Math.min(0.999, frames / expectedFrames));
+          try {
+            await onProgress(Math.min(0.999, frames / expectedFrames));
+          } catch (err) {
+            hasCallbackError = true;
+            callbackError = err;
+            throw err;
+          }
         }
       }
     }
@@ -672,6 +715,9 @@ export async function decodeInto(
       throw new MediaTimeoutError(
         `decoding ${path} exceeded ${decodeDeadlineMs}ms deadline`
       );
+    }
+    if (hasCallbackError) {
+      throw callbackError;
     }
     return null;
   } finally {
@@ -753,6 +799,8 @@ export async function convertAudio(
 
   let carry = "";
   let lastReport = 0;
+  let hasCallbackError = false;
+  let callbackError: unknown;
   try {
     child.stdout.setEncoding("utf8");
     for await (const chunk of child.stdout as AsyncIterable<string>) {
@@ -771,18 +819,25 @@ export async function convertAudio(
           now - lastReport > PROGRESS_INTERVAL_MS
         ) {
           lastReport = now;
-          await onProgress(Math.min(0.999, Number(match[1]) / 1000 / duration));
+          try {
+            await onProgress(
+              Math.min(0.999, Number(match[1]) / 1000 / duration)
+            );
+          } catch (err) {
+            hasCallbackError = true;
+            callbackError = err;
+            throw err;
+          }
         }
       }
     }
-  } catch {
-    // A stream error unrelated to a cancel still leaves the child to be
-    // reaped below by its exit code; a cancel or deadline rethrows once the
-    // process has exited so callers can unlink partial outputs on Windows.
+  } catch (err) {
+    // Reap the child before propagating any error so callers can unlink
+    // partial outputs on Windows.
     child.kill("SIGKILL");
     child.stdout.destroy();
     child.stderr.destroy();
-    await exit;
+    const code = await exit;
     if (signal?.aborted) {
       throw new DOMException("convert aborted", "AbortError");
     }
@@ -791,6 +846,16 @@ export async function convertAudio(
         `converting ${input} exceeded ${convertDeadlineMs}ms deadline`
       );
     }
+    if (hasCallbackError) {
+      throw callbackError;
+    }
+    if (code !== 0) {
+      throw new Error(
+        `ffmpeg could not convert ${input}: ${stderrTail().trim()}`,
+        { cause: err }
+      );
+    }
+    throw err;
   } finally {
     cleanup();
   }

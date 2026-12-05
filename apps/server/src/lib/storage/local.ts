@@ -91,14 +91,45 @@ async function writeDurableFile(
 }
 
 /**
- * Waits for every one of `work` to settle, then throws the first failure, so
- * nothing is still running when the caller cleans up after it.
+ * Maximum concurrent file operations in `putObjects` so batch writes (up to
+ * 100 dit objects per transaction) stay well below container FD limits.
  */
-async function settleAll(work: Promise<unknown>[]): Promise<void> {
-  const failed = (await Promise.allSettled(work)).find(
-    (result) => result.status === "rejected"
-  );
-  if (failed) throw failed.reason;
+const OBJECT_CONCURRENCY = 16;
+
+/**
+ * Runs `worker` over `items` with at most `limit` concurrent operations in
+ * flight. Stops launching new work on the first failure, waits for in-flight
+ * operations to settle, and rethrows that failure so callers can clean up
+ * temporaries without racing active file handles.
+ */
+async function settleWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  const concurrency = Math.max(1, Math.min(limit, items.length));
+  let cursor = 0;
+  let firstError: unknown;
+  let hasError = false;
+
+  async function next(): Promise<void> {
+    while (!hasError && cursor < items.length) {
+      const index = cursor++;
+      try {
+        await worker(items[index]!, index);
+      } catch (error) {
+        if (!hasError) {
+          hasError = true;
+          firstError = error;
+        }
+        return;
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, next));
+  if (hasError) throw firstError;
 }
 
 /** Local filesystem backend preserving the `./static/<key>` directory layout. */
@@ -158,19 +189,23 @@ export class LocalStorageBackend implements StorageBackend {
       (path) => `${path}.tmp-${crypto.randomUUID()}`
     );
     try {
-      await settleAll(
-        files.map(({ bytes }, index) =>
-          writeDurableFile(temporaries[index]!, bytes)
-        )
+      await settleWithConcurrency(
+        files,
+        OBJECT_CONCURRENCY,
+        ({ bytes }, index) => writeDurableFile(temporaries[index]!, bytes)
       );
-      await settleAll(
-        temporaries.map((temporary, index) => rename(temporary, paths[index]!))
+      await settleWithConcurrency(
+        temporaries,
+        OBJECT_CONCURRENCY,
+        (temporary, index) => rename(temporary, paths[index]!)
       );
     } catch (error) {
-      await Promise.all(temporaries.map(unlinkQuietly));
+      await runWithConcurrency(temporaries, OBJECT_CONCURRENCY, async (tmp) => {
+        await unlinkQuietly(tmp);
+      });
       throw error;
     }
-    await Promise.all(directories.map(syncDirectory));
+    await settleWithConcurrency(directories, OBJECT_CONCURRENCY, syncDirectory);
   }
 
   remove(key: string): Promise<boolean> {

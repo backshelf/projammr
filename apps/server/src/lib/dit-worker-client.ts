@@ -595,6 +595,12 @@ function getSharedPool(): DitWorkerPool {
   return sharedPool;
 }
 
+/** Terminates the lazily-created shared dit worker pool, if one is running. */
+export function closeSharedPool(): void {
+  sharedPool?.close();
+  sharedPool = undefined;
+}
+
 export function deepDiffInWorker(
   daw: Daw,
   pack: Uint8Array,

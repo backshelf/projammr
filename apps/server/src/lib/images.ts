@@ -104,7 +104,9 @@ function encodeVariant(
   width: VariantWidth,
   format: VariantFormat
 ): Promise<Buffer> {
-  const resized = sharp(input).resize({
+  // Apply EXIF Orientation before resizing so portrait phone photos stay
+  // upright after metadata is stripped.
+  const resized = sharp(input).rotate().resize({
     width,
     withoutEnlargement: true,
   });
