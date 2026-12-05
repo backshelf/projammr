@@ -148,4 +148,29 @@ describe("jsBudget integration", () => {
       await rm(baseDir, { recursive: true, force: true });
     }
   });
+
+  it("rejects builds when a marketing page exceeds MARKETING_JS_BUDGET_BYTES", async () => {
+    const overDir = await mkdtemp(join(tmpdir(), "js-budget-over-"));
+    try {
+      await mkdir(join(overDir, "pricing"), { recursive: true });
+      await writeFile(
+        join(overDir, "pricing/index.html"),
+        `<script>${"x".repeat(7_000)}</script>`
+      );
+
+      const done = jsBudget().hooks["astro:build:done"]!;
+      await expect(
+        done({
+          dir: pathToFileURL(overDir),
+          pages: [],
+          assets: new Map(),
+          logger: { info: () => {} } as unknown as Parameters<
+            typeof done
+          >[0]["logger"],
+        })
+      ).rejects.toThrow(/pricing\/index\.html/);
+    } finally {
+      await rm(overDir, { recursive: true, force: true });
+    }
+  });
 });

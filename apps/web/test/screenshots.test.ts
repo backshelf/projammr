@@ -27,10 +27,17 @@ describe("screenshots", () => {
         const id = attr(attrs, "id");
         if (!id) continue;
         const viewport = attr(attrs, "viewport") ?? "desktop";
-        for (const theme of ["light", "dark"]) {
-          const shot = `src/assets/screenshots/${id}.${theme}.${viewport}.webp`;
-          if (!(await Bun.file(join(root, shot)).exists())) {
-            missing.push(`${relative(root, file)} → ${shot}`);
+        const adaptive = /\badaptive\b/.test(attrs);
+        const viewports =
+          adaptive && viewport === "desktop"
+            ? ["desktop", "phone"]
+            : [viewport];
+        for (const vp of viewports) {
+          for (const theme of ["light", "dark"]) {
+            const shot = `src/assets/screenshots/${id}.${theme}.${vp}.webp`;
+            if (!(await Bun.file(join(root, shot)).exists())) {
+              missing.push(`${relative(root, file)} → ${shot}`);
+            }
           }
         }
       }

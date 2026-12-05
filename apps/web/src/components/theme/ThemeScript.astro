@@ -16,8 +16,22 @@ import { THEME_STORAGE_KEY } from "@/theme";
       root.classList.toggle("dark", dark);
       root.dataset.theme = dark ? "dark" : "light";
     };
+    const read = () => {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    };
+    const write = (value) => {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // Blocked storage degrades to in-memory toggling for the current page.
+      }
+    };
     const resolve = () => {
-      const stored = localStorage.getItem(key);
+      const stored = read();
       set(stored ? stored === "dark" : system.matches);
     };
     resolve();
@@ -25,7 +39,7 @@ import { THEME_STORAGE_KEY } from "@/theme";
     document.addEventListener("click", (event) => {
       if (!event.target.closest?.("[data-theme-toggle]")) return;
       const dark = !root.classList.contains("dark");
-      localStorage.setItem(key, dark ? "dark" : "light");
+      write(dark ? "dark" : "light");
       set(dark);
     });
   })();

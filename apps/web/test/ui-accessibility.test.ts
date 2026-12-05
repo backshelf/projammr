@@ -10,12 +10,19 @@ const dist = join(webRoot, "dist");
 
 async function marketingHtmlFiles(): Promise<string[]> {
   const entries = await readdir(dist, { recursive: true, withFileTypes: true });
-  return entries
+  const candidates = entries
     .filter((entry) => entry.isFile())
     .map((entry) =>
       relative(dist, join(entry.parentPath, entry.name)).replaceAll("\\", "/")
     )
     .filter((file) => file.endsWith(".html") && !file.startsWith("docs/"));
+
+  const pages: string[] = [];
+  for (const file of candidates) {
+    const html = await Bun.file(join(dist, file)).text();
+    if (!/http-equiv="refresh"/i.test(html)) pages.push(file);
+  }
+  return pages;
 }
 
 describe("marketing UI & accessibility invariants (UI-25)", () => {
@@ -95,5 +102,88 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     expect(source).toContain("minmax(12rem,auto)");
     expect(source).toContain("stack:grid-cols-2");
     expect(source).not.toContain("_12rem]");
+  });
+
+  it("ThemeScript degrades cleanly when localStorage throws (web-e2e-and-infra-03 / UI-28)", async () => {
+    const html = await Bun.file(join(dist, "index.html")).text();
+    const scriptMatch = html.match(
+      /<script\b[^>]*>([\s\S]*?prefers-color-scheme: dark[\s\S]*?)<\/script>/
+    );
+    expect(scriptMatch?.[1]).toBeDefined();
+
+    // Run the emitted inline ThemeScript body under a throwing localStorage stub.
+    const classes = new Set<string>();
+    const dataset: Record<string, string> = {};
+    const listeners = new Map<string, (event: unknown) => void>();
+    const documentStub = {
+      documentElement: {
+        classList: {
+          toggle: (name: string, force?: boolean) => {
+            if (force === undefined) {
+              if (classes.has(name)) classes.delete(name);
+              else classes.add(name);
+            } else if (force) {
+              classes.add(name);
+            } else {
+              classes.delete(name);
+            }
+          },
+          contains: (name: string) => classes.has(name),
+        },
+        dataset,
+      },
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        listeners.set(type, fn);
+      },
+    };
+    const throwingStorage = {
+      getItem: () => {
+        throw new Error("SecurityError: storage disabled");
+      },
+      setItem: () => {
+        throw new Error("SecurityError: storage disabled");
+      },
+    };
+    const matchMediaStub = () => ({
+      matches: true,
+      addEventListener: () => {},
+    });
+
+    const run = new Function(
+      "document",
+      "localStorage",
+      "matchMedia",
+      scriptMatch![1]!
+    );
+    expect(() =>
+      run(documentStub, throwingStorage, matchMediaStub)
+    ).not.toThrow();
+    expect(classes.has("dark")).toBe(true);
+    expect(dataset.theme).toBe("dark");
+
+    const onClick = listeners.get("click");
+    expect(onClick).toBeDefined();
+    expect(() => onClick!({ target: { closest: () => ({}) } })).not.toThrow();
+    expect(classes.has("dark")).toBe(false);
+    expect(dataset.theme).toBe("light");
+  });
+
+  it("EnvReference emits clickable # anchor links and /ai/ documents dit's opt-in LLM (UI-28)", async () => {
+    const configHtml = await Bun.file(
+      join(dist, "docs/self-hosting/configuration/index.html")
+    ).text();
+    const dtIds = [...configHtml.matchAll(/<dt\b[^>]*id="([^"]+)"/g)].map(
+      (match) => match[1]!
+    );
+    expect(dtIds.length).toBeGreaterThan(5);
+    for (const id of dtIds) {
+      expect(configHtml, `missing #${id} anchor link`).toContain(
+        `href="#${id}"`
+      );
+    }
+
+    const aiHtml = await Bun.file(join(dist, "ai/index.html")).text();
+    expect(aiHtml).toContain("OpenAI-compatible LLM");
+    expect(aiHtml).toContain("off by default");
   });
 });

@@ -7,35 +7,71 @@
 // declaration files, so `skipLibCheck` does not cover them. Their diagnostics
 // are the library's, not ours: this applies `skipLibCheck`'s rule to them,
 // counting them on one line and failing only on a diagnostic in this package's
-// own files.
+// own files (or any unanchored global compiler/stderr error).
 
-const tsc = Bun.spawnSync(
-  ["tsc", "--noEmit", "--runExternalCode", "--pretty", "false"],
-  { cwd: import.meta.dir + "/..", stdout: "pipe", stderr: "pipe" }
-);
-const output = tsc.stdout.toString() + tsc.stderr.toString();
+const FILE_DIAGNOSTIC = /^([^\r\n]+?)\(\d+,\d+\):\s/;
 
-/** A diagnostic starts at a line naming its file (`path(line,col): error …`);
- * the indented lines after it belong to it. */
-const diagnostics: string[] = [];
-for (const line of output.split("\n")) {
-  if (/^\S.*\(\d+,\d+\): /.test(line) || diagnostics.length === 0) {
-    if (line.trim()) diagnostics.push(line);
-  } else if (line.trim()) {
-    diagnostics[diagnostics.length - 1] += "\n" + line;
+/**
+ * Splits `tsc --pretty false` output into diagnostic blocks. Any non-empty line
+ * starting in column 0 begins a new block (so unanchored global errors such as
+ * `error TS5023:` or stderr crashes are never swallowed as continuations of a
+ * preceding `node_modules` diagnostic), while indented lines continue the
+ * current block.
+ */
+export function parseDiagnosticBlocks(output: string): string[] {
+  const blocks: string[] = [];
+  for (const raw of output.replaceAll("\r\n", "\n").split("\n")) {
+    if (!raw.trim()) continue;
+    if (/^\s/.test(raw) && blocks.length > 0) {
+      blocks[blocks.length - 1] += "\n" + raw;
+    } else {
+      blocks.push(raw);
+    }
   }
+  return blocks;
 }
 
-const isLibrary = (d: string) => d.split("(")[0]!.includes("node_modules/");
-const own = diagnostics.filter((d) => !isLibrary(d));
-const library = diagnostics.length - own.length;
+/** True only for a file-anchored diagnostic whose path lives inside `node_modules/`. */
+export function isLibraryDiagnostic(block: string): boolean {
+  const firstLine = block.split("\n", 1)[0] ?? "";
+  const match = FILE_DIAGNOSTIC.exec(firstLine);
+  if (!match?.[1]) return false;
+  const normalized = match[1].replaceAll("\\", "/");
+  return /(^|\/)node_modules\//.test(normalized);
+}
 
-if (own.length > 0) console.log(own.join("\n"));
-if (library > 0) {
-  console.log(
-    `${library} diagnostic(s) inside node_modules skipped, as skipLibCheck would.`
+export function classifyDiagnostics(output: string): {
+  own: string[];
+  library: number;
+  total: number;
+} {
+  const blocks = parseDiagnosticBlocks(output);
+  const own = blocks.filter((block) => !isLibraryDiagnostic(block));
+  return { own, library: blocks.length - own.length, total: blocks.length };
+}
+
+export function typecheckExitCode(
+  tscExitCode: number,
+  result: { own: string[]; total: number }
+): number {
+  return result.own.length > 0 || (tscExitCode !== 0 && result.total === 0)
+    ? 1
+    : 0;
+}
+
+if (import.meta.main) {
+  const tsc = Bun.spawnSync(
+    ["tsc", "--noEmit", "--runExternalCode", "--pretty", "false"],
+    { cwd: import.meta.dir + "/..", stdout: "pipe", stderr: "pipe" }
   );
+  const output = tsc.stdout.toString() + "\n" + tsc.stderr.toString();
+  const result = classifyDiagnostics(output);
+
+  if (result.own.length > 0) console.log(result.own.join("\n"));
+  if (result.library > 0) {
+    console.log(
+      `${result.library} diagnostic(s) inside node_modules skipped, as skipLibCheck would.`
+    );
+  }
+  process.exit(typecheckExitCode(tsc.exitCode, result));
 }
-process.exit(
-  own.length > 0 || (tsc.exitCode !== 0 && diagnostics.length === 0) ? 1 : 0
-);
