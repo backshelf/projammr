@@ -300,6 +300,69 @@ describe("DitIpcClient", () => {
       { USER: "unixuser" },
     ]);
   });
+
+  it("decodes multi-byte UTF-8 IPC frames split across chunk boundaries", async () => {
+    const client = new DitIpcClient("/mock/dit.sock", () => {
+      const stream = new Duplex({
+        read() {},
+        write(chunk, _encoding, callback) {
+          const req = JSON.parse(chunk.toString("utf8").trim()) as {
+            id: number;
+          };
+          const payload = Buffer.from(
+            `${JSON.stringify({
+              id: req.id,
+              done: {
+                stdout: JSON.stringify({
+                  id: "utf8ok",
+                  message: "pushing… café 🎹",
+                }),
+                code: 0,
+                refusal: null,
+              },
+            })}\n`,
+            "utf8"
+          );
+          const emojiByte = payload.indexOf(Buffer.from("🎹", "utf8"));
+          assert.ok(emojiByte > 0);
+          queueMicrotask(() => {
+            // Split directly inside the 4-byte UTF-8 emoji sequence.
+            stream.push(payload.subarray(0, emojiByte + 2));
+            queueMicrotask(() => {
+              stream.push(payload.subarray(emojiByte + 2));
+            });
+          });
+          callback();
+        },
+      });
+      return stream;
+    });
+
+    const committed = await client.commit("/tmp/Project", {
+      message: "test",
+    });
+    assert.equal(committed.message, "pushing… café 🎹");
+  });
+
+  it("rejects immediately on malformed JSON IPC frames instead of silently skipping them", async () => {
+    const client = new DitIpcClient("/mock/dit.sock", () => {
+      const stream = new Duplex({
+        read() {},
+        write(_chunk, _encoding, callback) {
+          queueMicrotask(() => {
+            stream.push("{not valid json\n");
+          });
+          callback();
+        },
+      });
+      return stream;
+    });
+
+    await assert.rejects(
+      () => client.run("/", ["status"], { timeoutMs: 250 }),
+      /malformed/i
+    );
+  });
 });
 
 describe("defaultSocketPath", () => {

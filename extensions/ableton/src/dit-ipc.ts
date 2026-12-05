@@ -9,6 +9,7 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Duplex } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 
 const PROTOCOL_VERSION = 1;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -196,6 +197,7 @@ function sendRequest(
 
   return new Promise((resolve, reject) => {
     const socket = connect(socketPath);
+    const decoder = new StringDecoder("utf8");
     let buffer = "";
     let settled = false;
 
@@ -204,6 +206,28 @@ function sendRequest(
       settled = true;
       socket.destroy();
       fn();
+    };
+
+    const handleLine = (line: string): boolean => {
+      if (!line.trim()) return false;
+      let frame: Frame;
+      try {
+        frame = JSON.parse(line) as Frame;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        finish(() =>
+          reject(
+            new Error(`Received malformed IPC frame from dit (${detail}).`)
+          )
+        );
+        return true;
+      }
+      if ("stream" in frame && frame.stream === "stderr") {
+        options?.onStderr?.(frame.text);
+        return false;
+      }
+      finish(() => resolve(frame));
+      return true;
     };
 
     if ("setTimeout" in socket && typeof socket.setTimeout === "function") {
@@ -225,27 +249,17 @@ function sendRequest(
     });
 
     socket.on("data", (chunk: Buffer | string) => {
-      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      buffer += typeof chunk === "string" ? chunk : decoder.write(chunk);
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
       for (const line of lines) {
-        if (!line.trim()) continue;
-        let frame: Frame;
-        try {
-          frame = JSON.parse(line) as Frame;
-        } catch {
-          continue;
-        }
-        if ("stream" in frame && frame.stream === "stderr") {
-          options?.onStderr?.(frame.text);
-          continue;
-        }
-        finish(() => resolve(frame));
-        return;
+        if (handleLine(line)) return;
       }
     });
 
     socket.on("end", () => {
+      buffer += decoder.end();
+      if (buffer.trim() && handleLine(buffer)) return;
       finish(() => reject(new Error("dit closed the socket unexpectedly.")));
     });
 

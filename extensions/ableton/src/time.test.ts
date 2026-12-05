@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  beatsPerBarFromSignature,
   beatsToMs,
   formatBarsBeats,
   formatCueLabel,
@@ -25,6 +26,17 @@ describe("time helpers", () => {
     assert.equal(formatBarsBeats(4), "2.1");
     assert.equal(formatBarsBeats(16), "5.1");
     assert.equal(formatBarsBeats(18.5), "5.3.5");
+    assert.equal(formatBarsBeats(3.999, 4), "2.1");
+    assert.equal(formatBarsBeats(7.999, 4), "3.1");
+    assert.equal(formatBarsBeats(2.999, 3), "2.1");
+    assert.equal(formatBarsBeats(3, 3), "2.1");
+    assert.equal(formatBarsBeats(1.499, 1.5), "2.1");
+    assert.equal(beatsPerBarFromSignature(4, 4), 4);
+    assert.equal(beatsPerBarFromSignature(3, 4), 3);
+    assert.equal(beatsPerBarFromSignature(6, 8), 3);
+    assert.equal(beatsPerBarFromSignature(7, 8), 3.5);
+    assert.equal(beatsPerBarFromSignature(undefined, 4), 4);
+    assert.equal(beatsPerBarFromSignature(0, 4), 4);
   });
 
   it("formats timecodes and selection summaries", () => {
@@ -46,7 +58,9 @@ describe("time helpers", () => {
     assert.ok(long.length <= 80);
     assert.ok(long.endsWith("…"));
 
-    const existing = [{ time: 16.01, name: "[projammr] spence: bring snare up" }];
+    const existing = [
+      { time: 16.01, name: "[projammr] spence: bring snare up" },
+    ];
     assert.equal(
       hasMatchingCue(existing, 16, "[projammr] spence: bring snare up"),
       true

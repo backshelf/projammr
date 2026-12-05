@@ -33,6 +33,8 @@ function decodeDialogUrl(url: string): string {
 function makeHost(options: {
   dialogResponses: string[];
   createCuePoint?: (time: number) => Promise<CuePointLike>;
+  signatureNumerator?: number;
+  signatureDenominator?: number;
 }) {
   const shownHtml: string[] = [];
   const progressUpdates: Array<{ message: string; progress?: number }> = [];
@@ -42,6 +44,12 @@ function makeHost(options: {
   const host: CommandHost = {
     song: {
       tempo: 120,
+      ...(options.signatureNumerator !== undefined
+        ? { signatureNumerator: options.signatureNumerator }
+        : {}),
+      ...(options.signatureDenominator !== undefined
+        ? { signatureDenominator: options.signatureDenominator }
+        : {}),
       cuePoints: [],
       async createCuePoint(time) {
         if (options.createCuePoint) {
@@ -278,5 +286,48 @@ describe("Ableton command error surfacing (UI-26)", () => {
 
     assert.equal(shownHtml.length, 2);
     assert.match(shownHtml[1]!, /Live refused cue point creation\./);
+  });
+
+  it("formats note and synced comment bars using the Live song time signature", async () => {
+    const noteHost = makeHost({
+      dialogResponses: [JSON.stringify({ action: "cancel" })],
+      signatureNumerator: 3,
+      signatureDenominator: 4,
+    });
+    await handleNoteCommand(noteHost.host, makeDit(), {
+      selected_lanes: ["Drums"],
+      time_selection_start: 6,
+      time_selection_end: 9,
+    });
+    // In 3/4, beat 6 is Bar 3.1 and beat 9 is Bar 4.1 (in 4/4 it would be 2.3–3.2).
+    assert.match(noteHost.shownHtml[0]!, /Bars 3\.1–4\.1/);
+
+    const syncHost = makeHost({
+      dialogResponses: [JSON.stringify({ action: "cancel" })],
+      signatureNumerator: 3,
+      signatureDenominator: 4,
+    });
+    await handleSyncCommentsCommand(
+      syncHost.host,
+      makeDit({
+        listComments: async () => ({
+          target: {
+            targetType: "track_audio",
+            targetId: 99,
+            label: "Canopy · v2",
+          },
+          comments: [
+            {
+              id: 12,
+              content: "downbeat",
+              positionMs: 3000, // 6 beats at 120 BPM -> Bar 3.1 in 3/4
+              resolvedAt: null,
+              user: { name: "Spence" },
+            },
+          ],
+        }),
+      })
+    );
+    assert.match(syncHost.shownHtml[0]!, /Bar 3\.1/);
   });
 });

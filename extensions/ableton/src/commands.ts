@@ -19,6 +19,7 @@ import type {
   DitIpcClient,
 } from "./dit-ipc.js";
 import {
+  beatsPerBarFromSignature,
   formatBarsBeats,
   formatCueLabel,
   formatSelectionSummary,
@@ -34,8 +35,20 @@ export interface CuePointLike {
 
 export interface SongLike {
   readonly tempo: number;
+  readonly signatureNumerator?: number;
+  readonly signatureDenominator?: number;
   readonly cuePoints: readonly CuePointLike[];
   createCuePoint(time: number): Promise<CuePointLike>;
+}
+
+function beatsPerBarOf(song: SongLike): number {
+  const raw = song as SongLike & {
+    readonly signature_numerator?: number;
+    readonly signature_denominator?: number;
+  };
+  const numerator = raw.signatureNumerator ?? raw.signature_numerator;
+  const denominator = raw.signatureDenominator ?? raw.signature_denominator;
+  return beatsPerBarFromSignature(numerator, denominator);
 }
 
 export interface ArrangementSelectionLike {
@@ -268,13 +281,15 @@ export async function handleNoteCommand(
 ): Promise<void> {
   const song = host.song;
   const tempo = song.tempo;
+  const beatsPerBar = beatsPerBarOf(song);
   const trackNames = selection.selected_lanes.map((handle) =>
     host.resolveTrackName(handle)
   );
   const summary = formatSelectionSummary(
     selection.time_selection_start,
     selection.time_selection_end,
-    tempo
+    tempo,
+    beatsPerBar
   );
 
   const lookup = await queryActiveSet(dit, host.collectSamplePaths());
@@ -348,6 +363,7 @@ export async function handleSyncCommentsCommand(
 ): Promise<void> {
   const song = host.song;
   const tempo = song.tempo;
+  const beatsPerBar = beatsPerBarOf(song);
   const lookup = await queryActiveSet(dit, host.collectSamplePaths());
   const active = lookup.ok ? lookup.active : null;
   const validated = validateProjammrSession(lookup);
@@ -380,7 +396,7 @@ export async function handleSyncCommentsCommand(
             id: comment.id,
             label,
             beat,
-            barLabel: formatBarsBeats(beat),
+            barLabel: formatBarsBeats(beat, beatsPerBar),
             timecode: formatTimecode(comment.positionMs),
             alreadyExists: hasMatchingCue(existingCues, beat, label),
           };
