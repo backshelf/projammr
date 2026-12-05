@@ -27,6 +27,18 @@ export type Spectrum = { hz: number[]; db: number[] };
 /** The centres a stored spectrum curve reports, for a reader that has a live
  *  frame but no stored row to take them from. */
 export function spectrumBandCentres(layout: SpectrumLayout): number[] {
+  if (
+    !Number.isInteger(layout.bands) ||
+    layout.bands < 2 ||
+    !Number.isFinite(layout.lowHz) ||
+    !Number.isFinite(layout.highHz) ||
+    layout.lowHz <= 0 ||
+    layout.highHz <= layout.lowHz
+  ) {
+    throw new RangeError(
+      `Invalid spectrum layout: bands=${layout.bands}, lowHz=${layout.lowHz}, highHz=${layout.highHz}`
+    );
+  }
   const ratio = Math.pow(layout.highHz / layout.lowHz, 1 / (layout.bands - 1));
   return Array.from(
     { length: layout.bands },
@@ -75,8 +87,9 @@ export function spectrumEnvelope(
   curves: readonly Spectrum[]
 ): SpectrumEnvelope | null {
   const head = curves[0];
-  if (!head) return null;
+  if (!head || head.hz.length === 0) return null;
   const same = curves.filter((curve) => curve.db.length === head.hz.length);
+  if (same.length === 0) return null;
   const bands = head.hz.length;
   const mean = new Array<number>(bands);
   const min = new Array<number>(bands);

@@ -2,7 +2,7 @@
 //! to every analyser its `flags` named, so a host decodes once and taps
 //! every figure it wants — peaks, BS.1770 loudness, the long-term average
 //! spectrum, (flag bit 3) the live readouts the worklet polls, and (bits 4
-//! to 12) the offline analyses computed when the stream finishes.
+//! to 13) the offline analyses computed when the stream finishes.
 
 use super::live::LiveReadouts;
 use super::loudness::Loudness;
@@ -17,6 +17,8 @@ pub const FLAG_SPECTRUM: u32 = 1 << 2;
 pub const FLAG_LIVE: u32 = 1 << 3;
 
 const KNOWN_FLAGS: u32 = FLAG_PEAKS | FLAG_LOUDNESS | FLAG_SPECTRUM | FLAG_LIVE | offline::FLAGS;
+const MIN_RATE: u32 = 8_000;
+const MAX_RATE: u32 = 384_000;
 
 pub struct Session {
     rate: u32,
@@ -36,7 +38,7 @@ pub struct Session {
 
 impl Session {
     pub fn new(rate: u32, channels: u32, flags: u32) -> Result<Self, DspError> {
-        if rate == 0 || channels == 0 {
+        if !(MIN_RATE..=MAX_RATE).contains(&rate) || channels == 0 {
             return Err(DspError::BadArgument);
         }
         if flags & !KNOWN_FLAGS != 0 {
@@ -141,7 +143,9 @@ impl Session {
     pub fn peaks_ptr(&self) -> *const f32 {
         self.peaks
             .as_ref()
-            .map_or(std::ptr::null(), |peaks| peaks.values().as_ptr())
+            .map(Peaks::values)
+            .filter(|values| !values.is_empty())
+            .map_or(std::ptr::null(), <[f32]>::as_ptr)
     }
 
     pub fn peaks_len(&self) -> u32 {
@@ -193,7 +197,7 @@ impl Session {
         tilt_db_per_octave: f32,
         floor_db: f32,
     ) -> Result<(), DspError> {
-        if self.flags & FLAG_SPECTRUM == 0 || self.frames != 0 {
+        if self.flags & FLAG_SPECTRUM == 0 || self.frames != 0 || self.spectrum.is_some() {
             return Err(DspError::BadArgument);
         }
         let layout = SpectrumLayout {
@@ -219,13 +223,10 @@ impl Session {
         Some(self.live_loudness_out.as_ptr())
     }
 
-    /// A pointer to the newest spectrum window's 96 band levels, or `None`
-    /// when no window has closed since the last call. Requires both flag
-    /// bit 3 (live) and flag bit 2 (spectrum, through `set_spectrum_layout`).
+    /// A pointer to the newest spectrum window's band levels, or `None`
+    /// when no window has closed since the last call. Requires flag bit 2
+    /// (spectrum, configured through `set_spectrum_layout`).
     pub fn take_spectrum(&mut self) -> Option<*const f32> {
-        if self.flags & FLAG_LIVE == 0 {
-            return None;
-        }
         let bands = self.spectrum.as_mut()?.take_latest()?;
         self.live_spectrum_out.clear();
         self.live_spectrum_out.extend_from_slice(bands);
@@ -309,9 +310,20 @@ mod tests {
     }
 
     #[test]
-    fn zero_rate_or_channels_is_rejected() {
+    fn out_of_range_rate_or_zero_channels_is_rejected() {
         assert_eq!(Session::new(0, 1, 0).err(), Some(DspError::BadArgument));
+        assert_eq!(Session::new(7_999, 1, 0).err(), Some(DspError::BadArgument));
+        assert_eq!(
+            Session::new(384_001, 1, 0).err(),
+            Some(DspError::BadArgument)
+        );
+        assert_eq!(
+            Session::new(u32::MAX, 1, 0).err(),
+            Some(DspError::BadArgument)
+        );
         assert_eq!(Session::new(RATE, 0, 0).err(), Some(DspError::BadArgument));
+        assert!(Session::new(8_000, 1, 0).is_ok());
+        assert!(Session::new(384_000, 1, 0).is_ok());
     }
 
     #[test]
@@ -345,12 +357,16 @@ mod tests {
     }
 
     #[test]
-    fn the_spectrum_layout_cannot_change_after_the_first_push() {
+    fn the_spectrum_layout_can_only_be_set_once() {
         let mut session = Session::new(RATE, 1, FLAG_SPECTRUM).unwrap();
         let (bands, low, high, fft, tilt, floor) = spectrum_layout_args();
         assert_eq!(
             session.set_spectrum_layout(bands, low, high, fft, tilt, floor),
             Ok(())
+        );
+        assert_eq!(
+            session.set_spectrum_layout(bands, low, high, fft, tilt, floor),
+            Err(DspError::BadArgument)
         );
         assert_eq!(session.push(&vec![0.0; fft as usize]), Ok(()));
         assert_eq!(
@@ -367,25 +383,22 @@ mod tests {
     }
 
     #[test]
-    fn take_spectrum_reports_nothing_without_the_live_flag_even_with_a_layout() {
+    fn take_spectrum_works_with_only_spectrum_flag_and_no_live_loudness() {
         let mut session = Session::new(RATE, 1, FLAG_SPECTRUM).unwrap();
         let (bands, low, high, fft, tilt, floor) = spectrum_layout_args();
         session
             .set_spectrum_layout(bands, low, high, fft, tilt, floor)
             .unwrap();
         session.push(&vec![0.5; fft as usize]).unwrap();
+        assert!(session.take_spectrum().is_some());
         assert!(session.take_spectrum().is_none());
+        assert!(session.take_loudness().is_none());
     }
 
     #[test]
-    fn take_spectrum_reports_a_hop_once_live_and_spectrum_are_both_set() {
-        let mut session = Session::new(RATE, 1, FLAG_SPECTRUM | FLAG_LIVE).unwrap();
-        let (bands, low, high, fft, tilt, floor) = spectrum_layout_args();
-        session
-            .set_spectrum_layout(bands, low, high, fft, tilt, floor)
-            .unwrap();
-        session.push(&vec![0.5; fft as usize]).unwrap();
-        assert!(session.take_spectrum().is_some());
+    fn take_spectrum_reports_nothing_without_the_spectrum_flag() {
+        let mut session = Session::new(RATE, 1, FLAG_LIVE).unwrap();
+        session.push(&vec![0.5; RATE as usize]).unwrap();
         assert!(session.take_spectrum().is_none());
     }
 

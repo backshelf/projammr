@@ -53,12 +53,16 @@ export function encodeBandEnvelope(
   return { hopMs, bands, data };
 }
 
+const STRICT_BASE64_RE =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 /** Decodes a wire `BandEnvelope` into a flat `Uint8Array`, or `null` if invalid/empty. */
 export function decodeBandEnvelope(
   envelope: BandEnvelope | null | undefined
 ): DecodedBandEnvelope | null {
   if (
     !envelope ||
+    typeof envelope.data !== "string" ||
     !envelope.data ||
     !Number.isFinite(envelope.hopMs) ||
     envelope.hopMs <= 0 ||
@@ -68,12 +72,19 @@ export function decodeBandEnvelope(
     return null;
   }
 
+  // Validate base64 syntax strictly before decoding so Node/Bun's lenient
+  // `Buffer.from(..., "base64")` matches browser `atob()`.
+  const normalized = envelope.data.replace(/[\t\n\f\r ]+/g, "");
+  if (normalized.length === 0 || !STRICT_BASE64_RE.test(normalized)) {
+    return null;
+  }
+
   let bytes: Uint8Array;
   try {
     if (typeof Buffer !== "undefined") {
-      bytes = new Uint8Array(Buffer.from(envelope.data, "base64"));
+      bytes = new Uint8Array(Buffer.from(normalized, "base64"));
     } else {
-      const binary = atob(envelope.data);
+      const binary = atob(normalized);
       bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);

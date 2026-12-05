@@ -49,11 +49,21 @@ describe("band-envelope helpers", () => {
     expect(trebleOnly.bass).toBe(0);
   });
 
-  test("rejects malformed or empty envelopes", () => {
+  test("rejects malformed, invalid-base64, or empty envelopes", () => {
     expect(decodeBandEnvelope(null)).toBeNull();
     expect(
       decodeBandEnvelope({ hopMs: 0, bands: 5, data: "AAAAAA==" })
     ).toBeNull();
     expect(decodeBandEnvelope({ hopMs: 50, bands: 5, data: "" })).toBeNull();
+    // Invalid base64 must be rejected identically in Node/Bun and browsers.
+    expect(
+      decodeBandEnvelope({ hopMs: 50, bands: 5, data: "!!!not-base64!!!" })
+    ).toBeNull();
+    expect(
+      decodeBandEnvelope({ hopMs: 50, bands: 5, data: "AAAAAAA" })
+    ).toBeNull();
+    expect(
+      decodeBandEnvelope({ hopMs: 50, bands: 5, data: "AA==AA==" })
+    ).toBeNull();
   });
 });

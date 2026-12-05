@@ -203,8 +203,9 @@ export function createLiveMeterPair(
 }
 
 /**
- * A long-term average spectrum meter for the audio thread, its arithmetic
- * run once in Rust.
+ * A live spectrum meter for the audio thread, opening only `ANALYSIS_SPECTRUM`
+ * so the worklet does not run EBU R128 loudness filtering when only the
+ * spectrum readout is needed.
  */
 export function createLiveSpectrumMeter(
   dsp: Dsp,
@@ -212,10 +213,33 @@ export function createLiveSpectrumMeter(
   channels: number,
   layout: SpectrumLayout = SPECTRUM_LAYOUT
 ): LiveSpectrumMeter {
-  const pair = createLiveMeterPair(dsp, sampleRate, channels, layout);
+  const session = new AnalysisSession(
+    dsp,
+    sampleRate,
+    channels,
+    ANALYSIS_SPECTRUM,
+    layout
+  );
+  let scratch: LiveScratch;
+  try {
+    scratch = new LiveScratch(dsp, channels);
+  } catch (error) {
+    session.free();
+    throw error;
+  }
   return {
-    process: pair.process,
-    take: pair.takeSpectrum,
-    free: pair.free,
+    process(frames) {
+      scratch.push(session, frames);
+    },
+    take() {
+      return session.takeSpectrum();
+    },
+    free() {
+      try {
+        scratch.release();
+      } finally {
+        session.free();
+      }
+    },
   };
 }

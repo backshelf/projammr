@@ -113,7 +113,7 @@ mod tests {
     use crate::analysis::offline::test_signals::{RATE, sine};
 
     fn run(signal: &[f32]) -> Vec<u8> {
-        let mut front = FrontEnd::new(RATE, false, true);
+        let mut front = FrontEnd::new(RATE, true);
         for chunk in signal.chunks(4096) {
             front.push(chunk);
         }

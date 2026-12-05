@@ -220,7 +220,7 @@ mod tests {
     const PULSE_FLOOR: f32 = 0.2;
 
     fn tempo_of(signal: &[f32]) -> Option<Tempo> {
-        let mut front = FrontEnd::new(RATE, false, false);
+        let mut front = FrontEnd::new(RATE, false);
         front.push(signal);
         front.finish();
         estimate(front.onset(), 1.0 / front.hop_rate())
