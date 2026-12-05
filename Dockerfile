@@ -201,7 +201,7 @@ RUN --mount=type=cache,target=/bun-cache \
      done
 
 # ---- API image --------------------------------------------------------------
-FROM mwader/static-ffmpeg:8.1@sha256:6fb848850b647688910ccf88112a96afe5ee46bcd54ee41daf875cac98b02bff AS static-ffmpeg
+FROM mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS static-ffmpeg
 
 FROM base AS api
 LABEL org.opencontainers.image.title="Projammr API" \
