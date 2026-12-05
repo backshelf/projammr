@@ -362,9 +362,8 @@ ids when the selection names them, `undefined` when it stands for every row matc
 
 Consumers read the registry instead of naming a kind's four literals by hand: `components/uploads/drop-prompt.ts`'s
 `dropPromptFor` indexes `ENTITIES[attachTo].dropPrompt` (`ENTITIES.project.dropPrompt` when `attachTo` is
-undefined); `components/command-palette/CommandPalette.tsx`'s `kindLabel` capitalises `entityModule(kind).nouns
-.singular` for a search result that is neither a comment nor an asset (those two keep their own labels, since a
-comment and an asset are not entity kinds); `components/command-palette/action-context.ts`'s `resultHref` reads
+undefined); `components/command-palette/SearchRows.tsx`'s `searchKindLabel` capitalises `entityModule(kind).nouns
+.singular` for entity search results (`collection`, `track`, `session`) while keeping non-entity labels (`Repo`, `Commit`, `Plugin`, `Sample`, `Comment`, `Asset`); `components/command-palette/action-context.ts`'s `resultHref` reads
 `ENTITIES[result.type].pageRoute(result.id, {})` for the same three kinds, and sends an asset to the project's
 Assets pane in the settings hub; `lib/utils.ts`'s `createBreadcrumbs` walks `["collection", "track", "session"]`, calling
 `entityModule(kind).labelOf` and `.pageRoute` for whichever of the three rows it was given, and building up

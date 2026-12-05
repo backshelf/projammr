@@ -241,4 +241,27 @@ describe("Peek: next past the loaded window", () => {
       `Track ${LOADED}`
     );
   });
+
+  it("does not re-open the panel when an in-flight Next load resolves after Close", async () => {
+    const { load, calls, settle } = deferredLoad();
+    await renderPeeked(LOADED, {
+      serverPage: { rowCount: LOADED + 1, load },
+    });
+    await screen.findByTestId("peek-panel");
+
+    await click("Next");
+    expect(nextLoading()).toBe("loading");
+
+    await click("Close");
+    expect(screen.getByTestId("peek-title").textContent).toBe("none");
+
+    await settle(calls[0], {
+      rows: rowsFrom(1, LOADED + 1),
+      rowCount: LOADED + 1,
+      pageSize: LOADED + 1,
+    });
+    await act(async () => {});
+
+    expect(screen.getByTestId("peek-title").textContent).toBe("none");
+  });
 });

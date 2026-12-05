@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { silentEngine } from "@/components/music-player/player-engine";
@@ -41,13 +42,14 @@ function setup(rename?: PeekPanelProps["rename"], row: PeekRow = rowA) {
   });
   return {
     onClose,
-    // The panel crosses rows with an exit animation that settles after the
-    // render, so the act has to outlive it.
-    rerender: (next: PeekRow, nextRename = rename) =>
-      act(async () => {
+    rerender: async (next: PeekRow, nextRename = rename) => {
+      act(() => {
         view.rerender(<PeekPanel {...props(next, nextRename)} />);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }),
+      });
+      await waitFor(() => {
+        expect(screen.getByRole("dialog", { name: next.title })).toBeTruthy();
+      });
+    },
   };
 }
 

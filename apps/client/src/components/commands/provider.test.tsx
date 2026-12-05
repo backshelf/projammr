@@ -203,6 +203,20 @@ describe("CommandRegistry", () => {
     expect(gatedRun).not.toHaveBeenCalled();
   });
 
+  it("skips unavailable commands when invoked through run(id)", () => {
+    const { result } = renderHook(() => useRunCommand(), {
+      wrapper: ({ children }) => <Registry>{children}</Registry>,
+    });
+
+    result.current("gated-cmd");
+    result.current("scoped-cmd");
+    expect(gatedRun).not.toHaveBeenCalled();
+    expect(scopedRun).not.toHaveBeenCalled();
+
+    result.current("global-cmd");
+    expect(globalRun).toHaveBeenCalledTimes(1);
+  });
+
   it("silences every global command while a modal scope is pushed", () => {
     const { rerender } = render(
       <Registry>

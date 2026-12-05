@@ -174,8 +174,14 @@ function RangeForm({
   /** Sized for a finger, for the phone sheet. */
   touch?: boolean;
 }) {
+  const [prevValue, setPrevValue] = useState(value);
   const [draft, setDraft] = useState(() => rangeEnds(value));
   const [error, setError] = useState<string | null>(null);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    setDraft(rangeEnds(value));
+    setError(null);
+  }
   const id = useId();
   const date = config.input === "date";
   const inputProps = {
@@ -258,7 +264,12 @@ function TextForm({
   onChange: (value: string | null) => void;
   touch?: boolean;
 }) {
+  const [prevValue, setPrevValue] = useState(value);
   const [draft, setDraft] = useState(value ?? "");
+  if (prevValue !== value) {
+    setPrevValue(value);
+    setDraft(value ?? "");
+  }
   const id = useId();
 
   return (

@@ -66,15 +66,30 @@ export function Peek<TData extends RowData, TChild = never>(): ReactNode {
   // `await` (mirrors `use-row-cursor.ts`'s `pendingIndex`).
   const [pendingIndex, setPendingIndex] = useState<number | null>(null);
   const [nextLoading, setNextLoading] = useState(false);
+  const nextTokenRef = useRef(0);
+
+  // Cancel any in-flight Next-page continuation when the panel closes, moves to
+  // another row, or unmounts so it cannot re-open a closed PeekPanel.
+  useEffect(() => {
+    const tokens = nextTokenRef;
+    return () => {
+      tokens.current += 1;
+    };
+  }, [peekId]);
 
   useEffect(() => {
     if (pendingIndex == null) return;
+    if (peekId == null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect, @eslint-react/set-state-in-effect
+      setPendingIndex(null);
+      return;
+    }
     const targetRow = peekableRows[pendingIndex];
     if (!targetRow) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect, @eslint-react/set-state-in-effect
+    // eslint-disable-next-line @eslint-react/set-state-in-effect
     setPendingIndex(null);
     setPeekId(targetRow.id);
-  }, [pendingIndex, peekableRows, setPeekId]);
+  }, [pendingIndex, peekId, peekableRows, setPeekId]);
 
   // Keeps the grid's virtualised window aligned with the panel: whenever the
   // peeked row changes, scroll it into view. `scrollToIndex` counts the
@@ -111,6 +126,7 @@ export function Peek<TData extends RowData, TChild = never>(): ReactNode {
   const onNext =
     nextStep === "load"
       ? async () => {
+          const token = ++nextTokenRef.current;
           setNextLoading(true);
           // `peekableRows` is top-level rows only (`pageRows` filtered to
           // depth 0). `ensureLoaded` measures the row model as a whole, which
@@ -119,6 +135,7 @@ export function Peek<TData extends RowData, TChild = never>(): ReactNode {
           // still resolves against `peekableRows`, the array it is looked up in.
           const targetIndex = peekableRows.length;
           const ok = await ensureLoaded(pageRows.length);
+          if (nextTokenRef.current !== token) return;
           setNextLoading(false);
           // A stale pending index left set by an earlier call must not fire on
           // a later, unrelated `peekableRows` change once this one comes back
@@ -126,7 +143,12 @@ export function Peek<TData extends RowData, TChild = never>(): ReactNode {
           setPendingIndex(ok ? targetIndex : null);
         }
       : nextStep != null
-        ? () => setPeekId(nextStep)
+        ? () => {
+            nextTokenRef.current += 1;
+            setNextLoading(false);
+            setPendingIndex(null);
+            setPeekId(nextStep);
+          }
         : null;
 
   const activeRow = resolvedPeek.row;
@@ -149,7 +171,12 @@ export function Peek<TData extends RowData, TChild = never>(): ReactNode {
       row={activeRow ? peek.toPeekRow(activeRow) : null}
       href={activeRow ? peek.href(activeRow) : "#"}
       entityLabel={entityLabel}
-      onClose={() => setPeekId(null)}
+      onClose={() => {
+        nextTokenRef.current += 1;
+        setNextLoading(false);
+        setPendingIndex(null);
+        setPeekId(null);
+      }}
       position={
         resolvedPeek.index >= 0
           ? { index: resolvedPeek.index + 1, total: resolvedPeek.total }

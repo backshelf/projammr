@@ -431,6 +431,20 @@ export function CommandPalette({
         title: track.title,
       });
     }
+    for (const col of listedRecents?.collections ?? []) {
+      map.set(searchResultKey({ type: "collection", id: col.id }), {
+        kind: "collection",
+        id: col.id,
+        title: col.title,
+      });
+    }
+    for (const track of listedRecents?.indexTracks ?? recentTracks) {
+      map.set(searchResultKey({ type: "track", id: track.id }), {
+        kind: "track",
+        id: track.id,
+        title: track.title,
+      });
+    }
     for (const col of visibleCollections) {
       map.set(searchResultKey(col), {
         kind: "collection",
@@ -446,7 +460,14 @@ export function CommandPalette({
       });
     }
     return map;
-  }, [recentCollections, recentTracks, visibleCollections, visibleTracks]);
+  }, [
+    listedRecents?.collections,
+    listedRecents?.indexTracks,
+    recentCollections,
+    recentTracks,
+    visibleCollections,
+    visibleTracks,
+  ]);
 
   const canPlay = Boolean(
     actionContext.playback && actionContext.playerActions

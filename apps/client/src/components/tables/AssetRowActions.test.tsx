@@ -85,8 +85,8 @@ describe("AssetRowActions", () => {
     await waitFor(() =>
       expect(screen.getByText("/Music/Bounces/bounce.wav")).toBeTruthy()
     );
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await screen.findByRole("button", { name: "Copy path" });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(screen.getByRole("button", { name: "Copy path" })).toBeTruthy();
   });
 

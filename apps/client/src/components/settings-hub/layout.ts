@@ -191,15 +191,25 @@ function declaredGroups(
 /** Sorts the Instance section's project groups after Member defaults (order 1000). */
 const INSTANCE_PROJECT_GROUP_OFFSET = 1000;
 
-/**
- * Project keys with no instance-wide value: a status or label id belongs to one
- * project, and its control reads that project, which the Instance section lacks.
- */
-const PER_PROJECT_KEYS: ReadonlySet<string> = new Set([
-  "project-defaults.trackStatusId",
-  "project-defaults.collectionStatusId",
-  "project-defaults.labelIds",
+const PROJECT_ONLY_COMPONENTS: ReadonlySet<string> = new Set([
+  "project-status",
+  "project-labels",
 ]);
+
+/**
+ * Project keys with no instance-wide value, derived from `@workspace/settings`
+ * metadata: either the setting omits the `"instance"` scope or its custom
+ * control reads project-scoped vocabularies (`project-status`,
+ * `project-labels`), which the Instance section lacks.
+ */
+const PER_PROJECT_KEYS: ReadonlySet<string> = new Set(
+  DEFINITIONS.filter(
+    (setting) =>
+      !setting.scopes.includes("instance") ||
+      (setting.control.kind === "custom" &&
+        PROJECT_ONLY_COMPONENTS.has(setting.control.component))
+  ).map((setting) => setting.key)
+);
 
 /** The Project section's groups as rows at `instance`, after Member defaults, without the per-project keys. */
 function instanceProjectGroups(visible: ReadonlySet<string>): HubGroupEntry[] {

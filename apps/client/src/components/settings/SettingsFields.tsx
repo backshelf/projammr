@@ -20,7 +20,7 @@ import {
 } from "@dnd-kit/sortable";
 import type { CustomField, CustomFieldKind } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 /**
@@ -54,17 +54,39 @@ function FieldKindList({
     })
   );
 
+  const reorderInFlightRef = useRef(false);
+  const queuedOrderRef = useRef<CustomField[] | null>(null);
+
   const commit = async (next: CustomField[]) => {
     setItems(next);
-    const result = await reorderCustomFields(
-      projectId,
-      next.map((field) => field.id)
-    );
-    if (isActionError(result)) {
-      toast.error(result.error);
-      // Back to the server's order, not the one this move started from:
-      // with two moves in flight that was the first move's unsaved order.
+    if (reorderInFlightRef.current) {
+      queuedOrderRef.current = next;
+      return;
+    }
+    reorderInFlightRef.current = true;
+    let current: CustomField[] | null = next;
+    try {
+      while (current !== null) {
+        const result = await reorderCustomFields(
+          projectId,
+          current.map((field) => field.id)
+        );
+        const queued = queuedOrderRef.current;
+        queuedOrderRef.current = null;
+        if (isActionError(result)) {
+          toast.error(result.error);
+          if (queued === null) {
+            setItems(fields);
+          }
+        }
+        current = queued;
+      }
+    } catch {
+      queuedOrderRef.current = null;
+      toast.error("Failed to reorder fields");
       setItems(fields);
+    } finally {
+      reorderInFlightRef.current = false;
     }
   };
 
