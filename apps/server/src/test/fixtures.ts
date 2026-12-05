@@ -175,11 +175,15 @@ export async function signInAgain(actor: Actor): Promise<Actor> {
 /** A guest: the anonymous session a share page signs a reader into when they
  *  want to leave a comment and have no account. */
 export async function signInAsGuest(): Promise<string> {
-  const res = await app.request(`${baseUrl}${authUrl}/sign-in/anonymous`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
-  });
+  const res = await app.request(
+    `${baseUrl}${authUrl}/sign-in/anonymous`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    },
+    distinctCallerEnv()
+  );
   if (res.status !== 200) {
     throw new Error(`anonymous sign-in failed: ${res.status}`);
   }

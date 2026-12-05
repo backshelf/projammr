@@ -278,7 +278,25 @@ export const DECODE_CHANNELS = 2;
 /** Cap ffmpeg's thread pool so background media work cannot starve API requests. */
 const FFMPEG_THREAD_ARGS = ["-threads", "1"] as const;
 /** Lower scheduling priority applied to spawned ffmpeg processes on Linux (`nice -n 19`). */
-const FFMPEG_NICE_PRIORITY = 19;
+let ffmpegCommand: readonly string[] = [FFMPEG_PATH];
+
+/**
+ * Overrides the command invoked by `spawnFfmpeg` for the duration of `fn`,
+ * letting tests use a deterministic stub process instead of racing wall-clock
+ * deadlines against real FFmpeg.
+ */
+export async function withFfmpegCommandForTest<T>(
+  command: readonly string[],
+  fn: () => Promise<T>
+): Promise<T> {
+  const previous = ffmpegCommand;
+  ffmpegCommand = command;
+  try {
+    return await fn();
+  } finally {
+    ffmpegCommand = previous;
+  }
+}
 const DECODE_ARGS_HEAD = [
   "-hide_banner",
   "-nostats",
@@ -434,10 +452,13 @@ function spawnFfmpeg(
     ? AbortSignal.any([signal, timeoutSignal])
     : timeoutSignal;
 
-  const child = spawn(FFMPEG_PATH, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const [bin, ...prefixArgs] = ffmpegCommand;
+  const child = spawn(bin!, [...prefixArgs, ...args], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   if (process.platform === "linux" && child.pid !== undefined) {
     try {
-      setPriority(child.pid, FFMPEG_NICE_PRIORITY);
+      setPriority(child.pid, 19);
     } catch {
       // Child may have already exited or the container policy may disallow renicing.
     }

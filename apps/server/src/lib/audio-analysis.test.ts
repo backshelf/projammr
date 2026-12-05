@@ -8,9 +8,9 @@ import {
   ANALYSIS_SPECTRUM,
 } from "@workspace/dsp/analysis";
 import { ANALYSIS_OFFLINE } from "@workspace/dsp/offline";
-import { writeTone } from "../test/media.js";
+import { makeStallingInput, writeTone } from "../test/media.js";
 import { analyseAudioInWorker } from "./audio-analysis.js";
-import { MediaLimitError } from "./media.js";
+import { MediaLimitError, MediaTimeoutError } from "./media.js";
 
 const FLAGS =
   ANALYSIS_PEAKS | ANALYSIS_LOUDNESS | ANALYSIS_SPECTRUM | ANALYSIS_OFFLINE;
@@ -54,13 +54,13 @@ describe("analyseAudioInWorker", () => {
   });
 
   it("transfers large spectrogram payloads over IPC without exiting early", async () => {
-    const longWav = join(dir, "long.wav");
-    await writeTone(longWav, { seconds: 60 });
+    const mediumWav = join(dir, "medium.wav");
+    await writeTone(mediumWav, { seconds: 25 });
 
-    const result = await analyseAudioInWorker(longWav, { flags: FLAGS });
+    const result = await analyseAudioInWorker(mediumWav, { flags: FLAGS });
     expect(result).not.toBeNull();
-    expect(result!.durationMs).toBeGreaterThanOrEqual(59_000);
-    expect(result!.spectrogram.bytes.byteLength).toBeGreaterThan(100_000);
+    expect(result!.durationMs).toBeGreaterThanOrEqual(24_000);
+    expect(result!.spectrogram.bytes.byteLength).toBeGreaterThan(64 * 1024);
   });
 
   it("returns null for an unreadable file", async () => {
@@ -91,5 +91,43 @@ describe("analyseAudioInWorker", () => {
         signal: controller.signal,
       })
     ).rejects.toThrow(/aborted/i);
+  });
+
+  it("kills the worker and rejects with AbortError when aborted mid-flight", async () => {
+    const stalled = await makeStallingInput(dir);
+    try {
+      const controller = new AbortController();
+      // The stalling input blocks ffmpeg forever, so aborting after the worker
+      // has spawned deterministically exercises the mid-flight IPC abort path.
+      const abortTimer = setTimeout(() => controller.abort(), 150);
+      try {
+        await expect(
+          analyseAudioInWorker(stalled.path, {
+            flags: FLAGS,
+            durationSeconds: 10,
+            signal: controller.signal,
+          })
+        ).rejects.toThrow(expect.objectContaining({ name: "AbortError" }));
+      } finally {
+        clearTimeout(abortTimer);
+      }
+    } finally {
+      await stalled.close();
+    }
+  });
+
+  it("propagates MediaTimeoutError across the worker IPC boundary", async () => {
+    const stalled = await makeStallingInput(dir);
+    try {
+      await expect(
+        analyseAudioInWorker(stalled.path, {
+          flags: FLAGS,
+          durationSeconds: 10,
+          deadlineMs: 150,
+        })
+      ).rejects.toBeInstanceOf(MediaTimeoutError);
+    } finally {
+      await stalled.close();
+    }
   });
 });

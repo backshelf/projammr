@@ -50,6 +50,7 @@ process.on("message", (raw: unknown) => {
         signal: abortController.signal,
         durationSeconds: message.durationSeconds,
         maxMediaSeconds: message.maxMediaSeconds,
+        deadlineMs: message.deadlineMs,
         cpuDutyCycle: process.env.NODE_ENV === "test" ? undefined : 0.35,
       });
       if (frames === null) {

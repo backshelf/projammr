@@ -209,4 +209,14 @@ describe("/api/mcp", () => {
 
     expect(res.status).toBe(403);
   });
+
+  it("assigns distinct caller addresses in signInAsGuest() so bursts do not hit the shared bucket", async () => {
+    const cookies = await Promise.all(
+      Array.from({ length: 6 }, () => signInAsGuest())
+    );
+    expect(cookies).toHaveLength(6);
+    for (const cookie of cookies) {
+      expect(cookie).toContain("better-auth.session_token=");
+    }
+  });
 });

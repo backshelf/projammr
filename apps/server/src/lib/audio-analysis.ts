@@ -41,6 +41,7 @@ export type AudioAnalysisWorkerRequest =
       flags: number;
       durationSeconds?: number;
       maxMediaSeconds: number;
+      deadlineMs?: number;
     }
   | { type: "abort" }
   | { type: "done" };
@@ -80,6 +81,7 @@ export async function analyseAudioInWorker(
     flags,
     durationSeconds,
     maxMediaSeconds: maxSeconds = maxMediaSeconds(),
+    deadlineMs,
     onProgress,
     onStep,
     signal,
@@ -87,6 +89,7 @@ export async function analyseAudioInWorker(
     flags: number;
     durationSeconds?: number;
     maxMediaSeconds?: number;
+    deadlineMs?: number;
     onProgress?: MediaProgress;
     onStep?: (step: "analyse") => Promise<void> | void;
     signal?: AbortSignal;
@@ -252,6 +255,7 @@ export async function analyseAudioInWorker(
       flags,
       durationSeconds,
       maxMediaSeconds: maxSeconds,
+      deadlineMs,
     } satisfies AudioAnalysisWorkerRequest);
   });
 }

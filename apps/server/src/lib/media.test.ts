@@ -31,6 +31,7 @@ import {
   MediaTimeoutError,
   mediaDeadlineMs,
   probeMediaSeconds,
+  withFfmpegCommandForTest,
 } from "./media.js";
 
 let dir: string;
@@ -124,17 +125,22 @@ describe("ffmpegStderr", () => {
   });
 });
 
+/**
+ * Writes a tiny standalone JS file in `dir` and returns the argv prefix to run
+ * it with Bun. Running a script file (rather than `bun -e`) ensures Bun passes
+ * ffmpeg flags like `-y`, `-i`, and `-hide_banner` through to `process.argv`
+ * instead of parsing them as Bun CLI flags.
+ */
+async function writeStubScript(
+  name: string,
+  source: string
+): Promise<string[]> {
+  const scriptPath = join(dir, `${name}.mjs`);
+  await writeFile(scriptPath, source);
+  return [process.execPath, scriptPath];
+}
+
 describe("decodeInto", () => {
-  let longTone: string;
-
-  beforeAll(async () => {
-    // Long enough that analysing it takes over a second, so the abort test
-    // kills a decode that is genuinely still running and the progress test
-    // sees more than one report.
-    longTone = join(dir, "long.wav");
-    await writeTone(longTone, { seconds: 200 });
-  });
-
   it("decodes a real file to the expected frame count", async () => {
     const twoSeconds = join(dir, "two-seconds.wav");
     await writeTone(twoSeconds, { seconds: 2 });
@@ -151,19 +157,34 @@ describe("decodeInto", () => {
   });
 
   it("reports progress that rises and stays below 1", async () => {
+    // Deterministic stub: writes 1 s of stereo f32 PCM immediately (report #1),
+    // pauses just past PROGRESS_INTERVAL_MS (750 ms), writes another 1 s of PCM
+    // (report #2), then exits 0. Exercises the probe + progress path without
+    // synthesising a 200 s WAV fixture.
+    const stubCmd = await writeStubScript(
+      "decode-progress-stub",
+      [
+        "process.stderr.write('Duration: 00:00:04.00, start: 0.000000\\n');",
+        "if (process.argv.includes('-f')) {",
+        "  const oneSec = Buffer.alloc(48000 * 8);",
+        "  setTimeout(() => { process.stdout.write(oneSec); }, 25);",
+        "  setTimeout(() => { process.stdout.write(oneSec, () => process.exit(0)); }, 825);",
+        "} else {",
+        "  process.exit(1);",
+        "}",
+      ].join("\n")
+    );
+
     const session = await newSession();
     const fractions: number[] = [];
     try {
-      // No `durationSeconds` hint, on purpose: this is the unknown-duration
-      // path, so `decodeInto` pays for a real probe spawn before the real
-      // decode spawn it's timing progress against. `cpuDutyCycle` paces the
-      // decode past two `PROGRESS_INTERVAL_MS` ticks even on fast CPUs.
-      await decodeInto(longTone, session, {
-        cpuDutyCycle: 0.25,
-        onProgress: (fraction) => {
-          fractions.push(fraction);
-        },
-      });
+      await withFfmpegCommandForTest(stubCmd, () =>
+        decodeInto(wav, session, {
+          onProgress: (fraction) => {
+            fractions.push(fraction);
+          },
+        })
+      );
     } finally {
       session.free();
     }
@@ -173,7 +194,7 @@ describe("decodeInto", () => {
       expect(fractions[i]!).toBeGreaterThanOrEqual(fractions[i - 1]!);
     }
     expect(fractions.every((fraction) => fraction < 1)).toBe(true);
-  }, 15_000);
+  });
 
   it("returns null for a file that is not audio rather than throwing", async () => {
     const path = join(dir, "decode-notes.wav");
@@ -188,6 +209,17 @@ describe("decodeInto", () => {
   });
 
   it("kills the child and rejects with AbortError when aborted mid-decode", async () => {
+    // Writes one PCM chunk so onProgress fires deterministically, then blocks
+    // until killed by controller.abort().
+    const stubCmd = await writeStubScript(
+      "decode-abort-stub",
+      [
+        "process.stderr.write('Duration: 00:00:10.00, start: 0.000000\\n');",
+        "setTimeout(() => { process.stdout.write(Buffer.alloc(48000 * 8)); }, 25);",
+        "setInterval(() => {}, 10_000);",
+      ].join("\n")
+    );
+
     const session = await newSession();
     const controller = new AbortController();
     let onFirstChunk = () => {};
@@ -196,30 +228,40 @@ describe("decodeInto", () => {
     });
 
     try {
-      const decoding = decodeInto(longTone, session, {
-        signal: controller.signal,
-        onProgress: onFirstChunk,
-      });
-      await decodingStarted;
+      await withFfmpegCommandForTest(stubCmd, async () => {
+        const decoding = decodeInto(wav, session, {
+          durationSeconds: 10,
+          signal: controller.signal,
+          onProgress: onFirstChunk,
+        });
+        await decodingStarted;
 
-      controller.abort();
-      await expect(decoding).rejects.toThrow(
-        expect.objectContaining({ name: "AbortError" })
-      );
+        controller.abort();
+        await expect(decoding).rejects.toThrow(
+          expect.objectContaining({ name: "AbortError" })
+        );
+      });
     } finally {
       session.free();
     }
   });
 
   it("rejects with MediaTimeoutError (not AbortError) when the decode deadline expires", async () => {
+    // Blocks forever until the decode deadline kills it — no 25 ms wall-clock race.
+    const stubCmd = await writeStubScript(
+      "decode-timeout-stub",
+      "setInterval(() => {}, 10_000);"
+    );
     const session = await newSession();
     try {
-      await expect(
-        decodeInto(longTone, session, {
-          durationSeconds: 200,
-          deadlineMs: 25,
-        })
-      ).rejects.toBeInstanceOf(MediaTimeoutError);
+      await withFfmpegCommandForTest(stubCmd, async () => {
+        await expect(
+          decodeInto(wav, session, {
+            durationSeconds: 10,
+            deadlineMs: 100,
+          })
+        ).rejects.toBeInstanceOf(MediaTimeoutError);
+      });
     } finally {
       session.free();
     }
@@ -330,16 +372,6 @@ describe("deadlines", () => {
 });
 
 describe("convertAudio", () => {
-  let longTone: string;
-
-  beforeAll(async () => {
-    // Long enough that the encode is still running under full test-suite
-    // concurrency, so the abort test reliably kills a conversion in flight
-    // rather than racing one that has already finished.
-    longTone = join(dir, "convert-abort.wav");
-    await writeTone(longTone, { seconds: 600 });
-  });
-
   it("transcodes to the requested format", async () => {
     const output = join(dir, "tone.mp3");
     await convertAudio(wav, output, ".mp3", 128);
@@ -370,6 +402,16 @@ describe("convertAudio", () => {
 
   it("kills the child and rejects with AbortError when aborted mid-convert", async () => {
     const output = join(dir, "convert-abort.mp3");
+    // Emits one ffmpeg progress block so onProgress fires deterministically,
+    // then blocks until killed by controller.abort().
+    const stubCmd = await writeStubScript(
+      "convert-abort-stub",
+      [
+        "process.stderr.write('Duration: 00:00:10.00, start: 0.000000\\n');",
+        "setTimeout(() => { process.stdout.write('out_time_us=1000000\\nprogress=continue\\n'); }, 25);",
+        "setInterval(() => {}, 10_000);",
+      ].join("\n")
+    );
 
     const controller = new AbortController();
     let onFirstProgress = () => {};
@@ -377,16 +419,19 @@ describe("convertAudio", () => {
       onFirstProgress = resolve;
     });
 
-    const converting = convertAudio(longTone, output, ".mp3", 128, {
-      signal: controller.signal,
-      onProgress: onFirstProgress,
-    });
-    await convertingStarted;
+    await withFfmpegCommandForTest(stubCmd, async () => {
+      const converting = convertAudio(wav, output, ".mp3", 128, {
+        durationSeconds: 10,
+        signal: controller.signal,
+        onProgress: onFirstProgress,
+      });
+      await convertingStarted;
 
-    controller.abort();
-    await expect(converting).rejects.toThrow(
-      expect.objectContaining({ name: "AbortError" })
-    );
+      controller.abort();
+      await expect(converting).rejects.toThrow(
+        expect.objectContaining({ name: "AbortError" })
+      );
+    });
   });
 
   it("rejects with AbortError and never spawns when already aborted", async () => {
@@ -403,12 +448,18 @@ describe("convertAudio", () => {
 
   it("rejects with MediaTimeoutError (not AbortError) when the convert deadline expires", async () => {
     const output = join(dir, "convert-timeout.mp3");
-    await expect(
-      convertAudio(longTone, output, ".mp3", 128, {
-        durationSeconds: 600,
-        deadlineMs: 25,
-      })
-    ).rejects.toBeInstanceOf(MediaTimeoutError);
+    const stubCmd = await writeStubScript(
+      "convert-timeout-stub",
+      "setInterval(() => {}, 10_000);"
+    );
+    await withFfmpegCommandForTest(stubCmd, async () => {
+      await expect(
+        convertAudio(wav, output, ".mp3", 128, {
+          durationSeconds: 10,
+          deadlineMs: 100,
+        })
+      ).rejects.toBeInstanceOf(MediaTimeoutError);
+    });
   });
 });
 
