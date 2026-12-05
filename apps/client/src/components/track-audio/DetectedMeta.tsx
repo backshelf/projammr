@@ -242,7 +242,7 @@ export function DetectedMeta({
   mainSessionId: number | null;
 }) {
   const format = useFormat();
-  const canEdit = useProjectRole()?.can?.("editor") ?? true;
+  const canEdit = useProjectRole()?.can?.("editor") ?? false;
   const detected = detectedKey ? keyParts(detectedKey) : null;
   const editableSessionId = canEdit ? mainSessionId : null;
 

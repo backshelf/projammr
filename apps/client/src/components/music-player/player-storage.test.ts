@@ -104,23 +104,40 @@ describe("readStoredSettings", () => {
     expect(forgotten.lab.auditions).toEqual(DEFAULT_LAB.auditions);
   });
 
-  it("migrates legacy saved rate to clamped linked speed and rewrites both storage blobs once", () => {
-    const storage = memoryStorage({
-      music_player_prefs: { volume: 0.4, rate: 1.25, repeat: "all" },
+  it("validates and clamps stored rack.eq.bands and falls back when malformed", () => {
+    const nonArray = memoryStorage({
+      music_player_lab: {
+        rack: { eq: { on: true, bands: "corrupt" } },
+      },
     });
-    const { prefs, lab } = read(storage);
+    expect(read(nonArray).lab.rack.eq.bands).toEqual(DEFAULT_LAB.rack.eq.bands);
+    expect(read(nonArray).lab.rack.eq.on).toBe(true);
 
-    expect(prefs).toEqual({ ...defaultPrefs, volume: 0.4, repeat: "all" });
-    expect(lab.mode).toBe("linked");
-    expect(lab.speed).toBe(1.25);
-    expect(storage.read("music_player_prefs")).not.toHaveProperty("rate");
-    expect(storage.read("music_player_lab")).toMatchObject({
-      mode: "linked",
-      speed: 1.25,
+    const outOfRange = memoryStorage({
+      music_player_lab: {
+        rack: {
+          eq: {
+            on: true,
+            bands: [
+              { kind: "peaking", hz: 999999, gainDb: 80, q: -5 },
+              { kind: "invalidFilter", hz: Number.NaN, gainDb: "bad", q: 1 },
+              "not-an-object",
+            ],
+          },
+        },
+      },
     });
-
-    const clamped = memoryStorage({ music_player_prefs: { rate: 0.25 } });
-    expect(read(clamped).lab.speed).toBe(0.5);
+    const bands = read(outOfRange).lab.rack.eq.bands;
+    expect(bands).toHaveLength(DEFAULT_LAB.rack.eq.bands.length);
+    expect(bands[0]).toEqual({
+      kind: "peaking",
+      hz: 20000,
+      gainDb: 18,
+      q: 0.1,
+    });
+    expect(bands[1]!.kind).toBe(DEFAULT_LAB.rack.eq.bands[1]!.kind);
+    expect(bands[1]!.hz).toBe(DEFAULT_LAB.rack.eq.bands[1]!.hz);
+    expect(bands[2]).toEqual(DEFAULT_LAB.rack.eq.bands[2]);
   });
 });
 

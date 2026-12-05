@@ -91,6 +91,12 @@ function useScrubDrag(
     setDragPos(null);
   };
 
+  const cancelDrag = () => {
+    if (dragPos === null) return;
+    glide.cancel();
+    setDragPos(null);
+  };
+
   return {
     dragPos,
     handlers: {
@@ -106,7 +112,7 @@ function useScrubDrag(
         setDragPos(positionFor(event));
       },
       onPointerUp: release,
-      onPointerCancel: release,
+      onPointerCancel: cancelDrag,
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
         const target = keyboardSeek(
           event.key,

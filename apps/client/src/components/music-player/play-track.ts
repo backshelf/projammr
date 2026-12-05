@@ -8,7 +8,10 @@ import {
   clientGetTrackAudios,
 } from "@/lib/client-api";
 import type { PlaybackPolicy, VersionToPlay } from "@/lib/policies/playback";
-import type { PlayableTrackAudio } from "@workspace/api/api";
+import type {
+  PlayableTrackAudio,
+  TrackAudioWithAsset,
+} from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { isAudioFileName } from "@workspace/api/lib/upload";
 import { toast } from "sonner";
@@ -49,6 +52,34 @@ export function audioToPlayable(
     ownerId: trackId,
     title,
     ...fromAudioOwner(audio.owner),
+    trackAudio: {
+      id: audio.id,
+      version: audio.version,
+      isPrimary: audio.isPrimary,
+      lufs: audio.lufs,
+    },
+  };
+}
+
+/** Builds a playable `MusicPlayerTrack` from a track page's metadata and audio version. */
+export function trackAudioToPlayable(
+  track: {
+    trackId: number;
+    title: string;
+    artists?: string[];
+    projectId?: number;
+    cover?: string | null;
+  },
+  audio: TrackAudioWithAsset
+): MusicPlayerTrack {
+  return {
+    title: track.title,
+    artists: track.artists,
+    projectId: track.projectId,
+    cover: track.cover ?? undefined,
+    asset: audio.asset,
+    ownerId: track.trackId,
+    ownerType: "track",
     trackAudio: {
       id: audio.id,
       version: audio.version,

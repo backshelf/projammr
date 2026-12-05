@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -55,23 +56,39 @@ export function NowPlayingProvider({
 }) {
   const [showing, setShowing] = useState(CLOSED);
   const [view, setView] = useState<NowPlayingView>("player");
+  const coverRafRef = useRef<number | null>(null);
 
-  const setOpen = useCallback((next: boolean) => {
-    if (next) {
-      setShowing(opened);
-      return;
+  const cancelCoverRaf = useCallback(() => {
+    if (coverRafRef.current !== null) {
+      cancelAnimationFrame(coverRafRef.current);
+      coverRafRef.current = null;
     }
-    startTransition(() => setShowing(CLOSED));
   }, []);
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      cancelCoverRaf();
+      if (next) {
+        setShowing(opened);
+        return;
+      }
+      startTransition(() => setShowing(CLOSED));
+    },
+    [cancelCoverRaf]
+  );
   const openFromCover = useCallback(() => {
+    cancelCoverRaf();
     setShowing(OPENED_FROM_COVER);
     // The sheet's presence wrapper renders the popup a commit after `open`,
     // so the frame is what the sheet's own cover waits for and the transition
     // is what keeps the move off the commit that paints it.
-    requestAnimationFrame(() =>
-      startTransition(() => setShowing(coverArrived))
-    );
-  }, []);
+    coverRafRef.current = requestAnimationFrame(() => {
+      coverRafRef.current = null;
+      startTransition(() => setShowing(coverArrived));
+    });
+  }, [cancelCoverRaf]);
+
+  useEffect(() => cancelCoverRaf, [cancelCoverRaf]);
 
   // Adjusted during render rather than in an effect: the view is gone on the
   // render that shows the new page, instead of hanging over it for a commit.
@@ -108,3 +125,9 @@ export const useNowPlaying = () => {
  * visuals and meters to pause their frame loops while covered.
  */
 export const useNowPlayingOpen = () => use(NowPlayingContext)?.open ?? false;
+
+/** Returns a callback that closes NowPlaying if mounted inside `NowPlayingProvider`. */
+export const useCloseNowPlaying = () => {
+  const ctx = use(NowPlayingContext);
+  return useCallback(() => ctx?.setOpen(false), [ctx]);
+};

@@ -1594,4 +1594,35 @@ describe("TrackStudioDrawer", () => {
       )
     );
   });
+
+  it("pluralizes commit counts cleanly and links drawer attachments for download", async () => {
+    getSessionMock.mockResolvedValueOnce({
+      ...SESSION_DETAIL,
+      attachments: [
+        {
+          id: 99,
+          name: "stem-pack.zip",
+          assetPath: "./static/assets/stem-pack.zip",
+          size: 4096,
+        },
+      ],
+    } as unknown as GetSession);
+
+    renderDrawer({ search: "studio=overview&session=812" });
+    await screen.findByText("128 BPM");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Session notes & attachments/ })
+    );
+    const attLink = await screen.findByRole("link", { name: "stem-pack.zip" });
+    expect(attLink.getAttribute("download")).toBe("stem-pack.zip");
+    expect(attLink.getAttribute("href")).toBe(
+      "/media/assets/stem-pack.zip?download"
+    );
+
+    // History header shows "1 commit · 3 saves" (not "1 commits").
+    cleanup();
+    renderDrawer({ search: "studio=history&session=812" });
+    expect(await screen.findByText(/1 commit · 3 saves/)).toBeTruthy();
+  });
 });

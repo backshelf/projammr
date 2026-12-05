@@ -101,9 +101,14 @@ const withAudioVersionConfirm =
 
 async function renderDialog(confirm = true) {
   await act(async () => {
-    render(<TrackAudioDialog trackId={7} open onOpenChange={() => {}} />, {
-      wrapper: withAudioVersionConfirm(confirm),
-    });
+    render(
+      <ProjectProvider project={{ id: 1, name: "Demo", role: "editor" }}>
+        <TrackAudioDialog trackId={7} open onOpenChange={() => {}} />
+      </ProjectProvider>,
+      {
+        wrapper: withAudioVersionConfirm(confirm),
+      }
+    );
   });
 }
 
@@ -288,5 +293,11 @@ describe("TrackAudioDialog pending selections and partial unlink sync", () => {
 
     expect(unlinkTrackAudio).toHaveBeenCalledTimes(1);
     expect(unlinkTrackAudio).toHaveBeenCalledWith(5);
+  });
+
+  it("renders title tooltip on truncated candidate filenames", async () => {
+    await renderDialog();
+    const label = screen.getByText("bounce.wav");
+    expect(label.getAttribute("title")).toBe("bounce.wav");
   });
 });

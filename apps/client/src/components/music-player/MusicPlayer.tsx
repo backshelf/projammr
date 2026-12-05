@@ -61,11 +61,14 @@ function PlayerDeck({
   current,
   art,
   detached,
+  active = true,
   className,
 }: {
   current: MusicPlayerTrack;
   art: CSSProperties;
   detached: boolean;
+  /** False while hidden (e.g. collapsed sidebar) so its scrubber pauses rAF updates. */
+  active?: boolean;
   className?: string;
 }) {
   const { open: nowPlayingOpen, setOpen, setView } = useNowPlaying();
@@ -208,7 +211,7 @@ function PlayerDeck({
           </button>
         </div>
       ) : (
-        <Scrub size={"card"} active={!nowPlayingOpen} />
+        <Scrub size={"card"} active={active && !nowPlayingOpen} />
       )}
 
       {/* Row 3: 3-zone symmetric studio transport — Play stays dead-centre. */}
@@ -308,6 +311,7 @@ export const MusicPlayer = ({
               current={shown}
               art={shownArt}
               detached={false}
+              active={!collapsed}
               className={DECK_SIDEBAR}
             />
           )}

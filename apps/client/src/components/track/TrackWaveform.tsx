@@ -148,7 +148,7 @@ function ActiveWave({
   const trailRef = useRef<HTMLSpanElement>(null);
   const { playerTime } = useFormat();
 
-  const effectiveDuration = duration || durationSeconds || series.peaks.length;
+  const effectiveDuration = duration || durationSeconds;
 
   useProgressFrames((seconds) => {
     const readout = progressReadout(seconds, effectiveDuration, playerTime);
@@ -251,7 +251,7 @@ function IdleWave({
     width,
   } = useWaveBars<HTMLButtonElement>(series);
 
-  const effectiveDuration = durationSeconds || series.peaks.length;
+  const effectiveDuration = durationSeconds;
   const { hover, surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
     onSeek: (seconds) => {

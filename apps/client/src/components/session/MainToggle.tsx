@@ -5,7 +5,7 @@ import { IconButton } from "@workspace/ui/components/icon-button";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
 import { Star, StarFilled } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useRef, useTransition } from "react";
 import { toast } from "sonner";
 
 interface MainToggleProps {
@@ -21,17 +21,25 @@ export default function MainToggle({
   canEdit,
 }: MainToggleProps) {
   const [main, setMain] = useOptimistic(isMain);
-  const [, startTransition] = useTransition();
+  const [pending, startTransition] = useTransition();
+  const pendingRef = useRef(false);
 
-  const toggle = (next: boolean) =>
+  const toggle = (next: boolean) => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
     startTransition(async () => {
-      setMain(next);
-      const result = await setSessionMain(sessionId, next);
-      if (isActionError(result)) {
-        toast.error(`Failed to update: ${result.error}`);
-        return;
+      try {
+        setMain(next);
+        const result = await setSessionMain(sessionId, next);
+        if (isActionError(result)) {
+          toast.error(`Failed to update: ${result.error}`);
+          return;
+        }
+      } finally {
+        pendingRef.current = false;
       }
     });
+  };
 
   return (
     <div>
@@ -43,6 +51,7 @@ export default function MainToggle({
               size="touch"
               aria-pressed={main}
               aria-label="Main session"
+              disabled={pending}
               onClick={() => toggle(!main)}
             >
               {main ? (

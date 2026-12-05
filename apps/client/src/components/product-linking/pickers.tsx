@@ -231,6 +231,7 @@ export function TrackPickerForSession({
       renderRow={(track) => <TrackRow track={track} />}
       placeholder="Search by title, artist, collection, key or BPM…"
       emptyLabel="No tracks yet. Create one first."
+      singleSelect
       onPick={async (track) => {
         const result = await assignSessionToTrack(sessionId, track.id);
         if (isActionError(result)) {

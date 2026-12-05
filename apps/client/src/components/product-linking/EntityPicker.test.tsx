@@ -15,6 +15,7 @@ mock.module("next/navigation", () => ({
 }));
 
 const { LinkPickerDialog } = await import("./LinkPickerDialog");
+const { EntityPicker } = await import("./EntityPicker");
 
 afterEach(() => {
   cleanup();
@@ -63,5 +64,64 @@ describe("EntityPicker / LinkPickerDialog refresh", () => {
 
     await waitFor(() => expect(link).toHaveBeenCalledTimes(1));
     expect(refresh).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe("EntityPicker singleSelect and resetKey", () => {
+  const rows: Row[] = [
+    { id: 1, title: "Alpha" },
+    { id: 2, title: "Beta" },
+  ];
+
+  it("replaces the linked row in singleSelect mode and clears linked badges when resetKey changes", async () => {
+    const onPick = mock(async () => true);
+    const load = mock(async () => ({ items: rows, linkedIds: [1] }));
+
+    const view = render(
+      <EntityPicker
+        load={load}
+        matches={(item, q) => item.title.toLowerCase().includes(q)}
+        renderRow={(item) => <span>{item.title}</span>}
+        placeholder="Search…"
+        emptyLabel="Empty"
+        singleSelect
+        resetKey="type-a"
+        onPick={onPick}
+      />
+    );
+
+    const betaBtn = (await screen.findByText("Beta")).closest(
+      "button"
+    ) as HTMLButtonElement;
+    const alphaBtn = screen
+      .getByText("Alpha")
+      .closest("button") as HTMLButtonElement;
+    expect(alphaBtn.disabled).toBe(true);
+    expect(betaBtn.disabled).toBe(false);
+
+    fireEvent.click(betaBtn);
+    await waitFor(() => {
+      expect(betaBtn.disabled).toBe(true);
+    });
+    // Single-target pick unmarks Alpha so only Beta is marked linked.
+    expect(alphaBtn.disabled).toBe(false);
+
+    // Switching resetKey clears transient linked marks.
+    view.rerender(
+      <EntityPicker
+        load={load}
+        matches={(item, q) => item.title.toLowerCase().includes(q)}
+        renderRow={(item) => <span>{item.title}</span>}
+        placeholder="Search…"
+        emptyLabel="Empty"
+        singleSelect
+        resetKey="type-b"
+        onPick={onPick}
+      />
+    );
+
+    expect(
+      (screen.getByText("Beta").closest("button") as HTMLButtonElement).disabled
+    ).toBe(false);
   });
 });

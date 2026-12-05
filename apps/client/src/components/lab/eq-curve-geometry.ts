@@ -73,38 +73,6 @@ export function dragToBand(
   };
 }
 
-/** How far a pointer may land from a handle, in fraction space, and still
- *  claim it — wide horizontally (bands sit close together on the log axis)
- *  and generous vertically (the row is short in pixels). */
-const HIT_X = 0.05;
-const HIT_Y = 0.3;
-
-/**
- * The handle nearest a pointer position, if any band is within reach — an
- * ellipse in fraction space rather than a circle, since the drawing is far
- * wider than it is tall.
- */
-export function nearestBand(
-  bands: readonly EqHandleBand[],
-  fractionX: number,
-  fractionY: number,
-  window: readonly [number, number] = EQ_GAIN_WINDOW
-): number | null {
-  let best: number | null = null;
-  let bestScore = Infinity;
-  bands.forEach((band, index) => {
-    const pos = bandFraction(band, window);
-    const dx = (pos.x - fractionX) / HIT_X;
-    const dy = (pos.y - fractionY) / HIT_Y;
-    const score = dx * dx + dy * dy;
-    if (score < bestScore) {
-      bestScore = score;
-      best = index;
-    }
-  });
-  return best !== null && bestScore <= 1 ? best : null;
-}
-
 /** A keyboard nudge on a focused handle: 1 dB, or a tenth held fine. */
 const GAIN_STEP_DB = 1;
 const GAIN_STEP_FINE_DB = 0.1;

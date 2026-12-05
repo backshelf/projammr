@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -128,5 +129,104 @@ describe("DownloadAssetDialog", () => {
 
     await waitFor(() => expect(getJob).toHaveBeenCalledWith(42));
     expect(downloadBlobMock).not.toHaveBeenCalled();
+  });
+
+  it("downloads original asset via blob and closes on completion", async () => {
+    const fetchMock = mock(
+      async () => new Response("wav-bytes", { status: 200 })
+    );
+    stubGlobal("fetch", fetchMock);
+    const onOpenChange = mock();
+
+    render(
+      <DownloadAssetDialog
+        assetId={7}
+        assetPath="assets/mix.wav"
+        fileName="mix.wav"
+        open
+        onOpenChange={onOpenChange}
+      />
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /Download original/i })
+      );
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(downloadBlobMock).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps the submit control busy across convert POST and final blob download fetch", async () => {
+    let resolvePost!: (value: {
+      data: { jobId: number };
+      error: undefined;
+    }) => void;
+    postConvert.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePost = resolve;
+        })
+    );
+
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = mock(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    stubGlobal("fetch", fetchMock);
+    const onOpenChange = mock();
+
+    render(
+      <DownloadAssetDialog
+        assetId={7}
+        assetPath="assets/mix.wav"
+        fileName="mix.wav"
+        open
+        onOpenChange={onOpenChange}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Convert" }));
+    const btn = screen.getByRole("button", {
+      name: /Download MP3/i,
+    }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+
+    // Busy during convert POST.
+    fireEvent.click(btn);
+    await waitFor(() => {
+      expect(
+        (
+          screen.getByRole("button", {
+            name: /Download MP3/i,
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(true);
+    });
+
+    await act(async () => {
+      resolvePost({ data: { jobId: 42 }, error: undefined });
+    });
+
+    // Still busy while final blob download fetch is in flight.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(
+      (
+        screen.getByRole("button", {
+          name: /Download MP3/i,
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+
+    await act(async () => {
+      resolveFetch(new Response("mp3-bytes", { status: 200 }));
+    });
+    expect(downloadBlobMock).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

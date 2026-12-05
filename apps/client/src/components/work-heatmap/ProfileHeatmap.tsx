@@ -12,9 +12,9 @@ import { useEffect, useState } from "react";
 
 /**
  * The cross-project save-activity grid on the profile page. Unfiltered — the
- * `/me/heatmap` route takes no filters — and the project count comes from
- * the rows themselves: `projects` is carried per day, so the count worked
- * across the whole window is the max over the days, not a sum.
+ * `/me/heatmap` route takes no filters — and `/me/heatmap` carries per-day
+ * project counts only, so the caption reports the peak projects touched in a
+ * single day rather than claiming a cross-window distinct total.
  */
 export function ProfileHeatmap() {
   const { from, to, today, query, weekStart } = useHeatmapWindow(YEAR_WEEKS);
@@ -35,12 +35,17 @@ export function ProfileHeatmap() {
   }, [query]);
 
   const totalSaves = days.reduce((sum, d) => sum + d.saves, 0);
-  const projectCount = days.reduce((max, d) => Math.max(max, d.projects), 0);
+  const peakDailyProjects = days.reduce(
+    (max, d) => Math.max(max, d.projects),
+    0
+  );
   const { longest, since } = streaks(days, today);
 
   const lede = [
     `${pluralizeCount(totalSaves, "save")} on ${pluralizeCount(days.length, "day")}`,
-    `across ${pluralizeCount(projectCount, "project")}`,
+    peakDailyProjects > 0
+      ? `up to ${pluralizeCount(peakDailyProjects, "project")} in a day`
+      : null,
     `longest streak ${pluralizeCount(longest, "day")}`,
     since == null
       ? null

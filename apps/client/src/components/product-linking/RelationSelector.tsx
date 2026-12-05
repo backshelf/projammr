@@ -149,6 +149,7 @@ export function RelationSelector({ trackId }: { trackId: number }) {
 
       <EntityPicker
         load={load}
+        resetKey={typeId}
         exclude={(t) => t.id === trackId}
         matches={trackMatches}
         renderRow={(t) => <TrackRow track={t} />}

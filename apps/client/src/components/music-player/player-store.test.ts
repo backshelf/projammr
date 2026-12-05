@@ -605,23 +605,11 @@ describe("match-EQ staleness", () => {
 });
 
 describe("stored Lab settings", () => {
-  it("drops malformed match-EQ references and applies migrated legacy rate to the playback element", () => {
+  it("drops malformed match-EQ references", () => {
     storedSettings({ music_player_lab: { auditions: { matchEq: 42 } } });
     expect(
       createPlayerStore().getSnapshot().lab.settings.auditions.matchEq
     ).toBeNull();
-
-    created.length = 0;
-    storedSettings({ music_player_prefs: { rate: 1.25 } });
-    const store = createPlayerStore();
-    store.actions.playNow([track]);
-    audio().emit("loadedmetadata");
-
-    expect(store.getSnapshot().lab.settings).toMatchObject({
-      mode: "linked",
-      speed: 1.25,
-    });
-    expect(audio().playbackRate).toBe(1.25);
   });
 });
 

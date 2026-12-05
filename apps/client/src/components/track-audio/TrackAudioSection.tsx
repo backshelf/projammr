@@ -2,6 +2,7 @@
 
 import { useEntityKey } from "@/components/commands/entity-surface";
 import { PlayAffordance } from "@/components/music-player/PlayAffordance";
+import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
   useCompare,
   useCurrentAssetId,
@@ -10,6 +11,7 @@ import {
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
+import { useProjectRole } from "@/hooks/use-project-role";
 import { usePlayback } from "@/components/music-player/use-playback";
 import { AudioAnalysisWatcher } from "@/components/track-audio/AudioAnalysisWatcher";
 import { AudioCommentPanel } from "@/components/track-audio/AudioCommentPanel";
@@ -36,7 +38,6 @@ import { swapVersion } from "@/components/track-audio/use-version-switch";
 import { duplicateOfVersion } from "@/components/track-audio/version-rows";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
-import { useProjectRole } from "@/hooks/use-project-role";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import {
   ChevronRight,
@@ -181,19 +182,8 @@ export function TrackAudioSection({
   const hearingB = comparing?.active === "b";
 
   const toPlayable = useCallback(
-    (audio: TrackAudioWithAsset): MusicPlayerTrack => ({
-      title,
-      artists,
-      asset: audio.asset,
-      ownerId: trackId,
-      ownerType: "track",
-      trackAudio: {
-        id: audio.id,
-        version: audio.version,
-        isPrimary: audio.isPrimary,
-        lufs: audio.lufs,
-      },
-    }),
+    (audio: TrackAudioWithAsset): MusicPlayerTrack =>
+      trackAudioToPlayable({ trackId, title, artists }, audio),
     [title, artists, trackId]
   );
 

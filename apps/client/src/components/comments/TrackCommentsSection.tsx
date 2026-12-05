@@ -2,14 +2,13 @@
 
 import CommentCompose from "@/components/comments/CommentCompose";
 import CommentList from "@/components/comments/CommentList";
+import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
+import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
   useCurrentAssetId,
-  useMusicPlayerStore,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
-import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { useTrackAudio } from "@/components/track-audio/TrackAudioContext";
-import { useShellPolicy } from "@/lib/policies/provider";
 import type { ActionError, CommentWithReplies } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
@@ -48,52 +47,33 @@ export function TrackCommentsSection({
   generalComments: CommentWithReplies[] | ActionError;
 }) {
   const { selected, comments: mixComments, reloadComments } = useTrackAudio();
-  const store = useMusicPlayerStore();
   const { playAt, seek } = usePlayerActions();
   const currentAssetId = useCurrentAssetId();
-  const { audioCommentPinned } = useShellPolicy();
 
   const [tab, setTab] = useState<CommentTab>("all");
 
   const isLoaded = selected != null && currentAssetId === selected.assetId;
-  const pinnedByDefault = audioCommentPinned && isLoaded;
   const selectedId = selected?.id ?? 0;
+  const {
+    pinned,
+    composePosition,
+    capturePosition,
+    togglePinned: handleTogglePinned,
+  } = usePinnedPlayhead(selectedId, isLoaded);
 
-  const [pinned, setPinned] = useState(pinnedByDefault);
-  const [composePosition, setComposePosition] = useState(0);
-  const [pinnedFor, setPinnedFor] = useState({ selectedId, isLoaded });
-  if (pinnedFor.selectedId !== selectedId || pinnedFor.isLoaded !== isLoaded) {
-    setPinnedFor({ selectedId, isLoaded });
-    setPinned(pinnedByDefault);
-  }
-
-  const capturePosition = useCallback(() => {
-    setComposePosition(Math.round(store.getProgress() * 1000));
-  }, [store]);
-
-  const handleTogglePinned = useCallback(() => {
-    if (!pinned) capturePosition();
-    setPinned((value) => !value);
-  }, [pinned, capturePosition]);
-
-  const playable = useMemo<MusicPlayerTrack | null>(
+  const playable = useMemo(
     () =>
       selected
-        ? {
-            title: trackTitle,
-            artists,
-            asset: selected.asset,
-            ownerId: trackId,
-            ownerType: "track",
-            trackAudio: {
-              id: selected.id,
-              version: selected.version,
-              isPrimary: selected.isPrimary,
-              lufs: selected.lufs,
+        ? trackAudioToPlayable(
+            {
+              trackId,
+              title: trackTitle,
+              artists,
             },
-          }
+            selected
+          )
         : null,
-    [selected, trackTitle, artists, trackId]
+    [selected, trackId, trackTitle, artists]
   );
 
   const handleSeek = useCallback(

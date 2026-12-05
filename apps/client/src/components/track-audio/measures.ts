@@ -55,9 +55,13 @@ type LazyMeasurement<T> = {
  * Snapshots are memoised per id list so a reader that re-renders for another
  * reason is handed the same map back.
  */
+/** Maximum cached measure entries retained per store before LRU eviction. */
+export const DEFAULT_MEASURE_CACHE_CAP = 200;
+
 export function createMeasurementStore<T>(
   fetchOne: (trackAudioId: number) => Promise<T | null | ActionError>,
-  missing: string
+  missing: string,
+  { maxEntries = DEFAULT_MEASURE_CACHE_CAP }: { maxEntries?: number } = {}
 ): MeasurementStore<T> {
   const loaded = new Map<number, T>();
   const inFlight = new Map<number, Promise<T>>();
@@ -69,8 +73,31 @@ export function createMeasurementStore<T>(
     string,
     { version: number; map: ReadonlyMap<number, T> }
   >();
-  /** Bumped on every arrival, so a memoised snapshot knows it is stale. */
+  /** Bumped on every arrival or eviction, so a memoised snapshot knows it is stale. */
   let version = 0;
+
+  function touchLoaded(trackAudioId: number, value: T) {
+    loaded.delete(trackAudioId);
+    loaded.set(trackAudioId, value);
+    while (loaded.size > maxEntries) {
+      const oldest = loaded.keys().next().value;
+      if (oldest === undefined) break;
+      loaded.delete(oldest);
+    }
+  }
+
+  function touchSnapshot(
+    key: string,
+    entry: { version: number; map: ReadonlyMap<number, T> }
+  ) {
+    snapshots.delete(key);
+    snapshots.set(key, entry);
+    while (snapshots.size > maxEntries) {
+      const oldest = snapshots.keys().next().value;
+      if (oldest === undefined) break;
+      snapshots.delete(oldest);
+    }
+  }
 
   async function fetchWithRetries(trackAudioId: number): Promise<T> {
     const delays = [...MEASUREMENT_RETRY_DELAYS_MS];
@@ -90,14 +117,17 @@ export function createMeasurementStore<T>(
 
   function load(trackAudioId: number): Promise<T> {
     const done = loaded.get(trackAudioId);
-    if (done !== undefined) return Promise.resolve(done);
+    if (done !== undefined) {
+      touchLoaded(trackAudioId, done);
+      return Promise.resolve(done);
+    }
 
     const pending = inFlight.get(trackAudioId);
     if (pending) return pending;
 
     const promise = fetchWithRetries(trackAudioId)
       .then((value) => {
-        loaded.set(trackAudioId, value);
+        touchLoaded(trackAudioId, value);
         version++;
         for (const listener of listeners) listener();
         return value;
@@ -115,7 +145,11 @@ export function createMeasurementStore<T>(
 
     loadMissing: (key) => {
       for (const id of idsOf(key)) {
-        if (loaded.has(id)) continue;
+        const existing = loaded.get(id);
+        if (existing !== undefined) {
+          touchLoaded(id, existing);
+          continue;
+        }
         if (inFlight.has(id)) askedAgain.add(id);
         else void load(id).catch(() => {});
       }
@@ -130,14 +164,20 @@ export function createMeasurementStore<T>(
 
     snapshot: (key) => {
       const memo = snapshots.get(key);
-      if (memo && memo.version === version) return memo.map;
+      if (memo && memo.version === version) {
+        touchSnapshot(key, memo);
+        return memo.map;
+      }
 
       const map = new Map<number, T>();
       for (const id of idsOf(key)) {
         const value = loaded.get(id);
-        if (value !== undefined) map.set(id, value);
+        if (value !== undefined) {
+          touchLoaded(id, value);
+          map.set(id, value);
+        }
       }
-      snapshots.set(key, { version, map });
+      touchSnapshot(key, { version, map });
       return map;
     },
   };

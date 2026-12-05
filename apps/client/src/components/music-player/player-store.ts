@@ -12,6 +12,14 @@ import {
   type PlayerInitial,
   type PlayerPolicy,
 } from "@/components/music-player/player-initial";
+import {
+  DEFAULT_SEEK_OFFSET_SECONDS,
+  mediaSession,
+  setMediaActionHandler,
+  setMediaPlaybackState,
+  syncMediaPositionState,
+  updateMediaMetadata,
+} from "@/components/music-player/player-media-session";
 import { createMetadataLoader } from "@/components/music-player/player-metadata";
 import * as Q from "@/components/music-player/player-queue";
 import {
@@ -30,7 +38,6 @@ import {
   MusicPlayerTrack,
   RepeatMode,
   trackLabel,
-  versionLabel,
 } from "@/components/music-player/types";
 import { bounceName } from "@/lib/dsp/bounce-name";
 import type {
@@ -64,7 +71,7 @@ import type { LoudnessHop } from "@workspace/dsp/analysis";
 import type { TrackAudioDiff } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { isCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
-import { IMAGE_WIDTHS, imageUrl, mediaProxyUrl } from "@/lib/utils";
+import { mediaProxyUrl } from "@/lib/utils";
 
 const nextRepeat: Record<RepeatMode, RepeatMode> = {
   off: "all",
@@ -376,31 +383,6 @@ function snapshotFrom(initial: PlayerInitial): PlayerSnapshot {
     bounce: null,
     compareProgress: 0,
   };
-}
-
-const mediaSession = () =>
-  typeof navigator !== "undefined" && "mediaSession" in navigator
-    ? navigator.mediaSession
-    : null;
-
-const MEDIA_ARTWORK_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
-
-const MEDIA_ARTWORK_FALLBACK: MediaImage[] = [
-  { src: "/icon/default", sizes: "512x512", type: "image/png" },
-];
-
-const DEFAULT_SEEK_OFFSET_SECONDS = 10;
-
-function setMediaActionHandler(
-  session: MediaSession,
-  action: MediaSessionAction,
-  handler: MediaSessionActionHandler | null
-) {
-  try {
-    session.setActionHandler(action, handler);
-  } catch {
-    // Ignore action names unsupported by the current browser's MediaSession.
-  }
 }
 
 export type PlayerStoreOptions = {
@@ -850,23 +832,15 @@ export function createPlayerStore({
    * duration arrives: the spec rejects a position past the end.
    */
   function syncPositionState() {
-    const session = mediaSession();
-    if (!session || !("setPositionState" in session)) return;
-    if (!duration || !Number.isFinite(duration)) {
-      session.setPositionState();
-      return;
-    }
-    const position = Number.isFinite(engine.time) ? engine.time : 0;
-    session.setPositionState({
+    syncMediaPositionState({
       duration,
+      position: engine.time,
       playbackRate: playbackSpeed(effectiveSettings()),
-      position: clamp(position, 0, duration),
     });
   }
 
   function setPlaybackState(state: MediaSessionPlaybackState) {
-    const session = mediaSession();
-    if (session) session.playbackState = state;
+    setMediaPlaybackState(state);
   }
 
   function syncMediaSessionHandlers() {
@@ -880,27 +854,7 @@ export function createPlayerStore({
   }
 
   function setMediaMetadata() {
-    const session = mediaSession();
-    if (!session) return;
-    const track = Q.current(queue);
-    if (!track) {
-      session.metadata = null;
-      return;
-    }
-    const version = versionLabel(track);
-    const baseTitle = trackLabel(track);
-    session.metadata = new MediaMetadata({
-      title: version ? `${baseTitle} · ${version}` : baseTitle,
-      artist: track.artists?.join(", ") || "",
-      album: track.album || "",
-      artwork: track.cover
-        ? MEDIA_ARTWORK_WIDTHS.map((width) => ({
-            src: imageUrl(track.cover, width),
-            sizes: `${width}x${width}`,
-            type: "image/webp",
-          }))
-        : MEDIA_ARTWORK_FALLBACK,
-    });
+    updateMediaMetadata(Q.current(queue));
   }
 
   /**

@@ -30,6 +30,12 @@ import {
   useTrackStudioRepoHolder,
 } from "@/components/track/track-studio-bridge";
 import {
+  extractDevices,
+  notePreview,
+  parseTab,
+  type StudioTab,
+} from "@/components/track/track-studio-devices";
+import {
   removeTrackSession,
   renameSession,
   trackSessionsChanged,
@@ -52,7 +58,7 @@ import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
 import { pluginsPageHref } from "@/lib/plugins-graph";
 import { useFeedbackPolicy, useShellPolicy } from "@/lib/policies/provider";
 import { confirmPolicy } from "@/lib/policies/shell";
-import { hrefFromParsedRoute } from "@/lib/utils";
+import { hrefFromParsedRoute, mediaDownloadUrl } from "@/lib/utils";
 import {
   Check,
   ChevronDown,
@@ -152,7 +158,6 @@ import {
   TabsTrigger,
 } from "@workspace/ui/components/tabs";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
-import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import {
   buildCommits,
   FIRST_COMMITS,
@@ -167,6 +172,7 @@ import {
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { changedTrackCount, diffSave } from "@workspace/session-diff";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   useCallback,
@@ -178,8 +184,6 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-type StudioTab = "overview" | "history" | "gear";
-const VALID_TABS = new Set<StudioTab>(["overview", "history", "gear"]);
 const HISTORY_SAVES_LIMIT = 500;
 const OVERVIEW_SAVES_LIMIT = 100;
 const EMPTY_SAVES: SessionSave[] = [];
@@ -200,62 +204,9 @@ type SessionFetchState =
       presence: MachinePresence[];
     };
 
-function parseTab(raw: string | null): StudioTab | null {
-  if (!raw) return null;
-  return VALID_TABS.has(raw as StudioTab) ? (raw as StudioTab) : "overview";
-}
-
 function TrackStudioScope({ open }: { open: boolean }) {
   useCommandScope(TRACK_STUDIO_SCOPE, undefined, open);
   return null;
-}
-
-function notePreview(notes: GetSession["notes"]): string {
-  if (!notes || isBlankStoredDocument(notes)) return "";
-  const lines: string[] = [];
-  for (const block of notes) {
-    const content = block.content;
-    if (Array.isArray(content)) {
-      const text = content
-        .map((node) =>
-          typeof node === "object" && node !== null && "text" in node
-            ? String((node as { text?: unknown }).text ?? "")
-            : ""
-        )
-        .join("")
-        .trim();
-      if (text) lines.push(text);
-    }
-  }
-  return lines.join("\n");
-}
-
-function extractDevices(structure: GetSession["structure"]) {
-  if (!structure?.tracks) return { thirdParty: [], builtins: [] };
-  const counts = new Map<string, number>();
-  for (const track of structure.tracks) {
-    for (const dev of track.devices ?? []) {
-      counts.set(dev, (counts.get(dev) ?? 0) + 1);
-    }
-  }
-  const pluginsMap = structure.plugins ?? {};
-  const thirdParty: { name: string; count: number; meta?: string }[] = [];
-  const builtins: { name: string; count: number }[] = [];
-  for (const [name, count] of counts) {
-    const info = pluginsMap[name];
-    if (info) {
-      thirdParty.push({
-        name,
-        count,
-        meta: [info.manufacturer, info.host].filter(Boolean).join(" · "),
-      });
-    } else {
-      builtins.push({ name, count });
-    }
-  }
-  thirdParty.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  builtins.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  return { thirdParty, builtins };
 }
 
 export function TrackStudioDrawer({
@@ -653,49 +604,80 @@ export function TrackStudioDrawer({
     };
   }, [open, trackId, activeSessionId, write, closeDrawer]);
 
+  const [mutating, setMutating] = useState(false);
+  const mutatingRef = useRef(false);
+
   const handleSetMain = (nextMain: boolean) => {
-    if (activeSessionId == null) return;
+    if (activeSessionId == null || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
     startTransition(async () => {
-      const res = await setSessionMain(activeSessionId, nextMain);
-      if (isActionError(res)) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await setSessionMain(activeSessionId, nextMain);
+        if (isActionError(res)) {
+          toast.error(res.error);
+          return;
+        }
+        await mutate(trackSessionsChanged());
+      } finally {
+        mutatingRef.current = false;
+        setMutating(false);
       }
-      await mutate(trackSessionsChanged());
     });
   };
 
   const handleUnlink = async () => {
-    if (activeSessionId == null) return;
-    const res = await mutate(unlinkSessionFromTrack(activeSessionId));
-    if (isActionError(res)) {
-      toast.error(res.error);
-      return;
+    if (activeSessionId == null || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
+    try {
+      const res = await mutate(unlinkSessionFromTrack(activeSessionId));
+      if (isActionError(res)) {
+        toast.error(res.error);
+        return;
+      }
+      toast("Unlinked from track");
+    } finally {
+      mutatingRef.current = false;
+      setMutating(false);
     }
-    toast("Unlinked from track");
   };
 
   const handleDelete = async () => {
-    if (activeSessionId == null) return;
-    const res = await mutate(removeTrackSession(activeSessionId));
-    if (isActionError(res)) {
-      toast.error(res.error);
-      return;
+    if (activeSessionId == null || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
+    try {
+      const res = await mutate(removeTrackSession(activeSessionId));
+      if (isActionError(res)) {
+        toast.error(res.error);
+        return;
+      }
+      toast("Session deleted");
+      setDeleteDialogOpen(false);
+    } finally {
+      mutatingRef.current = false;
+      setMutating(false);
     }
-    toast("Session deleted");
-    setDeleteDialogOpen(false);
   };
 
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = editName.trim();
-    if (activeSessionId == null || !trimmed) return;
-    const res = await mutate(renameSession(activeSessionId, trimmed));
-    if (isActionError(res)) {
-      toast.error(res.error);
-      return;
+    if (activeSessionId == null || !trimmed || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
+    try {
+      const res = await mutate(renameSession(activeSessionId, trimmed));
+      if (isActionError(res)) {
+        toast.error(res.error);
+        return;
+      }
+      setEditDialogOpen(false);
+    } finally {
+      mutatingRef.current = false;
+      setMutating(false);
     }
-    setEditDialogOpen(false);
   };
 
   const loadingSession =
@@ -1354,7 +1336,16 @@ export function TrackStudioDrawer({
                                 {session.attachments.map((att) => (
                                   <Row as="li" key={att.id}>
                                     <RowMain>
-                                      <RowTitle>{att.name}</RowTitle>
+                                      <RowTitle>
+                                        <a
+                                          href={mediaDownloadUrl(att.assetPath)}
+                                          download={att.name}
+                                          className="hover:underline"
+                                          title={att.name}
+                                        >
+                                          {att.name}
+                                        </a>
+                                      </RowTitle>
                                     </RowMain>
                                     <span className="text-micro text-ink-soft tabular-nums">
                                       {format.bytes(att.size, 1)}
@@ -1381,8 +1372,11 @@ export function TrackStudioDrawer({
                         <>
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-micro text-ink-soft tabular-nums">
-                              {session.history.commits} commits ·{" "}
-                              {session.history.saves} saves
+                              {pluralizeCount(
+                                session.history.commits,
+                                "commit"
+                              )}{" "}
+                              · {pluralizeCount(session.history.saves, "save")}
                               {session.history.timeInSet > 0
                                 ? ` · ${format.timeInSet(session.history.timeInSet)}`
                                 : ""}
@@ -1680,7 +1674,7 @@ export function TrackStudioDrawer({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={!editName.trim()}>
+              <Button type="submit" disabled={mutating || !editName.trim()}>
                 <Check data-icon="inline-start" />
                 Save
               </Button>
@@ -1700,7 +1694,11 @@ export function TrackStudioDrawer({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={handleDelete}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={mutating}
+              onClick={handleDelete}
+            >
               Delete session
             </AlertDialogAction>
           </AlertDialogFooter>

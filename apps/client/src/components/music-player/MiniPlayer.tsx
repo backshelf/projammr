@@ -90,7 +90,7 @@ export function MiniPlayer() {
         pulledRef.current = true;
       }}
       onDragEnd={(_, info) => {
-        if (flickCommits(-info.offset.y, -info.velocity.y, PULL_REACH))
+        if (flickCommits(-info.offset.y, -info.velocity.y / 1000, PULL_REACH))
           openFromCover();
       }}
       className={

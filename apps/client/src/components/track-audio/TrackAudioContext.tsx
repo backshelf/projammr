@@ -55,8 +55,10 @@ export function TrackAudioProvider({
   primaryAudio: TrackAudioWithAsset | null;
 }>) {
   const searchParams = useSearchParams();
-  const requestedVersion = Number(searchParams?.get("version"));
-  const requestedCommentId = Number(searchParams?.get("comment"));
+  const requestedVersionParam = searchParams?.get("version") ?? null;
+  const requestedCommentParam = searchParams?.get("comment") ?? null;
+  const requestedVersion = Number(requestedVersionParam);
+  const requestedCommentId = Number(requestedCommentParam);
   const initialAudio =
     Number.isInteger(requestedVersion) && requestedVersion > 0
       ? (audios.find((audio) => audio.version === requestedVersion) ??
@@ -67,6 +69,40 @@ export function TrackAudioProvider({
   const [commentsOpen, setCommentsOpen] = useState(
     () => Number.isInteger(requestedCommentId) && requestedCommentId > 0
   );
+
+  // Sync external URL query updates (?version= / ?comment= via deep links or
+  // browser Back/Forward) after initial mount without clobbering local picks
+  // when search params stay unchanged.
+  const [syncedParams, setSyncedParams] = useState({
+    version: requestedVersionParam,
+    comment: requestedCommentParam,
+  });
+  if (
+    syncedParams.version !== requestedVersionParam ||
+    syncedParams.comment !== requestedCommentParam
+  ) {
+    const versionChanged = syncedParams.version !== requestedVersionParam;
+    const commentChanged = syncedParams.comment !== requestedCommentParam;
+    setSyncedParams({
+      version: requestedVersionParam,
+      comment: requestedCommentParam,
+    });
+    if (versionChanged) {
+      const target =
+        Number.isInteger(requestedVersion) && requestedVersion > 0
+          ? (audios.find((audio) => audio.version === requestedVersion) ??
+            primaryAudio)
+          : primaryAudio;
+      if (target) setSelectedAudioId(target.id);
+    }
+    if (
+      commentChanged &&
+      Number.isInteger(requestedCommentId) &&
+      requestedCommentId > 0
+    ) {
+      setCommentsOpen(true);
+    }
+  }
 
   const selected =
     audios.find((audio) => audio.id === selectedAudioId) ?? primaryAudio;
@@ -81,8 +117,10 @@ export function TrackAudioProvider({
 
   const scrolledCommentRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!Number.isInteger(requestedCommentId) || requestedCommentId <= 0)
+    if (!Number.isInteger(requestedCommentId) || requestedCommentId <= 0) {
+      scrolledCommentRef.current = null;
       return;
+    }
     if (scrolledCommentRef.current === requestedCommentId) return;
     const exists = comments.some(
       (c) =>

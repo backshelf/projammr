@@ -1,3 +1,4 @@
+import { clampEqBandPatch, EQ_FILTER_ITEMS } from "@/components/lab/eq-bands";
 import { isEntityKind } from "@/entities";
 import * as Q from "@/components/music-player/player-queue";
 import {
@@ -6,7 +7,8 @@ import {
   type MusicPlayerTrack,
 } from "@/components/music-player/types";
 import {
-  clampSpeed,
+  type EqBand,
+  type EqFilter,
   type LabSettings,
   withoutDangerousAuditions,
 } from "@/lib/dsp/lab-settings";
@@ -55,6 +57,28 @@ function matchEqFrom(value: unknown): LabSettings["auditions"]["matchEq"] {
     : null;
 }
 
+const VALID_EQ_FILTERS = new Set<string>(
+  EQ_FILTER_ITEMS.map((item) => item.value)
+);
+
+function eqBandsFrom(value: unknown, fallback: EqBand[]): EqBand[] {
+  if (!Array.isArray(value)) return fallback;
+  return fallback.map((baseBand, index) => {
+    const raw = value[index];
+    if (!isRecord(raw)) return baseBand;
+    const kind =
+      typeof raw.kind === "string" && VALID_EQ_FILTERS.has(raw.kind)
+        ? (raw.kind as EqFilter)
+        : baseBand.kind;
+    return clampEqBandPatch(baseBand, {
+      kind,
+      hz: typeof raw.hz === "number" ? raw.hz : baseBand.hz,
+      gainDb: typeof raw.gainDb === "number" ? raw.gainDb : baseBand.gainDb,
+      q: typeof raw.q === "number" ? raw.q : baseBand.q,
+    });
+  });
+}
+
 /** A stored Lab blob over `base`, one level of nesting at a time. */
 function labFrom(
   stored: Record<string, unknown>,
@@ -64,11 +88,20 @@ function labFrom(
   const auditions = isRecord(stored.auditions) ? stored.auditions : {};
   const part = <T extends object>(value: unknown, fallback: T): T =>
     isRecord(value) ? { ...fallback, ...value } : fallback;
+  const rawEq = isRecord(rack.eq) ? rack.eq : null;
+  const eq = rawEq
+    ? {
+        ...base.rack.eq,
+        ...rawEq,
+        on: typeof rawEq.on === "boolean" ? rawEq.on : base.rack.eq.on,
+        bands: eqBandsFrom(rawEq.bands, base.rack.eq.bands),
+      }
+    : base.rack.eq;
   return {
     ...base,
     ...stored,
     rack: {
-      eq: part(rack.eq, base.rack.eq),
+      eq,
       comp: part(rack.comp, base.rack.comp),
       reverb: part(rack.reverb, base.rack.reverb),
     },
@@ -87,10 +120,7 @@ export type PlayerSettings = { prefs: PlayerPrefs; lab: LabSettings };
  * The player's stored prefs and Lab settings over `initial`: every field the
  * browser stored wins, and every field it never stored comes from `initial`.
  * The dangerous auditions never survive a reload, and with
- * `rememberAuditions` off none of the auditions do. A prefs blob that still
- * carries the single `rate` the player once had is read once as linked-mode
- * speed (tape-style, which is what `rate` played) and both blobs are written
- * back without it.
+ * `rememberAuditions` off none of the auditions do.
  */
 export function readStoredSettings(
   storage: SettingsStorage,
@@ -99,17 +129,14 @@ export function readStoredSettings(
 ): PlayerSettings {
   const storedPrefs = readJson(storage, PREFS_KEY);
   const storedLab = readJson(storage, LAB_KEY);
-  const { rate, ...prefsFields } = isRecord(storedPrefs) ? storedPrefs : {};
-  const prefs = { ...initial.prefs, ...prefsFields } as PlayerPrefs;
-  let lab = isRecord(storedLab) ? labFrom(storedLab, initial.lab) : initial.lab;
+  const prefs = {
+    ...initial.prefs,
+    ...(isRecord(storedPrefs) ? storedPrefs : {}),
+  } as PlayerPrefs;
+  const lab = isRecord(storedLab)
+    ? labFrom(storedLab, initial.lab)
+    : initial.lab;
 
-  if (typeof rate === "number") {
-    if (!isRecord(storedLab)) {
-      lab = { ...lab, mode: "linked", speed: clampSpeed(rate) };
-    }
-    write(storage, PREFS_KEY, prefs);
-    write(storage, LAB_KEY, withoutDangerousAuditions(lab));
-  }
   return {
     prefs,
     lab: rememberAuditions

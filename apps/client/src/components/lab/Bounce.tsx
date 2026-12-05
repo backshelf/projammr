@@ -1,6 +1,7 @@
 "use client";
 
 import { bounceView } from "@/components/lab/bounce-view";
+import { useCloseNowPlaying } from "@/components/music-player/now-playing-context";
 import { ownerRoute } from "@/components/music-player/owners";
 import {
   useBounce,
@@ -39,6 +40,7 @@ const NO_PEAKS: number[] = [];
 export function Bounce({ current }: { current: MusicPlayerTrack }) {
   const status = useBounce();
   const { bounce, uploadBounce } = usePlayerActions();
+  const closeNowPlaying = useCloseNowPlaying();
   const view = bounceView(status);
 
   const peaks =
@@ -85,6 +87,7 @@ export function Bounce({ current }: { current: MusicPlayerTrack }) {
               {href ? (
                 <AppLink
                   href={href}
+                  onClick={closeNowPlaying}
                   className="text-ink underline decoration-ink-faint underline-offset-2 hover:decoration-ink"
                 >
                   {view.uploadedName}

@@ -203,6 +203,28 @@ describe("createMeasurementStore", () => {
     await store.load(12);
     expect(listener).toHaveBeenCalledTimes(1);
   });
+
+  it("evicts least-recently-used entries once maxEntries is exceeded", async () => {
+    fetchOne.mockImplementation(async (id: number) => [id / 10]);
+    const store = createMeasurementStore(fetchOne, "missing", {
+      maxEntries: 2,
+    });
+
+    await store.load(1);
+    await store.load(2);
+    // Touch id 1 so id 2 becomes least recently used.
+    await store.load(1);
+    await store.load(3);
+
+    expect(fetchOne).toHaveBeenCalledTimes(3);
+
+    // id 1 is still cached; id 2 was evicted and must re-fetch.
+    await store.load(1);
+    expect(fetchOne).toHaveBeenCalledTimes(3);
+
+    await store.load(2);
+    expect(fetchOne).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe("loadTrackAudioMeasure", () => {

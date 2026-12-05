@@ -48,7 +48,7 @@ export function TrackAudioDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const projectRole = useProjectRole();
-  const canEdit = projectRole ? projectRole.can("editor") : true;
+  const canEdit = projectRole?.can?.("editor") ?? false;
   const format = useFormat();
   const [candidates, setCandidates] = useState<CandidateAudio[]>([]);
   const [checked, setChecked] = useState<Set<number>>(() => new Set());
@@ -228,7 +228,10 @@ export function TrackAudioDialog({
                       <VersionBadge
                         version={candidate.trackAudio?.version ?? null}
                       />
-                      <span className="min-w-0 flex-1 truncate text-body">
+                      <span
+                        className="min-w-0 flex-1 truncate text-body"
+                        title={candidate.name}
+                      >
                         {candidate.name}
                       </span>
                       <span className="shrink-0 font-mono text-small text-ink-soft tabular-nums">

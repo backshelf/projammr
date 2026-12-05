@@ -45,7 +45,7 @@ mock.module("next/navigation", () => ({
 }));
 mock.module("@/hooks/use-project-role", () => ({
   useProject: () => ({ id: 7 }),
-  useProjectRole: () => ({}),
+  useProjectRole: () => ({ can: () => true }),
 }));
 
 const { FileUploader } = await import("./FileUploader");
