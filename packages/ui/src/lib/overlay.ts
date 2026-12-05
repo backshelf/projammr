@@ -34,6 +34,13 @@ export const MENU_LABEL =
   "font-sub text-micro tracking-[0.1em] uppercase text-ink-faint";
 
 /**
+ * Shared popup shell for menus, selects and comboboxes: translucent popover
+ * surface, backdrop blur, separator tint and non-destructive item highlight.
+ */
+export const MENU_POPUP_SURFACE =
+  "relative overflow-hidden rounded-lg text-popover-foreground shadow-menu before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-2xl before:backdrop-saturate-150 **:data-[slot$=-item]:focus:bg-foreground/10 **:data-[slot$=-item]:data-highlighted:bg-foreground/10 **:data-[slot$=-separator]:bg-foreground/5 **:data-[slot$=-trigger]:focus:bg-foreground/10 **:data-[slot$=-trigger]:aria-expanded:bg-foreground/10!";
+
+/**
  * The modal scrim. Unselectable so a long press on it cannot start a
  * selection in the page behind. The blur is static: animating a full-screen
  * blur costs a repaint per frame, so only the scrim's opacity moves.

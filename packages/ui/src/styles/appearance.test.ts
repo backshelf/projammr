@@ -5,8 +5,8 @@ import {
 } from "@workspace/ui/lib/appearance";
 import { ACCENT_TONES, artVarsFromAccent } from "@workspace/ui/lib/art";
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 type Block = {
   prelude: string;
@@ -386,5 +386,38 @@ describe("appearance stylesheet invariants", () => {
         b.prelude.includes(".wash::after") && "will-change" in b.declarations
     );
     expect(grain?.declarations["will-change"]).toBe("auto");
+  });
+
+  it("places the phone 16px auto-zoom floor in doc.css after heading/section sizing rules", () => {
+    const doc = files["doc.css"]!;
+    const headingIndex = doc.findIndex(
+      (b) =>
+        b.context.length === 0 &&
+        b.prelude.includes('[data-content-type="heading"]') &&
+        b.prelude.includes('[data-content-type="section"]') &&
+        b.declarations["font-size"] === "var(--t-small) !important"
+    );
+    const mobileFloorIndex = doc.findIndex(
+      (b) =>
+        b.context.join() === "@media (width < 768px)" &&
+        b.prelude.includes('[data-content-type="heading"]') &&
+        b.prelude.includes('[data-content-type="section"]') &&
+        b.declarations["font-size"] === "max(1rem, var(--t-body)) !important"
+    );
+
+    expect(headingIndex).toBeGreaterThanOrEqual(0);
+    expect(mobileFloorIndex).toBeGreaterThan(headingIndex);
+  });
+
+  it("resolves every non-glob @source directive in globals.css to an existing path", () => {
+    const globals = readFileSync(join(import.meta.dir, "globals.css"), "utf8");
+    const sources = [...globals.matchAll(/@source\s+"([^"]+)";/g)].map(
+      (m) => m[1]!
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    for (const target of sources) {
+      if (target.includes("*")) continue;
+      expect(existsSync(resolve(import.meta.dir, target)), target).toBe(true);
+    }
   });
 });

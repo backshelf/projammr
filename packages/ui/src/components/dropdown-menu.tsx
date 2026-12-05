@@ -5,7 +5,11 @@ import { Check, ChevronRight } from "@backshelf/icons";
 
 import { useHaptics } from "@workspace/ui/components/haptics";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
-import { composeRender, MENU_LABEL } from "@workspace/ui/lib/overlay";
+import {
+  composeRender,
+  MENU_LABEL,
+  MENU_POPUP_SURFACE,
+} from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -21,8 +25,10 @@ import * as React from "react";
 
 type AsChild = { asChild?: boolean };
 
-const MENU_POPUP =
-  "relative z-50 overflow-hidden rounded-lg border border-rule-strong bg-popover/80 p-1 text-popover-foreground shadow-menu before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-2xl before:backdrop-saturate-150 **:data-[slot$=-item]:focus:bg-foreground/10 **:data-[slot$=-item]:data-highlighted:bg-foreground/10 **:data-[slot$=-separator]:bg-foreground/5 **:data-[slot$=-trigger]:focus:bg-foreground/10 **:data-[slot$=-trigger]:aria-expanded:bg-foreground/10! **:data-[variant=destructive]:**:text-accent-foreground! **:data-[variant=destructive]:text-accent-foreground! **:data-[variant=destructive]:focus:bg-foreground/10!";
+const MENU_POPUP = cn(
+  MENU_POPUP_SURFACE,
+  "z-50 border border-rule-strong bg-popover/80 p-1"
+);
 
 const MENU_ITEM =
   "group/dropdown-menu-item motion-ink relative flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 py-1 text-xs/relaxed outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-inset:pl-7.5 data-[variant=destructive]:text-destructive data-highlighted:data-[variant=destructive]:bg-destructive/10 data-highlighted:data-[variant=destructive]:text-destructive dark:data-highlighted:data-[variant=destructive]:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5 data-[variant=destructive]:*:[svg]:text-destructive";
