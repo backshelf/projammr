@@ -146,6 +146,9 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
                     }
                     toast.success("Profile image restored");
                     router.refresh();
+                  })
+                  .catch(() => {
+                    toast.error("Failed to restore profile image");
                   });
               },
             }

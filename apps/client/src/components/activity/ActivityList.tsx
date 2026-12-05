@@ -289,12 +289,17 @@ export function ActivityList({
     ).filter((category) => present.has(category));
   }, [rows]);
 
+  const activeFilter: ActivityFilter =
+    filter === "all" || categories.includes(filter) ? filter : "all";
+
   const filtered = useMemo(
     () =>
-      filter === "all"
+      activeFilter === "all"
         ? rows
-        : rows.filter((entry) => activityCategory(entry.action) === filter),
-    [rows, filter]
+        : rows.filter(
+            (entry) => activityCategory(entry.action) === activeFilter
+          ),
+    [rows, activeFilter]
   );
 
   const visible = filtered.slice(0, visibleCount);
@@ -305,7 +310,7 @@ export function ActivityList({
       {categories.length > 1 && (
         <div className="flex items-center gap-2">
           <select
-            value={filter}
+            value={activeFilter}
             onChange={(event) => {
               setFilter(event.target.value as ActivityFilter);
               setVisibleCount(pageSize);

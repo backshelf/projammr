@@ -206,5 +206,32 @@ describe("ActivityList", () => {
       expect(screen.getByText("Track Two")).toBeTruthy();
       expect(screen.queryByText("Track One")).toBeNull();
     });
+
+    it("resets an active category filter when rows update and that category disappears", () => {
+      const initial = [
+        row({ id: 1, action: "created", entityName: "Track One" }),
+        row({ id: 2, action: "commented", entityName: "Track Two" }),
+      ];
+
+      const { rerender } = renderDom(
+        <ActivityList rows={initial} format={format} projectId={1} />
+      );
+
+      fireEvent.change(screen.getByLabelText("Filter activity"), {
+        target: { value: "comments" },
+      });
+      expect(screen.queryByText("Track One")).toBeNull();
+
+      rerender(
+        <ActivityList
+          rows={[row({ id: 1, action: "created", entityName: "Track One" })]}
+          format={format}
+          projectId={1}
+        />
+      );
+
+      expect(screen.getByText("Track One")).toBeTruthy();
+      expect(screen.queryByLabelText("Filter activity")).toBeNull();
+    });
   });
 });
