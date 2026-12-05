@@ -17,7 +17,7 @@ import {
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { db } from "../../db/index.js";
+import { db, type Tx } from "../../db/index.js";
 import {
   artworkForTrack,
   artworkForTracks,
@@ -520,16 +520,23 @@ export async function getTrackAttachments(
 }
 
 /** The bare track row, no relations — for diffing before an update. */
-export async function getTrackRow(trackId: number): Promise<Track | undefined> {
-  const [row] = await db.select().from(tracks).where(eq(tracks.id, trackId));
+export async function getTrackRow(
+  trackId: number,
+  executor: Pick<typeof db, "select"> = db
+): Promise<Track | undefined> {
+  const [row] = await executor
+    .select()
+    .from(tracks)
+    .where(eq(tracks.id, trackId));
   return row;
 }
 
 export async function updateTrack(
   trackId: number,
-  track: Partial<NewTrack>
+  track: Partial<NewTrack>,
+  executor: Pick<typeof db, "update"> = db
 ): Promise<Track> {
-  const [result] = await db
+  const [result] = await executor
     .update(tracks)
     .set(track)
     .where(eq(tracks.id, trackId))
@@ -562,21 +569,23 @@ export async function updateTrackStatus(
  * rather than deadlocking against it.
  */
 export async function deleteTrack(trackId: number): Promise<Track> {
-  const spectrogramKeys = await spectrogramKeysForTracksMatching(
-    eq(tracks.id, trackId)
-  );
-
-  const result = await db.transaction(async (tx) => {
+  const { result, spectrogramKeys } = await db.transaction(async (tx) => {
     await lockTrackVersions(tx, [trackId]);
+    // Read spectrogram keys under the version lock so a concurrent analysis
+    // committing right before delete cannot orphan its newly written PNG.
+    const keys = await spectrogramKeysForTracksMatching(
+      eq(tracks.id, trackId),
+      tx
+    );
     await cleanupDeletedEntities(tx, "track", trackId);
-    const [result] = await tx
+    const [deleted] = await tx
       .delete(tracks)
       .where(eq(tracks.id, trackId))
       .returning();
 
-    if (!result) throw new HTTPException(404);
+    if (!deleted) throw new HTTPException(404);
 
-    return result;
+    return { result: deleted, spectrogramKeys: keys };
   });
 
   // The versions cascaded with the track, taking spectrogram bytes no
@@ -603,7 +612,10 @@ export type TrackCreate = Omit<DefaultableLevel<NewTrack>, "artists"> & {
  * priority level, and the default labels it still has, linked in the same
  * transaction as the row.
  */
-export async function createTrack(track: TrackCreate): Promise<Track> {
+export async function createTrack(
+  track: TrackCreate,
+  existingTx?: Tx
+): Promise<Track> {
   const { defaults } = await projectPolicy(track.projectId);
   const defaultStatus =
     track.statusId === undefined &&
@@ -611,7 +623,7 @@ export async function createTrack(track: TrackCreate): Promise<Track> {
       ? { statusId: defaults.trackStatusId }
       : {};
 
-  return db.transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     const [result] = await tx
       .insert(tracks)
       .values(
@@ -637,7 +649,9 @@ export async function createTrack(track: TrackCreate): Promise<Track> {
       defaults.labelIds
     );
     return result;
-  });
+  };
+
+  return existingTx ? run(existingTx) : db.transaction(run);
 }
 
 /*
@@ -1374,14 +1388,20 @@ function trackSelectionFilters(selection: BulkSelection): TrackFilters {
 /** The rows a selection names: its built-in filters and its `cf_<id>` ones. */
 async function trackSelectionWhere(
   projectId: number,
-  selection: BulkSelection
+  selection: BulkSelection,
+  executor: typeof db | Tx = db
 ): Promise<SQL | undefined> {
   return selectionScope(
     tracks.id,
     selection,
     and(
       tracksWhere(projectId, trackSelectionFilters(selection)),
-      await fieldFilterWhere("track", projectId, selectionFilters(selection))
+      await fieldFilterWhere(
+        "track",
+        projectId,
+        selectionFilters(selection),
+        executor
+      )
     )
   );
 }
@@ -1445,10 +1465,11 @@ export async function setTracksArchived(
 
 export async function selectTrackIds(
   projectId: number,
-  selection: BulkSelection
+  selection: BulkSelection,
+  executor: typeof db | Tx = db
 ): Promise<number[]> {
-  const where = await trackSelectionWhere(projectId, selection);
-  const rows = await db
+  const where = await trackSelectionWhere(projectId, selection, executor);
+  const rows = await executor
     .select({ id: tracks.id })
     .from(tracks)
     .where(where)
@@ -1461,10 +1482,7 @@ export async function bulkDeleteTracks(
   selection: BulkSelection
 ): Promise<number[]> {
   const where = await trackSelectionWhere(projectId, selection);
-
-  // Read before the delete cascades the selected tracks' versions away, the
-  // same as the single-track delete above.
-  const spectrogramKeys = await spectrogramKeysForTracksMatching(where);
+  let spectrogramKeys: string[] = [];
 
   const ids = await deleteSelected("track", async (tx) => {
     const selected = await tx
@@ -1474,6 +1492,13 @@ export async function bulkDeleteTracks(
       .orderBy(asc(tracks.id));
     const selectedIds = selected.map((row) => row.id);
     await lockTrackVersions(tx, selectedIds);
+    spectrogramKeys =
+      selectedIds.length === 0
+        ? []
+        : await spectrogramKeysForTracksMatching(
+            inArray(tracks.id, selectedIds),
+            tx
+          );
     await deleteTrackAudioCommentsForTracks(tx, selectedIds);
 
     return tx

@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { positiveInt4 } from "../../lib/http.js";
 import { db, type Tx } from "../../db/index.js";
 import {
   replaceSessionSamples,
@@ -242,7 +243,12 @@ export async function createSession(
 ): Promise<Session> {
   const { samples, ...named } = session;
   return db.transaction(async (tx) => {
-    await lockTracksIn(tx, [named.trackId], named.projectId);
+    await lockTracksIn(
+      tx,
+      [named.trackId],
+      named.projectId,
+      named.trackId != null ? "no key update" : "share"
+    );
     const takesMain = await takesMainByDefault(tx, named);
     if (takesMain) await clearTrackMain(tx, named.trackId!);
 
@@ -604,8 +610,8 @@ export async function bulkAttachToSessions(
 
 /** One re-link: the session, the track it now belongs to (none for unlinked), and whether it is that track's main. */
 const sessionMoveSchema = z.object({
-  sessionId: z.number(),
-  trackId: z.number().nullable(),
+  sessionId: positiveInt4,
+  trackId: positiveInt4.nullable(),
   main: z.boolean(),
 });
 
@@ -633,12 +639,27 @@ export async function bulkMoveSessions(
 ): Promise<void> {
   if (moves.length === 0) return;
 
-  const sessionIds = [...new Set(moves.map((m) => m.sessionId))];
-  const mainDestinations = [
-    ...new Set(
-      moves.flatMap((m) => (m.main && m.trackId != null ? [m.trackId] : []))
-    ),
-  ];
+  const seenSessions = new Set<number>();
+  const mainTracks = new Set<number>();
+  for (const move of moves) {
+    if (seenSessions.has(move.sessionId)) {
+      throw new HTTPException(400, {
+        message: `Duplicate sessionId ${move.sessionId} in moves`,
+      });
+    }
+    seenSessions.add(move.sessionId);
+    if (move.main && move.trackId != null) {
+      if (mainTracks.has(move.trackId)) {
+        throw new HTTPException(400, {
+          message: `Only one session may be marked main for track ${move.trackId}`,
+        });
+      }
+      mainTracks.add(move.trackId);
+    }
+  }
+
+  const sessionIds = [...seenSessions];
+  const mainDestinations = [...mainTracks];
 
   const before = await db.transaction(async (tx) => {
     await lockTracksIn(
@@ -779,7 +800,7 @@ export const sessionSortColumns = {
   tracks: sessions.tracksCount,
   scenes: sessions.scenesCount,
   machine: sessions.localFileMachineName,
-  LocalFileUpdatedAt: sessions.localFileUpdatedAt,
+  localFileUpdatedAt: sessions.localFileUpdatedAt,
   localFileCreatedAt: sessions.localFileCreatedAt,
   createdAt: sessions.createdAt,
   updatedAt: sessions.updatedAt,
@@ -1111,13 +1132,22 @@ export async function bulkUpdateSessions(
   patch: Partial<NewSession>,
   actorId: string
 ): Promise<{ updated: number }> {
+  const safePatch = { ...patch };
+  delete safePatch.main;
+  delete safePatch.localFilepath;
   const where = selectionScope(
     sessions.id,
     selection,
     sessionsWhere(projectId, sessionSelectionFilters(selection))
   );
   const { before, updated } = await db.transaction(async (tx) => {
-    await lockTracksIn(tx, [patch.trackId], projectId);
+    const targetTrackId = safePatch.trackId;
+    await lockTracksIn(
+      tx,
+      [targetTrackId],
+      projectId,
+      targetTrackId != null ? "no key update" : "share"
+    );
     // Read under lock, after any wait on the track, so the diff holds no other
     // write that landed in the meantime.
     const before = await tx
@@ -1126,9 +1156,21 @@ export async function bulkUpdateSessions(
       .where(where)
       .orderBy(sessions.id)
       .for("update");
+
+    // When bulk-assigning sessions onto a track, clear `main` on any session
+    // moving from outside that track so `one_main` can never be violated while
+    // preserving an existing main already on `targetTrackId`.
+    const setValues =
+      targetTrackId != null
+        ? {
+            ...safePatch,
+            main: sql<boolean>`CASE WHEN ${sessions.trackId} = ${targetTrackId} THEN ${sessions.main} ELSE false END`,
+          }
+        : safePatch;
+
     const updated = await tx
       .update(sessions)
-      .set(patch)
+      .set(setValues)
       .where(where)
       .returning();
     return { before, updated };

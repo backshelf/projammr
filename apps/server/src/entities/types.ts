@@ -102,7 +102,11 @@ export interface EntityList {
   ): Promise<{ updated: number }>;
   bulkDelete(projectId: number, selection: BulkSelection): Promise<number[]>;
   /** The ids a selection resolves to, ordered by id. Ids outside `projectId` are excluded silently. */
-  selectIds(projectId: number, selection: BulkSelection): Promise<number[]>;
+  selectIds(
+    projectId: number,
+    selection: BulkSelection,
+    tx?: Tx
+  ): Promise<number[]>;
 }
 
 /**
@@ -238,9 +242,9 @@ export interface EntityModule extends CommentTarget {
   /** The detail response, for a caller holding `role` in the row's project. */
   load(id: number, role: MemberRole): Promise<unknown>;
   /** The bare row, for diffing before an update. */
-  row(id: number): Promise<EntityRow | undefined>;
-  create(data: unknown, actor: { userId: string }): Promise<EntityRow>;
-  update(id: number, patch: unknown): Promise<EntityRow>;
+  row(id: number, tx?: Tx): Promise<EntityRow | undefined>;
+  create(data: unknown, actor: { userId: string }, tx?: Tx): Promise<EntityRow>;
+  update(id: number, patch: unknown, tx?: Tx): Promise<EntityRow>;
   remove(id: number): Promise<EntityRow>;
   /** The foreign ids a create or patch body names must sit in `projectId`. */
   assertWritable(body: unknown, projectId: number): Promise<void>;

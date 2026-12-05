@@ -273,28 +273,43 @@ export async function deleteProjectRow(tx: Tx, projectId: number) {
  * through the track-audio module that owns them.
  */
 export async function deleteProject(projectId: number): Promise<Project> {
-  const stored = await unionAll(
-    db
-      .select({
-        kind: sql<StaticFileKind>`'asset'`.as("kind"),
-        assetPath: assets.assetPath,
-      })
-      .from(assets)
-      .where(eq(assets.projectId, projectId)),
-    db
-      .select({
-        kind: sql<StaticFileKind>`'image'`.as("kind"),
-        assetPath: images.assetPath,
-      })
-      .from(images)
-      .where(eq(images.projectId, projectId))
-  );
-  const spectrogramKeys = await spectrogramKeysForTracksMatching(
-    eq(tracks.projectId, projectId)
-  );
+  const { result, stored, spectrogramKeys } = await releasingProjectUsage(
+    projectId,
+    () =>
+      db.transaction(async (tx) => {
+        // Hold version + analysis locks first (preserving the documented lock
+        // order relative to comments), then lock the project row so concurrent
+        // uploads cannot insert new assets or images after we list stored keys.
+        await lockDoomedVersions(tx, eq(assets.projectId, projectId));
+        await tx
+          .select({ id: projects.id })
+          .from(projects)
+          .where(eq(projects.id, projectId))
+          .for("update");
 
-  const [result] = await releasingProjectUsage(projectId, () =>
-    db.transaction((tx) => deleteProjectRow(tx, projectId))
+        const stored = await unionAll(
+          tx
+            .select({
+              kind: sql<StaticFileKind>`'asset'`.as("kind"),
+              assetPath: assets.assetPath,
+            })
+            .from(assets)
+            .where(eq(assets.projectId, projectId)),
+          tx
+            .select({
+              kind: sql<StaticFileKind>`'image'`.as("kind"),
+              assetPath: images.assetPath,
+            })
+            .from(images)
+            .where(eq(images.projectId, projectId))
+        );
+        const spectrogramKeys = await spectrogramKeysForTracksMatching(
+          eq(tracks.projectId, projectId),
+          tx
+        );
+        const [result] = await deleteProjectRow(tx, projectId);
+        return { result, stored, spectrogramKeys };
+      })
   );
 
   if (!result) throw new HTTPException(404, { message: "Project not found" });

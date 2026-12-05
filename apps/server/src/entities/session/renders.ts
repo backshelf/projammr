@@ -10,10 +10,11 @@ import {
 import { db } from "../../db/index.js";
 import { assets } from "../../db/schema/assets.js";
 import { saves } from "../../db/schema/saves.js";
+import { sessions } from "../../db/schema/sessions.js";
 import { trackAudios } from "../../db/schema/tracks.js";
 import { ApiError } from "../../lib/http.js";
 import { isAudioName } from "../../lib/media.js";
-import { bulkAttachToSessions, getSessionRow } from "./queries.js";
+import { bulkAttachToSessions } from "./queries.js";
 
 /** What `acceptRender` returns, and what `POST /sessions/:id/renders` sends back. */
 export const renderAcceptedSchema = linkTrackAudiosResultSchema.extend({
@@ -32,53 +33,68 @@ export async function acceptRender(
   assetId: number,
   bouncedFromSaveId: number | null
 ): Promise<z.infer<typeof renderAcceptedSchema>> {
-  const session = await getSessionRow(sessionId);
-  if (!session) throw new HTTPException(404, { message: "Session not found" });
-  if (session.trackId === null) {
-    throw new ApiError(409, {
-      code: "session_has_no_track",
-      message: "The session has no track to render into",
-    });
-  }
-
-  const [asset] = await db
-    .select({ id: assets.id, name: assets.name, projectId: assets.projectId })
-    .from(assets)
-    .where(eq(assets.id, assetId));
-  if (!asset || asset.projectId !== session.projectId) {
-    throw new HTTPException(404, { message: "Asset not found" });
-  }
-  if (!isAudioName(asset.name)) {
-    throw new ApiError(400, {
-      code: "not_audio",
-      message: "A render must be an audio file",
-    });
-  }
-
-  if (bouncedFromSaveId !== null) {
-    const [save] = await db
-      .select({ sessionId: saves.sessionId })
-      .from(saves)
-      .where(eq(saves.id, bouncedFromSaveId));
-    if (!save || save.sessionId !== sessionId) {
-      throw new ApiError(400, {
-        code: "save_not_in_session",
-        message: "The bounced save is not a save of this session",
+  const { trackId, inserted } = await db.transaction(async (tx) => {
+    // Lock the session row inside the transaction so a concurrent track
+    // reassignment cannot redirect the render onto a stale track.
+    const [session] = await tx
+      .select({
+        id: sessions.id,
+        projectId: sessions.projectId,
+        trackId: sessions.trackId,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .for("update");
+    if (!session) {
+      throw new HTTPException(404, { message: "Session not found" });
+    }
+    if (session.trackId === null) {
+      throw new ApiError(409, {
+        code: "session_has_no_track",
+        message: "The session has no track to render into",
       });
     }
-  }
 
-  const trackId = session.trackId;
-  const inserted = await db.transaction(async (tx) => {
+    const [asset] = await tx
+      .select({ id: assets.id, name: assets.name, projectId: assets.projectId })
+      .from(assets)
+      .where(eq(assets.id, assetId));
+    if (!asset || asset.projectId !== session.projectId) {
+      throw new HTTPException(404, { message: "Asset not found" });
+    }
+    if (!isAudioName(asset.name)) {
+      throw new ApiError(400, {
+        code: "not_audio",
+        message: "A render must be an audio file",
+      });
+    }
+
+    if (bouncedFromSaveId !== null) {
+      const [save] = await tx
+        .select({ sessionId: saves.sessionId })
+        .from(saves)
+        .where(eq(saves.id, bouncedFromSaveId));
+      if (!save || save.sessionId !== sessionId) {
+        throw new ApiError(400, {
+          code: "save_not_in_session",
+          message: "The bounced save is not a save of this session",
+        });
+      }
+    }
+
+    const resolvedTrackId = session.trackId;
     await bulkAttachToSessions([{ sessionId, assetId }], tx);
-    const rows = await linkTrackAudiosWithin(tx, trackId, [assetId]);
+    const rows = await linkTrackAudiosWithin(tx, resolvedTrackId, [assetId]);
     await tx
       .update(trackAudios)
       .set({ bouncedFromSaveId })
       .where(
-        and(eq(trackAudios.trackId, trackId), eq(trackAudios.assetId, assetId))
+        and(
+          eq(trackAudios.trackId, resolvedTrackId),
+          eq(trackAudios.assetId, assetId)
+        )
       );
-    return rows;
+    return { trackId: resolvedTrackId, inserted: rows };
   });
 
   const analysisJobIds = await enqueueLinkedAnalysis(trackId, inserted);

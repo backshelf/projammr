@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import type { ZodType } from "zod";
-import { db } from "../db/index.js";
+import { db, type Tx } from "../db/index.js";
 import { recordActivityDiffs } from "../db/queries/activity.js";
 import {
   assertScoped,
@@ -11,6 +11,7 @@ import {
 } from "../db/queries/authorization.js";
 import {
   fieldBagOf,
+  type FieldChange,
   type FieldWriteBag,
   resolveFieldWrites,
   setValues,
@@ -125,9 +126,9 @@ type EntitySpec<Row extends EntityRow, Create, Edit> = Omit<
   /** Defaults to true; only a project's own deletion goes unrecorded. */
   recordsDelete?: boolean;
   load(id: number, role: MemberRole): Promise<unknown>;
-  row(id: number): Promise<Row | undefined>;
-  create(data: Create, actor: { userId: string }): Promise<Row>;
-  update(id: number, patch: Edit): Promise<Row>;
+  row(id: number, tx?: Tx): Promise<Row | undefined>;
+  create(data: Create, actor: { userId: string }, tx?: Tx): Promise<Row>;
+  update(id: number, patch: Edit, tx?: Tx): Promise<Row>;
   remove(id: number): Promise<Row>;
   projectIdOfRow(row: Row): number;
   /** Defaults to no check, for an entity whose bodies name no foreign row. */
@@ -160,8 +161,8 @@ export function defineEntity<Row extends EntityRow, Create, Edit>(
       spec.assetSources ?? (spec.attachments ? [spec.attachments] : []),
     load: spec.load,
     row: spec.row,
-    create: (data, actor) => spec.create(data as Create, actor),
-    update: (id, patch) => spec.update(id, patch as Edit),
+    create: (data, actor, tx) => spec.create(data as Create, actor, tx),
+    update: (id, patch, tx) => spec.update(id, patch as Edit, tx),
     remove: spec.remove,
     projectIdOfRow: (row) => spec.projectIdOfRow(row as Row),
     assertWritable: async (body, projectId) => {
@@ -194,51 +195,67 @@ function withCustomFields(
   module: EntityModule,
   kind: CustomFieldKind
 ): EntityModule {
-  const withBag = async (row: EntityRow) => ({
+  const withBag = async (row: EntityRow, tx?: Tx) => ({
     ...row,
-    fields: await fieldBagOf(kind, row.id),
+    fields: await fieldBagOf(kind, row.id, tx),
   });
 
   return {
     ...module,
-    list: module.list && withFieldBulkWrites(module.list, kind),
+    list: module.list && withFieldBulkWrites(module.list, kind, module),
     assertWritable: async (body, projectId) => {
       await module.assertWritable(body, projectId);
       await resolveFieldWrites(kind, projectId, splitFieldWrites(body).bag);
     },
-    row: async (id) => {
-      const row = await module.row(id);
-      return row && withBag(row);
+    row: async (id, tx) => {
+      const row = await module.row(id, tx);
+      return row && withBag(row, tx);
     },
-    create: async (data, actor) => {
+    create: async (data, actor, existingTx) => {
       const { bag, columns } = splitFieldWrites(data);
-      const row = await module.create(columns, actor);
-      if (bag) await setValues(kind, module.projectIdOfRow(row), [row.id], bag);
-      return withBag(row);
+      const hasFields = bag != null && Object.keys(bag).length > 0;
+      const run = async (tx: Tx) => {
+        const row = await module.create(columns, actor, tx);
+        if (hasFields) {
+          await setValues(kind, module.projectIdOfRow(row), [row.id], bag, tx);
+        }
+        return withBag(row, tx);
+      };
+      return existingTx ? run(existingTx) : db.transaction(run);
     },
-    update: async (id, patch) => {
+    update: async (id, patch, existingTx) => {
       const { bag, columns } = splitFieldWrites(patch);
-      // A patch of values alone writes no column of the row itself.
-      const row =
-        Object.keys(columns).length > 0
-          ? await module.update(id, columns)
-          : await module.row(id);
-      if (!row) throw new HTTPException(404);
-      if (bag) await setValues(kind, module.projectIdOfRow(row), [id], bag);
-      return withBag(row);
+      const hasColumns = Object.keys(columns).length > 0;
+      const hasFields = bag != null && Object.keys(bag).length > 0;
+      const run = async (tx: Tx) => {
+        // A fields-only patch bumps `updatedAt` so recency sorting and
+        // `getQuietTracks` reflect the edit; an empty patch leaves it as-is.
+        const row = hasColumns
+          ? await module.update(id, columns, tx)
+          : hasFields
+            ? await module.update(id, { updatedAt: new Date() }, tx)
+            : await module.row(id, tx);
+        if (!row) throw new HTTPException(404);
+        if (hasFields) {
+          await setValues(kind, module.projectIdOfRow(row), [id], bag, tx);
+        }
+        return withBag(row, tx);
+      };
+      return existingTx ? run(existingTx) : db.transaction(run);
     },
   };
 }
 
 /**
- * A listing whose bulk patch may carry a `fields` bag. The selection resolves
- * to ids once, before anything is written, so a column the patch changes
- * cannot move which rows the values land on. Each row's value changes are
- * recorded as its own `updated` activity, keyed `cf_<id>`.
+ * A listing whose bulk patch may carry a `fields` bag. Selection, row locks,
+ * column updates (plus `updatedAt` bump), and custom-field writes share one
+ * transaction, and column + field changes merge into one `updated` activity
+ * entry per entity.
  */
 function withFieldBulkWrites(
   list: EntityList,
-  kind: CustomFieldKind
+  kind: CustomFieldKind,
+  module: EntityModule
 ): EntityList {
   return {
     ...list,
@@ -248,23 +265,79 @@ function withFieldBulkWrites(
         return list.bulkUpdate(projectId, selection, columns, actorId);
       }
 
-      const ids = await list.selectIds(projectId, selection);
-      if (ids.length === 0) return { updated: 0 };
-      if (Object.keys(columns).length > 0) {
-        await list.bulkUpdate(projectId, { ids }, columns, actorId);
-      }
-      const changes = await setValues(kind, projectId, ids, bag);
-      await recordActivityDiffs(
-        [...changes].map(([entityId, { before, after }]) => ({
-          projectId,
-          entityType: kind,
-          entityId,
-          userId: actorId,
-          before: { fields: before },
-          after: { fields: after },
-        }))
+      const hasColumns = Object.keys(columns).length > 0;
+      const { beforeById, afterRows, changes } = await db.transaction(
+        async (tx) => {
+          const ids = await list.selectIds(projectId, selection, tx);
+          if (ids.length === 0) {
+            return {
+              beforeById: new Map<number, EntityRow>(),
+              afterRows: [] as EntityRow[],
+              changes: new Map<number, FieldChange>(),
+            };
+          }
+
+          // Lock the matched rows inside the transaction so a concurrent delete
+          // cannot race between selection and `setValues`.
+          const beforeRows = (await tx
+            .select()
+            .from(module.table)
+            .where(
+              and(
+                eq(module.projectColumn, projectId),
+                inArray(module.table.id, ids)
+              )
+            )
+            .for("update")) as EntityRow[];
+          const lockedIds = beforeRows.map((row) => row.id);
+          if (lockedIds.length === 0) {
+            return {
+              beforeById: new Map<number, EntityRow>(),
+              afterRows: [] as EntityRow[],
+              changes: new Map<number, FieldChange>(),
+            };
+          }
+
+          const columnPatch = hasColumns
+            ? { ...columns, updatedAt: new Date() }
+            : { updatedAt: new Date() };
+          const afterRows = (await tx
+            .update(module.table)
+            .set(columnPatch as Record<string, unknown>)
+            .where(inArray(module.table.id, lockedIds))
+            .returning()) as EntityRow[];
+
+          const changes = await setValues(kind, projectId, lockedIds, bag, tx);
+          return {
+            beforeById: new Map(beforeRows.map((row) => [row.id, row])),
+            afterRows,
+            changes,
+          };
+        }
       );
-      return { updated: ids.length };
+
+      await recordActivityDiffs(
+        afterRows.map((after) => {
+          const fieldChange = changes.get(after.id);
+          return {
+            projectId,
+            entityType: kind,
+            entityId: after.id,
+            userId: actorId,
+            ignoredFields: module.activityIgnoredFields,
+            before: {
+              ...(beforeById.get(after.id) ?? after),
+              ...(fieldChange ? { fields: fieldChange.before } : {}),
+            },
+            after: {
+              ...after,
+              ...(fieldChange ? { fields: fieldChange.after } : {}),
+            },
+          };
+        })
+      );
+
+      return { updated: afterRows.length };
     },
   };
 }
@@ -287,7 +360,11 @@ type ListSpec<Query, Row, Summary, Patch> = {
     actorId: string
   ): Promise<{ updated: number }>;
   bulkDelete(projectId: number, selection: BulkSelection): Promise<number[]>;
-  selectIds(projectId: number, selection: BulkSelection): Promise<number[]>;
+  selectIds(
+    projectId: number,
+    selection: BulkSelection,
+    tx?: Tx
+  ): Promise<number[]>;
 };
 
 /** Erases a listing's query and patch types the same way `defineEntity` does. */

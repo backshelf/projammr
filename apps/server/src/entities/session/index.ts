@@ -97,8 +97,11 @@ export const session: EntityModule = defineEntity({
     groupColumns: sessionGroupColumns,
     rowSchema: listSessionSchema,
     summarySchema: sessionSummarySchema,
-    // A bulk patch writes columns only; the sample rows are per session.
-    patchSchema: editSessionSchema.omit({ samples: true }).partial(),
+    // A bulk patch writes shared columns only: sample rows, `main` (unique per
+    // track) and `localFilepath` (unique per project) are per-session.
+    patchSchema: editSessionSchema
+      .omit({ samples: true, main: true, localFilepath: true })
+      .partial(),
     page: getSessionsPage,
     summaries: getSessionSummaries,
     bulkUpdate: (projectId, selection, patch: Partial<NewSession>, actorId) =>

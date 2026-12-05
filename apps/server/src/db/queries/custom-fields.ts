@@ -457,9 +457,10 @@ export async function valuesFor(
 /** One entity's custom values. */
 export async function fieldBagOf(
   kind: CustomFieldKind,
-  id: number
+  id: number,
+  executor: Executor = db
 ): Promise<FieldBag> {
-  return (await valuesFor(kind, [id])).get(id) ?? {};
+  return (await valuesFor(kind, [id], executor)).get(id) ?? {};
 }
 
 /** One key of a `fields` bag resolved against its field and typed by it. */
@@ -520,7 +521,8 @@ export async function setValues(
   kind: CustomFieldKind,
   projectId: number,
   ids: readonly number[],
-  bag: FieldWriteBag
+  bag: FieldWriteBag,
+  existingTx?: Tx
 ): Promise<Map<number, FieldChange>> {
   const changes = new Map<number, FieldChange>();
   // An upsert may not touch one row twice, so each entity is named once.
@@ -530,7 +532,7 @@ export async function setValues(
   const { valueKey } = CUSTOM_FIELD_OWNERS[kind];
   const owned = customFieldValues[valueKey];
 
-  return db.transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     const writes = await resolveFieldWrites(kind, projectId, bag, tx);
     if (writes.length === 0) return changes;
     const current = await valuesFor(kind, entities, tx);
@@ -581,7 +583,9 @@ export async function setValues(
       changes.set(id, { before, after });
     }
     return changes;
-  });
+  };
+
+  return existingTx ? run(existingTx) : db.transaction(run);
 }
 
 /* The listing plumbing. */
@@ -631,9 +635,10 @@ function queryValue(raw: unknown): string | undefined {
 export async function fieldListing(
   kind: CustomFieldKind,
   projectId: number,
-  params: Readonly<Record<string, unknown>>
+  params: Readonly<Record<string, unknown>>,
+  executor: Executor = db
 ): Promise<FieldListing> {
-  const fields = await getCustomFields(projectId, kind);
+  const fields = await getCustomFields(projectId, kind, executor);
   const owner = CUSTOM_FIELD_OWNERS[kind];
   const owned = customFieldValues[owner.valueKey];
   const byKey = new Map(fields.map((field) => [fieldKey(field.id), field]));
@@ -742,8 +747,9 @@ export async function fieldListing(
 export async function fieldFilterWhere(
   kind: CustomFieldKind,
   projectId: number,
-  params: Readonly<Record<string, unknown>>
+  params: Readonly<Record<string, unknown>>,
+  executor: Executor = db
 ): Promise<SQL | undefined> {
   if (!Object.keys(params).some(isFieldKey)) return undefined;
-  return (await fieldListing(kind, projectId, params)).where();
+  return (await fieldListing(kind, projectId, params, executor)).where();
 }

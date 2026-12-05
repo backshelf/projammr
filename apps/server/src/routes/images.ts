@@ -24,6 +24,7 @@ import {
   json,
   params,
   parseRequest,
+  positiveInt4,
   respond,
   validator,
 } from "../lib/http.js";
@@ -45,20 +46,17 @@ const imagesPageQuerySchema = paginationQuerySchema.pick({
   pageSize: true,
 });
 
-const PG_INT4_MAX = 2_147_483_647;
-const positiveProjectIdSchema = z.number().int().positive().max(PG_INT4_MAX);
-
 const imageUploadFormSchema = z.object({
   file: z.file(),
-  projectId: positiveProjectIdSchema.optional(),
+  projectId: positiveInt4.optional(),
 });
 const imageUploadFieldsSchema = z.object({
-  projectId: idValue.pipe(positiveProjectIdSchema).optional(),
+  projectId: idValue.optional(),
 });
 const instanceImageUploadFormSchema = z.object({ file: z.file() });
 const imageImportBodySchema = z.object({
   url: z.url(),
-  projectId: positiveProjectIdSchema.optional(),
+  projectId: positiveInt4.optional(),
 });
 
 app.post(
@@ -175,7 +173,7 @@ app.put(
     404
   ),
   params({ kind: imageParentKindSchema, parentId: idValue }),
-  validator("json", z.object({ imageId: z.coerce.number() })),
+  validator("json", z.object({ imageId: positiveInt4 })),
   async (c) => {
     const { kind, parentId } = c.req.valid("param");
     const { imageId } = c.req.valid("json");

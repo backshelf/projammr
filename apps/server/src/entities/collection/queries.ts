@@ -12,6 +12,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { positiveInt4 } from "../../lib/http.js";
 import {
   VERSIONS_TO_PLAY,
   type VersionToPlay,
@@ -450,7 +451,7 @@ export async function addTrackToCollection(
 
 /** Body of `POST /collections/:id/tracks/bulk`. */
 export const addTracksToCollectionSchema = z.object({
-  trackIds: z.array(z.number().int()),
+  trackIds: z.array(positiveInt4),
 });
 
 export const addedCountSchema = z.object({ added: z.number() });
@@ -511,7 +512,8 @@ export async function removeTrackFromCollection(
  * the same transaction as the row.
  */
 export async function createCollection(
-  collection: DefaultableLevel<NewCollection>
+  collection: DefaultableLevel<NewCollection>,
+  existingTx?: Tx
 ): Promise<Collection> {
   const { defaults } = await projectPolicy(collection.projectId);
   const defaultStatus =
@@ -520,7 +522,7 @@ export async function createCollection(
       ? { statusId: defaults.collectionStatusId }
       : {};
 
-  return db.transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     const [result] = await tx
       .insert(collections)
       .values(await withDefaultLevel({ ...collection, ...defaultStatus }, tx))
@@ -538,7 +540,9 @@ export async function createCollection(
       defaults.labelIds
     );
     return result;
-  });
+  };
+
+  return existingTx ? run(existingTx) : db.transaction(run);
 }
 
 export async function deleteCollection(
@@ -560,9 +564,10 @@ export async function deleteCollection(
 
 /** The bare collection row, no relations — for diffing before an update. */
 export async function getCollectionRow(
-  collectionId: number
+  collectionId: number,
+  executor: Pick<typeof db, "select"> = db
 ): Promise<Collection | undefined> {
-  const [row] = await db
+  const [row] = await executor
     .select()
     .from(collections)
     .where(eq(collections.id, collectionId));
@@ -571,9 +576,10 @@ export async function getCollectionRow(
 
 export async function updateCollection(
   collectionId: number,
-  collection: Partial<NewCollection>
+  collection: Partial<NewCollection>,
+  executor: Pick<typeof db, "update"> = db
 ): Promise<Collection> {
-  const [result] = await db
+  const [result] = await executor
     .update(collections)
     .set(collection)
     .where(eq(collections.id, collectionId))
@@ -647,7 +653,7 @@ async function applyTrackNumbers(
 }
 
 /** Body of `PATCH /collections/:id/tracks/:trackId/number`. */
-export const trackNumberSchema = z.object({ trackNumber: z.number() });
+export const trackNumberSchema = z.object({ trackNumber: positiveInt4 });
 
 /**
  * Update a single track's number in a collection.
@@ -1091,7 +1097,8 @@ function collectionSelectionFilters(
 /** The rows a selection names: its built-in filters and its `cf_<id>` ones. */
 async function collectionSelectionWhere(
   projectId: number,
-  selection: BulkSelection
+  selection: BulkSelection,
+  executor: typeof db | Tx = db
 ): Promise<SQL | undefined> {
   return selectionScope(
     collections.id,
@@ -1101,7 +1108,8 @@ async function collectionSelectionWhere(
       await fieldFilterWhere(
         "collection",
         projectId,
-        selectionFilters(selection)
+        selectionFilters(selection),
+        executor
       )
     )
   );
@@ -1139,10 +1147,11 @@ export async function bulkUpdateCollections(
 
 export async function selectCollectionIds(
   projectId: number,
-  selection: BulkSelection
+  selection: BulkSelection,
+  executor: typeof db | Tx = db
 ): Promise<number[]> {
-  const where = await collectionSelectionWhere(projectId, selection);
-  const rows = await db
+  const where = await collectionSelectionWhere(projectId, selection, executor);
+  const rows = await executor
     .select({ id: collections.id })
     .from(collections)
     .where(where)

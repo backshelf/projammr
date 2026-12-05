@@ -93,8 +93,10 @@ export const collection = defineEntity({
   },
   load: getCollection,
   row: getCollectionRow,
-  create: (data: DefaultableLevel<NewCollection>) => createCollection(data),
-  update: (id, patch: Partial<NewCollection>) => updateCollection(id, patch),
+  create: (data: DefaultableLevel<NewCollection>, _actor, tx) =>
+    createCollection(data, tx),
+  update: (id, patch: Partial<NewCollection>, tx) =>
+    updateCollection(id, patch, tx),
   remove: deleteCollection,
   projectIdOfRow: projectIdOfScopedRow,
   assertWritable: async (body, projectId) => {

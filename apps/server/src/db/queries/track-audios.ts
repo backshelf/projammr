@@ -654,9 +654,10 @@ export async function spectrogramKeysForAsset(
  * name them. The caller removes the files once its own delete has committed.
  */
 export async function spectrogramKeysForTracksMatching(
-  tracksWhere: SQL | undefined
+  tracksWhere: SQL | undefined,
+  executor: Pick<typeof db, "select"> = db
 ): Promise<string[]> {
-  const rows = await db
+  const rows = await executor
     .select({ key: trackAudios.spectrogramKey })
     .from(trackAudios)
     .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))

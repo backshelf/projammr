@@ -140,9 +140,9 @@ export const track = defineEntity({
   load: getTrack,
   row: getTrackRow,
   // `artists` is a jsonb array, so its members arrive as whatever JSON held.
-  create: (data: TrackCreate) =>
-    createTrack({ ...data, artists: data.artists?.map(String) }),
-  update: (id, patch: Partial<NewTrack>) => updateTrack(id, patch),
+  create: (data: TrackCreate, _actor, tx) =>
+    createTrack({ ...data, artists: data.artists?.map(String) }, tx),
+  update: (id, patch: Partial<NewTrack>, tx) => updateTrack(id, patch, tx),
   remove: deleteTrack,
   projectIdOfRow: projectIdOfScopedRow,
   assertWritable: async (body, projectId) => {

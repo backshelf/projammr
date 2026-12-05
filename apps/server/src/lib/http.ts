@@ -51,6 +51,20 @@ export class ApiError extends HTTPException {
   }
 }
 
+/**
+ * A 429 refusal that travels through {@link jsonErrorHandler} so it keeps the
+ * shared error envelope (including `requestId`) while still attaching the
+ * standard `Retry-After` header.
+ */
+export class RateLimitError extends HTTPException {
+  readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number, message = "Too many requests") {
+    super(429, { message });
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 /** One refused field, as a body or query validation failure reports it. */
 export type ValidationIssue = {
   path: (string | number)[];
@@ -175,6 +189,9 @@ export const jsonErrorHandler: ErrorHandler = (err, c) => {
       ...(err instanceof ApiError ? { code: err.code } : {}),
     });
     if (err.res) return err.res;
+    if (err instanceof RateLimitError) {
+      c.header("Retry-After", String(err.retryAfterSeconds));
+    }
     return c.json<ErrorBody>(
       {
         error: err.message || defaultErrorMessage(err.status),
@@ -278,6 +295,12 @@ export function describer(tag: string) {
   };
 }
 
+/** Largest signed 32-bit integer Postgres `integer`/`serial` columns accept. */
+const PG_INT4_MAX = 2_147_483_647;
+
+/** A positive 32-bit integer row id or ordinal. */
+export const positiveInt4 = z.number().int().positive().max(PG_INT4_MAX);
+
 /**
  * A path segment that names a row. The wire value is a string, which is what
  * the segment is and what the generated client sends; the handler reads the
@@ -287,7 +310,7 @@ export const idValue = z
   .string()
   .regex(/^\d+$/)
   .transform(Number)
-  .pipe(z.number().int().positive());
+  .pipe(positiveInt4);
 
 /**
  * Validates the path parameters, answering a 400 in the shared envelope before

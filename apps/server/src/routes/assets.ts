@@ -28,13 +28,16 @@ import {
   assetSchema,
 } from "../db/schema/assets.js";
 import { queuedJobSchema } from "../db/schema/jobs.js";
+import { epochDate } from "../db/schema/sessions.js";
 import {
   describer,
   errors,
   idParam,
   idParams,
+  idValue,
   json,
   parseRequest,
+  positiveInt4,
   respond,
   validator,
 } from "../lib/http.js";
@@ -59,15 +62,19 @@ const app = new Hono<AuthedEnv>({ strict: false });
 
 const assetUploadFormSchema = z.object({
   file: z.file(),
-  projectId: z.coerce.number(),
+  projectId: positiveInt4,
   localFilepath: z.string().optional(),
-  localFileCreatedAt: z.coerce.number().optional(),
-  localFileUpdatedAt: z.coerce.number().optional(),
+  localFileCreatedAt: epochDate.optional(),
+  localFileUpdatedAt: epochDate.optional(),
   localFileMachineName: z.string().optional(),
   fingerprint: z.string().optional(),
 });
 
-const assetUploadFieldsSchema = assetUploadFormSchema.omit({ file: true });
+const assetUploadFieldsSchema = assetUploadFormSchema
+  .omit({ file: true })
+  .extend({
+    projectId: idValue,
+  });
 
 const fingerprintMatchesSchema = z.array(assetFingerprintMatchSchema);
 
@@ -146,14 +153,8 @@ app.post(
         projectId,
         // ms epoch → timestamptz. Omitting undefined fields would make drizzle
         // apply the column defaults, so nulls are passed explicitly.
-        localFileCreatedAt:
-          body.localFileCreatedAt == null
-            ? null
-            : new Date(body.localFileCreatedAt),
-        localFileUpdatedAt:
-          body.localFileUpdatedAt == null
-            ? null
-            : new Date(body.localFileUpdatedAt),
+        localFileCreatedAt: body.localFileCreatedAt ?? null,
+        localFileUpdatedAt: body.localFileUpdatedAt ?? null,
         localFileMachineName: body.localFileMachineName ?? null,
         localFilepath: body.localFilepath ?? null,
         fingerprint: body.fingerprint ?? null,

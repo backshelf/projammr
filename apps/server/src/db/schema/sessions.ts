@@ -302,7 +302,17 @@ export const sessionSchema = createSelectSchema(sessions)
 // be told to send the `z.date()` output shape — a date-time string the route
 // rejects. The metadata pins what the request body actually accepts.
 export const epochDate = z
-  .preprocess((v) => (v == null ? v : new Date(Number(v))), z.date())
+  .preprocess((v) => {
+    if (v == null || v instanceof Date) return v;
+    if (typeof v === "number") {
+      return Number.isFinite(v) ? new Date(v) : v;
+    }
+    if (typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v)) {
+      const n = Number(v);
+      return Number.isFinite(n) ? new Date(n) : v;
+    }
+    return v;
+  }, z.date())
   .meta({
     type: "integer",
     format: "int64",

@@ -35,6 +35,7 @@ import {
   describer,
   idParam,
   messageSchema,
+  positiveInt4,
   respond,
   respondMessage,
   validator,
@@ -488,7 +489,7 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
         409
       ),
       idParam(),
-      validator("json", z.object({ assetId: z.number() })),
+      validator("json", z.object({ assetId: positiveInt4 })),
       async (c) => {
         const { assetId } = c.req.valid("json");
         await assertInProject(assets, [assetId], gatedProject(c), "Asset");
