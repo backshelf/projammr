@@ -45,8 +45,8 @@ const API_SRC = resolve(
  * Every value list `packages/api` mirrors, paired with the type alias its
  * consumers import. Adding one is a single entry here: the values must come
  * from the module that owns them — a `raw*` export of the schema,
- * `lib/media.ts` for the audio extensions, or the settings registry for a
- * setting's options — never a literal repeated below.
+ * `@workspace/settings/groups/instance-limits` for the audio extensions, or
+ * the settings registry for a setting's options — never a literal repeated below.
  */
 const ENUMS: { name: string; type: string; values: readonly string[] }[] = [
   { name: "MEMBER_ROLES", type: "MemberRole", values: rawMemberRoleEnum },
@@ -118,18 +118,28 @@ export const FILTER_PARAMS: {
 );
 
 /**
- * The OpenAPI document, built in process. `/api/openapi` is registered ahead
- * of the session middleware and Drizzle opens no connection until a query
- * runs, so this needs neither a port nor a database.
+ * The OpenAPI document, built in process. `/api/openapi` does not touch the
+ * database, and `NODE_ENV` is temporarily forced away from `"production"`
+ * during offline codegen so the production session gate does not reject the
+ * local spec fetch.
  */
 export async function buildOpenApiDocument(): Promise<Record<string, unknown>> {
-  const response = await app.request("/api/openapi");
-  if (!response.ok) {
-    throw new Error(
-      `GET /api/openapi returned ${response.status} ${response.statusText}`
-    );
+  const previousNodeEnv = process.env.NODE_ENV;
+  if (previousNodeEnv === "production") {
+    process.env.NODE_ENV = "development";
   }
-  return (await response.json()) as Record<string, unknown>;
+  try {
+    const response = await app.request("/api/openapi");
+    if (!response.ok) {
+      throw new Error(
+        `GET /api/openapi returned ${response.status} ${response.statusText}`
+      );
+    }
+    return (await response.json()) as Record<string, unknown>;
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
 }
 
 export function buildEnumsSource(): string {

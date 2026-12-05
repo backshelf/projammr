@@ -37,12 +37,6 @@ function bearerToken(request: Request): string {
 }
 
 /**
- * The tool a `tools/call` request names, read from a clone of the body so the
- * SDK still sees an unconsumed stream. Answers `undefined` for anything that
- * is not a well-formed single `tools/call` request — a different method, a
- * malformed body, or a batch — which is left to the SDK to answer.
- */
-/**
  * The scopes a 401 challenge asks a client to request: `read`, which every
  * token needs, and every other scope the instance offers
  * (`integrations.mcpToolGroups`, read per request). A client takes the
@@ -56,6 +50,12 @@ function challengeScopes(): string[] {
   );
 }
 
+/**
+ * The tool a `tools/call` request names, read from a clone of the body so the
+ * SDK still sees an unconsumed stream. Answers `undefined` for anything that
+ * is not a well-formed single `tools/call` request — a different method, a
+ * malformed body, or a batch — which is left to the SDK to answer.
+ */
 async function calledToolName(request: Request): Promise<string | undefined> {
   try {
     const body = (await request.clone().json()) as {

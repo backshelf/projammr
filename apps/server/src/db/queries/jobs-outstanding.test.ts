@@ -3,9 +3,20 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { ANALYSIS_VERSION } from "@workspace/dsp/version";
 import { waitFor } from "@workspace/test/wait-for";
-import { variantPath, VARIANT_WIDTHS } from "../../lib/images.js";
+import {
+  VARIANT_WIDTHS,
+  type VariantFormat,
+  variantKey,
+  type VariantWidth,
+} from "../../lib/images.js";
 import { mediaQueue } from "../../lib/jobs.js";
 import { storedFilePath } from "../../lib/storage.js";
+
+const variantPath = (
+  key: string,
+  width: VariantWidth,
+  format: VariantFormat = "webp"
+) => storedFilePath(variantKey(key, width, format));
 import { db } from "../index.js";
 import { assets } from "../schema/assets.js";
 import { images } from "../schema/images.js";

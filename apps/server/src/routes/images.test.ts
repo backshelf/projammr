@@ -7,7 +7,19 @@ import sharp from "sharp";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { app } from "../app.js";
 import { MAX_PAGE_SIZE } from "../db/queries/pagination.js";
-import { VARIANT_WIDTHS, variantPath } from "../lib/images.js";
+import {
+  VARIANT_WIDTHS,
+  type VariantFormat,
+  variantKey,
+  type VariantWidth,
+} from "../lib/images.js";
+import { storedFilePath } from "../lib/storage.js";
+
+const variantPath = (
+  key: string,
+  width: VariantWidth,
+  format: VariantFormat = "webp"
+) => storedFilePath(variantKey(key, width, format));
 import {
   restoreInstancePolicy,
   stubInstancePolicy,

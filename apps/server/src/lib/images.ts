@@ -6,7 +6,6 @@ import {
   removeStoredFile,
   storageBackend,
   storeBytes,
-  storedFilePath,
   storedFileStat,
   withLocalStoredFile,
 } from "./storage.js";
@@ -63,13 +62,6 @@ export function variantKey(
 ): string {
   return `${VARIANT_PREFIX}${basename(key, extname(key))}-w${width}.${format}`;
 }
-
-/** Where the resize of one stored image lives on disk. */
-export const variantPath = (
-  key: string,
-  width: VariantWidth,
-  format: VariantFormat = "webp"
-): string => storedFilePath(variantKey(key, width, format));
 
 /**
  * The original's UUID a variant key names, and the width and format it holds —
@@ -183,15 +175,6 @@ export async function ensureVariantKey(
   format: VariantFormat = "webp"
 ): Promise<string> {
   return (await ensureVariantStat(key, width, format)).key;
-}
-
-/** Local path of the cached variant, generating it if it is missing. */
-export async function ensureVariant(
-  key: string,
-  width: VariantWidth,
-  format: VariantFormat = "webp"
-): Promise<string> {
-  return storedFilePath(await ensureVariantKey(key, width, format));
 }
 
 /**

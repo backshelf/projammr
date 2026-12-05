@@ -4,7 +4,7 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { trustedOrigins } from "../lib/env.js";
 import { log } from "../lib/log.js";
-import { LruSet } from "../lib/lru-set.js";
+import { LruSet } from "../lib/lru.js";
 import { isAllowedOrigin } from "../lib/origin.js";
 
 const logger = log("cors");

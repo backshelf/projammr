@@ -21,9 +21,10 @@ MAX_REQUEST_BODY_BYTES })`, with the idle timeout from `src/lib/connections.ts` 
   policy's `guestRetentionDays`, 30 by default), `startRetentionSweeper()` (`db/queries/retention.ts`, activity
   past `activityRetentionDays` when one is set), `startSaveContentSweeper()` (`db/queries/save-retention.ts`, the
   content of uncommitted saves past `saveContentRetentionDays`, and the objects nothing then references), `startDeviceCodeReaper()` (`db/queries/device-codes.ts`, `device_codes` rows a day past `expiresAt`) — each runs at boot and then on a `startPolicyTimer`
-  (see **Instance policy**) — `loadPronunciation()`, `loadThesaurus()` (warmed
-  here, not at module scope, because `app.ts` is imported by everything that never wants to pay that
-  cost). SIGTERM/SIGINT call `beginShutdown()`
+  (see **Instance policy**) — and, only when `PREWARM_LYRICS_DICTS=1`, `loadPronunciation()` and
+  `loadThesaurus()` (by default both load lazily on the first lyrics request so hosts without spare RAM do
+  not pay that cost at boot, and neither loads at module scope because `app.ts` is imported by everything).
+  SIGTERM/SIGINT call `beginShutdown()`
   (aborting `shutdownSignal`, which ends every open job event stream), stop the server, end the pool and exit
   (8 s cap), so a container stop is immediate rather than a timeout.
 - There is no `src/index.ts`.
@@ -102,10 +103,13 @@ version, updateCheck, passwordMin, passwordMax, guestAccess, selfDeletion, brand
     route checks the path's machine against the session), `share` (no mount-level gate — two routers self-gate per route: `app.route("/share", sharelinks)` — the link's own management, list/options/create/patch/turn-off (`DELETE /:token`, a soft revoke answering 204 even on a link already off)/snapshot, each gated `authenticated` per route — is mounted **before** `app.route("/share", shareGuest)`, because `sharelinks`'s static paths (`/`, `/options`) must be tried first or `shareGuest`'s `/:token` matches them as a token value; every guest route resolves its token through the one query `getSharelinkRow` in `db/queries/sharelinks.ts` — read, stream and cover directly, the comment routes through `resolveSharelinkTrackAudio` and `assertShareComment` — so a link's state is answered in that one place: 410 with `code: "revoked"` for a link the owner turned off (checked first, so it beats expiry), 410 with `code: "expired"` for one past its expiry, 404 with no `code` for a token that never existed; the management routes treat a revoked link as a 404),
     `mcp` (only when `mcpServed`, read once at boot; no `describeRoute`, no `authenticated` mount — the route
     gates itself through `requireMcpAuth`, see **MCP** below), `auth` (unguarded Better Auth catch-all, last;
-    ahead of it, each keyed by `clientAddress` since none of their callers is signed in yet:
+    ahead of it, pre-auth and mail-sending paths keyed by `clientAddress` when unsigned-in:
     `/auth/oauth2/register` (`oauth-register`), `/auth/sign-in/email` (`auth-signin`),
-    `/auth/sign-up/email` (`auth-signup`), `/auth/sign-in/anonymous` (`guest-signin`), `/auth/device/code` and
-    `/auth/device` (`device-signin`; `/auth/device/token` is left unmetered) — allowances in the
+    `/auth/sign-up/email`, `/auth/request-password-reset`, and `/auth/send-verification-email`
+    (`auth-signup`), `/auth/sign-in/anonymous` (`guest-signin`), `/auth/device/code` and
+    `/auth/device` (`device-signin`; `/auth/device/token` is left unmetered); credential and account
+    mutations keyed per user (falling back to `clientAddress`): `/auth/change-password`,
+    `/auth/change-email`, and `/auth/delete-user` (`email-change`) — allowances in the
     bucket table under **Instance policy**).
 17. `app.onError(jsonErrorHandler)`.
 
@@ -123,18 +127,16 @@ open registration or an unexpired, unaccepted invite for that exact address, and
 advisory lock are in `docs/agents/db.md`'s **Settings**.
 
 `resolveSession` treats a disabled account as signed out (so every existing 401 covers it, rather than each
-gate learning about the flag) and revokes its session rows on the way past. Better Auth's cookie cache holds a
-copy of the user for `session.cookieCache.maxAge` (5 minutes), so a caller whose browser holds a fresh
-`better-auth.session_data` cookie can outlive the flag by that much; nothing else can, since a cache miss
-reads the row.
+gate learning about the flag) and revokes its session rows on the way past. Better Auth's `session.cookieCache`
+carries a dynamic `version` callback that reads `disabledAt`, `instanceRole`, and `updatedAt` from `users`, so
+disabling a user or changing their role invalidates the cached cookie immediately rather than waiting out the
+5-minute `maxAge`.
 
-**Sessions and the cookie cache on a role change.** `/me` hands the client the session's copy of
-`instanceRole`, so the client's admin shell is only ever as current as that cache — authorization is not,
-since `middleware/instance-admin.ts` reads `users.instance_role` on every `/admin/*` request. A demotion
-therefore revokes the target's sessions (`changeInstanceUser`), the same as a disable: once the cached copy
-lapses there is no session left to refresh it, so the demoted admin cannot keep the admin shell past the
-window. A promotion revokes nothing — nobody is signed out for being given more — so a promoted user waits
-out the cache or signs in again before the client's admin link appears.
+**Sessions and the cookie cache on a role change.** Both `/me` and `middleware/instance-admin.ts` reflect a
+role change immediately because `cookieCache.version` includes `instanceRole` and `updatedAt`, invalidating
+any stale cached cookie on the next request. A demotion also revokes the target's session rows
+(`changeInstanceUser`), the same as a disable, while a promotion keeps the user's session active and lets the
+version mismatch refresh `/me` with the new admin role on the next request.
 
 **Registration in the tests:** `signUpAndSignIn` reopens registration before it signs an actor up — the shared
 development instance was claimed long ago, and the migration seeded it `closed`. The files that exercise a
@@ -187,8 +189,9 @@ guard by capturing at `info` and requiring the token to be absent.
 With mail configured, `auth.ts` wires `emailAndPassword.sendResetPassword`,
 `emailVerification.sendVerificationEmail`, `user.changeEmail.sendChangeEmailConfirmation` and
 `user.deleteUser.sendDeleteAccountVerification` to those adapters, and `emailAndPassword.requireEmailVerification`
-is a **getter** (`emailEnabled && instancePolicy().access.requireVerifiedEmail && cachedRegistrationMode() ===
-"open"`, `db/queries/settings.ts`) rather than a plain boolean — assigned directly as an own property of
+is a **getter** (`emailEnabled && instancePolicy().access.requireVerifiedEmail`) rather than a plain
+boolean — applying on closed (invite-only) instances as well as open ones whenever mail is configured —
+assigned directly as an own property of
 the options object, never through a spread, since `{...obj}` reads an accessor once and freezes the value it
 returned. The link lifetimes (`resetPasswordTokenExpiresIn`, `emailVerification.expiresIn`) are getters the same
 way, set with or without mail. Without mail, none of the four senders are wired (`sendResetPassword` and

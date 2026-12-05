@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from "bun:test";
 import { MAX_UPLOAD_CEILING_MB } from "@workspace/settings/bounds";
 import { stubEnv, unstubAllEnvs } from "@workspace/test/env";
 import {
@@ -197,5 +205,26 @@ describe("refreshInstancePolicy", () => {
       "instance-access.lockoutBaseMinutes",
       "instance-access.lockoutMaxMinutes",
     ]);
+  });
+
+  it("isolates throwing policy change listeners so downstream listeners still run", () => {
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    const seen: number[] = [];
+    const unsubBad = onInstancePolicyChange(() => {
+      throw new Error("listener exploded");
+    });
+    const unsubGood = onInstancePolicyChange((policy) => {
+      seen.push(policy.jobs.analysisWorkers);
+    });
+    try {
+      stubInstancePolicy({ jobs: { analysisWorkers: 7 } });
+      expect(seen).toEqual([7]);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubBad();
+      unsubGood();
+      restoreInstancePolicy();
+      errSpy.mockRestore();
+    }
   });
 });

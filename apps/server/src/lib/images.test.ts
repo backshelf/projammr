@@ -4,10 +4,12 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
-  ensureVariant,
+  ensureVariantKey,
   removeVariants,
   renderVariant,
-  variantPath,
+  type VariantFormat,
+  variantKey,
+  type VariantWidth,
   VARIANT_WIDTHS,
 } from "./images.js";
 import {
@@ -16,6 +18,18 @@ import {
   type StorageBackend,
   storedFilePath,
 } from "./storage.js";
+
+const variantPath = (
+  key: string,
+  width: VariantWidth,
+  format: VariantFormat = "webp"
+) => storedFilePath(variantKey(key, width, format));
+
+const ensureVariant = async (
+  key: string,
+  width: VariantWidth,
+  format: VariantFormat = "webp"
+) => storedFilePath(await ensureVariantKey(key, width, format));
 
 const imageKey = () => `images/${crypto.randomUUID()}.png`;
 

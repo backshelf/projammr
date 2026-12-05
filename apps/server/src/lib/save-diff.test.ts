@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { LruCache } from "./save-diff.js";
+import { LruCache } from "./lru.js";
 
 describe("LruCache", () => {
   it("evicts the least recently used entry when capacity is exceeded", () => {

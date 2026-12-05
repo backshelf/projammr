@@ -394,7 +394,13 @@ export function refreshInstancePolicy(
   const next = deepFreeze(instancePolicySchema.parse(source));
   const previous = current;
   current = next;
-  for (const listener of listeners) listener(next, previous);
+  for (const listener of listeners) {
+    try {
+      listener(next, previous);
+    } catch (error) {
+      console.error("instance policy listener failed", error);
+    }
+  }
   return next;
 }
 

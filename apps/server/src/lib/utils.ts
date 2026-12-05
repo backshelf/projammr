@@ -13,11 +13,25 @@ export function nullsToUndefined<T>(
     return undefined as RecursivelyReplaceNullWithUndefined<T>;
   }
 
-  if ((obj as object).constructor.name === "Object" || Array.isArray(obj)) {
-    const fields = obj as Record<string, unknown>;
-    for (const key in fields) {
-      fields[key] = nullsToUndefined(fields[key]);
+  if (Array.isArray(obj)) {
+    return obj.map((item) =>
+      nullsToUndefined(item)
+    ) as RecursivelyReplaceNullWithUndefined<T>;
+  }
+
+  if (typeof obj === "object") {
+    const proto = Object.getPrototypeOf(obj);
+    if (proto === Object.prototype || proto === null) {
+      const out: Record<string, unknown> =
+        proto === null ? Object.create(null) : {};
+      for (const [key, value] of Object.entries(
+        obj as Record<string, unknown>
+      )) {
+        out[key] = nullsToUndefined(value);
+      }
+      return out as RecursivelyReplaceNullWithUndefined<T>;
     }
   }
+
   return obj as RecursivelyReplaceNullWithUndefined<T>;
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
@@ -458,6 +458,60 @@ describe("buildServer", () => {
       expect(read.error).toBeDefined();
     } finally {
       restoreInstancePolicy();
+    }
+  });
+
+  it("caches compiled JSON Schemas per ToolSpec across multiple MCP requests", async () => {
+    const cachedTool = defineTool({
+      name: "cached_schema_tool",
+      title: "Cached schema tool",
+      description: "Verifies schema compilation is cached per ToolSpec.",
+      scope: "read",
+      auth: { kind: "actor" },
+      input: z.object({ query: z.string().optional() }),
+      output: z.object({ ok: z.boolean() }),
+      run: async () => ({ ok: true }),
+    });
+    const handler = createMcpHandlerFor([cachedTool], []);
+    const actor = actorFor(["read"]);
+    const toJsonSchemaSpy = spyOn(z, "toJSONSchema");
+
+    try {
+      for (let i = 0; i < 3; i++) {
+        const res = await handler.fetch(
+          new Request("http://localhost/mcp", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+              "mcp-protocol-version": "2026-07-28",
+              "mcp-method": "tools/list",
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: i + 1,
+              method: "tools/list",
+              params: {
+                _meta: {
+                  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                  "io.modelcontextprotocol/clientInfo": {
+                    name: "test",
+                    version: "0",
+                  },
+                  "io.modelcontextprotocol/clientCapabilities": {},
+                },
+              },
+            }),
+          }),
+          { authInfo: authInfoFor(actor, { sub: actor.id }, "test-token") }
+        );
+        expect(res.status).toBe(200);
+      }
+
+      // Input + output schemas compile once for the ToolSpec, not once per request.
+      expect(toJsonSchemaSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      toJsonSchemaSpy.mockRestore();
     }
   });
 });

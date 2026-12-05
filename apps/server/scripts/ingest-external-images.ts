@@ -15,6 +15,7 @@ import "dotenv/config";
 import { type Column, and, asc, eq, sql } from "drizzle-orm";
 import { pathToFileURL } from "node:url";
 import { db } from "../src/db/index.js";
+import { reloadInstanceSettings } from "../src/db/queries/settings.js";
 import { ingestImage, setImageOnParent } from "../src/db/queries/images.js";
 import { collections } from "../src/db/schema/collections.js";
 import { members, projects } from "../src/db/schema/projects.js";
@@ -178,6 +179,7 @@ async function main(): Promise<void> {
   logger.info("scanning for external entity image URLs", { dryRun });
 
   try {
+    await reloadInstanceSettings();
     const report = await ingestExternalImages({ dryRun });
     logger.info(
       dryRun ? "dry run complete" : "external image ingestion complete",

@@ -1,16 +1,16 @@
-import { DAWS, type Daw, type SetMeta } from "@workspace/dit/wasm";
+import type { SetMeta } from "@workspace/dit/wasm";
 import { type DeepDiff, diffSave } from "@workspace/session-diff";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { resolveState } from "../db/queries/commits.js";
-import { commits } from "../db/schema/repos.js";
+import { resolveSaveState, resolveState } from "../db/queries/commits.js";
 import type { SampleRef } from "../db/schema/samples.js";
-import { type SaveMeta, saves } from "../db/schema/saves.js";
+import type { SaveMeta } from "../db/schema/saves.js";
 import { sessions } from "../db/schema/sessions.js";
-import { deepDiffSaves } from "./dit.js";
+import { deepDiffSaves, isSupportedDaw } from "./dit.js";
 import { errorFields, log } from "./log.js";
+import { LruCache } from "./lru.js";
 
 const logger = log("deep-diff");
 
@@ -241,43 +241,6 @@ export const deepDiffResponseSchema = z.discriminatedUnion("status", [
 
 export type DeepDiffResponse = z.infer<typeof deepDiffResponseSchema>;
 
-/**
- * Bounded in-memory LRU cache backed by `Map` insertion order: touching on
- * `get` and `set` keeps the oldest key at the front so eviction is O(1).
- */
-export class LruCache<K, V> {
-  readonly #entries = new Map<K, V>();
-  readonly #capacity: number;
-
-  constructor(capacity: number) {
-    this.#capacity = Math.max(1, capacity);
-  }
-
-  get(key: K): V | undefined {
-    if (!this.#entries.has(key)) return undefined;
-    const value = this.#entries.get(key) as V;
-    this.#entries.delete(key);
-    this.#entries.set(key, value);
-    return value;
-  }
-
-  set(key: K, value: V): void {
-    this.#entries.delete(key);
-    this.#entries.set(key, value);
-    if (this.#entries.size <= this.#capacity) return;
-    const oldest = this.#entries.keys().next().value as K;
-    this.#entries.delete(oldest);
-  }
-
-  clear(): void {
-    this.#entries.clear();
-  }
-
-  get size(): number {
-    return this.#entries.size;
-  }
-}
-
 const DEEP_DIFF_CACHE_CAPACITY = 128;
 const deepDiffCache = new LruCache<string, DeepDiff>(DEEP_DIFF_CACHE_CAPACITY);
 
@@ -330,35 +293,6 @@ export async function diffStates(
       };
     }),
   };
-}
-
-async function resolveDeepState(sessionId: number, ref: string) {
-  const [kind, rawId] = ref.split(":");
-  const id = Number(rawId);
-  const fields = {
-    saveId: saves.id,
-    meta: saves.meta,
-    tree: saves.tree,
-    raw: saves.raw,
-    contentState: saves.contentState,
-    unreadable: saves.unreadable,
-  };
-  const [row] =
-    kind === "commit"
-      ? await db
-          .select(fields)
-          .from(commits)
-          .innerJoin(saves, eq(saves.id, commits.saveId))
-          .where(and(eq(commits.id, id), eq(commits.sessionId, sessionId)))
-      : await db
-          .select(fields)
-          .from(saves)
-          .where(and(eq(saves.id, id), eq(saves.sessionId, sessionId)));
-  return row ?? null;
-}
-
-function isSupportedDaw(daw: string | undefined): daw is Daw {
-  return daw !== undefined && (DAWS as readonly string[]).includes(daw);
 }
 
 function toDitSetMeta(meta: SaveMeta | null): SetMeta | null {
@@ -419,8 +353,8 @@ export async function deepDiffStates(
   compute: typeof deepDiffSaves = deepDiffSaves
 ): Promise<DeepDiffResponse> {
   const [from, to, session] = await Promise.all([
-    resolveDeepState(sessionId, fromRef),
-    resolveDeepState(sessionId, toRef),
+    resolveSaveState(sessionId, fromRef),
+    resolveSaveState(sessionId, toRef),
     db
       .select({ daw: sessions.daw })
       .from(sessions)

@@ -238,6 +238,30 @@ export function toolScope(
   return tools.find((tool) => tool.name === name)?.scope;
 }
 
+type CompiledTool = {
+  inputSchema: StandardSchemaWithJSON;
+  outputSchema: StandardSchemaWithJSON;
+};
+
+const compiledToolCache = new WeakMap<AnyToolSpec, CompiledTool>();
+
+/**
+ * Validates `tool.auth` and compiles its JSON Schemas once per `AnyToolSpec`
+ * instance, avoiding repeated `z.toJSONSchema()` work on every stateless HTTP
+ * request.
+ */
+function compileTool(tool: AnyToolSpec): CompiledTool {
+  const cached = compiledToolCache.get(tool);
+  if (cached) return cached;
+  assertValidToolAuth(tool.name, tool.auth);
+  const compiled: CompiledTool = {
+    inputSchema: wireSchema(tool.input, "input"),
+    outputSchema: wireSchema(tool.output, "output"),
+  };
+  compiledToolCache.set(tool, compiled);
+  return compiled;
+}
+
 /**
  * One server per request, holding the actor by closure. A tool the actor's
  * scopes do not cover, or whose scope the instance does not offer
@@ -258,7 +282,7 @@ function buildServer(
   const offered = instancePolicy().integrations.mcpToolGroups;
 
   for (const tool of tools) {
-    assertValidToolAuth(tool.name, tool.auth);
+    const compiled = compileTool(tool);
     if (!actor.scopes.has(tool.scope) || !offered.includes(tool.scope)) {
       continue;
     }
@@ -267,8 +291,8 @@ function buildServer(
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: wireSchema(tool.input, "input"),
-        outputSchema: wireSchema(tool.output, "output"),
+        inputSchema: compiled.inputSchema,
+        outputSchema: compiled.outputSchema,
         annotations: {
           readOnlyHint: tool.scope === "read",
           destructiveHint: tool.destructive ?? false,
