@@ -87,7 +87,7 @@ describe("statuses", () => {
             }),
           })
         ).status
-      ).toBe(500);
+      ).toBe(409);
     } finally {
       await request("owner", `/projects/${otherProjectId}`, {
         method: "DELETE",

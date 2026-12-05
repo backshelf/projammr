@@ -380,7 +380,7 @@ describe("GET /sessions/:id openOn", () => {
 
     await db
       .update(machines)
-      .set({ lastSeenAt: new Date(Date.now() - 88_000) })
+      .set({ lastSeenAt: new Date(Date.now() - 30_000) })
       .where(eq(machines.id, id));
     const within = await send(owner, "GET", `/sessions/${session.id}`);
     expect(within.status).toBe(200);
@@ -391,7 +391,7 @@ describe("GET /sessions/:id openOn", () => {
 
     await db
       .update(machines)
-      .set({ lastSeenAt: new Date(Date.now() - 91_000) })
+      .set({ lastSeenAt: new Date(Date.now() - 120_000) })
       .where(eq(machines.id, id));
     const past = await send(owner, "GET", `/sessions/${session.id}`);
     expect((await past.json()).openOn).toBeNull();

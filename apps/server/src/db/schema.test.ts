@@ -1,10 +1,26 @@
+import { readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { getTableName, isTable } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
+import {
+  collectionAttachments,
+  projectAttachments,
+  sessionAttachments,
+  trackAttachments,
+} from "./schema/attachments.js";
 import {
   editCollectionSchema,
   newCollectionSchema,
+  newCollectionTrackSchema,
 } from "./schema/collections.js";
+import { editCommentSchema, newCommentSchema } from "./schema/comments.js";
 import * as enums from "./schema/enums.js";
-import { editProjectSchema, newProjectSchema } from "./schema/projects.js";
+import {
+  editProjectSchema,
+  members,
+  newProjectSchema,
+} from "./schema/projects.js";
 import {
   dawCapabilitiesSchema,
   editSessionSchema,
@@ -13,8 +29,10 @@ import {
   normaliseScale,
   sessionStructureSchema,
 } from "./schema/sessions.js";
+import { sharelinkSnapshotTrackAudios } from "./schema/sharelinks.js";
 import { editStatusSchema, newStatusSchema } from "./schema/statuses.js";
 import { editTrackSchema, newTrackSchema } from "./schema/tracks.js";
+import { tables } from "./tables.js";
 
 describe("write-schema security boundaries", () => {
   it("strips client-supplied id, timestamps, and archivedAt on create and edit", () => {
@@ -256,5 +274,131 @@ describe("the Postgres enums", () => {
       .map(([name]) => name);
 
     expect(orphans).toEqual([]);
+  });
+});
+
+describe("schema table registry and Wave 3A constraint contracts", () => {
+  it("exports every pgTable declared under src/db/schema/*.ts from db/tables.ts", async () => {
+    const schemaDir = join(dirname(fileURLToPath(import.meta.url)), "schema");
+    const files = readdirSync(schemaDir).filter(
+      (file) => file.endsWith(".ts") && !file.endsWith(".test.ts")
+    );
+    const registeredNames = new Set<string>(
+      Object.values(tables)
+        .filter((value) => isTable(value))
+        .map((table) => getTableName(table))
+    );
+
+    const missing: string[] = [];
+    for (const file of files) {
+      const mod = (await import(join(schemaDir, file))) as Record<
+        string,
+        unknown
+      >;
+      for (const [exportName, value] of Object.entries(mod)) {
+        if (!isTable(value)) continue;
+        const tableName = getTableName(value);
+        if (!registeredNames.has(tableName)) {
+          missing.push(`${file}:${exportName} (${tableName})`);
+        }
+      }
+    }
+
+    expect(missing).toEqual([]);
+  });
+
+  it("enforces NOT NULL on member and attachment foreign keys and drops unused id on sharelinkSnapshotTrackAudios", () => {
+    expect(members.userId.notNull).toBe(true);
+    expect(members.projectId.notNull).toBe(true);
+    expect(sessionAttachments.sessionId.notNull).toBe(true);
+    expect(sessionAttachments.assetId.notNull).toBe(true);
+    expect(trackAttachments.trackId.notNull).toBe(true);
+    expect(trackAttachments.assetId.notNull).toBe(true);
+    expect(collectionAttachments.collectionId.notNull).toBe(true);
+    expect(collectionAttachments.assetId.notNull).toBe(true);
+    expect(projectAttachments.projectId.notNull).toBe(true);
+    expect(projectAttachments.assetId.notNull).toBe(true);
+    expect("id" in sharelinkSnapshotTrackAudios).toBe(false);
+  });
+
+  it("validates comment, status, and collection-track Zod input schemas", () => {
+    expect(newCommentSchema.shape).not.toHaveProperty("userId");
+    expect(
+      newCommentSchema.safeParse({
+        targetType: "track",
+        targetId: 0,
+        content: "hi",
+      }).success
+    ).toBe(false);
+    expect(
+      newCommentSchema.safeParse({
+        targetType: "track",
+        targetId: 1,
+        content: "   ",
+      }).success
+    ).toBe(false);
+    expect(
+      newCommentSchema.safeParse({
+        targetType: "track",
+        targetId: 1,
+        content: "hi",
+        positionMs: -1,
+      }).success
+    ).toBe(false);
+    expect(editCommentSchema.safeParse({ content: "   " }).success).toBe(false);
+    expect(
+      editCommentSchema.parse({
+        content: "  updated  ",
+        targetId: 99,
+        resolvedAt: "2026-01-01T00:00:00.000Z",
+      })
+    ).toEqual({ content: "updated" });
+
+    expect(
+      newStatusSchema.safeParse({
+        name: "   ",
+        projectId: 1,
+      }).success
+    ).toBe(false);
+    expect(
+      newStatusSchema.safeParse({
+        name: "Mixing",
+        projectId: 0,
+      }).success
+    ).toBe(false);
+    expect(
+      newStatusSchema.safeParse({
+        name: "Mixing",
+        projectId: 1,
+        percentage: 101,
+      }).success
+    ).toBe(false);
+    expect(
+      newStatusSchema.safeParse({
+        name: "Mixing",
+        projectId: 1,
+        colourHex: "not-a-hex",
+      }).success
+    ).toBe(false);
+    expect(editStatusSchema.safeParse({ percentage: -5 }).success).toBe(false);
+    expect(editStatusSchema.safeParse({ colourHex: "#ZZZ" }).success).toBe(
+      false
+    );
+
+    expect(
+      newCollectionTrackSchema
+        .omit({ collectionId: true })
+        .safeParse({ trackId: 1, trackNumber: 0 }).success
+    ).toBe(false);
+    expect(
+      newCollectionTrackSchema
+        .omit({ collectionId: true })
+        .safeParse({ trackId: 1, trackNumber: -2 }).success
+    ).toBe(false);
+    expect(
+      newCollectionTrackSchema
+        .omit({ collectionId: true })
+        .parse({ trackId: 1, trackNumber: 3 })
+    ).toEqual({ trackId: 1, trackNumber: 3 });
   });
 });
