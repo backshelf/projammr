@@ -184,9 +184,18 @@ async function loginDit(
         const match = DEVICE_CODE_RE.exec(buffer);
         if (match?.[1]) {
           approved = true;
+          const userCode = match[1];
+          // Better Auth's device flow requires the signed-in session to claim
+          // the code via GET /api/auth/device before approving it.
+          await expectStatus(
+            await owner.request(
+              `/api/auth/device?user_code=${encodeURIComponent(userCode)}`
+            ),
+            200
+          );
           await expectStatus(
             await owner.json("/api/auth/device/approve", "POST", {
-              userCode: match[1],
+              userCode,
             }),
             200
           );
