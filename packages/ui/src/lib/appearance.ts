@@ -51,15 +51,19 @@ function subscribe(onChange: () => void): () => void {
  * decision a stylesheet cannot make, such as the transition Motion picks or a
  * virtualiser's row estimate.
  *
- * The first client render reads the document too, as Motion's own
- * `useReducedMotion` reads the OS: none of its callers renders markup from
- * the answer, so the hydration pass can already carry the right one.
+ * `getServerSnapshot` always returns the static default so SSR and client
+ * hydration produce identical markup even when pre-hydration attributes are
+ * already present on `<html>`. React reconciles against the live DOM attribute
+ * right after hydration.
  */
 export function useAppearance<K extends AppearanceKey>(
   key: K
 ): AppearanceValue<K> {
-  const read = () => readAppearance(key);
-  return useSyncExternalStore(subscribe, read, read);
+  return useSyncExternalStore(
+    subscribe,
+    () => readAppearance(key),
+    () => APPEARANCE[key].default
+  );
 }
 
 /**

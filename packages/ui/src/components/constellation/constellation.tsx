@@ -79,35 +79,118 @@ const DIM = 0.22;
  *  190 labels would be one grey smudge. The held node's own name is always in
  *  its note. */
 const NAMED_NEIGHBOURHOOD = 40;
+/** Maximum rendered width (px) for a canvas node label before ellipsis truncation. */
+const MAX_LABEL_WIDTH_PX = 180;
+/** Minimum horizontal and vertical clearance (px) between placed label boxes. */
+const LABEL_PAD_X = 4;
+const LABEL_PAD_Y = 2;
+
+type LabelBox = { left: number; top: number; right: number; bottom: number };
+
+function fitLabel(
+  context: CanvasRenderingContext2D,
+  label: string,
+  maxWidth: number
+): { text: string; width: number } {
+  const fullWidth = context.measureText(label).width;
+  if (fullWidth <= maxWidth) return { text: label, width: fullWidth };
+
+  let lo = 0;
+  let hi = label.length - 1;
+  let bestText = "…";
+  let bestWidth = context.measureText(bestText).width;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const candidate = `${label.slice(0, mid).trimEnd()}…`;
+    const width = context.measureText(candidate).width;
+    if (width <= maxWidth) {
+      bestText = candidate;
+      bestWidth = width;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  return { text: bestText, width: bestWidth };
+}
+
+function overlaps(a: LabelBox, b: LabelBox): boolean {
+  return (
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+  );
+}
 
 /**
  * Labels in the body mono face, soft ink at rest and ink when lit, with a
- * paper halo so a label reads over the hairlines beneath it. Also the hover
- * drawing, so a hovered node gets its label and nothing else: no box.
+ * paper halo so a label reads over the hairlines beneath it. Truncates long
+ * labels to `MAX_LABEL_WIDTH_PX` and culls labels whose bounding box collides
+ * with an earlier label in the same render pass (reset on `beforeRender`).
+ * Hover drawing truncates without colliding against static labels.
  */
-const drawLabel: NodeLabelDrawingFunction<NodeAttributes, EdgeAttributes> = (
-  context,
-  data,
-  settings
-) => {
-  if (!data.label) return;
-  const { labelSize, labelFont, labelWeight } = settings;
-  const attributes = data as typeof data & {
-    labelColor?: string;
-    halo?: string;
+function createLabelDrawer(): {
+  reset: () => void;
+  draw: NodeLabelDrawingFunction<NodeAttributes, EdgeAttributes>;
+  drawHover: NodeLabelDrawingFunction<NodeAttributes, EdgeAttributes>;
+} {
+  const placed: LabelBox[] = [];
+
+  const paint = (
+    context: CanvasRenderingContext2D,
+    data: Parameters<
+      NodeLabelDrawingFunction<NodeAttributes, EdgeAttributes>
+    >[1],
+    settings: Parameters<
+      NodeLabelDrawingFunction<NodeAttributes, EdgeAttributes>
+    >[2],
+    cull: boolean
+  ) => {
+    if (!data.label) return;
+    const { labelSize, labelFont, labelWeight } = settings;
+    const attributes = data as typeof data & {
+      labelColor?: string;
+      halo?: string;
+    };
+    context.font = `${labelWeight} ${labelSize}px ${labelFont}`;
+    const { text, width } = fitLabel(context, data.label, MAX_LABEL_WIDTH_PX);
+    const x = data.x + data.size + 4;
+    const y = data.y + labelSize / 3;
+
+    if (cull) {
+      const box: LabelBox = {
+        left: x - LABEL_PAD_X,
+        right: x + width + LABEL_PAD_X,
+        top: data.y - labelSize * 0.5 - LABEL_PAD_Y,
+        bottom: data.y + labelSize * 0.5 + LABEL_PAD_Y,
+      };
+      if (placed.some((other) => overlaps(box, other))) return;
+      placed.push(box);
+    }
+
+    if (attributes.halo) {
+      context.lineWidth = 3;
+      context.lineJoin = "round";
+      context.strokeStyle = attributes.halo;
+      context.strokeText(text, x, y);
+    }
+    context.fillStyle =
+      attributes.labelColor ?? settings.labelColor.color ?? "";
+    context.fillText(text, x, y);
   };
-  context.font = `${labelWeight} ${labelSize}px ${labelFont}`;
-  const x = data.x + data.size + 4;
-  const y = data.y + labelSize / 3;
-  if (attributes.halo) {
-    context.lineWidth = 3;
-    context.lineJoin = "round";
-    context.strokeStyle = attributes.halo;
-    context.strokeText(data.label, x, y);
-  }
-  context.fillStyle = attributes.labelColor ?? settings.labelColor.color ?? "";
-  context.fillText(data.label, x, y);
-};
+
+  return {
+    reset() {
+      placed.length = 0;
+    },
+    draw(context, data, settings) {
+      paint(context, data, settings, true);
+    },
+    drawHover(context, data, settings) {
+      paint(context, data, settings, false);
+    },
+  };
+}
 
 /** Everything about the renderer that never changes. Passing the same object
  *  every render matters: a changed `settings` makes a new renderer. */
@@ -130,8 +213,6 @@ const SETTINGS: Partial<Settings<NodeAttributes, EdgeAttributes>> = {
   // The hubs name themselves at the fitted zoom; a set's dot grows past this
   // as the camera closes in, and the grid lets its name in where there is room.
   labelRenderedSizeThreshold: 4,
-  defaultDrawNodeLabel: drawLabel,
-  defaultDrawNodeHover: drawLabel,
 };
 
 /** Whether this browser can make a WebGL context at all, asked once. */
@@ -291,6 +372,15 @@ function Stage({
   onLost: () => void;
 }) {
   const [sigma, setSigma] = useState<Web | null>(null);
+  const labelDrawer = useMemo(() => createLabelDrawer(), []);
+  const settings = useMemo<Partial<Settings<NodeAttributes, EdgeAttributes>>>(
+    () => ({
+      ...SETTINGS,
+      defaultDrawNodeLabel: labelDrawer.draw,
+      defaultDrawNodeHover: labelDrawer.drawHover,
+    }),
+    [labelDrawer]
+  );
   const canvasRef = useRef<HTMLDivElement | null>(null);
   /** What the note is placed against: a span kept over the noted node. The
    *  ref moves it; the state hands it to the note. */
@@ -502,6 +592,7 @@ function Stage({
     };
     const onContextLost = () => onLost();
 
+    sigma.on("beforeRender", labelDrawer.reset);
     sigma.on("enterNode", onEnter);
     sigma.on("leaveNode", onLeave);
     sigma.on("clickNode", onClickNode);
@@ -513,6 +604,7 @@ function Stage({
       canvas.addEventListener("webglcontextlost", onContextLost);
     }
     return () => {
+      sigma.off("beforeRender", labelDrawer.reset);
       sigma.off("enterNode", onEnter);
       sigma.off("leaveNode", onLeave);
       sigma.off("clickNode", onClickNode);
@@ -523,7 +615,7 @@ function Stage({
         canvas.removeEventListener("webglcontextlost", onContextLost);
       }
     };
-  }, [sigma, coarse, paint, syncNote, placeAnchor, onLost]);
+  }, [sigma, coarse, paint, syncNote, placeAnchor, onLost, labelDrawer]);
 
   // The search lights its matches and brings them into frame.
   useEffect(() => {
@@ -618,7 +710,7 @@ function Stage({
         <SigmaContainer<NodeAttributes, EdgeAttributes>
           ref={setSigma}
           graph={graph}
-          settings={SETTINGS}
+          settings={settings}
           // The library's stylesheet is not loaded: it paints the container
           // white. The paper and its grain show through instead.
           className="size-full [&>.sigma-container]:size-full"
