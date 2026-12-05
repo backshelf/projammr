@@ -53,6 +53,19 @@ describe("loadDit", () => {
       .filter((item) => item.length > 0);
     expect(entries.length).toBe(DAWS.length);
   });
+
+  test("docs/agents/dit.md matches actual remote ref paths, notify version, and ABI_VERSION", () => {
+    const doc = readFileSync(
+      new URL("../../../docs/agents/dit.md", import.meta.url),
+      "utf8"
+    );
+    expect(doc).not.toContain("refs/remotes/hub/");
+    expect(doc).toContain("refs/remotes/<set id>/<branch>");
+    expect(doc).toContain("refs/remote/<set id>.json");
+    expect(doc).not.toContain("notify 8.");
+    expect(doc).toContain("notify 9.0.0");
+    expect(doc).toContain(`ABI_VERSION\` (${ABI_VERSION})`);
+  });
 });
 
 describe("Dit.parse", () => {
