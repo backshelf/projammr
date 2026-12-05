@@ -23,7 +23,7 @@ serde_json.workspace = true
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 dit-core = { path = "../dit-core", features = ["test-support"] }
@@ -31,7 +31,7 @@ dit-daw-ableton = { path = "../dit-daw-ableton" }
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
   "Win32_System_Pipes",
