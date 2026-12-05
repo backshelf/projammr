@@ -420,4 +420,28 @@ describe("appearance stylesheet invariants", () => {
       expect(existsSync(resolve(import.meta.dir, target)), target).toBe(true);
     }
   });
+
+  it("gates grain-shift activation to desktop viewports and covers removed toasts under reduced motion", () => {
+    const grainRules = files["atmosphere.css"]!.filter((b) =>
+      b.declarations.animation?.includes("grain-shift")
+    );
+    expect(grainRules.length).toBeGreaterThan(0);
+    for (const rule of grainRules) {
+      expect(rule.context, selectorOf(rule)).toContain(
+        "@media (width >= 768px)"
+      );
+    }
+
+    const reducedRemovedToast = files["motion.css"]!.find(
+      (b) =>
+        b.prelude === "@variant motion-reduce" &&
+        b.context.some(
+          (ctx) =>
+            ctx.includes("[data-sonner-toast].cn-toast") &&
+            ctx.includes('[data-removed="true"]')
+        ) &&
+        b.declarations["transition-property"] === "opacity, height"
+    );
+    expect(reducedRemovedToast).toBeDefined();
+  });
 });

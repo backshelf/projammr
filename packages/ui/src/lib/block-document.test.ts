@@ -53,5 +53,24 @@ describe("block-document", () => {
     expect(isBlankStoredDocument(blocks)).toBe(false);
     expect(isBlankStoredDocument(JSON.stringify(blocks))).toBe(false);
     expect(isBlankStoredDocument("legacy plain text")).toBe(false);
+
+    // Empty stored arrays fall back to a non-empty paragraph block; string and
+    // whitespace-only text nodes are classified accurately.
+    expect<unknown>(parseInitialValue("[]")).toEqual(emptyDocument);
+    expect<unknown>(parseInitialValue([])).toEqual(emptyDocument);
+    expect(isBlankDocument([{ type: "paragraph", content: "hello" }])).toBe(
+      false
+    );
+    expect(isBlankDocument([{ type: "paragraph", content: "   " }])).toBe(true);
+    expect(
+      isBlankDocument([
+        { type: "paragraph", content: [{ type: "text", text: "" }] },
+      ])
+    ).toBe(true);
+    expect(
+      isBlankDocument([
+        { type: "paragraph", content: [{ type: "text", text: "   " }] },
+      ])
+    ).toBe(true);
   });
 });

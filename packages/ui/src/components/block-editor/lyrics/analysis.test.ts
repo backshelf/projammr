@@ -89,6 +89,7 @@ describe("lyrics analysis", () => {
     ]);
     expect(words("a well-worn coat")).toEqual(["a", "well-worn", "coat"]);
     expect(words("don’t")).toEqual(["don't"]);
+    expect(words("café naïve über")).toEqual(["café", "naïve", "über"]);
     expect(lastWord("Don't stop, believin'")).toBe("believin'");
     expect(lastWord("  —  ")).toBeNull();
   });

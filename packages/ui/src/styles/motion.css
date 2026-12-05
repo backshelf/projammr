@@ -532,7 +532,8 @@ body[data-now-playing]
   animation-duration: var(--dur-move);
 }
 
-[data-sonner-toaster] [data-sonner-toast].cn-toast {
+[data-sonner-toaster] [data-sonner-toast].cn-toast,
+[data-sonner-toaster] [data-sonner-toast].cn-toast[data-removed="true"] {
   @variant motion-reduce {
     transition-property: opacity, height;
   }

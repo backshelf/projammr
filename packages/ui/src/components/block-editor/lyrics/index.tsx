@@ -1,7 +1,7 @@
 "use client";
 
 import { useCreateBlockNote, useEditorChange } from "@blocknote/react";
-import { use } from "react";
+import { use, useMemo } from "react";
 import { EditorFrame } from "../frame";
 import { sectionInputRule } from "../section-block";
 import { useBlockDocument } from "../use-document";
@@ -36,11 +36,16 @@ export default function LyricsEditor({
     splitSoftBreaks
   );
 
+  const extensions = useMemo(
+    () => [sectionInputRule, lyricsAnalysis(dictionary)],
+    [dictionary]
+  );
+
   const editor = useCreateBlockNote({
     schema: lyricsSchema,
     initialContent,
     domAttributes: editorDomAttributes(ariaLabel),
-    extensions: [sectionInputRule, lyricsAnalysis(dictionary)],
+    extensions,
     // One string under both keys: BlockNote prints `default` on whichever
     // empty line has the caret and `emptyDocument` on a lone empty block, and
     // the stylesheet keeps only the second, so the two must read alike for the
