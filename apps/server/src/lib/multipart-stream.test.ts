@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { ApiError, jsonErrorHandler } from "./http.js";
@@ -10,6 +12,7 @@ import {
   streamMultipartRequest,
   streamMultipartUpload,
 } from "./multipart-stream.js";
+import { LocalStorageBackend, setStorageBackend } from "./storage.js";
 import { uploadBodyLimit } from "../middleware/body-limit.js";
 import {
   restoreInstancePolicy,
@@ -398,6 +401,37 @@ describe("streamMultipartRequest", () => {
       expect(result.file?.type).toBe("image/png");
     } finally {
       await result.cleanup();
+    }
+  });
+
+  it("stages temporary files inside the active LocalStorageBackend stagingDir()", async () => {
+    const customRoot = await mkdtemp(join(tmpdir(), "projammr-stage-root-"));
+    const backend = new LocalStorageBackend(customRoot);
+    setStorageBackend(backend);
+    try {
+      const boundary = "CustomStage";
+      const raw = buildMultipart(boundary, [
+        {
+          name: "file",
+          filename: "clip.wav",
+          contentType: "audio/wav",
+          data: new Uint8Array([1, 2, 3, 4]),
+        },
+      ]);
+      const result = await streamMultipartRequest(
+        chunkedMultipartRequest(boundary, raw, 32)
+      );
+      try {
+        expect(result.file).not.toBeNull();
+        expect(result.file!.tempPath.startsWith(backend.stagingDir())).toBe(
+          true
+        );
+      } finally {
+        await result.cleanup();
+      }
+    } finally {
+      setStorageBackend(null);
+      await rm(customRoot, { recursive: true, force: true });
     }
   });
 });

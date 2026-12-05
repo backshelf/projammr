@@ -1,11 +1,6 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import {
-  readStoredStream,
-  storageBackend,
-  storedFilePath,
-  storedFileStat,
-} from "./storage.js";
+import { readStoredStream, storageBackend, storedFileStat } from "./storage.js";
 
 /**
  * How a file on disk is handed to the browser. The type is the caller's to
@@ -89,8 +84,9 @@ function storedBody(
 ): BodyInit {
   // On local storage, handing Bun a `BunFile` (or slice) directly lets
   // `Bun.serve` stream via kernel `sendfile(2)` without JS chunk copies.
-  if (storageBackend().kind === "local") {
-    const file = Bun.file(storedFilePath(key));
+  const localPath = storageBackend().localPath?.(key);
+  if (localPath) {
+    const file = Bun.file(localPath);
     return range ? file.slice(range[0], range[1] + 1) : file;
   }
   return readStoredStream(key, range);
@@ -108,6 +104,7 @@ export async function fileResponse(
     size = info.size;
   }
 
+  const isHead = c.req.method === "HEAD";
   const { type, attachment } = options;
   const headers = {
     ...options.headers,
@@ -129,7 +126,7 @@ export async function fileResponse(
   }
   if (range) {
     const [start, end] = range;
-    return new Response(storedBody(key, [start, end]), {
+    return new Response(isHead ? null : storedBody(key, [start, end]), {
       status: 206,
       headers: {
         ...headers,
@@ -139,7 +136,7 @@ export async function fileResponse(
     });
   }
 
-  return new Response(storedBody(key), {
+  return new Response(isHead ? null : storedBody(key), {
     headers: {
       ...headers,
       "Content-Length": String(size),

@@ -1242,6 +1242,7 @@ export async function saveDownload(id: number) {
     .select({
       saveId: saves.id,
       sessionName: sessions.name,
+      daw: sessions.daw,
       contentState: saves.contentState,
     })
     .from(saves)
@@ -1259,6 +1260,7 @@ export async function commitDownload(id: number) {
     .select({
       saveId: commits.saveId,
       sessionName: sessions.name,
+      daw: sessions.daw,
       contentState: saves.contentState,
     })
     .from(commits)
@@ -1275,8 +1277,14 @@ export async function commitDownload(id: number) {
  */
 export async function saveContent(saveId: number) {
   const [save] = await db
-    .select({ tree: saves.tree, side: saves.side, raw: saves.raw })
+    .select({
+      tree: saves.tree,
+      side: saves.side,
+      raw: saves.raw,
+      daw: sessions.daw,
+    })
     .from(saves)
+    .innerJoin(sessions, eq(sessions.id, saves.sessionId))
     .where(eq(saves.id, saveId));
   const linked = await db
     .select({ hash: objects.hash, kind: objects.kind })
@@ -1287,6 +1295,7 @@ export async function saveContent(saveId: number) {
     tree: save?.tree ?? null,
     side: save?.side ?? null,
     raw: save?.raw ?? null,
+    daw: save?.daw ?? null,
     objects: linked,
   };
 }
@@ -1361,19 +1370,53 @@ export const stateRefSchema = z
  * session's DAW capabilities; null when the save or commit is not the
  * session's. A commit stands for the save it names.
  */
-export async function resolveState(sessionId: number, ref: string) {
-  const [kind, rawId] = ref.split(":");
-  const id = Number(rawId);
+const STATE_REF_RE = /^(commit|save):([1-9]\d*)$/;
+const PG_INT4_MAX = 2_147_483_647;
+
+/** Parses a `commit:<id>` or `save:<id>` state reference into a validated positive int4 id. */
+function parseStateRef(
+  ref: string
+): { kind: "commit" | "save"; id: number } | null {
+  const match = STATE_REF_RE.exec(ref);
+  if (!match) return null;
+  const id = Number(match[2]);
+  if (!Number.isSafeInteger(id) || id > PG_INT4_MAX) return null;
+  return { kind: match[1] as "commit" | "save", id };
+}
+
+/**
+ * Resolves a validated `commit:<id>` or `save:<id>` ref within `sessionId`,
+ * returning both metadata and content-storage fields needed by shallow and deep
+ * save diffs. Malformed or out-of-range refs return `null` without hitting SQL.
+ */
+export async function resolveSaveState(sessionId: number, ref: string) {
+  const parsed = parseStateRef(ref);
+  if (!parsed) return null;
+  const fields = {
+    saveId: saves.id,
+    meta: saves.meta,
+    tree: saves.tree,
+    raw: saves.raw,
+    contentState: saves.contentState,
+    unreadable: saves.unreadable,
+  };
   const [row] =
-    kind === "commit"
+    parsed.kind === "commit"
       ? await db
-          .select({ saveId: saves.id, meta: saves.meta })
+          .select(fields)
           .from(commits)
           .innerJoin(saves, eq(saves.id, commits.saveId))
-          .where(and(eq(commits.id, id), eq(commits.sessionId, sessionId)))
+          .where(
+            and(eq(commits.id, parsed.id), eq(commits.sessionId, sessionId))
+          )
       : await db
-          .select({ saveId: saves.id, meta: saves.meta })
+          .select(fields)
           .from(saves)
-          .where(and(eq(saves.id, id), eq(saves.sessionId, sessionId)));
+          .where(and(eq(saves.id, parsed.id), eq(saves.sessionId, sessionId)));
   return row ?? null;
+}
+
+export async function resolveState(sessionId: number, ref: string) {
+  const row = await resolveSaveState(sessionId, ref);
+  return row ? { saveId: row.saveId, meta: row.meta } : null;
 }

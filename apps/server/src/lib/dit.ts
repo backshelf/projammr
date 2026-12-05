@@ -1,5 +1,10 @@
 import { eq, inArray } from "drizzle-orm";
-import type { Daw, DeepDiff, SetMeta } from "@workspace/dit/wasm";
+import {
+  DAWS,
+  type Daw,
+  type DeepDiff,
+  type SetMeta,
+} from "@workspace/dit/wasm";
 import { db } from "../db/index.js";
 import { saveContent } from "../db/queries/commits.js";
 import { objects as objectsTable, saveObjects } from "../db/schema/objects.js";
@@ -277,18 +282,46 @@ export async function deepDiffSaves(
   );
 }
 
+/** Known DAW module id -> project/set file extension (without leading dot). */
+const DAW_FILE_EXTENSIONS: Record<string, string> = {
+  ableton: "als",
+  logic: "logicx",
+  flstudio: "flp",
+  reaper: "rpp",
+  bitwig: "bwproject",
+  cubase: "cpr",
+};
+
+/** True when `daw` is a DAW module compiled into `dit.wasm`. */
+export function isSupportedDaw(daw: string | null | undefined): daw is Daw {
+  return daw != null && (DAWS as readonly string[]).includes(daw);
+}
+
 /**
- * A save's `.als` file, as dit writes it on checkout: a raw save (a file the
+ * File extension (without leading dot) for a DAW module id. Defaults to `"als"`
+ * when no DAW id is recorded and `"bin"` for an unmapped future DAW id.
+ */
+export function dawFileExtension(daw?: string | null): string {
+  if (!daw) return "als";
+  return DAW_FILE_EXTENSIONS[daw] ?? "bin";
+}
+
+/**
+ * A save's set file, as dit writes it on checkout: a raw save (a file the
  * reader could not decode) is its stored file verbatim, reassembled from its
  * chunks when the object is Chunked; any other save is rebuilt from the objects
- * it links, through dit.wasm, and gzipped. Each rebuild takes a fresh module
- * instance and drops it when done, so the memory a large set grows it to is
- * reclaimed rather than kept for the process. Any other save with no content,
- * or an object it needs missing or corrupt, throws, and the caller answers 500
- * rather than a partial set.
+ * it links, through dit.wasm for the save's DAW, and gzipped. Each rebuild
+ * takes a fresh module instance and drops it when done, so the memory a large
+ * set grows it to is reclaimed rather than kept for the process. Any other save
+ * with no content, or an object it needs missing or corrupt, throws, and the
+ * caller answers 500 rather than a partial set.
  */
-export async function saveFile(saveId: number): Promise<Uint8Array> {
-  const { tree, side, raw, objects } = await saveContent(saveId);
+export async function saveFile(
+  saveId: number,
+  dawOverride?: string | null
+): Promise<Uint8Array> {
+  const { tree, side, raw, daw: saveDaw, objects } = await saveContent(saveId);
+  const daw = dawOverride || saveDaw || "ableton";
   if (raw !== null) {
     const rawObject = objects.find((o) => o.hash === raw);
     if (!rawObject) {
@@ -319,8 +352,12 @@ export async function saveFile(saveId: number): Promise<Uint8Array> {
     }
   }
 
+  if (!isSupportedDaw(daw)) {
+    throw new Error(`save ${saveId} uses unsupported DAW "${daw}"`);
+  }
+
   return materialiseInWorker(
-    "ableton",
+    daw,
     buildPack(records),
     Buffer.from(tree, "hex"),
     Buffer.from(side, "hex"),

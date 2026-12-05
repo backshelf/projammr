@@ -18,7 +18,13 @@ export class TaskQueue {
   private readonly idleWaiters: (() => void)[] = [];
   private readonly keyWaiters = new Map<string, (() => void)[]>();
 
-  constructor(private limit: number) {}
+  constructor(private limit: number) {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new RangeError(
+        `TaskQueue concurrency limit must be an integer >= 1, got ${limit}`
+      );
+    }
+  }
 
   /** How many tasks may run at once. */
   get concurrency(): number {
@@ -31,6 +37,11 @@ export class TaskQueue {
    * pending task starts until the running count is under the new limit.
    */
   setConcurrency(limit: number): void {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new RangeError(
+        `TaskQueue concurrency limit must be an integer >= 1, got ${limit}`
+      );
+    }
     this.limit = limit;
     this.drain();
   }
@@ -57,6 +68,7 @@ export class TaskQueue {
     if (index === -1) return false;
     this.pending.splice(index, 1);
     this.release(key);
+    this.notifyIfIdle();
     return true;
   }
 
@@ -97,6 +109,12 @@ export class TaskQueue {
     for (const resolve of waiters) resolve();
   }
 
+  private notifyIfIdle(): void {
+    if (this.size === 0) {
+      for (const resolve of this.idleWaiters.splice(0)) resolve();
+    }
+  }
+
   private drain(): void {
     while (this.active.size < this.limit && this.pending.length > 0) {
       const { key, run } = this.pending.shift()!;
@@ -114,9 +132,7 @@ export class TaskQueue {
         });
     }
 
-    if (this.size === 0) {
-      for (const resolve of this.idleWaiters.splice(0)) resolve();
-    }
+    this.notifyIfIdle();
   }
 }
 

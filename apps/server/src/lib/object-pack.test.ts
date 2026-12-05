@@ -148,4 +148,22 @@ describe("packRecords", () => {
       true
     );
   });
+
+  it("cancels and unlocks the body stream when rejecting early on a malformed record", async () => {
+    let cancelled = false;
+    const badHeader = recordBytes(objectRecord("bad", 6));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(badHeader);
+        controller.enqueue(new Uint8Array(64));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    await expect(collect(stream)).rejects.toBeInstanceOf(HTTPException);
+    expect(cancelled).toBe(true);
+    expect(stream.locked).toBe(false);
+  });
 });

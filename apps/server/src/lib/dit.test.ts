@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 import { loadDit } from "@workspace/dit/wasm";
-import { decodeTreeTextLeafIds, loadTextOnlyPack } from "./dit.js";
+import {
+  dawFileExtension,
+  decodeTreeTextLeafIds,
+  isSupportedDaw,
+  loadTextOnlyPack,
+} from "./dit.js";
 
 const enc = new TextEncoder();
 
@@ -218,5 +223,23 @@ describe("loadTextOnlyPack", () => {
         blobChanged: true,
       }),
     ]);
+  });
+});
+
+describe("dawFileExtension and isSupportedDaw", () => {
+  it("maps known DAWs to their native file extensions and falls back safely", () => {
+    expect(dawFileExtension("ableton")).toBe("als");
+    expect(dawFileExtension("logic")).toBe("logicx");
+    expect(dawFileExtension("flstudio")).toBe("flp");
+    expect(dawFileExtension("reaper")).toBe("rpp");
+    expect(dawFileExtension("bitwig")).toBe("bwproject");
+    expect(dawFileExtension("cubase")).toBe("cpr");
+    expect(dawFileExtension(undefined)).toBe("als");
+    expect(dawFileExtension(null)).toBe("als");
+    expect(dawFileExtension("future-daw")).toBe("bin");
+
+    expect(isSupportedDaw("ableton")).toBe(true);
+    expect(isSupportedDaw("future-daw")).toBe(false);
+    expect(isSupportedDaw(null)).toBe(false);
   });
 });

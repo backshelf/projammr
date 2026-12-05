@@ -34,6 +34,7 @@ export async function mainTips(repoId: number) {
     .select({
       sessionId: sessions.id,
       sessionName: sessions.name,
+      daw: sessions.daw,
       saveId: saves.id,
       contentState: saves.contentState,
       committedAt: commits.committedAt,

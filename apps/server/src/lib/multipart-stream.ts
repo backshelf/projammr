@@ -15,12 +15,7 @@ import {
   uploadLimitBytes,
 } from "./instance-policy.js";
 import { AUDIO_SIGNATURE_BYTES } from "./media.js";
-import {
-  LOCAL_TMP_DIR,
-  STATIC_ROOT,
-  storageBackend,
-  unlinkQuietly,
-} from "./storage.js";
+import { storageBackend, unlinkQuietly } from "./storage.js";
 
 const HEADER_END = Buffer.from("\r\n\r\n");
 const MAX_HEADER_BYTES = 8 * 1024;
@@ -218,13 +213,13 @@ function indexOfBytes(haystack: Uint8Array, needle: Buffer): number {
 }
 
 /**
- * Picks a staging path on the same filesystem as `./static` for local storage
- * so `putFromFile` is an atomic `rename`, or `os.tmpdir()` when storing to S3.
+ * Picks a staging path inside the active backend's staging directory for local
+ * storage, or `os.tmpdir()` when storing to a remote backend such as S3.
  */
 async function createStagingPath(): Promise<string> {
   const id = crypto.randomUUID();
-  if (storageBackend().kind === "local") {
-    const dir = join(STATIC_ROOT, LOCAL_TMP_DIR);
+  const dir = storageBackend().stagingDir?.();
+  if (dir) {
     await mkdir(dir, { recursive: true });
     return join(dir, `upload-${id}.tmp`);
   }

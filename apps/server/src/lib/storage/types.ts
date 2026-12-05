@@ -56,9 +56,14 @@ export interface StorageBackend {
   readBytes(key: string): Promise<Uint8Array>;
   readStream(key: string, range?: ByteRange): ReadableStream<Uint8Array>;
   putBytes(key: string, bytes: Uint8Array, contentType?: string): Promise<void>;
+  /**
+   * Copies or uploads an existing local file at `sourcePath` into storage under
+   * `key` without modifying or deleting `sourcePath`. Callers retain ownership
+   * of `sourcePath` and are responsible for cleaning up temporary files.
+   */
   putFromFile(
     key: string,
-    tempPath: string,
+    sourcePath: string,
     contentType?: string
   ): Promise<void>;
   putObjects(files: { key: string; bytes: Uint8Array }[]): Promise<void>;
@@ -68,6 +73,10 @@ export interface StorageBackend {
     key: string,
     fn: (localPath: string) => Promise<T>
   ): Promise<T>;
+  /** Direct local filesystem path for `key` when the backend stores files locally. */
+  localPath?(key: string): string;
+  /** Local staging directory on the backend's filesystem, when backed by local disk. */
+  stagingDir?(): string;
 }
 
 /** Normalizes an optional S3 key prefix to `""` or `"a/b/"` (no leading slash, single trailing slash). */

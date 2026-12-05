@@ -130,8 +130,8 @@ async function assertMayRead(
   if (user?.isAnonymous) {
     throw new HTTPException(403, { message: "This needs an account" });
   }
-  if (!record) throw new HTTPException(404);
   if (!user) throw new HTTPException(401);
+  if (!record) throw new HTTPException(404);
   if (record.scope === "project") {
     if (
       record.projectId == null ||
@@ -150,7 +150,7 @@ async function assertMayRead(
  * only an admin uploads, and which a signed-out page, a share page's guest, a
  * mail client and a home screen all show, so anyone may have it.
  */
-staticFiles.use("/static/*", async (c) => {
+staticFiles.on(["GET", "HEAD"], "/static/*", async (c) => {
   const record = await getStaticFileByKey(storedKeyOf(c.req.path));
   if (record?.scope !== "instance") {
     await assertMayRead(c.get("user"), record);
@@ -213,3 +213,7 @@ staticFiles.use("/static/*", async (c) => {
     headers,
   });
 });
+
+staticFiles.all("/static/*", (c) =>
+  c.body(null, 405, { Allow: "GET, HEAD, OPTIONS" })
+);

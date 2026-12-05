@@ -127,8 +127,10 @@ describe("static files", () => {
     try {
       const staticPath = servedAt(stray);
 
+      // Unauthenticated callers always get 401 before existence is revealed,
+      // preventing key-existence probing on `/static/*`.
       const anon = await app.request(staticPath);
-      expect(anon.status).toBe(404);
+      expect(anon.status).toBe(401);
 
       const member = await app.request(staticPath, {
         headers: { Cookie: owner.cookie, Origin: trustedOrigin },
@@ -440,5 +442,25 @@ describe("static files", () => {
       headers: { "If-None-Match": etag },
     });
     expect(anon.status).toBe(401);
+  });
+
+  it("answers 405 Method Not Allowed for non-GET/HEAD verbs on /static/*", async () => {
+    requireProject();
+    const asset = await uploadAsset("readonly.jpeg");
+    const staticPath = servedAt(asset.assetPath);
+    const auth = { Cookie: owner.cookie, Origin: trustedOrigin };
+
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const res = await app.request(staticPath, { method, headers: auth });
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
+    }
+
+    const head = await app.request(staticPath, {
+      method: "HEAD",
+      headers: auth,
+    });
+    expect(head.status).toBe(200);
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
   });
 });

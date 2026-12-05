@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -126,6 +127,9 @@ describe("LocalStorageBackend", () => {
       expect(await backend.readBytes("assets/moved.bin")).toEqual(
         new Uint8Array([42, 43, 44])
       );
+      // putFromFile is non-destructive across both Local and S3 backends so
+      // callers own temp-file cleanup uniformly.
+      expect(existsSync(staged)).toBe(true);
 
       const resolved = await backend.withLocalFile(
         "assets/moved.bin",

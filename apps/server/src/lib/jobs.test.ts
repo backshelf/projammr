@@ -155,4 +155,46 @@ describe("TaskQueue", () => {
       errors.mockRestore();
     }
   });
+
+  it("rejects non-positive or non-integer concurrency limits in constructor and setConcurrency", () => {
+    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new TaskQueue(bad)).toThrow(RangeError);
+    }
+
+    const queue = new TaskQueue(2);
+    for (const bad of [0, -2, 2.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => queue.setConcurrency(bad)).toThrow(RangeError);
+    }
+    expect(queue.concurrency).toBe(2);
+  });
+
+  it("resolves idle() when removing pending tasks empties the queue", async () => {
+    const queue = new TaskQueue(1);
+    const blocker = deferred();
+    const skipped = mock(async () => {});
+
+    queue.enqueue("blocker", () => blocker.promise);
+    queue.enqueue("pending", skipped);
+
+    let idleResolved = false;
+    const idlePromise = queue.idle().then(() => {
+      idleResolved = true;
+    });
+
+    expect(queue.remove("pending")).toBe(true);
+    await flush();
+    expect(idleResolved).toBe(false);
+
+    blocker.settle();
+    await idlePromise;
+    expect(idleResolved).toBe(true);
+    expect(skipped).not.toHaveBeenCalled();
+
+    // Direct remove() when only pending items remain (e.g. a queued task
+    // removed before active finishes or after queue drops to empty) must
+    // also notify idle waiters.
+    const emptyIdle = queue.idle();
+    await emptyIdle;
+    expect(queue.size).toBe(0);
+  });
 });

@@ -9,7 +9,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { errorFields, log } from "../log.js";
 import {
   type ByteRange,
@@ -142,6 +142,14 @@ export class LocalStorageBackend implements StorageBackend {
     return `${this.root}/${key}`;
   }
 
+  localPath(key: string): string {
+    return this.pathOf(key);
+  }
+
+  stagingDir(): string {
+    return join(this.root, LOCAL_TMP_DIR);
+  }
+
   exists(key: string): Promise<boolean> {
     return Bun.file(this.pathOf(key)).exists();
   }
@@ -166,15 +174,19 @@ export class LocalStorageBackend implements StorageBackend {
     await writeFile(dest, bytes);
   }
 
-  async putFromFile(key: string, tempPath: string): Promise<void> {
+  async putFromFile(key: string, sourcePath: string): Promise<void> {
     const dest = this.pathOf(key);
     await mkdir(dirname(dest), { recursive: true });
+    // Stage to a sibling temporary file and atomically rename into place so
+    // `sourcePath` is never destroyed (matching S3StorageBackend.putFromFile)
+    // and partial copies are never visible at `dest`.
+    const staged = `${dest}.tmp-${crypto.randomUUID()}`;
     try {
-      await rename(tempPath, dest);
+      await copyFile(sourcePath, staged);
+      await rename(staged, dest);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-      await copyFile(tempPath, dest);
-      await unlinkQuietly(tempPath);
+      await unlinkQuietly(staged);
+      throw error;
     }
   }
 

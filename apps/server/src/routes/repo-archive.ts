@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import type { AuthedEnv } from "../auth.js";
 import { mainTips, repoName } from "../db/queries/archives.js";
 import { archiveEntries } from "../lib/archive.js";
+import { dawFileExtension } from "../lib/dit.js";
 import { describer, errors, idParam } from "../lib/http.js";
 import { contentDisposition } from "../lib/serve-file.js";
 import { streamOf } from "../lib/stream.js";
@@ -59,7 +60,7 @@ export function repoArchiveRoutes(): Hono<AuthedEnv> {
 
       const entries = archiveEntries(
         tips.map((tip) => ({
-          fileName: `${tip.sessionName}.als`,
+          fileName: `${tip.sessionName}.${dawFileExtension(tip.daw)}`,
           saveId: tip.saveId,
           committedAt: tip.committedAt,
         }))

@@ -49,5 +49,20 @@ export function byteReader(stream: ReadableStream<Uint8Array>) {
     return out;
   }
 
-  return { read };
+  let closed = false;
+
+  async function close(): Promise<void> {
+    if (closed) return;
+    closed = true;
+    pending.length = 0;
+    buffered = 0;
+    offset = 0;
+    try {
+      if (!ended) await reader.cancel().catch(() => {});
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  return { read, close };
 }

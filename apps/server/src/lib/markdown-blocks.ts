@@ -88,6 +88,25 @@ function indexOfUnescaped(line: string, token: string, from: number): number {
 
 const unescape = (text: string) => text.replace(/\\(.)/g, "$1");
 
+const ALLOWED_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
+const LINK_SCHEME_PREFIX = /^([a-z][a-z0-9+.-]*:)/i;
+
+/**
+ * Allows only `http:`, `https:`, `mailto:`, and relative URLs in Markdown links.
+ * Control characters and whitespace are stripped before inspecting any scheme
+ * prefix so obfuscated payloads like `java\tscript:` cannot bypass the check.
+ */
+function isAllowedLinkHref(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  // eslint-disable-next-line no-control-regex
+  const normalized = trimmed.replace(/[\x00-\x20]+/g, "");
+  if (normalized.startsWith("//")) return false;
+  const match = LINK_SCHEME_PREFIX.exec(normalized);
+  if (!match) return true;
+  return ALLOWED_LINK_SCHEMES.has(match[1]!.toLowerCase());
+}
+
 /**
  * Parses one line's inline markup into styled runs. Marks toggle; an
  * unmatched opener is literal text, and so is an empty code span, so a
@@ -129,11 +148,16 @@ function parseInline(line: string, initial: Styles = {}): Inline[] {
         const content = parseInline(line.slice(i + 1, close), open).filter(
           isRun
         );
-        out.push({
-          type: "link",
-          href: unescape(line.slice(close + 2, end)),
-          content: mergeRuns(content),
-        });
+        const href = unescape(line.slice(close + 2, end));
+        if (isAllowedLinkHref(href)) {
+          out.push({
+            type: "link",
+            href,
+            content: mergeRuns(content),
+          });
+        } else {
+          out.push(...mergeRuns(content));
+        }
         i = end + 1;
         continue;
       }

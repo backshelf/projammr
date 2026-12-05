@@ -1,7 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { fileResponse } from "./serve-file.js";
 import {
+  LocalStorageBackend,
   setStorageBackend,
   type ByteRange,
   type StorageBackend,
@@ -58,7 +62,7 @@ describe("fileResponse", () => {
 
   function makeApp() {
     const app = new Hono();
-    app.get("/file/:key{.*}", (c) =>
+    app.on(["GET", "HEAD"], "/file/:key{.*}", (c) =>
       fileResponse(c, c.req.param("key"), {
         type: "audio/wav",
         filename: c.req.query("name") ?? "track.wav",
@@ -137,5 +141,50 @@ describe("fileResponse", () => {
     expect(res.headers.get("content-disposition")).toBe(
       `attachment; filename="Mix _ Final.wav"; filename*=UTF-8''Mix%20%E2%80%94%20Final.wav`
     );
+  });
+
+  it("answers HEAD requests with headers only and never opens a storage stream", async () => {
+    const backend = memoryBackend({
+      "assets/a.wav": new TextEncoder().encode("0123456789"),
+    }) as StorageBackend & { rangesRequested: (ByteRange | undefined)[] };
+    setStorageBackend(backend);
+    const app = makeApp();
+
+    const headFull = await app.request("/file/assets/a.wav", {
+      method: "HEAD",
+    });
+    expect(headFull.status).toBe(200);
+    expect(headFull.headers.get("content-length")).toBe("10");
+    expect((await headFull.arrayBuffer()).byteLength).toBe(0);
+
+    const headRange = await app.request("/file/assets/a.wav", {
+      method: "HEAD",
+      headers: { Range: "bytes=2-5" },
+    });
+    expect(headRange.status).toBe(206);
+    expect(headRange.headers.get("content-range")).toBe("bytes 2-5/10");
+    expect(headRange.headers.get("content-length")).toBe("4");
+    expect((await headRange.arrayBuffer()).byteLength).toBe(0);
+
+    expect(backend.rangesRequested).toEqual([]);
+  });
+
+  it("serves directly from a custom-root LocalStorageBackend via localPath()", async () => {
+    const root = await mkdtemp(join(tmpdir(), "projammr-serve-custom-"));
+    try {
+      const backend = new LocalStorageBackend(root);
+      await backend.putBytes(
+        "assets/custom.wav",
+        new TextEncoder().encode("custom-root-bytes")
+      );
+      setStorageBackend(backend);
+
+      const res = await makeApp().request("/file/assets/custom.wav");
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("custom-root-bytes");
+    } finally {
+      setStorageBackend(null);
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

@@ -42,4 +42,27 @@ describe("byteReader", () => {
 
     await expect(read(2)).rejects.toThrow("over the limit");
   });
+
+  it("cancels and unlocks the stream on close() and tolerates repeated close() calls", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(Uint8Array.from([1, 2, 3, 4]));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const { read, close } = byteReader(stream);
+
+    expect(bytes(await read(2))).toEqual([1, 2]);
+    expect(stream.locked).toBe(true);
+
+    await close();
+    expect(cancelled).toBe(true);
+    expect(stream.locked).toBe(false);
+
+    // Idempotent second close does not throw.
+    await close();
+  });
 });

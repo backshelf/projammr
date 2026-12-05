@@ -115,33 +115,37 @@ export async function* packRecords(
   body: ReadableStream<Uint8Array> | null
 ): AsyncGenerator<PackRecord> {
   if (!body) return;
-  const { read } = byteReader(body);
+  const { read, close } = byteReader(body);
 
-  for (;;) {
-    const header = await read(HEADER_BYTES);
-    if (header.length === 0) return;
-    if (header.length < HEADER_BYTES) throw truncated();
+  try {
+    for (;;) {
+      const header = await read(HEADER_BYTES);
+      if (header.length === 0) return;
+      if (header.length < HEADER_BYTES) throw truncated();
 
-    const hash = Buffer.from(header.subarray(0, ID_BYTES)).toString("hex");
-    const kind = header[ID_BYTES]!;
-    const length = new DataView(
-      header.buffer,
-      header.byteOffset,
-      header.byteLength
-    ).getUint32(ID_BYTES + 1, true);
+      const hash = Buffer.from(header.subarray(0, ID_BYTES)).toString("hex");
+      const kind = header[ID_BYTES]!;
+      const length = new DataView(
+        header.buffer,
+        header.byteOffset,
+        header.byteLength
+      ).getUint32(ID_BYTES + 1, true);
 
-    if (length > MAX_OBJECT_BYTES) throw tooLarge();
-    if (!isObjectKind(kind)) {
-      throw new HTTPException(400, {
-        message: `Object ${hash} has an unknown kind: ${kind}`,
-      });
+      if (length > MAX_OBJECT_BYTES) throw tooLarge();
+      if (!isObjectKind(kind)) {
+        throw new HTTPException(400, {
+          message: `Object ${hash} has an unknown kind: ${kind}`,
+        });
+      }
+
+      const frame = await read(length);
+      if (frame.length < length) throw truncated();
+
+      const verifiedFrame = await verifyFrame(hash, kind, frame);
+
+      yield { hash, kind, frame: verifiedFrame };
     }
-
-    const frame = await read(length);
-    if (frame.length < length) throw truncated();
-
-    const verifiedFrame = await verifyFrame(hash, kind, frame);
-
-    yield { hash, kind, frame: verifiedFrame };
+  } finally {
+    await close();
   }
 }

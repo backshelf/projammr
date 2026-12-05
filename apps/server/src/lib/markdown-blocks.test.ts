@@ -265,4 +265,74 @@ describe("markdown round trip", () => {
       "## Title\n\nchild"
     );
   });
+
+  it("allows http, https, mailto, and relative link schemes while stripping unsafe schemes to plain text", () => {
+    const parse = (md: string) => withoutIds(markdownToBlocks(md, "document"));
+
+    // Allowed schemes stay links.
+    expect(
+      parse(
+        "[web](https://example.com) [plain](http://example.com) [mail](mailto:a@b.test) [rel](/tracks/1) [hash](#verse) [dot](./a)"
+      )
+    ).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [
+          {
+            type: "link",
+            href: "https://example.com",
+            content: [text("web")],
+          },
+          text(" "),
+          {
+            type: "link",
+            href: "http://example.com",
+            content: [text("plain")],
+          },
+          text(" "),
+          {
+            type: "link",
+            href: "mailto:a@b.test",
+            content: [text("mail")],
+          },
+          text(" "),
+          { type: "link", href: "/tracks/1", content: [text("rel")] },
+          text(" "),
+          { type: "link", href: "#verse", content: [text("hash")] },
+          text(" "),
+          { type: "link", href: "./a", content: [text("dot")] },
+        ],
+        children: [],
+      },
+    ]);
+
+    // Unsafe or obfuscated schemes degrade to plain text runs without a link node.
+    for (const unsafe of [
+      "[click](javascript:void_0)",
+      "[click](JAVASCRIPT:void_0)",
+      "[click](java\tscript:void_0)",
+      "[click](data:text/html,<script>x</script>)",
+      "[click](vbscript:msgbox)",
+      "[click](//evil.example/phish)",
+    ]) {
+      const blocks = parse(unsafe);
+      expect(blocks).toEqual([
+        {
+          type: "paragraph",
+          props: {},
+          content: [text("click")],
+          children: [],
+        },
+      ]);
+    }
+
+    // Even nested-paren payloads never emit a link node.
+    const nested = markdownToBlocks("[click](javascript:alert(1))", "document");
+    expect(
+      (nested[0]?.content as { type: string }[]).some(
+        (node) => node.type === "link"
+      )
+    ).toBe(false);
+  });
 });

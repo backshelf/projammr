@@ -7,6 +7,7 @@ import {
   commitRecordSchema,
 } from "../db/queries/commits.js";
 import { archiveEntries } from "../lib/archive.js";
+import { dawFileExtension } from "../lib/dit.js";
 import { describer, errors, idParam, json, respond } from "../lib/http.js";
 import { contentDisposition } from "../lib/serve-file.js";
 import {
@@ -103,7 +104,7 @@ export function commitRoutes(): Hono<AuthedEnv> {
       const file = await setFile("commit", id, commit);
       const entries = archiveEntries([
         {
-          fileName: `${commit.sessionName}.als`,
+          fileName: `${commit.sessionName}.${dawFileExtension(commit.daw)}`,
           saveId: commit.saveId,
           file,
         },
