@@ -38,33 +38,59 @@ import { useMemo } from "react";
  * does: `ctx` while the page is unchanged, the definition's parts while their
  * members are, and the assembled set while all of those are.
  */
-export function EntityTable<K extends TableEntityKind>(
-  props: EntityTableProps<K>
-) {
-  const { kind, projectId } = props;
+export function EntityTable<K extends TableEntityKind>({
+  kind,
+  rows,
+  rowCount,
+  pageSize,
+  facets,
+  groups,
+  projectId,
+  statuses,
+  projectLabels,
+  priorityLevels,
+  relationTypes,
+  customFields,
+  savedViews: initialSavedViews,
+  me,
+  embedded,
+  scope,
+}: EntityTableProps<K>) {
   const definition = entityTable(kind);
   const entity = entityModule(kind);
   const canEdit = useProjectRole()?.can("editor") ?? true;
-  // Loads follow page 1's own size (`props.pageSize`); the setting only
-  // stands in where the rows came without one.
+  // Loads follow page 1's own size (`pageSize`); the setting only stands in
+  // where the rows came without one.
   const rowsPerLoad = useSetting("tables.rowsPerLoad");
   const pinnedIdentityColumn = useSetting("tables.pinnedIdentityColumn");
 
   const ctx: EntityTableContext<K> = useMemo(
     () => ({
       projectId,
-      embedded: props.embedded ?? false,
+      embedded: embedded ?? false,
       canEdit,
-      statuses: props.statuses ?? EMPTY_LIST,
-      projectLabels: props.projectLabels ?? EMPTY_LIST,
-      priorityLevels: props.priorityLevels ?? EMPTY_LIST,
-      relationTypes: props.relationTypes ?? EMPTY_LIST,
-      customFields: props.customFields ?? EMPTY_LIST,
-      scope: props.scope,
-      facets: props.facets,
-      rows: props.rows,
+      statuses: statuses ?? EMPTY_LIST,
+      projectLabels: projectLabels ?? EMPTY_LIST,
+      priorityLevels: priorityLevels ?? EMPTY_LIST,
+      relationTypes: relationTypes ?? EMPTY_LIST,
+      customFields: customFields ?? EMPTY_LIST,
+      scope,
+      facets,
+      rows,
     }),
-    [projectId, canEdit, props]
+    [
+      projectId,
+      embedded,
+      canEdit,
+      statuses,
+      projectLabels,
+      priorityLevels,
+      relationTypes,
+      customFields,
+      scope,
+      facets,
+      rows,
+    ]
   );
 
   // Unconditional: a mounted table's kind never changes, so the definition
@@ -76,8 +102,8 @@ export function EntityTable<K extends TableEntityKind>(
   const savedViews = useSavedViews(
     projectId,
     kind,
-    props.savedViews,
-    props.me ?? ""
+    initialSavedViews,
+    me ?? ""
   );
 
   // Assembling is pure, but the props it builds are read by the `DataTable`
@@ -90,7 +116,24 @@ export function EntityTable<K extends TableEntityKind>(
         parts,
         mutations,
         savedViews,
-        props,
+        props: {
+          kind,
+          rows,
+          rowCount,
+          pageSize,
+          facets,
+          groups,
+          projectId,
+          statuses,
+          projectLabels,
+          priorityLevels,
+          relationTypes,
+          customFields,
+          savedViews: initialSavedViews,
+          me,
+          embedded,
+          scope,
+        },
         rowsPerLoad,
         pinnedIdentityColumn,
       }),
@@ -100,13 +143,28 @@ export function EntityTable<K extends TableEntityKind>(
       parts,
       mutations,
       savedViews,
-      props,
+      kind,
+      rows,
+      rowCount,
+      pageSize,
+      facets,
+      groups,
+      projectId,
+      statuses,
+      projectLabels,
+      priorityLevels,
+      relationTypes,
+      customFields,
+      initialSavedViews,
+      me,
+      embedded,
+      scope,
       rowsPerLoad,
       pinnedIdentityColumn,
     ]
   );
 
-  return props.embedded ? (
+  return embedded ? (
     <EmbeddedEntityTable<K> {...tableProps} />
   ) : (
     <PageEntityTable<K> {...tableProps} />

@@ -1,0 +1,472 @@
+"use client";
+
+import { RecordSleeve, SearchIconSlot } from "@/components/art/RecordSleeve";
+import { emptyQueryGroups } from "@/components/command-palette/empty-groups";
+import {
+  searchResultKey,
+  type PaletteRecents,
+  type SearchScopeId,
+} from "@/components/command-palette/local-search";
+import {
+  actionGroups,
+  SEARCH_LIMIT,
+  type PaletteCommand,
+  type PlayTarget,
+} from "@/components/command-palette/palette-types";
+import {
+  CollectionSearchRow,
+  NoteSearchRow,
+  PlayableRow,
+  SettingSearchRow,
+  StudioSearchRow,
+  TrackSearchRow,
+} from "@/components/command-palette/SearchRows";
+import type { SettingResult } from "@/components/command-palette/settings-results";
+import type { TabQuickJump } from "@/components/command-palette/tab-shortcuts";
+import type { SearchResult } from "@/components/command-palette/use-search";
+import type { ListedCommand } from "@/components/commands/types";
+import type { PaletteEmptyGroup } from "@/lib/policies/shell";
+import type { ParsedRoute } from "@/lib/route-parser";
+import { noteHref } from "@/lib/utils";
+import { Disc } from "@backshelf/icons";
+import {
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
+  CommandShortcut,
+} from "@workspace/ui/components/command";
+import { Fragment, type ReactNode } from "react";
+
+type PaletteEmptyViewProps = {
+  effectiveScope: SearchScopeId;
+  projectId: number | undefined;
+  recents: PaletteRecents | undefined;
+  listedRecents: PaletteRecents | undefined;
+  recentCollections: NonNullable<PaletteRecents["collections"]>;
+  recentTracks: NonNullable<PaletteRecents["tracks"]>;
+  recentSessions: NonNullable<PaletteRecents["sessions"]>;
+  paletteCommands: readonly PaletteCommand[];
+  paletteEmptyGroups: readonly PaletteEmptyGroup[];
+  quickJumps: readonly TabQuickJump[];
+  settings: readonly SettingResult[];
+  canPlay: boolean;
+  commandShortcut: (command: ListedCommand) => ReactNode;
+  onGo: (href: string) => void;
+  onSelectRoute: (route: ParsedRoute) => void;
+  onOpenResult: (result: SearchResult) => void;
+  onRunCommand: (command: PaletteCommand) => void;
+  onPlay: (target: PlayTarget) => void;
+};
+
+export function PaletteEmptyView({
+  effectiveScope,
+  projectId,
+  recents,
+  listedRecents,
+  recentCollections,
+  recentTracks,
+  recentSessions,
+  paletteCommands,
+  paletteEmptyGroups,
+  quickJumps,
+  settings,
+  canPlay,
+  commandShortcut,
+  onGo,
+  onSelectRoute,
+  onOpenResult,
+  onRunCommand,
+  onPlay,
+}: PaletteEmptyViewProps) {
+  const emptyQueryActions = paletteCommands.filter(
+    (command) => !command.palette.hidden
+  );
+  const emptyQuery = emptyQueryGroups(paletteEmptyGroups, {
+    actions: emptyQueryActions.length,
+    "recent-tracks": recentTracks.length,
+    "recent-sessions": recentSessions.length,
+  });
+
+  const emptyGroup: Record<PaletteEmptyGroup, ReactNode> = {
+    actions: actionGroups(emptyQueryActions).map(([group, groupCommands]) => (
+      <CommandGroup key={group} heading={group}>
+        {groupCommands.map((command) => (
+          <CommandItem
+            key={command.id}
+            value={command.id}
+            onSelect={() => onRunCommand(command)}
+          >
+            <SearchIconSlot>
+              <command.palette.icon />
+            </SearchIconSlot>
+            <span className="truncate">{command.label}</span>
+            {commandShortcut(command)}
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    )),
+    "recent-tracks": (
+      <CommandGroup heading="Recent tracks">
+        {recentTracks.map((track) => {
+          const itemValue = `recent-track-${track.id}`;
+          const meta = [
+            track.artists?.length ? track.artists.join(", ") : null,
+            track.collectionTitle,
+            track.bpm ? `${track.bpm} BPM` : null,
+            track.musicalKey,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <PlayableRow
+              key={itemValue}
+              playLabel={`Play ${track.title}`}
+              onPlay={
+                canPlay
+                  ? () =>
+                      onPlay({
+                        kind: "track",
+                        id: track.id,
+                        title: track.title,
+                      })
+                  : undefined
+              }
+            >
+              <CommandItem
+                value={itemValue}
+                onSelect={() =>
+                  onSelectRoute({ kind: "track", trackId: track.id })
+                }
+                className={canPlay ? "pr-10" : undefined}
+              >
+                <RecordSleeve artwork={track.artwork} kind="track" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">
+                    {track.title}
+                  </span>
+                  {meta && (
+                    <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
+                      {meta}
+                    </span>
+                  )}
+                </span>
+              </CommandItem>
+            </PlayableRow>
+          );
+        })}
+      </CommandGroup>
+    ),
+    "recent-sessions": (
+      <CommandGroup heading="Recent sessions">
+        {recentSessions.map((session) => {
+          const meta = [session.daw, session.trackTitle]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <CommandItem
+              key={`recent-session-${session.id}`}
+              value={`recent-session-${session.id}`}
+              onSelect={() =>
+                onSelectRoute({
+                  kind: "session",
+                  sessionId: session.id,
+                  trackId: session.trackId ?? undefined,
+                })
+              }
+            >
+              <SearchIconSlot>
+                <Disc />
+              </SearchIconSlot>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-ink">{session.name}</span>
+                {meta && (
+                  <span className="block truncate font-mono text-micro text-ink-soft">
+                    {meta}
+                  </span>
+                )}
+              </span>
+            </CommandItem>
+          );
+        })}
+      </CommandGroup>
+    ),
+  };
+
+  if (effectiveScope === "collections") {
+    const cols = listedRecents?.collections ?? [];
+    if (cols.length === 0) {
+      return <CommandEmpty>No collections in this project</CommandEmpty>;
+    }
+    return (
+      <CommandGroup heading="Collections">
+        {cols.slice(0, SEARCH_LIMIT).map((col) => {
+          const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
+          const year = col.releaseDate?.slice(0, 4);
+          const result: SearchResult = {
+            type: "collection",
+            id: col.id,
+            title: col.title,
+            subtitle: year ? `${count} · ${year}` : count,
+            projectId: projectId ?? 0,
+            matchedField: "title",
+            status: col.status ?? null,
+            trackCount: col.trackCount,
+            image: col.artwork ?? null,
+            archived: false,
+            score: 1,
+          };
+          const val = searchResultKey(result);
+          return (
+            <CollectionSearchRow
+              key={val}
+              value={val}
+              result={result}
+              onSelect={() => onOpenResult(result)}
+              onPlay={
+                canPlay
+                  ? () =>
+                      onPlay({
+                        kind: "collection",
+                        id: col.id,
+                        title: col.title,
+                      })
+                  : undefined
+              }
+            />
+          );
+        })}
+      </CommandGroup>
+    );
+  }
+
+  if (effectiveScope === "tracks") {
+    const all = listedRecents?.indexTracks ?? recentTracks;
+    if (all.length === 0) {
+      return <CommandEmpty>No tracks in this project</CommandEmpty>;
+    }
+    return (
+      <CommandGroup heading="Tracks">
+        {all.slice(0, SEARCH_LIMIT).map((track) => {
+          const result: SearchResult = {
+            type: "track",
+            id: track.id,
+            title: track.title,
+            subtitle: [
+              track.artists?.length ? track.artists.join(", ") : null,
+              track.collectionTitle,
+              track.bpm ? `${track.bpm} BPM` : null,
+              track.musicalKey,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            projectId: projectId ?? 0,
+            matchedField: "title",
+            status: track.status ?? null,
+            artists: track.artists,
+            bpm: track.bpm ?? null,
+            musicalKey: track.musicalKey ?? null,
+            image: track.artwork ?? null,
+            archived: Boolean(track.archived),
+            score: 1,
+          };
+          const val = searchResultKey(result);
+          return (
+            <TrackSearchRow
+              key={val}
+              value={val}
+              result={result}
+              onSelect={() => onOpenResult(result)}
+              onPlay={
+                canPlay
+                  ? () =>
+                      onPlay({
+                        kind: "track",
+                        id: track.id,
+                        title: track.title,
+                      })
+                  : undefined
+              }
+            />
+          );
+        })}
+      </CommandGroup>
+    );
+  }
+
+  if (effectiveScope === "studio") {
+    const sessions = listedRecents?.indexSessions ?? recentSessions;
+    const repos = listedRecents?.repos ?? [];
+    if (sessions.length === 0 && repos.length === 0) {
+      return (
+        <CommandEmpty>
+          Type to search sessions, repos, commits, plugins, or samples
+        </CommandEmpty>
+      );
+    }
+    return (
+      <CommandGroup heading="Studio">
+        {sessions.slice(0, 10).map((session) => {
+          const result: SearchResult = {
+            type: "session",
+            id: session.id,
+            title: session.name,
+            subtitle: [session.daw, session.trackTitle]
+              .filter(Boolean)
+              .join(" · "),
+            projectId: projectId ?? 0,
+            matchedField: "name",
+            trackId: session.trackId,
+            image: session.artwork ?? null,
+            archived: Boolean(session.archived),
+            score: 1,
+          };
+          const val = searchResultKey(result);
+          return (
+            <StudioSearchRow
+              key={val}
+              value={val}
+              result={result}
+              onSelect={() => onOpenResult(result)}
+            />
+          );
+        })}
+        {repos.slice(0, 6).map((repo) => {
+          const result: SearchResult = {
+            type: "repo",
+            id: repo.id,
+            title: repo.name,
+            subtitle: "Repository",
+            projectId: projectId ?? 0,
+            matchedField: "name",
+            image: null,
+            archived: false,
+            score: 1,
+          };
+          const val = searchResultKey(result);
+          return (
+            <StudioSearchRow
+              key={val}
+              value={val}
+              result={result}
+              onSelect={() => onOpenResult(result)}
+            />
+          );
+        })}
+      </CommandGroup>
+    );
+  }
+
+  if (effectiveScope === "notes") {
+    const notes = recents?.notes ?? [];
+    if (notes.length === 0) {
+      return (
+        <CommandEmpty>Type to search comments, notes, or assets</CommandEmpty>
+      );
+    }
+    return (
+      <CommandGroup heading="Notebook">
+        {notes.slice(0, 15).map((note) => (
+          <NoteSearchRow
+            key={`note-${note.id}`}
+            value={`note-${note.id}`}
+            note={note}
+            onSelect={() => onGo(noteHref(note.id))}
+          />
+        ))}
+      </CommandGroup>
+    );
+  }
+
+  if (effectiveScope === "commands") {
+    return (
+      <>
+        {emptyGroup.actions}
+        {settings.length > 0 && (
+          <CommandGroup heading="Settings">
+            {settings.slice(0, 12).map((setting) => (
+              <SettingSearchRow
+                key={`setting-${setting.key}`}
+                value={`setting-${setting.key}`}
+                setting={setting}
+                onSelect={() => onGo(setting.href)}
+              />
+            ))}
+          </CommandGroup>
+        )}
+      </>
+    );
+  }
+
+  // Default `all` empty state
+  return (
+    <>
+      {emptyQuery.none &&
+        quickJumps.length === 0 &&
+        recentCollections.length === 0 && (
+          <CommandEmpty>Type to search this project</CommandEmpty>
+        )}
+      {quickJumps.length > 0 && (
+        <CommandGroup heading="Quick jump">
+          {quickJumps.map((jump) => (
+            <CommandItem
+              key={`quick-jump-${jump.id}`}
+              value={`quick-jump-${jump.id}`}
+              onSelect={() => onGo(jump.href)}
+            >
+              <SearchIconSlot>
+                <jump.icon />
+              </SearchIconSlot>
+              <span className="truncate">{jump.label}</span>
+              <CommandShortcut>{jump.hint}</CommandShortcut>
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      )}
+      {recentCollections.length > 0 && (
+        <CommandGroup heading="Collections">
+          {recentCollections.map((col) => {
+            const itemValue = `recent-collection-${col.id}`;
+            const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
+            return (
+              <PlayableRow
+                key={itemValue}
+                playLabel={`Play ${col.title}`}
+                onPlay={
+                  canPlay
+                    ? () =>
+                        onPlay({
+                          kind: "collection",
+                          id: col.id,
+                          title: col.title,
+                        })
+                    : undefined
+                }
+              >
+                <CommandItem
+                  value={itemValue}
+                  onSelect={() =>
+                    onSelectRoute({ kind: "collection", collectionId: col.id })
+                  }
+                  className={canPlay ? "pr-10" : undefined}
+                >
+                  <RecordSleeve artwork={col.artwork} kind="collection" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-ink">
+                      {col.title}
+                    </span>
+                    <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
+                      {count}
+                    </span>
+                  </span>
+                </CommandItem>
+              </PlayableRow>
+            );
+          })}
+        </CommandGroup>
+      )}
+      {emptyQuery.groups.map((group) => (
+        <Fragment key={group}>{emptyGroup[group]}</Fragment>
+      ))}
+    </>
+  );
+}

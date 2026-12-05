@@ -437,4 +437,39 @@ describe("CommandPalette", () => {
 
     expect(screen.queryByText("Type a track to search for…")).toBeNull();
   });
+
+  it("plays a highlighted track on Ctrl+Enter in empty-query Tracks scope", async () => {
+    renderPalette({
+      recents: {
+        projectId: 1,
+        canEdit: true,
+        allTracks: [],
+        tracks: [],
+        sessions: [],
+        collections: [],
+        indexTracks: [{ id: 101, title: "Solstice Drift", archived: false }],
+      },
+    });
+
+    const input = await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
+    );
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /^Tracks/ }));
+    });
+    expect(await screen.findByText("Solstice Drift")).toBeTruthy();
+
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    });
+
+    await waitFor(() => {
+      expect(trackToPlayableMock).toHaveBeenCalledWith(
+        101,
+        expect.anything(),
+        "Solstice Drift"
+      );
+      expect(playNowMock).toHaveBeenCalledTimes(1);
+    });
+  });
 });
