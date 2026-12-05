@@ -85,9 +85,19 @@ export const RegisterForm = ({
   const onSubmit = async (data: RegisterValues) => {
     setFormError(null);
 
-    const result = submit
-      ? await submit(data)
-      : await signUpWithClient(client, data);
+    let result: AuthSubmitResult;
+    try {
+      result = submit
+        ? await submit(data)
+        : await signUpWithClient(client, data);
+    } catch (err) {
+      setFormError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not create your account. Please try again."
+      );
+      return;
+    }
 
     if ("error" in result) {
       setFormError(result.error);

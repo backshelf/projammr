@@ -76,9 +76,19 @@ export const LoginForm = ({
   const onSubmit = async (data: z.infer<typeof loginSchema>) => {
     setFormError(null);
 
-    const result = submit
-      ? await submit(data)
-      : await signInWithClient(client, data);
+    let result: AuthSubmitResult;
+    try {
+      result = submit
+        ? await submit(data)
+        : await signInWithClient(client, data);
+    } catch (err) {
+      setFormError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not sign in. Please try again."
+      );
+      return;
+    }
 
     if ("error" in result) {
       setFormError(result.error);
