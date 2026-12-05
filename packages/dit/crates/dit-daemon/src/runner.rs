@@ -20,7 +20,7 @@ use crate::Clock;
 use crate::beat::{Beat, HubPulse, Report};
 use crate::daemon::{Config, Daemon};
 use crate::event::{DaemonEvent, Input};
-use crate::fswatch::{FsEvent, Fswatch};
+use crate::fswatch::{FsError, FsEvent, Fswatch};
 use crate::queue::{Phase, Queue, QueueOptions};
 use crate::renders::service::Service;
 use crate::renders::{RenderControl, RenderEvent, RenderOptions};
@@ -323,6 +323,7 @@ pub fn start(config: Config, options: Options) -> io::Result<Running> {
     let (app_tx, events) = mpsc::channel();
     let (daemon_tx, daemon_rx) = mpsc::channel();
     let (fs_tx, fs_rx) = mpsc::channel::<FsEvent>();
+    let (fs_err_tx, fs_err_rx) = mpsc::channel::<FsError>();
     let mut threads = Vec::new();
     let tracking = Arc::new(Mutex::new(Tracking::default()));
 
@@ -332,50 +333,14 @@ pub fn start(config: Config, options: Options) -> io::Result<Running> {
     let home = config.home.clone();
     let render_home = config.home.clone();
     let repos_file = config.repos_file.clone();
-    let mut daemon = Daemon::new(config, daemon_tx);
-    daemon.watch(fswatch.clone(), fs_tx);
 
-    threads.push(thread::spawn(move || {
-        daemon.launch();
-        while let Ok(input) = input_rx.recv() {
-            if matches!(input, Input::Stop) {
-                break;
-            }
-            daemon.on_event(input);
-        }
-    }));
-    {
-        let inputs = inputs.clone();
-        threads.push(forward(stop.clone(), fs_rx, move |event| {
-            let _ = inputs.send(Input::Fs(event));
-        }));
-    }
-    {
-        let inputs = inputs.clone();
-        threads.push(every(stop.clone(), options.tick, move || {
-            let _ = inputs.send(Input::Tick);
-        }));
-    }
-    {
-        let inputs = inputs.clone();
-        threads.push(every(stop.clone(), options.poll, move || {
-            for daw in &daws {
-                if let Ok(state) = daw.log_open_set(&home) {
-                    let _ = inputs.send(Input::LogPolled(state));
-                }
-            }
-            let _ = inputs.send(Input::WindowsPolled(title::windows()));
-        }));
-    }
+    // Complete all fallible initialization before spawning background threads so a startup error
+    // never leaks live threads.
     let script = match &options.script_folder {
         Some(folder) => {
-            let (script_tx, script_rx) = mpsc::channel::<ScriptEvent>();
-            let server = ScriptServer::start(folder, &options.app_version, script_tx)?;
-            let inputs = inputs.clone();
-            threads.push(forward(stop.clone(), script_rx, move |event| {
-                let _ = inputs.send(Input::Script(event));
-            }));
-            Some(server)
+            let (script_tx, script_rx) = mpsc::channel::<(u64, ScriptEvent)>();
+            let server = ScriptServer::start_tagged(folder, &options.app_version, script_tx)?;
+            Some((server, script_rx))
         }
         None => None,
     };
@@ -397,6 +362,56 @@ pub fn start(config: Config, options: Options) -> io::Result<Running> {
         Some(hub) => Some(wiring.build(hub)?),
         None => None,
     };
+
+    fswatch.on_error(fs_err_tx);
+    let mut daemon = Daemon::new(config, daemon_tx);
+    daemon.watch(fswatch.clone(), fs_tx);
+
+    threads.push(thread::spawn(move || {
+        daemon.launch();
+        while let Ok(input) = input_rx.recv() {
+            if matches!(input, Input::Stop) {
+                break;
+            }
+            daemon.on_event(input);
+        }
+    }));
+    {
+        let inputs = inputs.clone();
+        threads.push(forward(stop.clone(), fs_rx, move |event| {
+            let _ = inputs.send(Input::Fs(event));
+        }));
+    }
+    {
+        let inputs = inputs.clone();
+        threads.push(forward(stop.clone(), fs_err_rx, move |error| {
+            let _ = inputs.send(Input::FsError(error));
+        }));
+    }
+    {
+        let inputs = inputs.clone();
+        threads.push(every(stop.clone(), options.tick, move || {
+            let _ = inputs.send(Input::Tick);
+        }));
+    }
+    {
+        let inputs = inputs.clone();
+        threads.push(every(stop.clone(), options.poll, move || {
+            for daw in &daws {
+                if let Ok(state) = daw.log_open_set(&home) {
+                    let _ = inputs.send(Input::LogPolled(state));
+                }
+            }
+            let _ = inputs.send(Input::WindowsPolled(title::windows()));
+        }));
+    }
+    let script = script.map(|(server, script_rx)| {
+        let inputs = inputs.clone();
+        threads.push(forward(stop.clone(), script_rx, move |(conn_id, event)| {
+            let _ = inputs.send(Input::ScriptConn { conn_id, event });
+        }));
+        server
+    });
     {
         let router = Router { link, tracking };
         threads.push(forward(stop.clone(), daemon_rx, move |event| {
@@ -508,5 +523,46 @@ impl Wiring {
             pulse,
             renders,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
+    use dit_core::Registry;
+
+    use crate::test_support::FakeClock;
+
+    use super::*;
+
+    #[test]
+    fn start_failure_in_script_server_leaks_no_background_threads() {
+        let dir = tempfile::tempdir().unwrap();
+        // Put a regular file at `script_folder` so `ScriptServer::start_tagged` fails cleanly.
+        let blocking_file = dir.path().join("not-a-dir");
+        fs::write(&blocking_file, b"file").unwrap();
+
+        let clock = Arc::new(FakeClock::default());
+        let config = Config {
+            registry: Registry::new(Vec::new()).unwrap(),
+            repos_file: dir.path().join("repos.toml"),
+            home: dir.path().to_path_buf(),
+            clock: clock.clone(),
+            lock_wait: Duration::from_millis(50),
+        };
+        let options = Options {
+            script_folder: Some(blocking_file),
+            ..Options::default()
+        };
+
+        let result = start(config, options);
+        assert!(result.is_err(), "expected ScriptServer startup failure");
+        assert_eq!(
+            Arc::strong_count(&clock),
+            1,
+            "failed runner::start must not leak background threads holding Config/Clock"
+        );
     }
 }

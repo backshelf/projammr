@@ -13,9 +13,9 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -141,15 +141,41 @@ fn write_port_file(folder: &Path, port: u16, nonce: &str) -> io::Result<()> {
 impl ScriptServer {
     /// Listens on a loopback port of the system's choosing, writes the port file in `folder` (the script's own
     /// folder) and sends what the script says to `events`. `app` is the version the greeting names.
+    /// Overlapping connections are serialized so a superseded connection never delivers stale messages or
+    /// `Disconnected` after a newer connection has said hello.
     pub fn start(
         folder: &Path,
         app: &str,
         events: Sender<ScriptEvent>,
     ) -> io::Result<ScriptServer> {
-        Self::start_limited(
+        let active: Arc<Mutex<Option<u64>>> = Arc::new(Mutex::new(None));
+        let emit: EventSink = Arc::new(move |conn_id, event| {
+            let mut active = active.lock().unwrap_or_else(|e| e.into_inner());
+            match &event {
+                ScriptEvent::Connected { .. } => {
+                    if active.is_some_and(|current| conn_id < current) {
+                        return true;
+                    }
+                    *active = Some(conn_id);
+                }
+                ScriptEvent::Message(_) => {
+                    if *active != Some(conn_id) {
+                        return true;
+                    }
+                }
+                ScriptEvent::Disconnected => {
+                    if *active != Some(conn_id) {
+                        return true;
+                    }
+                    *active = None;
+                }
+            }
+            events.send(event).is_ok()
+        });
+        Self::start_limited_sink(
             folder,
             app,
-            events,
+            emit,
             Limits {
                 hello_within: HELLO_WITHIN,
                 max_open: MAX_OPEN,
@@ -157,10 +183,40 @@ impl ScriptServer {
         )
     }
 
+    /// Like [`ScriptServer::start`], tagging every event with a monotonically increasing connection id so
+    /// downstream consumers (such as `Daemon`) can ignore superseded connections cleanly.
+    pub fn start_tagged(
+        folder: &Path,
+        app: &str,
+        events: Sender<(u64, ScriptEvent)>,
+    ) -> io::Result<ScriptServer> {
+        let emit: EventSink = Arc::new(move |conn_id, event| events.send((conn_id, event)).is_ok());
+        Self::start_limited_sink(
+            folder,
+            app,
+            emit,
+            Limits {
+                hello_within: HELLO_WITHIN,
+                max_open: MAX_OPEN,
+            },
+        )
+    }
+
+    #[cfg(test)]
     fn start_limited(
         folder: &Path,
         app: &str,
         events: Sender<ScriptEvent>,
+        limits: Limits,
+    ) -> io::Result<ScriptServer> {
+        let emit: EventSink = Arc::new(move |_conn_id, event| events.send(event).is_ok());
+        Self::start_limited_sink(folder, app, emit, limits)
+    }
+
+    fn start_limited_sink(
+        folder: &Path,
+        app: &str,
+        emit: EventSink,
         limits: Limits,
     ) -> io::Result<ScriptServer> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -172,6 +228,7 @@ impl ScriptServer {
             let stop = stop.clone();
             let app = app.to_string();
             let open = Arc::new(AtomicUsize::new(0));
+            let next_conn_id = Arc::new(AtomicU64::new(1));
             thread::spawn(move || {
                 for stream in listener.incoming() {
                     if stop.load(Ordering::SeqCst) {
@@ -185,9 +242,22 @@ impl ScriptServer {
                     let Some(counted) = Open::take(&open, limits.max_open) else {
                         continue;
                     };
-                    let (events, nonce, app) = (events.clone(), nonce.clone(), app.clone());
+                    let (emit, nonce, app, next_conn_id) = (
+                        emit.clone(),
+                        nonce.clone(),
+                        app.clone(),
+                        next_conn_id.clone(),
+                    );
                     thread::spawn(move || {
-                        serve(stream, accepted, limits.hello_within, &nonce, &app, &events);
+                        serve(
+                            stream,
+                            accepted,
+                            limits.hello_within,
+                            &nonce,
+                            &app,
+                            &next_conn_id,
+                            &emit,
+                        );
                         drop(counted);
                     });
                 }
@@ -286,13 +356,16 @@ impl Drop for Open {
     }
 }
 
+type EventSink = Arc<dyn Fn(u64, ScriptEvent) -> bool + Send + Sync>;
+
 fn serve(
     stream: TcpStream,
     accepted: Instant,
     hello_within: Duration,
     nonce: &str,
     app: &str,
-    events: &Sender<ScriptEvent>,
+    next_conn_id: &AtomicU64,
+    emit: &EventSink,
 ) {
     let Ok(read_half) = stream.try_clone() else {
         return;
@@ -318,21 +391,22 @@ fn serve(
     }
     reader.get_mut().deadline = None;
     let _ = reader.get_ref().stream.set_read_timeout(None);
+    let conn_id = next_conn_id.fetch_add(1, Ordering::SeqCst);
     let connected = ScriptEvent::Connected {
         live: hello.live,
         script: hello.script,
     };
-    if events.send(connected).is_err() {
+    if !emit(conn_id, connected) {
         return;
     }
     while let Ok(Some(line)) = read_line(&mut reader) {
         if let Ok(message) = serde_json::from_str::<ScriptMessage>(&line)
-            && events.send(ScriptEvent::Message(message)).is_err()
+            && !emit(conn_id, ScriptEvent::Message(message))
         {
             return;
         }
     }
-    let _ = events.send(ScriptEvent::Disconnected);
+    let _ = emit(conn_id, ScriptEvent::Disconnected);
 }
 
 #[cfg(test)]

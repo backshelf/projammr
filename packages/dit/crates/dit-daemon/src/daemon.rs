@@ -26,7 +26,10 @@ use crate::Clock;
 use crate::catchup;
 use crate::checkpoint::{self, Outcome};
 use crate::event::{DaemonEvent, Input, OpenSetInfo, Origin, UntrackedReason};
-use crate::fswatch::{FsEvent, Fswatch, Subscription, strip_verbatim};
+use crate::fswatch::{
+    FsError, FsEvent, Fswatch, Subscription, fold_rel, is_under, strip_prefix_folded,
+    strip_verbatim,
+};
 use crate::openset::Chain;
 use crate::rename::{MatchOutcome, RenameProposal, RenameTracker};
 use crate::script::{ScriptEvent, ScriptMessage};
@@ -124,6 +127,7 @@ pub struct Daemon {
     pending_segments: HashMap<(Key, i64), dit_core::Segment>,
     open_info: Option<OpenSetInfo>,
     open_key: Option<(Key, Signal)>,
+    active_script_conn: Option<u64>,
     script_connected: bool,
     log_running: bool,
     windows_running: Option<bool>,
@@ -151,6 +155,7 @@ impl Daemon {
             pending_segments: HashMap::new(),
             open_info: None,
             open_key: None,
+            active_script_conn: None,
             script_connected: false,
             log_running: false,
             windows_running: None,
@@ -219,7 +224,9 @@ impl Daemon {
     pub fn on_event(&mut self, input: Input) {
         match input {
             Input::Fs(event) => self.fs_event(event),
-            Input::Script(event) => self.script_event(event),
+            Input::FsError(error) => self.fs_error(error),
+            Input::Script(event) => self.script_event(None, event),
+            Input::ScriptConn { conn_id, event } => self.script_event(Some(conn_id), event),
             Input::LogPolled(state) => self.log_polled(state),
             Input::WindowsPolled(windows) => self.windows_polled(windows),
             Input::Tick => self.tick(),
@@ -378,7 +385,7 @@ impl Daemon {
         let dit = strip_verbatim(&root.join(".dit"));
         match watch.fswatch.subscribe(
             root,
-            move |path| !strip_verbatim(path).starts_with(&dit),
+            move |path| !is_under(path, &dit),
             watch.sender.clone(),
         ) {
             Ok(subscription) => Some(subscription),
@@ -513,7 +520,10 @@ impl Daemon {
                 };
                 for sample in save.samples {
                     if let Some(relative) = sample.relative {
-                        index.entry(relative).or_default().push(root.join(&file));
+                        index
+                            .entry(fold_rel(&relative))
+                            .or_default()
+                            .push(root.join(&file));
                     }
                 }
             }
@@ -523,33 +533,58 @@ impl Daemon {
 
     /// The repo whose folder holds `path`, the deepest if several do.
     fn repo_of(&self, path: &Path) -> Option<PathBuf> {
-        let normalized = strip_verbatim(path);
         self.repos
             .keys()
-            .filter(|root| normalized.starts_with(strip_verbatim(root)))
+            .filter(|root| is_under(path, root))
             .max_by_key(|root| root.components().count())
             .cloned()
     }
 
     // ---- filesystem events
 
+    fn fs_error(&mut self, error: FsError) {
+        let mut affected: Vec<PathBuf> = error
+            .paths
+            .iter()
+            .filter_map(|path| self.repo_of(path))
+            .collect();
+        affected.sort();
+        affected.dedup();
+        if affected.is_empty() {
+            affected = self.repos.keys().cloned().collect();
+        }
+        for root in affected {
+            self.emit(DaemonEvent::RepoError {
+                repo: root.clone(),
+                message: format!("watcher: {}", error.message),
+            });
+            self.catch_up(&root, Origin::CatchUp);
+            self.reindex(&root);
+        }
+    }
+
     fn fs_event(&mut self, event: FsEvent) {
         let Some(root) = self.repo_of(&event.path) else {
             return;
         };
-        let normalized_event = strip_verbatim(&event.path);
-        let normalized_root = strip_verbatim(&root);
-        let Ok(rel) = normalized_event.strip_prefix(&normalized_root) else {
+        let Some(rel) = strip_prefix_folded(&event.path, &root) else {
             return;
         };
-        let canonical_path = root.join(rel);
+        let canonical_path = root.join(&rel);
         let parts: Vec<_> = rel.components().collect();
         let Some(tracked) = self.repos.get(&root) else {
             return;
         };
         let kind = match parts.as_slice() {
             [] => return,
-            [first, ..] if first.as_os_str() == ".dit" => return,
+            [first, ..]
+                if first
+                    .as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(".dit") =>
+            {
+                return;
+            }
             [file] => {
                 let name = file.as_os_str().to_string_lossy();
                 let extension = canonical_path
@@ -569,11 +604,13 @@ impl Daemon {
                 Kind::Set
             }
             _ => {
-                let relative = parts
-                    .iter()
-                    .map(|part| part.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
+                let relative = fold_rel(
+                    &parts
+                        .iter()
+                        .map(|part| part.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/"),
+                );
                 if !tracked.samples.contains_key(&relative) {
                     return;
                 }
@@ -847,10 +884,8 @@ impl Daemon {
         };
         let files = match kind {
             Kind::Set => vec![path.to_path_buf()],
-            Kind::Sample => path
-                .strip_prefix(root)
-                .ok()
-                .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+            Kind::Sample => strip_prefix_folded(path, root)
+                .map(|rel| fold_rel(&rel.to_string_lossy()))
                 .and_then(|rel| tracked.samples.get(&rel).cloned())
                 .unwrap_or_default(),
         };
@@ -1019,22 +1054,54 @@ impl Daemon {
 
     // ---- the open set
 
-    fn script_event(&mut self, event: ScriptEvent) {
+    fn script_event(&mut self, conn_id: Option<u64>, event: ScriptEvent) {
         let now = self.now();
         match &event {
-            ScriptEvent::Connected { .. } => self.script_connected = true,
+            ScriptEvent::Connected { .. } => {
+                if let Some(id) = conn_id {
+                    if self.active_script_conn.is_some_and(|active| id < active) {
+                        return;
+                    }
+                    self.active_script_conn = Some(id);
+                }
+                self.script_connected = true;
+            }
             ScriptEvent::Disconnected => {
+                if let Some(id) = conn_id {
+                    if self.active_script_conn != Some(id) {
+                        return;
+                    }
+                    self.active_script_conn = None;
+                } else {
+                    self.active_script_conn = None;
+                }
                 self.script_connected = false;
                 self.chain.report(Signal::Script, now, None);
             }
             ScriptEvent::Message(ScriptMessage::Document { path, .. }) => {
+                if let Some(id) = conn_id
+                    && self.active_script_conn != Some(id)
+                {
+                    return;
+                }
                 self.chain
                     .report(Signal::Script, now, path.as_ref().map(PathBuf::from));
             }
             ScriptEvent::Message(ScriptMessage::Closed) => {
-                self.chain.report(Signal::Script, now, None)
+                if let Some(id) = conn_id
+                    && self.active_script_conn != Some(id)
+                {
+                    return;
+                }
+                self.chain.report(Signal::Script, now, None);
             }
-            ScriptEvent::Message(_) => {}
+            ScriptEvent::Message(_) => {
+                if let Some(id) = conn_id
+                    && self.active_script_conn != Some(id)
+                {
+                    return;
+                }
+            }
         }
         self.update_running();
         self.emit(DaemonEvent::Script(event.clone()));
@@ -2882,5 +2949,146 @@ mod tests {
                 DaemonEvent::SaveRecorded { file, .. } if file == "Song Late.als"
             )));
         }
+    }
+
+    #[test]
+    fn overlapping_script_connections_do_not_drop_new_set_or_running_status() {
+        let mut h = with_recorded_set();
+        let set_a = h.dir.join("Song.fset");
+        let set_b = h.dir.join("Other.fset");
+
+        h.daemon.on_event(Input::ScriptConn {
+            conn_id: 1,
+            event: ScriptEvent::Connected {
+                live: "12.0".into(),
+                script: "1".into(),
+            },
+        });
+        h.daemon.on_event(Input::ScriptConn {
+            conn_id: 1,
+            event: ScriptEvent::Message(ScriptMessage::Document {
+                path: Some(set_a.to_string_lossy().into_owned()),
+                at: T0 + 1_000,
+            }),
+        });
+        assert!(h.daemon.running);
+        assert_eq!(
+            h.daemon.open_info.as_ref().map(|i| i.path.as_path()),
+            Some(set_a.as_path())
+        );
+
+        // New connection opens Set B before old connection 1 finishes disconnecting.
+        h.daemon.on_event(Input::ScriptConn {
+            conn_id: 2,
+            event: ScriptEvent::Connected {
+                live: "12.0".into(),
+                script: "1".into(),
+            },
+        });
+        h.daemon.on_event(Input::ScriptConn {
+            conn_id: 2,
+            event: ScriptEvent::Message(ScriptMessage::Document {
+                path: Some(set_b.to_string_lossy().into_owned()),
+                at: T0 + 2_000,
+            }),
+        });
+        h.drain();
+
+        // Stale disconnect & stale message from connection 1 must be ignored completely.
+        h.daemon.on_event(Input::ScriptConn {
+            conn_id: 1,
+            event: ScriptEvent::Message(ScriptMessage::Closed),
+        });
+        h.daemon.on_event(Input::ScriptConn {
+            conn_id: 1,
+            event: ScriptEvent::Disconnected,
+        });
+        let stale_events = h.drain();
+        assert!(
+            !stale_events
+                .iter()
+                .any(|e| matches!(e, DaemonEvent::Script(ScriptEvent::Disconnected))),
+            "stale disconnect must not be forwarded: {stale_events:?}"
+        );
+        assert!(h.daemon.running);
+        assert_eq!(
+            h.daemon.open_info.as_ref().map(|i| i.path.as_path()),
+            Some(set_b.as_path())
+        );
+
+        // Active connection 2 disconnecting clears script_connected and falls back off Signal::Script.
+        h.daemon.on_event(Input::ScriptConn {
+            conn_id: 2,
+            event: ScriptEvent::Disconnected,
+        });
+        assert!(!h.daemon.running);
+        assert!(!h.daemon.script_connected);
+        assert_ne!(
+            h.daemon.open_info.as_ref().map(|i| i.signal),
+            Some(Signal::Script)
+        );
+    }
+
+    #[test]
+    fn fs_error_emits_repo_error_and_triggers_catch_up_rescan() {
+        let mut h = with_recorded_set();
+
+        // Modify the set file on disk without emitting any FsEvent (simulating watcher overflow).
+        let set_file = h.set();
+        write_set(&set_file, "after-overflow", T0 + 1_000);
+
+        h.daemon.on_event(Input::FsError(FsError {
+            message: "ReadDirectoryChangesW overflow".into(),
+            paths: Vec::new(),
+        }));
+
+        let events = h.drain();
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::RepoError { message, .. } if message.contains("overflow")
+            )),
+            "expected RepoError on watcher failure: {events:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded {
+                    origin: Origin::CatchUp,
+                    ..
+                }
+            )),
+            "expected catch-up save after watcher overflow: {events:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn fs_event_matches_repo_and_sample_case_insensitively() {
+        let mut h = with_recorded_set();
+
+        let set_file = h.set();
+        h.at(1_000);
+        write_set(&set_file, "edited-case", T0 + 1_000);
+        // Flip the casing of the repo path in the incoming FsEvent.
+        let flipped = PathBuf::from(set_file.to_string_lossy().to_uppercase());
+        h.daemon.on_event(Input::Fs(FsEvent {
+            path: flipped,
+            removed: false,
+        }));
+        h.at(7_000);
+        h.daemon.on_event(Input::Tick);
+
+        let events = h.drain();
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                DaemonEvent::SaveRecorded {
+                    origin: Origin::Watch,
+                    ..
+                }
+            )),
+            "case-mismatched FsEvent must still settle and save: {events:?}"
+        );
     }
 }
