@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { Client } from "pg";
 import { deleteTrack } from "../../entities/track/queries.js";
 import { db } from "../index.js";
 import { users } from "../schema/auth.js";
@@ -14,9 +15,11 @@ import {
   createNote,
   getNote,
   linkNote,
+  listNotes,
   saveNote,
   unlinkNote,
 } from "./notes.js";
+import { searchTracks } from "./search.js";
 
 /**
  * HTTP CRUD, permissions, and optimistic locking live in `routes/notes.test.ts`.
@@ -183,5 +186,113 @@ describe("envelope repair", () => {
     await expect(getNote(note.id, viewer)).rejects.toMatchObject({
       status: 404,
     });
+  });
+});
+
+describe("notes TOCTOU and projection invariants (server-db-and-queries-10, -14)", () => {
+  it("increments version on linkNote and unlinkNote so a stale saveNote after unlink fails with 409", async () => {
+    const trackId = await seedTrack();
+    const note = await createNote(author, { body: doc("Draft") });
+    expect(note.version).toBe(1);
+
+    const linked = await linkNote(note.id, author, trackId);
+    expect(linked.note.version).toBe(2);
+
+    const editorView = await getNote(note.id, editor);
+    expect(editorView.version).toBe(2);
+
+    const unlinked = await unlinkNote(note.id, author);
+    expect(unlinked.note?.version).toBe(3);
+
+    // Former editor holding stale version 2 can no longer see (404) or save over the unlinked note.
+    await expect(
+      saveNote(note.id, editor, editorView.version, {
+        body: doc("Stale overwrite"),
+      })
+    ).rejects.toMatchObject({ status: 404 });
+
+    // Even the author holding stale pre-unlink version 2 gets 409.
+    await expect(
+      saveNote(note.id, author, editorView.version, {
+        body: doc("Stale author overwrite"),
+      })
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("prevents concurrent linkNote calls from stealing an already-linked note", async () => {
+    const trackA = await seedTrack();
+    const trackB = await seedTrack();
+    const note = await createNote(author, { body: doc("Race link") });
+
+    const settled = await Promise.allSettled([
+      linkNote(note.id, author, trackA),
+      linkNote(note.id, author, trackB),
+    ]);
+
+    const fulfilled = settled.filter((r) => r.status === "fulfilled");
+    const rejected = settled.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    const reason = (rejected[0] as PromiseRejectedResult).reason as {
+      status?: number;
+    };
+    expect(reason.status).toBeDefined();
+    expect([403, 409]).toContain(reason.status!);
+
+    const winner = (
+      fulfilled[0] as PromiseFulfilledResult<
+        Awaited<ReturnType<typeof linkNote>>
+      >
+    ).value;
+    expect((await storedRow(note.id))?.trackId).toBe(winner.link.trackId);
+  });
+
+  it("omits notes.body from listNotes and searchLinkedTrackLyrics projections", async () => {
+    const trackMatch = await seedTrack();
+    const trackOther = await seedTrack();
+    const uniqueWord = "xylophonemeteorquartet";
+    await createNote(author, {
+      trackId: trackMatch,
+      body: doc(`Unique lyrics ${uniqueWord}`),
+    });
+    await createNote(author, {
+      trackId: trackOther,
+      body: doc("Unrelated verses"),
+    });
+
+    const capturedSql: string[] = [];
+    const origClientQuery = Client.prototype.query as (
+      ...args: unknown[]
+    ) => unknown;
+    const querySpy = spyOn(
+      Client.prototype,
+      "query" as never
+    ).mockImplementation(function (this: Client, ...args: unknown[]) {
+      const text =
+        typeof args[0] === "string"
+          ? args[0]
+          : (args[0] as { text?: string } | undefined)?.text;
+      if (typeof text === "string") capturedSql.push(text);
+      return origClientQuery.apply(this, args);
+    } as never);
+
+    try {
+      const listed = await listNotes(author);
+      expect(listed.some((n) => n.title.includes(uniqueWord))).toBe(true);
+
+      const hits = await searchTracks(projectId, uniqueWord);
+      expect(hits.map((h) => h.id)).toContain(trackMatch);
+      expect(hits.map((h) => h.id)).not.toContain(trackOther);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    const noteSelects = capturedSql.filter(
+      (q) => q.includes('"notes"') && q.toLowerCase().includes("select")
+    );
+    expect(noteSelects.length).toBeGreaterThanOrEqual(2);
+    for (const q of noteSelects) {
+      expect(q).not.toContain('"notes"."body"');
+    }
   });
 });

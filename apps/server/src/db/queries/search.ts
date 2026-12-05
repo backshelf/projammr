@@ -292,14 +292,67 @@ async function searchLinkedTrackLyrics(
 ): Promise<SearchResult[]> {
   if (q.trim().length < 2) return [];
 
-  const linked = await tx
+  // Project only the envelope + summary (omitting encrypted `notes.body`) and
+  // filter matching trackIds before running metadata/artwork hydration queries.
+  const candidates = await tx
     .select({
-      note: notes,
+      trackId: tracks.id,
+      archivedAt: tracks.archivedAt,
+      updatedAt: tracks.updatedAt,
+      keyScope: notes.keyScope,
+      keyVersion: notes.keyVersion,
+      wrappedKey: notes.wrappedKey,
+      summary: notes.summary,
+    })
+    .from(notes)
+    .innerJoin(tracks, eq(tracks.id, notes.trackId))
+    .where(and(eq(tracks.projectId, projectId), isNotNull(notes.trackId)));
+
+  const matched: {
+    trackId: number;
+    snippet: string | undefined;
+    archived: boolean;
+    score: number;
+  }[] = [];
+  for (const row of candidates) {
+    if (excludeTrackIds.has(row.trackId)) continue;
+    let summary: { title: string; preview: string };
+    try {
+      summary = openJson<{ title: string; preview: string }>(
+        unwrap(notesMasterKeys, row),
+        row.summary
+      );
+    } catch {
+      continue;
+    }
+
+    const haystack = `${summary.title}\n${summary.preview}`.trim();
+    if (!haystack || !textMatchesQuery(haystack, q)) continue;
+
+    matched.push({
+      trackId: row.trackId,
+      snippet: extractSnippet(summary.preview || summary.title, q),
+      archived: row.archivedAt != null,
+      score:
+        BODY_WEIGHT * 0.9 +
+        textMatchBoost(summary.title, q) * 0.35 +
+        recencyBonus(row.updatedAt),
+    });
+  }
+
+  if (matched.length === 0) return [];
+  const top = matched
+    .sort(
+      (a, b) => Number(a.archived) - Number(b.archived) || b.score - a.score
+    )
+    .slice(0, limit);
+  const topIds = top.map((m) => m.trackId);
+
+  const hydrated = await tx
+    .select({
       trackId: tracks.id,
       title: tracks.title,
       artists: tracks.artists,
-      archivedAt: tracks.archivedAt,
-      updatedAt: tracks.updatedAt,
       statusName: statuses.name,
       statusColour: statuses.colourHex,
       statusPct: statuses.percentage,
@@ -350,26 +403,15 @@ async function searchLinkedTrackLyrics(
         trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
       ),
     })
-    .from(notes)
-    .innerJoin(tracks, eq(tracks.id, notes.trackId))
+    .from(tracks)
     .leftJoin(statuses, eq(tracks.statusId, statuses.id))
-    .where(and(eq(tracks.projectId, projectId), isNotNull(notes.trackId)));
+    .where(inArray(tracks.id, topIds));
 
+  const byId = new Map(hydrated.map((row) => [row.trackId, row]));
   const hits: SearchResult[] = [];
-  for (const row of linked) {
-    if (excludeTrackIds.has(row.trackId)) continue;
-    let summary: { title: string; preview: string };
-    try {
-      summary = openJson<{ title: string; preview: string }>(
-        unwrap(notesMasterKeys, row.note),
-        row.note.summary
-      );
-    } catch {
-      continue;
-    }
-
-    const haystack = `${summary.title}\n${summary.preview}`.trim();
-    if (!haystack || !textMatchesQuery(haystack, q)) continue;
+  for (const match of top) {
+    const row = byId.get(match.trackId);
+    if (!row) continue;
 
     const bpm = formatBpm(row.mainTempo ?? row.detectedBpm);
     const musicalKey = formatMusicalKey(
@@ -391,7 +433,7 @@ async function searchLinkedTrackLyrics(
       subtitle: subtitleParts.join(" · "),
       projectId,
       matchedField: "lyrics",
-      snippet: extractSnippet(summary.preview || summary.title, q),
+      snippet: match.snippet,
       parentTitle: row.firstCollectionTitle ?? undefined,
       status:
         row.statusName && row.statusColour != null && row.statusPct != null
@@ -405,15 +447,12 @@ async function searchLinkedTrackLyrics(
       bpm,
       musicalKey,
       image: row.image,
-      archived: row.archivedAt != null,
-      score:
-        BODY_WEIGHT * 0.9 +
-        textMatchBoost(summary.title, q) * 0.35 +
-        recencyBonus(row.updatedAt),
+      archived: match.archived,
+      score: match.score,
     });
   }
 
-  return hits.sort(liveThenScore).slice(0, limit);
+  return hits;
 }
 
 export async function searchTracks(
@@ -1184,7 +1223,7 @@ async function searchSamples(
           ss.path,
           count(distinct ss.session_id)::int as sessions,
           bool_or(ss.status = 'missing') as missing,
-          max(s.updated_at) as updated_at,
+          max(s.updated_at) AT TIME ZONE 'UTC' as updated_at,
           ${columnSimilaritySql(sql`ss.path`, q)} as sim_path
         from ${sessionSamples} ss
         inner join ${sessions} s on s.id = ss.session_id

@@ -25,11 +25,13 @@ import { assets } from "../schema/assets.js";
 import { authSessions, users } from "../schema/auth.js";
 import { comments } from "../schema/comments.js";
 import { images } from "../schema/images.js";
-import { projects } from "../schema/projects.js";
+import { notes } from "../schema/notes.js";
+import { invites, projects } from "../schema/projects.js";
 import { storageUsage } from "../schema/storage-usage.js";
 import { deleteAccount, deletionPlan } from "./account-deletion.js";
 import { removeUserImages } from "./images.js";
 import { lockAdminsAndTarget } from "./instance-users.js";
+import { createNote, getNote, saveNote } from "./notes.js";
 
 /**
  * These tests genuinely delete accounts and projects and lock the instance's
@@ -174,6 +176,128 @@ describe("deleteAccount", () => {
       await db.select().from(projects).where(eq(projects.id, solo))
     ).toHaveLength(0);
     expect(existsSync(onDiskPath(asset.assetPath))).toBe(false);
+  });
+
+  it("preserves shared track lyrics with null authorId when a collaborator deletes their account, while deleting unlinked personal notes", async () => {
+    const owner = await signUpAndSignIn(`Lyrics Owner ${randomUUID()}`);
+    const collab = await signUpAndSignIn(`Lyrics Collab ${randomUUID()}`);
+    const sharedProject = await createProject(
+      owner.cookie,
+      `Shared Lyrics ${randomUUID()}`
+    );
+    await inviteAndAccept(owner.cookie, sharedProject, collab, "editor");
+
+    const trackRes = await app.request(`${baseUrl}/tracks`, {
+      method: "POST",
+      headers: cookieHeaders(owner.cookie),
+      body: JSON.stringify({ title: "Shared Track", projectId: sharedProject }),
+    });
+    expect(trackRes.status).toBe(201);
+    const { id: trackId } = (await trackRes.json()) as { id: number };
+
+    const sharedLyrics = await createNote(collab.userId, {
+      trackId,
+      body: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Chorus survives deletion" }],
+        },
+      ],
+    });
+    const personalNote = await createNote(collab.userId, {
+      body: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Private scratchpad" }],
+        },
+      ],
+    });
+
+    const delRes = await app.request(`${baseUrl}${authUrl}/delete-user`, {
+      method: "POST",
+      headers: cookieHeaders(collab.cookie),
+      body: JSON.stringify({ password }),
+    });
+    expect(delRes.status).toBe(200);
+
+    // Unlinked personal note is explicitly deleted.
+    expect(
+      await db.select().from(notes).where(eq(notes.id, personalNote.id))
+    ).toHaveLength(0);
+
+    // Linked track lyrics survive with authorId = null and remain readable & editable by project members.
+    const [stored] = await db
+      .select({ authorId: notes.authorId, trackId: notes.trackId })
+      .from(notes)
+      .where(eq(notes.id, sharedLyrics.id));
+    expect(stored).toEqual({ authorId: null, trackId });
+
+    const readable = await getNote(sharedLyrics.id, owner.userId);
+    expect(readable.author).toBeNull();
+    expect(readable.can).toEqual({ write: true, unlink: true, delete: true });
+    expect(readable.title).toBe("Chorus survives deletion");
+
+    const edited = await saveNote(
+      sharedLyrics.id,
+      owner.userId,
+      readable.version,
+      {
+        body: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Edited after author left" }],
+          },
+        ],
+      }
+    );
+    expect(edited.title).toBe("Edited after author left");
+  });
+
+  it("revokes pending invites on sole-member projects inside the deletion lock transaction", async () => {
+    const owner = await signUpAndSignIn(`Invite Revoke Owner ${randomUUID()}`);
+    const guest = await signUpAndSignIn(`Invite Revoke Guest ${randomUUID()}`);
+    const solo = await createProject(
+      owner.cookie,
+      `Solo Invite ${randomUUID()}`
+    );
+
+    const invited = await app.request(`${baseUrl}/projects/${solo}/invites`, {
+      method: "POST",
+      headers: cookieHeaders(owner.cookie),
+      body: JSON.stringify({ email: guest.email, role: "editor" }),
+    });
+    expect(invited.status).toBe(201);
+    const { token } = (await invited.json()) as { token: string };
+
+    // Hold ENTITIES.project.remove after the pre-delete transaction commits:
+    // the open invite must already be gone before the project delete begins.
+    const originalRemove = ENTITIES.project.remove;
+    let inviteCountAtRemoveStart = -1;
+    const removeSpy = spyOn(ENTITIES.project, "remove").mockImplementation(
+      async (id) => {
+        if (id === solo) {
+          const openInvites = await db
+            .select({ id: invites.id })
+            .from(invites)
+            .where(eq(invites.projectId, solo));
+          inviteCountAtRemoveStart = openInvites.length;
+        }
+        return originalRemove(id);
+      }
+    );
+
+    try {
+      await deleteAccount(owner.userId);
+    } finally {
+      removeSpy.mockRestore();
+    }
+
+    expect(inviteCountAtRemoveStart).toBe(0);
+    const lateAccept = await app.request(`${baseUrl}/invites/${token}/accept`, {
+      method: "POST",
+      headers: cookieHeaders(guest.cookie),
+    });
+    expect(lateAccept.status).toBe(404);
   });
 
   it("removes the account's avatar, its file and its storage usage, through the delete route", async () => {

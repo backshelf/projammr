@@ -1,10 +1,10 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { APIError } from "better-auth/api";
 import { z } from "zod";
 import { db } from "../index.js";
 import { activity } from "../schema/activity.js";
 import { comments } from "../schema/comments.js";
-import { members, projects } from "../schema/projects.js";
+import { invites, members, projects } from "../schema/projects.js";
 import { notes } from "../schema/notes.js";
 import { ENTITIES } from "../../entities/index.js";
 import { recordAdminAction } from "./admin-audit.js";
@@ -109,41 +109,112 @@ export async function deletionPlan(
  * the account's comments and activity are detached rather than lost (nulling `userId`
  * renders them as "Deleted user" instead of cascading them away, since
  * `comments.userId` cascades on delete and `activity.userId` would otherwise
- * beat this to it), and finally its notes that link to no project — including
- * ones the project deletes above just unlinked — are dropped; a note the
- * account authored on a project it does not own is not reachable from here
- * and is swept up by the `users` row's own cascade instead.
+ * beat this to it), and finally its unlinked personal notes (`trackId IS NULL`)
+ * are explicitly deleted while shared lyrics linked to surviving tracks stay
+ * intact with `authorId = NULL` (`ON DELETE SET NULL`).
+ *
+ * Before deleting sole-member projects, owned projects and their memberships
+ * are locked inside a transaction together with the last-admin check, and any
+ * open invites on doomed sole-member projects are revoked inside that same
+ * transaction so a concurrent `acceptInvite` cannot turn a sole-member project
+ * into a shared one mid-deletion.
  */
 export async function deleteAccount(
   userId: string,
   database: Database = db
 ): Promise<void> {
-  const plan = await deletionPlan(userId, database);
-  if (plan.blocking.length > 0) {
+  const { blocking, deleted, isOnlySignInCapableAdmin } =
+    await database.transaction(async (tx) => {
+      const ownedRows = await tx
+        .select({ id: projects.id, name: projects.name })
+        .from(projects)
+        .innerJoin(
+          members,
+          and(
+            eq(members.projectId, projects.id),
+            eq(members.userId, userId),
+            eq(members.role, "owner")
+          )
+        )
+        .orderBy(asc(projects.id))
+        .for("update", { of: projects });
+
+      const ownedIds = ownedRows.map((p) => p.id);
+      const memberCounts = new Map<number, number>();
+      if (ownedIds.length > 0) {
+        const lockedMembers = await tx
+          .select({ projectId: members.projectId })
+          .from(members)
+          .where(inArray(members.projectId, ownedIds))
+          .for("update");
+        for (const m of lockedMembers) {
+          if (m.projectId != null) {
+            memberCounts.set(
+              m.projectId,
+              (memberCounts.get(m.projectId) ?? 0) + 1
+            );
+          }
+        }
+      }
+
+      const ownedWithCounts: DeletionPlanProject[] = ownedRows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        memberCount: memberCounts.get(p.id) ?? 0,
+      }));
+      const planBlocking = ownedWithCounts.filter((p) => p.memberCount > 1);
+      const planDeleted = ownedWithCounts.filter((p) => p.memberCount === 1);
+
+      if (planBlocking.length > 0) {
+        return {
+          blocking: planBlocking,
+          deleted: [] as DeletionPlanProject[],
+          isOnlySignInCapableAdmin: false,
+        };
+      }
+
+      const adminCheck = await lockAdminsAndTarget(tx, userId);
+      if (adminCheck.isOnlySignInCapableAdmin) {
+        return {
+          blocking: [] as DeletionPlanProject[],
+          deleted: [] as DeletionPlanProject[],
+          isOnlySignInCapableAdmin: true,
+        };
+      }
+
+      if (planDeleted.length > 0) {
+        await tx.delete(invites).where(
+          and(
+            inArray(
+              invites.projectId,
+              planDeleted.map((p) => p.id)
+            ),
+            isNull(invites.acceptedAt)
+          )
+        );
+      }
+
+      return {
+        blocking: [] as DeletionPlanProject[],
+        deleted: planDeleted,
+        isOnlySignInCapableAdmin: false,
+      };
+    });
+
+  if (blocking.length > 0) {
     throw new APIError("CONFLICT", {
       message:
         "Transfer ownership of these projects before you can delete your account",
-      blocking: plan.blocking,
+      blocking,
     });
   }
-
-  // The transaction is here for the consistent read, not for serialisation:
-  // it commits — releasing the lock — before the deletion goes ahead, because
-  // the delete itself belongs to Better Auth and happens after this function
-  // returns. Checking early is still the right order, since the project
-  // deletes below are irreversible and must not run for an account that turns
-  // out to be refused.
-  const isOnlySignInCapableAdmin = await database.transaction(async (tx) => {
-    const result = await lockAdminsAndTarget(tx, userId);
-    return result.isOnlySignInCapableAdmin;
-  });
   if (isOnlySignInCapableAdmin) {
     throw new APIError("CONFLICT", {
       message: "The instance must keep one admin who can sign in",
     });
   }
 
-  for (const project of plan.deleted) {
+  for (const project of deleted) {
     await ENTITIES.project.remove(project.id);
   }
 

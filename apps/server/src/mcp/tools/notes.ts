@@ -224,7 +224,7 @@ async function saveTrackLyrics(
   if (!note.can.write) {
     throw new HTTPException(403, {
       message:
-        `This track's lyrics belong to ${note.author.name}; ` +
+        `This track's lyrics belong to ${note.author?.name ?? "another user"}; ` +
         "an editor may unlink them but not overwrite them.",
     });
   }

@@ -75,10 +75,14 @@ mock.module("../../lib/audio-analysis.js", () => ({
 process.env.JOB_RETRY_DELAY_MS = "5";
 
 const {
+  JOB_LEASE_TTL_MS,
   MAX_PROJECT_JOBS,
+  WORKER_ID,
   cancelJob,
   clearFailedJobs,
+  enqueueInstanceJob,
   enqueueJob,
+  enqueueJobsOnce,
   getJob,
   getProjectJobs,
   overallPercent,
@@ -1124,5 +1128,128 @@ describe("job names", () => {
         subjectLabel: "job-2.wav",
       },
     ]);
+  });
+});
+
+describe("worker leases and idempotent enqueue (server-db-and-queries-06)", () => {
+  it("does not hijack live running jobs on resumeInterruptedJobs, but reclaims expired leases", async () => {
+    const now = Date.now();
+    const [live] = await db
+      .insert(jobs)
+      .values({
+        projectId,
+        kind: "audio_backfill",
+        status: "running",
+        startedAt: new Date(now - 10_000),
+        workerId: "other-replica-worker",
+        heartbeatAt: new Date(now - 5_000),
+      })
+      .returning();
+
+    const [expired] = await db
+      .insert(jobs)
+      .values({
+        projectId,
+        kind: "audio_backfill",
+        status: "running",
+        startedAt: new Date(now - JOB_LEASE_TTL_MS - 30_000),
+        workerId: "dead-replica-worker",
+        heartbeatAt: new Date(now - JOB_LEASE_TTL_MS - 10_000),
+      })
+      .returning();
+
+    try {
+      await resumeInterruptedJobs();
+      await mediaQueue.idle();
+
+      const liveRow = await getJob(live!.id);
+      expect(liveRow.status).toBe("running");
+      expect(liveRow.workerId).toBe("other-replica-worker");
+
+      const expiredRow = await getJob(expired!.id);
+      expect(expiredRow.status).toBe("done");
+      expect(expiredRow.workerId).toBe(WORKER_ID);
+    } finally {
+      await db.delete(jobs).where(inArray(jobs.id, [live!.id, expired!.id]));
+    }
+  });
+
+  it("fences progress and completion writes behind workerId", async () => {
+    const started = gate();
+    const release = gate();
+    audioAnalysis.analyseAudioInWorker.mockImplementation(async () => {
+      started.open();
+      await release.opened;
+      return EMPTY_ANALYSIS;
+    });
+
+    const job = await enqueueAudioBackfill(projectId);
+    await started.opened;
+
+    // Simulate another replica reclaiming the lease while this worker is paused.
+    await db
+      .update(jobs)
+      .set({ workerId: "reclaiming-replica", heartbeatAt: new Date() })
+      .where(eq(jobs.id, job.id));
+
+    release.open();
+    await mediaQueue.idle();
+
+    // The displaced worker must NOT overwrite the row to "done".
+    const current = await getJob(job.id);
+    expect(current.status).toBe("running");
+    expect(current.workerId).toBe("reclaiming-replica");
+  });
+
+  it("deduplicates concurrent enqueueJobsOnce calls atomically via dedupe_key", async () => {
+    const held = gate();
+    audioAnalysis.analyseAudioInWorker.mockImplementation(async () => {
+      await held.opened;
+      return EMPTY_ANALYSIS;
+    });
+
+    const subject = { subjectId: trackAudioIds[0]!, projectId };
+    const batches = await Promise.all([
+      enqueueJobsOnce("audio_analysis", [subject]),
+      enqueueJobsOnce("audio_analysis", [subject]),
+      enqueueJobsOnce("audio_analysis", [subject]),
+    ]);
+
+    const ids = new Set(batches.flat().map((j) => j.id));
+    expect(ids.size).toBe(1);
+
+    held.open();
+    await mediaQueue.idle();
+
+    // Once finished, the partial unique index frees the dedupe key for a new run.
+    const next = await enqueueJobsOnce("audio_analysis", [subject]);
+    expect(next).toHaveLength(1);
+    expect(next[0]!.id).not.toBe([...ids][0]);
+    await mediaQueue.idle();
+  });
+
+  it("deduplicates concurrent enqueueInstanceJob calls atomically via dedupe_key", async () => {
+    const held = gate();
+    registerJobHandler(
+      "storage_audit",
+      async () => {
+        await held.opened;
+      },
+      { label: "Auditing storage" }
+    );
+
+    const results = await Promise.all([
+      enqueueInstanceJob("storage_audit"),
+      enqueueInstanceJob("storage_audit"),
+      enqueueInstanceJob("storage_audit"),
+    ]);
+
+    const createdIds = results.filter((id): id is number => id !== undefined);
+    expect(createdIds).toHaveLength(1);
+
+    held.open();
+    await mediaQueue.idle();
+
+    await db.delete(jobs).where(inArray(jobs.id, createdIds));
   });
 });

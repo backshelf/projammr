@@ -13,10 +13,15 @@ const KEY_BYTES = 32;
 export type KeyScope = `user:${string}` | `project:${number}`;
 
 export const scopeFor = (
-  authorId: string,
+  authorId: string | null,
   projectId: number | null
-): KeyScope =>
-  projectId == null ? `user:${authorId}` : `project:${projectId}`;
+): KeyScope => {
+  if (projectId != null) return `project:${projectId}`;
+  if (authorId == null) {
+    throw new Error("Cannot derive a personal key scope without an authorId");
+  }
+  return `user:${authorId}`;
+};
 
 /**
  * The key a scope's data keys are wrapped under. Derived, never stored: the

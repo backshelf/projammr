@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { projectsByTrackId } from "../../entities/track/queries.js";
@@ -61,7 +61,7 @@ export const noteRightsSchema = z.object({
 export type NoteDetail = NoteSummary & {
   body: BlockDocument;
   version: number;
-  author: NoteAuthor;
+  author: NoteAuthor | null;
   can: NoteRights;
 };
 
@@ -93,7 +93,7 @@ export const noteSummarySchema = z.object({
 export const noteDetailSchema = noteSummarySchema.extend({
   body: blockDocumentSchema,
   version: z.number(),
-  author: noteAuthorSchema,
+  author: noteAuthorSchema.nullable(),
   can: noteRightsSchema,
 });
 
@@ -131,7 +131,7 @@ type Loaded = {
   /** The stored row, ciphertext included. */
   row: Note;
   track: TrackRef | null;
-  author: NoteAuthor;
+  author: NoteAuthor | null;
   /** The project the link puts the note in, if it is linked. */
   projectId: number | null;
   isAuthor: boolean;
@@ -144,21 +144,26 @@ type Loaded = {
  * in. Linking and unlinking re-wrap on the spot; a track or project delete only
  * nulls `track_id` through the FK, and a track moved between projects changes
  * the project underneath, so the row is checked on every read and re-wrapped
- * when it has drifted. Concurrent readers may both re-wrap: both write the same
- * scope, so the last write is as correct as the first.
- *
- * `updatedAt` is written back unchanged — a re-wrap leaves the note's content
- * alone, and the author's list is ordered by when the note was last edited.
+ * when it has drifted. The update is guarded on both `keyScope` and `version`
+ * and preserves the database's live `updated_at` so a concurrent write can
+ * never be clobbered by a stale reader.
  */
 async function repairScope(row: Note, projectId: number | null): Promise<Note> {
+  if (projectId == null && row.authorId == null) return row;
   const expected = scopeFor(row.authorId, projectId);
   if (row.keyScope === expected) return row;
 
   const envelope: Envelope = rewrap(notesMasterKeys, row, expected);
   const [updated] = await db
     .update(notes)
-    .set({ ...envelope, updatedAt: row.updatedAt })
-    .where(eq(notes.id, row.id))
+    .set({ ...envelope, updatedAt: sql`${notes.updatedAt}` })
+    .where(
+      and(
+        eq(notes.id, row.id),
+        eq(notes.keyScope, row.keyScope),
+        eq(notes.version, row.version)
+      )
+    )
     .returning();
   return updated ?? row;
 }
@@ -172,7 +177,7 @@ async function loadNoteAccess(noteId: number, userId: string): Promise<Loaded> {
   const [found] = await db
     .select({ row: notes, track: trackRef, author: authorColumns })
     .from(notes)
-    .innerJoin(users, eq(users.id, notes.authorId))
+    .leftJoin(users, eq(users.id, notes.authorId))
     .leftJoin(tracks, eq(tracks.id, notes.trackId))
     .leftJoin(projects, eq(projects.id, tracks.projectId))
     .where(eq(notes.id, noteId));
@@ -180,14 +185,23 @@ async function loadNoteAccess(noteId: number, userId: string): Promise<Loaded> {
 
   const track = linkedTrack(found.track);
   const projectId = track?.projectId ?? null;
-  const isAuthor = found.row.authorId === userId;
+  const isAuthor = found.row.authorId != null && found.row.authorId === userId;
   const role = projectId == null ? null : await memberRole(userId, projectId);
   if (!isAuthor && role == null) throw new HTTPException(404);
+
+  const author: NoteAuthor | null =
+    found.author?.id != null && found.author.name != null
+      ? {
+          id: found.author.id,
+          name: found.author.name,
+          image: found.author.image,
+        }
+      : null;
 
   return {
     row: await repairScope(found.row, projectId),
     track,
-    author: found.author,
+    author,
     projectId,
     isAuthor,
     role,
@@ -197,7 +211,9 @@ async function loadNoteAccess(noteId: number, userId: string): Promise<Loaded> {
 /**
  * The author always keeps the note, even after leaving the project it is linked
  * to; everyone else reads it through their membership, and writes it from
- * editor upwards. Only the author may delete.
+ * editor upwards. Only the author may delete, except for orphaned shared track
+ * lyrics whose original author deleted their account (editable/deletable by
+ * project editors).
  */
 const noteRights = (a: Loaded): NoteRights => {
   const mayEdit =
@@ -205,13 +221,45 @@ const noteRights = (a: Loaded): NoteRights => {
   return {
     write: mayEdit,
     unlink: a.track != null && mayEdit,
-    delete: a.isAuthor,
+    delete:
+      a.isAuthor ||
+      (a.row.authorId == null &&
+        a.role != null &&
+        roleSatisfies(a.role, "editor")),
   };
 };
 
-const dataKey = (row: Note) => unwrap(notesMasterKeys, row);
+type NoteSummaryRow = Pick<
+  Note,
+  | "id"
+  | "pinned"
+  | "lyricsMode"
+  | "createdAt"
+  | "updatedAt"
+  | "keyScope"
+  | "keyVersion"
+  | "wrappedKey"
+  | "summary"
+>;
 
-const summaryOf = (row: Note, track: TrackRef | null): NoteSummary => ({
+const noteSummaryColumns = {
+  id: notes.id,
+  pinned: notes.pinned,
+  lyricsMode: notes.lyricsMode,
+  createdAt: notes.createdAt,
+  updatedAt: notes.updatedAt,
+  keyScope: notes.keyScope,
+  keyVersion: notes.keyVersion,
+  wrappedKey: notes.wrappedKey,
+  summary: notes.summary,
+};
+
+const dataKey = (row: Envelope) => unwrap(notesMasterKeys, row);
+
+const summaryOf = (
+  row: NoteSummaryRow,
+  track: TrackRef | null
+): NoteSummary => ({
   id: row.id,
   pinned: row.pinned,
   lyricsMode: row.lyricsMode,
@@ -222,12 +270,12 @@ const summaryOf = (row: Note, track: TrackRef | null): NoteSummary => ({
 });
 
 /**
- * A user's own notebook. Only the small `summary` blob is opened, one per row —
- * a list never decrypts a body.
+ * A user's own notebook. Only the small `summary` blob is fetched and opened —
+ * `notes.body` is explicitly omitted from the projection.
  */
 export async function listNotes(userId: string): Promise<NoteSummary[]> {
   const rows = await db
-    .select({ row: notes, track: trackRef })
+    .select({ row: noteSummaryColumns, track: trackRef })
     .from(notes)
     .leftJoin(tracks, eq(tracks.id, notes.trackId))
     .leftJoin(projects, eq(projects.id, tracks.projectId))
@@ -360,10 +408,22 @@ export async function saveNote(
   if (patch.lyricsMode !== undefined) set.lyricsMode = patch.lyricsMode;
   if (patch.pinned !== undefined) set.pinned = patch.pinned;
 
+  const expectedTrack =
+    access.row.trackId == null
+      ? isNull(notes.trackId)
+      : eq(notes.trackId, access.row.trackId);
+
   const [updated] = await db
     .update(notes)
     .set(set)
-    .where(and(eq(notes.id, noteId), eq(notes.version, version)))
+    .where(
+      and(
+        eq(notes.id, noteId),
+        eq(notes.version, version),
+        expectedTrack,
+        eq(notes.keyScope, access.row.keyScope)
+      )
+    )
     .returning({ id: notes.id });
   if (!updated) {
     throw new HTTPException(409, { message: "This note changed elsewhere" });
@@ -414,10 +474,20 @@ export async function linkNote(
   );
 
   try {
-    await db
+    const [updated] = await db
       .update(notes)
-      .set({ trackId, ...envelope })
-      .where(eq(notes.id, noteId));
+      .set({ trackId, ...envelope, version: sql`${notes.version} + 1` })
+      .where(
+        and(
+          eq(notes.id, noteId),
+          isNull(notes.trackId),
+          eq(notes.version, access.row.version)
+        )
+      )
+      .returning({ id: notes.id });
+    if (!updated) {
+      throw new HTTPException(409, { message: "This note changed elsewhere" });
+    }
   } catch (error) {
     // The unique on `track_id` fires on an UPDATE as a plain driver error;
     // `onConflictDoNothing` is insert-only and cannot catch it.
@@ -440,15 +510,37 @@ export async function unlinkNote(
   if (!track || !noteRights(access).unlink) throw new HTTPException(403);
 
   const link = { projectId: track.projectId, trackId: track.id };
+  const expectedRow = and(
+    eq(notes.id, noteId),
+    eq(notes.trackId, track.id),
+    eq(notes.version, access.row.version)
+  );
+
+  if (access.row.authorId == null) {
+    // No author remains to return the note to; remove the orphaned lyrics row.
+    const [deleted] = await db
+      .delete(notes)
+      .where(expectedRow)
+      .returning({ id: notes.id });
+    if (!deleted) {
+      throw new HTTPException(409, { message: "This note changed elsewhere" });
+    }
+    return { note: null, link };
+  }
+
   const envelope = rewrap(
     notesMasterKeys,
     access.row,
     scopeFor(access.row.authorId, null)
   );
-  await db
+  const [updated] = await db
     .update(notes)
-    .set({ trackId: null, ...envelope })
-    .where(eq(notes.id, noteId));
+    .set({ trackId: null, ...envelope, version: sql`${notes.version} + 1` })
+    .where(expectedRow)
+    .returning({ id: notes.id });
+  if (!updated) {
+    throw new HTTPException(409, { message: "This note changed elsewhere" });
+  }
 
   // An unlinked note belongs to its author alone, so a project member who
   // unlinked someone else's note can no longer read it: they get no note back.

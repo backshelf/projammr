@@ -5,6 +5,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   notInArray,
   or,
@@ -22,6 +23,7 @@ import {
   startPolicyTimer,
 } from "../../lib/policy-timer.js";
 import { db } from "../index.js";
+import { isUniqueViolation } from "../unique-violation.js";
 import {
   type DescribedJob,
   type Job,
@@ -42,6 +44,21 @@ const PRUNE_INTERVAL_MS = DAY_MS;
 
 /** The most often a run's progress reaches its row. */
 const PROGRESS_INTERVAL_MS = 250;
+
+/** Stable identifier for this process's job worker lease claims. */
+export const WORKER_ID = `${process.pid}-${crypto.randomUUID()}`;
+
+/** How long a running job's lease stays valid without a heartbeat renewal. */
+export const JOB_LEASE_TTL_MS = 60_000;
+
+/** How often a running job renews its lease heartbeat. */
+const HEARTBEAT_INTERVAL_MS = 15_000;
+
+const ACTIVE_JOB_STATUSES = ["queued", "running"] as const;
+
+const instanceDedupeKey = (kind: JobKind) => `instance:${kind}`;
+const subjectDedupeKey = (kind: JobKind, subjectId: number) =>
+  `subject:${kind}:${subjectId}`;
 
 /** How a handler reports its way up its kind's ladder of steps. */
 export type JobReporter = {
@@ -125,6 +142,8 @@ const QUEUED_AGAIN = {
   percent: 0,
   queuePosition: null,
   cancelRequested: false,
+  workerId: null,
+  heartbeatAt: null,
 } satisfies Partial<NewJob>;
 
 const oneStepLadder = (label: string): JobStep[] => [
@@ -294,7 +313,14 @@ async function writeProgress(
   id: number,
   patch: Required<Pick<NewJob, "stepIndex" | "stepPercent" | "percent">>
 ): Promise<void> {
-  await updateJobs(and(eq(jobs.id, id), eq(jobs.status, "running")), patch);
+  await updateJobs(
+    and(
+      eq(jobs.id, id),
+      eq(jobs.status, "running"),
+      eq(jobs.workerId, WORKER_ID)
+    ),
+    { ...patch, heartbeatAt: new Date() }
+  );
 }
 
 /** Places a reporter's position on the run: a step of the row's ladder and a fraction of it. */
@@ -491,13 +517,22 @@ export async function enqueueInstanceJob(
   const [pending] = await db
     .select({ id: jobs.id })
     .from(jobs)
-    .where(
-      and(eq(jobs.kind, kind), inArray(jobs.status, ["queued", "running"]))
-    )
+    .where(and(eq(jobs.kind, kind), inArray(jobs.status, ACTIVE_JOB_STATUSES)))
     .limit(1);
   if (pending) return undefined;
 
-  const job = await enqueueJob({ kind, projectId: null });
+  const [job] = await db
+    .insert(jobs)
+    .values({ kind, projectId: null, dedupeKey: instanceDedupeKey(kind) })
+    .onConflictDoNothing({
+      target: jobs.dedupeKey,
+      where: sql`${jobs.dedupeKey} is not null and ${jobs.status} in ('queued', 'running')`,
+    })
+    .returning();
+  if (!job) return undefined;
+
+  await publish([job]);
+  await scheduleJob(job);
   return job.id;
 }
 
@@ -554,33 +589,49 @@ export async function enqueueJobsOnce(
 ): Promise<Job[]> {
   if (subjects.length === 0) return [];
 
-  const pending = await db
-    .select()
-    .from(jobs)
-    .where(
-      and(
-        eq(jobs.kind, kind),
-        inArray(
-          jobs.subjectId,
-          subjects.map((subject) => subject.subjectId)
-        ),
-        inArray(jobs.status, ["queued", "running"])
-      )
-    );
-
-  const bySubject = new Map(pending.map((job) => [job.subjectId, job]));
-  const missing = subjects.filter(
-    (subject) => !bySubject.has(subject.subjectId)
-  );
-  if (missing.length === 0) return pending;
+  const uniqueSubjects = [
+    ...new Map(
+      subjects.map((subject) => [subject.subjectId, subject])
+    ).values(),
+  ];
 
   const created = await db
     .insert(jobs)
-    .values(missing.map((subject) => ({ ...subject, kind, createdBy })))
+    .values(
+      uniqueSubjects.map((subject) => ({
+        ...subject,
+        kind,
+        createdBy,
+        dedupeKey: subjectDedupeKey(kind, subject.subjectId),
+      }))
+    )
+    .onConflictDoNothing({
+      target: jobs.dedupeKey,
+      where: sql`${jobs.dedupeKey} is not null and ${jobs.status} in ('queued', 'running')`,
+    })
     .returning();
 
-  await publish(created);
-  return [...pending, ...(await Promise.all(created.map(scheduleJob)))];
+  const createdIds = new Set(created.map((job) => job.subjectId));
+  const conflictingSubjectIds = uniqueSubjects
+    .map((subject) => subject.subjectId)
+    .filter((subjectId) => !createdIds.has(subjectId));
+
+  const existing =
+    conflictingSubjectIds.length > 0
+      ? await db
+          .select()
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.kind, kind),
+              inArray(jobs.subjectId, conflictingSubjectIds),
+              inArray(jobs.status, ACTIVE_JOB_STATUSES)
+            )
+          )
+      : [];
+
+  if (created.length > 0) await publish(created);
+  return [...existing, ...(await Promise.all(created.map(scheduleJob)))];
 }
 
 /**
@@ -626,9 +677,12 @@ async function claimJob(id: number): Promise<Job | undefined> {
     .where(isQueued);
   if (!queued) return undefined;
 
+  const now = new Date();
   const [job] = await updateJobs(isQueued, {
     status: "running",
-    startedAt: new Date(),
+    startedAt: now,
+    workerId: WORKER_ID,
+    heartbeatAt: now,
     steps: ladderFor(queued.kind),
     stepIndex: 0,
     stepPercent: 0,
@@ -653,9 +707,10 @@ async function endCancelled(id: number, aborted: boolean): Promise<boolean> {
     and(
       eq(jobs.id, id),
       eq(jobs.status, "running"),
+      eq(jobs.workerId, WORKER_ID),
       aborted ? undefined : eq(jobs.cancelRequested, true)
     ),
-    { status: "cancelled", finishedAt: new Date() }
+    { status: "cancelled", finishedAt: new Date(), heartbeatAt: null }
   );
   return rows.length > 0;
 }
@@ -684,6 +739,7 @@ async function endFailedRun(job: Job, error: unknown): Promise<void> {
     and(
       eq(jobs.id, job.id),
       eq(jobs.status, "running"),
+      eq(jobs.workerId, WORKER_ID),
       eq(jobs.cancelRequested, false)
     ),
     retry
@@ -693,12 +749,13 @@ async function endFailedRun(job: Job, error: unknown): Promise<void> {
           attempts,
           error: storedMessage,
           finishedAt: new Date(),
+          heartbeatAt: null,
         }
   );
 
   if (!row) await endCancelled(job.id, true);
   else if (retry) {
-    setTimeout(() => void scheduleJob(row), retryDelayMs() * attempts);
+    setTimeout(() => void scheduleJob(row), retryDelayMs() * attempts).unref();
   }
 }
 
@@ -729,6 +786,25 @@ export async function runJob(id: number): Promise<void> {
 
 async function runClaimed(job: Job, signal: AbortSignal): Promise<void> {
   const { reporter, settle } = runReporter(job, signal);
+  const heartbeat = setInterval(() => {
+    void db
+      .update(jobs)
+      .set({ heartbeatAt: new Date() })
+      .where(
+        and(
+          eq(jobs.id, job.id),
+          eq(jobs.status, "running"),
+          eq(jobs.workerId, WORKER_ID)
+        )
+      )
+      .catch((error: unknown) =>
+        logger.warn("could not renew job lease heartbeat", {
+          id: job.id,
+          ...errorFields(error),
+        })
+      );
+  }, HEARTBEAT_INTERVAL_MS);
+  heartbeat.unref();
 
   try {
     const registration = registrations.get(job.kind);
@@ -745,17 +821,27 @@ async function runClaimed(job: Job, signal: AbortSignal): Promise<void> {
     // The parameters the job was queued with stay in `result` alongside what
     // the handler produced, so a finished job still matches a repeat request.
     const last = job.steps.length - 1;
-    await updateJobs(and(eq(jobs.id, job.id), eq(jobs.status, "running")), {
-      status: "done",
-      result: { ...job.result, ...result },
-      stepIndex: last,
-      stepPercent: 100,
-      percent: overallPercent(job.steps, last, 1),
-      finishedAt: new Date(),
-    });
+    await updateJobs(
+      and(
+        eq(jobs.id, job.id),
+        eq(jobs.status, "running"),
+        eq(jobs.workerId, WORKER_ID)
+      ),
+      {
+        status: "done",
+        result: { ...job.result, ...result },
+        stepIndex: last,
+        stepPercent: 100,
+        percent: overallPercent(job.steps, last, 1),
+        finishedAt: new Date(),
+        heartbeatAt: null,
+      }
+    );
   } catch (error) {
     await settle();
     await endFailedRun(job, error);
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 
@@ -807,23 +893,42 @@ export async function cancelJob(id: number): Promise<DescribedJob | undefined> {
  * job still in flight or already done.
  */
 export async function retryJob(id: number): Promise<DescribedJob | undefined> {
-  const [job] = await updateJobs(
-    and(eq(jobs.id, id), eq(jobs.status, "failed")),
-    { ...QUEUED_AGAIN, attempts: 0, error: null, finishedAt: null }
-  );
+  let job: Job | undefined;
+  try {
+    [job] = await updateJobs(and(eq(jobs.id, id), eq(jobs.status, "failed")), {
+      ...QUEUED_AGAIN,
+      attempts: 0,
+      error: null,
+      finishedAt: null,
+    });
+  } catch (error) {
+    if (isUniqueViolation(error, "jobs_active_dedupe_key")) {
+      return undefined;
+    }
+    throw error;
+  }
   if (!job) return undefined;
 
   return describeJob(await scheduleJob(job));
 }
 
 /**
- * Re-queues the rows a previous process left unfinished. Nothing else puts a
- * `running` row back in the queue, so without this a restart strands the work
- * half-done and the client polls a job that will never move again.
+ * Re-queues queued rows and `running` rows whose worker lease has expired
+ * (`heartbeatAt` null or older than `leaseTtlMs`). Running rows with a fresh
+ * heartbeat belong to a live replica and are left untouched.
  */
-export async function resumeInterruptedJobs(): Promise<number> {
+export async function resumeInterruptedJobs(
+  leaseTtlMs = JOB_LEASE_TTL_MS
+): Promise<number> {
+  const leaseCutoff = new Date(Date.now() - leaseTtlMs);
   const stale = await updateJobs(
-    inArray(jobs.status, ["queued", "running"]),
+    or(
+      eq(jobs.status, "queued"),
+      and(
+        eq(jobs.status, "running"),
+        or(isNull(jobs.heartbeatAt), lt(jobs.heartbeatAt, leaseCutoff))
+      )
+    ),
     QUEUED_AGAIN
   );
 
