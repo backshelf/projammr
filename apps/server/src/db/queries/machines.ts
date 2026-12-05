@@ -10,7 +10,7 @@ import {
   isNull,
 } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
-import { ApiError } from "../../lib/http.js";
+import { ApiError, invalidRequest } from "../../lib/http.js";
 import { db } from "../index.js";
 import { authSessions, users } from "../schema/auth.js";
 import { renderRejections } from "../schema/machine-rejections.js";
@@ -18,6 +18,8 @@ import {
   deviceIdSchema,
   type MachineBeat,
   MACHINE_OFFLINE_AFTER_MS,
+  MACHINE_REPOS_TOTAL_MAX,
+  type MachineReposSync,
   machines,
   type MachineView,
   type OpenOn,
@@ -178,15 +180,22 @@ export async function recordMachineBeat(
       ? null
       : await openableSession(beat.openSessionId, userId);
   const now = new Date();
-  const values = {
+  const baseValues = {
     name: beat.name,
     platform: beat.platform,
     appVersion: beat.appVersion,
     lastSeenAt: now,
     openSessionId,
-    repoIds: beat.repoIds,
     authSessionId,
   };
+  const insertValues = {
+    ...baseValues,
+    repoIds: beat.repoIds ?? [],
+  };
+  const updateValues =
+    beat.repoIds === undefined
+      ? baseValues
+      : { ...baseValues, repoIds: beat.repoIds };
 
   let row:
     | Pick<
@@ -202,10 +211,10 @@ export async function recordMachineBeat(
   try {
     [row] = await db
       .insert(machines)
-      .values({ id, userId, ...values })
+      .values({ id, userId, ...insertValues })
       .onConflictDoUpdate({
         target: machines.id,
-        set: values,
+        set: updateValues,
         setWhere: and(eq(machines.userId, userId), live),
       })
       .returning({
@@ -227,6 +236,54 @@ export async function recordMachineBeat(
     throw foreignMachine();
   }
   return { ...row, online: true };
+}
+
+/**
+ * Updates a live machine's tracked `repoIds` in chunks of up to 500. When
+ * `replace` is true the chunk replaces the stored set; when false it unions
+ * into it, up to {@link MACHINE_REPOS_TOTAL_MAX}. Unregistered machines answer
+ * 404, another account's 403, and a removed machine 401.
+ */
+export async function syncMachineRepos(
+  id: string,
+  userId: string,
+  sync: MachineReposSync
+): Promise<{ count: number }> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        userId: machines.userId,
+        removedAt: machines.removedAt,
+        repoIds: machines.repoIds,
+      })
+      .from(machines)
+      .where(eq(machines.id, id))
+      .for("update");
+
+    if (!row) throw new HTTPException(404, { message: "Machine not found" });
+    if (row.userId !== userId) throw foreignMachine();
+    if (row.removedAt !== null) throw removedMachine();
+
+    const nextRepoIds = sync.replace
+      ? sync.repoIds
+      : [...new Set([...row.repoIds, ...sync.repoIds])];
+
+    if (nextRepoIds.length > MACHINE_REPOS_TOTAL_MAX) {
+      throw invalidRequest([
+        {
+          path: ["repoIds"],
+          message: `A machine can track at most ${MACHINE_REPOS_TOTAL_MAX} repos`,
+        },
+      ]);
+    }
+
+    await tx
+      .update(machines)
+      .set({ repoIds: nextRepoIds })
+      .where(eq(machines.id, id));
+
+    return { count: nextRepoIds.length };
+  });
 }
 
 type MachineRow = {

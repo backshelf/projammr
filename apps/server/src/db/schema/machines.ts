@@ -165,18 +165,43 @@ export const pushedMachineNameSchema = z
   .transform(cutMachineName)
   .nullable();
 
-/** A beat: who the machine is and what it has open. */
+/** Maximum repos accepted in a single beat or `/machines/:id/repos` chunk. */
+const MACHINE_REPOS_BATCH_MAX = 500;
+
+/** Maximum total repos stored on one machine across chunked sync calls. */
+export const MACHINE_REPOS_TOTAL_MAX = 50_000;
+
+const repoIdsBatchSchema = z
+  .array(z.number().int().positive())
+  .max(MACHINE_REPOS_BATCH_MAX)
+  .transform((ids) => [...new Set(ids)]);
+
+/**
+ * A beat: who the machine is and what it has open. When `repoIds` is present
+ * (up to {@link MACHINE_REPOS_BATCH_MAX}), it replaces the machine's stored
+ * repo list; when omitted, the stored repo list is left untouched (used by
+ * machines syncing >500 repos via `PUT /machines/:id/repos`).
+ */
 export const machineBeatSchema = z.object({
   name: machineNameSchema,
   platform: z.string().trim().min(1).max(64),
   appVersion: z.string().trim().min(1).max(64),
   openSessionId: z.number().int().positive().nullable(),
-  repoIds: z
-    .array(z.number().int().positive())
-    .max(500)
-    .transform((ids) => [...new Set(ids)]),
+  repoIds: repoIdsBatchSchema.optional(),
 });
 export type MachineBeat = z.infer<typeof machineBeatSchema>;
+
+/** One chunk of the repos a machine tracks (`PUT /machines/:id/repos`). */
+export const machineReposSyncSchema = z.object({
+  repoIds: repoIdsBatchSchema,
+  replace: z.boolean(),
+});
+export type MachineReposSync = z.infer<typeof machineReposSyncSchema>;
+
+/** The total number of distinct repos stored on the machine after a chunk sync. */
+export const machineReposSyncResultSchema = z.object({
+  count: z.number().int().nonnegative(),
+});
 
 /** One of the caller's machines online on a session, and how it relates to it. */
 export const sessionPresenceSchema = z.object({

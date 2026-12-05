@@ -13,6 +13,7 @@ import {
   recordMachineBeat,
   removeMachine,
   sessionPresence,
+  syncMachineRepos,
 } from "../db/queries/machines.js";
 import {
   notABounceSchema,
@@ -24,6 +25,8 @@ import {
   deviceIdSchema,
   machineBeatSchema,
   machineListItemSchema,
+  machineReposSyncResultSchema,
+  machineReposSyncSchema,
   machineSchema,
   sessionPresenceSchema,
 } from "../db/schema/machines.js";
@@ -115,6 +118,36 @@ app.delete(
     await deleteRejection(c.req.valid("param").id, c.get("user").id);
     return c.body(null, 204);
   }
+);
+
+app.put(
+  "/:id/repos",
+  describe(
+    "Sync a machine's tracked repo ids in chunks of up to 500. Set `replace: true` " +
+      "on the first chunk to replace the stored set and `replace: false` on subsequent " +
+      "chunks to union them into it, up to 50,000 total repos. Exempt from the " +
+      "`machine-heartbeat` rate limit so large machines can chunk freely.",
+    {
+      schema: machineReposSyncResultSchema,
+      description: "The number of tracked repos now recorded on the machine",
+    },
+    400,
+    401,
+    403,
+    404
+  ),
+  machineParam(),
+  validator("json", machineReposSyncSchema),
+  async (c) =>
+    respond(
+      c,
+      machineReposSyncResultSchema,
+      await syncMachineRepos(
+        c.req.valid("param").id,
+        c.get("user").id,
+        c.req.valid("json")
+      )
+    )
 );
 
 app.put(

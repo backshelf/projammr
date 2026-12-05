@@ -608,3 +608,111 @@ describe("GET /admin/machines", () => {
     );
   });
 });
+
+describe("chunked machine repo sync (>500 repos, SEAM-02)", () => {
+  it("preserves stored repoIds when a beat omits repoIds and supports >500 repos via PUT /machines/:id/repos", async () => {
+    suite.requireProject();
+    const actor = await signInAgain(owner);
+    const id = randomUUID();
+    const name = `Big Studio ${randomUUID()}`;
+
+    // Initial beat omitting repoIds registers the machine with [].
+    const first = await send(actor, "PUT", `/machines/${id}`, {
+      name,
+      platform: "macOS",
+      appVersion: "1.0.0",
+      openSessionId: null,
+    });
+    expect(first.status).toBe(200);
+    const initial = (await listMachines(owner)).find((m) => m.id === id);
+    expect(initial?.repoIds).toEqual([]);
+
+    // Sync 650 repos across two chunks (500 replace + 150 append), including a real session's repo in chunk 2.
+    const { repoId, sessionId } = await adoptNewSet(suite, "Chunk 2 Repo");
+    const chunk1 = Array.from({ length: 500 }, (_, i) => i + 1);
+    const chunk2 = [...Array.from({ length: 149 }, (_, i) => i + 501), repoId];
+
+    const sync1 = await send(actor, "PUT", `/machines/${id}/repos`, {
+      repoIds: chunk1,
+      replace: true,
+    });
+    expect(sync1.status).toBe(200);
+    expect(await sync1.json()).toEqual({ count: 500 });
+
+    const sync2 = await send(actor, "PUT", `/machines/${id}/repos`, {
+      repoIds: chunk2,
+      replace: false,
+    });
+    expect(sync2.status).toBe(200);
+    const expectedSet = new Set([...chunk1, ...chunk2]);
+    expect(await sync2.json()).toEqual({ count: expectedSet.size });
+
+    // Steady-state heartbeat omitting repoIds keeps all 650 synced repos intact.
+    const steady = await send(actor, "PUT", `/machines/${id}`, {
+      name,
+      platform: "macOS",
+      appVersion: "1.0.0",
+      openSessionId: sessionId,
+    });
+    expect(steady.status).toBe(200);
+
+    const listed = (await listMachines(owner)).find((m) => m.id === id);
+    expect(listed?.repoIds).toHaveLength(expectedSet.size);
+    expect(listed?.repoIds).toContain(repoId);
+
+    // Presence detects a repo synced in chunk 2 (>500th repo).
+    const presence = await presenceOf(owner, sessionId);
+    const entry = presence.find((p) => p.id === id);
+    expect(entry).toMatchObject({ tracksRepo: true, openingThis: true });
+
+    // Sending replace: true replaces the full set cleanly.
+    const replaced = await send(actor, "PUT", `/machines/${id}/repos`, {
+      repoIds: [42, 42, 99],
+      replace: true,
+    });
+    expect(replaced.status).toBe(200);
+    expect(await replaced.json()).toEqual({ count: 2 });
+    const afterReplace = (await listMachines(owner)).find((m) => m.id === id);
+    expect(afterReplace?.repoIds.sort((a, b) => a - b)).toEqual([42, 99]);
+  });
+
+  it("enforces chunk limits and machine ownership/removal gates on PUT /machines/:id/repos", async () => {
+    suite.requireProject();
+    const actor = await signInAgain(owner);
+    const id = await mkMachine(owner, { name: `Gated Sync ${randomUUID()}` });
+
+    // >500 in one chunk is rejected with 400.
+    const oversized = await send(actor, "PUT", `/machines/${id}/repos`, {
+      repoIds: Array.from({ length: 501 }, (_, i) => i + 1),
+      replace: true,
+    });
+    expect(oversized.status).toBe(400);
+
+    // Unregistered machine returns 404.
+    const missing = await send(
+      actor,
+      "PUT",
+      `/machines/${randomUUID()}/repos`,
+      {
+        repoIds: [1],
+        replace: true,
+      }
+    );
+    expect(missing.status).toBe(404);
+
+    // Foreign machine returns 403.
+    const foreign = await send(editor, "PUT", `/machines/${id}/repos`, {
+      repoIds: [1],
+      replace: true,
+    });
+    expect(foreign.status).toBe(403);
+
+    // Removed machine returns 401.
+    expect((await send(owner, "DELETE", `/machines/${id}`)).status).toBe(204);
+    const removed = await send(actor, "PUT", `/machines/${id}/repos`, {
+      repoIds: [1],
+      replace: true,
+    });
+    expect(removed.status).toBe(401);
+  });
+});
