@@ -54,10 +54,15 @@ Nothing may be connected to the database while it runs, so stop the services tha
 
 <Steps>
 
-1. Stop the proxy, the web app and the API.
+1. Stop the proxy, the web app and the API (with the [Tailscale override](/docs/self-hosting/tailscale/), stop
+   `tailscale` instead of `proxy`).
 
    ```sh
+   # Default Caddy stack
    docker compose stop proxy web api
+
+   # Tailscale override
+   docker compose stop tailscale web api
    ```
 
 2. List the dumps and pick one.

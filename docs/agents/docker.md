@@ -15,7 +15,8 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   `bun scripts/build-wasm.ts` behind cache mounts for the cargo registry and `target`, and `cp -r pkg /pkg`);
   `deps` (every manifest but the dit app's, `bun install --frozen-lockfile --ignore-scripts` behind a
   BuildKit cache mount; the dit app is dockerignored and Bun skips the missing workspace) → `build-api`
-  (`bun run build` → `dist/server.js` + `dist/db/migrate.js`), `typegen` (runs `scripts/generate-api.ts` with
+  (`bun run build` → `dist/server.js`, `dist/db/migrate.js`, `dist/lib/audio-analysis-worker.js`, `dist/lib/dit-worker.js`,
+  plus `dist/scripts/{reset-link,make-admin,rotate-notes-key,migrate-storage,ingest-external-images}.js`), `typegen` (runs `scripts/generate-api.ts` with
   throwaway `BETTER_AUTH_SECRET`/`NOTES_MASTER_KEY` values from `openssl rand -base64 32`, generated in that
   `RUN`, so the server's env module loads; `v1.d.ts` is gitignored,
   so the image has to generate it) and `build-web` (copies shared packages in least-to-most-frequently-changed
@@ -38,12 +39,11 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   `src` alone: generation imports the server, which imports `@workspace/dit/wasm`, but never loads the module),
   `packages/security-headers`' source at `/app/packages/security-headers` and `packages/settings`' at
   `/app/packages/settings` (the bundle
-  leaves workspace packages external and all three ship as TypeScript, dsp plus `pkg/dsp.wasm`, so a workspace the server
-  imports at runtime is copied into the image as well as into `deps`, `prod-deps` and any stage that compiles
-  against it; `src/host/bun.ts` finds the module relative to itself; a workspace with third-party dependencies of
-  its own, `@workspace/settings` with zod, also needs `prod-deps`' `/app/packages/<name>/node_modules` beside its
-  source, because the isolated install keeps its links into the store only there, and without them the server
-  fails at boot with `Cannot find package 'zod'`), the `static/{assets,images}` skeleton owned by `bun` (no `converted` — nothing reads or writes it), and an empty `backups/` directory (the pre-migrate dump's target).
+  leaves workspace packages external and all runtime workspaces ship as TypeScript, dsp/dit plus their `pkg/*.wasm`, so
+  each runtime workspace is copied into the image; `prod-deps` collects every `/app/packages/*/node_modules` directory
+  into `/workspace-deps/packages` with `cp -a`, and `api` copies `/workspace-deps/packages` over `/app/packages` so any
+  workspace with third-party dependencies of its own — such as `@workspace/settings` with `zod` — automatically keeps
+  its isolated store links), the `static/{assets,images}` skeleton owned by `bun` (no `converted` — nothing reads or writes it), and an empty `backups/` directory (the pre-migrate dump's target).
   `USER bun`, `HEALTHCHECK` on `/api/health` (503 while the database is unreachable), entrypoint
   `apps/server/docker-entrypoint.sh` (migrate, then `exec bun dist/server.js`). `server.ts` handles
   SIGTERM/SIGINT: end open job event streams, stop accepting, drain, end the pool, exit.
@@ -65,7 +65,8 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   (`caddy:2.11.4-alpine`, digest-pinned, `depends_on: web` healthy, ports 80, 443 and 443/udp, the root
   `Caddyfile` bind-mounted read-only, volumes `caddy-data` and `caddy-config`); `backup` (profile `backup` only,
   never started by plain `up` — a one-shot `pg_dump` plus a `static-data` tarball into `backups-data`, run by
-  hand with `docker compose --profile backup run --rm backup` before a risky operation). `BETTER_AUTH_SECRET`/
+  hand with `docker compose --profile backup run --rm backup` before a risky operation; it `chown`s `/backups` and
+  the written files to `1000:1000` (`bun`) so a fresh volume never blocks `api`'s pre-migrate dumps). `BETTER_AUTH_SECRET`/
   `NOTES_MASTER_KEY` are required (`${VAR:?…}`); `NOTES_MASTER_KEY_PREVIOUS` (only during a key rotation) and
   `SMTP_URL`/`MAIL_FROM`/`MAX_PROJECT_GB`/`MAX_USER_GB`/`DB_POOL_MAX`/`MEDIA_CONCURRENCY`/`SAVE_CONTENT_RETENTION_DAYS`/`JOB_RETRY_DELAY_MS`/
   `LOG_FORMAT`/`LOG_LEVEL`/`MIGRATE_BACKUP` pass through only when `.env` sets them. `TRUSTED_PROXY_HOPS` (default 1) and `TLS_MODE` (default `internal`) are always
@@ -78,7 +79,7 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   `COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml` in `.env`. A from-source Tailscale install lists all
   three files.
 - `Caddyfile` (root): two sites built from `PUBLIC_HOST`. `https://` uses `tls internal` (Caddy's local CA; the
-  global `skip_install_trust` stops it trying to write the container's trust store); `handle /api/*` and
+  global `skip_install_trust` stops it trying to write the container's trust store); `handle /api`, `handle /api/*` and
   `handle_path /media/*` (the latter rewriting to `/static{uri}`, the api's own mount) reverse-proxy straight to
   `api:8080` — with no `request_body` limit of their own, since the api enforces `MAX_UPLOAD_MB` itself
   (`maxRequestBodySize`) and a proxy cap could only refuse first with a bare 413 — so a bearer-token client and a

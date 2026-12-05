@@ -27,7 +27,11 @@ because its key includes the rustc version), puts binaryen `version_116`'s `wasm
 The workflow adds three root `package.json` scripts: `lint:ci`, `test:ci` and `audit`. Dependabot updates the dit
 workspace's crates monthly (`.github/dependabot.yml`).
 
-`.github/workflows/images-edge.yml` runs on pushes to `master` that touch `Dockerfile`, lockfiles, `apps/{server,client}/**`, or `packages/**` (and on `workflow_dispatch`), building `linux/amd64` `api` and `web` images in parallel on `ubuntu-latest` with the shared `{api,web}-amd64` GHA cache scopes and pushing `ghcr.io/backshelf/projammr-{api,web}:edge` (plus `:sha-<short>`, with `APP_VERSION=edge-<short>` on `api`). It never touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
+`.github/workflows/images-edge.yml` runs via `workflow_run` only after `CI` finishes with `conclusion == 'success'` on
+a `master` push (and on `workflow_dispatch`), checking out the exact `head_sha` that passed CI, building `linux/amd64`
+`api` and `web` images in parallel on `ubuntu-latest` with the shared `{api,web}-amd64` GHA cache scopes and pushing
+`ghcr.io/backshelf/projammr-{api,web}:edge` (plus `:sha-<short>`, with `APP_VERSION=edge-<short>` on `api`). It never
+touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
 
 - `lint`: `bun run lint:ci` (root script `turbo lint -- --max-warnings 0`) — the shared config's
   `eslint-plugin-only-warn` downgrades every rule to a warning locally, so this is the only place a lint
@@ -86,31 +90,33 @@ ends updates for every installed dit app**: the public half is baked into each i
 GitHub.
 
 `.github/dependabot.yml` watches the root `bun` ecosystem (covers every workspace through the one
-`bun.lock`), `cargo` for `/packages/dit` and `/apps/dit-app/src-tauri`, and `github-actions`, all monthly.
+`bun.lock`), `cargo` for `/packages/dit`, `/packages/dsp/rust`, and `/apps/dit-app/src-tauri`, `docker` and
+`docker-compose` at `/`, and `github-actions`, all monthly.
 Minor/patch `bun` and `cargo` bumps group into one PR; every action update groups into one PR; major `bun` bumps
 open individually. `tauri*` and `@tauri-apps/*` ignore minor and major updates in both ecosystems: the crate and
 the npm packages must share a minor or `tauri build` refuses, so they are bumped by hand, together.
 
 ## Packaging, release & Pages
 
-`.github/workflows/dit-app-package.yml` builds the dit app on `macos-latest` on `workflow_dispatch` and when
-`release.yml` calls it (`workflow_call`), never for a pull request (a macOS runner bills at ten times a Linux
-one); both take a `release` input, default false. It calls the setup action with `wasm-opt: "false"` (the input, default
-`"true"`, gates only the x86_64 Linux binaryen download, so the Rust toolchain and the `apps/dit-app/src-tauri`
-cache stay), generates throwaway secrets and runs `bun run typegen`, then in `apps/dit-app`:
-`bun run build`, `cargo fmt --check`, `bun run lint:rust` (clippy `-D warnings`), `cargo test`, and `bun run
-package` (`tauri build --bundles app,dmg`, signed ad hoc with `signingIdentity "-"`). It asserts
-`Contents/MacOS/dit-app` and `LSUIElement` in the bundle's `Info.plist` and uploads the dmg as the `dit-dmg`
-artifact. The `projammr` scheme's `CFBundleURLTypes` assertion is a commented line in the step, for the deep-link
-plugin to enable. With `release: true` the job runs on the pinned `macos-15` and the package step differs: a step
-imports the p12 into a temporary keychain (`security import -f pkcs12`, `set-key-partition-list`, put on the user's
-search list; deleted again under `always()`), and `bun run package -c src-tauri/tauri.release.conf.json` runs with
-`APPLE_SIGNING_IDENTITY=app.projammr.dit` and the `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` secrets, which makes Tauri
-write the update bundle (`dit.app.tar.gz` and its `.sig`) beside the dmg. A step asserts `Authority=app.projammr.dit`
-on the app and on `Contents/MacOS/dit` and `codesign --verify --strict --deep`; another copies the dmg, the update
-bundle and its signature to `dit-macos-arm64.dmg`, `dit-macos-arm64.app.tar.gz` and `….sig` (`releases/latest/download/`
-addresses an asset by name) and uploads them as the `dit-release` artifact instead of `dit-dmg`. No notarisation:
-there is no Apple credential.
+`.github/workflows/dit-app-package.yml` builds the dit desktop app across a three-platform matrix (`darwin-aarch64` on
+`macos-15`/`macos-latest`, `windows-x86_64` on `windows-latest`, and `linux-x86_64` on `ubuntu-22.04`) on
+`workflow_dispatch` and when `release.yml` calls it (`workflow_call`), never for a pull request; both take a `release`
+input, default false. It installs Linux Tauri system libraries on Ubuntu, calls the setup action with
+`wasm-opt: "false"` (the input, default `"true"`, gates only the x86_64 Linux binaryen download, so the Rust toolchain
+and the `apps/dit-app/src-tauri` cache stay), generates throwaway secrets and runs `bun run typegen`, then in
+`apps/dit-app`: `bun run build`, `cargo fmt --check`, `bun run lint:rust` (clippy `-D warnings`), `cargo test`, and
+`tauri build --bundles <matrix.bundles>` (`app,dmg` on macOS, `nsis` on Windows, `appimage,deb` on Linux). On macOS it
+asserts `Contents/MacOS/dit-app`, `LSUIElement`, and `CFBundleURLTypes` (`projammr` scheme) in `Info.plist`; on Windows
+it asserts the NSIS `*-setup.exe`; on Linux it asserts both `.AppImage` and `.deb`. Non-release runs upload
+`dit-package-<target>`. With `release: true`, macOS runs on pinned `macos-15` and imports `DIT_SIGNING_P12` into a
+temporary keychain (`security import -f pkcs12`, `set-key-partition-list`, deleted under `always()`), and all three
+targets run `tauri build --bundles <matrix.bundles> -c src-tauri/tauri.release.conf.json` with
+`TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` (plus `APPLE_SIGNING_IDENTITY=app.projammr.dit` on macOS) to produce signed
+updater bundles (`.app.tar.gz`, `-setup.exe`, `.AppImage` and their `.sig` files). macOS asserts
+`Authority=app.projammr.dit` on the app and `Contents/MacOS/dit` with `codesign --verify --strict --deep`; each target
+renames its release assets to unversioned names (`dit-macos-arm64.{dmg,app.tar.gz,app.tar.gz.sig}`,
+`dit-windows-x64-setup.{exe,exe.sig}`, `dit-linux-x64.{AppImage,AppImage.sig,deb}`) and uploads
+`dit-release-<target>`. No macOS notarisation: there is no Apple credential.
 
 `.github/workflows/release.yml` runs on a pushed `v*` tag, in one run, with `concurrency: release-<ref>` and no
 cancelling. `verify` runs `packages/release/src/verify-tag.ts` (the tag is `v<root version>`, the changelog has a
