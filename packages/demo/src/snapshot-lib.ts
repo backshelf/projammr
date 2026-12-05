@@ -6,8 +6,57 @@
  * restore's database steps run in. `snapshot.ts`,
  * `restore.ts` and `demo-env.ts` do the I/O.
  */
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { REPO_ROOT } from "./lookup";
+
+function pathModule(platform: NodeJS.Platform) {
+  return platform === "win32" ? win32 : posix;
+}
+
+function normalizeForCompare(
+  path: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const resolved = pathModule(platform).resolve(path);
+  return platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+/** Whether two paths refer to the same location (case-insensitive on Windows). */
+export function samePath(
+  a: string,
+  b: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  return normalizeForCompare(a, platform) === normalizeForCompare(b, platform);
+}
+
+/** Expands a leading `~`, `~/`, or `~\` to `home`. */
+export function expandHome(path: string, home: string): string {
+  if (path === "~") return home;
+  return path.replace(/^~(?=[/\\])/, home);
+}
+
+/**
+ * Resolves a `restore` target: a path (containing `/` or `\`, or absolute /
+ * drive-qualified) is returned as-is; a bare snapshot name (such as `"latest"`)
+ * is looked up under `snapshotsRoot`.
+ */
+export function resolveSnapshotRef(
+  which: string,
+  snapshotsRoot: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const mod = pathModule(platform);
+  if (
+    isAbsolute(which) ||
+    mod.isAbsolute(which) ||
+    /[/\\]/.test(which) ||
+    /^[A-Za-z]:/.test(which)
+  ) {
+    return which;
+  }
+  return mod.join(snapshotsRoot, which);
+}
 
 /** The main checkout: the working tree whose `.git` is the repository's common git dir. */
 export const mainCheckoutOf = (gitCommonDir: string) =>
@@ -20,11 +69,12 @@ export const mainCheckoutOf = (gitCommonDir: string) =>
  */
 export function assertNotMainCheckoutRoot(
   repoRoot: string,
-  mainCheckout: string
+  mainCheckout: string,
+  platform: NodeJS.Platform = process.platform
 ): void {
-  if (resolve(repoRoot) === resolve(mainCheckout)) {
+  if (samePath(repoRoot, mainCheckout, platform)) {
     throw new Error(
-      `${resolve(repoRoot)} is the main checkout, which holds your own data; run the demo scripts from a linked worktree with its own database (.claude/hooks/worktree-setup.sh <path> --db <suffix>)`
+      `${pathModule(platform).resolve(repoRoot)} is the main checkout, which holds your own data; run the demo scripts from a linked worktree with its own database (.claude/hooks/worktree-setup.sh <path> --db <suffix>)`
     );
   }
 }
@@ -139,9 +189,19 @@ export const SERVER_ENV = "apps/server/.env";
 export const WORKSPACE_SERVER_ENV = join(REPO_ROOT, SERVER_ENV);
 
 /** Whether the absolute `path` is `root` or lies under it, by name alone. */
-export function isInside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+export function isInside(
+  root: string,
+  path: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  const mod = pathModule(platform);
+  const rel = mod.relative(
+    normalizeForCompare(root, platform),
+    normalizeForCompare(path, platform)
+  );
+  return (
+    rel !== ".." && !rel.startsWith(`..${mod.sep}`) && !mod.isAbsolute(rel)
+  );
 }
 
 export function readEnvValue(text: string, key: string): string | undefined {

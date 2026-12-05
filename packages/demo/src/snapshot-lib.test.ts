@@ -1,10 +1,16 @@
+import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "bun:test";
+import { assertWorkspaceEnv, linkLatestSnapshot } from "./snapshot-io";
 import {
   assertDemoDatabase,
   assertDemoNotesKey,
   assertNotMainCheckoutRoot,
+  expandHome,
   isInside,
   migrationPlan,
+  resolveSnapshotRef,
   shiftTimestampsSql,
 } from "./snapshot-lib";
 
@@ -65,5 +71,89 @@ describe("demo snapshot safety guards", () => {
       pending: ["0002_b", "0003_c"],
     });
     expect(migrationPlan("0004_d", repo).action).toBe("reseed");
+  });
+
+  it("handles Windows case-insensitive path guards in assertNotMainCheckoutRoot, isInside, and assertWorkspaceEnv", async () => {
+    expect(() =>
+      assertNotMainCheckoutRoot(
+        "f:\\Dev\\Projammr",
+        "F:\\dev\\projammr",
+        "win32"
+      )
+    ).toThrow("is the main checkout");
+
+    expect(
+      isInside(
+        "F:\\dev\\projammr",
+        "f:\\Dev\\Projammr\\apps\\server\\static",
+        "win32"
+      )
+    ).toBe(true);
+    expect(
+      isInside("F:\\dev\\projammr", "f:\\Dev\\projammr-other\\file", "win32")
+    ).toBe(false);
+
+    if (process.platform === "win32") {
+      const root = await mkdtemp(join(tmpdir(), "pj-demo-env-"));
+      try {
+        const envDir = join(root, "apps", "server");
+        await mkdir(envDir, { recursive: true });
+        const envFile = join(envDir, ".env");
+        await writeFile(envFile, "DATABASE_URL=postgres://localhost/demo\n");
+        const flippedDrive =
+          envFile[0] === envFile[0]!.toUpperCase()
+            ? envFile[0]!.toLowerCase() + envFile.slice(1)
+            : envFile[0]!.toUpperCase() + envFile.slice(1);
+        const checked = await assertWorkspaceEnv(flippedDrive, root);
+        expect(checked.toLowerCase()).toBe(
+          (await realpath(envFile)).toLowerCase()
+        );
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("handles Windows paths in resolveSnapshotRef, expandHome, and linkLatestSnapshot", async () => {
+    expect(
+      resolveSnapshotRef(".\\snapshots\\foo", "C:\\demo\\snapshots", "win32")
+    ).toBe(".\\snapshots\\foo");
+    expect(
+      resolveSnapshotRef("D:\\custom\\snap", "C:\\demo\\snapshots", "win32")
+    ).toBe("D:\\custom\\snap");
+    expect(resolveSnapshotRef("latest", "C:\\demo\\snapshots", "win32")).toBe(
+      "C:\\demo\\snapshots\\latest"
+    );
+
+    expect(expandHome("~\\Downloads", "C:\\Users\\alice")).toBe(
+      "C:\\Users\\alice\\Downloads"
+    );
+    expect(expandHome("~/Downloads", "/home/alice")).toBe(
+      "/home/alice/Downloads"
+    );
+    expect(expandHome("~", "C:\\Users\\alice")).toBe("C:\\Users\\alice");
+    expect(expandHome("~other/dir", "/home/alice")).toBe("~other/dir");
+
+    const root = await mkdtemp(join(tmpdir(), "pj-demo-latest-"));
+    try {
+      const snapA = join(root, "snap-a");
+      const snapB = join(root, "snap-b");
+      const latest = join(root, "latest");
+      await mkdir(snapA);
+      await mkdir(snapB);
+
+      await linkLatestSnapshot(snapA, latest);
+      expect((await realpath(latest)).toLowerCase()).toBe(
+        (await realpath(snapA)).toLowerCase()
+      );
+
+      // Replacing an existing latest link/junction succeeds cleanly.
+      await linkLatestSnapshot(snapB, latest);
+      expect((await realpath(latest)).toLowerCase()).toBe(
+        (await realpath(snapB)).toLowerCase()
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

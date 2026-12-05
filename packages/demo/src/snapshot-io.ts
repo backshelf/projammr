@@ -4,7 +4,7 @@
  * scripts must never touch).
  */
 import { $ } from "bun";
-import { lstat, readdir, realpath } from "node:fs/promises";
+import { lstat, readdir, realpath, rm, symlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { REPO_ROOT } from "./lookup";
 import {
@@ -15,6 +15,7 @@ import {
   isInside,
   mainCheckoutOf,
   readEnvValue,
+  samePath,
   SERVER_ENV,
   setEnvValues,
 } from "./snapshot-lib";
@@ -82,6 +83,23 @@ export async function assertInWorkspace(
   return real;
 }
 
+/**
+ * Points `latestLink` at `targetDir`, using a directory junction on Windows
+ * (which does not require elevated privileges / Developer Mode) and a relative
+ * symlink on POSIX.
+ */
+export async function linkLatestSnapshot(
+  targetDir: string,
+  latestLink: string
+): Promise<void> {
+  await rm(latestLink, { force: true });
+  if (process.platform === "win32") {
+    await symlink(resolve(targetDir), latestLink, "junction");
+  } else {
+    await symlink(basename(targetDir), latestLink);
+  }
+}
+
 /** Refuses an env file other than the workspace's own server env, where it really lies. */
 export async function assertWorkspaceEnv(
   path: string,
@@ -89,7 +107,7 @@ export async function assertWorkspaceEnv(
 ): Promise<string> {
   const resolved = resolve(path);
   const own = join(root, SERVER_ENV);
-  if (resolved !== own) {
+  if (!samePath(resolved, own)) {
     throw new Error(
       `${resolved} is not this workspace's server env (${own}); refusing to touch it`
     );

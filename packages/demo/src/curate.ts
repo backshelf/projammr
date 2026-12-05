@@ -34,6 +34,7 @@ import { versionsOf } from "./lookup";
 import type { DemoSession } from "./model";
 import { spreadSamples } from "./sample-spread";
 import { rebaseHome } from "./session-history";
+import { expandHome } from "./snapshot-lib";
 
 /** How far a source file's duration may drift from the catalogue's before the pick is suspect. */
 const DURATION_TOLERANCE_MS = 1000;
@@ -44,7 +45,7 @@ interface Curation {
 }
 
 const home = homedir();
-const expand = (path: string) => path.replace(/^~(?=\/)/, home);
+const expand = (path: string) => expandHome(path, home);
 const { values } = parseArgs({
   options: {
     "source-dir": { type: "string", default: join(home, "Downloads") },

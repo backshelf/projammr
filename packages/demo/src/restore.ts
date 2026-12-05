@@ -44,6 +44,7 @@ import {
   migrationPlan,
   PARTS,
   parseManifest,
+  resolveSnapshotRef,
   runDatabaseRestore,
   setEnvValues,
   shiftTimestampsSql,
@@ -77,7 +78,7 @@ const staticDir = await assertInWorkspace(values.static);
 
 const which = positionals[0] ?? "latest";
 const dir = await realpath(
-  which.includes("/") ? which : join(snapshotsDir(values.inputs), which)
+  resolveSnapshotRef(which, snapshotsDir(values.inputs))
 );
 const manifest = parseManifest(
   await Bun.file(join(dir, "snapshot.json")).json()
