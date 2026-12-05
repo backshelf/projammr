@@ -4,7 +4,10 @@ import {
   type SettingDefinition,
   type SettingKey,
 } from "@workspace/settings";
-import { MAX_UPLOAD_CEILING_MB } from "@workspace/settings/bounds";
+import {
+  MAX_REQUEST_BODY_BYTES,
+  UPLOAD_ENVELOPE_BYTES,
+} from "@workspace/settings/bounds";
 import {
   RATE_BUCKET_NAMES,
   type RateBucketName,
@@ -39,26 +42,7 @@ import { z } from "zod";
 
 const MIB = 1024 * 1024;
 
-/**
- * Room above the file for the rest of an upload request: the multipart
- * boundaries and part headers (a few hundred bytes each) and the form's text
- * fields (ids, timestamps, a file path, a fingerprint), which come to a few
- * kilobytes at most. A mebibyte covers them many times over.
- */
-export const UPLOAD_ENVELOPE_BYTES = MIB;
-
-/**
- * The largest request body the server will receive at all (`Bun.serve`'s
- * `maxRequestBodySize`), which Bun answers with a bare 413 before the app
- * runs: the upload ceiling (`MAX_UPLOAD_CEILING_MB`) and the envelope, so a
- * file at the largest limit an instance can set can reach the upload route.
- * It is not what any route reads — `middleware/body-limit.ts` holds an upload
- * route to the instance's own limit and every other route to
- * {@link REQUEST_BODY_CAP_BYTES}, per request and before a handler reads the
- * body.
- */
-export const MAX_REQUEST_BODY_BYTES =
-  MAX_UPLOAD_CEILING_MB * MIB + UPLOAD_ENVELOPE_BYTES;
+export { MAX_REQUEST_BODY_BYTES, UPLOAD_ENVELOPE_BYTES };
 
 /**
  * The largest body a route that takes no upload reads: 128 MiB and the

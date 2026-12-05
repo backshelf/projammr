@@ -84,7 +84,10 @@ impl From<MultipartError> for CoverError {
     }
 }
 
-/// The image MIME type inferred from the file extension.
+/// The image MIME types accepted by the hub (`IMAGE_TYPES` in `@workspace/settings`).
+pub const SUPPORTED_IMAGE_TYPES: &[&str] = &["image/webp", "image/jpeg", "image/png", "image/gif"];
+
+/// The image MIME type inferred from the file extension, aligned with the hub's `IMAGE_TYPES`.
 pub fn image_content_type(path: &Path) -> &'static str {
     let ext = path
         .extension()
@@ -94,7 +97,6 @@ pub fn image_content_type(path: &Path) -> &'static str {
         Some("png") => "image/png",
         Some("webp") => "image/webp",
         Some("gif") => "image/gif",
-        Some("avif") => "image/avif",
         _ => "application/octet-stream",
     }
 }
@@ -236,5 +238,25 @@ mod tests {
             set_cover(&remote, &dir.path().join("nope.png"), CoverTarget::Track(1)).unwrap_err();
         assert!(matches!(err, CoverError::Local(_)));
         assert!(server.requests().is_empty());
+    }
+
+    #[test]
+    fn image_content_type_aligns_with_hub_image_types() {
+        for (name, expected) in [
+            ("cover.jpg", "image/jpeg"),
+            ("cover.JPEG", "image/jpeg"),
+            ("cover.png", "image/png"),
+            ("cover.webp", "image/webp"),
+            ("cover.gif", "image/gif"),
+        ] {
+            let mime = image_content_type(Path::new(name));
+            assert_eq!(mime, expected, "{name}");
+            assert!(SUPPORTED_IMAGE_TYPES.contains(&mime), "{name} -> {mime}");
+        }
+        // `.avif` is not in the hub's `IMAGE_TYPES`, so cover upload must not emit `image/avif`.
+        assert_eq!(
+            image_content_type(Path::new("cover.avif")),
+            "application/octet-stream"
+        );
     }
 }

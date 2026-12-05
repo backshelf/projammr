@@ -1,6 +1,9 @@
 import { FALLBACK_API_URL } from "@workspace/api/lib/api-base-url";
 import { securityHeaders } from "@workspace/security-headers";
-import { MAX_UPLOAD_CEILING_MB } from "@workspace/settings/bounds";
+import {
+  MAX_UPLOAD_CEILING_MB,
+  UPLOAD_ENVELOPE_MB,
+} from "@workspace/settings/bounds";
 import type { NextConfig } from "next";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -91,7 +94,7 @@ const nextConfig: NextConfig = {
     // with nothing but a logged warning, and the API is handed the partial
     // body; below the ceiling, the instance's own limit (a setting the API
     // checks per request) refuses such a body first.
-    proxyClientMaxBodySize: `${MAX_UPLOAD_CEILING_MB}mb`,
+    proxyClientMaxBodySize: `${MAX_UPLOAD_CEILING_MB + UPLOAD_ENVELOPE_MB}mb`,
     // Holds a navigation, prefetch or server action that hits a dead network
     // and retries it when the connection returns, instead of throwing, and
     // gives `useOffline` its value.

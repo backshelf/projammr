@@ -55,7 +55,7 @@ impl FakeHost {
                 }
                 "/uploads/limits" => Reply::json(
                     200,
-                    json!({ "maxBytes": 1_000_000_000, "audioTypes": ["wav"] }).to_string(),
+                    json!({ "maxBytes": 1_000_000_000, "audioTypes": [".wav"] }).to_string(),
                 ),
                 "/projects/4/tracks/summary" => Reply::json(
                     200,
@@ -1092,7 +1092,7 @@ fn concurrent_set_project_calls_preserve_both_folders_changes() {
             }
             "/uploads/limits" => Reply::json(
                 200,
-                json!({ "maxBytes": 1_000_000_000, "audioTypes": ["wav"] }).to_string(),
+                json!({ "maxBytes": 1_000_000_000, "audioTypes": [".wav"] }).to_string(),
             ),
             "/projects/4/repos/storage-check" | "/projects/9/repos/storage-check" => Reply::json(
                 200,
@@ -1169,7 +1169,7 @@ fn set_all_projects_moves_all_checked_folders_in_one_hub_pass_and_skips_failed_e
             "/projects/9/tracks/summary" => Reply::json(200, json!([]).to_string()),
             "/uploads/limits" => Reply::json(
                 200,
-                json!({ "maxBytes": 1_000_000_000, "audioTypes": ["wav"] }).to_string(),
+                json!({ "maxBytes": 1_000_000_000, "audioTypes": [".wav"] }).to_string(),
             ),
             "/projects/9/repos/storage-check" => Reply::json(
                 200,

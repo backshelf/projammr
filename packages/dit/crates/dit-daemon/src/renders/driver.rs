@@ -23,7 +23,7 @@ use crate::fswatch::path_components;
 use super::ledger::{Ledger, Proposal, ProposalState};
 use super::probe::fingerprint;
 use super::rules::{Candidate, Choice, Render, upload_choice};
-use super::upload::{AcceptOutcome, accept, lookup, upload_cancellable};
+use super::upload::{AcceptOutcome, accept, limits, lookup, upload_cancellable};
 
 /// The sentence a proposal carries when its session has no track to become a version of.
 pub const NO_TRACK_MESSAGE: &str = "This session has no track yet";
@@ -409,6 +409,17 @@ fn steps(
         let asset_id = match lookup(remote, facts.project_id, &print)? {
             Some(asset_id) => asset_id,
             None => {
+                if let Ok(upload_limits) = limits(remote)
+                    && !upload_limits.allows_audio_path(&file_path)
+                {
+                    let ext = file_path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("this");
+                    return Err(Stop::Local(format!(
+                        ".{ext} audio uploads are not enabled on this instance"
+                    )));
+                }
                 let mut last: Option<Instant> = None;
                 upload_cancellable(
                     remote,
@@ -1008,5 +1019,20 @@ mod tests {
             Some(UploadEnd::Added)
         );
         assert_eq!(hub_state.lock().unwrap().uploads, 1);
+    }
+
+    #[test]
+    fn disallowed_audio_type_is_rejected_before_uploading() {
+        let (_server, hub_state, remote) = hub();
+        hub_state.lock().unwrap().audio_types = Some(vec![".mp3", ".flac"]);
+        let setup = setup();
+
+        let end = setup.run(&remote);
+        assert!(
+            matches!(end, UploadEnd::Failed { ref message } if message.contains("not enabled")),
+            "{end:?}"
+        );
+        assert_eq!(hub_state.lock().unwrap().uploads, 0);
+        assert_eq!(hub_state.lock().unwrap().accepts, 0);
     }
 }

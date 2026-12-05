@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { MAX_REQUEST_BODY_BYTES } from "@workspace/settings/bounds";
 import nextConfig from "./next.config";
 import { THEME_SCRIPT } from "./src/lib/theme/script";
 
@@ -71,5 +72,16 @@ describe("next.config.ts turbopack rules", () => {
     for (const pkg of packagesWithRelativeJs) {
       expect(rules).toContain(`../../packages/${pkg}/src/**/*.ts`);
     }
+  });
+});
+
+describe("next.config.ts proxyClientMaxBodySize", () => {
+  it("covers MAX_UPLOAD_CEILING_MB plus the 1 MiB multipart upload envelope", () => {
+    const raw = nextConfig.experimental?.proxyClientMaxBodySize;
+    expect(typeof raw).toBe("string");
+    const match = /^(\d+)mb$/i.exec(String(raw));
+    expect(match).not.toBeNull();
+    const configuredBytes = Number(match![1]) * 1024 * 1024;
+    expect(configuredBytes).toBeGreaterThanOrEqual(MAX_REQUEST_BODY_BYTES);
   });
 });

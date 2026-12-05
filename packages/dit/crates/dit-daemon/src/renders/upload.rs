@@ -18,18 +18,54 @@ const CONFLICT: u16 = 409;
 /// The `code` the hub gives a 409 when the session has no track to render into.
 const NO_TRACK_CODE: &str = "session_has_no_track";
 
+/// Normalizes an audio extension reported by the hub (which sends dotted extensions like `".wav"`)
+/// or local callers (`"wav"`, `".MP3"`) into lowercase dotless form (`"wav"`, `"mp3"`).
+pub fn normalize_audio_ext(raw: &str) -> String {
+    raw.trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn deserialize_audio_types<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<String>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .map(|ext| normalize_audio_ext(&ext))
+        .filter(|ext| !ext.is_empty())
+        .collect())
+}
+
 /// What the instance accepts as an upload.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Limits {
     /// The largest file one upload may carry, in bytes.
     pub max_bytes: u64,
-    /// The audio extensions the instance takes, lowercase and without the dot.
+    /// The audio extensions the instance takes, normalized to lowercase without a leading dot.
+    #[serde(deserialize_with = "deserialize_audio_types")]
     pub audio_types: Vec<String>,
     /// The instance pushes samples for every repo, so a repo made now does too. An instance that does not say
     /// does not.
     #[serde(default)]
     pub push_samples_everywhere: bool,
+}
+
+impl Limits {
+    /// Whether `path`'s extension is accepted by this instance's configured `audio_types`.
+    /// Returns `true` when the hub returned an empty allowlist (no restriction reported).
+    pub fn allows_audio_path(&self, path: &Path) -> bool {
+        if self.audio_types.is_empty() {
+            return true;
+        }
+        let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+            return false;
+        };
+        let normalized = normalize_audio_ext(ext);
+        self.audio_types.iter().any(|allowed| allowed == &normalized)
+    }
 }
 
 /// Reads the instance's upload limits.
@@ -583,13 +619,17 @@ mod tests {
     fn limits_reads_the_instance_limits() {
         let (server, remote) = server(vec![Reply::json(
             200,
-            r#"{"maxBytes":52428800,"audioTypes":["wav","mp3"],"imageTypes":["image/png"]}"#,
+            r#"{"maxBytes":52428800,"audioTypes":[".wav",".MP3","flac"],"imageTypes":["image/png"]}"#,
         )]);
 
         let found = limits(&remote).unwrap();
 
         assert_eq!(found.max_bytes, 52_428_800);
-        assert_eq!(found.audio_types, ["wav", "mp3"]);
+        assert_eq!(found.audio_types, ["wav", "mp3", "flac"]);
+        assert!(found.allows_audio_path(Path::new("/m/Mix.WAV")));
+        assert!(found.allows_audio_path(Path::new("/m/Mix.mp3")));
+        assert!(!found.allows_audio_path(Path::new("/m/Mix.ogg")));
+        assert!(!found.allows_audio_path(Path::new("/m/Mix")));
         assert_eq!(server.requests()[0].path_only(), "/api/uploads/limits");
     }
 
