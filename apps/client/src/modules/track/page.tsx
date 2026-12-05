@@ -421,7 +421,8 @@ export default async function TrackPage({
                     }
                     hint={
                       track.releaseDate
-                        ? releasePhrase(track.releaseDate).label
+                        ? releasePhrase(track.releaseDate, format.timeZone)
+                            .label
                         : undefined
                     }
                     type="date"

@@ -326,7 +326,7 @@ export function releaseDateColumn<
         <Formatted>
           {(format) => (
             <span title={format.date(releaseDate)}>
-              {releasePhrase(releaseDate).label}
+              {releasePhrase(releaseDate, format.timeZone).label}
             </span>
           )}
         </Formatted>

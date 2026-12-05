@@ -1,4 +1,4 @@
-import { getInstance } from "@/actions/instance";
+import { cachedInstance } from "@/lib/server-data";
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { ResetPasswordForm } from "@/components/auth/ResetPasswordForm";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -18,7 +18,7 @@ export default async function ResetPasswordPage({
 }) {
   const [{ token }, instance] = await Promise.all([
     searchParams,
-    getInstance(),
+    cachedInstance(),
   ]);
 
   return (

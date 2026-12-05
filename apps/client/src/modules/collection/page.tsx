@@ -169,7 +169,7 @@ export default async function CollectionPage({
   const updatedAtDate = new Date(collection.updatedAt);
 
   const release = collection.releaseDate
-    ? releasePhrase(collection.releaseDate)
+    ? releasePhrase(collection.releaseDate, format.timeZone)
     : null;
   const readinessPct =
     isActionError(totalStatus) || totalStatus.trackCount === 0

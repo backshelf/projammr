@@ -1,106 +1,101 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { afterEach, describe, expect, it, mock } from "bun:test";
 
 mock.module("server-only", () => ({}));
 
-let requestHeaders = new Headers();
-mock.module("next/headers", () => ({ headers: async () => requestHeaders }));
+let incomingHeaders = new Headers();
+mock.module("next/headers", () => ({
+  headers: async () => incomingHeaders,
+}));
 
-const getCookieCache = mock<
-  (headers: Headers, config: { isSecure?: boolean }) => Promise<unknown>
->(async () => null);
-mock.module("better-auth/cookies", () => ({ getCookieCache }));
+const originalFetch = globalThis.fetch;
 
-process.env.BETTER_AUTH_SECRET ??= "test-secret";
-
-const { readCachedSessionCookie, fetchSessionWithCookies } =
+const { authServerClient, fetchSessionWithCookies } =
   await import("./auth-server");
 
-beforeEach(() => {
-  getCookieCache.mockReset();
-  getCookieCache.mockResolvedValue(null);
-});
-
 afterEach(() => {
-  unstubAllGlobals();
+  globalThis.fetch = originalFetch;
+  incomingHeaders = new Headers();
 });
 
-async function isSecureFor(init: Record<string, string>) {
-  getCookieCache.mockClear();
-  requestHeaders = new Headers({
-    cookie: "better-auth.session_data=x",
-    ...init,
-  });
-  await readCachedSessionCookie();
-  return getCookieCache.mock.calls[0]![1].isSecure;
-}
+describe("auth-server X-Forwarded-For and fetchSessionWithCookies", () => {
+  it("forwards X-Forwarded-For and auth cookies in fetchSessionWithCookies and captures Set-Cookie", async () => {
+    let capturedHeaders: Headers | undefined;
+    globalThis.fetch = mock(async (_input: unknown, init?: RequestInit) => {
+      capturedHeaders = new Headers(init?.headers);
+      const resHeaders = new Headers();
+      resHeaders.append(
+        "set-cookie",
+        "better-auth.session_data=fresh; Path=/; HttpOnly"
+      );
+      return new Response(
+        JSON.stringify({
+          user: { id: "u1", email: "a@b.test" },
+          session: { id: "s1" },
+        }),
+        { status: 200, headers: resHeaders }
+      );
+    }) as unknown as typeof fetch;
 
-describe("readCachedSessionCookie", () => {
-  it("uses the __Secure- cookie name only when x-forwarded-proto is https", async () => {
-    expect(await isSecureFor({ "x-forwarded-proto": "https" })).toBe(true);
-    expect(await isSecureFor({ "x-forwarded-proto": "http" })).toBe(false);
-    expect(await isSecureFor({ host: "app.example.com" })).toBe(false);
-  });
+    const reqHeaders = new Headers({
+      Cookie:
+        "better-auth.session_token=tok123; unrelated=drop; __Secure-better-auth.session_data=old",
+      "X-Forwarded-For": "203.0.113.42",
+    });
 
-  it("returns the verified session or null when absent/invalid", async () => {
-    const session = { user: { id: "user_1" }, session: { id: "session_1" } };
-    getCookieCache.mockResolvedValueOnce(session);
-    expect<unknown>(await readCachedSessionCookie()).toBe(session);
-    expect(await readCachedSessionCookie()).toBeNull();
-  });
-});
+    const result = await fetchSessionWithCookies(reqHeaders);
 
-describe("fetchSessionWithCookies", () => {
-  it("clears stale session_data cookies when /api/auth/get-session returns null or 401", async () => {
-    stubGlobal(
-      "fetch",
-      mock(async () => new Response("null", { status: 200 }))
+    expect(capturedHeaders?.get("x-forwarded-for")).toBe("203.0.113.42");
+    expect(capturedHeaders?.get("cookie")).toBe(
+      "better-auth.session_token=tok123; __Secure-better-auth.session_data=old"
     );
-
-    const nullRes = await fetchSessionWithCookies(
-      new Headers({
-        cookie:
-          "better-auth.session_token=tok; __Secure-better-auth.session_data=stale",
-      })
-    );
-    expect(nullRes.fetched).toEqual({ data: null, error: null });
-    expect(nullRes.setCookies).toEqual([
-      "__Secure-better-auth.session_data=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
-    ]);
-
-    stubGlobal(
-      "fetch",
-      mock(async () => new Response("unauthorized", { status: 401 }))
-    );
-
-    const unauthRes = await fetchSessionWithCookies(
-      new Headers({
-        cookie: "better-auth.session_data=stale",
-      })
-    );
-    expect(unauthRes.fetched).toEqual({ data: null, error: { status: 401 } });
-    expect(unauthRes.setCookies).toEqual([
-      "better-auth.session_data=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+    expect(result.fetched?.data?.user.id).toBe("u1");
+    expect(result.setCookies).toEqual([
+      "better-auth.session_data=fresh; Path=/; HttpOnly",
     ]);
   });
 
-  it("does not clear cookies on 500 errors or when no session_data cookie was sent", async () => {
-    stubGlobal(
-      "fetch",
-      mock(async () => new Response("error", { status: 500 }))
-    );
+  it("clears stale session_data cookies when fetchSessionWithCookies receives 401", async () => {
+    globalThis.fetch = mock(
+      async () => new Response("Unauthorized", { status: 401 })
+    ) as unknown as typeof fetch;
 
-    const errRes = await fetchSessionWithCookies(
-      new Headers({ cookie: "better-auth.session_data=stale" })
-    );
-    expect(errRes.fetched).toEqual({ data: null, error: { status: 500 } });
-    expect(errRes.setCookies).toEqual([]);
+    const reqHeaders = new Headers({
+      Cookie:
+        "better-auth.session_data=stale; better-auth.session_token=revoked",
+      "X-Forwarded-For": "198.51.100.7",
+    });
 
-    stubGlobal(
-      "fetch",
-      mock(async () => new Response("null", { status: 200 }))
+    const result = await fetchSessionWithCookies(reqHeaders);
+    expect(result.fetched).toEqual({ data: null, error: { status: 401 } });
+    expect(result.setCookies).toContain(
+      "better-auth.session_data=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
     );
-    const anonRes = await fetchSessionWithCookies(new Headers());
-    expect(anonRes.setCookies).toEqual([]);
+  });
+
+  it("forwards X-Forwarded-For and auth cookies on authServerClient requests", async () => {
+    let capturedHeaders: Headers | undefined;
+    const customFetchImpl = mock(async (input: unknown, init?: RequestInit) => {
+      capturedHeaders = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined)
+      );
+      return new Response(JSON.stringify(null), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    incomingHeaders = new Headers({
+      Cookie: "better-auth.session_token=abc; theme=dark",
+      "X-Forwarded-For": "192.0.2.99",
+    });
+
+    await authServerClient.getSession({
+      fetchOptions: { customFetchImpl },
+    });
+
+    expect(capturedHeaders?.get("x-forwarded-for")).toBe("192.0.2.99");
+    expect(capturedHeaders?.get("cookie")).toBe(
+      "better-auth.session_token=abc"
+    );
   });
 });

@@ -17,12 +17,23 @@ function themeColorFor(resolved: ResolvedTheme): string {
 }
 
 /**
+ * Marks an `<html>` whose instance configured a custom `brand.themeColour`.
+ * When present, `THEME_SCRIPT` and `syncThemeColor` leave `<meta name="theme-color">`
+ * alone instead of overwriting it with paper colours.
+ */
+export const CUSTOM_THEME_COLOR_ATTRIBUTE = "data-custom-theme-color";
+
+/**
  * Keeps `<meta name="theme-color">` aligned with the resolved light/dark theme
  * so iOS Safari and Android Chrome status bars follow manual theme overrides
  * instead of staying pinned to the OS `prefers-color-scheme` media query.
+ * Skips syncing when the instance declares a custom `brand.themeColour`.
  */
 export function syncThemeColor(resolved: ResolvedTheme): void {
   if (typeof document === "undefined") return;
+  if (document.documentElement.hasAttribute(CUSTOM_THEME_COLOR_ATTRIBUTE)) {
+    return;
+  }
   const color = themeColorFor(resolved);
   const metas = document.querySelectorAll<HTMLMetaElement>(
     'meta[name="theme-color"]'
@@ -91,4 +102,4 @@ export const SIGNED_OUT_ATTRIBUTE = "data-signed-out";
  * (`next.config.ts`), and this module imports nothing from React or Next so
  * the config can load it.
  */
-export const THEME_SCRIPT = `(function(){var root=document.documentElement;var attr=root.getAttribute(${JSON.stringify(THEME_ATTRIBUTE)});var resolved;if(attr===${JSON.stringify(SYSTEM)}){var saved;if(root.hasAttribute(${JSON.stringify(SIGNED_OUT_ATTRIBUTE)})){try{saved=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})}catch(e){}}resolved=saved===${JSON.stringify(DARK)}||saved===${JSON.stringify(LIGHT)}?saved:matchMedia(${JSON.stringify(DARK_SCHEME_QUERY)}).matches?${JSON.stringify(DARK)}:${JSON.stringify(LIGHT)};root.classList.add(resolved)}else if(attr===${JSON.stringify(DARK)}||attr===${JSON.stringify(LIGHT)}){resolved=attr}else if(root.classList.contains(${JSON.stringify(DARK)})){resolved=${JSON.stringify(DARK)}}else if(root.classList.contains(${JSON.stringify(LIGHT)})){resolved=${JSON.stringify(LIGHT)}}if(resolved){var color=resolved===${JSON.stringify(DARK)}?${JSON.stringify(PAPER_DARK)}:${JSON.stringify(PAPER_LIGHT)};var metas=document.querySelectorAll('meta[name="theme-color"]');if(metas.length){for(var i=0;i<metas.length;i++){metas[i].setAttribute("content",color)}}else if(document.head){var m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",color);document.head.appendChild(m)}}})()`;
+export const THEME_SCRIPT = `(function(){var root=document.documentElement;var attr=root.getAttribute(${JSON.stringify(THEME_ATTRIBUTE)});var resolved;if(attr===${JSON.stringify(SYSTEM)}){var saved;if(root.hasAttribute(${JSON.stringify(SIGNED_OUT_ATTRIBUTE)})){try{saved=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})}catch(e){}}resolved=saved===${JSON.stringify(DARK)}||saved===${JSON.stringify(LIGHT)}?saved:matchMedia(${JSON.stringify(DARK_SCHEME_QUERY)}).matches?${JSON.stringify(DARK)}:${JSON.stringify(LIGHT)};root.classList.add(resolved)}else if(attr===${JSON.stringify(DARK)}||attr===${JSON.stringify(LIGHT)}){resolved=attr}else if(root.classList.contains(${JSON.stringify(DARK)})){resolved=${JSON.stringify(DARK)}}else if(root.classList.contains(${JSON.stringify(LIGHT)})){resolved=${JSON.stringify(LIGHT)}}if(resolved&&!root.hasAttribute(${JSON.stringify(CUSTOM_THEME_COLOR_ATTRIBUTE)})){var color=resolved===${JSON.stringify(DARK)}?${JSON.stringify(PAPER_DARK)}:${JSON.stringify(PAPER_LIGHT)};var metas=document.querySelectorAll('meta[name="theme-color"]');if(metas.length){for(var i=0;i<metas.length;i++){metas[i].setAttribute("content",color)}}else if(document.head){var m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",color);document.head.appendChild(m)}}})()`;

@@ -1,3 +1,4 @@
+import { invalidateCachedInstance } from "@/lib/instance-cache";
 import { signInUrlFor } from "@/lib/next-path";
 import { parseId } from "@/lib/route-pattern";
 import { getProxySession, isSignedOut } from "@/lib/session";
@@ -82,6 +83,16 @@ function mergeSetCookiesIntoCookieHeader(
  */
 function forwardToApi(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
+  // Instance settings and branding mutations pass through this same-origin
+  // proxy, so clearing the process-wide instance snapshot here ensures the
+  // next server render sees updated branding and policy flags immediately.
+  if (
+    request.method !== "GET" &&
+    request.method !== "HEAD" &&
+    pathname.startsWith("/api/settings/instance")
+  ) {
+    invalidateCachedInstance();
+  }
   const headers = new Headers(request.headers);
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) headers.set("x-forwarded-for", forwarded);

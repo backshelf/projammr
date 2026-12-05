@@ -81,6 +81,10 @@ export const authServerClient = createAuthClient({
       if (authCookies) {
         context.headers.set("Cookie", authCookies);
       }
+      const forwarded = headersList.get("x-forwarded-for");
+      if (forwarded) {
+        context.headers.set("X-Forwarded-For", forwarded);
+      }
     },
   },
 });
@@ -102,9 +106,14 @@ export async function fetchSessionWithCookies(
   setCookies: string[];
 }> {
   const authCookies = filterAuthCookies(requestHeaders.get("Cookie"));
+  const forwardHeaders: Record<string, string> = {};
+  if (authCookies) forwardHeaders.Cookie = authCookies;
+  const forwarded = requestHeaders.get("x-forwarded-for");
+  if (forwarded) forwardHeaders["X-Forwarded-For"] = forwarded;
   try {
     const res = await fetch(`${serverApiBaseUrl}/api/auth/get-session`, {
-      headers: authCookies ? { Cookie: authCookies } : undefined,
+      headers:
+        Object.keys(forwardHeaders).length > 0 ? forwardHeaders : undefined,
       cache: "no-store",
     });
     const setCookies = res.headers.getSetCookie();

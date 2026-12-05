@@ -49,13 +49,15 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@workspace/ui"],
 
   // See turbopack/strip-relative-js-extension.cjs: the internal relative
-  // imports of `@workspace/dsp`, `@workspace/session-diff` and `@workspace/settings`, the packages the
-  // server also imports as source, carry a `.js` extension for the server's
-  // NodeNext typecheck, which Turbopack — unlike Bun and TypeScript's own
-  // "bundler" resolution — does not remap to the `.ts` file that exists.
+  // imports of `@workspace/dsp`, `@workspace/media`, `@workspace/session-diff`,
+  // and `@workspace/settings`, the packages the server also imports as source,
+  // carry a `.js` extension for the server's NodeNext typecheck, which
+  // Turbopack — unlike Bun and TypeScript's own "bundler" resolution — does
+  // not remap to the `.ts` file that exists.
   turbopack: {
     rules: {
       "../../packages/dsp/src/**/*.ts": stripRelativeJsExtension,
+      "../../packages/media/src/**/*.ts": stripRelativeJsExtension,
       "../../packages/session-diff/src/**/*.ts": stripRelativeJsExtension,
       "../../packages/settings/src/**/*.ts": stripRelativeJsExtension,
     },

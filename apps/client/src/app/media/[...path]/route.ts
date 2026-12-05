@@ -31,7 +31,12 @@ async function proxy(
   const forwardHeaders = new Headers();
   const cookie = (await headers()).get("cookie");
   if (cookie) forwardHeaders.set("cookie", cookie);
-  for (const header of ["range", "if-none-match", "if-modified-since"]) {
+  for (const header of [
+    "range",
+    "if-none-match",
+    "if-modified-since",
+    "x-forwarded-for",
+  ]) {
     const value = request.headers.get(header);
     if (value) forwardHeaders.set(header, value);
   }
