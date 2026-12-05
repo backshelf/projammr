@@ -163,8 +163,17 @@ describe("DataTable selection", () => {
   });
 });
 
+async function confirmAllMatching(count: number) {
+  const confirm = await screen.findByRole("button", {
+    name: `Apply to all ${count}`,
+  });
+  await act(async () => {
+    fireEvent.click(confirm);
+  });
+}
+
 describe("DataTable select all matching", () => {
-  it("escalates to all-matching with filters and scopeParams, then clears on success", async () => {
+  it("escalates to all-matching with filters and scopeParams, confirms, and clears on success", async () => {
     setUrl("http://localhost/?q=demo");
     const onBulkPatch = okPatch();
     renderGrid(
@@ -181,14 +190,16 @@ describe("DataTable select all matching", () => {
     );
 
     fireEvent.click(rowCheckboxes()[0]!);
-    expect(screen.queryByText("Select all matching")).toBeNull();
+    expect(screen.queryByText(/Select all .*matching/i)).toBeNull();
 
     fireEvent.click(screen.getByLabelText(LOADED_CHECKBOX));
-    fireEvent.click(screen.getByText("Select all matching"));
-    expect(barCount("5 rows selected")).toBeDefined();
-    expect(screen.queryByText("Select all matching")).toBeNull();
+    fireEvent.click(screen.getByText("Select all 5 matching"));
+    expect(barCount('All 5 rows (Search: "demo")')).toBeDefined();
+    expect(screen.queryByText(/Select all .*matching/i)).toBeNull();
 
     await chooseStatus();
+    expect(onBulkPatch).not.toHaveBeenCalled();
+    await confirmAllMatching(5);
     await act(async () => {});
 
     expect(onBulkPatch).toHaveBeenCalledWith(
@@ -205,12 +216,13 @@ describe("DataTable select all matching", () => {
       serverPaged({ onBulkPatch: mock<BulkPatch>(async () => ({ ok: false })) })
     );
     fireEvent.click(screen.getByLabelText(LOADED_CHECKBOX));
-    fireEvent.click(screen.getByText("Select all matching"));
+    fireEvent.click(screen.getByText("Select all 5 matching"));
 
     await chooseStatus();
+    await confirmAllMatching(5);
     await act(async () => {});
 
-    expect(barCount("5 rows selected")).toBeDefined();
+    expect(barCount("All 5 rows (entire view)")).toBeDefined();
   });
 
   it("withholds select all matching when opted out, all rows are loaded, or filtering locally", () => {
@@ -234,7 +246,7 @@ describe("DataTable select all matching", () => {
     for (const overrides of cases) {
       const { unmount } = renderGrid(undefined, undefined, overrides);
       fireEvent.click(screen.getByLabelText(LOADED_CHECKBOX));
-      expect(screen.queryByText("Select all matching")).toBeNull();
+      expect(screen.queryByText(/Select all .*matching/i)).toBeNull();
       unmount();
     }
   });
@@ -243,8 +255,8 @@ describe("DataTable select all matching", () => {
     const onBulkPatch = okPatch();
     renderGrid(undefined, undefined, serverPaged({ onBulkPatch }));
     fireEvent.click(screen.getByLabelText(LOADED_CHECKBOX));
-    fireEvent.click(screen.getByText("Select all matching"));
-    expect(barCount("5 rows selected")).toBeDefined();
+    fireEvent.click(screen.getByText("Select all 5 matching"));
+    expect(barCount("All 5 rows (entire view)")).toBeDefined();
 
     fireEvent.click(rowCheckboxes()[0]!);
     expect(barCount("1 row selected")).toBeDefined();
@@ -256,7 +268,7 @@ describe("DataTable select all matching", () => {
     );
   });
 
-  it("calls onBulkSetLabels with the all-matching form when adding a label", async () => {
+  it("calls onBulkSetLabels with the all-matching form after confirmation when adding a label", async () => {
     setUrl("http://localhost/?q=demo");
     const onBulkSetLabels = okSetLabels();
     renderGrid(
@@ -265,9 +277,12 @@ describe("DataTable select all matching", () => {
       serverPaged({ bulkLabels: [clientFav], onBulkSetLabels })
     );
     fireEvent.click(screen.getByLabelText(LOADED_CHECKBOX));
-    fireEvent.click(screen.getByText("Select all matching"));
+    fireEvent.click(screen.getByText("Select all 5 matching"));
 
     await chooseAddLabel(clientFav);
+    expect(onBulkSetLabels).not.toHaveBeenCalled();
+    await confirmAllMatching(5);
+    await act(async () => {});
 
     expect(onBulkSetLabels).toHaveBeenCalledWith(
       { all: true, q: "demo" },

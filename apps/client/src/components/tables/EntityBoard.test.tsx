@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ComponentProps, ReactNode } from "react";
 
 mock.module("server-only", () => ({}));
+let mockSearch = "view=board";
 mock.module("next/navigation", () => ({
   useRouter: () => ({
     push: mock(),
@@ -24,7 +25,7 @@ mock.module("next/navigation", () => ({
   }),
   usePathname: () => "/project/1/track/all",
   useParams: () => ({ projectId: "1", route: ["track", "all"] }),
-  useSearchParams: () => new URLSearchParams("view=board"),
+  useSearchParams: () => new URLSearchParams(mockSearch),
 }));
 mock.module("@/components/navigation/AppLink", () => ({
   AppLink: ({ children, ...props }: ComponentProps<"a">) => (
@@ -196,5 +197,45 @@ describe("EntityBoard", () => {
     expect(
       screen.getByRole("button", { name: "Hide empty columns" })
     ).toBeTruthy();
+  });
+
+  it("drops initial server table filters when clicking Reset while keeping non-table route params", async () => {
+    const setUrl = (url: string) =>
+      (
+        window as unknown as { happyDOM: { setURL: (url: string) => void } }
+      ).happyDOM.setURL(url);
+    mockSearch = "view=board&q=ambient&priority=1&archived=only";
+    setUrl(`http://localhost/project/1/track/all?${mockSearch}`);
+    try {
+      render(
+        <EntityBoard
+          kind="track"
+          projectId={1}
+          statuses={STATUSES}
+          savedViews={SAVED_VIEWS}
+          filters={{ q: "ambient", priority: "1", archived: "only" }}
+          me="u1"
+        />,
+        { wrapper: Wrapper }
+      );
+
+      await screen.findByText("Shelved Demo");
+      const resetButton = screen.getByRole("button", { name: /reset/i });
+      fetchTracksPageMock.mockClear();
+
+      await act(async () => {
+        fireEvent.click(resetButton);
+      });
+
+      await waitFor(() => {
+        expect(fetchTracksPageMock).toHaveBeenCalled();
+      });
+
+      const lastQuery = fetchTracksPageMock.mock.calls.at(-1)?.[1];
+      expect(lastQuery?.filters).toEqual({ archived: "only" });
+    } finally {
+      mockSearch = "view=board";
+      setUrl("about:blank");
+    }
   });
 });

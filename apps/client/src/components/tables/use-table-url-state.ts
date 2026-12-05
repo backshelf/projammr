@@ -466,13 +466,19 @@ export function useTableUrlState({
   }, [navigate, adopted, searchKey, setState]);
 
   // Re-adopt on browser back/forward in both client-owned and server-owned
-  // modes so `popstate` updates local table state even before a router commit.
+  // modes so `popstate` updates local table state without pushing a bogus
+  // history entry if the landed URL is non-canonical (e.g. legacy `?page=n`
+  // or alternate param order).
   useEffect(() => {
     const onPopState = () => {
       const params = readParams();
       lastSearchKeyRef.current = params.toString();
       const next = stateFromParams(params);
-      setState((prev) => (sameTableState(prev, next) ? prev : next));
+      setState((prev) => {
+        if (sameTableState(prev, next)) return prev;
+        skipNextProjectRef.current = true;
+        return next;
+      });
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);

@@ -26,10 +26,16 @@ type ReleaseCheckResult = {
  *  can still show its own version even when it cannot reach GitHub, and the
  *  request only ever fires for an admin looking at this pane. */
 function useLatestReleaseTag(enabled: boolean): ReleaseCheckResult {
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
   const [result, setResult] = useState<ReleaseCheckResult>(() => ({
     status: enabled ? "loading" : "disabled",
     tag: null,
   }));
+
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    setResult({ status: enabled ? "loading" : "disabled", tag: null });
+  }
 
   useEffect(() => {
     if (!enabled) return;
@@ -53,7 +59,8 @@ function useLatestReleaseTag(enabled: boolean): ReleaseCheckResult {
     return () => controller.abort();
   }, [enabled]);
 
-  return enabled ? result : { status: "disabled", tag: null };
+  if (!enabled) return { status: "disabled", tag: null };
+  return prevEnabled === enabled ? result : { status: "loading", tag: null };
 }
 
 export function AdminAboutSection({

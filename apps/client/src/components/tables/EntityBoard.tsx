@@ -18,7 +18,12 @@ import type {
 import { entityTable } from "@/entities/tables";
 import { useEntityMutations } from "@/hooks/use-entity-mutations";
 import { useProjectRole } from "@/hooks/use-project-role";
-import type { TableSearchParams } from "@/lib/table-params";
+import {
+  TABLE_PARAM,
+  isFilterParam,
+  type TableSearchParams,
+} from "@/lib/table-params";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { Restore, Search as SearchIcon } from "@backshelf/icons";
 import type {
   CustomField,
@@ -108,20 +113,29 @@ export function EntityBoard<K extends TableEntityKind>({
   );
 
   const savedViewsConfig = useSavedViews(projectId, kind, savedViews, me ?? "");
+  const hydrated = useHydrated();
 
-  // Merge URL search/filter state over any server-supplied initial filters so
-  // typing in Search, picking a Filter, or applying a Saved View refetches
-  // every column immediately.
+  // Once hydrated, `urlState` is authoritative for table-owned filter keys
+  // (`q`, `sort`, `group`, and every `isFilterParam` key) so clearing Search,
+  // clearing a FilterMenu, or clicking Reset drops initial server `filters`
+  // instead of keeping stale props stuck, while preserving route-scope params
+  // such as `archived`.
   const effectiveFilters = useMemo<TableSearchParams>(() => {
-    const viewParams = urlState.viewParams();
+    if (!hydrated) return filters;
+    const preserved = Object.fromEntries(
+      Object.entries(filters).filter(
+        ([key]) =>
+          key !== TABLE_PARAM.search &&
+          key !== TABLE_PARAM.sort &&
+          key !== TABLE_PARAM.grouping &&
+          !isFilterParam(key)
+      )
+    ) as TableSearchParams;
     return {
-      ...filters,
-      ...viewParams,
-      ...(urlState.state.globalFilter
-        ? { q: urlState.state.globalFilter }
-        : {}),
+      ...preserved,
+      ...urlState.viewParams(),
     };
-  }, [filters, urlState]);
+  }, [hydrated, filters, urlState]);
 
   const queryKey = useMemo(
     () => JSON.stringify({ projectId, filters: effectiveFilters, scope }),

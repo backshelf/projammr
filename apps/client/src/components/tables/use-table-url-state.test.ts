@@ -293,7 +293,7 @@ describe("useTableUrlState navigate mode", () => {
 });
 
 describe("useTableUrlState popstate & saved view queries", () => {
-  it("re-adopts canonical URLs without rewriting, purges stale page params, and re-adopts popstate in navigate mode", async () => {
+  it("re-adopts popstate in both modes without pushing a history entry even for legacy page params or alternate param order", async () => {
     const local = await mount("?q=first");
     setLocation("?q=second&sort=bpm.desc");
     act(() => {
@@ -304,20 +304,33 @@ describe("useTableUrlState popstate & saved view queries", () => {
     expect(pushState).not.toHaveBeenCalled();
     expect(replaceState).not.toHaveBeenCalled();
 
-    setLocation("?q=third&page=3");
+    setLocation("?page=3&sort=bpm.desc&q=third");
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    advance(0);
-    expect(currentUrl()).toBe(`${PATHNAME}?q=third`);
+    expect(local.result.current.state.globalFilter).toBe("third");
+    expect(local.result.current.state.sorting).toEqual([
+      { id: "bpm", desc: true },
+    ]);
+    advance(1000);
+    expect(pushState).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
     local.unmount();
 
     const nav = await mount("?q=first", { navigate: true });
-    setLocation("?q=second");
+    setLocation("?page=2&sort=title.asc&q=second");
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     expect(nav.result.current.state.globalFilter).toBe("second");
+    expect(nav.result.current.state.sorting).toEqual([
+      { id: "title", desc: false },
+    ]);
+    advance(1000);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(pushState).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
   });
 
   it("replaces the entire view on applyViewQuery, preserving unrelated params and round-tripping viewQuery", async () => {
