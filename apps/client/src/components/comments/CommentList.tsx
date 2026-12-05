@@ -32,7 +32,7 @@ import {
   CommentWithUser,
 } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 export default function CommentList({
@@ -102,6 +102,8 @@ function CommentItem({
   const [replyContent, setReplyContent] = useState("");
   const [content, setContent] = useState(comment.content);
   const [saving, setSaving] = useState(false);
+  const [replySubmitting, setReplySubmitting] = useState(false);
+  const replySubmittingRef = useRef(false);
   const [toggling, setToggling] = useState(false);
 
   const backend = useCommentBackend();
@@ -133,12 +135,19 @@ function CommentItem({
   };
 
   const handleSave = async () => {
-    if (content.trim() === "") return;
+    if (content.trim() === "" || saving) return;
     setSaving(true);
-    const result = await backend.update(comment.id, content);
-    if (!isActionError(result)) setEditing(false);
-    setSaving(false);
-    refresh();
+    try {
+      const result = await backend.update(comment.id, content);
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      setEditing(false);
+      refresh();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCancel = () => {
@@ -147,27 +156,38 @@ function CommentItem({
   };
 
   const handleDelete = async () => {
-    await backend.remove(comment.id);
+    const result = await backend.remove(comment.id);
+    if (isActionError(result)) {
+      toast.error(result.error);
+      return;
+    }
     refresh();
   };
   const deletion = useDeleteGate("comment", handleDelete);
 
   const handleReply = async () => {
-    if (replyContent.trim() === "") return;
-    const result = await backend.create({
-      targetType: comment.targetType,
-      targetId: comment.targetId,
-      content: replyContent.trim(),
-      parentId: comment.id,
-      positionMs: comment.positionMs,
-    });
-    if (isActionError(result)) {
-      toast.error("Failed to post reply");
-      return;
+    if (replyContent.trim() === "" || replySubmittingRef.current) return;
+    replySubmittingRef.current = true;
+    setReplySubmitting(true);
+    try {
+      const result = await backend.create({
+        targetType: comment.targetType,
+        targetId: comment.targetId,
+        content: replyContent.trim(),
+        parentId: comment.id,
+        positionMs: comment.positionMs,
+      });
+      if (isActionError(result)) {
+        toast.error(result.error || "Failed to post reply");
+        return;
+      }
+      setReplying(false);
+      setReplyContent("");
+      refresh();
+    } finally {
+      replySubmittingRef.current = false;
+      setReplySubmitting(false);
     }
-    setReplying(false);
-    setReplyContent("");
-    refresh();
   };
 
   // Only live while `replying`, so the reply box's `mod+Enter` never shadows
@@ -268,7 +288,14 @@ function CommentItem({
                 )}
                 {amendable && (
                   <>
-                    <button onClick={() => setEditing(true)}>Edit</button>
+                    <button
+                      onClick={() => {
+                        setContent(comment.content);
+                        setEditing(true);
+                      }}
+                    >
+                      Edit
+                    </button>
                     <button onClick={() => deletion.request()}>Delete</button>
                     <ConfirmDeleteDialog
                       {...deletion.dialog}
@@ -305,7 +332,7 @@ function CommentItem({
                       <button
                         className="flex items-center text-small coarse:min-h-11"
                         onClick={handleReply}
-                        disabled={replyContent.trim() === ""}
+                        disabled={replySubmitting || replyContent.trim() === ""}
                       >
                         Reply
                       </button>
@@ -325,6 +352,7 @@ function CommentItem({
           isReply
           parentResolved={resolved}
           onChange={onChange}
+          registerItem={registerItem}
         />
       ))}
     </m.div>

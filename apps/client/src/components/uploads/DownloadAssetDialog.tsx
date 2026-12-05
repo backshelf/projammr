@@ -133,7 +133,8 @@ export function DownloadAssetDialog({
   const [convertFormatLabel, setConvertFormatLabel] = useState("");
   const { job: convertJob, hasTrackedJob } = useTrackedJob(
     convertRequest?.jobId,
-    convertRequest?.requestId
+    convertRequest?.requestId,
+    { bypassLinger: true }
   );
   const outcome = convertRequest != null ? convertOutcome(convertJob) : null;
   const converting = isConvertRequestRunning(outcome, hasTrackedJob);
@@ -143,8 +144,18 @@ export function DownloadAssetDialog({
   const [format, setFormat] = useState<ConvertFormat>(".mp3");
   const [kbps, setKbps] = useState("320");
   const [mode, setMode] = useState<"original" | "convert">("original");
+  const [submittingConvert, setSubmittingConvert] = useState(false);
+  const [finishedDownloadRequestId, setFinishedDownloadRequestId] = useState<
+    number | null
+  >(null);
 
-  const busy = downloading || converting;
+  const downloadingConverted =
+    convertRequest != null &&
+    outcome?.kind === "done" &&
+    Boolean(outcome.output.url) &&
+    finishedDownloadRequestId !== convertRequest.requestId;
+  const busy =
+    downloading || submittingConvert || converting || downloadingConverted;
   const isConvert = allowConvert && mode === "convert";
   const targetLabel = isConvert
     ? formatLabel(format)
@@ -194,6 +205,7 @@ export function DownloadAssetDialog({
       toast.error(`Couldn't convert to ${convertFormatLabel}.`);
       return;
     }
+    const requestId = convertRequest.requestId;
     downloadViaBlob(
       mediaDownloadUrl(settled.output.url),
       settled.output.name ?? basename(settled.output.url)
@@ -201,7 +213,8 @@ export function DownloadAssetDialog({
       .then(() => setOpenRef.current(false))
       .catch(() =>
         toast.error("Download failed. Check your connection and try again.")
-      );
+      )
+      .finally(() => setFinishedDownloadRequestId(requestId));
   }, [convertRequest, convertJob, convertFormatLabel, setOpenRef]);
 
   const downloadOriginal = async () => {
@@ -218,6 +231,7 @@ export function DownloadAssetDialog({
 
   const convert = async () => {
     const label = formatLabel(format);
+    setSubmittingConvert(true);
     try {
       const { data, error } = await browserApi.POST(
         "/api/assets/{id}/convert",
@@ -244,6 +258,8 @@ export function DownloadAssetDialog({
       });
     } catch {
       toast.error(`Couldn't convert to ${label}.`);
+    } finally {
+      setSubmittingConvert(false);
     }
   };
 

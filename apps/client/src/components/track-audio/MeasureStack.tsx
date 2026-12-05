@@ -30,7 +30,7 @@ import {
 } from "@workspace/ui/components/tooltip";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Compact labels for the phone single-strip switcher so all three fit on one line. */
 const PHONE_STRIP_LABELS: Readonly<Record<StripId, string>> = {
@@ -178,7 +178,7 @@ export function MeasureStack({
       writeAttribute(
         target.slider,
         "aria-valuenow",
-        String(Math.round(seconds))
+        String(live ? Math.round(seconds) : 0)
       );
     },
     [live, durationSeconds]
@@ -187,20 +187,28 @@ export function MeasureStack({
   const registerPlayhead = useCallback(
     (target: PlayheadTarget) => {
       playheadsRef.current.add(target);
-      applyPlayhead(target, lastSecondsRef.current);
+      applyPlayhead(target, live ? lastSecondsRef.current : 0);
       return () => {
         playheadsRef.current.delete(target);
       };
     },
-    [applyPlayhead]
+    [applyPlayhead, live]
   );
+
+  useEffect(() => {
+    if (live) return;
+    lastSecondsRef.current = 0;
+    for (const target of playheadsRef.current) {
+      applyPlayhead(target, 0);
+    }
+  }, [live, applyPlayhead]);
 
   useProgressFrames((seconds) => {
     lastSecondsRef.current = seconds;
     for (const target of playheadsRef.current) {
       applyPlayhead(target, seconds);
     }
-  });
+  }, live);
 
   const loudnessCurve = useTrackAudioMeasure<(number | null)[]>(
     show("loudness") ? trackAudioId : null,

@@ -1,5 +1,6 @@
 "use client";
 
+import { MatchEqSync } from "@/components/lab/MatchEqSync";
 import { NowPlayingProvider } from "@/components/music-player/now-playing-context";
 import { NowPlayingHost } from "@/components/music-player/NowPlayingHost";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
@@ -8,7 +9,7 @@ import { createProjectTargetResolver } from "@/components/music-player/project-t
 import { createPlayerStore } from "@/components/music-player/player-store";
 import { readEffectiveSettings } from "@/lib/settings/browser-read";
 import { useLabPolicy, usePlaybackPolicy } from "@/lib/policies/provider";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * Mounts the player. `initial` is what the store starts with — read once, when
@@ -44,13 +45,32 @@ export function MusicPlayerProvider({
   const playback = usePlaybackPolicy();
   const lab = useLabPolicy();
 
+  const pendingDestroyRef = useRef<{ cancel: () => void } | null>(null);
+
   // The OS media keys are a document-global system: claim them while mounted,
-  // and release them — along with playback — when the session ends.
+  // and release them — along with playback and the store's audio/timer
+  // resources — when the provider unmounts. Deferring `destroy()` by one
+  // microtask lets React Strict Mode's synchronous cleanup -> remount cancel
+  // teardown while still tearing down promptly on a real unmount.
   useEffect(() => {
+    pendingDestroyRef.current?.cancel();
+    pendingDestroyRef.current = null;
+
     const release = store.bindMediaSession();
     return () => {
       release();
       store.actions.pause();
+      let cancelled = false;
+      pendingDestroyRef.current = {
+        cancel: () => {
+          cancelled = true;
+        },
+      };
+      queueMicrotask(() => {
+        if (cancelled) return;
+        pendingDestroyRef.current = null;
+        store.destroy();
+      });
     };
   }, [store]);
 
@@ -66,6 +86,7 @@ export function MusicPlayerProvider({
 
   return (
     <PlayerStoreContext value={store}>
+      <MatchEqSync />
       <NowPlayingProvider>
         {/* The view is a surface over whatever page is showing, so it hangs
             off the provider rather than off either of the surfaces that

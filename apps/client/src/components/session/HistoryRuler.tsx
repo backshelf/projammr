@@ -1,5 +1,6 @@
 "use client";
 
+import { useParamWriter } from "@/hooks/use-param-writer";
 import { CommitRuler } from "@workspace/ui/components/session-structure/commit-ruler";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { clearCompareHref, compareHref } from "@workspace/ui/lib/commit-log";
@@ -24,6 +25,7 @@ export function HistoryRuler({
   marked,
   historyHref,
   now,
+  shallow = false,
 }: {
   commits: RulerCommit[];
   saves: RulerSave[];
@@ -32,8 +34,11 @@ export function HistoryRuler({
   historyHref: string;
   /** ISO timestamp from the server render anchoring the right edge of the axis. */
   now: string;
+  /** Update `?from=&to=` via `shallowUrl.replace` instead of a full RSC navigation. */
+  shallow?: boolean;
 }) {
   const router = useRouter();
+  const { write } = useParamWriter({ shallow });
   const format = useFormat();
   const reduced = useReducedMotion();
   const asOf = useMemo(() => new Date(now), [now]);
@@ -56,7 +61,19 @@ export function HistoryRuler({
   };
 
   const compare = ({ fromId, toId }: Compare) => {
+    if (shallow) {
+      write({ from: String(fromId), to: String(toId) });
+      return;
+    }
     router.replace(compareHref(historyHref, fromId, toId), { scroll: false });
+  };
+
+  const clear = () => {
+    if (shallow) {
+      write({ from: null, to: null });
+      return;
+    }
+    router.replace(clearCompareHref(historyHref), { scroll: false });
   };
 
   return (
@@ -68,9 +85,7 @@ export function HistoryRuler({
       asOf={asOf}
       onReveal={reveal}
       onCompare={compare}
-      onClear={() =>
-        router.replace(clearCompareHref(historyHref), { scroll: false })
-      }
+      onClear={clear}
     />
   );
 }

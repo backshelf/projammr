@@ -30,6 +30,8 @@ export function EntityPicker<T extends { id: number }>({
   placeholder,
   emptyLabel,
   exclude,
+  singleSelect = false,
+  resetKey,
 }: {
   load: PickerLoad<T>;
   matches: (item: T, query: string) => boolean | number;
@@ -41,11 +43,21 @@ export function EntityPicker<T extends { id: number }>({
   emptyLabel: string;
   /** Rows to leave out entirely (the target itself). */
   exclude?: (item: T) => boolean;
+  /** Replace the linked set on pick instead of adding to it (single-target links). */
+  singleSelect?: boolean;
+  /** Changing this key clears transient picked-state markers (e.g. switching relation type). */
+  resetKey?: string | number | null;
 }) {
   const [items, setItems] = useState<T[] | null>(null);
   const [linked, setLinked] = useState<Set<number>>(() => new Set());
   const [search, setSearch] = useState("");
   const [pendingId, setPendingId] = useState<number | null>(null);
+
+  const [lastResetKey, setLastResetKey] = useState(resetKey);
+  if (lastResetKey !== resetKey) {
+    setLastResetKey(resetKey);
+    setLinked(new Set());
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -85,7 +97,9 @@ export function EntityPicker<T extends { id: number }>({
     const ok = await onPick(item);
     setPendingId(null);
     if (!ok) return;
-    setLinked((prev) => new Set(prev).add(item.id));
+    setLinked((prev) =>
+      singleSelect ? new Set([item.id]) : new Set(prev).add(item.id)
+    );
   };
 
   if (items === null) {

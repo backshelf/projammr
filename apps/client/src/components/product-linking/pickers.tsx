@@ -4,7 +4,10 @@ import { getCollectionSummaries } from "@/actions/projects";
 import { assignSessionToTrack, getSessionSummaries } from "@/actions/sessions";
 import { getTrackSummaries } from "@/actions/tracks";
 import { RecordSleeve, SearchIconSlot } from "@/components/art/RecordSleeve";
-import { linkTracksToCollection } from "@/entities/mutations";
+import {
+  linkTracksToCollection,
+  trackSessionsChanged,
+} from "@/entities/mutations";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProject } from "@/hooks/use-project-role";
 import { clientGetCollectionTrackSummaries } from "@/lib/client-api";
@@ -136,8 +139,15 @@ export function CollectionPicker({
 }
 
 /** Sessions in the project, to assign to a track. */
-export function SessionPicker({ trackId }: { trackId: number }) {
+export function SessionPicker({
+  trackId,
+  onPicked,
+}: {
+  trackId: number;
+  onPicked?: (session: SessionSummary) => void;
+}) {
   const { id: projectId } = useProject();
+  const mutate = useMutate();
   const load = useCallback<PickerLoad<SessionSummary>>(async () => {
     const result = await getSessionSummaries(projectId);
     if (isActionError(result)) return result;
@@ -187,7 +197,9 @@ export function SessionPicker({ trackId }: { trackId: number }) {
           toast.error(result.error);
           return false;
         }
+        await mutate(trackSessionsChanged());
         toast.success(`Assigned "${session.name}" to track`);
+        onPicked?.(session);
         return true;
       }}
     />
@@ -204,6 +216,7 @@ export function TrackPickerForSession({
   currentTrackId?: number | null;
 }) {
   const { id: projectId } = useProject();
+  const mutate = useMutate();
   const load = useCallback<PickerLoad<TrackSummary>>(async () => {
     const result = await getTrackSummaries(projectId);
     return isActionError(result)
@@ -218,12 +231,14 @@ export function TrackPickerForSession({
       renderRow={(track) => <TrackRow track={track} />}
       placeholder="Search by title, artist, collection, key or BPM…"
       emptyLabel="No tracks yet. Create one first."
+      singleSelect
       onPick={async (track) => {
         const result = await assignSessionToTrack(sessionId, track.id);
         if (isActionError(result)) {
           toast.error(result.error);
           return false;
         }
+        await mutate(trackSessionsChanged());
         toast.success(`Assigned session to "${track.title}"`);
         return true;
       }}

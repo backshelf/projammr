@@ -3,16 +3,15 @@
 import CommentCompose from "@/components/comments/CommentCompose";
 import CommentList from "@/components/comments/CommentList";
 import { excerptOf } from "@/components/comments/excerpt";
+import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
 import {
   useCurrentAssetId,
-  useMusicPlayerStore,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import {
   useCommentBackend,
   type CommentBackend,
 } from "@/components/comments/comment-backend";
-import { useShellPolicy } from "@/lib/policies/provider";
 import type { CommentWithReplies } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
@@ -52,40 +51,12 @@ export function AudioCommentSection({
    *  somewhere only while this audio is the loaded one. */
   onSeek?: (positionMs: number) => void;
 }) {
-  const store = useMusicPlayerStore();
   const { seek } = usePlayerActions();
   const currentAssetId = useCurrentAssetId();
-  const { audioCommentPinned } = useShellPolicy();
 
   const isLoaded = currentAssetId === assetId;
-  // A new comment starts pinned to the playhead when the viewer's policy says
-  // so, and only on the audio that is loaded: there is no playhead elsewhere.
-  const pinnedByDefault = audioCommentPinned && isLoaded;
-
-  const [pinned, setPinned] = useState(pinnedByDefault);
-  const [composePosition, setComposePosition] = useState(0);
-
-  // Pinning follows whichever audio is loaded, so the default resets when the
-  // selected version changes or playback moves to another asset.
-  const [pinnedFor, setPinnedFor] = useState({ trackAudioId, isLoaded });
-  if (
-    pinnedFor.trackAudioId !== trackAudioId ||
-    pinnedFor.isLoaded !== isLoaded
-  ) {
-    setPinnedFor({ trackAudioId, isLoaded });
-    setPinned(pinnedByDefault);
-  }
-
-  // A comment pins to wherever the playhead was when composing began, so the
-  // chip does not tick along with playback while a comment is being written.
-  const capturePosition = () => {
-    setComposePosition(Math.round(store.getProgress() * 1000));
-  };
-
-  const handleTogglePinned = () => {
-    if (!pinned) capturePosition();
-    setPinned((value) => !value);
-  };
+  const { pinned, composePosition, capturePosition, togglePinned } =
+    usePinnedPlayhead(trackAudioId, isLoaded);
 
   const handleSeek = useCallback(
     (positionMs: number) => {
@@ -103,7 +74,7 @@ export function AudioCommentSection({
           entityId={trackAudioId}
           inputRef={composerRef}
           positionMs={pinned ? composePosition : null}
-          onTogglePinned={isLoaded ? handleTogglePinned : undefined}
+          onTogglePinned={isLoaded ? togglePinned : undefined}
           onComposeStart={isLoaded && pinned ? capturePosition : undefined}
           onPosted={onCommentsChange}
         />

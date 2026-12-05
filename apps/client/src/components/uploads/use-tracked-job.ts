@@ -3,9 +3,22 @@
 import { useJob, useJobsLoaded } from "@/components/jobs/JobsProvider";
 import { lingerUntil } from "@/components/jobs/jobs-poll";
 import { clientGetJob } from "@/lib/client-api";
-import { isActionError } from "@workspace/api/lib/action-result";
-import type { Job } from "@workspace/api/api";
+import type { ActionError, Job } from "@workspace/api/api";
 import { useEffect, useState } from "react";
+
+/**
+ * Narrows a `clientGetJob` result to a real `Job` row. `Job` carries its own
+ * `error: string | null` column, so `isActionError` (`"error" in result`)
+ * would misclassify every valid job row as an `ActionError`.
+ */
+function isJobRow(result: Job | ActionError): result is Job {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    "id" in result &&
+    typeof result.id === "number"
+  );
+}
 
 /**
  * Whether a tracked job that has never shown up live is worth reading
@@ -34,19 +47,24 @@ export function shouldFetchTrackedJob({
 /**
  * The job a follower shows: the live row whenever the map has one, otherwise
  * what the one direct read found. A finished job from that read leaves after
- * its linger, as the tray's row would, and a failed one stays.
+ * its linger, as the tray's row would, and a failed one stays — unless
+ * `bypassLinger` is set for callers that act on a reused terminal job
+ * regardless of age.
  */
 export function presentedTrackedJob({
   liveJob,
   fetchedJob,
   now,
+  bypassLinger = false,
 }: {
   liveJob: Job | undefined;
   fetchedJob: Job | undefined;
   now: number;
+  bypassLinger?: boolean;
 }): Job | undefined {
   if (liveJob) return liveJob;
   if (!fetchedJob) return undefined;
+  if (bypassLinger) return fetchedJob;
   const until = lingerUntil(fetchedJob);
   return until != null && until <= now ? undefined : fetchedJob;
 }
@@ -69,11 +87,13 @@ export function presentedTrackedJob({
  */
 export function useTrackedJob(
   jobId: number | undefined,
-  resetKey?: unknown
+  resetKey?: unknown,
+  options?: { bypassLinger?: boolean }
 ): {
   job: Job | undefined;
   hasTrackedJob: boolean;
 } {
+  const bypassLinger = options?.bypassLinger ?? false;
   // `useJob` needs a number; -1 never matches a real job, so a caller with
   // nothing to follow yet still calls the hook unconditionally.
   const liveJob = useJob(jobId ?? -1);
@@ -115,7 +135,7 @@ export function useTrackedJob(
       // A failed read still counts as "seen": a transient network error must
       // not leave the row waiting on a retry that never comes, only on
       // whatever result its next real update (a click, a remount) brings.
-      const fetchedJob = isActionError(result) ? undefined : result;
+      const fetchedJob = isJobRow(result) ? result : undefined;
       setTracked((prev) =>
         prev.jobId === jobId && prev.resetKey === resetKey
           ? { jobId, resetKey, hasTrackedJob: true, fetchedJob }
@@ -130,9 +150,10 @@ export function useTrackedJob(
   // Re-renders when a finished job from the direct read lingers out, which
   // no map update will announce.
   const [now, setNow] = useState(() => Date.now());
-  const fetchedUntil = tracked.fetchedJob
-    ? lingerUntil(tracked.fetchedJob)
-    : null;
+  const fetchedUntil =
+    !bypassLinger && tracked.fetchedJob
+      ? lingerUntil(tracked.fetchedJob)
+      : null;
   useEffect(() => {
     if (fetchedUntil == null) return;
     const timer = setTimeout(
@@ -150,6 +171,7 @@ export function useTrackedJob(
             liveJob,
             fetchedJob: tracked.fetchedJob,
             now,
+            bypassLinger,
           }),
     hasTrackedJob: tracked.hasTrackedJob,
   };

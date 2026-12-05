@@ -279,4 +279,26 @@ describe("MiniPlayer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
+
+  it("runs at most one active Scrub progress subscription when the sidebar is collapsed", () => {
+    const activeListeners = new Set<(seconds: number) => void>();
+    const store = makeStore(track);
+    store.subscribeProgress = (listener) => {
+      activeListeners.add(listener);
+      return () => activeListeners.delete(listener);
+    };
+
+    render(
+      wrap(
+        store,
+        <>
+          <MusicPlayer placement="sidebar" />
+          <MusicPlayer placement="floating" />
+        </>,
+        false
+      )
+    );
+
+    expect(activeListeners.size).toBe(1);
+  });
 });

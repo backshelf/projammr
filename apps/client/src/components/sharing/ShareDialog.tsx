@@ -137,6 +137,20 @@ function chosenVersions(
   });
 }
 
+const DATE_INPUT_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDateInput(value: string): boolean {
+  if (!DATE_INPUT_RE.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year!, month! - 1, day!, 23, 59, 59, 999);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.getFullYear() === year &&
+    date.getMonth() === month! - 1 &&
+    date.getDate() === day
+  );
+}
+
 const expiresAtFrom = (draft: Draft) =>
   draft.expires ? fromDateInputValue(draft.expiresOn) : NEVER_EXPIRES;
 
@@ -164,20 +178,46 @@ export function ShareDialog({
     downloads: useSetting("project-sharing.shareDownloads"),
   };
   const [draft, setDraft] = useState<Draft>(() => draftFrom(link, defaults));
-  const [options, setOptions] = useState<ShareOption[]>([]);
+  const entityKey = `${entityType}:${entityId}`;
+  const [optionsFetch, setOptionsFetch] = useState<
+    | { key: string; status: "ready"; options: ShareOption[] }
+    | { key: string; status: "error"; error: string }
+    | null
+  >(null);
   const [saving, setSaving] = useState(false);
+
+  const optionsStatus: "loading" | "ready" | "error" =
+    optionsFetch?.key === entityKey ? optionsFetch.status : "loading";
+  const options: ShareOption[] =
+    optionsFetch?.key === entityKey && optionsFetch.status === "ready"
+      ? optionsFetch.options
+      : [];
+  const optionsError =
+    optionsFetch?.key === entityKey && optionsFetch.status === "error"
+      ? optionsFetch.error
+      : null;
 
   const patch = useCallback(
     (fields: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...fields })),
     []
   );
 
-  // Opening the dialog, or handing it a different link while open, starts the
-  // draft over from that link. Reset during render so the stale draft never
-  // paints.
-  const [draftSource, setDraftSource] = useState({ open, link });
-  if (draftSource.open !== open || draftSource.link !== link) {
-    setDraftSource({ open, link });
+  // Opening the dialog, or handing it a different entity/link while open,
+  // starts the draft over from that link. Reset during render so a stale
+  // draft never paints.
+  const [draftSource, setDraftSource] = useState({
+    open,
+    link,
+    entityType,
+    entityId,
+  });
+  if (
+    draftSource.open !== open ||
+    draftSource.link !== link ||
+    draftSource.entityType !== entityType ||
+    draftSource.entityId !== entityId
+  ) {
+    setDraftSource({ open, link, entityType, entityId });
     if (open) setDraft(draftFrom(link, defaults));
   }
 
@@ -185,15 +225,32 @@ export function ShareDialog({
     if (!open) return;
     let cancelled = false;
 
-    void getShareOptions(entityType, entityId).then((result) => {
-      if (cancelled) return;
-      setOptions(isActionError(result) ? [] : result);
-    });
+    void getShareOptions(entityType, entityId)
+      .then((result) => {
+        if (cancelled) return;
+        if (isActionError(result)) {
+          setOptionsFetch({
+            key: entityKey,
+            status: "error",
+            error: result.error,
+          });
+        } else {
+          setOptionsFetch({ key: entityKey, status: "ready", options: result });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOptionsFetch({
+          key: entityKey,
+          status: "error",
+          error: "Could not load audio versions for this snapshot.",
+        });
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [open, entityType, entityId]);
+  }, [open, entityType, entityId, entityKey]);
 
   const commit = async (): Promise<Sharelink | ActionError> => {
     const snapshotOverrides =
@@ -229,14 +286,36 @@ export function ShareDialog({
   };
 
   const save = async () => {
-    if (draft.shareType === "snapshot" && options.length === 0) {
-      toast.error("This has no audio to freeze into a snapshot yet");
+    if (draft.shareType === "snapshot") {
+      if (optionsStatus === "loading") return;
+      if (optionsStatus === "error") {
+        toast.error(
+          optionsError ?? "Could not load audio versions for this snapshot."
+        );
+        return;
+      }
+      if (options.length === 0) {
+        toast.error("This has no audio to freeze into a snapshot yet");
+        return;
+      }
+    }
+    if (draft.expires && !isValidDateInput(draft.expiresOn)) {
+      toast.error("Choose a valid expiry date or turn off expiry.");
       return;
     }
 
     setSaving(true);
-    const result = await commit();
-    setSaving(false);
+    let result: Sharelink | ActionError;
+    try {
+      result = await commit();
+    } catch {
+      toast.error(
+        link ? "Could not update share link" : "Could not create share link"
+      );
+      return;
+    } finally {
+      setSaving(false);
+    }
 
     if (isActionError(result)) {
       toast.error(result.error);
@@ -304,17 +383,31 @@ export function ShareDialog({
                   onChange={(e) => patch({ title: e.target.value })}
                 />
               </div>
-              <ShareVersionPicker
-                options={options}
-                chosen={draft.versions}
-                onChange={(trackId, audioId) =>
-                  patch({ versions: { ...draft.versions, [trackId]: audioId } })
-                }
-                titles={entityType === "collection" ? draft.titles : undefined}
-                onTitleChange={(trackId, title) =>
-                  patch({ titles: { ...draft.titles, [trackId]: title } })
-                }
-              />
+              {optionsStatus === "loading" ? (
+                <p className="text-small text-ink-soft">
+                  Loading audio versions…
+                </p>
+              ) : optionsStatus === "error" ? (
+                <p role="alert" className="text-small text-danger">
+                  {optionsError}
+                </p>
+              ) : (
+                <ShareVersionPicker
+                  options={options}
+                  chosen={draft.versions}
+                  onChange={(trackId, audioId) =>
+                    patch({
+                      versions: { ...draft.versions, [trackId]: audioId },
+                    })
+                  }
+                  titles={
+                    entityType === "collection" ? draft.titles : undefined
+                  }
+                  onTitleChange={(trackId, title) =>
+                    patch({ titles: { ...draft.titles, [trackId]: title } })
+                  }
+                />
+              )}
             </>
           )}
 
@@ -344,6 +437,7 @@ export function ShareDialog({
                 <Input
                   type="date"
                   aria-label="Expiry date"
+                  aria-invalid={!isValidDateInput(draft.expiresOn) || undefined}
                   className="w-auto"
                   value={draft.expiresOn}
                   onChange={(e) => patch({ expiresOn: e.target.value })}
@@ -369,7 +463,13 @@ export function ShareDialog({
         </div>
 
         <DialogFooter showCloseButton>
-          <Button onClick={save} disabled={saving}>
+          <Button
+            onClick={save}
+            disabled={
+              saving ||
+              (draft.shareType === "snapshot" && optionsStatus === "loading")
+            }
+          >
             {saving ? "Saving…" : link ? "Save changes" : "Create link"}
           </Button>
         </DialogFooter>

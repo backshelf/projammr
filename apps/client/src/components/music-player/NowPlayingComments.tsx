@@ -3,8 +3,8 @@
 import CommentCompose from "@/components/comments/CommentCompose";
 import CommentList from "@/components/comments/CommentList";
 import { Stamp } from "@/components/comments/compose-ui";
+import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
 import {
-  useMusicPlayerStore,
   usePlayerActions,
   useProgressFrames,
   writeText,
@@ -12,12 +12,11 @@ import {
 import type { MusicPlayerTrack } from "@/components/music-player/types";
 import type { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
-import { useShellPolicy } from "@/lib/policies/provider";
 import { Clock } from "@backshelf/icons";
 import { formatTimecode } from "@workspace/ui/lib/format";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 
 type CommentThread = ReturnType<typeof useCommentThread>;
 
@@ -35,43 +34,28 @@ export function NowPlayingComments({
   };
   thread: CommentThread;
 }) {
-  const store = useMusicPlayerStore();
   const { seek } = usePlayerActions();
-  const { audioCommentPinned } = useShellPolicy();
   const { trackAudio } = current;
   const { comments, reload, registerScrollTarget } = thread;
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const stampTimeRef = useRef<HTMLSpanElement>(null);
 
-  const [pinned, setPinned] = useState(audioCommentPinned);
-  const [composePosition, setComposePosition] = useState(() =>
-    Math.round(store.getProgress() * 1000)
-  );
-  const [pinnedFor, setPinnedFor] = useState(trackAudio.id);
-  if (pinnedFor !== trackAudio.id) {
-    setPinnedFor(trackAudio.id);
-    setPinned(audioCommentPinned);
-    setComposePosition(Math.round(store.getProgress() * 1000));
-  }
+  const {
+    pinned,
+    composePosition,
+    capturePosition,
+    togglePinned: handleTogglePinned,
+    pinNow,
+  } = usePinnedPlayhead(trackAudio.id, true);
 
   useProgressFrames((seconds) => {
     writeText(stampTimeRef.current, formatTimecode(Math.round(seconds * 1000)));
   });
 
-  const capturePosition = useCallback(() => {
-    setComposePosition(Math.round(store.getProgress() * 1000));
-  }, [store]);
-
   const handleStampNow = () => {
-    capturePosition();
-    setPinned(true);
+    pinNow();
     composerRef.current?.focus();
-  };
-
-  const handleTogglePinned = () => {
-    if (!pinned) capturePosition();
-    setPinned((value) => !value);
   };
 
   const handleSeek = useCallback(

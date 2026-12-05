@@ -43,9 +43,10 @@ export function useVersionSwitch(
       .then((r) => {
         if (r.data) setLoaded({ trackId, audios: r.data });
       })
-      .catch((error: unknown) => {
-        // Closing the sheet aborts the request; only a real failure surfaces.
-        if (!ctrl.signal.aborted) throw error;
+      .catch(() => {
+        // Ignore abort and transient network failures; keep the current
+        // version playable without turning a background lookup into an
+        // unhandled rejection.
       });
 
     return () => ctrl.abort();

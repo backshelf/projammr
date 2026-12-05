@@ -39,7 +39,5 @@ export const OPENED_FROM_COVER: NowPlayingState = {
 };
 
 /** The sheet's own cover is on the page, so the name moves to it. */
-export const coverArrived = (state: NowPlayingState): NowPlayingState => ({
-  ...state,
-  coverInSheet: true,
-});
+export const coverArrived = (state: NowPlayingState): NowPlayingState =>
+  state.open ? { ...state, coverInSheet: true } : state;

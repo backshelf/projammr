@@ -48,7 +48,7 @@ export function TrackAudioDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const projectRole = useProjectRole();
-  const canEdit = projectRole ? projectRole.can("editor") : true;
+  const canEdit = projectRole?.can?.("editor") ?? false;
   const format = useFormat();
   const [candidates, setCandidates] = useState<CandidateAudio[]>([]);
   const [checked, setChecked] = useState<Set<number>>(() => new Set());
@@ -57,22 +57,41 @@ export function TrackAudioDialog({
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const result = await getCandidateAudios(trackId);
-    if (isActionError(result)) {
-      toast.error(`Couldn't load audio files: ${result.error}`);
-      setLoading(false);
-      return;
-    }
+  const load = useCallback(
+    async (options?: { preserveChecked?: boolean; mergeIds?: number[] }) => {
+      setLoading(true);
+      const result = await getCandidateAudios(trackId);
+      if (isActionError(result)) {
+        toast.error(`Couldn't load audio files: ${result.error}`);
+        setLoading(false);
+        return;
+      }
 
-    const byNewest = [...result].sort(
-      (a, b) => audioDate(b).getTime() - audioDate(a).getTime()
-    );
-    setCandidates(byNewest);
-    setChecked(new Set(byNewest.filter((c) => c.trackAudio).map((c) => c.id)));
-    setLoading(false);
-  }, [trackId]);
+      const byNewest = [...result].sort(
+        (a, b) => audioDate(b).getTime() - audioDate(a).getTime()
+      );
+      const validIds = new Set(byNewest.map((c) => c.id));
+      setCandidates(byNewest);
+      if (options?.preserveChecked) {
+        setChecked((prev) => {
+          const next = new Set<number>();
+          for (const id of prev) {
+            if (validIds.has(id)) next.add(id);
+          }
+          for (const id of options.mergeIds ?? []) {
+            if (validIds.has(id)) next.add(id);
+          }
+          return next;
+        });
+      } else {
+        setChecked(
+          new Set(byNewest.filter((c) => c.trackAudio).map((c) => c.id))
+        );
+      }
+      setLoading(false);
+    },
+    [trackId]
+  );
 
   useEffect(() => {
     // Opening the dialog starts the fetch; the synchronous part is the loading
@@ -109,7 +128,7 @@ export function TrackAudioDialog({
       return;
     }
     setDeletingId(null);
-    await load();
+    await load({ preserveChecked: true });
   };
   const deletion = useDeleteGate<CandidateAudio>("audioVersion", remove);
 
@@ -123,19 +142,23 @@ export function TrackAudioDialog({
       .filter((c) => checked.has(c.id) && !c.trackAudio)
       .map((c) => c.id);
 
+    let unlinkedAny = false;
     for (const candidate of unlinked) {
       const result = await unlinkTrackAudio(candidate.trackAudio!.id);
       if (isActionError(result)) {
         toast.error(`Couldn't remove ${candidate.name}: ${result.error}`);
+        if (unlinkedAny) await load({ preserveChecked: true });
         setSaving(false);
         return;
       }
+      unlinkedAny = true;
     }
 
     if (toLink.length > 0) {
       const result = await linkTrackAudios(trackId, toLink);
       if (isActionError(result)) {
         toast.error(`Couldn't add versions: ${result.error}`);
+        if (unlinkedAny) await load({ preserveChecked: true });
         setSaving(false);
         return;
       }
@@ -205,7 +228,10 @@ export function TrackAudioDialog({
                       <VersionBadge
                         version={candidate.trackAudio?.version ?? null}
                       />
-                      <span className="min-w-0 flex-1 truncate text-body">
+                      <span
+                        className="min-w-0 flex-1 truncate text-body"
+                        title={candidate.name}
+                      >
                         {candidate.name}
                       </span>
                       <span className="shrink-0 font-mono text-small text-ink-soft tabular-nums">
@@ -249,7 +275,7 @@ export function TrackAudioDialog({
               toast.error(`Couldn't add ${asset.name}: ${result.error}`);
               return undefined;
             }
-            await load();
+            await load({ preserveChecked: true, mergeIds: [asset.id] });
             return result.analysisJobIds[0];
           }}
         />

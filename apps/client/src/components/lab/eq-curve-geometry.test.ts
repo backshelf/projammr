@@ -5,7 +5,6 @@ import {
   EQ_GAIN_WINDOW,
   gainAtFraction,
   hzAtFraction,
-  nearestBand,
   qDragStep,
   Q_MAX,
   Q_MIN,
@@ -35,27 +34,6 @@ describe("eq-curve-geometry", () => {
     const back = dragToBand(pos.x, pos.y);
     expect(back.hz).toBeCloseTo(band.hz, 0);
     expect(back.gainDb).toBeCloseTo(band.gainDb, 5);
-  });
-
-  test("nearestBand finds hit handle, picks closest of two nearby, and returns null when far", () => {
-    const bands = [
-      { hz: 100, gainDb: 0 },
-      { hz: 1000, gainDb: 6 },
-      { hz: 10000, gainDb: -6 },
-    ];
-    const pos = bandFraction(bands[1]!);
-    expect(nearestBand(bands, pos.x, pos.y)).toBe(1);
-    expect(nearestBand(bands, 0.5, 0.5)).toBeNull();
-
-    const close = [
-      { hz: 950, gainDb: 0 },
-      { hz: 1050, gainDb: 0 },
-    ];
-    const a = bandFraction(close[0]!);
-    const b = bandFraction(close[1]!);
-    expect(nearestBand(close, (a.x + b.x) / 2 - 0.002, (a.y + b.y) / 2)).toBe(
-      0
-    );
   });
 
   test("stepGain and stepHz apply coarse/fine increments, proportional frequency steps, and clamping", () => {

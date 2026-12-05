@@ -74,7 +74,7 @@ export function FileUploader({
 }) {
   const format = useFormat();
   const { id: projectId } = useProject();
-  const canEdit = useProjectRole()?.can?.("editor") ?? true;
+  const canEdit = useProjectRole()?.can?.("editor") ?? false;
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const maxBytes = useUploadLimit();
   const coarsePointer = useCoarsePointer();

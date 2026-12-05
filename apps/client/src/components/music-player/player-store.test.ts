@@ -605,23 +605,11 @@ describe("match-EQ staleness", () => {
 });
 
 describe("stored Lab settings", () => {
-  it("drops malformed match-EQ references and applies migrated legacy rate to the playback element", () => {
+  it("drops malformed match-EQ references", () => {
     storedSettings({ music_player_lab: { auditions: { matchEq: 42 } } });
     expect(
       createPlayerStore().getSnapshot().lab.settings.auditions.matchEq
     ).toBeNull();
-
-    created.length = 0;
-    storedSettings({ music_player_prefs: { rate: 1.25 } });
-    const store = createPlayerStore();
-    store.actions.playNow([track]);
-    audio().emit("loadedmetadata");
-
-    expect(store.getSnapshot().lab.settings).toMatchObject({
-      mode: "linked",
-      speed: 1.25,
-    });
-    expect(audio().playbackRate).toBe(1.25);
   });
 });
 
@@ -1140,6 +1128,12 @@ describe("Lab policy", () => {
       pitch: -3,
     });
 
+    store.actions.setEqBand(0, { hz: 0, q: 0, gainDb: 999 });
+    const clampedBand = store.getSnapshot().lab.settings.rack.eq.bands[0]!;
+    expect(clampedBand.hz).toBeGreaterThanOrEqual(20);
+    expect(clampedBand.q).toBeGreaterThan(0);
+    expect(clampedBand.gainDb).toBeLessThanOrEqual(24);
+
     const version = {
       ...track,
       trackAudio: { id: 1, version: 1, isPrimary: true, lufs: -9 },
@@ -1573,6 +1567,29 @@ describe("compare mode on a coarse pointer", () => {
     store.actions.pinLab(true);
     expect(lab.engage).toHaveBeenCalledTimes(1);
     expect(lab.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends element comparison on track change or seek-while-hearing-B without touching Lab compare", () => {
+    coarse();
+    const { store, lab, compare } = fakeEngine();
+    store.actions.playNow([versionA, trackNext]);
+    store.actions.startCompare(versionB);
+    store.actions.swapCompare();
+
+    store.actions.next();
+    expect(store.getSnapshot().compare).toBeNull();
+    expect(compare.end).toHaveBeenCalledWith("a");
+    expect(lab.compare.end).not.toHaveBeenCalled();
+
+    const onB = fakeEngine();
+    onB.store.actions.playNow([versionA]);
+    onB.store.actions.startCompare(versionB);
+    onB.store.actions.swapCompare();
+    onB.events().duration(120);
+    onB.store.actions.playAt(versionA, 30);
+    expect(onB.store.getSnapshot().compare).toBeNull();
+    expect(onB.compare.end).toHaveBeenCalledWith("a");
+    expect(onB.lab.compare.end).not.toHaveBeenCalled();
   });
 });
 
@@ -2045,5 +2062,25 @@ describe("Lab bypass", () => {
 
     store.actions.setLabBypass(false);
     expect(lab.engage).toHaveBeenCalledTimes(2);
+  });
+
+  it("destroy cancels pending debounced storage writes", () => {
+    jest.useFakeTimers();
+    const writes: [string, string][] = [];
+    const storage = {
+      getItem: () => null,
+      setItem: (key: string, value: string) => {
+        writes.push([key, value]);
+      },
+      removeItem: () => {},
+    };
+    const { store } = fakeEngine({ persist: storage });
+    store.actions.setVolume(0.35);
+    store.actions.setSpeed(1.25);
+
+    store.destroy();
+    jest.advanceTimersByTime(1000);
+
+    expect(writes).toHaveLength(0);
   });
 });

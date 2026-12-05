@@ -110,7 +110,7 @@ export function ImageUploader({
   variant?: "card" | "thumb" | "sleeve";
 }) {
   const { id: projectId } = useProject();
-  const canEdit = useProjectRole()?.can?.("editor") ?? true;
+  const canEdit = useProjectRole()?.can?.("editor") ?? false;
   const [progress, setProgress] = useState<number | null>(null);
   const [jobId, setJobId] = useState<number | undefined>(undefined);
   const [actionsOpen, setActionsOpen] = useState(false);

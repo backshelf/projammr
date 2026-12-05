@@ -32,7 +32,12 @@ import { useRef } from "react";
  * the audio block. Threads belong to one version, so the header names it; a
  * marker click on the waveform opens the popover and scrolls to that thread.
  */
-export function AudioCommentPanel() {
+export function AudioCommentPanel({
+  onSeek,
+}: {
+  /** Follows a timecoded comment, starting playback if this version is not loaded yet. */
+  onSeek?: (positionMs: number) => void;
+} = {}) {
   const {
     selected,
     comments,
@@ -117,6 +122,7 @@ export function AudioCommentPanel() {
       comments={comments}
       onCommentsChange={reloadComments}
       registerScrollTarget={registerScrollTarget}
+      onSeek={onSeek}
     />
   );
 

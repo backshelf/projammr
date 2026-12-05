@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { ProjectProvider } from "@/hooks/use-project-role";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import type { AttachedAsset } from "@workspace/api/api";
@@ -17,6 +18,20 @@ const toastSuccess = mock();
 const toastError = mock();
 mock.module("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
+}));
+mock.module("next/image", () => ({
+  default: ({
+    src,
+    alt,
+    ...rest
+  }: {
+    src: string;
+    alt: string;
+    [key: string]: unknown;
+  }) => (
+    // eslint-disable-next-line @next/next/no-img-element -- test double for next/image
+    <img src={src} alt={alt} {...rest} />
+  ),
 }));
 
 const playerActions = { playNow: mock(), playNext: mock(), enqueue: mock() };
@@ -75,9 +90,16 @@ afterEach(() => {
 });
 
 // Motion's features are what let an overlay's exit finish and unmount it.
-const renderTile = (asset: AttachedAsset) =>
+const renderTile = (
+  asset: AttachedAsset,
+  role: "editor" | "viewer" = "editor"
+) =>
   render(<AppAttachment asset={asset} attachTo="track" parentId={7} />, {
-    wrapper: MotionProvider,
+    wrapper: ({ children }) => (
+      <ProjectProvider project={{ id: 1, name: "Demo", role }}>
+        <MotionProvider>{children}</MotionProvider>
+      </ProjectProvider>
+    ),
   });
 
 async function openMenu() {
@@ -147,7 +169,9 @@ describe("AppAttachment", () => {
             },
           }}
         >
-          <MotionProvider>{children}</MotionProvider>
+          <ProjectProvider project={{ id: 1, name: "Demo", role: "editor" }}>
+            <MotionProvider>{children}</MotionProvider>
+          </ProjectProvider>
         </PoliciesProvider>
       ),
     });
@@ -168,5 +192,37 @@ describe("AppAttachment", () => {
     await act(async () => resolveLink([]));
     expect(toastSuccess).toHaveBeenCalledWith("Added as track audio");
     expect(container.querySelector('[data-state="processing"]')).toBeNull();
+  });
+
+  it("hides Delete and Add as track audio for read-only viewers while keeping read/play actions", async () => {
+    renderTile(webUpload, "viewer");
+
+    await openMenu();
+    expect(screen.getByRole("menuitem", { name: "Download" })).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "Details" })).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "Play" })).toBeDefined();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: "Add as track audio" })
+    ).toBeNull();
+  });
+
+  it("renders image thumbnails case-insensitively across png, jpg, jpeg, webp, gif, and avif", () => {
+    for (const name of [
+      "cover.JPEG",
+      "poster.webp",
+      "art.PNG",
+      "loop.gif",
+      "sleeve.AVIF",
+    ]) {
+      const { container, unmount } = renderTile({
+        ...webUpload,
+        name,
+        type: "image/jpeg",
+        assetPath: `./static/assets/${name}`,
+      });
+      expect(container.querySelector("img")).not.toBeNull();
+      unmount();
+    }
   });
 });

@@ -150,9 +150,15 @@ export function ShareRoomProvider({
    */
   const seek = useCallback(
     (positionMs: number) => {
-      if (entry) playAt(entry.playable, positionMs / 1000);
+      if (!entry) return;
+      const seconds = positionMs / 1000;
+      if (!loaded) {
+        start(seconds);
+        return;
+      }
+      playAt(entry.playable, seconds);
     },
-    [playAt, entry]
+    [loaded, start, playAt, entry]
   );
 
   const jumpToComment = useCallback(

@@ -2,6 +2,7 @@
 
 import { useEntityKey } from "@/components/commands/entity-surface";
 import { PlayAffordance } from "@/components/music-player/PlayAffordance";
+import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
   useCompare,
   useCurrentAssetId,
@@ -10,6 +11,7 @@ import {
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
+import { useProjectRole } from "@/hooks/use-project-role";
 import { usePlayback } from "@/components/music-player/use-playback";
 import { AudioAnalysisWatcher } from "@/components/track-audio/AudioAnalysisWatcher";
 import { AudioCommentPanel } from "@/components/track-audio/AudioCommentPanel";
@@ -36,7 +38,6 @@ import { swapVersion } from "@/components/track-audio/use-version-switch";
 import { duplicateOfVersion } from "@/components/track-audio/version-rows";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
-import { useProjectRole } from "@/hooks/use-project-role";
 import { useVisualsPolicy } from "@/lib/policies/provider";
 import {
   ChevronRight,
@@ -181,19 +182,8 @@ export function TrackAudioSection({
   const hearingB = comparing?.active === "b";
 
   const toPlayable = useCallback(
-    (audio: TrackAudioWithAsset): MusicPlayerTrack => ({
-      title,
-      artists,
-      asset: audio.asset,
-      ownerId: trackId,
-      ownerType: "track",
-      trackAudio: {
-        id: audio.id,
-        version: audio.version,
-        isPrimary: audio.isPrimary,
-        lufs: audio.lufs,
-      },
-    }),
+    (audio: TrackAudioWithAsset): MusicPlayerTrack =>
+      trackAudioToPlayable({ trackId, title, artists }, audio),
     [title, artists, trackId]
   );
 
@@ -206,6 +196,17 @@ export function TrackAudioSection({
   const isActiveAsset =
     !!selected && currentAssetId === selected.assetId && !hearingB;
 
+  // Following a timecode seeks when this version is already loaded, or starts
+  // playback at that moment when another (or no) track is loaded.
+  const handleCommentSeek = useCallback(
+    (positionMs: number) => {
+      const at = positionMs / 1000;
+      if (isActiveAsset) store.actions.seek(at);
+      else if (selectedPlayable) playAt(selectedPlayable, at);
+    },
+    [isActiveAsset, store, selectedPlayable, playAt]
+  );
+
   // Clicking a pin opens the panel, scrolls to the thread, and moves playback
   // to that moment (starting playback if the version was idle).
   const handleMarkerClick = useCallback(
@@ -214,24 +215,12 @@ export function TrackAudioSection({
       if (first === undefined) return;
 
       const mark = commentMarks.find((candidate) => candidate.id === first);
-      if (mark) {
-        const at = mark.positionMs / 1000;
-        if (isActiveAsset) store.actions.seek(at);
-        else if (selectedPlayable) playAt(selectedPlayable, at);
-      }
+      if (mark) handleCommentSeek(mark.positionMs);
 
       setCommentsOpen(true);
       scrollToComment(first);
     },
-    [
-      commentMarks,
-      isActiveAsset,
-      selectedPlayable,
-      store,
-      playAt,
-      setCommentsOpen,
-      scrollToComment,
-    ]
+    [commentMarks, handleCommentSeek, setCommentsOpen, scrollToComment]
   );
 
   const getSeconds = useCallback(
@@ -345,7 +334,7 @@ export function TrackAudioSection({
 
           <div className="mt-2.5 flex flex-col gap-1.5 border-t border-rule pt-2.5 text-micro text-ink-soft">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <div className="flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 font-mono phone:flex-none phone:basis-full phone:flex-wrap">
+              <div className="flex max-w-full flex-1 items-center gap-x-2 gap-y-1 font-mono phone:min-w-0 phone:flex-none phone:basis-full phone:flex-wrap">
                 <TrackAudioDropdown
                   audios={audios}
                   selectedAudioId={selected.id}
@@ -354,12 +343,18 @@ export function TrackAudioSection({
                 >
                   <button
                     type="button"
-                    className={cn(VERSION_TRIGGER, "group min-w-0 shrink")}
+                    className={cn(
+                      VERSION_TRIGGER,
+                      "group max-w-full shrink phone:min-w-0"
+                    )}
                     aria-label={`${selected.version == null ? "—" : `v${selected.version}`} ${selected.asset.name} — Choose a version`}
                   >
                     <ChevronRight className={VERSION_CHEVRON} />
                     <VersionBadge version={selected.version} active />{" "}
-                    <span className="min-w-0 truncate phone:hidden">
+                    <span
+                      title={selected.asset.name}
+                      className="min-w-28 truncate text-left phone:hidden"
+                    >
                       {selected.asset.name}
                     </span>
                   </button>
@@ -442,7 +437,7 @@ export function TrackAudioSection({
                   comparing={comparing}
                   onEnd={handleEndCompare}
                 />
-                <AudioCommentPanel />
+                <AudioCommentPanel onSeek={handleCommentSeek} />
                 <VersionOverflowMenu
                   trackId={trackId}
                   title={title}

@@ -17,6 +17,7 @@ import {
 import type { ActionContext } from "@/components/commands/types";
 import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import { fromCommitHref } from "@/components/track-audio/version-rows";
+import { pluginsPageHref } from "@/lib/plugins-graph";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import type {
@@ -70,8 +71,9 @@ mock.module("@/components/navigation/AppLink", () => ({
   ),
 }));
 
+const openDeepLinkMock = mock();
 mock.module("@/components/deep-link/DeepLinkProvider", () => ({
-  useOpenDeepLink: () => mock(),
+  useOpenDeepLink: () => openDeepLinkMock,
 }));
 
 mock.module("@/components/session/OpenInDawButton", () => ({
@@ -93,8 +95,19 @@ mock.module("@/components/session/OpenInDawButton", () => ({
 }));
 
 mock.module("@/components/product-linking/pickers", () => ({
-  SessionPicker: ({ trackId }: { trackId: number }) => (
-    <div data-testid="session-picker">SessionPicker:{trackId}</div>
+  SessionPicker: ({
+    trackId,
+    onPicked,
+  }: {
+    trackId: number;
+    onPicked?: () => void;
+  }) => (
+    <div data-testid="session-picker">
+      SessionPicker:{trackId}
+      <button type="button" onClick={() => onPicked?.()}>
+        Pick session
+      </button>
+    </div>
   ),
 }));
 
@@ -322,7 +335,9 @@ const MOCK_SAMPLES: SampleUsage[] = [
 
 const getTrackSessionsMock = mock(async () => [BASE_SESSION_ROW]);
 const getTrackReposMock = mock(async () => MOCK_REPOS);
-const getSessionMock = mock(async () => SESSION_DETAIL);
+const getSessionMock = mock<() => Promise<GetSession | ActionError>>(
+  async () => SESSION_DETAIL
+);
 const getSessionBranchesMock = mock<() => Promise<SessionBranch[]>>(
   async () => []
 );
@@ -351,8 +366,23 @@ const getSessionDeepDiffMock = mock<
   },
 }));
 
+const getMyMachinesMock = mock<
+  () => Promise<
+    | {
+        machines: Array<{
+          id: string;
+          name: string;
+          online: boolean;
+          repoIds: number[];
+        }>;
+      }
+    | ActionError
+  >
+>(async () => ({ machines: [] }));
+
 mock.module("@/lib/client-api", () => ({
   ...clientApi,
+  clientGetMyMachines: getMyMachinesMock,
   clientGetTrackSessions: getTrackSessionsMock,
   clientGetTrackRepos: getTrackReposMock,
   clientGetSession: getSessionMock,
@@ -365,6 +395,8 @@ mock.module("@/lib/client-api", () => ({
 }));
 
 const { TrackStudioDrawer } = await import("./TrackStudioDrawer");
+const { TrackStudioRailBlock } = await import("./TrackStudioRailBlock");
+const { useTrackStudioActions } = await import("./track-studio-bridge");
 
 mock.module("next/dynamic", () => ({
   default: () => TrackStudioDrawer,
@@ -453,6 +485,9 @@ afterEach(() => {
   sessionRemoveMock.mockClear();
   routerPush.mockClear();
   routerRefresh.mockClear();
+  openDeepLinkMock.mockClear();
+  getMyMachinesMock.mockClear();
+  getMyMachinesMock.mockImplementation(async () => ({ machines: [] }));
 });
 
 describe("TrackStudioDrawer", () => {
@@ -635,6 +670,54 @@ describe("TrackStudioDrawer", () => {
     // Opening directly on history must issue only one saves/commits fetch.
     expect(getSessionSavesMock).toHaveBeenCalledTimes(1);
     expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts saves and commits fetches in parallel with session and branches instead of waiting for Effect 1", async () => {
+    let resolveSession!: (v: GetSession) => void;
+    let resolveBranches!: (v: SessionBranch[]) => void;
+    getSessionMock.mockImplementationOnce(
+      () => new Promise<GetSession>((r) => (resolveSession = r))
+    );
+    getSessionBranchesMock.mockImplementationOnce(
+      () => new Promise<SessionBranch[]>((r) => (resolveBranches = r))
+    );
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+
+      await waitFor(() => {
+        expect(getSessionMock).toHaveBeenCalledTimes(1);
+      });
+      // Saves and commits must already be in flight before session/branches settle.
+      expect(getSessionSavesMock).toHaveBeenCalledTimes(1);
+      expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveSession(SESSION_DETAIL);
+        resolveBranches([
+          {
+            id: 1,
+            name: "main",
+            headCommitHash: "deadbeef1234",
+            isCurrent: true,
+            lastCommitAt: "2026-09-14T10:05:00.000Z",
+            lastSaveAt: "2026-09-14T10:00:00.000Z",
+            commitCount: 1,
+            saveCount: 3,
+          },
+        ]);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("128 BPM")).toBeTruthy();
+      });
+      // Resolving session/branches on the same branch must not duplicate saves/commits.
+      expect(getSessionSavesMock).toHaveBeenCalledTimes(1);
+      expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
+    } finally {
+      getSessionMock.mockImplementation(async () => SESSION_DETAIL);
+      getSessionBranchesMock.mockImplementation(async () => []);
+    }
   });
 
   it("lazy-loads project samples on Gear & Samples tab", async () => {
@@ -1389,5 +1472,157 @@ describe("TrackStudioDrawer", () => {
       window.history.replaceState = origReplaceState;
       getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
     }
+  });
+
+  it("renders error UI with Retry when loading a session fails and recovers on Retry", async () => {
+    getSessionMock
+      .mockImplementationOnce(async () => ({
+        error: "Session not found",
+        status: 404,
+      }))
+      .mockImplementationOnce(async () => SESSION_DETAIL);
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+
+      await waitFor(() => {
+        expect(
+          screen.getByText("Could not load session details.")
+        ).toBeTruthy();
+      });
+
+      const retryButton = screen.getByRole("button", { name: "Retry" });
+      fireEvent.click(retryButton);
+
+      await waitFor(() => {
+        expect(screen.getByText("128 BPM")).toBeTruthy();
+      });
+      expect(getSessionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      getSessionMock.mockImplementation(async () => SESSION_DETAIL);
+    }
+  });
+
+  it("registers openInDaw from TrackStudioRailBlock holder before the drawer is ever opened", async () => {
+    getMyMachinesMock.mockResolvedValueOnce({
+      machines: [{ id: "m1", name: "Studio Mac", online: true, repoIds: [3] }],
+    });
+
+    function ActionsProbe() {
+      const actions = useTrackStudioActions();
+      return (
+        <button
+          type="button"
+          data-testid="palette-open-in-daw"
+          disabled={!actions?.openInDaw}
+          onClick={() => actions?.openInDaw?.()}
+        >
+          Open in DAW
+        </button>
+      );
+    }
+
+    currentSearch = "";
+    render(
+      <>
+        <TrackStudioRailBlock studio={STUDIO_PROP} />
+        <TrackStudioDrawer
+          projectId={5}
+          trackId={10}
+          trackTitle="Nightfall"
+          studio={STUDIO_PROP}
+          canEdit={true}
+          viewerId="u1"
+        />
+        <ActionsProbe />
+      </>,
+      { wrapper: Wrapper }
+    );
+
+    const btn = screen.getByTestId("palette-open-in-daw") as HTMLButtonElement;
+    await waitFor(() => {
+      expect(btn.disabled).toBe(false);
+    });
+    expect(getSessionPresenceMock).not.toHaveBeenCalled();
+
+    fireEvent.click(btn);
+    expect(openDeepLinkMock).toHaveBeenCalledWith("projammr://session/812");
+  });
+
+  it("closes the link dialog when SessionPicker calls onPicked", async () => {
+    getTrackSessionsMock.mockResolvedValueOnce([]);
+    renderDrawer({
+      search: "studio=overview",
+      studio: { ...STUDIO_PROP, sessionCount: 0, mainSession: null },
+    });
+
+    const linkBtn = await screen.findByRole("button", {
+      name: /Link existing set/,
+    });
+    fireEvent.click(linkBtn);
+
+    const pickBtn = await screen.findByRole("button", { name: "Pick session" });
+    const dialog = pickBtn.closest("[data-slot='dialog-content']")!;
+    expect(dialog.hasAttribute("data-open")).toBe(true);
+
+    fireEvent.click(pickBtn);
+
+    await waitFor(() => {
+      expect(dialog.hasAttribute("data-closed")).toBe(true);
+    });
+  });
+
+  it("builds /plugins device links with explicit origin matching pluginsPageHref", async () => {
+    renderDrawer({ search: "studio=gear&session=812" });
+
+    const serumLink = await screen.findByRole("link", { name: "Serum 2" });
+    expect(serumLink.getAttribute("href")).toBe(
+      pluginsPageHref(
+        5,
+        { origin: "plugin", device: "Serum 2" },
+        DEFAULT_POLICIES.shell.inventoryDefaults.plugins
+      )
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /1 built-in device/ }));
+    const eqLink = await screen.findByRole("link", { name: "EQ Eight" });
+    expect(eqLink.getAttribute("href")).toBe(
+      pluginsPageHref(
+        5,
+        { origin: "builtin", device: "EQ Eight" },
+        DEFAULT_POLICIES.shell.inventoryDefaults.plugins
+      )
+    );
+  });
+
+  it("pluralizes commit counts cleanly and links drawer attachments for download", async () => {
+    getSessionMock.mockResolvedValueOnce({
+      ...SESSION_DETAIL,
+      attachments: [
+        {
+          id: 99,
+          name: "stem-pack.zip",
+          assetPath: "./static/assets/stem-pack.zip",
+          size: 4096,
+        },
+      ],
+    } as unknown as GetSession);
+
+    renderDrawer({ search: "studio=overview&session=812" });
+    await screen.findByText("128 BPM");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Session notes & attachments/ })
+    );
+    const attLink = await screen.findByRole("link", { name: "stem-pack.zip" });
+    expect(attLink.getAttribute("download")).toBe("stem-pack.zip");
+    expect(attLink.getAttribute("href")).toBe(
+      "/media/assets/stem-pack.zip?download"
+    );
+
+    // History header shows "1 commit · 3 saves" (not "1 commits").
+    cleanup();
+    renderDrawer({ search: "studio=history&session=812" });
+    expect(await screen.findByText(/1 commit · 3 saves/)).toBeTruthy();
   });
 });

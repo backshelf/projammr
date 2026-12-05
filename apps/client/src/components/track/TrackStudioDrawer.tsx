@@ -25,7 +25,16 @@ import {
   restoreHolderOfSession,
 } from "@/components/session/open-in-daw";
 import { useSessionDeepDiff } from "@/components/session/use-session-deep-diff";
-import { registerTrackStudioActions } from "@/components/track/track-studio-bridge";
+import {
+  registerTrackStudioActions,
+  useTrackStudioRepoHolder,
+} from "@/components/track/track-studio-bridge";
+import {
+  extractDevices,
+  notePreview,
+  parseTab,
+  type StudioTab,
+} from "@/components/track/track-studio-devices";
 import {
   removeTrackSession,
   renameSession,
@@ -46,9 +55,10 @@ import {
   clientGetTrackSessions,
 } from "@/lib/client-api";
 import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
+import { pluginsPageHref } from "@/lib/plugins-graph";
 import { useFeedbackPolicy, useShellPolicy } from "@/lib/policies/provider";
 import { confirmPolicy } from "@/lib/policies/shell";
-import { hrefFromParsedRoute } from "@/lib/utils";
+import { hrefFromParsedRoute, mediaDownloadUrl } from "@/lib/utils";
 import {
   Check,
   ChevronDown,
@@ -148,7 +158,6 @@ import {
   TabsTrigger,
 } from "@workspace/ui/components/tabs";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
-import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import {
   buildCommits,
   FIRST_COMMITS,
@@ -163,80 +172,41 @@ import {
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { changedTrackCount, diffSave } from "@workspace/session-diff";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useTransition,
 } from "react";
 import { toast } from "sonner";
 
-type StudioTab = "overview" | "history" | "gear";
-const VALID_TABS = new Set<StudioTab>(["overview", "history", "gear"]);
 const HISTORY_SAVES_LIMIT = 500;
 const OVERVIEW_SAVES_LIMIT = 100;
 const EMPTY_SAVES: SessionSave[] = [];
 const EMPTY_COMMITS: SessionCommit[] = [];
 const EMPTY_BRANCHES: SessionBranch[] = [];
+const EMPTY_PRESENCE: MachinePresence[] = [];
 
-function parseTab(raw: string | null): StudioTab | null {
-  if (!raw) return null;
-  return VALID_TABS.has(raw as StudioTab) ? (raw as StudioTab) : "overview";
-}
+type SessionFetchState =
+  | {
+      sessionId: number;
+      status: "ok";
+      detail: GetSession;
+      presence: MachinePresence[];
+    }
+  | {
+      sessionId: number;
+      status: "error";
+      presence: MachinePresence[];
+    };
 
 function TrackStudioScope({ open }: { open: boolean }) {
   useCommandScope(TRACK_STUDIO_SCOPE, undefined, open);
   return null;
-}
-
-function notePreview(notes: GetSession["notes"]): string {
-  if (!notes || isBlankStoredDocument(notes)) return "";
-  const lines: string[] = [];
-  for (const block of notes) {
-    const content = block.content;
-    if (Array.isArray(content)) {
-      const text = content
-        .map((node) =>
-          typeof node === "object" && node !== null && "text" in node
-            ? String((node as { text?: unknown }).text ?? "")
-            : ""
-        )
-        .join("")
-        .trim();
-      if (text) lines.push(text);
-    }
-  }
-  return lines.join("\n");
-}
-
-function extractDevices(structure: GetSession["structure"]) {
-  if (!structure?.tracks) return { thirdParty: [], builtins: [] };
-  const counts = new Map<string, number>();
-  for (const track of structure.tracks) {
-    for (const dev of track.devices ?? []) {
-      counts.set(dev, (counts.get(dev) ?? 0) + 1);
-    }
-  }
-  const pluginsMap = structure.plugins ?? {};
-  const thirdParty: { name: string; count: number; meta?: string }[] = [];
-  const builtins: { name: string; count: number }[] = [];
-  for (const [name, count] of counts) {
-    const info = pluginsMap[name];
-    if (info) {
-      thirdParty.push({
-        name,
-        count,
-        meta: [info.manufacturer, info.host].filter(Boolean).join(" · "),
-      });
-    } else {
-      builtins.push({ name, count });
-    }
-  }
-  thirdParty.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  builtins.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  return { thirdParty, builtins };
 }
 
 export function TrackStudioDrawer({
@@ -282,20 +252,30 @@ export function TrackStudioDrawer({
   const requestedBranch = searchParams.get("branch");
 
   const [sessionsList, setSessionsList] = useState<Session[] | null>(null);
-  const [sessionDetail, setSessionDetail] = useState<GetSession | null>(null);
-  const [presence, setPresence] = useState<MachinePresence[]>([]);
+  const [sessionFetch, setSessionFetch] = useState<SessionFetchState | null>(
+    null
+  );
+  const [sessionRetrySeq, setSessionRetrySeq] = useState(0);
   const [branches, setBranches] = useState<SessionBranch[]>([]);
   const [loadedBranchesFor, setLoadedBranchesFor] = useState<number | null>(
     null
   );
   const [saves, setSaves] = useState<SessionSave[]>([]);
   const [commits, setCommits] = useState<SessionCommit[]>([]);
-  const [allBranchCommits, setAllBranchCommits] = useState<SessionCommit[]>([]);
+  const [allBranchCommitsState, setAllBranchCommitsState] = useState<{
+    sessionId: number;
+    commits: SessionCommit[];
+  } | null>(null);
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [projectSamples, setProjectSamples] = useState<
     SampleUsage[] | undefined
   >(undefined);
   const [loadedSaves, setLoadedSaves] = useState<{
+    sessionId: number;
+    branch: string;
+    full: boolean;
+  } | null>(null);
+  const loadedSavesRef = useRef<{
     sessionId: number;
     branch: string;
     full: boolean;
@@ -331,10 +311,15 @@ export function TrackStudioDrawer({
     [write, activeSessionId]
   );
 
-  const session =
-    open && activeSessionId != null && sessionDetail?.id === activeSessionId
-      ? sessionDetail
+  const activeFetch =
+    open &&
+    activeSessionId != null &&
+    sessionFetch?.sessionId === activeSessionId
+      ? sessionFetch
       : null;
+  const session = activeFetch?.status === "ok" ? activeFetch.detail : null;
+  const sessionLoadError = activeFetch?.status === "error";
+  const presence = activeFetch?.presence ?? EMPTY_PRESENCE;
   const sessionBranches =
     open && activeSessionId != null && loadedBranchesFor === activeSessionId
       ? branches
@@ -354,7 +339,14 @@ export function TrackStudioDrawer({
   );
 
   const mainSessionId = studio.mainSession?.id ?? null;
+  const mainRepoId = studio.mainSession?.repoId ?? null;
+  const railHolder = useTrackStudioRepoHolder(mainRepoId);
   const holder = useMemo(() => holderOfSession(presence), [presence]);
+  const mainHolder =
+    activeSessionId === mainSessionId &&
+    sessionFetch?.sessionId === mainSessionId
+      ? holder
+      : railHolder;
   const restoreHolder = useMemo(
     () => restoreHolderOfSession(presence),
     [presence]
@@ -363,9 +355,15 @@ export function TrackStudioDrawer({
     if (mainSessionId == null) return null;
     const branch =
       activeSessionId === mainSessionId ? activeBranchName : undefined;
-    const { href } = openInDawTarget(mainSessionId, holder, branch);
+    const { href } = openInDawTarget(mainSessionId, mainHolder, branch);
     return href ? () => openDeepLink(href) : null;
-  }, [mainSessionId, activeSessionId, activeBranchName, holder, openDeepLink]);
+  }, [
+    mainSessionId,
+    activeSessionId,
+    activeBranchName,
+    mainHolder,
+    openDeepLink,
+  ]);
 
   useEffect(() => {
     return registerTrackStudioActions({
@@ -398,109 +396,131 @@ export function TrackStudioDrawer({
       clientGetSession(activeSessionId),
       clientGetSessionPresence(activeSessionId),
       clientGetSessionBranches(activeSessionId),
-    ]).then(([detailRes, presenceRes, branchesRes]) => {
-      if (cancelled) return;
-      if (!isActionError(detailRes)) setSessionDetail(detailRes);
-      setPresence(presenceRes);
-      setBranches(isActionError(branchesRes) ? EMPTY_BRANCHES : branchesRes);
-      setLoadedBranchesFor(activeSessionId);
-      setNowIso(new Date().toISOString());
-    });
+    ])
+      .then(([detailRes, presenceRes, branchesRes]) => {
+        if (cancelled) return;
+        if (isActionError(detailRes)) {
+          setSessionFetch({
+            sessionId: activeSessionId,
+            status: "error",
+            presence: presenceRes,
+          });
+        } else {
+          setSessionFetch({
+            sessionId: activeSessionId,
+            status: "ok",
+            detail: detailRes,
+            presence: presenceRes,
+          });
+        }
+        setBranches(isActionError(branchesRes) ? EMPTY_BRANCHES : branchesRes);
+        setLoadedBranchesFor(activeSessionId);
+        setNowIso(new Date().toISOString());
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSessionFetch({
+          sessionId: activeSessionId,
+          status: "error",
+          presence: EMPTY_PRESENCE,
+        });
+      });
     return () => {
       cancelled = true;
     };
-  }, [open, activeSessionId]);
+  }, [open, activeSessionId, sessionRetrySeq]);
 
-  // Load the overview slice (100 saves / FIRST_COMMITS) on overview/gear, or
-  // upgrade once to full history + all-branch commits when History is opened.
+  const retryLoadSession = useCallback(() => {
+    setSessionFetch(null);
+    setSessionRetrySeq((seq) => seq + 1);
+  }, []);
+
+  const needFullHistory = activeTab === "history";
+  const savesLimit = needFullHistory
+    ? HISTORY_SAVES_LIMIT
+    : requestedBranch?.trim()
+      ? OVERVIEW_SAVES_LIMIT
+      : 8;
+
+  // Load saves and branch commits in parallel with session detail / branches.
+  // Overview loads 8 saves on the default branch (100 when a specific branch
+  // is requested), upgrading once to full history (500) when History opens.
   useEffect(() => {
-    if (
-      !open ||
-      activeSessionId == null ||
-      session == null ||
-      loadedBranchesFor !== activeSessionId
-    ) {
-      return;
-    }
-    const needFull = activeTab === "history";
+    if (!open || activeSessionId == null) return;
+    const prevLoaded = loadedSavesRef.current;
     const alreadyLoaded =
-      loadedSaves?.sessionId === activeSessionId &&
-      loadedSaves.branch === activeBranchName &&
-      (!needFull || loadedSaves.full);
+      prevLoaded?.sessionId === activeSessionId &&
+      prevLoaded.branch === activeBranchName &&
+      (!needFullHistory || prevLoaded.full);
     if (alreadyLoaded) return;
 
     let cancelled = false;
-    const limit = needFull ? MOST_COMMITS : FIRST_COMMITS;
-    const isViewingCurrent =
-      !activeBranch ||
-      activeBranch.isCurrent ||
-      (session.currentBranchName != null &&
-        activeBranch.name === session.currentBranchName);
-    const savesLimit = needFull
-      ? HISTORY_SAVES_LIMIT
-      : isViewingCurrent
-        ? 8
-        : OVERVIEW_SAVES_LIMIT;
-    const needAllBranches = needFull && sessionBranches.length > 1;
+    const limit = needFullHistory ? MOST_COMMITS : FIRST_COMMITS;
     void Promise.all([
       clientGetSessionSaves(activeSessionId, savesLimit),
       clientGetSessionCommits(activeSessionId, {
         branch: activeBranchName,
         limit,
       }),
-      needAllBranches
-        ? clientGetSessionCommits(activeSessionId, { limit })
-        : Promise.resolve(null),
-    ]).then(([savesRes, commitsRes, allCommitsRes]) => {
+    ]).then(([savesRes, commitsRes]) => {
       if (cancelled) return;
+      const latestLoaded = loadedSavesRef.current;
       setSaves((prev) =>
         !isActionError(savesRes)
           ? savesRes
-          : loadedSaves?.sessionId === activeSessionId
+          : latestLoaded?.sessionId === activeSessionId
             ? prev
             : EMPTY_SAVES
       );
       setCommits((prev) =>
         !isActionError(commitsRes)
           ? commitsRes
-          : loadedSaves?.sessionId === activeSessionId &&
-              loadedSaves.branch === activeBranchName
+          : latestLoaded?.sessionId === activeSessionId &&
+              latestLoaded.branch === activeBranchName
             ? prev
             : EMPTY_COMMITS
       );
-      if (allCommitsRes !== null) {
-        setAllBranchCommits((prev) =>
-          !isActionError(allCommitsRes)
-            ? allCommitsRes
-            : loadedSaves?.sessionId === activeSessionId
-              ? prev
-              : EMPTY_COMMITS
-        );
-      } else if (needFull) {
-        setAllBranchCommits(
-          !isActionError(commitsRes) ? commitsRes : EMPTY_COMMITS
-        );
-      }
-      setLoadedSaves({
+      const nextLoaded = {
         sessionId: activeSessionId,
         branch: activeBranchName,
-        full: needFull,
-      });
+        full: needFullHistory,
+      };
+      loadedSavesRef.current = nextLoaded;
+      setLoadedSaves(nextLoaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [
-    open,
-    activeTab,
-    activeSessionId,
-    activeBranchName,
-    activeBranch,
-    session,
-    sessionBranches.length,
-    loadedBranchesFor,
-    loadedSaves,
-  ]);
+  }, [open, activeSessionId, activeBranchName, needFullHistory, savesLimit]);
+
+  // Multi-branch sessions fetch all-branch commits once on History for the branch graph.
+  const needAllBranches =
+    open &&
+    needFullHistory &&
+    activeSessionId != null &&
+    sessionBranches.length > 1;
+  useEffect(() => {
+    if (!needAllBranches || activeSessionId == null) return;
+    if (allBranchCommitsState?.sessionId === activeSessionId) return;
+
+    let cancelled = false;
+    void clientGetSessionCommits(activeSessionId, { limit: MOST_COMMITS }).then(
+      (allCommitsRes) => {
+        if (cancelled) return;
+        setAllBranchCommitsState((prev) => ({
+          sessionId: activeSessionId,
+          commits: !isActionError(allCommitsRes)
+            ? allCommitsRes
+            : prev?.sessionId === activeSessionId
+              ? prev.commits
+              : EMPTY_COMMITS,
+        }));
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [needAllBranches, activeSessionId, allBranchCommitsState?.sessionId]);
 
   // Lazy load project samples when Gear & Samples tab opens.
   useEffect(() => {
@@ -566,7 +586,15 @@ export function TrackStudioDrawer({
 
         const detailRes = await clientGetSession(activeSessionId);
         if (cancelled || seq !== requestSeq || isActionError(detailRes)) return;
-        setSessionDetail(detailRes);
+        setSessionFetch((prev) => ({
+          sessionId: activeSessionId,
+          status: "ok",
+          detail: detailRes,
+          presence:
+            prev?.sessionId === activeSessionId
+              ? prev.presence
+              : EMPTY_PRESENCE,
+        }));
       })();
     });
 
@@ -576,52 +604,84 @@ export function TrackStudioDrawer({
     };
   }, [open, trackId, activeSessionId, write, closeDrawer]);
 
+  const [mutating, setMutating] = useState(false);
+  const mutatingRef = useRef(false);
+
   const handleSetMain = (nextMain: boolean) => {
-    if (activeSessionId == null) return;
+    if (activeSessionId == null || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
     startTransition(async () => {
-      const res = await setSessionMain(activeSessionId, nextMain);
-      if (isActionError(res)) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await setSessionMain(activeSessionId, nextMain);
+        if (isActionError(res)) {
+          toast.error(res.error);
+          return;
+        }
+        await mutate(trackSessionsChanged());
+      } finally {
+        mutatingRef.current = false;
+        setMutating(false);
       }
-      await mutate(trackSessionsChanged());
     });
   };
 
   const handleUnlink = async () => {
-    if (activeSessionId == null) return;
-    const res = await mutate(unlinkSessionFromTrack(activeSessionId));
-    if (isActionError(res)) {
-      toast.error(res.error);
-      return;
+    if (activeSessionId == null || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
+    try {
+      const res = await mutate(unlinkSessionFromTrack(activeSessionId));
+      if (isActionError(res)) {
+        toast.error(res.error);
+        return;
+      }
+      toast("Unlinked from track");
+    } finally {
+      mutatingRef.current = false;
+      setMutating(false);
     }
-    toast("Unlinked from track");
   };
 
   const handleDelete = async () => {
-    if (activeSessionId == null) return;
-    const res = await mutate(removeTrackSession(activeSessionId));
-    if (isActionError(res)) {
-      toast.error(res.error);
-      return;
+    if (activeSessionId == null || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
+    try {
+      const res = await mutate(removeTrackSession(activeSessionId));
+      if (isActionError(res)) {
+        toast.error(res.error);
+        return;
+      }
+      toast("Session deleted");
+      setDeleteDialogOpen(false);
+    } finally {
+      mutatingRef.current = false;
+      setMutating(false);
     }
-    toast("Session deleted");
-    setDeleteDialogOpen(false);
   };
 
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = editName.trim();
-    if (activeSessionId == null || !trimmed) return;
-    const res = await mutate(renameSession(activeSessionId, trimmed));
-    if (isActionError(res)) {
-      toast.error(res.error);
-      return;
+    if (activeSessionId == null || !trimmed || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
+    try {
+      const res = await mutate(renameSession(activeSessionId, trimmed));
+      if (isActionError(res)) {
+        toast.error(res.error);
+        return;
+      }
+      setEditDialogOpen(false);
+    } finally {
+      mutatingRef.current = false;
+      setMutating(false);
     }
-    setEditDialogOpen(false);
   };
 
-  const loadingSession = open && activeSessionId != null && session == null;
+  const loadingSession =
+    open && activeSessionId != null && activeFetch === null;
   const savesReady =
     loadedSaves?.sessionId === activeSessionId &&
     loadedSaves.branch === activeBranchName;
@@ -629,13 +689,19 @@ export function TrackStudioDrawer({
   const sessionCommits = savesReady ? commits : EMPTY_COMMITS;
   const sessionAllCommits =
     loadedSaves?.sessionId === activeSessionId && loadedSaves.full
-      ? allBranchCommits
+      ? sessionBranches.length > 1
+        ? allBranchCommitsState?.sessionId === activeSessionId
+          ? allBranchCommitsState.commits
+          : EMPTY_COMMITS
+        : sessionCommits
       : EMPTY_COMMITS;
   const loadingHistory =
     open &&
     activeTab === "history" &&
     activeSessionId != null &&
-    !(savesReady && loadedSaves.full);
+    (!(savesReady && loadedSaves.full) ||
+      (sessionBranches.length > 1 &&
+        allBranchCommitsState?.sessionId !== activeSessionId));
   const dawDisplayName =
     session?.dawName ??
     session?.daw ??
@@ -1062,14 +1128,24 @@ export function TrackStudioDrawer({
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
-                {loadingSession && !session ? (
+                {loadingSession ? (
                   <div className="flex items-center justify-center py-12">
                     <Spinner />
                   </div>
-                ) : !session ? (
-                  <p className="text-small text-ink-soft">
-                    Could not load session details.
-                  </p>
+                ) : sessionLoadError || !session ? (
+                  <div className="flex flex-col items-start gap-3 py-6">
+                    <p className="text-small text-ink-soft">
+                      Could not load session details.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={retryLoadSession}
+                    >
+                      Retry
+                    </Button>
+                  </div>
                 ) : (
                   <>
                     <TabsContent value="overview" className="space-y-8">
@@ -1260,7 +1336,16 @@ export function TrackStudioDrawer({
                                 {session.attachments.map((att) => (
                                   <Row as="li" key={att.id}>
                                     <RowMain>
-                                      <RowTitle>{att.name}</RowTitle>
+                                      <RowTitle>
+                                        <a
+                                          href={mediaDownloadUrl(att.assetPath)}
+                                          download={att.name}
+                                          className="hover:underline"
+                                          title={att.name}
+                                        >
+                                          {att.name}
+                                        </a>
+                                      </RowTitle>
                                     </RowMain>
                                     <span className="text-micro text-ink-soft tabular-nums">
                                       {format.bytes(att.size, 1)}
@@ -1287,8 +1372,11 @@ export function TrackStudioDrawer({
                         <>
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-micro text-ink-soft tabular-nums">
-                              {session.history.commits} commits ·{" "}
-                              {session.history.saves} saves
+                              {pluralizeCount(
+                                session.history.commits,
+                                "commit"
+                              )}{" "}
+                              · {pluralizeCount(session.history.saves, "save")}
                               {session.history.timeInSet > 0
                                 ? ` · ${format.timeInSet(session.history.timeInSet)}`
                                 : ""}
@@ -1336,6 +1424,7 @@ export function TrackStudioDrawer({
                             }}
                             historyHref={currentHref}
                             now={nowIso}
+                            shallow
                           />
 
                           {historyData.showBranchGraph && (
@@ -1461,12 +1550,14 @@ export function TrackStudioDrawer({
                                     <RowMain>
                                       <RowTitle>
                                         <AppLink
-                                          href={`${hrefFromParsedRoute(
-                                            { kind: "plugins" },
-                                            projectId
-                                          )}?device=${encodeURIComponent(
-                                            plugin.name
-                                          )}`}
+                                          href={pluginsPageHref(
+                                            projectId,
+                                            {
+                                              origin: "plugin",
+                                              device: plugin.name,
+                                            },
+                                            shell.inventoryDefaults.plugins
+                                          )}
                                           className="hover:underline"
                                         >
                                           {plugin.name}
@@ -1505,12 +1596,14 @@ export function TrackStudioDrawer({
                                         <RowMain>
                                           <RowTitle>
                                             <AppLink
-                                              href={`${hrefFromParsedRoute(
-                                                { kind: "plugins" },
-                                                projectId
-                                              )}?device=${encodeURIComponent(
-                                                dev.name
-                                              )}`}
+                                              href={pluginsPageHref(
+                                                projectId,
+                                                {
+                                                  origin: "builtin",
+                                                  device: dev.name,
+                                                },
+                                                shell.inventoryDefaults.plugins
+                                              )}
                                               className="hover:underline"
                                             >
                                               {dev.name}
@@ -1554,7 +1647,10 @@ export function TrackStudioDrawer({
           <DialogHeader>
             <DialogTitle>Link existing DAW set</DialogTitle>
           </DialogHeader>
-          <SessionPicker trackId={trackId} />
+          <SessionPicker
+            trackId={trackId}
+            onPicked={() => setLinkDialogOpen(false)}
+          />
         </DialogContent>
       </Dialog>
 
@@ -1578,7 +1674,7 @@ export function TrackStudioDrawer({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={!editName.trim()}>
+              <Button type="submit" disabled={mutating || !editName.trim()}>
                 <Check data-icon="inline-start" />
                 Save
               </Button>
@@ -1598,7 +1694,11 @@ export function TrackStudioDrawer({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={handleDelete}>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={mutating}
+              onClick={handleDelete}
+            >
               Delete session
             </AlertDialogAction>
           </AlertDialogFooter>

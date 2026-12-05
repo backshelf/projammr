@@ -4,6 +4,7 @@ import { clientGetProjectHeatmap, type HeatmapFilters } from "@/lib/client-api";
 import { isDawId } from "@/lib/daw";
 import { lastSaveLabel } from "@workspace/ui/lib/day-label";
 import { useHeatmapWindow } from "@/hooks/use-heatmap-window";
+import { useParamWriter } from "@/hooks/use-param-writer";
 import { YEAR_WEEKS } from "@/lib/heatmap-range";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type {
@@ -23,7 +24,7 @@ import {
 } from "@workspace/ui/components/select";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { streaks } from "@workspace/ui/lib/heatmap";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { RecentSaves } from "./RecentSaves";
 
@@ -79,9 +80,8 @@ export function WorkHeatmap({
   initialDays?: HeatmapDay[];
   initialQuery?: { from: number; to: number; tz: string };
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { write } = useParamWriter({ shallow: true });
 
   const collectionId = numberParam(searchParams.get(HEATMAP_PARAM.collection));
   const labelId = numberParam(searchParams.get(HEATMAP_PARAM.label));
@@ -90,15 +90,9 @@ export function WorkHeatmap({
 
   const setFilter = useCallback(
     (key: string, value: string | undefined) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(key, value);
-      else params.delete(key);
-      const query = params.toString();
-      router.push(query ? `${pathname}?${query}` : pathname, {
-        scroll: false,
-      });
+      write({ [key]: value ?? null });
     },
-    [router, pathname, searchParams]
+    [write]
   );
 
   const { from, to, today, query, weekStart } = useHeatmapWindow(YEAR_WEEKS);

@@ -359,6 +359,71 @@ describe("createAudioEngine plain comparison", () => {
     expect(keepB.playback().src).toBe("https://example.test/b.mp3");
     expect(keepB.playback().currentTime).toBe(5);
   });
+
+  it("tears down compareB and unmutes primary when load or stop interrupts active B playback", () => {
+    const stub = stubTwoAudios({ pinVolume: false });
+    const engine = engineWith(events);
+    engine.load(track);
+    engine.play();
+    engine.compare.start({ src: "https://example.test/b.mp3", assetId: 2 });
+    const b = stub.created[2]!;
+    b.emit("loadedmetadata");
+    engine.compare.route("b", { a: 1, b: 1 });
+    expect(stub.playback().muted).toBe(true);
+    expect(b.paused).toBe(false);
+
+    engine.load({ src: "https://example.test/next.mp3", assetId: 3 });
+    engine.play();
+    expect(b.paused).toBe(true);
+    expect(b.src).toBe("");
+    expect(stub.playback().muted).toBe(false);
+    expect(stub.playback().src).toBe("https://example.test/next.mp3");
+
+    engine.compare.start({ src: "https://example.test/b2.mp3", assetId: 4 });
+    const b2 = stub.created[3]!;
+    b2.emit("loadedmetadata");
+    engine.compare.route("b", { a: 1, b: 1 });
+    expect(stub.playback().muted).toBe(true);
+    engine.stop();
+    expect(b2.paused).toBe(true);
+    expect(b2.src).toBe("");
+    expect(stub.playback().muted).toBe(false);
+  });
+
+  it("restores B playback position on loadedmetadata when src reassignment resets currentTime, and cancels on explicit seek", () => {
+    const stub = stubTwoAudios({ pinVolume: false });
+    const engine = engineWith(events);
+    engine.load(track);
+    engine.play();
+    engine.compare.start({ src: "https://example.test/b.mp3", assetId: 2 });
+    const b = stub.created[2]!;
+    b.emit("loadedmetadata");
+    b.currentTime = 42.5;
+
+    // Simulate real browser behavior where reassigning src / load() resets currentTime to 0 until loadedmetadata.
+    const primaryEl = stub.playback();
+    primaryEl.load = () => {
+      primaryEl.currentTime = 0;
+    };
+
+    engine.compare.end("b");
+    // Simulate a browser dropping any pre-metadata currentTime write.
+    primaryEl.currentTime = 0;
+    primaryEl.emit("loadedmetadata");
+    expect(primaryEl.src).toBe("https://example.test/b.mp3");
+    expect(primaryEl.currentTime).toBe(42.5);
+    expect(primaryEl.paused).toBe(false);
+
+    // An explicit seek before loadedmetadata must win over the pending B restore.
+    engine.compare.start({ src: "https://example.test/b2.mp3", assetId: 3 });
+    const b2 = stub.created[3]!;
+    b2.emit("loadedmetadata");
+    b2.currentTime = 18;
+    engine.compare.end("b");
+    engine.seek(90);
+    primaryEl.emit("loadedmetadata");
+    expect(primaryEl.currentTime).toBe(90);
+  });
 });
 
 describe("createAudioEngine crossfade", () => {

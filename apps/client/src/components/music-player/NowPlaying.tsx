@@ -76,7 +76,6 @@ import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
 import { useVersionSwitch } from "@/components/track-audio/use-version-switch";
 
@@ -388,7 +387,6 @@ function SecondaryRow({
   commentsAvailable,
   commentCount,
   onSelectVersion,
-  onManageVersions,
 }: {
   current: MusicPlayerTrack | null;
   audios: TrackAudioWithAsset[] | null;
@@ -396,7 +394,6 @@ function SecondaryRow({
   commentsAvailable: boolean;
   commentCount: number;
   onSelectVersion: (audioId: number) => void;
-  onManageVersions: () => void;
 }) {
   const { view, setView } = useNowPlaying();
   const volumeControllable = useVolumeControllable();
@@ -491,7 +488,6 @@ function SecondaryRow({
             audios={audios}
             selectedAudioId={current.trackAudio.id}
             onSelect={onSelectVersion}
-            onManage={onManageVersions}
           >
             <button
               type={"button"}
@@ -578,7 +574,6 @@ export default function NowPlaying() {
   const art = useCurrentArt();
   const loadError = useLoadError();
   const { retry } = usePlayerActions();
-  const router = useRouter();
   const haptic = useHaptics();
   const { lavaField } = useVisualsPolicy();
 
@@ -607,10 +602,6 @@ export default function NowPlaying() {
     select: selectVersion,
     available: versionsAvailable,
   } = useVersionSwitch(current, open && view !== "queue");
-  const manageVersions = () => {
-    close();
-    if (href) router.push(href);
-  };
 
   return (
     <Sheet
@@ -765,7 +756,6 @@ export default function NowPlaying() {
             commentsAvailable={commentsAvailable}
             commentCount={thread.comments.length}
             onSelectVersion={selectVersion}
-            onManageVersions={manageVersions}
           />
         </div>
       </SheetContent>

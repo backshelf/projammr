@@ -13,11 +13,15 @@ import type { CandidateAudio } from "@workspace/api/api";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
 
-mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
+const toastError = mock();
+mock.module("sonner", () => ({
+  toast: { success: mock(), error: toastError },
+}));
 
+const attachAssetTo = mock(async () => ({ ok: true }));
 const deleteAsset = mock(async () => ({ ok: true }));
 mock.module("@/actions/assets", () => ({
-  attachAssetTo: mock(),
+  attachAssetTo,
   deleteAsset,
 }));
 
@@ -31,24 +35,49 @@ const candidate = {
 } as unknown as CandidateAudio;
 
 const getCandidateAudios = mock(async () => [candidate]);
+const linkTrackAudios = mock(async () => ({ analysisJobIds: [] as number[] }));
+const unlinkTrackAudio = mock<
+  (id: number) => Promise<{ ok: boolean } | { error: string }>
+>(async () => ({ ok: true }));
 mock.module("@/actions/track-audios", () => ({
   getCandidateAudios,
-  linkTrackAudios: mock(),
-  unlinkTrackAudio: mock(),
+  linkTrackAudios,
+  unlinkTrackAudio,
   setPrimaryTrackAudio: mock(),
   unpinPrimaryTrackAudio: mock(),
 }));
 
+let triggerUpload:
+  | ((asset: { id: number; name: string }) => Promise<number | undefined>)
+  | null = null;
 mock.module("@/components/uploads/FileUploader", () => ({
-  FileUploader: () => null,
+  FileUploader: ({
+    onUploaded,
+  }: {
+    onUploaded?: (asset: {
+      id: number;
+      name: string;
+    }) => Promise<number | undefined>;
+  }) => {
+    triggerUpload = onUploaded ?? null;
+    return null;
+  },
 }));
 
 const { TrackAudioDialog } = await import("./TrackAudioDialog");
 
 afterEach(() => {
   cleanup();
+  toastError.mockClear();
+  attachAssetTo.mockClear();
   deleteAsset.mockClear();
-  getCandidateAudios.mockClear();
+  getCandidateAudios.mockReset();
+  getCandidateAudios.mockImplementation(async () => [candidate]);
+  linkTrackAudios.mockReset();
+  linkTrackAudios.mockImplementation(async () => ({ analysisJobIds: [] }));
+  unlinkTrackAudio.mockReset();
+  unlinkTrackAudio.mockImplementation(async () => ({ ok: true }));
+  triggerUpload = null;
 });
 
 const withAudioVersionConfirm =
@@ -72,9 +101,14 @@ const withAudioVersionConfirm =
 
 async function renderDialog(confirm = true) {
   await act(async () => {
-    render(<TrackAudioDialog trackId={7} open onOpenChange={() => {}} />, {
-      wrapper: withAudioVersionConfirm(confirm),
-    });
+    render(
+      <ProjectProvider project={{ id: 1, name: "Demo", role: "editor" }}>
+        <TrackAudioDialog trackId={7} open onOpenChange={() => {}} />
+      </ProjectProvider>,
+      {
+        wrapper: withAudioVersionConfirm(confirm),
+      }
+    );
   });
 }
 
@@ -145,5 +179,125 @@ describe("TrackAudioDialog delete", () => {
 
     expect(screen.queryByText("Track audios")).toBeNull();
     expect(getCandidateAudios).not.toHaveBeenCalled();
+  });
+});
+
+describe("TrackAudioDialog pending selections and partial unlink sync", () => {
+  const secondCandidate = {
+    id: 43,
+    name: "rough.wav",
+    size: 1024,
+    createdAt: "2026-03-02T10:00:00.000Z",
+    localFileCreatedAt: null,
+    trackAudio: null,
+  } as unknown as CandidateAudio;
+
+  it("preserves pending checkbox toggles when uploading a new bounce", async () => {
+    const uploadedCandidate = {
+      id: 44,
+      name: "new-mix.wav",
+      size: 4096,
+      createdAt: "2026-03-03T10:00:00.000Z",
+      localFileCreatedAt: null,
+      trackAudio: { id: 6, version: 3 },
+    } as unknown as CandidateAudio;
+
+    getCandidateAudios
+      .mockResolvedValueOnce([candidate, secondCandidate])
+      .mockResolvedValueOnce([candidate, secondCandidate, uploadedCandidate]);
+
+    await renderDialog();
+
+    // User checks the unlinked `rough.wav` and unchecks the linked `bounce.wav`.
+    fireEvent.click(screen.getByRole("checkbox", { name: /rough\.wav/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /bounce\.wav/ }));
+
+    expect(
+      screen
+        .getByRole("checkbox", { name: /rough\.wav/ })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+    expect(
+      screen
+        .getByRole("checkbox", { name: /bounce\.wav/ })
+        .getAttribute("aria-checked")
+    ).toBe("false");
+
+    await act(async () => {
+      await triggerUpload?.({ id: 44, name: "new-mix.wav" });
+    });
+
+    // Pending user toggles remain intact while the newly uploaded bounce is checked.
+    expect(
+      screen
+        .getByRole("checkbox", { name: /rough\.wav/ })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+    expect(
+      screen
+        .getByRole("checkbox", { name: /bounce\.wav/ })
+        .getAttribute("aria-checked")
+    ).toBe("false");
+    expect(
+      screen
+        .getByRole("checkbox", { name: /new-mix\.wav/ })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+  });
+
+  it("reloads candidates after a partial unlink failure so retry does not re-unlink removed rows", async () => {
+    const linkedSecond = {
+      id: 43,
+      name: "alt.wav",
+      size: 1024,
+      createdAt: "2026-03-02T10:00:00.000Z",
+      localFileCreatedAt: null,
+      trackAudio: { id: 6, version: 3 },
+    } as unknown as CandidateAudio;
+
+    // Initial load: both 43 (trackAudio 6) and 42 (trackAudio 5) are linked.
+    // After partial unlink failure: 43 is already unlinked, 42 is still linked.
+    getCandidateAudios
+      .mockResolvedValueOnce([linkedSecond, candidate])
+      .mockResolvedValueOnce([
+        { ...linkedSecond, trackAudio: null },
+        candidate,
+      ]);
+
+    // First unlink (trackAudio 6) succeeds; second unlink (trackAudio 5) fails; retry succeeds.
+    unlinkTrackAudio
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ error: "Transient error" })
+      .mockResolvedValueOnce({ ok: true });
+
+    await renderDialog();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /alt\.wav/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /bounce\.wav/ }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Save 0 versions/ }));
+    });
+
+    expect(unlinkTrackAudio).toHaveBeenCalledTimes(2);
+    expect(toastError).toHaveBeenCalledWith(
+      "Couldn't remove bounce.wav: Transient error"
+    );
+    expect(getCandidateAudios).toHaveBeenCalledTimes(2);
+
+    // Retry must only unlink trackAudio 5 (not re-send already-unlinked trackAudio 6).
+    unlinkTrackAudio.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Save 0 versions/ }));
+    });
+
+    expect(unlinkTrackAudio).toHaveBeenCalledTimes(1);
+    expect(unlinkTrackAudio).toHaveBeenCalledWith(5);
+  });
+
+  it("renders title tooltip on truncated candidate filenames", async () => {
+    await renderDialog();
+    const label = screen.getByText("bounce.wav");
+    expect(label.getAttribute("title")).toBe("bounce.wav");
   });
 });

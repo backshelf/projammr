@@ -52,9 +52,20 @@ function createMockStore(): PlayerStore {
   } as unknown as PlayerStore;
 }
 
-function Wrapper({ children }: { children: ReactNode }) {
+function Wrapper({
+  children,
+  loudnessReferenceLufs = DEFAULT_POLICIES.visuals.loudnessReferenceLufs,
+}: {
+  children: ReactNode;
+  loudnessReferenceLufs?: number;
+}) {
   return (
-    <PoliciesProvider policies={DEFAULT_POLICIES}>
+    <PoliciesProvider
+      policies={{
+        ...DEFAULT_POLICIES,
+        visuals: { ...DEFAULT_POLICIES.visuals, loudnessReferenceLufs },
+      }}
+    >
       <PlayerStoreContext value={createMockStore()}>
         {children}
       </PlayerStoreContext>
@@ -101,5 +112,41 @@ describe("LoudnessStrip", () => {
       clientY: 20,
     });
     expect(screen.getByText(/−8\.4 LUFS \(\+5\.6 vs −14\)/)).toBeTruthy();
+  });
+
+  it("suppresses fixed grid labels that would collide with a nearby viewer reference", () => {
+    render(
+      <Wrapper loudnessReferenceLufs={-9}>
+        <LoudnessStrip
+          trackAudioId={1}
+          curve={[-12, -9, -10]}
+          durationSeconds={120}
+          getSeconds={() => 0}
+          onSeek={mock()}
+        />
+      </Wrapper>
+    );
+
+    expect(screen.getByText("−9")).toBeTruthy();
+    expect(screen.queryByText("−6")).toBeNull();
+    expect(screen.getByText("−24")).toBeTruthy();
+
+    cleanup();
+
+    render(
+      <Wrapper loudnessReferenceLufs={-20}>
+        <LoudnessStrip
+          trackAudioId={1}
+          curve={[-22, -20, -18]}
+          durationSeconds={120}
+          getSeconds={() => 0}
+          onSeek={mock()}
+        />
+      </Wrapper>
+    );
+
+    expect(screen.getByText("−6")).toBeTruthy();
+    expect(screen.getByText("−20")).toBeTruthy();
+    expect(screen.queryByText("−24")).toBeNull();
   });
 });

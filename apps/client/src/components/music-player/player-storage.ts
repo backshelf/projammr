@@ -1,3 +1,4 @@
+import { clampEqBandPatch, EQ_FILTER_ITEMS } from "@/components/lab/eq-bands";
 import { isEntityKind } from "@/entities";
 import * as Q from "@/components/music-player/player-queue";
 import {
@@ -6,7 +7,8 @@ import {
   type MusicPlayerTrack,
 } from "@/components/music-player/types";
 import {
-  clampSpeed,
+  type EqBand,
+  type EqFilter,
   type LabSettings,
   withoutDangerousAuditions,
 } from "@/lib/dsp/lab-settings";
@@ -55,6 +57,28 @@ function matchEqFrom(value: unknown): LabSettings["auditions"]["matchEq"] {
     : null;
 }
 
+const VALID_EQ_FILTERS = new Set<string>(
+  EQ_FILTER_ITEMS.map((item) => item.value)
+);
+
+function eqBandsFrom(value: unknown, fallback: EqBand[]): EqBand[] {
+  if (!Array.isArray(value)) return fallback;
+  return fallback.map((baseBand, index) => {
+    const raw = value[index];
+    if (!isRecord(raw)) return baseBand;
+    const kind =
+      typeof raw.kind === "string" && VALID_EQ_FILTERS.has(raw.kind)
+        ? (raw.kind as EqFilter)
+        : baseBand.kind;
+    return clampEqBandPatch(baseBand, {
+      kind,
+      hz: typeof raw.hz === "number" ? raw.hz : baseBand.hz,
+      gainDb: typeof raw.gainDb === "number" ? raw.gainDb : baseBand.gainDb,
+      q: typeof raw.q === "number" ? raw.q : baseBand.q,
+    });
+  });
+}
+
 /** A stored Lab blob over `base`, one level of nesting at a time. */
 function labFrom(
   stored: Record<string, unknown>,
@@ -64,11 +88,20 @@ function labFrom(
   const auditions = isRecord(stored.auditions) ? stored.auditions : {};
   const part = <T extends object>(value: unknown, fallback: T): T =>
     isRecord(value) ? { ...fallback, ...value } : fallback;
+  const rawEq = isRecord(rack.eq) ? rack.eq : null;
+  const eq = rawEq
+    ? {
+        ...base.rack.eq,
+        ...rawEq,
+        on: typeof rawEq.on === "boolean" ? rawEq.on : base.rack.eq.on,
+        bands: eqBandsFrom(rawEq.bands, base.rack.eq.bands),
+      }
+    : base.rack.eq;
   return {
     ...base,
     ...stored,
     rack: {
-      eq: part(rack.eq, base.rack.eq),
+      eq,
       comp: part(rack.comp, base.rack.comp),
       reverb: part(rack.reverb, base.rack.reverb),
     },
@@ -87,10 +120,7 @@ export type PlayerSettings = { prefs: PlayerPrefs; lab: LabSettings };
  * The player's stored prefs and Lab settings over `initial`: every field the
  * browser stored wins, and every field it never stored comes from `initial`.
  * The dangerous auditions never survive a reload, and with
- * `rememberAuditions` off none of the auditions do. A prefs blob that still
- * carries the single `rate` the player once had is read once as linked-mode
- * speed (tape-style, which is what `rate` played) and both blobs are written
- * back without it.
+ * `rememberAuditions` off none of the auditions do.
  */
 export function readStoredSettings(
   storage: SettingsStorage,
@@ -99,17 +129,14 @@ export function readStoredSettings(
 ): PlayerSettings {
   const storedPrefs = readJson(storage, PREFS_KEY);
   const storedLab = readJson(storage, LAB_KEY);
-  const { rate, ...prefsFields } = isRecord(storedPrefs) ? storedPrefs : {};
-  const prefs = { ...initial.prefs, ...prefsFields } as PlayerPrefs;
-  let lab = isRecord(storedLab) ? labFrom(storedLab, initial.lab) : initial.lab;
+  const prefs = {
+    ...initial.prefs,
+    ...(isRecord(storedPrefs) ? storedPrefs : {}),
+  } as PlayerPrefs;
+  const lab = isRecord(storedLab)
+    ? labFrom(storedLab, initial.lab)
+    : initial.lab;
 
-  if (typeof rate === "number") {
-    if (!isRecord(storedLab)) {
-      lab = { ...lab, mode: "linked", speed: clampSpeed(rate) };
-    }
-    write(storage, PREFS_KEY, prefs);
-    write(storage, LAB_KEY, withoutDangerousAuditions(lab));
-  }
   return {
     prefs,
     lab: rememberAuditions
@@ -227,13 +254,42 @@ function remove(storage: PlayerStorage, key: string) {
 
 const WRITE_DELAY_MS = 300;
 
+type DebouncedWriter<T> = ((value: T) => void) & {
+  cancel: () => void;
+  flush: () => void;
+};
+
 /** Dragging a slider changes settings on every pointer move, so writes wait for a pause. */
-function debounced<T>(apply: (value: T) => void) {
+function debounced<T>(apply: (value: T) => void): DebouncedWriter<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return (value: T) => {
+  let pending: { value: T } | null = null;
+
+  const schedule = ((value: T) => {
     clearTimeout(timer);
-    timer = setTimeout(() => apply(value), WRITE_DELAY_MS);
+    pending = { value };
+    timer = setTimeout(() => {
+      timer = undefined;
+      const next = pending;
+      pending = null;
+      if (next) apply(next.value);
+    }, WRITE_DELAY_MS);
+  }) as DebouncedWriter<T>;
+
+  schedule.cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    pending = null;
   };
+
+  schedule.flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const next = pending;
+    pending = null;
+    if (next) apply(next.value);
+  };
+
+  return schedule;
 }
 
 /** What a player store writes its live state through. */
@@ -242,18 +298,45 @@ export type PlayerWriters = {
   lab: (settings: LabSettings) => void;
   /** Keeps the queue, or with null forgets a kept one. */
   queue: (queue: StoredQueue | null) => void;
+  /** Drops any queued debounced writes without running them. */
+  cancel: () => void;
+  /** Runs any queued debounced writes immediately and clears their timers. */
+  flush: () => void;
 };
 
 /** Writers into `storage`, each waiting for a pause; with no storage, nothing is kept. */
 export function playerWriters(storage: PlayerStorage | null): PlayerWriters {
-  if (!storage) return { prefs: () => {}, lab: () => {}, queue: () => {} };
+  if (!storage) {
+    return {
+      prefs: () => {},
+      lab: () => {},
+      queue: () => {},
+      cancel: () => {},
+      flush: () => {},
+    };
+  }
+  const prefs = debounced((next: PlayerPrefs) =>
+    write(storage, PREFS_KEY, next)
+  );
+  const lab = debounced((settings: LabSettings) =>
+    write(storage, LAB_KEY, withoutDangerousAuditions(settings))
+  );
+  const queue = debounced((next: StoredQueue | null) =>
+    next ? write(storage, QUEUE_KEY, next) : remove(storage, QUEUE_KEY)
+  );
   return {
-    prefs: debounced((prefs) => write(storage, PREFS_KEY, prefs)),
-    lab: debounced((settings: LabSettings) =>
-      write(storage, LAB_KEY, withoutDangerousAuditions(settings))
-    ),
-    queue: debounced((queue: StoredQueue | null) =>
-      queue ? write(storage, QUEUE_KEY, queue) : remove(storage, QUEUE_KEY)
-    ),
+    prefs,
+    lab,
+    queue,
+    cancel: () => {
+      prefs.cancel();
+      lab.cancel();
+      queue.cancel();
+    },
+    flush: () => {
+      prefs.flush();
+      lab.flush();
+      queue.flush();
+    },
   };
 }

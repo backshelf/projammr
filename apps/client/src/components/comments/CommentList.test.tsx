@@ -231,4 +231,151 @@ describe("CommentList delete", () => {
     expect(backend.remove).toHaveBeenCalledWith(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
+
+  it("toasts the error and skips onChange when delete fails", async () => {
+    const backend = stubBackend({
+      remove: mock(async () => ({ error: "Delete denied" })),
+    });
+    const onChange = mock();
+    render(
+      <PoliciesProvider
+        policies={{
+          ...DEFAULT_POLICIES,
+          feedback: {
+            ...DEFAULT_POLICIES.feedback,
+            confirmDeletes: {
+              ...DEFAULT_POLICIES.feedback.confirmDeletes,
+              comment: false,
+            },
+          },
+        }}
+      >
+        <CommentBackendProvider backend={backend}>
+          <CommentList comments={[amendable()]} onChange={onChange} />
+        </CommentBackendProvider>
+      </PoliciesProvider>
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Delete denied");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("CommentList replies, editing, and deep-link registration", () => {
+  it("registers reply nodes through registerItem for deep-link scrolling", () => {
+    const registered = new Map<number, HTMLDivElement | null>();
+    const parent = row({
+      id: 10,
+      replies: [
+        {
+          ...row({ id: 20, content: "Reply body" }),
+          parentId: 10,
+        },
+      ],
+    } as never);
+
+    render(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <CommentBackendProvider backend={stubBackend()}>
+          <CommentList
+            comments={[parent]}
+            registerItem={(id, node) => {
+              registered.set(id, node);
+            }}
+          />
+        </CommentBackendProvider>
+      </PoliciesProvider>
+    );
+
+    expect(registered.get(10)).toBeTruthy();
+    expect(registered.get(20)).toBeTruthy();
+  });
+
+  it("toasts edit errors without refreshing and resets edit content from latest comment prop", async () => {
+    const backend = stubBackend({
+      update: mock(async () => ({ error: "Edit failed" })),
+    });
+    const onChange = mock();
+    const initial = row({
+      id: 1,
+      content: "Original body",
+      viewerCan: { amend: true, resolve: false },
+    } as never);
+
+    const view = render(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <CommentBackendProvider backend={backend}>
+          <CommentList comments={[initial]} onChange={onChange} />
+        </CommentBackendProvider>
+      </PoliciesProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "Stale unsaved draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Edit failed"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // Server updates the comment content; re-opening Edit must show the latest content.
+    const updated = row({
+      id: 1,
+      content: "Server updated body",
+      viewerCan: { amend: true, resolve: false },
+    } as never);
+    view.rerender(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <CommentBackendProvider backend={backend}>
+          <CommentList comments={[updated]} onChange={onChange} />
+        </CommentBackendProvider>
+      </PoliciesProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+      "Server updated body"
+    );
+  });
+
+  it("prevents duplicate reply submissions while a reply request is in flight", async () => {
+    let resolveCreate!: (value: unknown) => void;
+    const createMock = mock(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        })
+    );
+    const backend = stubBackend({
+      create: createMock as never,
+    });
+    const onChange = mock();
+    renderList([row({ id: 1 })], backend, onChange);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    const textbox = screen.getByPlaceholderText(/Write a reply/);
+    fireEvent.change(textbox, { target: { value: "Nice snare" } });
+
+    const submitButtons = screen.getAllByRole("button", { name: "Reply" });
+    const submitBtn = submitButtons[submitButtons.length - 1]!;
+    fireEvent.click(submitBtn);
+    fireEvent.click(submitBtn);
+    fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
+
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(submitBtn.hasAttribute("disabled")).toBe(true);
+
+    await act(async () => {
+      resolveCreate({ id: 99 });
+    });
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
 });

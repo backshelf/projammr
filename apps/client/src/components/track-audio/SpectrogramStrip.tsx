@@ -22,10 +22,36 @@ type DecodedSpectrogram = {
   data: Uint8Array;
 };
 
-const decodedCache = new Map<string, Promise<DecodedSpectrogram>>();
+const MAX_DECODED_SPECTROGRAMS = 32;
 
-async function decodeSpectrogramPng(url: string): Promise<DecodedSpectrogram> {
-  const response = await fetch(url);
+type CachedSpectrogramEntry = {
+  promise: Promise<DecodedSpectrogram>;
+  controller: AbortController;
+  consumers: number;
+  settled: boolean;
+};
+
+const decodedCache = new Map<string, CachedSpectrogramEntry>();
+
+function evictOldestSpectrogramIfNeeded() {
+  while (decodedCache.size > MAX_DECODED_SPECTROGRAMS) {
+    let evicted = false;
+    for (const [key, entry] of decodedCache) {
+      if (entry.consumers === 0) {
+        decodedCache.delete(key);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) break;
+  }
+}
+
+async function decodeSpectrogramPng(
+  url: string,
+  signal: AbortSignal
+): Promise<DecodedSpectrogram> {
+  const response = await fetch(url, { signal });
   if (!response.ok) {
     throw new Error(`Failed to fetch spectrogram (${response.status})`);
   }
@@ -53,16 +79,56 @@ function bitmapSourceFrom(blob: Blob): ImageBitmapSource {
   return blob;
 }
 
-function loadDecodedSpectrogram(url: string): Promise<DecodedSpectrogram> {
-  let pending = decodedCache.get(url);
-  if (!pending) {
-    pending = decodeSpectrogramPng(url).catch((error) => {
-      decodedCache.delete(url);
-      throw error;
-    });
-    decodedCache.set(url, pending);
+function acquireDecodedSpectrogram(url: string): {
+  promise: Promise<DecodedSpectrogram>;
+  release: () => void;
+} {
+  let entry = decodedCache.get(url);
+  if (entry) {
+    // Refresh LRU recency.
+    decodedCache.delete(url);
+    decodedCache.set(url, entry);
+  } else {
+    const controller = new AbortController();
+    const next: CachedSpectrogramEntry = {
+      promise: Promise.resolve({
+        width: 0,
+        height: 0,
+        data: new Uint8Array(0),
+      }),
+      controller,
+      consumers: 0,
+      settled: false,
+    };
+    next.promise = decodeSpectrogramPng(url, controller.signal)
+      .then((decoded) => {
+        next.settled = true;
+        return decoded;
+      })
+      .catch((error) => {
+        if (decodedCache.get(url) === next) decodedCache.delete(url);
+        throw error;
+      });
+    decodedCache.set(url, next);
+    evictOldestSpectrogramIfNeeded();
+    entry = next;
   }
-  return pending;
+  entry.consumers += 1;
+  const activeEntry = entry;
+  let released = false;
+  return {
+    promise: activeEntry.promise,
+    release: () => {
+      if (released) return;
+      released = true;
+      activeEntry.consumers = Math.max(0, activeEntry.consumers - 1);
+      if (activeEntry.consumers === 0 && !activeEntry.settled) {
+        activeEntry.controller.abort();
+        if (decodedCache.get(url) === activeEntry) decodedCache.delete(url);
+      }
+      evictOldestSpectrogramIfNeeded();
+    },
+  };
 }
 
 let swatchCtx: CanvasRenderingContext2D | null = null;
@@ -154,15 +220,17 @@ export function SpectrogramStrip({
   useEffect(() => {
     if (!url || typeof createImageBitmap !== "function") return;
     let cancelled = false;
-    loadDecodedSpectrogram(url)
+    const { promise, release } = acquireDecodedSpectrogram(url);
+    promise
       .then((result) => {
         if (!cancelled) setDecoded(result);
       })
       .catch(() => {
-        // Leave canvas empty on network or decode failure.
+        // Leave canvas empty on network, abort, or decode failure.
       });
     return () => {
       cancelled = true;
+      release();
     };
   }, [url]);
 

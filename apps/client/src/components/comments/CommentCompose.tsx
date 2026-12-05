@@ -14,7 +14,7 @@ import { formatTimecode } from "@workspace/ui/lib/format";
 import { Clock } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
-import { type Ref, useState } from "react";
+import { type Ref, useRef, useState } from "react";
 import { toast } from "sonner";
 
 export type CommentEntityType =
@@ -43,28 +43,32 @@ export default function CommentCompose({
 
   const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
 
   const handleSubmit = async () => {
-    if (content.trim() === "") return;
+    if (content.trim() === "" || submittingRef.current) return;
+    submittingRef.current = true;
     setSaving(true);
+    try {
+      const result = await backend.create({
+        targetType: entityType,
+        targetId: entityId,
+        content: content.trim(),
+        positionMs: positionMs ?? null,
+      });
 
-    const result = await backend.create({
-      targetType: entityType,
-      targetId: entityId,
-      content: content.trim(),
-      positionMs: positionMs ?? null,
-    });
+      if (isActionError(result)) {
+        toast.error(result.error || "Failed to post comment");
+        return;
+      }
 
-    setSaving(false);
+      setContent("");
 
-    if (isActionError(result)) {
-      toast.error("Failed to post comment");
-      return;
+      onPosted?.();
+    } finally {
+      submittingRef.current = false;
+      setSaving(false);
     }
-
-    setContent("");
-
-    onPosted?.();
   };
 
   const composeKey = useComposeKey(handleSubmit);
