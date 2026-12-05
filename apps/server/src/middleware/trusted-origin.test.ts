@@ -1,9 +1,11 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "bun:test";
 import { jsonErrorHandler } from "../lib/http.js";
 import { redirectLogs } from "../lib/log.js";
 import { trustedOrigins } from "../lib/env.js";
+import { isAllowedOrigin } from "../lib/origin.js";
 import { csrfProtection, isTrustedOrigin } from "./trusted-origin.js";
 
 const trusted = trustedOrigins[0]!;
@@ -128,5 +130,45 @@ describe("csrfProtection", () => {
       restore();
     }
     expect(lines.some((line) => line.includes("refused origin"))).toBe(false);
+  });
+
+  it("allows same-origin multipart uploads on alternate LAN/Tailscale hostnames and rejects mismatched schemes", async () => {
+    const app = new Hono();
+    app.use("*", csrfProtection);
+    app.use(
+      "*",
+      cors({
+        origin: (origin, c) =>
+          isAllowedOrigin(origin, c.req.raw) ? origin : undefined,
+        allowMethods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+        credentials: true,
+      })
+    );
+    app.post("/upload", (c) => c.text("ok"));
+    app.onError(jsonErrorHandler);
+
+    const sameLan = await app.request(
+      "https://studio.tailnet.ts.net/upload",
+      formPost({
+        Origin: "https://studio.tailnet.ts.net",
+        Host: "STUDIO.TAILNET.TS.NET",
+        Cookie: "session=1",
+      })
+    );
+    expect(sameLan.status).toBe(200);
+    expect(sameLan.headers.get("access-control-allow-origin")).toBe(
+      "https://studio.tailnet.ts.net"
+    );
+
+    const wrongScheme = await app.request(
+      "https://studio.tailnet.ts.net/upload",
+      formPost({
+        Origin: "http://studio.tailnet.ts.net",
+        Host: "studio.tailnet.ts.net",
+        Cookie: "session=1",
+      })
+    );
+    expect(wrongScheme.status).toBe(403);
+    expect(wrongScheme.headers.get("access-control-allow-origin")).toBeNull();
   });
 });

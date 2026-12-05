@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { requestId, type RequestIdVariables } from "hono/request-id";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { jsonErrorHandler } from "../lib/http.js";
 import {
+  MAX_BUCKETS,
   rateLimit,
   spendToken,
   sweepIdleBuckets,
@@ -110,11 +112,12 @@ describe("takeToken and spendToken", () => {
     expect(takeToken("moves", "lowered")).toBe(false);
   });
 
-  it("spendToken returns 429 with Retry-After when empty", async () => {
+  it("spendToken returns 429 envelope with requestId and Retry-After when empty", async () => {
     spyOn(Date, "now").mockReturnValue(8_000_000);
     stubInstancePolicy({ rateLimits: { moves: { burst: 1, perMinute: 30 } } });
 
-    const testApp = new Hono();
+    const testApp = new Hono<{ Variables: RequestIdVariables }>();
+    testApp.use("*", requestId());
     testApp.post("/spend", (c) => {
       spendToken("moves", "spend-caller");
       return c.text("ok");
@@ -127,6 +130,37 @@ describe("takeToken and spendToken", () => {
     const refused = await testApp.request("/spend", { method: "POST" });
     expect(refused.status).toBe(429);
     expect(refused.headers.get("Retry-After")).toBe("2");
+    const body = (await refused.json()) as {
+      error: string;
+      requestId?: string;
+    };
+    expect(body.error).toBe("Too many requests");
+    expect(typeof body.requestId).toBe("string");
+    expect(body.requestId!.length).toBeGreaterThan(0);
+  });
+
+  it("caps tracked buckets with LRU eviction at MAX_BUCKETS", () => {
+    const start = 200_000_000;
+    spyOn(Date, "now").mockReturnValue(start);
+    stubInstancePolicy({ rateLimits: { moves: { burst: 1, perMinute: 1 } } });
+
+    // Exhaust two callers: oldest is never touched again, recent is refreshed mid-fill.
+    expect(takeToken("moves", "lru-oldest")).toBe(true);
+    expect(takeToken("moves", "lru-oldest")).toBe(false);
+    expect(takeToken("moves", "lru-recent")).toBe(true);
+    expect(takeToken("moves", "lru-recent")).toBe(false);
+
+    for (let i = 0; i < MAX_BUCKETS; i += 1) {
+      if (i === Math.floor(MAX_BUCKETS / 2)) {
+        // Touching lru-recent refreshes its recency while still exhausted.
+        expect(takeToken("moves", "lru-recent")).toBe(false);
+      }
+      expect(takeToken("moves", `lru-filler-${i}`)).toBe(true);
+    }
+
+    // lru-oldest was evicted (gets a fresh burst), while lru-recent stayed retained.
+    expect(takeToken("moves", "lru-recent")).toBe(false);
+    expect(takeToken("moves", "lru-oldest")).toBe(true);
   });
 });
 

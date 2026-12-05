@@ -12,9 +12,9 @@ import type { RequestIdVariables } from "hono/request-id";
 import type { AuthType } from "./auth.js";
 import { auth as authHandler, mcpServed } from "./auth.js";
 import { getInvitePreview, invitePreviewSchema } from "./db/queries/invites.js";
-import { trustedOrigins } from "./lib/env.js";
 import { checkHealth, healthSchema } from "./lib/health.js";
 import { json, jsonErrorHandler, respond } from "./lib/http.js";
+import { isAllowedOrigin } from "./lib/origin.js";
 import mcp from "./mcp/route.js";
 import { authenticated, guestAccess } from "./middleware/authenticated.js";
 import { authorizeProject } from "./middleware/authorize-project.js";
@@ -142,7 +142,8 @@ app = app.basePath("/api");
 
 app.use(
   cors({
-    origin: trustedOrigins,
+    origin: (origin, c) =>
+      isAllowedOrigin(origin, c.req.raw) ? origin : undefined,
     allowMethods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     credentials: true,
   })
@@ -154,11 +155,14 @@ app.use("*", compress());
 
 // A spec names every route and body its API takes. In development it is what
 // the client generates its types from; in production it is a map for anyone who
-// has not signed in, so a session is required for it there.
+// has not signed in (or holds only a share-page guest session), so a real
+// account session is required for it there.
 const specNeedsSession = createMiddleware<{ Variables: AuthType }>(
   async (c, next) => {
-    if (process.env.NODE_ENV === "production" && !c.get("user")) {
-      throw new HTTPException(401);
+    if (process.env.NODE_ENV === "production") {
+      const user = c.get("user");
+      if (!user) throw new HTTPException(401);
+      if (user.isAnonymous) throw new HTTPException(403);
     }
     await next();
   }
@@ -186,11 +190,12 @@ app.get(
   })
 );
 
-// A browsable reference for the spec above. Anonymous production traffic gets a
-// 404 rather than a 401: there is nothing to sign in to here, and the endpoint
-// is not worth advertising.
+// A browsable reference for the spec above. Unauthenticated and anonymous
+// guest production traffic gets a 404 rather than a 401/403: there is nothing
+// to sign in to here, and the endpoint is not worth advertising.
 app.use("/docs", async (c, next) => {
-  if (process.env.NODE_ENV === "production" && !c.get("user")) {
+  const user = c.get("user");
+  if (process.env.NODE_ENV === "production" && (!user || user.isAnonymous)) {
     throw new HTTPException(404);
   }
   await next();

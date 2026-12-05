@@ -144,10 +144,18 @@ export function isPrivateIp(address: string): boolean {
     if (allZero) return true; // ::
     const isLoopback = g.slice(0, 7).every((n) => n === 0) && g[7] === 1;
     if (isLoopback) return true; // ::1
+    // Deprecated IPv4-compatible ::/96 (RFC 4291).
+    if (g.slice(0, 6).every((n) => n === 0)) return true;
     const isIpv4Mapped = g.slice(0, 5).every((n) => n === 0) && g[5] === 0xffff;
     if (isIpv4Mapped) {
       return isPrivateIpv4Octets(g[6]! >> 8, g[6]! & 0xff, g[7]! >> 8);
     }
+    // IPv4-translated ::ffff:0:0:0/96 (RFC 2765 / SIIT).
+    if (g.slice(0, 4).every((n) => n === 0) && g[4] === 0xffff && g[5] === 0) {
+      return true;
+    }
+    // Teredo tunneling 2001::/32 (RFC 4380) can embed arbitrary obfuscated IPv4.
+    if (g[0] === 0x2001 && g[1] === 0x0000) return true;
     // 6to4 embeds IPv4 in groups 1 and 2.
     if (g[0] === 0x2002) {
       return isPrivateIpv4Octets(g[1]! >> 8, g[1]! & 0xff, g[2]! >> 8);
@@ -600,10 +608,15 @@ export async function fetchRemoteImage(
           message: "Image URL exceeded maximum redirects",
         });
       }
-      target = await assertPublicUrl(
-        new URL(location, target.url).toString(),
-        lookup
-      );
+      let nextUrl: string;
+      try {
+        nextUrl = new URL(location, target.url).toString();
+      } catch {
+        throw new HTTPException(400, {
+          message: "Image URL redirected to an invalid Location header",
+        });
+      }
+      target = await assertPublicUrl(nextUrl, lookup);
       continue;
     }
 
@@ -621,7 +634,15 @@ export async function fetchRemoteImage(
     });
   }
 
-  const bytes = await readBoundedBytes(response, maxBytes);
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBoundedBytes(response, maxBytes);
+  } catch (error) {
+    if (error instanceof HTTPException) throw error;
+    throw new HTTPException(400, {
+      message: "Could not read image from URL",
+    });
+  }
   const mime = await verifyImageBytes(
     bytes,
     allowedTypes,

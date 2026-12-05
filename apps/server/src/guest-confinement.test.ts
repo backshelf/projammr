@@ -86,6 +86,42 @@ describe("every authenticated mount", () => {
     });
 
     expect(res.status).toBe(403);
+
+    // In production, anonymous share-page guests are also confined away from
+    // every OpenAPI schema and Scalar docs endpoint.
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      for (const path of [
+        "/api/openapi",
+        "/api/auth/openapi",
+        "/api/auth/open-api/generate-schema",
+        "/api/auth/reference",
+      ]) {
+        const asGuest = await app.request(path, {
+          headers: cookieHeaders(guestCookie),
+        });
+        expect(asGuest.status, `guest GET ${path}`).toBe(403);
+
+        const unauthed = await app.request(path);
+        expect(unauthed.status, `unauthed GET ${path}`).toBe(401);
+      }
+
+      const docsAsGuest = await app.request("/api/docs", {
+        headers: cookieHeaders(guestCookie),
+      });
+      expect(docsAsGuest.status).toBe(404);
+
+      const docsUnauthed = await app.request("/api/docs");
+      expect(docsUnauthed.status).toBe(404);
+
+      const docsAsMember = await app.request("/api/docs", {
+        headers: cookieHeaders(suite.owner.cookie),
+      });
+      expect(docsAsMember.status).toBe(200);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
   });
 });
 

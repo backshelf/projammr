@@ -94,11 +94,16 @@ export const uploadBodyLimit = createMiddleware(async (c, next) => {
   const hasTransferEncoding = headers.has("transfer-encoding");
 
   if (headers.has("content-length") && !hasTransferEncoding) {
-    const declared = Number.parseInt(headers.get("content-length") || "0", 10);
-    if (declared > maxSize) {
-      throw uploadTooBigError(maximum);
+    const rawLength = headers.get("content-length")?.trim() ?? "";
+    if (/^\d+$/.test(rawLength)) {
+      const declared = Number(rawLength);
+      if (declared > maxSize) {
+        throw uploadTooBigError(maximum);
+      }
+      return next();
     }
-    return next();
+    // Malformed Content-Length falls through to the counting stream so an
+    // invalid header can never bypass the upload size cap.
   }
 
   const counted = countingBodyStream(c.req.raw.body, maxSize, maximum);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { HTTPException } from "hono/http-exception";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import sharp from "sharp";
@@ -53,6 +54,12 @@ describe("isPrivateIp", () => {
       "fc00::1",
       "fd12:3456::1",
       "ff02::1",
+      // IPv4-compatible ::/96, IPv4-translated ::ffff:0:0:0/96, Teredo 2001::/32
+      "::127.0.0.1",
+      "::8.8.8.8",
+      "::ffff:0:127.0.0.1",
+      "::ffff:0:8.8.8.8",
+      "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
     ]) {
       expect(isPrivateIp(ip)).toBe(true);
     }
@@ -395,5 +402,40 @@ describe("decodeBase64Image", () => {
     await expect(
       decodeBase64Image("A".repeat(400), { maxBytes: 16 })
     ).rejects.toThrow(/upload limit/);
+  });
+
+  it("maps malformed redirect Location headers and mid-body stream errors to HTTPException(400)", async () => {
+    const badRedirect = fetchRemoteImage("https://cdn.example.com/start", {
+      lookup: publicLookup,
+      fetch: async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://[::1" },
+        }),
+    });
+    try {
+      await badRedirect;
+      throw new Error("expected rejection");
+    } catch (err) {
+      expect(err).toBeInstanceOf(HTTPException);
+      expect((err as HTTPException).status).toBe(400);
+    }
+
+    const brokenBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0xff, 0xd8, 0xff]));
+        controller.error(new Error("socket reset mid-body"));
+      },
+    });
+    try {
+      await fetchRemoteImage("https://cdn.example.com/truncated.jpg", {
+        lookup: publicLookup,
+        fetch: async () => new Response(brokenBody, { status: 200 }),
+      });
+      throw new Error("expected rejection");
+    } catch (err) {
+      expect(err).toBeInstanceOf(HTTPException);
+      expect((err as HTTPException).status).toBe(400);
+    }
   });
 });

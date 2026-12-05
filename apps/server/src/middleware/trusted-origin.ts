@@ -1,18 +1,21 @@
+import type { Context } from "hono";
 import { csrf } from "hono/csrf";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { trustedOrigins } from "../lib/env.js";
 import { log } from "../lib/log.js";
 import { LruSet } from "../lib/lru-set.js";
+import { isAllowedOrigin } from "../lib/origin.js";
 
 const logger = log("cors");
 
 /**
- * Matches the same list Hono's CORS and Better Auth's `trustedOrigins` read,
- * so a browser's preflight and this check never disagree.
+ * Matches the same rule Hono's CORS, Better Auth's `trustedOrigins`, and MCP
+ * read — static `trustedOrigins` plus same-origin requests on alternate LAN or
+ * Tailscale hostnames — so a browser's preflight and this check never disagree.
  */
-export const isTrustedOrigin = (origin: string): boolean =>
-  trustedOrigins.includes(origin.toLowerCase());
+export const isTrustedOrigin = (origin: string, c?: Context): boolean =>
+  isAllowedOrigin(origin, c?.req.raw);
 
 const refusedOrigins = new LruSet<string>(256);
 

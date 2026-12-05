@@ -109,6 +109,22 @@ describe("uploadBodyLimit", () => {
     stubInstancePolicy({ limits: { maxUploadMb: 2 } });
     expect((await send()).status).toBe(200);
   });
+
+  it("falls through to the counting stream when Content-Length is malformed", async () => {
+    stubInstancePolicy({ limits: { maxUploadMb: 1 / 1024 } });
+    const { limitedApp } = limited(uploadBodyLimit);
+
+    for (const badLength of ["not-a-number", "-5", "", "10abc"]) {
+      const res = await limitedApp.request("/", {
+        method: "POST",
+        headers: { "content-length": badLength },
+        body: unsizedBody(KIB + UPLOAD_ENVELOPE_BYTES + 1),
+        duplex: "half",
+      } as RequestInit);
+      expect(res.status, `Content-Length: ${badLength}`).toBe(400);
+      expect(await res.json()).toMatchObject(tooBig(KIB));
+    }
+  });
 });
 
 describe("requestBodyCap", () => {

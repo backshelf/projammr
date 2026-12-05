@@ -1,8 +1,8 @@
 import type { RateBucketName } from "@workspace/settings/groups/instance-rate-limits";
 import { createMiddleware } from "hono/factory";
-import { HTTPException } from "hono/http-exception";
 import type { AuthType } from "../auth.js";
 import { clientAddress } from "../lib/client-address.js";
+import { RateLimitError } from "../lib/http.js";
 import { instancePolicy } from "../lib/instance-policy.js";
 
 type Bucket = {
@@ -17,6 +17,9 @@ type Spend = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 const SWEEP_INTERVAL_MS = 10 * 60_000;
 const IDLE_MS = 60 * 60_000;
+
+/** Hard ceiling on tracked caller buckets so high-cardinality traffic cannot grow memory unboundedly. */
+export const MAX_BUCKETS = 10_000;
 
 /**
  * Every named bucket lives in one map, keyed `name:caller` — `takeToken` is
@@ -69,7 +72,8 @@ function spend(name: RateBucketName, key: string): Spend {
   const bucketKey = `${name}:${key}`;
   const now = Date.now();
 
-  const bucket = buckets.get(bucketKey) ?? {
+  const existing = buckets.get(bucketKey);
+  const bucket = existing ?? {
     name,
     tokens: burst,
     refilledAt: now,
@@ -81,6 +85,17 @@ function spend(name: RateBucketName, key: string): Spend {
   );
   bucket.refilledAt = now;
   bucket.burst = burst;
+  if (existing) {
+    // Move to the end so Map iteration order stays least-recently-used first.
+    buckets.delete(bucketKey);
+  } else if (buckets.size >= MAX_BUCKETS) {
+    sweepIdleBuckets(now);
+    while (buckets.size >= MAX_BUCKETS) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
+    }
+  }
   buckets.set(bucketKey, bucket);
 
   if (bucket.tokens < 1) {
@@ -114,14 +129,7 @@ export function takeToken(name: RateBucketName, key: string): boolean {
 export function spendToken(name: RateBucketName, key: string): void {
   const result = spend(name, key);
   if (!result.allowed) {
-    const res = new Response(JSON.stringify({ error: "Too many requests" }), {
-      status: 429,
-      headers: {
-        "Content-Type": "application/json",
-        "Retry-After": String(result.retryAfterSeconds),
-      },
-    });
-    throw new HTTPException(429, { message: "Too many requests", res });
+    throw new RateLimitError(result.retryAfterSeconds);
   }
 }
 
@@ -139,8 +147,7 @@ export function rateLimit(name: RateBucketName) {
 
     const result = spend(name, caller);
     if (!result.allowed) {
-      c.header("Retry-After", String(result.retryAfterSeconds));
-      throw new HTTPException(429, { message: "Too many requests" });
+      throw new RateLimitError(result.retryAfterSeconds);
     }
 
     await next();
