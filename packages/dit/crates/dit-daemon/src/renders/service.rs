@@ -22,7 +22,7 @@ use crate::Clock;
 use crate::event::DaemonEvent;
 use crate::fswatch::{FsEvent, Fswatch, Subscription};
 
-use super::driver::{self, UploadEnd, run_upload, session_facts};
+use super::driver::{self, UploadEnd, run_upload_cancellable, session_facts};
 use super::engine::{Catalogue, Engine, EngineConfig, Output, SetRef};
 use super::event::{RenderEvent, cards};
 use super::ledger::Ledger;
@@ -246,14 +246,19 @@ pub struct Control {
     events: Sender<DaemonEvent>,
     uploads: Sender<u64>,
     exclusions: Arc<RwLock<Exclusions>>,
-    /// The hub the turn-downs are written through to.
-    remote: SharedRemote,
     home: PathBuf,
     fswatch: Arc<Fswatch>,
     /// Where the watcher's events go: the engine's forwarder.
     fs_events: Mutex<Sender<FsEvent>>,
     inputs: Mutex<Sender<Input>>,
+    rejections: Sender<RejectionJob>,
     subscriptions: Mutex<Vec<Subscription>>,
+}
+
+enum RejectionJob {
+    Sync,
+    Flush,
+    Stop,
 }
 
 impl Control {
@@ -288,12 +293,9 @@ impl RenderControl for Control {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .set_never_here(&ledger.never_here);
         }
-        // The hub is told off the caller's thread: a turn-down never waits for the network, and one the hub does
-        // not hear stays in the ledger for the next attach.
-        let (ledger_path, remote) = (self.ledger_path.clone(), self.remote.get());
-        thread::spawn(move || {
-            let _ = rejections::flush(&ledger_path, &remote);
-        });
+        // The hub is told off the caller's thread via the managed rejection worker so a turn-down
+        // never waits for the network and never outlives `Service::shutdown`.
+        let _ = self.rejections.send(RejectionJob::Flush);
         Ok(self.say(&proposal))
     }
 
@@ -310,7 +312,10 @@ impl RenderControl for Control {
         roots.sort_by_key(|root| root.components().count());
         let mut deduped: Vec<PathBuf> = Vec::with_capacity(roots.len());
         for root in roots {
-            if !deduped.iter().any(|existing| root.starts_with(existing)) {
+            if !deduped
+                .iter()
+                .any(|existing| crate::fswatch::is_under(&root, existing))
+            {
                 deduped.push(root);
             }
         }
@@ -404,6 +409,7 @@ struct UploadGate {
 pub struct Service {
     control: Arc<Control>,
     inputs: Sender<Input>,
+    rejections: Sender<RejectionJob>,
     remote: SharedRemote,
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
@@ -443,43 +449,24 @@ impl Service {
         let stop = Arc::new(AtomicBool::new(false));
         let (inputs, input_rx) = mpsc::channel::<Input>();
         let (uploads, upload_rx) = mpsc::channel::<u64>();
+        let (rejections_tx, rejections_rx) = mpsc::channel::<RejectionJob>();
         let upload_gate = Arc::new(Mutex::new(UploadGate::default()));
         let control = Arc::new(Control {
             ledger_path: options.ledger_path.clone(),
             events: events.clone(),
             uploads: uploads.clone(),
             exclusions: exclusions.clone(),
-            remote: remote.clone(),
             home: home.clone(),
             fswatch,
             fs_events: Mutex::new(fs_tx),
             inputs: Mutex::new(inputs.clone()),
+            rejections: rejections_tx.clone(),
             subscriptions: Mutex::new(Vec::new()),
         });
         // Watch roots before spawning any background threads so a setup failure leaks nothing.
         control
             .set_scope(options.roots, options.excluded)
             .map_err(io::Error::other)?;
-        // The hub's lists are read off this thread: attaching a hub never waits for the network. The engine reads
-        // the ledger for each file it follows, so what comes in applies from the next one; the folders it keeps
-        // in a filter of its own are replaced here.
-        {
-            let ledger_path = options.ledger_path.clone();
-            let remote = remote.get();
-            let exclusions = exclusions.clone();
-            let events = events.clone();
-            thread::spawn(move || {
-                if rejections::sync(&ledger_path, &remote).is_ok() {
-                    if let Ok(ledger) = Ledger::load(&ledger_path) {
-                        exclusions
-                            .write()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .set_never_here(&ledger.never_here);
-                    }
-                    let _ = events.send(DaemonEvent::RejectionsSynced);
-                }
-            });
-        }
 
         let catalogue =
             HubCatalogue::new(registry.clone(), repos_file, remote.clone(), clock.clone());
@@ -491,13 +478,25 @@ impl Service {
                 export_dirs: options.export_dirs,
             },
             Box::new(catalogue),
-            exclusions,
+            exclusions.clone(),
         );
         // Inspect the pre-startup ledger before returning so callers cannot race `accept_render`
         // against `engine.start` and enqueue the same upload twice.
         let initial = engine.start(clock.now_ms());
 
         let mut threads = Vec::new();
+        {
+            // Single managed rejection sync/flush worker joined on `Service::shutdown`.
+            let ledger_path = options.ledger_path.clone();
+            let remote = remote.clone();
+            let exclusions = exclusions.clone();
+            let events = events.clone();
+            let stop = stop.clone();
+            let _ = rejections_tx.send(RejectionJob::Sync);
+            threads.push(thread::spawn(move || {
+                rejection_loop(rejections_rx, ledger_path, remote, exclusions, events, stop);
+            }));
+        }
         {
             let inputs = inputs.clone();
             let stop = stop.clone();
@@ -550,6 +549,7 @@ impl Service {
         Ok(Service {
             control,
             inputs,
+            rejections: rejections_tx,
             remote,
             stop,
             threads,
@@ -578,20 +578,18 @@ impl Service {
     fn shutdown(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         let _ = self.inputs.send(Input::Stop);
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
-        let should_join = {
+        let _ = self.rejections.send(RejectionJob::Stop);
+        {
             let mut gate = self
                 .upload_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             gate.stopping = true;
-            !gate.uploading
-        };
-        if let Some(uploader) = self.uploader.take()
-            && should_join
-        {
+        }
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+        if let Some(uploader) = self.uploader.take() {
             let _ = uploader.join();
         }
     }
@@ -684,7 +682,7 @@ fn upload_loop(
             }
             gate.uploading = true;
         }
-        let end = run_upload(&remote.get(), &ledger_path, id, &mut |proposal| {
+        let end = run_upload_cancellable(&remote.get(), &ledger_path, id, &stop, &mut |proposal| {
             let _ = events.send(DaemonEvent::Render(RenderEvent::of(proposal)));
         });
         {
@@ -693,7 +691,49 @@ fn upload_loop(
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             gate.uploading = false;
         }
-        let _ = inputs.send(Input::UploadEnded(id, end));
+        if let Some(end) = end {
+            let _ = inputs.send(Input::UploadEnded(id, end));
+        }
+    }
+}
+
+/// Runs rejection sync and flush jobs serially on one managed worker thread that stops cleanly on shutdown.
+fn rejection_loop(
+    jobs: Receiver<RejectionJob>,
+    ledger_path: PathBuf,
+    remote: SharedRemote,
+    exclusions: Arc<RwLock<Exclusions>>,
+    events: Sender<DaemonEvent>,
+    stop: Arc<AtomicBool>,
+) {
+    while !stop.load(Ordering::SeqCst) {
+        let job = match jobs.recv_timeout(Duration::from_millis(100)) {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        match job {
+            RejectionJob::Stop => return,
+            RejectionJob::Sync => {
+                if rejections::sync(&ledger_path, &remote.get()).is_ok()
+                    && !stop.load(Ordering::SeqCst)
+                {
+                    if let Ok(ledger) = Ledger::load(&ledger_path) {
+                        exclusions
+                            .write()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .set_never_here(&ledger.never_here);
+                    }
+                    let _ = events.send(DaemonEvent::RejectionsSynced);
+                }
+            }
+            RejectionJob::Flush => {
+                let _ = rejections::flush(&ledger_path, &remote.get());
+            }
+        }
     }
 }
 

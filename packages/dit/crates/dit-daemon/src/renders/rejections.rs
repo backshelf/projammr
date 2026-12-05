@@ -7,12 +7,16 @@
 //! attached runs: it sends what waits, uploads this machine's lists once (they were kept only here before the hub
 //! held them), then makes the ledger's lists the hub's.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use dit_core::remote::{Remote, RemoteError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::fswatch::path_components;
 
 use super::ledger::{Ledger, Remembered, Unsynced};
 
@@ -124,32 +128,58 @@ fn send(remote: &Remote, items: &[Item]) -> Result<(), RemoteError> {
 /// Compares two folder paths, case-insensitively on macOS and Windows where filesystems
 /// preserve case without distinguishing it.
 fn same_folder(a: &Path, b: &Path) -> bool {
-    #[cfg(any(target_os = "macos", windows))]
-    {
-        let normalize = |path: &Path| -> Vec<String> {
-            path.components()
-                .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-                .collect()
-        };
-        normalize(a) == normalize(b)
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        a == b
-    }
+    crate::fswatch::same_path(a, b)
+}
+
+type LedgerLockMap = HashMap<Vec<String>, Arc<Mutex<()>>>;
+
+fn ledger_sync_lock(ledger_path: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<LedgerLockMap>> = OnceLock::new();
+    let key = path_components(ledger_path);
+    let mut map = LOCKS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
 }
 
 /// Tells the hub what the ledger holds that it has not heard: turn-downs made and turn-downs taken back. What the
 /// hub took leaves the ledger's waiting list; what it did not stays for the next time. A connection that names no
 /// machine leaves the folders waiting.
 pub fn flush(ledger_path: &Path, remote: &Remote) -> Result<(), SyncError> {
-    let waiting = Ledger::load(ledger_path)?.unsynced;
-    if waiting.is_empty() {
-        return Ok(());
+    let lock = ledger_sync_lock(ledger_path);
+    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    flush_locked(ledger_path, remote)
+}
+
+fn flush_locked(ledger_path: &Path, remote: &Remote) -> Result<(), SyncError> {
+    const MAX_PASSES: usize = 4;
+    for _ in 0..MAX_PASSES {
+        let waiting = Ledger::update(ledger_path, |ledger| ledger.begin_flush())?;
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let result = flush_batch(ledger_path, remote, &waiting);
+        let _ = Ledger::update(ledger_path, |ledger| ledger.end_flush(&waiting));
+        result?;
+        let remaining = Ledger::load(ledger_path)?;
+        let machine = remote.client().machine_id();
+        let has_more = remaining.unsynced.iter().any(|entry| {
+            !matches!(entry.remembered, Remembered::NeverHere { .. }) || machine.is_some()
+        });
+        if !has_more {
+            return Ok(());
+        }
     }
+    Ok(())
+}
+
+fn flush_batch(ledger_path: &Path, remote: &Remote, waiting: &[Unsynced]) -> Result<(), SyncError> {
     let machine = remote.client().machine_id();
     let (removals, additions): (Vec<Unsynced>, Vec<Unsynced>) =
-        waiting.into_iter().partition(|change| change.removed);
+        waiting.iter().cloned().partition(|change| change.removed);
 
     let mut sent = Vec::new();
     let mut items = Vec::new();
@@ -159,8 +189,10 @@ pub fn flush(ledger_path: &Path, remote: &Remote) -> Result<(), SyncError> {
             sent.push(change);
         }
     }
-    send(remote, &items)?;
-    Ledger::update(ledger_path, |ledger| ledger.told(&sent))?;
+    if !items.is_empty() {
+        send(remote, &items)?;
+        Ledger::update(ledger_path, |ledger| ledger.told(&sent))?;
+    }
 
     if removals.is_empty() {
         return Ok(());
@@ -206,7 +238,9 @@ pub fn sync(ledger_path: &Path, remote: &Remote) -> Result<bool, SyncError> {
     let Some(machine) = remote.client().machine_id().map(str::to_string) else {
         return Ok(false);
     };
-    flush(ledger_path, remote)?;
+    let lock = ledger_sync_lock(ledger_path);
+    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    flush_locked(ledger_path, remote)?;
     let held = Ledger::load(ledger_path)?;
     if !held.uploaded {
         let mut items: Vec<Item> = held
@@ -583,5 +617,97 @@ mod tests {
         assert!(ledger.is_rejected("dit:3000:aaa"));
         assert_eq!(ledger.unsynced.len(), 1);
         assert!(!ledger.uploaded);
+    }
+
+    #[test]
+    fn forgetting_rejection_while_add_flush_is_in_flight_does_not_resurrect_on_sync() {
+        use std::sync::mpsc;
+
+        let a = machine("dit:3000:aaa");
+        a.reject(false);
+
+        let state = Arc::new(Mutex::new(Hub::default()));
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let entered_tx = Mutex::new(Some(entered_tx));
+        let release_rx = Mutex::new(release_rx);
+        let shared = state.clone();
+
+        let api_path = format!("/api{PATH}");
+        let server = MockServer::route(move |request| {
+            let mut hub = shared.lock().unwrap();
+            let path = request.path_only();
+            match (request.method.as_str(), path) {
+                ("GET", p) if p == api_path => {
+                    let files: Vec<_> = hub
+                        .files
+                        .iter()
+                        .map(|(id, print, name)| json!({ "id": id, "fingerprint": print, "fileName": name }))
+                        .collect();
+                    let folders: Vec<_> = hub
+                        .folders
+                        .iter()
+                        .map(|(id, m, f)| json!({ "id": id, "machineId": m, "folder": f }))
+                        .collect();
+                    Reply::json(
+                        200,
+                        json!({ "notABounce": files, "neverHere": folders }).to_string(),
+                    )
+                }
+                ("POST", p) if p == api_path => {
+                    hub.posts += 1;
+                    for item in request.json()["items"].as_array().unwrap() {
+                        if item["kind"] == "not_a_bounce" {
+                            let print = item["fingerprint"].as_str().unwrap().to_string();
+                            if !hub.files.iter().any(|(_, p, _)| *p == print) {
+                                hub.next += 1;
+                                let id = hub.next;
+                                hub.files.push((
+                                    id,
+                                    print,
+                                    item["fileName"].as_str().map(str::to_string),
+                                ));
+                            }
+                        }
+                    }
+                    drop(hub);
+                    // Pause the first POST in flight so the user can un-reject concurrently.
+                    if let Some(tx) = entered_tx.lock().unwrap().take() {
+                        let _ = tx.send(());
+                        let _ = release_rx.lock().unwrap().recv();
+                    }
+                    Reply::json(200, json!({ "ok": true }).to_string())
+                }
+                ("DELETE", path) => {
+                    let id: i64 = path.rsplit('/').next().unwrap().parse().unwrap();
+                    hub.files.retain(|(held, _, _)| *held != id);
+                    Reply::json(200, json!({ "ok": true }).to_string())
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        });
+
+        let remote_bg = remote_as(&server, MACHINE_A);
+        let ledger_bg = a.ledger.clone();
+        let handle = std::thread::spawn(move || flush(&ledger_bg, &remote_bg));
+
+        // Wait until POST Add(dit:3000:aaa) is mid-flight, then un-reject locally.
+        entered_rx.recv().unwrap();
+        let forgot =
+            Ledger::update(&a.ledger, |ledger| ledger.forget_rejected("dit:3000:aaa")).unwrap();
+        assert!(forgot);
+        release_tx.send(()).unwrap();
+        handle.join().unwrap().unwrap();
+
+        // Now sync with the hub: the un-reject must win and the hub must NOT resurrect the item.
+        sync(&a.ledger, &remote_as(&server, MACHINE_A)).unwrap();
+        assert!(
+            !a.load().is_rejected("dit:3000:aaa"),
+            "forgotten rejection must not resurrect after in-flight Add flush"
+        );
+        assert!(
+            state.lock().unwrap().files.is_empty(),
+            "hub must have deleted the un-rejected fingerprint"
+        );
     }
 }

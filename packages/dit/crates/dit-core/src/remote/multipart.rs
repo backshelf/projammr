@@ -8,7 +8,7 @@ use std::fmt;
 use std::fs::File;
 use std::io::{self, Cursor, Read};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
@@ -54,6 +54,53 @@ pub fn upload_file<T: DeserializeOwned>(
     file_type: &str,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<T, MultipartError> {
+    upload_file_inner(
+        remote,
+        endpoint,
+        fields,
+        path,
+        default_filename,
+        file_type,
+        None,
+        progress,
+    )
+}
+
+/// Like [`upload_file`], aborting the streaming body read promptly once `cancel` becomes `true`.
+#[allow(clippy::too_many_arguments)]
+pub fn upload_file_cancellable<T: DeserializeOwned>(
+    remote: &Remote,
+    endpoint: &str,
+    fields: &[(&str, String)],
+    path: &Path,
+    default_filename: &str,
+    file_type: &str,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<T, MultipartError> {
+    upload_file_inner(
+        remote,
+        endpoint,
+        fields,
+        path,
+        default_filename,
+        file_type,
+        Some(cancel),
+        progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn upload_file_inner<T: DeserializeOwned>(
+    remote: &Remote,
+    endpoint: &str,
+    fields: &[(&str, String)],
+    path: &Path,
+    default_filename: &str,
+    file_type: &str,
+    cancel: Option<&AtomicBool>,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<T, MultipartError> {
     let io_failure = |error: io::Error| {
         MultipartError::Local(format!("could not read {}: {error}", path.display()))
     };
@@ -70,6 +117,7 @@ pub fn upload_file<T: DeserializeOwned>(
         inner: envelope.reader(file, size),
         sent: 0,
         total: length,
+        cancel,
         progress,
     };
     Ok(remote.post_stream(endpoint, &content_type, length, &mut body)?)
@@ -179,16 +227,24 @@ impl<R: Read> Read for Exact<R> {
     }
 }
 
-/// A reader that reports the bytes read so far to `progress` after each read.
+/// A reader that reports the bytes read so far to `progress` after each read,
+/// and aborts promptly when `cancel` is set.
 struct Counting<'a, R> {
     inner: R,
     sent: u64,
     total: u64,
+    cancel: Option<&'a AtomicBool>,
     progress: &'a mut dyn FnMut(u64, u64),
 }
 
 impl<R: Read> Read for Counting<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "upload cancelled",
+            ));
+        }
         let read = self.inner.read(buf)?;
         if read > 0 {
             self.sent += read as u64;
