@@ -1462,3 +1462,64 @@ fn rebase_continue_and_abort_refuse_to_clobber_intervening_edits_or_commits() {
     assert!(repo.rebase_state().unwrap().is_none());
     assert_eq!(fs::read(&feat_file).unwrap(), original_bytes);
 }
+
+#[test]
+fn fast_forward_merge_and_rebase_keep_saves_since_commit_zero() {
+    let (_dir, repo) = mock_repo();
+    let main_path = main_file(&repo);
+    let (set, c1) = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "v1")]),
+        "c1",
+        CommitKind::User,
+    );
+    let (set2, c2) = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "v2")]),
+        "c2",
+        CommitKind::User,
+    );
+    assert_eq!(set, set2);
+
+    let feat_file = repo.checkout_new_branch(&c2, "feat").unwrap();
+    let feat_head = commit_file(
+        &repo,
+        &feat_file,
+        "feat",
+        &doc(&[("drums", "v3")]),
+        "feat-v3",
+        CommitKind::User,
+    )
+    .1;
+
+    // 1. Fast-forward merge `feat` into `main`.
+    assert_eq!(
+        repo.merge(&set, "main", "feat", "Ada", not_open).unwrap(),
+        MergeResult::FastForward { head: feat_head }
+    );
+    assert_eq!(
+        repo.saves_since_commit(&set, "main").unwrap(),
+        0,
+        "fast-forward merge must not desync main's log from head.save"
+    );
+    assert!(!repo.working_changed(&set, "main").unwrap());
+
+    // 2. Fast-forward rebase `rb` (at c1) onto `main` (at feat_head).
+    let rb_file = repo.checkout_new_branch(&c1, "rb").unwrap();
+    // Record rb's initial save so rb has a non-empty log.
+    repo.record_save(&rb_file).unwrap();
+    assert_eq!(
+        repo.rebase(&set, "rb", "main", "Ada", not_open).unwrap(),
+        RebaseResult::FastForward { head: feat_head }
+    );
+    assert_eq!(
+        repo.saves_since_commit(&set, "rb").unwrap(),
+        0,
+        "fast-forward rebase must not desync rb's log from head.save"
+    );
+    assert!(!repo.working_changed(&set, "rb").unwrap());
+}

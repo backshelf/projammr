@@ -494,7 +494,11 @@ pub fn pending(repo: &Repo, set: Option<&str>) -> Result<Vec<Pending>, RepoError
             let samples = if sampling {
                 pending_commits(&history, &branch, state.and_then(|state| state.samples))
                     .into_iter()
-                    .filter(|entry| !sample_leaves(entry).is_empty())
+                    .filter(|entry| {
+                        sample_leaves(entry)
+                            .into_iter()
+                            .any(|leaf| repo.store().contains(&leaf))
+                    })
                     .count()
             } else {
                 0
@@ -684,21 +688,33 @@ fn adopt(
 }
 
 /// The set's branches in push order: `main`, then the others in `sets.toml` order, except that a branch checked out
-/// from another branch's commit waits until that branch has gone, so its first commit's parent is on the hub first.
+/// from another live branch's commit waits until that branch has gone, so its first commit's parent is on the hub
+/// first. If the fork branch was deleted locally (no longer in `sets.toml`), `branch` is still allowed to push as long
+/// as its fork commit exists in the object store — `push_branch` uploads any missing fork-parent lineage via
+/// `ensure_commit_pushed`.
 fn branch_order(repo: &Repo, set_id: &str) -> Result<Vec<String>, PushError> {
     let others = repo.branch_files(set_id)?;
     let mut waiting = Vec::new();
     for branch in others.keys() {
-        let fork = fork_of(repo, set_id, branch)?;
-        if let Some(fork) = &fork
-            && fork != MAIN_BRANCH
-            && !others.contains_key(fork)
-        {
-            return Err(PushError::UnpushableFork {
-                branch: branch.clone(),
-                fork: fork.clone(),
-            });
-        }
+        let fork = match fork_of(repo, set_id, branch)? {
+            Some((fork_branch, _))
+                if fork_branch == MAIN_BRANCH || others.contains_key(&fork_branch) =>
+            {
+                Some(fork_branch)
+            }
+            Some((fork_branch, fork_commit)) => {
+                // Fork branch was deleted from `sets.toml`; verify the fork commit object is still
+                // readable so `ensure_commit_pushed` can upload its lineage when needed.
+                if repo.read_commit(&fork_commit).is_err() {
+                    return Err(PushError::UnpushableFork {
+                        branch: branch.clone(),
+                        fork: fork_branch,
+                    });
+                }
+                None
+            }
+            None => None,
+        };
         waiting.push((branch.clone(), fork));
     }
 
@@ -720,9 +736,13 @@ fn branch_order(repo: &Repo, set_id: &str) -> Result<Vec<String>, PushError> {
     Ok(order)
 }
 
-/// The branch whose commit `branch` was checked out from: the branch of the first commit back from its head that is
-/// not on `branch`. `None` for a branch whose lineage never leaves it. Cycle-safe.
-fn fork_of(repo: &Repo, set_id: &str, branch: &str) -> Result<Option<String>, RepoError> {
+/// The branch and commit id that `branch` was checked out from: the first commit back from its head whose
+/// `commit.branch` differs from `branch`. `None` for a branch whose lineage never leaves it. Cycle-safe.
+fn fork_of(
+    repo: &Repo,
+    set_id: &str,
+    branch: &str,
+) -> Result<Option<(String, ObjectId)>, RepoError> {
     let mut visited = HashSet::new();
     let mut current = repo.read_ref(set_id, branch)?;
     while let Some(id) = current {
@@ -731,7 +751,7 @@ fn fork_of(repo: &Repo, set_id: &str, branch: &str) -> Result<Option<String>, Re
         }
         let commit = repo.read_commit(&id)?;
         if commit.branch != branch {
-            return Ok(Some(commit.branch));
+            return Ok(Some((commit.branch, id)));
         }
         current = commit.parent;
     }
@@ -925,6 +945,27 @@ fn push_branch(
 
     let mut run = Run::default();
     for entry in pending_commits(&history, branch, recorded) {
+        if let Some(parent_id) = entry.commit.parent
+            && repo.read_commit(&parent_id)?.branch != branch
+            && !is_commit_pushed(repo, pushed, &parent_id)?
+        {
+            if !run.commits.items.is_empty() {
+                send_run(repo, hub, pushed, push, &std::mem::take(&mut run), shared)?;
+            }
+            let mut visiting = HashSet::new();
+            visiting.insert(entry.id);
+            ensure_commit_pushed(
+                repo,
+                hub,
+                pushed,
+                set_id,
+                parent_id,
+                batching,
+                shared,
+                extra_branches,
+                &mut visiting,
+            )?;
+        }
         if let Some(merge_parent) = entry.commit.merge_parent
             && !is_commit_pushed(repo, pushed, &merge_parent)?
         {
@@ -1319,9 +1360,13 @@ fn push_samples(
     let cursor = branch_state(pushed, &push.branch).samples;
     let mut batch = SampleBatch::default();
     for entry in pending_commits(history, &push.branch, cursor) {
+        let present_leaves: Vec<ObjectId> = sample_leaves(entry)
+            .into_iter()
+            .filter(|leaf| repo.store().contains(leaf))
+            .collect();
         let mut objects = Objects::new();
         let mut seen = HashSet::new();
-        for leaf in sample_leaves(entry) {
+        for &leaf in &present_leaves {
             for &(id, kind) in shared.leaves.of(repo.store(), leaf)? {
                 if seen.insert(id) {
                     objects.push((id, kind));
@@ -1365,10 +1410,9 @@ fn push_samples(
                     }
                 }
             }
-            let all_samples = sample_leaves(entry);
             let sample_chunk_size = batching.sample_objects.max(1);
             let (base_item, listed) = commit_item(repo, entry, &mut shared.leaves, batching)?;
-            for chunk in all_samples.chunks(sample_chunk_size) {
+            for chunk in present_leaves.chunks(sample_chunk_size) {
                 let mut item = base_item.clone();
                 item.sample_objects = chunk.to_vec();
                 if !batch.commits.fits(&item, listed.len(), batching) {

@@ -1,6 +1,5 @@
 //! The DAW-agnostic core of dit: the object model, the repository, diffs and signing in to an instance.
 
-#[cfg(any(feature = "store", feature = "remote"))]
 mod atomic;
 pub mod daw;
 pub mod deep_diff;

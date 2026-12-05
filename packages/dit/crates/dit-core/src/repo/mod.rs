@@ -42,7 +42,8 @@ use crate::store::{ObjectId, Store, StoreError};
 
 pub use branch::{BranchInfo, DeletedBranch, RenamedBranch};
 pub use checkout::branch_file_name;
-pub(crate) use checkout::write_new_file;
+#[cfg(feature = "remote")]
+pub(crate) use checkout::{write_new_file, write_new_file_with};
 pub use commit::{Commit, CommitKind, HistoryEntry};
 pub use import::{BROUGHT_IN, ImportReport, SetOutcome};
 pub use layout::{PushSamples, RemoteBinding};
@@ -50,9 +51,12 @@ pub use merge::{MergeResult, MergeState};
 pub use pushed::{PushedBranch, PushedSet};
 pub use rebase::{RebaseResult, RebaseState};
 pub use refs::{BRANCH_NAME_MAX, check_branch_name};
+#[cfg(feature = "remote")]
 pub(crate) use refs::{MAIN_BRANCH, check_set_id};
 pub use rename::{RenamedSet, set_similarity};
 pub use save::Save;
+#[cfg(feature = "remote")]
+pub(crate) use save::{SampleContainment, check_sample_containment};
 pub use time::{Segment, Source, format_span};
 
 /// Why a repo could not be opened, read or written to. Holds strings and paths

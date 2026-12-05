@@ -211,6 +211,7 @@ impl Repo {
         self.remove_ref_unlocked(set_id, &stored_name)?;
         self.remove_remote_ref_unlocked(set_id, &stored_name)?;
         self.remove_log_unlocked(set_id, &stored_name)?;
+        self.remove_time_unlocked(set_id, &stored_name)?;
         self.remove_pushed_branch_unlocked(set_id, &stored_name)?;
 
         let file_removed = if remove_file {
@@ -296,12 +297,25 @@ impl Repo {
             false
         };
 
+        enum MetaStep {
+            Ref,
+            RemoteRef,
+            Log,
+            Time,
+            Pushed,
+        }
+        let mut done_meta = Vec::new();
         let updated = (|| -> Result<(), RepoError> {
             self.rename_ref_unlocked(set_id, &stored_old, new_name)?;
+            done_meta.push(MetaStep::Ref);
             self.rename_remote_ref_unlocked(set_id, &stored_old, new_name)?;
+            done_meta.push(MetaStep::RemoteRef);
             self.rename_log_unlocked(set_id, &stored_old, new_name)?;
+            done_meta.push(MetaStep::Log);
             self.rename_time_unlocked(set_id, &stored_old, new_name)?;
+            done_meta.push(MetaStep::Time);
             self.rename_pushed_branch_unlocked(set_id, &stored_old, new_name)?;
+            done_meta.push(MetaStep::Pushed);
             if let Some(map) = sets.branches.get_mut(set_id) {
                 map.remove(&stored_old);
                 map.insert(new_name.to_string(), new_rel);
@@ -309,6 +323,19 @@ impl Repo {
             write_sets(&self.dit_dir(), &sets)
         })();
         if let Err(error) = updated {
+            for step in done_meta.into_iter().rev() {
+                let _ = match step {
+                    MetaStep::Pushed => {
+                        self.rename_pushed_branch_unlocked(set_id, new_name, &stored_old)
+                    }
+                    MetaStep::Time => self.rename_time_unlocked(set_id, new_name, &stored_old),
+                    MetaStep::Log => self.rename_log_unlocked(set_id, new_name, &stored_old),
+                    MetaStep::RemoteRef => {
+                        self.rename_remote_ref_unlocked(set_id, new_name, &stored_old)
+                    }
+                    MetaStep::Ref => self.rename_ref_unlocked(set_id, new_name, &stored_old),
+                };
+            }
             if moved_file {
                 let _ = rename_no_overwrite(&new_file, &old_file);
             }

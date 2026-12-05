@@ -676,3 +676,38 @@ fn beat_chunks_over_500_repo_ids_via_machine_repos_endpoint() {
     let synced: Vec<i64> = stored_repos.lock().unwrap().iter().copied().collect();
     assert_eq!(synced, all_ids);
 }
+
+#[test]
+fn concurrent_user_config_machine_id_and_updates_do_not_clobber_each_other() {
+    use std::sync::{Arc, Barrier};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = Arc::new(dir.path().join("dit/config.toml"));
+    let barrier = Arc::new(Barrier::new(4));
+
+    let mut handles = Vec::new();
+    for i in 0..4 {
+        let path = path.clone();
+        let barrier = barrier.clone();
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            let id = super::machine_id_at(&path).unwrap();
+            if i == 0 {
+                super::UserConfig::update(&path, |cfg| {
+                    cfg.machine = Some("Studio Box".into());
+                })
+                .unwrap();
+            }
+            id
+        }));
+    }
+
+    let ids: Vec<String> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    assert!(
+        ids.iter().all(|id| id == &ids[0]),
+        "all concurrent callers must observe the same machine_id: {ids:?}"
+    );
+    let loaded = super::UserConfig::load(&path).unwrap();
+    assert_eq!(loaded.machine_id.as_deref(), Some(ids[0].as_str()));
+    assert_eq!(loaded.machine.as_deref(), Some("Studio Box"));
+}

@@ -9,9 +9,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use super::commit::Commit;
-use super::merge::{
-    file_modified_millis, merge_picks_with_override, monotonic_timestamp, working_file_fingerprint,
-};
+use super::merge::{merge_picks_with_override, monotonic_timestamp, working_file_fingerprint};
 use super::refs::{atomic_write, check_branch_name, check_set_id, read_optional, remove_if_exists};
 use super::save::{epoch_millis, json_error};
 use super::{Repo, RepoError};
@@ -139,18 +137,7 @@ impl Repo {
             return Ok(RebaseResult::UpToDate { head: target_head });
         }
         if lca == target_head {
-            let onto_commit = self.read_commit(&onto_head)?;
-            let onto_save = self.read_save(&onto_commit.save)?;
-            let bytes = self.materialise(&onto_save)?;
-            atomic_write(&target_file, &bytes)?;
-            let modified = file_modified_millis(&target_file);
-            if onto_save.raw.is_some() {
-                self.record_raw_save_unlocked(set_id, &target_branch, &bytes, modified)?;
-            } else {
-                let xml = self.materialise_xml(&onto_save)?;
-                self.record_document_save_unlocked(set_id, &target_branch, &xml, modified)?;
-            }
-            self.write_ref_unlocked(set_id, &target_branch, &onto_head)?;
+            self.fast_forward_branch_unlocked(set_id, &target_branch, &target_file, &onto_head)?;
             return Ok(RebaseResult::FastForward { head: onto_head });
         }
 

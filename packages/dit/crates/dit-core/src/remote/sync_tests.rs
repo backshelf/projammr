@@ -410,7 +410,13 @@ fn clone_materialises_sets_branches_and_pushed_samples_skips_managed_and_refuses
     assert_eq!(cloned.read_remote_ref(&set, "alt").unwrap(), Some(c_alt));
     assert!(!cloned.working_changed(&set, "main").unwrap());
     assert!(!cloned.working_changed(&set, "alt").unwrap());
-    assert!(pending(&cloned, None).unwrap().is_empty());
+    let pushed = cloned.pushed(&set).unwrap().unwrap();
+    // `alt` has no missing samples, so its samples cursor advances; `main` is
+    // missing `unpushed.wav` on the hub, so its samples cursor stays unset.
+    assert_eq!(pushed.branches["alt"].samples, Some(c_alt));
+    assert_eq!(pushed.branches["main"].samples, None);
+    let pending_items = pending(&cloned, None).unwrap();
+    assert!(pending_items.iter().all(|p| p.saves == 0 && p.commits == 0));
 
     // Pushed sample materialised; unpushed sample skipped gracefully.
     assert_eq!(
@@ -1434,4 +1440,208 @@ fn pull_and_restore_fail_while_merge_or_rebase_is_in_progress() {
         .unwrap_err(),
         RestoreError::Repo(crate::RepoError::RebaseInProgress)
     ));
+}
+
+#[test]
+fn pull_streams_chunked_samples_and_refuses_symlinked_samples_escape() {
+    let (_src_root, src) = repo();
+    let samples_dir = src.root().join("Samples/Imported");
+    fs::create_dir_all(&samples_dir).unwrap();
+    // > 300 KiB payload so Store::put_leaf splits it into multiple CDC chunks.
+    let big_sample: Vec<u8> = (0usize..(320 * 1024))
+        .map(|i| ((i.wrapping_mul(31) ^ (i >> 5)) & 0xff) as u8)
+        .collect();
+    fs::write(samples_dir.join("stem.wav"), &big_sample).unwrap();
+
+    let doc = format!(
+        "{}\n<sample kind=\"project\" path=\"stem.wav\" rel=\"Samples/Imported/stem.wav\"/>",
+        xml(1, 2, "v1")
+    );
+    save_main(&src, &doc);
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "with big stem");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Big Stems")));
+    let server = start_hub(state);
+    let remote = remote_to(&server);
+
+    // 1. Clone streams the multi-chunk sample byte-for-byte.
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Big Stems");
+    let cloned = clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    assert_eq!(cloned.samples_materialized, 1);
+    assert_eq!(
+        fs::read(target.join("Samples/Imported/stem.wav")).unwrap(),
+        big_sample
+    );
+
+    // 2. If `Samples/` is replaced by a symlink/junction pointing outside the repo,
+    // pull must NOT write sample bytes through it into the outside folder.
+    let outside = dst.path().join("Outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::remove_dir_all(target.join("Samples")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, target.join("Samples")).unwrap();
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(target.join("Samples"))
+            .arg(&outside)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    let local = Repo::open(&target, &registry()).unwrap();
+    let pulled = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(pulled.samples_materialized, 0);
+    assert!(
+        !outside.join("Imported/stem.wav").exists(),
+        "materialize_samples must never write outside repo root via symlinked Samples/"
+    );
+}
+
+#[test]
+fn clone_and_pull_preserve_samples_watermark_when_push_samples_is_off() {
+    let (_src_root, src) = repo();
+    let samples_dir = src.root().join("Samples/Imported");
+    fs::create_dir_all(&samples_dir).unwrap();
+    fs::write(samples_dir.join("kick.wav"), b"RIFF-KICK").unwrap();
+
+    let doc_v1 = format!(
+        "{}\n<sample kind=\"project\" path=\"kick.wav\" rel=\"Samples/Imported/kick.wav\"/>",
+        xml(1, 2, "v1")
+    );
+    save_main(&src, &doc_v1);
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "v1");
+
+    let mut hub_state = MockHubState::from_repo(&src, "No Samples Yet");
+    hub_state.push_samples = false;
+    let state = Arc::new(Mutex::new(hub_state));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    // 1. Clone with push_samples=false leaves PushedBranch.samples as None.
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "No Samples Yet");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    let local = Repo::open(&target, &registry()).unwrap();
+    assert_eq!(
+        local.pushed(&set).unwrap().unwrap().branches["main"].samples,
+        None
+    );
+
+    // 2. Pull with push_samples=false still keeps PushedBranch.samples as None.
+    let doc_v2 = format!(
+        "{}\n<sample kind=\"project\" path=\"kick.wav\" rel=\"Samples/Imported/kick.wav\"/>",
+        xml(1, 2, "v2")
+    );
+    save_main(&src, &doc_v2);
+    let c2 = user_commit(&src, &set, "main", "v2");
+    {
+        let mut s = state.lock().unwrap();
+        let mut updated = MockHubState::from_repo(&src, "No Samples Yet");
+        updated.push_samples = false;
+        *s = updated;
+    }
+    let pulled = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(matches!(
+        pulled.outcomes.as_slice(),
+        [PullOutcome::FastForwarded { to, .. }] if *to == c2
+    ));
+    assert_eq!(
+        local.pushed(&set).unwrap().unwrap().branches["main"].samples,
+        None
+    );
+
+    // 3. Once hub enables push_samples=true and has the sample, a subsequent pull
+    //    advances PushedBranch.samples to the new head.
+    let doc_v3 = format!(
+        "{}\n<sample kind=\"project\" path=\"kick.wav\" rel=\"Samples/Imported/kick.wav\"/>",
+        xml(1, 2, "v3")
+    );
+    save_main(&src, &doc_v3);
+    let c3 = user_commit(&src, &set, "main", "v3");
+    {
+        let mut s = state.lock().unwrap();
+        let mut updated = MockHubState::from_repo(&src, "No Samples Yet");
+        updated.push_samples = true;
+        *s = updated;
+    }
+    let pulled = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(matches!(
+        pulled.outcomes.as_slice(),
+        [PullOutcome::FastForwarded { to, .. }] if *to == c3
+    ));
+    assert_eq!(
+        local.pushed(&set).unwrap().unwrap().branches["main"].samples,
+        Some(c3)
+    );
+    assert!(pending(&local, None).unwrap().is_empty());
+}
+
+#[test]
+fn pull_fast_forwards_cleanly_over_view_only_working_save() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "v1"));
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "v1");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "View Only")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "View Only");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    let local = Repo::open(&target, &registry()).unwrap();
+
+    // Write a view-only change (different masked ids -> different xml_hash, identical masked tree)
+    // and record it as a save so working_changed is false.
+    let main_file = target.join("Song.tset");
+    write_set(&main_file, &xml(99, 88, "v1"));
+    local.record_save(&main_file).unwrap().unwrap();
+    assert!(!local.working_changed(&set, "main").unwrap());
+
+    // Advance upstream and pull: must fast-forward cleanly instead of writing a @hub-<date> sibling.
+    save_main(&src, &xml(1, 2, "v2"));
+    let c2 = user_commit(&src, &set, "main", "v2");
+    *state.lock().unwrap() = MockHubState::from_repo(&src, "View Only");
+
+    let report = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(matches!(
+        report.outcomes.as_slice(),
+        [PullOutcome::FastForwarded { to, .. }] if *to == c2
+    ));
+    assert_eq!(local.read_ref(&set, "main").unwrap(), Some(c2));
 }

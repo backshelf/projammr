@@ -44,6 +44,18 @@ impl Repo {
         new_main_path: &Path,
         rename_branch_files: bool,
     ) -> Result<RenamedSet, RepoError> {
+        self.rename_set_guarded(set_id, new_main_path, rename_branch_files, |_| false)
+    }
+
+    /// Like [`Repo::rename_set`], additionally refusing with [`RepoError::BranchOpen`]
+    /// if `is_open` reports any working file that would be moved is currently open in the DAW.
+    pub fn rename_set_guarded(
+        &self,
+        set_id: &str,
+        new_main_path: &Path,
+        rename_branch_files: bool,
+        is_open: impl Fn(&Path) -> bool,
+    ) -> Result<RenamedSet, RepoError> {
         let _lock = self.lock()?;
         self.check_no_operation_in_progress()?;
         check_set_id(set_id)?;
@@ -97,6 +109,17 @@ impl Repo {
 
         let old_main = self.root.join(&old_rel);
         let new_main = self.root.join(&new_rel);
+        if !new_main.exists() && old_main.exists() && is_open(&old_main) {
+            return Err(RepoError::BranchOpen(old_main));
+        }
+        for (_, old_b_rel, new_b_rel) in &planned_branches {
+            if old_b_rel != new_b_rel {
+                let old_b = self.root.join(old_b_rel);
+                if old_b.exists() && is_open(&old_b) {
+                    return Err(RepoError::BranchOpen(old_b));
+                }
+            }
+        }
         let moved_main = if !new_main.exists() && old_main.exists() {
             rename_no_overwrite(&old_main, &new_main)?;
             true
@@ -151,17 +174,17 @@ impl Repo {
     fn resolve_set_rel(&self, path: &Path) -> Result<String, RepoError> {
         let not_a_set = || RepoError::NotASet(path.to_path_buf());
         let rel = if path.is_absolute() {
-            let resolved = if path.exists() {
-                path.canonicalize().map_err(io_error)?
-            } else {
-                let file_name = path.file_name().ok_or_else(not_a_set)?;
-                let parent = path.parent().ok_or_else(not_a_set)?;
-                if parent.exists() {
-                    parent.canonicalize().map_err(io_error)?.join(file_name)
-                } else {
-                    path.to_path_buf()
-                }
-            };
+            let mut existing = path;
+            let mut tail = Vec::new();
+            while !existing.exists() {
+                let name = existing.file_name().ok_or_else(not_a_set)?;
+                tail.push(name.to_os_string());
+                existing = existing.parent().ok_or_else(not_a_set)?;
+            }
+            let mut resolved = existing.canonicalize().map_err(io_error)?;
+            for seg in tail.into_iter().rev() {
+                resolved.push(seg);
+            }
             resolved
                 .strip_prefix(&self.root)
                 .map_err(|_| not_a_set())?

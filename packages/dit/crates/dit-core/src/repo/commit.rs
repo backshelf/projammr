@@ -145,7 +145,7 @@ impl Repo {
         let head_save = self.read_commit(&head)?.save;
         Ok(log
             .iter()
-            .position(|id| *id == head_save)
+            .rposition(|id| *id == head_save)
             .map_or(log.len(), |at| log.len() - at - 1))
     }
 
@@ -219,6 +219,7 @@ impl Repo {
 
     /// Returns `true` when `ancestor` is reachable from `descendant` along
     /// `parent` and `merge_parent` links (including when `ancestor == descendant`).
+    #[cfg(feature = "remote")]
     pub(crate) fn is_ancestor(&self, ancestor: &ObjectId, descendant: &ObjectId) -> bool {
         let mut queue = VecDeque::from([*descendant]);
         let mut seen = HashSet::from([*descendant]);

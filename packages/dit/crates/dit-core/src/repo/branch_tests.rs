@@ -391,3 +391,95 @@ fn set_similarity_distinguishes_renamed_sets_from_unrelated_sets() {
         0.0
     );
 }
+
+#[test]
+fn delete_branch_removes_time_spans_so_reused_branch_name_starts_clean() {
+    let (_root, repo) = repo();
+    save_main(&repo, &xml(1, 2, "v1"));
+    let set = set_id(&repo);
+    let c1 = user_commit(&repo, &set, "main", "initial");
+
+    let alt_path = repo.create_branch(&set, "alt", Some(&c1)).unwrap();
+    repo.upsert_segment(
+        &set,
+        "alt",
+        &Segment {
+            start: 1_000,
+            end: 61_000,
+            source: Source::Script,
+        },
+    )
+    .unwrap();
+    assert_eq!(repo.segments(&set, "alt").unwrap().len(), 1);
+
+    repo.delete_branch(&set, "alt", true, |_| false).unwrap();
+    assert!(!alt_path.exists());
+    assert!(repo.segments(&set, "alt").unwrap().is_empty());
+
+    // Re-creating a branch with the same name must not inherit deleted time spans.
+    let _recreated = repo.create_branch(&set, "alt", Some(&c1)).unwrap();
+    assert!(repo.segments(&set, "alt").unwrap().is_empty());
+}
+
+#[test]
+fn rename_branch_rolls_back_metadata_and_file_on_mid_rename_error() {
+    let (_root, repo) = repo();
+    save_main(&repo, &xml(1, 2, "v1"));
+    let set = set_id(&repo);
+    let c1 = user_commit(&repo, &set, "main", "initial");
+    let alt_path = repo.create_branch(&set, "alt", Some(&c1)).unwrap();
+    write_set(&alt_path, &xml(1, 2, "alt-v2"));
+    repo.record_save(&alt_path).unwrap().unwrap();
+    let alt_commit = user_commit(&repo, &set, "alt", "alt commit");
+    repo.write_remote_ref(&set, "alt", &alt_commit).unwrap();
+
+    // Place a non-empty directory at the target log path so `rename_log_unlocked` fails
+    // AFTER `rename_ref_unlocked` and `rename_remote_ref_unlocked` already ran.
+    let blocking_log = repo.root().join(".dit/logs").join(&set).join("club-mix");
+    fs::create_dir_all(blocking_log.join("blocker")).unwrap();
+
+    assert!(
+        repo.rename_branch(&set, "alt", "club-mix", |_| false)
+            .is_err()
+    );
+
+    // Working file, local ref, remote ref, and sets.toml must all be rolled back to `alt`.
+    assert!(alt_path.exists());
+    assert!(!repo.root().join("Song @club-mix.tset").exists());
+    assert_eq!(repo.read_ref(&set, "alt").unwrap(), Some(alt_commit));
+    assert_eq!(repo.read_ref(&set, "club-mix").unwrap(), None);
+    assert_eq!(repo.read_remote_ref(&set, "alt").unwrap(), Some(alt_commit));
+    assert_eq!(repo.read_remote_ref(&set, "club-mix").unwrap(), None);
+    assert!(repo.branch_files(&set).unwrap().contains_key("alt"));
+}
+
+#[test]
+fn rename_set_guarded_refuses_open_files_and_resolves_non_canonical_nested_paths() {
+    let (_root, repo) = repo();
+    save_main(&repo, &xml(1, 2, "v1"));
+    let set = set_id(&repo);
+    let c1 = user_commit(&repo, &set, "main", "initial");
+    let alt_path = repo.create_branch(&set, "alt", Some(&c1)).unwrap();
+    let old_main = repo.root().join("Song.tset");
+
+    // Refuses moving main file when open in DAW.
+    assert_eq!(
+        repo.rename_set_guarded(&set, Path::new("Moved.tset"), false, |p| p == old_main),
+        Err(RepoError::BranchOpen(old_main.clone()))
+    );
+
+    // Refuses moving branch file when open in DAW.
+    assert_eq!(
+        repo.rename_set_guarded(&set, Path::new("Moved.tset"), true, |p| p == alt_path),
+        Err(RepoError::BranchOpen(alt_path.clone()))
+    );
+
+    // Non-canonical absolute path inside a not-yet-existing nested folder under repo.root()
+    // resolves cleanly instead of failing with NotASet.
+    let nested_target = repo.root().join(".").join("Drafts").join("Moved.tset");
+    fs::create_dir_all(repo.root().join("Drafts")).unwrap();
+    let outcome = repo
+        .rename_set_guarded(&set, &nested_target, false, |_| false)
+        .unwrap();
+    assert_eq!(outcome.new_rel, "Drafts/Moved.tset");
+}

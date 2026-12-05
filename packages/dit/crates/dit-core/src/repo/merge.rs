@@ -249,18 +249,7 @@ impl Repo {
             return Ok(MergeResult::UpToDate { head: ours_head });
         }
         if lca == ours_head {
-            let theirs_commit = self.read_commit(&theirs_head)?;
-            let theirs_save = self.read_save(&theirs_commit.save)?;
-            let bytes = self.materialise(&theirs_save)?;
-            atomic_write(&target_file, &bytes)?;
-            let modified = file_modified_millis(&target_file);
-            if theirs_save.raw.is_some() {
-                self.record_raw_save_unlocked(set_id, &target_branch, &bytes, modified)?;
-            } else {
-                let xml = self.materialise_xml(&theirs_save)?;
-                self.record_document_save_unlocked(set_id, &target_branch, &xml, modified)?;
-            }
-            self.write_ref_unlocked(set_id, &target_branch, &theirs_head)?;
+            self.fast_forward_branch_unlocked(set_id, &target_branch, &target_file, &theirs_head)?;
             return Ok(MergeResult::FastForward { head: theirs_head });
         }
 
@@ -548,7 +537,7 @@ impl Repo {
 
     /// Refuses with [`RepoError::UncommittedChanges`] when `branch` has recorded
     /// uncommitted saves or unrecorded edits on disk relative to `head_commit`.
-    pub(super) fn check_working_clean(
+    pub(crate) fn check_working_clean(
         &self,
         set_id: &str,
         branch: &str,
@@ -660,22 +649,28 @@ impl Repo {
         Ok(stored)
     }
 
-    /// Records raw set bytes as a save on `branch` and appends it to `branch`'s log.
+    /// Fast-forwards `target_branch` to `target_head`: materialises `target_head`'s
+    /// save to `target_file`, appends `target_head.save` to `target_branch`'s log
+    /// (preserving `saves_since_commit == 0`), and updates the branch ref.
     /// Caller holds `.dit/lock`.
-    pub(super) fn record_raw_save_unlocked(
+    pub(super) fn fast_forward_branch_unlocked(
         &self,
         set_id: &str,
-        branch: &str,
-        bytes: &[u8],
-        requested_at: i64,
-    ) -> Result<ObjectId, RepoError> {
-        let file_updated_at = self.next_save_timestamp(set_id, branch, requested_at)?;
-        let mut batch = self.store.batch();
-        let raw = batch.put_leaf(bytes)?;
-        let (save_id, _) = self.store_raw(&mut batch, set_id, branch, raw, file_updated_at)?;
-        batch.finish()?;
-        self.append_log(set_id, branch, &save_id)?;
-        Ok(save_id)
+        target_branch: &str,
+        target_file: &Path,
+        target_head: &ObjectId,
+    ) -> Result<(), RepoError> {
+        let target_commit = self.read_commit(target_head)?;
+        let target_save = self.read_save(&target_commit.save)?;
+        let bytes = self.materialise(&target_save)?;
+        atomic_write(target_file, &bytes)?;
+        let mut log = self.log(set_id, target_branch)?;
+        if log.last() != Some(&target_commit.save) {
+            log.push(target_commit.save);
+            self.write_log(set_id, target_branch, &log)?;
+        }
+        self.write_ref_unlocked(set_id, target_branch, target_head)?;
+        Ok(())
     }
 
     /// Picks a `file_updated_at` millisecond timestamp strictly greater than every

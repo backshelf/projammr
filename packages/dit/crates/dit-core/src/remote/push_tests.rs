@@ -676,35 +676,89 @@ fn a_branch_checked_out_from_another_branch_waits_for_it_whatever_their_names() 
 }
 
 #[test]
-fn a_branch_checked_out_from_a_branch_the_set_no_longer_lists_is_refused_before_any_request() {
+fn a_branch_checked_out_from_a_deleted_branch_uploads_fork_lineage_and_succeeds() {
     let (_root, repo) = repo();
     save_main(&repo, &xml(1, 2, "first"));
     let set = set_id(&repo);
     let root = user_commit(&repo, &set, "main", "first idea");
     let later_file = repo.checkout_new_branch(&root, "later").unwrap();
     write_set(&later_file, &xml(1, 2, "later"));
-    repo.record_save(&later_file).unwrap();
+    repo.record_save(&later_file).unwrap().unwrap();
     let later = user_commit(&repo, &set, "later", "on later");
-    repo.checkout_new_branch(&later, "early").unwrap();
-    let sets_file = repo.root().join(".dit").join("sets.toml");
-    let listed = std::fs::read_to_string(&sets_file).unwrap();
-    let unlisted = listed
-        .lines()
-        .filter(|line| !line.starts_with("later "))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_ne!(listed.trim_end(), unlisted);
-    std::fs::write(&sets_file, unlisted).unwrap();
-    let server = MockServer::start(vec![]);
+    let early_file = repo.checkout_new_branch(&later, "early").unwrap();
+    write_set(&early_file, &xml(1, 2, "early"));
+    repo.record_save(&early_file).unwrap().unwrap();
+    let early = user_commit(&repo, &set, "early", "on early");
+
+    // Delete the intermediate `later` branch locally before pushing.
+    repo.delete_branch(&set, "later", true, |_| false).unwrap();
+
+    let mut known_commits: HashSet<String> = HashSet::new();
+    let server = MockServer::route(move |request| match request.path_only() {
+        "/api/repos/3" => Reply::json(200, repo_state().1),
+        "/api/repos/3/saves" => Reply::json(200, json!({ "saved": 1 }).to_string()),
+        "/api/repos/3/objects/missing" => Reply::json(200, json!({ "missing": [] }).to_string()),
+        "/api/uploads/limits" => Reply::json(200, limits(1 << 20).1),
+        "/api/repos/3/commits" => {
+            let body = request.json();
+            for commit in body["commits"].as_array().unwrap() {
+                let hash = commit["hash"].as_str().unwrap().to_string();
+                if known_commits.contains(&hash) {
+                    continue;
+                }
+                if let Some(parent) = commit["parentHash"].as_str()
+                    && !known_commits.contains(parent)
+                {
+                    return Reply::json(409, refused(409, "missing parentHash").1);
+                }
+                known_commits.insert(hash);
+            }
+            Reply::json(200, json!({ "inserted": 1 }).to_string())
+        }
+        _ => Reply::json(200, json!({}).to_string()),
+    });
     adopted(&repo, &server, &set);
 
-    let error = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        "Can't push branch early: it was checked out from branch later, which can't be pushed before it."
+    let report = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
+    assert!(
+        report
+            .branches
+            .iter()
+            .any(|b| b.branch == "later" && b.commits == 1)
     );
-    assert_eq!(server.requests().len(), 0);
+    assert!(
+        report
+            .branches
+            .iter()
+            .any(|b| b.branch == "early" && b.commits == 1)
+    );
+
+    let commit_posts: Vec<Value> = server
+        .requests()
+        .iter()
+        .filter(|r| r.path.ends_with("/commits"))
+        .map(|r| serde_json::from_slice::<Value>(&r.body).unwrap())
+        .collect();
+    let later_idx = commit_posts
+        .iter()
+        .position(|p| p["branch"] == json!("later"))
+        .expect("deleted fork branch commit uploaded");
+    let early_idx = commit_posts
+        .iter()
+        .position(|p| p["branch"] == json!("early"))
+        .expect("child branch commit uploaded");
+    assert!(
+        later_idx < early_idx,
+        "deleted fork parent must be uploaded before child branch"
+    );
+    assert_eq!(
+        commit_posts[early_idx]["commits"][0]["hash"],
+        json!(early.to_string())
+    );
+    assert_eq!(
+        commit_posts[early_idx]["commits"][0]["parentHash"],
+        json!(later.to_string())
+    );
 }
 
 #[test]

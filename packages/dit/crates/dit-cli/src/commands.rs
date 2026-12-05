@@ -342,7 +342,9 @@ pub fn commit(
         Some(old_file) => {
             let (old_set_id, _) = resolve_main_set(&repo, old_file)?;
             let new_path = resolve_rename_target(&repo, options.set, old_file)?;
-            let renamed = repo.rename_set(&old_set_id, &new_path, false)?;
+            let renamed = repo.rename_set_guarded(&old_set_id, &new_path, false, |path| {
+                cx.is_file_open(repo.daw(), path)
+            })?;
             record(cx, &repo, &repo.root().join(&renamed.new_rel))?;
             (
                 WorkingFile {
