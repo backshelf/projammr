@@ -22,21 +22,27 @@ export type PluginsPageParams = {
 export type PluginsDefaults = InventoryDefaults["plugins"];
 
 /**
- * `/project/:id/plugins` with its params, each view param left out when it is
- * the viewer's default (`defaults`), so the plain page has the plain URL.
- * Every link into the page (a tab, a node, a row, a compact section's "All
- * devices") goes through this.
+ * `/project/:id/plugins` with its params. When `defaults` is provided, each
+ * view param equal to the viewer's default is omitted so the plain page keeps
+ * a plain URL; omitting `defaults` emits `origin` and `stock` explicitly so
+ * cross-page deep links stay visible regardless of the viewer's default tab.
  */
 export function pluginsPageHref(
   projectId: number,
   { origin, stock, device }: PluginsPageParams,
-  defaults: PluginsDefaults
+  defaults?: PluginsDefaults
 ): string {
   const params = new URLSearchParams();
-  if (origin !== undefined && origin !== defaults.origin) {
+  if (
+    origin !== undefined &&
+    (defaults === undefined || origin !== defaults.origin)
+  ) {
     params.set("origin", origin);
   }
-  if (stock !== undefined && stock !== defaults.stock) {
+  if (
+    stock !== undefined &&
+    (defaults === undefined || stock !== defaults.stock)
+  ) {
     params.set("stock", stock ? "1" : "0");
   }
   if (device !== undefined) params.set("device", device);

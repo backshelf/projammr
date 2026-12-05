@@ -29,7 +29,7 @@ export async function ProjectRepos({
   if (isActionError(repos) || repos.length === 0) return null;
 
   return (
-    <section>
+    <section id="repos" className="scroll-mt-24">
       <SectionHead count={repos.length}>REPOSITORIES</SectionHead>
       <Rows className="border-b border-rule">
         {repos.map((repo) => (

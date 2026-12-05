@@ -78,12 +78,15 @@ describe("ProjectLabelsControl", () => {
     expect(onChange).toHaveBeenCalledWith([1]);
   });
 
-  it("reports a load failure", async () => {
+  it("reports a load failure without falsely claiming chosen labels no longer exist", async () => {
     getLabels.mockResolvedValue({ error: "Failed to fetch labels" });
-    mount([]);
+    mount([1, 2]);
+    // While still in flight, do not flash stale warnings.
+    expect(screen.queryByText("Label no longer exists")).toBeNull();
     await settle();
 
     expect(screen.getByText("Failed to fetch labels")).toBeTruthy();
+    expect(screen.queryByText("Label no longer exists")).toBeNull();
   });
 
   it("does not fetch when no project is active", () => {

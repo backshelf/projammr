@@ -63,22 +63,32 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
     patch: Parameters<typeof updateInstanceUser>[1]
   ) => {
     setBusyUserId(userId);
-    const result = await updateInstanceUser(userId, patch);
-    setBusyUserId(null);
-    if (isActionError(result)) {
-      toast.error(result.error);
+    try {
+      const result = await updateInstanceUser(userId, patch);
+      if (isActionError(result)) {
+        toast.error(result.error);
+      }
+    } catch {
+      toast.error("Couldn't update user");
+    } finally {
+      setBusyUserId(null);
     }
   };
 
   const handleCreateResetLink = async (userId: string) => {
     setBusyUserId(userId);
-    const result = await createResetLink(userId);
-    setBusyUserId(null);
-    if (isActionError(result)) {
-      toast.error(result.error);
-      return;
+    try {
+      const result = await createResetLink(userId);
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      dispatchResetLink({ type: "shown", userId, url: result.url });
+    } catch {
+      toast.error("Couldn't create reset link");
+    } finally {
+      setBusyUserId(null);
     }
-    dispatchResetLink({ type: "shown", userId, url: result.url });
   };
 
   const actionUser =

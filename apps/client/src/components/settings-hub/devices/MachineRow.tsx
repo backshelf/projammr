@@ -9,12 +9,15 @@ import type { Machine } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { ConfirmDeleteDialog } from "@workspace/ui/components/confirm-delete-dialog";
 import { useFormat } from "@workspace/ui/components/format-provider";
+import { Input } from "@workspace/ui/components/input";
 import { Row, RowMain } from "@workspace/ui/components/layout/rows";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useId } from "react";
+import { useId, useMemo, useState } from "react";
 import { RejectionList } from "./RejectionList";
 import { useMachineMutation } from "./use-machine-mutation";
+
+const INITIAL_VISIBLE_REPOS = 8;
 
 /**
  * One of the caller's machines: its name, a facts line (platform, dit
@@ -28,9 +31,24 @@ export function MachineRow({ machine }: { machine: Machine }) {
   const pushedId = useId();
   const format = useFormat();
   const run = useMachineMutation();
+  const [reposExpanded, setReposExpanded] = useState(false);
+  const [repoQuery, setRepoQuery] = useState("");
   const removal = useDeleteGate("machine", async () => {
     await run(removeMachine(machine.id), `${machine.name} removed`);
   });
+
+  const hasOverflowRepos = machine.pushedRepos.length > INITIAL_VISIBLE_REPOS;
+  const visibleRepos = useMemo(() => {
+    if (!hasOverflowRepos) return machine.pushedRepos;
+    if (!reposExpanded) {
+      return machine.pushedRepos.slice(0, INITIAL_VISIBLE_REPOS);
+    }
+    const q = repoQuery.trim().toLowerCase();
+    if (!q) return machine.pushedRepos;
+    return machine.pushedRepos.filter((repo) =>
+      repo.name.toLowerCase().includes(q)
+    );
+  }, [hasOverflowRepos, machine.pushedRepos, repoQuery, reposExpanded]);
 
   return (
     <Row
@@ -87,28 +105,63 @@ export function MachineRow({ machine }: { machine: Machine }) {
           />
         )}
         {machine.pushedRepos.length > 0 && (
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1.5">
             <h4 id={pushedId} className={cn(LABEL, "text-ink-faint")}>
               Pushed
             </h4>
-            <ul
-              aria-labelledby={pushedId}
-              className="flex flex-wrap gap-x-4 gap-y-1"
-            >
-              {machine.pushedRepos.map((repo) => (
-                <li key={repo.id}>
-                  <AppLink
-                    href={hrefFromParsedRoute(
-                      { kind: "repo", repoId: repo.id },
-                      repo.projectId
-                    )}
-                    className="text-small text-ink underline-offset-4 hover:underline focus-visible:underline"
-                  >
-                    {repo.name}
-                  </AppLink>
-                </li>
-              ))}
-            </ul>
+            {hasOverflowRepos && reposExpanded && (
+              <Input
+                type="search"
+                value={repoQuery}
+                onChange={(event) => setRepoQuery(event.target.value)}
+                placeholder="Filter repositories…"
+                aria-label={`Filter repositories pushed from ${machine.name}`}
+                className="h-7 max-w-xs text-small coarse:min-h-11"
+              />
+            )}
+            {visibleRepos.length === 0 ? (
+              <p className="text-small text-ink-soft">
+                No matching repositories.
+              </p>
+            ) : (
+              <ul
+                aria-labelledby={pushedId}
+                className="flex flex-wrap gap-x-4 gap-y-1 coarse:gap-x-2"
+              >
+                {visibleRepos.map((repo) => (
+                  <li key={repo.id}>
+                    <AppLink
+                      href={hrefFromParsedRoute(
+                        { kind: "repo", repoId: repo.id },
+                        repo.projectId
+                      )}
+                      className="inline-flex items-center text-small text-ink underline-offset-4 hover:underline focus-visible:underline coarse:min-h-11 coarse:px-1.5"
+                    >
+                      {repo.name}
+                    </AppLink>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {hasOverflowRepos && (
+              <div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={reposExpanded}
+                  className="-ml-2 text-ink-soft hover:text-ink coarse:min-h-11"
+                  onClick={() => {
+                    if (reposExpanded) setRepoQuery("");
+                    setReposExpanded((open) => !open);
+                  }}
+                >
+                  {reposExpanded
+                    ? "Show fewer"
+                    : `Show all ${machine.pushedRepos.length} repositories`}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </RowMain>

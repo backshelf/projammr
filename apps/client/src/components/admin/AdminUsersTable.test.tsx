@@ -143,4 +143,30 @@ describe("AdminUsersTable", () => {
     });
     expect(refreshMock).not.toHaveBeenCalled();
   });
+
+  it("clears busyUserId in finally when updateInstanceUser or createResetLink rejects", async () => {
+    updateInstanceUserMock.mockRejectedValueOnce(new Error("network"));
+    createResetLinkMock.mockRejectedValueOnce(new Error("network"));
+
+    render(<AdminUsersTable data={USERS_PAGE} />, {
+      wrapper: MotionProvider,
+    });
+    await act(async () => {});
+
+    const disableBtn = screen.getAllByRole("button", {
+      name: "Disable",
+    })[1] as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.click(disableBtn);
+    });
+    expect(disableBtn.disabled).toBe(false);
+
+    const resetBtns = screen.getAllByRole("button", {
+      name: "Create reset link",
+    }) as HTMLButtonElement[];
+    await act(async () => {
+      fireEvent.click(resetBtns[1]!);
+    });
+    expect(resetBtns[1]!.disabled).toBe(false);
+  });
 });
