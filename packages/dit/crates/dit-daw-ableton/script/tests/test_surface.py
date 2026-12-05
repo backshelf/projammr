@@ -200,6 +200,105 @@ class SurfaceCompatibility(unittest.TestCase):
         self.assertTrue(surface.scheduled, "tick loop must reschedule after an error")
         self.assertEqual(c_instance.logs, ["dit: boom"])
 
+    def test_refused_connect_detected_via_exceptfds_and_backs_off_once(self):
+        dit_mod, restore = _load_dit_with("ableton.v2.control_surface", _make_v2_base())
+        self.addCleanup(restore)
+
+        sockets = []
+        select_calls = []
+        now = [100.0]
+
+        class _RefusedSocket(_FakeSocket):
+            def connect_ex(self, addr):
+                self.connected_to = addr
+                return 10035  # WSAEWOULDBLOCK
+
+            def getsockopt(self, level, optname):
+                return 10061  # WSAECONNREFUSED
+
+        def make_socket(*_args, **_kwargs):
+            sock = _RefusedSocket()
+            sockets.append(sock)
+            return sock
+
+        def fake_select(readable, writable, exceptional, timeout):
+            select_calls.append((list(readable), list(writable), list(exceptional), timeout))
+            # On Windows Winsock, refused non-blocking connects report ONLY in exceptfds.
+            return ([], [], list(exceptional))
+
+        orig_socket = dit_mod.socket.socket
+        orig_select = dit_mod.select.select
+        orig_time = dit_mod.time.time
+        dit_mod.socket.socket = make_socket
+        dit_mod.select.select = fake_select
+        dit_mod.time.time = lambda: now[0]
+        self.addCleanup(setattr, dit_mod.socket, "socket", orig_socket)
+        self.addCleanup(setattr, dit_mod.select, "select", orig_select)
+        self.addCleanup(setattr, dit_mod.time, "time", orig_time)
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        port_file = os.path.join(tmp.name, "port")
+        with open(port_file, "w") as handle:
+            handle.write("54321\nabcdef0123456789\n")
+        dit_mod.PORT_FILE = port_file
+
+        c_instance = _CInstance(song())
+        surface = dit_mod.create_instance(c_instance)
+        self.addCleanup(surface.disconnect)
+
+        # Tick 1 begins non-blocking connect (returns WSAEWOULDBLOCK = 10035).
+        _pump(surface, 1)
+        self.assertEqual(len(sockets), 1)
+        self.assertIsNotNone(surface._sock)
+
+        # Tick 2 polls select() — must pass [sock] in exceptfds, close the refused socket,
+        # and step backoff once (first backoff step is 1s, not doubled to 2s).
+        now[0] = 100.5
+        _pump(surface, 1)
+        self.assertEqual(len(select_calls), 1)
+        self.assertEqual(select_calls[0][2], [sockets[0]])
+        self.assertTrue(sockets[0].closed)
+        self.assertIsNone(surface._sock)
+        self.assertEqual(surface._retry_at, 100.5 + 1.0)
+
+    def test_so_error_on_writable_socket_steps_backoff_once(self):
+        dit_mod, restore = _load_dit_with("ableton.v2.control_surface", _make_v2_base())
+        self.addCleanup(restore)
+
+        now = [200.0]
+
+        class _ErroredSocket(_FakeSocket):
+            def getsockopt(self, level, optname):
+                return 111  # ECONNREFUSED
+
+        orig_socket = dit_mod.socket.socket
+        orig_select = dit_mod.select.select
+        orig_time = dit_mod.time.time
+        dit_mod.socket.socket = lambda *_a, **_k: _ErroredSocket()
+        dit_mod.select.select = lambda r, w, x, _t: ([], list(w), [])
+        dit_mod.time.time = lambda: now[0]
+        self.addCleanup(setattr, dit_mod.socket, "socket", orig_socket)
+        self.addCleanup(setattr, dit_mod.select, "select", orig_select)
+        self.addCleanup(setattr, dit_mod.time, "time", orig_time)
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        port_file = os.path.join(tmp.name, "port")
+        with open(port_file, "w") as handle:
+            handle.write("54321\nabcdef0123456789\n")
+        dit_mod.PORT_FILE = port_file
+
+        surface = dit_mod.create_instance(_CInstance(song()))
+        self.addCleanup(surface.disconnect)
+
+        _pump(surface, 1)
+        now[0] = 200.5
+        _pump(surface, 1)
+        self.assertIsNone(surface._sock)
+        # First backoff step is 1.0s; double-stepping would give 2.0s.
+        self.assertEqual(surface._retry_at, 200.5 + 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
