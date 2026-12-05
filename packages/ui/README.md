@@ -2,7 +2,7 @@
 
 The component library and the design-token layer every Projammr surface shares: the web client, the dit app's
 renderer and the public share page all render from here, so they read as one product. It started from shadcn/ui
-(radix-mira style, Tabler icons) and has been reshaped to `DESIGN.md`: quieter than stock shadcn, true-neutral
+(radix-mira style, `@backshelf/icons`) and has been reshaped to `DESIGN.md`: quieter than stock shadcn, true-neutral
 paper and ink, artwork as the only source of colour, studio-gear readouts instead of cards and charts.
 
 Consumed as TypeScript source: there is no build step, and the consuming bundler (Turbopack, Vite) compiles it.
@@ -26,7 +26,7 @@ the package uses the same public names.
 
 - **Primitives**: button, icon button, input and input group, textarea, label, field, checkbox, switch, slider,
   select, combobox, command, tabs, badge, status chip, segmented and toggle pills, avatar, skeleton, spinner,
-  progress, separator, empty state, item, card.
+  progress, separator, empty state, card.
 - **Overlays**: dialog, alert dialog, confirm-delete dialog, sheet, popover, tooltip, dropdown and context menus,
   the sidebar, sonner toasts, floating note. Overlay presence and focus are handled by shared helpers so every
   overlay animates and restores focus the same way.
@@ -37,7 +37,7 @@ the package uses the same public names.
   `lib/block-document`.
 - **Hooks**: `use-mobile`, `use-coarse-pointer`, `use-apple-platform`, `use-hydrated`, `use-keyboard-inset`,
   `use-scroll-restoration`, `use-file-drop`, `use-latest-ref`.
-- **Lib**: `utils` (`cn` with the project's own class-merge rules), `hotkeys`, `motion` (the shared easing and
+- **Lib**: `utils` (`cn` with the project's own class-merge rules), `keymap`, `motion` (the shared easing and
   duration vocabulary, reduced-motion aware), `overlay`, `shell`, `table-config`, `heatmap`, `keyed`, `logo-paths`.
 
 ## Adding a component
@@ -54,12 +54,12 @@ outside it.
 
 ## Scripts
 
-| Script | What it does |
-| --- | --- |
-| `bun run typecheck` | `bun check` |
-| `bun run lint` | ESLint (`@workspace/eslint-config/react-internal`) |
-| `bun run test` | `bun test --parallel`, colocated `*.test.ts(x)` |
-| `bun run format` | Prettier |
+| Script              | What it does                                       |
+| ------------------- | -------------------------------------------------- |
+| `bun run typecheck` | `bun check`                                        |
+| `bun run lint`      | ESLint (`@workspace/eslint-config/react-internal`) |
+| `bun run test`      | `bun test --parallel`, colocated `*.test.ts(x)`    |
+| `bun run format`    | Prettier                                           |
 
 ## Gotchas
 

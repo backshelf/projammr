@@ -3,13 +3,14 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "@backshelf/icons";
 
-import { useHaptics } from "@workspace/ui/components/haptics";
-import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
 import {
-  composeRender,
-  MENU_LABEL,
-  MENU_POPUP_SURFACE,
-} from "@workspace/ui/lib/overlay";
+  MENU_ITEM,
+  MENU_POPUP,
+  MENU_TOGGLE_ITEM,
+  useSelectableItem,
+} from "@workspace/ui/lib/menu";
+import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
+import { composeRender, MENU_LABEL } from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -19,50 +20,9 @@ import {
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
-/* Every selectable row keeps its dense 28px mark under a cursor and takes a
-   44px floor under a finger (`coarse:min-h-11`), the same floor Button's
-   sizes carry — a menu is often the only way to reach an action on a phone. */
-
 type AsChild = { asChild?: boolean };
 
-const MENU_POPUP = cn(
-  MENU_POPUP_SURFACE,
-  "z-50 border border-rule-strong bg-popover/80 p-1"
-);
-
-const MENU_ITEM =
-  "group/dropdown-menu-item motion-ink relative flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 py-1 text-xs/relaxed outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-inset:pl-7.5 data-[variant=destructive]:text-destructive data-highlighted:data-[variant=destructive]:bg-destructive/10 data-highlighted:data-[variant=destructive]:text-destructive dark:data-highlighted:data-[variant=destructive]:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5 data-[variant=destructive]:*:[svg]:text-destructive";
-
-const MENU_TOGGLE_ITEM =
-  "motion-ink relative flex min-h-7 cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-xs outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:**:text-accent-foreground data-inset:pl-7.5 data-disabled:pointer-events-none data-disabled:opacity-50 coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5";
-
-/**
- * Radix's `onSelect` closed the menu unless the handler called
- * `event.preventDefault()`. Base UI items take `onClick` and close via
- * `closeOnClick`; this hands `onSelect` the click's `nativeEvent` (a real DOM
- * `Event`, so a caller's `preventDefault()` compiles and works unchanged) and
- * calls `event.preventBaseUIHandler()` when it was prevented, which stops the
- * item's own `closeOnClick` handler the same way `AlertDialogClose` stops the
- * alert dialog's. Keyboard activation (Enter/Space) dispatches the same click,
- * so it is covered without separate handling.
- */
-function useSelectableItem<
-  E extends { nativeEvent: Event; preventBaseUIHandler: () => void },
->(
-  onClick: ((event: E) => void) | undefined,
-  onSelect: ((event: Event) => void) | undefined
-) {
-  const haptic = useHaptics();
-  return React.useCallback(
-    (event: E) => {
-      haptic();
-      onClick?.(event);
-      onSelect?.(event.nativeEvent);
-      if (event.nativeEvent.defaultPrevented) event.preventBaseUIHandler();
-    },
-    [haptic, onClick, onSelect]
-  );
-}
+const DROPDOWN_MENU_ITEM = cn("group/dropdown-menu-item", MENU_ITEM);
 
 function DropdownMenu({
   children,
@@ -197,7 +157,7 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       onClick={handleClick}
-      className={cn(MENU_ITEM, className)}
+      className={cn(DROPDOWN_MENU_ITEM, className)}
       {...composeRender(props)}
     />
   );

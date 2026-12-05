@@ -71,4 +71,67 @@ describe("MastheadDither", () => {
       window.cancelAnimationFrame = originalCancel;
     }
   });
+
+  it("cancels rAF and stops sampling bands while off-screen and resumes on re-entry", () => {
+    const originalRaf = window.requestAnimationFrame;
+    const originalCancel = window.cancelAnimationFrame;
+    const originalIO = window.IntersectionObserver;
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    let ioCallback: IntersectionObserverCallback | null = null;
+
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      frames.set(id, cb);
+      return id;
+    }) as typeof window.requestAnimationFrame;
+    window.cancelAnimationFrame = ((id: number) => {
+      frames.delete(id);
+    }) as typeof window.cancelAnimationFrame;
+    window.IntersectionObserver = class {
+      constructor(cb: IntersectionObserverCallback) {
+        ioCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+      root = null;
+      rootMargin = "";
+      thresholds = [];
+    } as unknown as typeof window.IntersectionObserver;
+
+    const sampleBands = mock(() => ({ bass: 0.7, mid: 0.4, high: 0.2 }));
+    try {
+      render(
+        <MastheadDither
+          imageUrl={null}
+          sampleBands={sampleBands}
+          playing
+          active
+        />
+      );
+      expect(frames.size).toBe(1);
+
+      // Scrolling off-screen cancels the pending rAF so zero frames tick.
+      ioCallback!(
+        [{ isIntersecting: false } as IntersectionObserverEntry],
+        {} as IntersectionObserver
+      );
+      expect(frames.size).toBe(0);
+
+      // Re-entering viewport schedules rAF again.
+      ioCallback!(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver
+      );
+      expect(frames.size).toBe(1);
+    } finally {
+      window.requestAnimationFrame = originalRaf;
+      window.cancelAnimationFrame = originalCancel;
+      window.IntersectionObserver = originalIO;
+    }
+  });
 });

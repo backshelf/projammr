@@ -36,13 +36,29 @@ export function readAppearance<K extends AppearanceKey>(
   return isValue(key, value) ? value : APPEARANCE[key].default;
 }
 
+const listeners = new Set<() => void>();
+let sharedObserver: MutationObserver | null = null;
+
 function subscribe(onChange: () => void): () => void {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ATTRIBUTES,
-  });
-  return () => observer.disconnect();
+  listeners.add(onChange);
+  if (!sharedObserver && typeof document !== "undefined") {
+    sharedObserver = new MutationObserver(() => {
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+    sharedObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ATTRIBUTES,
+    });
+  }
+  return () => {
+    listeners.delete(onChange);
+    if (listeners.size === 0 && sharedObserver) {
+      sharedObserver.disconnect();
+      sharedObserver = null;
+    }
+  };
 }
 
 /**

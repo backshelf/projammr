@@ -273,8 +273,9 @@
   content: attr(data-rhyme) !important;
 }
 
-/* `editor.syllableCounts` / `editor.rhymeLetters` off: the gutter column
-   still reserves its width (the rules above), but prints nothing. */
+/* `editor.syllableCounts` off keeps the left gutter column width via an empty
+   `::before` so lines do not jump; `editor.rhymeLetters` off omits the right
+   `::after` badge via `content: none !important`. */
 html[data-lyrics-syllables="off"]
   .doc[data-variant="lyrics"]
   .bn-block-content[data-content-type="paragraph"]::before {
