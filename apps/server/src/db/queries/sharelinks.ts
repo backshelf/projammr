@@ -375,6 +375,20 @@ async function getSharelinkTracks(
   );
 }
 
+async function findSharelinkTrackAudio(
+  sharelink: Sharelink,
+  trackAudioId: number
+) {
+  const trackList = await getSharelinkTracks(sharelink);
+  const track = trackList.find((t) => t.trackAudio.id === trackAudioId);
+  if (!track) {
+    throw new HTTPException(404, {
+      message: "That track is not part of this share",
+    });
+  }
+  return track;
+}
+
 /**
  * Confirms a track audio is one this link actually grants, so the stream and
  * comment routes cannot be pointed at an id from outside the shared entity by
@@ -385,13 +399,7 @@ export async function resolveSharelinkTrackAudio(
   trackAudioId: number
 ) {
   const sharelink = await getSharelinkRow(token);
-  const trackList = await getSharelinkTracks(sharelink);
-  const track = trackList.find((t) => t.trackAudio.id === trackAudioId);
-  if (!track) {
-    throw new HTTPException(404, {
-      message: "That track is not part of this share",
-    });
-  }
+  const track = await findSharelinkTrackAudio(sharelink, trackAudioId);
   return { sharelink, track };
 }
 
@@ -892,7 +900,10 @@ export async function createShareComment(
   userId: string,
   body: z.infer<typeof newShareCommentSchema>
 ) {
-  const { track } = await resolveSharelinkTrackAudio(token, body.trackAudioId);
+  const { sharelink, track } = await resolveSharelinkTrackAudio(
+    token,
+    body.trackAudioId
+  );
   const projectId = await COMMENT_TARGETS.track_audio.projectIdFor(
     body.trackAudioId
   );
@@ -903,6 +914,15 @@ export async function createShareComment(
     });
   }
 
+  // On a private-comments share, a guest may only reply to their own root
+  // thread; project members may still reply to any guest thread on the share.
+  const privateRootUserId =
+    sharelink.isCommentsPrivate &&
+    body.parentId != null &&
+    !(await isMemberAtLeast(userId, projectId, "viewer"))
+      ? userId
+      : undefined;
+
   return createComment(
     {
       targetType: "track_audio",
@@ -912,19 +932,22 @@ export async function createShareComment(
       parentId: body.parentId ?? null,
     },
     { userId, role: null },
-    projectId
+    projectId,
+    { privateRootUserId }
   );
 }
 
 /**
- * The gate on editing or deleting through a share: the comment has to be on a
- * track audio this token grants, so holding one link never reaches a thread on
- * another. Authorship is enforced by the comment queries themselves.
+ * The gate on editing or deleting through a share: the token is validated
+ * before looking up the comment so revoked/expired links answer uniformly 410
+ * without revealing comment existence, and the comment has to sit on a track
+ * audio this token grants. Authorship is enforced by the comment queries.
  */
 async function assertShareComment(token: string, commentId: number) {
+  const sharelink = await getSharelinkRow(token);
   const comment = await getCommentTarget(commentId);
   if (comment.targetType !== "track_audio") throw new HTTPException(404);
-  await resolveSharelinkTrackAudio(token, comment.targetId);
+  await findSharelinkTrackAudio(sharelink, comment.targetId);
 }
 
 export async function updateShareComment(

@@ -30,10 +30,10 @@ import { notInProject } from "../../db/queries/authorization.js";
 import { openOnFor } from "../../db/queries/machines.js";
 import { openOnSchema } from "../../db/schema/machines.js";
 import {
-  clearEntityLabels,
   getEntityLabels,
   getEntityLabelsBatch,
 } from "../../db/queries/labels.js";
+import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
 import {
   type ArchivedScope,
   archivedScopeSchema,
@@ -715,7 +715,7 @@ export async function bulkMoveSessions(
  */
 export async function deleteSession(sessionId: number): Promise<Session> {
   return db.transaction(async (tx) => {
-    await clearEntityLabels(tx, "session", sessionId);
+    await cleanupDeletedEntities(tx, "session", sessionId);
     const [deleted] = await tx
       .delete(sessions)
       .where(eq(sessions.id, sessionId))

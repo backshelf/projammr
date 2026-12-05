@@ -34,11 +34,14 @@ import {
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
 import {
-  clearEntityLabels,
   getEntityLabels,
   getEntityLabelsBatch,
   linkLabelsInProject,
 } from "../../db/queries/labels.js";
+import {
+  cleanupDeletedEntities,
+  deleteTrackAudioCommentsForTracks,
+} from "../../db/queries/polymorphic-cleanup.js";
 import {
   type ArchivedScope,
   archivedScopeSchema,
@@ -565,7 +568,7 @@ export async function deleteTrack(trackId: number): Promise<Track> {
 
   const result = await db.transaction(async (tx) => {
     await lockTrackVersions(tx, [trackId]);
-    await clearEntityLabels(tx, "track", trackId);
+    await cleanupDeletedEntities(tx, "track", trackId);
     const [result] = await tx
       .delete(tracks)
       .where(eq(tracks.id, trackId))
@@ -1471,6 +1474,7 @@ export async function bulkDeleteTracks(
       .orderBy(asc(tracks.id));
     const selectedIds = selected.map((row) => row.id);
     await lockTrackVersions(tx, selectedIds);
+    await deleteTrackAudioCommentsForTracks(tx, selectedIds);
 
     return tx
       .delete(tracks)

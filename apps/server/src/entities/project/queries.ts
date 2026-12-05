@@ -9,6 +9,7 @@ import { db, type Tx } from "../../db/index.js";
 import { artworkForProject, withArtwork } from "../../db/queries/artwork.js";
 import type { StaticFileKind } from "../../db/queries/assets.js";
 import { invalidateMembershipCache } from "../../db/queries/authorization.js";
+import { deleteSharelinksForProject } from "../../db/queries/polymorphic-cleanup.js";
 import { seedPriorityLevels } from "../../db/queries/priority-levels.js";
 import { seedRelationTypes } from "../../db/queries/track-relation-types.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
@@ -30,6 +31,7 @@ import {
   attachedAssetSchema,
   attachmentsWithUploadedBy,
 } from "../../db/schema/assets.js";
+import { collections } from "../../db/schema/collections.js";
 import { rawMemberRoleEnum } from "../../db/schema/enums.js";
 import { images } from "../../db/schema/images.js";
 import {
@@ -234,11 +236,12 @@ export async function createProject(
 
 /**
  * Deletes a project's row, and with it everything that cascades from it. Its
- * tracks go first, in their own statement: a track's priority level and its
- * relations' types are `RESTRICT` keys, and Postgres fires the project's
- * cascades in trigger-name order, which follows constraint OIDs as strings and
- * so differs between databases. Where the types' or levels' cascade ran before
- * the tracks', the key would refuse the delete.
+ * sessions, tracks and collections go first, in their own statements: all three
+ * hold `RESTRICT` keys to `priority_levels` (and track relations to
+ * `track_relation_types`), and Postgres fires the project's cascades in
+ * trigger-name order, which follows constraint OIDs as strings and so differs
+ * between databases. Removing the referencing entities explicitly avoids any
+ * OID-dependent cascade collision.
  *
  * Before the first delete it holds the project's assets, their tracks' analysis
  * locks and the versions naming them, in the documented lock order
@@ -250,7 +253,10 @@ export async function createProject(
  */
 export async function deleteProjectRow(tx: Tx, projectId: number) {
   await lockDoomedVersions(tx, eq(assets.projectId, projectId));
+  await deleteSharelinksForProject(tx, projectId);
+  await tx.delete(sessions).where(eq(sessions.projectId, projectId));
   await tx.delete(tracks).where(eq(tracks.projectId, projectId));
+  await tx.delete(collections).where(eq(collections.projectId, projectId));
   return tx.delete(projects).where(eq(projects.id, projectId)).returning();
 }
 

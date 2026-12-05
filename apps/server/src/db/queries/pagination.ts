@@ -13,7 +13,8 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
 import { idListParamSchema } from "../../entities/filters.js";
-import { clearEntityLabels, type LabelTarget } from "./labels.js";
+import type { LabelTarget } from "./labels.js";
+import { cleanupDeletedEntities } from "./polymorphic-cleanup.js";
 
 /**
  * Shared query-parameter and response contract for the paginated project list
@@ -562,9 +563,8 @@ export function selectionFilters(
 }
 
 /**
- * Runs a selection's `DELETE` and clears the label links of everything it
- * removed. `entity_labels` is polymorphic and has no FK to the deleted rows,
- * so nothing else would take them with it.
+ * Runs a selection's `DELETE` and removes all polymorphic references
+ * (`entity_labels`, `comments`, `sharelinks`) to the deleted rows.
  */
 export async function deleteSelected(
   entityType: LabelTarget,
@@ -572,7 +572,7 @@ export async function deleteSelected(
 ): Promise<number[]> {
   return db.transaction(async (tx) => {
     const ids = (await deleteRows(tx)).map((row) => row.id);
-    await clearEntityLabels(tx, entityType, ids);
+    await cleanupDeletedEntities(tx, entityType, ids);
     return ids;
   });
 }

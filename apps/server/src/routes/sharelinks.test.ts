@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { app } from "../app.js";
 import { db } from "../db/index.js";
 import { withProjectPolicyForTest } from "../db/queries/project-policy.js";
+import { comments } from "../db/schema/comments.js";
 import { sharelinks } from "../db/schema/sharelinks.js";
 import { trackAudios, tracks } from "../db/schema/tracks.js";
 import {
@@ -11,6 +12,7 @@ import {
   cookieHeaders,
   setupSuite,
   signInAsGuest,
+  testImage,
 } from "../test/fixtures.js";
 import {
   restoreInstancePolicy,
@@ -39,9 +41,13 @@ const {
   owner,
   requireProject,
   request,
+  requestAs,
   mkTrack,
   mkCollection,
+  mkSession,
+  throwawayProject,
   uploadAsset,
+  uploadTypedAsset,
   uploadImage,
 } = suite;
 
@@ -567,6 +573,115 @@ describe("share links", () => {
     ]);
   });
 
+  it("isolates private sharelink reply threads, rejects depth-2 replies, and checks revoked/expired tokens before commentId", async () => {
+    requireProject();
+    const { trackId, trackAudioId } = await mkSharedTrack("Private Isolation");
+    const { token } = await mkShare(trackId, { privateComments: true });
+    const guestA = await signInAsGuest();
+    const guestB = await signInAsGuest();
+
+    const postShare = (cookie: string, content: string, parentId?: number) =>
+      app.request(`${baseUrl}/share/${token}/comments`, {
+        method: "POST",
+        headers: cookieHeaders(cookie),
+        body: JSON.stringify({ trackAudioId, content, parentId }),
+      });
+
+    // Guest A creates a root comment, owner replies to it, Guest A replies to their own root.
+    const rootRes = await postShare(guestA, "Guest A root");
+    expect(rootRes.status).toBe(201);
+    const rootId = (await rootRes.json()).id as number;
+
+    const ownerReplyRes = await postShare(owner.cookie, "Owner reply", rootId);
+    expect(ownerReplyRes.status).toBe(201);
+    const ownerReplyId = (await ownerReplyRes.json()).id as number;
+
+    const guestAReplyRes = await postShare(guestA, "Guest A follow-up", rootId);
+    expect(guestAReplyRes.status).toBe(201);
+
+    // Guest B cannot inject replies onto Guest A's root or onto a reply in Guest A's private thread;
+    // both return the same 404 as a nonexistent parentId (no existence oracle).
+    const probeNonexistent = await postShare(
+      guestB,
+      "Probe missing",
+      999999999
+    );
+    const probeRoot = await postShare(guestB, "Injected on root", rootId);
+    const probeReply = await postShare(
+      guestB,
+      "Injected on reply",
+      ownerReplyId
+    );
+    expect(probeNonexistent.status).toBe(404);
+    expect(probeRoot.status).toBe(404);
+    expect(probeReply.status).toBe(404);
+
+    // Depth-2 replies are rejected with 400 on both sharelink and project comment endpoints.
+    const depth2Share = await postShare(
+      guestA,
+      "Depth 2 on share",
+      ownerReplyId
+    );
+    expect(depth2Share.status).toBe(400);
+
+    const depth2Project = await request("owner", "/comments", {
+      method: "POST",
+      body: JSON.stringify({
+        targetType: "track_audio",
+        targetId: trackAudioId,
+        content: "Depth 2 on project",
+        parentId: ownerReplyId,
+      }),
+    });
+    expect(depth2Project.status).toBe(400);
+
+    // Guest A's thread contains only the authorized replies.
+    const threadRes = await app.request(
+      `${baseUrl}/share/${token}/comments?id=${trackAudioId}`,
+      { headers: cookieHeaders(guestA) }
+    );
+    expect(threadRes.status).toBe(200);
+    const thread = (await threadRes.json()) as {
+      id: number;
+      replies: { content: string }[];
+    }[];
+    expect(thread).toHaveLength(1);
+    expect(thread[0]!.replies.map((r) => r.content)).toEqual([
+      "Owner reply",
+      "Guest A follow-up",
+    ]);
+
+    // Revoking the sharelink yields uniform 410 on PATCH/DELETE regardless of commentId existence.
+    const revokeRes = await request("owner", `/share/${token}`, {
+      method: "DELETE",
+    });
+    expect(revokeRes.status).toBe(204);
+
+    const guestC = await signInAsGuest();
+    for (const commentId of [rootId, 999999999]) {
+      const patchRes = await app.request(
+        `${baseUrl}/share/${token}/comments/${commentId}`,
+        {
+          method: "PATCH",
+          headers: cookieHeaders(guestC),
+          body: JSON.stringify({ content: "Edit after revoke" }),
+        }
+      );
+      expect(patchRes.status).toBe(410);
+      expect((await patchRes.json()).code).toBe("revoked");
+
+      const deleteRes = await app.request(
+        `${baseUrl}/share/${token}/comments/${commentId}`,
+        {
+          method: "DELETE",
+          headers: cookieHeaders(guestC),
+        }
+      );
+      expect(deleteRes.status).toBe(410);
+      expect((await deleteRes.json()).code).toBe("revoked");
+    }
+  });
+
   it("streams a share's audio with range support", async () => {
     requireProject();
     const { trackId, trackAudioId } = await mkSharedTrack("Seekable");
@@ -625,6 +740,283 @@ describe("share links", () => {
       "Opener",
       "Real Track Two",
     ]);
+  });
+
+  it("deletes polymorphic sharelinks and orphan comments when deleting or bulk-deleting collections, tracks, sessions, and projects", async () => {
+    requireProject();
+
+    const addComment = async (
+      targetType: "collection" | "track" | "session" | "track_audio",
+      targetId: number,
+      content: string
+    ) => {
+      const res = await request("owner", "/comments", {
+        method: "POST",
+        body: JSON.stringify({ targetType, targetId, content }),
+      });
+      expect(res.status).toBe(201);
+    };
+
+    const countComments = async (
+      targetType: "collection" | "track" | "session" | "track_audio",
+      targetId: number
+    ) =>
+      (
+        await db
+          .select({ id: comments.id })
+          .from(comments)
+          .where(
+            and(
+              eq(comments.targetType, targetType),
+              eq(comments.targetId, targetId)
+            )
+          )
+      ).length;
+
+    const countSharelinks = async (
+      entityType: "collection" | "track",
+      entityId: number
+    ) =>
+      (
+        await db
+          .select({ id: sharelinks.id })
+          .from(sharelinks)
+          .where(
+            and(
+              eq(sharelinks.entityType, entityType),
+              eq(sharelinks.entityId, entityId)
+            )
+          )
+      ).length;
+
+    // 1. Single collection delete invalidates snapshot sharelink across all guest endpoints and cleans comments.
+    const collectionId = await mkCollection("Doomed Collection");
+    const sharedTrack = await mkSharedTrack("Snapshot Track");
+    const cover = await uploadImage("doomed-cover.jpeg");
+    await db
+      .update(tracks)
+      .set({ image: cover.assetPath })
+      .where(eq(tracks.id, sharedTrack.trackId));
+    await request("owner", `/collections/${collectionId}/tracks`, {
+      method: "POST",
+      body: JSON.stringify({ trackId: sharedTrack.trackId, trackNumber: 1 }),
+    });
+    const collSnapRes = await request("owner", "/share/snapshot", {
+      method: "POST",
+      body: JSON.stringify({
+        entityType: "collection",
+        entityId: collectionId,
+        snapshotOverrides: {
+          title: "Frozen Coll",
+          trackAudios: [{ id: sharedTrack.trackAudioId }],
+        },
+      }),
+    });
+    expect(collSnapRes.status).toBe(201);
+    const { token: collToken } = (await collSnapRes.json()) as {
+      token: string;
+    };
+    await addComment("collection", collectionId, "Collection note");
+
+    expect(
+      (
+        await request("owner", `/collections/${collectionId}`, {
+          method: "DELETE",
+        })
+      ).status
+    ).toBe(204);
+    expect((await request("anonymous", `/share/${collToken}`)).status).toBe(
+      404
+    );
+    expect(
+      (
+        await request(
+          "anonymous",
+          `/share/${collToken}/stream?id=${sharedTrack.trackAudioId}`
+        )
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await request(
+          "anonymous",
+          `/share/${collToken}/cover/${sharedTrack.trackAudioId}`
+        )
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await request(
+          "anonymous",
+          `/share/${collToken}/comments?id=${sharedTrack.trackAudioId}`
+        )
+      ).status
+    ).toBe(404);
+    expect(await countSharelinks("collection", collectionId)).toBe(0);
+    expect(await countComments("collection", collectionId)).toBe(0);
+
+    // 2. Bulk collection delete invalidates snapshot sharelink and cleans comments.
+    const bulkCollId = await mkCollection("Bulk Doomed Collection");
+    await request("owner", `/collections/${bulkCollId}/tracks`, {
+      method: "POST",
+      body: JSON.stringify({ trackId: sharedTrack.trackId, trackNumber: 1 }),
+    });
+    const bulkCollSnap = await (
+      await request("owner", "/share/snapshot", {
+        method: "POST",
+        body: JSON.stringify({
+          entityType: "collection",
+          entityId: bulkCollId,
+          snapshotOverrides: {
+            title: "Bulk Frozen",
+            trackAudios: [{ id: sharedTrack.trackAudioId }],
+          },
+        }),
+      })
+    ).json();
+    await addComment("collection", bulkCollId, "Bulk collection note");
+    const bulkCollDel = await request("owner", "/collections/bulk", {
+      method: "DELETE",
+      body: JSON.stringify({
+        projectId: suite.projectId,
+        selection: { ids: [bulkCollId] },
+      }),
+    });
+    expect(bulkCollDel.status).toBe(200);
+    expect(
+      (await request("anonymous", `/share/${bulkCollSnap.token}`)).status
+    ).toBe(404);
+    expect(await countSharelinks("collection", bulkCollId)).toBe(0);
+    expect(await countComments("collection", bulkCollId)).toBe(0);
+
+    // 3. Single and bulk track deletes clean sharelinks, track comments, and track_audio comments.
+    const t1 = await mkSharedTrack("Doomed Track 1");
+    const t1Share = await mkShare(t1.trackId);
+    await addComment("track", t1.trackId, "Track 1 note");
+    await addComment("track_audio", t1.trackAudioId, "Track 1 audio note");
+    expect(
+      (await request("owner", `/tracks/${t1.trackId}`, { method: "DELETE" }))
+        .status
+    ).toBe(204);
+    expect((await request("anonymous", `/share/${t1Share.token}`)).status).toBe(
+      404
+    );
+    expect(await countSharelinks("track", t1.trackId)).toBe(0);
+    expect(await countComments("track", t1.trackId)).toBe(0);
+    expect(await countComments("track_audio", t1.trackAudioId)).toBe(0);
+
+    const t2 = await mkSharedTrack("Doomed Track 2");
+    const t2Share = await mkShare(t2.trackId);
+    await addComment("track", t2.trackId, "Track 2 note");
+    await addComment("track_audio", t2.trackAudioId, "Track 2 audio note");
+    expect(
+      (
+        await request("owner", "/tracks/bulk", {
+          method: "DELETE",
+          body: JSON.stringify({
+            projectId: suite.projectId,
+            selection: { ids: [t2.trackId] },
+          }),
+        })
+      ).status
+    ).toBe(200);
+    expect((await request("anonymous", `/share/${t2Share.token}`)).status).toBe(
+      404
+    );
+    expect(await countSharelinks("track", t2.trackId)).toBe(0);
+    expect(await countComments("track", t2.trackId)).toBe(0);
+    expect(await countComments("track_audio", t2.trackAudioId)).toBe(0);
+
+    // 4. Single and bulk session deletes clean session comments.
+    const { id: s1 } = await mkSession({ name: "Doomed Session 1" });
+    const { id: s2 } = await mkSession({ name: "Doomed Session 2" });
+    await addComment("session", s1, "Session 1 note");
+    await addComment("session", s2, "Session 2 note");
+    expect(
+      (await request("owner", `/sessions/${s1}`, { method: "DELETE" })).status
+    ).toBe(204);
+    expect(await countComments("session", s1)).toBe(0);
+    expect(
+      (
+        await request("owner", "/sessions/bulk", {
+          method: "DELETE",
+          body: JSON.stringify({
+            projectId: suite.projectId,
+            selection: { ids: [s2] },
+          }),
+        })
+      ).status
+    ).toBe(200);
+    expect(await countComments("session", s2)).toBe(0);
+
+    // 5. Project delete cleans sharelinks for its tracks and collections.
+    const doomed = await throwawayProject("Doomed Share Project");
+    const asDoomedOwner = (path: string, init?: RequestInit) =>
+      requestAs(doomed.owner, path, init);
+    const projTrackRes = await asDoomedOwner("/tracks", {
+      method: "POST",
+      body: JSON.stringify({ title: "Project Track", projectId: doomed.id }),
+    });
+    expect(projTrackRes.status).toBe(201);
+    const projTrackId = (await projTrackRes.json()).id as number;
+    const projCollRes = await asDoomedOwner("/collections", {
+      method: "POST",
+      body: JSON.stringify({ title: "Project Coll", projectId: doomed.id }),
+    });
+    expect(projCollRes.status).toBe(201);
+    const projCollId = (await projCollRes.json()).id as number;
+    const projAsset = await uploadTypedAsset(
+      "proj-track.jpeg",
+      "image/jpeg",
+      await testImage(),
+      doomed.owner.cookie,
+      doomed.id
+    );
+    const [projAudio] = await db
+      .insert(trackAudios)
+      .values({
+        trackId: projTrackId,
+        assetId: projAsset.id,
+        version: 1,
+        isPrimary: true,
+      })
+      .returning({ id: trackAudios.id });
+    await asDoomedOwner(`/collections/${projCollId}/tracks`, {
+      method: "POST",
+      body: JSON.stringify({ trackId: projTrackId, trackNumber: 1 }),
+    });
+    const projTrackShare = await (
+      await asDoomedOwner("/share/connected", {
+        method: "POST",
+        body: JSON.stringify({ entityType: "track", entityId: projTrackId }),
+      })
+    ).json();
+    const projCollShare = await (
+      await asDoomedOwner("/share/snapshot", {
+        method: "POST",
+        body: JSON.stringify({
+          entityType: "collection",
+          entityId: projCollId,
+          snapshotOverrides: {
+            title: "Project Coll Snap",
+            trackAudios: [{ id: projAudio!.id }],
+          },
+        }),
+      })
+    ).json();
+
+    expect(
+      (await asDoomedOwner(`/projects/${doomed.id}`, { method: "DELETE" }))
+        .status
+    ).toBe(204);
+    expect(
+      (await request("anonymous", `/share/${projTrackShare.token}`)).status
+    ).toBe(404);
+    expect(
+      (await request("anonymous", `/share/${projCollShare.token}`)).status
+    ).toBe(404);
+    expect(await countSharelinks("track", projTrackId)).toBe(0);
+    expect(await countSharelinks("collection", projCollId)).toBe(0);
   });
 });
 

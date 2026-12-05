@@ -71,18 +71,25 @@ export async function projectIdForComment(commentId: number) {
 }
 
 /**
- * A reply hangs under a comment on the same entity. Anything else — a parent on
- * a different target, in a different project, or gone — is not a thread this
- * comment can join, and is refused the same way a missing parent is so the
- * error says nothing about another project's comments.
+ * A reply hangs under a top-level comment on the same entity. Anything else —
+ * a parent on a different target, in a different project, outside the caller's
+ * private share thread, or gone — is refused the same way a missing parent is
+ * so the error says nothing about inaccessible comments. Replying to a reply
+ * is refused with 400 since threads are one level deep.
  */
 async function assertReplyParent(
   parentId: number,
   targetType: CommentTarget,
-  targetId: number
+  targetId: number,
+  privateRootUserId?: string
 ) {
   const [parent] = await db
-    .select({ targetType: comments.targetType, targetId: comments.targetId })
+    .select({
+      targetType: comments.targetType,
+      targetId: comments.targetId,
+      parentId: comments.parentId,
+      userId: comments.userId,
+    })
     .from(comments)
     .where(eq(comments.id, parentId));
 
@@ -95,18 +102,42 @@ async function assertReplyParent(
       message: "Parent comment not found on this target",
     });
   }
+
+  if (privateRootUserId !== undefined) {
+    let rootUserId = parent.userId;
+    if (parent.parentId != null) {
+      const [root] = await db
+        .select({ userId: comments.userId })
+        .from(comments)
+        .where(eq(comments.id, parent.parentId));
+      rootUserId = root?.userId ?? null;
+    }
+    if (rootUserId !== privateRootUserId) {
+      throw new HTTPException(404, {
+        message: "Parent comment not found on this target",
+      });
+    }
+  }
+
+  if (parent.parentId != null) {
+    throw new HTTPException(400, {
+      message: "Replies cannot be nested more than one level deep",
+    });
+  }
 }
 
 export async function createComment(
   comment: Omit<NewComment, "projectId">,
   actor: CommentWriter,
-  projectId: number
+  projectId: number,
+  options?: { privateRootUserId?: string }
 ) {
   if (comment.parentId != null) {
     await assertReplyParent(
       comment.parentId,
       comment.targetType,
-      comment.targetId
+      comment.targetId,
+      options?.privateRootUserId
     );
   }
 

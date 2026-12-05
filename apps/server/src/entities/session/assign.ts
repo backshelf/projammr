@@ -7,10 +7,8 @@ import {
   isStatusUsable,
   notInProject,
 } from "../../db/queries/authorization.js";
-import {
-  clearEntityLabels,
-  linkLabelsInProject,
-} from "../../db/queries/labels.js";
+import { linkLabelsInProject } from "../../db/queries/labels.js";
+import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
 import {
   assertLevelsInProject,
   withDefaultLevel,
@@ -373,7 +371,7 @@ export async function unassignSession(
       before.trackId === candidateTrack.id &&
       (await isTrackPristine(tx, candidateTrack, defaultLabelIds))
     ) {
-      await clearEntityLabels(tx, "track", candidateTrack.id);
+      await cleanupDeletedEntities(tx, "track", candidateTrack.id);
       await tx.delete(tracks).where(eq(tracks.id, candidateTrack.id));
       trackRemoved = true;
       removedTrackId = candidateTrack.id;

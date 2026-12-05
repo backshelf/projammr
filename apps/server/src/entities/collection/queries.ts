@@ -37,11 +37,11 @@ import {
   withFieldValues,
 } from "../../db/queries/custom-fields.js";
 import {
-  clearEntityLabels,
   getEntityLabels,
   getEntityLabelsBatch,
   linkLabelsInProject,
 } from "../../db/queries/labels.js";
+import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
 import {
   type BulkSelection,
   deleteSelected,
@@ -545,7 +545,7 @@ export async function deleteCollection(
   collectionId: number
 ): Promise<Collection> {
   return db.transaction(async (tx) => {
-    await clearEntityLabels(tx, "collection", collectionId);
+    await cleanupDeletedEntities(tx, "collection", collectionId);
     const [result] = await tx
       .delete(collections)
       .where(eq(collections.id, collectionId))
