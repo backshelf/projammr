@@ -1,6 +1,7 @@
 "use client";
 
 import { NoteEditor } from "@/components/notebook/NoteEditor";
+import { DeferredLyricsGate } from "@/components/track/DeferredLyricsGate";
 import { LinkNoteAction } from "@/components/track/LinkNoteAction";
 import { useProjectRole } from "@/hooks/use-project-role";
 import type { NoteDetail } from "@workspace/api/api";
@@ -40,29 +41,33 @@ export function TrackLyricsEditor({
       }
     >
       <Arrive>
-        <NoteEditor
-          {...source}
-          surface={"track"}
-          layout={({ status, menu, editor }) => (
-            <CollapsibleSection
-              label={"LYRICS"}
-              prominence={"primary"}
-              keepMounted
-              action={
-                <div className={"flex items-center gap-2"}>
-                  {author && (
-                    <span className={"text-micro text-ink-soft"}>{author}</span>
-                  )}
-                  {!note && <LinkNoteAction trackId={trackId} />}
-                  {status}
-                  {menu}
-                </div>
-              }
-            >
-              {editor}
-            </CollapsibleSection>
-          )}
-        />
+        <DeferredLyricsGate>
+          <NoteEditor
+            {...source}
+            surface={"track"}
+            layout={({ status, menu, editor }) => (
+              <CollapsibleSection
+                label={"LYRICS"}
+                prominence={"primary"}
+                keepMounted
+                action={
+                  <div className={"flex items-center gap-2"}>
+                    {author && (
+                      <span className={"text-micro text-ink-soft"}>
+                        {author}
+                      </span>
+                    )}
+                    {!note && <LinkNoteAction trackId={trackId} />}
+                    {status}
+                    {menu}
+                  </div>
+                }
+              >
+                {editor}
+              </CollapsibleSection>
+            )}
+          />
+        </DeferredLyricsGate>
       </Arrive>
     </EmptySection>
   );

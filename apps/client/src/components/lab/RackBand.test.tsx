@@ -29,4 +29,21 @@ describe("RackBand", () => {
     fireEvent.change(hz, { target: { value: "2500" } });
     expect(onChange).toHaveBeenCalledWith({ hz: 2500 });
   });
+
+  it("sets a readable min-w-24 floor on the filter select trigger and allows wrapping in narrow containers", () => {
+    const { container } = render(
+      <RackBand
+        index={0}
+        band={{ kind: "highShelf", hz: 8000, gainDb: 2, q: 0.7 }}
+        onChange={mock()}
+      />
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Band 1 filter" });
+    expect(trigger.className).toContain("min-w-24");
+    expect(trigger.className).not.toContain("min-w-0");
+    expect((container.firstElementChild as HTMLElement).className).toContain(
+      "flex-wrap"
+    );
+  });
 });

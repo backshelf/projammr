@@ -637,6 +637,54 @@ describe("TrackStudioDrawer", () => {
     expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
   });
 
+  it("starts saves and commits fetches in parallel with session and branches instead of waiting for Effect 1", async () => {
+    let resolveSession!: (v: GetSession) => void;
+    let resolveBranches!: (v: SessionBranch[]) => void;
+    getSessionMock.mockImplementationOnce(
+      () => new Promise<GetSession>((r) => (resolveSession = r))
+    );
+    getSessionBranchesMock.mockImplementationOnce(
+      () => new Promise<SessionBranch[]>((r) => (resolveBranches = r))
+    );
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+
+      await waitFor(() => {
+        expect(getSessionMock).toHaveBeenCalledTimes(1);
+      });
+      // Saves and commits must already be in flight before session/branches settle.
+      expect(getSessionSavesMock).toHaveBeenCalledTimes(1);
+      expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveSession(SESSION_DETAIL);
+        resolveBranches([
+          {
+            id: 1,
+            name: "main",
+            headCommitHash: "deadbeef1234",
+            isCurrent: true,
+            lastCommitAt: "2026-09-14T10:05:00.000Z",
+            lastSaveAt: "2026-09-14T10:00:00.000Z",
+            commitCount: 1,
+            saveCount: 3,
+          },
+        ]);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("128 BPM")).toBeTruthy();
+      });
+      // Resolving session/branches on the same branch must not duplicate saves/commits.
+      expect(getSessionSavesMock).toHaveBeenCalledTimes(1);
+      expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
+    } finally {
+      getSessionMock.mockImplementation(async () => SESSION_DETAIL);
+      getSessionBranchesMock.mockImplementation(async () => []);
+    }
+  });
+
   it("lazy-loads project samples on Gear & Samples tab", async () => {
     renderDrawer({ search: "studio=gear&session=812" });
 

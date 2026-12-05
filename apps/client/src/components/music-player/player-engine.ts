@@ -621,6 +621,8 @@ export function createAudioEngine(
     compareB.pause();
     compareB.removeAttribute("src");
     compareB = null;
+    compareBAssetId = null;
+    compareActive = "a";
   };
 
   const compare: CompareControls = {
@@ -661,6 +663,8 @@ export function createAudioEngine(
       if (keep === "b") {
         compareB = null;
         assetId = compareBAssetId;
+        compareBAssetId = null;
+        compareActive = "a";
         const { el } = primary;
         el.src = b.src;
         el.currentTime = b.currentTime;
@@ -678,6 +682,10 @@ export function createAudioEngine(
   return {
     load: (source) => {
       endTail(true);
+      if (compareB) {
+        dropCompareB();
+        syncMuted();
+      }
       assetId = source.assetId;
       primary.el.src = source.src;
       primary.el.load();
@@ -690,7 +698,10 @@ export function createAudioEngine(
       primary.el.pause();
       primary.el.removeAttribute("src");
       primary.el.load();
-      dropCompareB();
+      if (compareB) {
+        dropCompareB();
+        syncMuted();
+      }
     },
     seek: (seconds) => {
       endTail(true);

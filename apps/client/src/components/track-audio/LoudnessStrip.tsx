@@ -19,6 +19,15 @@ import { MAX_BARS } from "@workspace/ui/lib/waveform-bars";
 import { useId, useMemo } from "react";
 
 const FIXED_GRID_LUFS = [-6, -24] as const;
+const LABEL_MIN_Y = 10;
+const LABEL_MAX_Y = 90;
+// Minimum vertical separation (% of strip height) between a fixed gridline
+// label and the viewer reference label so 11px `text-micro` numerals never
+// overlap on the 56px (`h-14`) phone strip.
+const MIN_LABEL_GAP_PCT = 22;
+
+const clampLabelY = (y: number) =>
+  Math.min(LABEL_MAX_Y, Math.max(LABEL_MIN_Y, y));
 
 /**
  * The short-term loudness curve turned sideways: a vertical `--art` gradient
@@ -48,15 +57,17 @@ export function LoudnessStrip({
   const referenceY = (1 - loudnessStripReference(loudnessReferenceLufs)) * 100;
 
   const gridStops = useMemo(() => {
+    const refLabelY = clampLabelY(referenceY);
     const stops: { lufs: number; isRef: boolean; y: number }[] = [
       { lufs: loudnessReferenceLufs, isRef: true, y: referenceY },
     ];
     for (const lufs of FIXED_GRID_LUFS) {
-      if (Math.abs(lufs - loudnessReferenceLufs) >= 1) {
+      const y = (1 - loudnessStripReference(lufs)) * 100;
+      if (Math.abs(clampLabelY(y) - refLabelY) >= MIN_LABEL_GAP_PCT) {
         stops.push({
           lufs,
           isRef: false,
-          y: (1 - loudnessStripReference(lufs)) * 100,
+          y,
         });
       }
     }
@@ -157,7 +168,7 @@ export function LoudnessStrip({
           <span
             key={stop.lufs}
             className="absolute right-0 -translate-y-1/2 text-micro/none text-ink-faint tabular-nums"
-            style={{ top: `${Math.min(90, Math.max(10, stop.y))}%` }}
+            style={{ top: `${clampLabelY(stop.y)}%` }}
           >
             {Number.isInteger(stop.lufs)
               ? stop.lufs === 0

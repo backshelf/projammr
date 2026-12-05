@@ -119,6 +119,8 @@ const makeAudio = (
 
 const AUDIO = makeAudio();
 let selectedAudio = AUDIO;
+let mockComments: unknown[] = [{ id: 1, resolvedAt: "2026-09-02T00:00:00Z" }];
+let mockCommentsOpen = false;
 
 mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => ({
@@ -126,13 +128,15 @@ mock.module("@/components/track-audio/TrackAudioContext", () => ({
     primaryAudio: selectedAudio,
     selected: selectedAudio,
     setSelectedAudioId: mock(),
-    comments: [{ id: 1, resolvedAt: "2026-09-02T00:00:00Z" }],
+    comments: mockComments,
     commentMarks: [],
     reloadComments: mock(),
     registerScrollTarget: mock(),
     scrollToComment: mock(),
-    commentsOpen: false,
-    setCommentsOpen: mock(),
+    commentsOpen: mockCommentsOpen,
+    setCommentsOpen: (open: boolean) => {
+      mockCommentsOpen = open;
+    },
   }),
 }));
 
@@ -177,6 +181,8 @@ function Wrapper({ children }: { children: ReactNode }) {
 afterEach(() => {
   cleanup();
   selectedAudio = AUDIO;
+  mockComments = [{ id: 1, resolvedAt: "2026-09-02T00:00:00Z" }];
+  mockCommentsOpen = false;
   playAt.mockClear();
   endCompare.mockClear();
   playNext.mockClear();
@@ -243,5 +249,49 @@ describe("TrackAudioSection", () => {
       "— mix-v1.flac — Choose a version"
     );
     expect(missingTrigger.textContent).toBe("— mix-v1.flac");
+  });
+
+  it("adds a title tooltip and min-w-28 floor on the selected version filename so it never crushes", () => {
+    selectedAudio = makeAudio({
+      asset: {
+        ...AUDIO.asset,
+        name: "wantugone 0212 glitches.flac",
+      },
+    });
+    render(<TrackAudioSection trackId={10} title="Nightfall" artists={[]} />, {
+      wrapper: Wrapper,
+    });
+
+    const filename = screen.getByText("wantugone 0212 glitches.flac");
+    expect(filename.getAttribute("title")).toBe("wantugone 0212 glitches.flac");
+    expect(filename.className).toContain("min-w-28");
+    expect(filename.className).toContain("truncate");
+  });
+
+  it("wires playAt into AudioCommentPanel so timecode stamps work before the version is loaded", async () => {
+    mockCommentsOpen = true;
+    mockComments = [
+      {
+        id: 22,
+        content: "Vocal bright here",
+        positionMs: 112_000,
+        createdAt: "2026-09-02T00:00:00Z",
+        updatedAt: "2026-09-02T00:00:00Z",
+        resolvedAt: null,
+        resolver: null,
+        user: { id: "u1", name: "Alex", image: null },
+        viewerCan: { amend: false, resolve: false },
+        replies: [],
+      },
+    ];
+
+    render(<TrackAudioSection trackId={10} title="Nightfall" artists={[]} />, {
+      wrapper: Wrapper,
+    });
+
+    const stamp = await screen.findByRole("button", { name: /1:52/ });
+    fireEvent.click(stamp);
+    expect(playAt).toHaveBeenCalledTimes(1);
+    expect(playAt.mock.calls[0]?.[1]).toBe(112);
   });
 });

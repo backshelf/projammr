@@ -978,8 +978,9 @@ export function createPlayerStore({
     // a queue change, or a seek while side B is the one being heard.
     const seekInPlace = src === loadedSrc && position !== null;
     if (compare && !(seekInPlace && compare.active === "a")) {
+      const endOn = compareEngine(compare);
       clearCompare();
-      engine.lab.compare.end("a");
+      endOn.end("a");
       syncLab();
     }
 

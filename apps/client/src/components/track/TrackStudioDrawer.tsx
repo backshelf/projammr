@@ -168,6 +168,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useTransition,
 } from "react";
@@ -290,12 +291,20 @@ export function TrackStudioDrawer({
   );
   const [saves, setSaves] = useState<SessionSave[]>([]);
   const [commits, setCommits] = useState<SessionCommit[]>([]);
-  const [allBranchCommits, setAllBranchCommits] = useState<SessionCommit[]>([]);
+  const [allBranchCommitsState, setAllBranchCommitsState] = useState<{
+    sessionId: number;
+    commits: SessionCommit[];
+  } | null>(null);
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [projectSamples, setProjectSamples] = useState<
     SampleUsage[] | undefined
   >(undefined);
   const [loadedSaves, setLoadedSaves] = useState<{
+    sessionId: number;
+    branch: string;
+    full: boolean;
+  } | null>(null);
+  const loadedSavesRef = useRef<{
     sessionId: number;
     branch: string;
     full: boolean;
@@ -411,96 +420,92 @@ export function TrackStudioDrawer({
     };
   }, [open, activeSessionId]);
 
-  // Load the overview slice (100 saves / FIRST_COMMITS) on overview/gear, or
-  // upgrade once to full history + all-branch commits when History is opened.
+  const needFullHistory = activeTab === "history";
+  const savesLimit = needFullHistory
+    ? HISTORY_SAVES_LIMIT
+    : requestedBranch?.trim()
+      ? OVERVIEW_SAVES_LIMIT
+      : 8;
+
+  // Load saves and branch commits in parallel with session detail / branches.
+  // Overview loads 8 saves on the default branch (100 when a specific branch
+  // is requested), upgrading once to full history (500) when History opens.
   useEffect(() => {
-    if (
-      !open ||
-      activeSessionId == null ||
-      session == null ||
-      loadedBranchesFor !== activeSessionId
-    ) {
-      return;
-    }
-    const needFull = activeTab === "history";
+    if (!open || activeSessionId == null) return;
+    const prevLoaded = loadedSavesRef.current;
     const alreadyLoaded =
-      loadedSaves?.sessionId === activeSessionId &&
-      loadedSaves.branch === activeBranchName &&
-      (!needFull || loadedSaves.full);
+      prevLoaded?.sessionId === activeSessionId &&
+      prevLoaded.branch === activeBranchName &&
+      (!needFullHistory || prevLoaded.full);
     if (alreadyLoaded) return;
 
     let cancelled = false;
-    const limit = needFull ? MOST_COMMITS : FIRST_COMMITS;
-    const isViewingCurrent =
-      !activeBranch ||
-      activeBranch.isCurrent ||
-      (session.currentBranchName != null &&
-        activeBranch.name === session.currentBranchName);
-    const savesLimit = needFull
-      ? HISTORY_SAVES_LIMIT
-      : isViewingCurrent
-        ? 8
-        : OVERVIEW_SAVES_LIMIT;
-    const needAllBranches = needFull && sessionBranches.length > 1;
+    const limit = needFullHistory ? MOST_COMMITS : FIRST_COMMITS;
     void Promise.all([
       clientGetSessionSaves(activeSessionId, savesLimit),
       clientGetSessionCommits(activeSessionId, {
         branch: activeBranchName,
         limit,
       }),
-      needAllBranches
-        ? clientGetSessionCommits(activeSessionId, { limit })
-        : Promise.resolve(null),
-    ]).then(([savesRes, commitsRes, allCommitsRes]) => {
+    ]).then(([savesRes, commitsRes]) => {
       if (cancelled) return;
+      const latestLoaded = loadedSavesRef.current;
       setSaves((prev) =>
         !isActionError(savesRes)
           ? savesRes
-          : loadedSaves?.sessionId === activeSessionId
+          : latestLoaded?.sessionId === activeSessionId
             ? prev
             : EMPTY_SAVES
       );
       setCommits((prev) =>
         !isActionError(commitsRes)
           ? commitsRes
-          : loadedSaves?.sessionId === activeSessionId &&
-              loadedSaves.branch === activeBranchName
+          : latestLoaded?.sessionId === activeSessionId &&
+              latestLoaded.branch === activeBranchName
             ? prev
             : EMPTY_COMMITS
       );
-      if (allCommitsRes !== null) {
-        setAllBranchCommits((prev) =>
-          !isActionError(allCommitsRes)
-            ? allCommitsRes
-            : loadedSaves?.sessionId === activeSessionId
-              ? prev
-              : EMPTY_COMMITS
-        );
-      } else if (needFull) {
-        setAllBranchCommits(
-          !isActionError(commitsRes) ? commitsRes : EMPTY_COMMITS
-        );
-      }
-      setLoadedSaves({
+      const nextLoaded = {
         sessionId: activeSessionId,
         branch: activeBranchName,
-        full: needFull,
-      });
+        full: needFullHistory,
+      };
+      loadedSavesRef.current = nextLoaded;
+      setLoadedSaves(nextLoaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [
-    open,
-    activeTab,
-    activeSessionId,
-    activeBranchName,
-    activeBranch,
-    session,
-    sessionBranches.length,
-    loadedBranchesFor,
-    loadedSaves,
-  ]);
+  }, [open, activeSessionId, activeBranchName, needFullHistory, savesLimit]);
+
+  // Multi-branch sessions fetch all-branch commits once on History for the branch graph.
+  const needAllBranches =
+    open &&
+    needFullHistory &&
+    activeSessionId != null &&
+    sessionBranches.length > 1;
+  useEffect(() => {
+    if (!needAllBranches || activeSessionId == null) return;
+    if (allBranchCommitsState?.sessionId === activeSessionId) return;
+
+    let cancelled = false;
+    void clientGetSessionCommits(activeSessionId, { limit: MOST_COMMITS }).then(
+      (allCommitsRes) => {
+        if (cancelled) return;
+        setAllBranchCommitsState((prev) => ({
+          sessionId: activeSessionId,
+          commits: !isActionError(allCommitsRes)
+            ? allCommitsRes
+            : prev?.sessionId === activeSessionId
+              ? prev.commits
+              : EMPTY_COMMITS,
+        }));
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [needAllBranches, activeSessionId, allBranchCommitsState?.sessionId]);
 
   // Lazy load project samples when Gear & Samples tab opens.
   useEffect(() => {
@@ -629,13 +634,19 @@ export function TrackStudioDrawer({
   const sessionCommits = savesReady ? commits : EMPTY_COMMITS;
   const sessionAllCommits =
     loadedSaves?.sessionId === activeSessionId && loadedSaves.full
-      ? allBranchCommits
+      ? sessionBranches.length > 1
+        ? allBranchCommitsState?.sessionId === activeSessionId
+          ? allBranchCommitsState.commits
+          : EMPTY_COMMITS
+        : sessionCommits
       : EMPTY_COMMITS;
   const loadingHistory =
     open &&
     activeTab === "history" &&
     activeSessionId != null &&
-    !(savesReady && loadedSaves.full);
+    (!(savesReady && loadedSaves.full) ||
+      (sessionBranches.length > 1 &&
+        allBranchCommitsState?.sessionId !== activeSessionId));
   const dawDisplayName =
     session?.dawName ??
     session?.daw ??
@@ -1336,6 +1347,7 @@ export function TrackStudioDrawer({
                             }}
                             historyHref={currentHref}
                             now={nowIso}
+                            shallow
                           />
 
                           {historyData.showBranchGraph && (

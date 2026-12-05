@@ -133,7 +133,8 @@ export function DownloadAssetDialog({
   const [convertFormatLabel, setConvertFormatLabel] = useState("");
   const { job: convertJob, hasTrackedJob } = useTrackedJob(
     convertRequest?.jobId,
-    convertRequest?.requestId
+    convertRequest?.requestId,
+    { bypassLinger: true }
   );
   const outcome = convertRequest != null ? convertOutcome(convertJob) : null;
   const converting = isConvertRequestRunning(outcome, hasTrackedJob);

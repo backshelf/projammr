@@ -23,8 +23,9 @@ mock.module("@/actions/comments", () => ({
 }));
 mock.module("sonner", () => ({ toast: { error: mock() } }));
 
+let currentAssetId = 9;
 mock.module("@/components/music-player/player-hooks", () => ({
-  useCurrentAssetId: () => 9,
+  useCurrentAssetId: () => currentAssetId,
   useMusicPlayerStore: () => ({ getProgress: () => 0 }),
   usePlayerActions: () => ({ seek: mock() }),
   useCurrentTrack: () => null,
@@ -33,12 +34,13 @@ mock.module("@/components/music-player/player-hooks", () => ({
 }));
 
 let hasSelected = true;
+let panelComments: unknown[] = [];
 mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => {
     const [commentsOpen, setCommentsOpen] = useState(false);
     return {
       selected: hasSelected ? { id: 5, assetId: 9, version: 1 } : null,
-      comments: [],
+      comments: panelComments,
       reloadComments: () => {},
       registerScrollTarget: () => {},
       commentsOpen,
@@ -64,6 +66,8 @@ function setViewportWidth(width: number) {
 afterEach(() => {
   cleanup();
   hasSelected = true;
+  currentAssetId = 9;
+  panelComments = [];
   setViewportWidth(originalWidth);
 });
 
@@ -74,11 +78,17 @@ const backend = {
   remove: mock(),
 } as unknown as CommentBackend;
 
-function renderPage({ withProvider = true } = {}) {
+function renderPage({
+  withProvider = true,
+  onSeek,
+}: {
+  withProvider?: boolean;
+  onSeek?: (positionMs: number) => void;
+} = {}) {
   const panel = (
     <PoliciesProvider policies={DEFAULT_POLICIES}>
       <CommentBackendProvider backend={backend}>
-        <AudioCommentPanel />
+        <AudioCommentPanel onSeek={onSeek} />
       </CommentBackendProvider>
     </PoliciesProvider>
   );
@@ -127,6 +137,31 @@ describe("the open popover", () => {
       name: "Comments on v1",
     });
     expect(dialog.getAttribute("data-side")).toBe("bottom");
+  });
+
+  it("shows clickable timecode stamps when the version is not loaded if onSeek is supplied", async () => {
+    currentAssetId = 999;
+    panelComments = [
+      {
+        id: 11,
+        content: "Snare hits late",
+        positionMs: 112_000,
+        createdAt: "2026-09-02T00:00:00Z",
+        updatedAt: "2026-09-02T00:00:00Z",
+        resolvedAt: null,
+        resolver: null,
+        user: { id: "u1", name: "Alex", image: null },
+        viewerCan: { amend: false, resolve: false },
+        replies: [],
+      },
+    ];
+    const onSeek = mock();
+    renderPage({ onSeek });
+
+    fireEvent.click(screen.getByRole("button", { name: /1 comment on v1/i }));
+    const stamp = await screen.findByRole("button", { name: /1:52/ });
+    fireEvent.click(stamp);
+    expect(onSeek).toHaveBeenCalledWith(112_000);
   });
 });
 

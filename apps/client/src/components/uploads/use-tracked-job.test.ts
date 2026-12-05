@@ -120,4 +120,16 @@ describe("presentedTrackedJob", () => {
       })
     ).toBe(failed);
   });
+
+  it("keeps a directly read finished job past LINGER_MS when bypassLinger is enabled", () => {
+    const done = { ...job, status: "done", finishedAt } as Job;
+    expect(
+      presentedTrackedJob({
+        liveJob: undefined,
+        fetchedJob: done,
+        now: finished + LINGER_MS + 10_000,
+        bypassLinger: true,
+      })
+    ).toBe(done);
+  });
 });

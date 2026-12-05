@@ -40,65 +40,69 @@ export function RackBand({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2">
-      <span
-        className={cn(LABEL, "w-4 shrink-0 text-center text-ink-faint")}
-        aria-hidden
-      >
-        {index + 1}
-      </span>
-      <Select
-        value={band.kind}
-        items={EQ_FILTER_ITEMS}
-        disabled={disabled}
-        onValueChange={(kind) => onChange({ kind: kind as EqFilter })}
-      >
-        <SelectTrigger
-          className={cn("min-w-0 flex-1", FIELD)}
-          aria-label={`Band ${index + 1} filter`}
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      <div className="flex flex-1 items-center gap-2">
+        <span
+          className={cn(LABEL, "w-4 shrink-0 text-center text-ink-faint")}
+          aria-hidden
         >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {EQ_FILTER_ITEMS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Input
-        type="number"
-        aria-label={`Band ${index + 1} frequency in hertz`}
-        className={cn("w-20 phone:w-16", FIELD)}
-        value={Math.round(band.hz)}
-        min={HZ_RANGE.min}
-        max={HZ_RANGE.max}
-        disabled={disabled}
-        onChange={(e) => onChange({ hz: Number(e.target.value) })}
-      />
-      <Input
-        type="number"
-        aria-label={`Band ${index + 1} gain in decibels`}
-        className={cn(RACK_VALUE_WIDTH, FIELD)}
-        value={band.gainDb}
-        step={0.5}
-        min={GAIN_RANGE.min}
-        max={GAIN_RANGE.max}
-        disabled={disabled || isPassFilter(band.kind)}
-        onChange={(e) => onChange({ gainDb: Number(e.target.value) })}
-      />
-      <Input
-        type="number"
-        aria-label={`Band ${index + 1} Q`}
-        className={cn(RACK_VALUE_WIDTH, FIELD)}
-        value={band.q}
-        step={0.1}
-        min={Q_RANGE.min}
-        max={Q_RANGE.max}
-        disabled={disabled}
-        onChange={(e) => onChange({ q: Number(e.target.value) })}
-      />
+          {index + 1}
+        </span>
+        <Select
+          value={band.kind}
+          items={EQ_FILTER_ITEMS}
+          disabled={disabled}
+          onValueChange={(kind) => onChange({ kind: kind as EqFilter })}
+        >
+          <SelectTrigger
+            className={cn("min-w-24 flex-1", FIELD)}
+            aria-label={`Band ${index + 1} filter`}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {EQ_FILTER_ITEMS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Input
+          type="number"
+          aria-label={`Band ${index + 1} frequency in hertz`}
+          className={cn("w-20 phone:w-16", FIELD)}
+          value={Math.round(band.hz)}
+          min={HZ_RANGE.min}
+          max={HZ_RANGE.max}
+          disabled={disabled}
+          onChange={(e) => onChange({ hz: Number(e.target.value) })}
+        />
+        <Input
+          type="number"
+          aria-label={`Band ${index + 1} gain in decibels`}
+          className={cn(RACK_VALUE_WIDTH, FIELD)}
+          value={band.gainDb}
+          step={0.5}
+          min={GAIN_RANGE.min}
+          max={GAIN_RANGE.max}
+          disabled={disabled || isPassFilter(band.kind)}
+          onChange={(e) => onChange({ gainDb: Number(e.target.value) })}
+        />
+        <Input
+          type="number"
+          aria-label={`Band ${index + 1} Q`}
+          className={cn(RACK_VALUE_WIDTH, FIELD)}
+          value={band.q}
+          step={0.1}
+          min={Q_RANGE.min}
+          max={Q_RANGE.max}
+          disabled={disabled}
+          onChange={(e) => onChange({ q: Number(e.target.value) })}
+        />
+      </div>
     </div>
   );
 }

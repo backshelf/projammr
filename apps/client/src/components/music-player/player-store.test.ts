@@ -1574,6 +1574,29 @@ describe("compare mode on a coarse pointer", () => {
     expect(lab.engage).toHaveBeenCalledTimes(1);
     expect(lab.release).toHaveBeenCalledTimes(1);
   });
+
+  it("ends element comparison on track change or seek-while-hearing-B without touching Lab compare", () => {
+    coarse();
+    const { store, lab, compare } = fakeEngine();
+    store.actions.playNow([versionA, trackNext]);
+    store.actions.startCompare(versionB);
+    store.actions.swapCompare();
+
+    store.actions.next();
+    expect(store.getSnapshot().compare).toBeNull();
+    expect(compare.end).toHaveBeenCalledWith("a");
+    expect(lab.compare.end).not.toHaveBeenCalled();
+
+    const onB = fakeEngine();
+    onB.store.actions.playNow([versionA]);
+    onB.store.actions.startCompare(versionB);
+    onB.store.actions.swapCompare();
+    onB.events().duration(120);
+    onB.store.actions.playAt(versionA, 30);
+    expect(onB.store.getSnapshot().compare).toBeNull();
+    expect(onB.compare.end).toHaveBeenCalledWith("a");
+    expect(onB.lab.compare.end).not.toHaveBeenCalled();
+  });
 });
 
 describe("spectrum subscription", () => {
