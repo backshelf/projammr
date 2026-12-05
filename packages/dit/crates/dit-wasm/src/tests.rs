@@ -550,3 +550,119 @@ fn deep_diff_reports_error_codes_for_invalid_inputs() {
         assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
     }
 }
+
+#[test]
+fn dit_free_preserves_last_error_and_daw_index_resolves_registered_daws() {
+    let buf = dit_alloc(16);
+    assert!(!buf.is_null());
+    // Trigger a Malformed error, then free `buf` BEFORE reading `dit_last_error()`.
+    let bad = b"not xml";
+    // SAFETY: `bad` is valid for reads of `bad.len()`.
+    assert_eq!(unsafe { dit_parse(ableton(), bad.as_ptr(), bad.len()) }, 0);
+    // SAFETY: `buf` came from `dit_alloc(16)`.
+    unsafe { dit_free(buf, 16) };
+    assert_eq!(
+        dit_last_error(),
+        ErrorCode::Malformed as u32,
+        "dit_free must not clear LAST_ERROR"
+    );
+
+    // Dynamic DAW index lookup matches registry order and rejects unknown names.
+    let name = b"ableton";
+    // SAFETY: `name` is valid for reads of `name.len()`.
+    assert_eq!(
+        unsafe { dit_daw_index(name.as_ptr(), name.len()) },
+        ableton() as i32
+    );
+    let missing = b"nonexistent-daw";
+    // SAFETY: `missing` is valid for reads of `missing.len()`.
+    assert_eq!(
+        unsafe { dit_daw_index(missing.as_ptr(), missing.len()) },
+        -1
+    );
+    assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
+}
+
+#[test]
+fn deep_diff_suppresses_volatile_blob_changes_when_meta_blob_digests_match() {
+    use dit_core::{LeafEntry, PartEntry, PartKind, TreeObject, encode_tree};
+    use std::collections::BTreeMap;
+
+    let head = b"<AudioTrack Id=\"1\"><Name><EffectiveName Value=\"Synth\"/></Name><DeviceChain><DeviceChain><Devices><PluginDevice><PluginDesc><Vst3PluginInfo><Name Value=\"Serum\"/></Vst3PluginInfo></PluginDesc><ControllerState>";
+    let tail =
+        b"</ControllerState></PluginDevice></Devices></DeviceChain></DeviceChain></AudioTrack>";
+    let head_id = ObjectId::of(ObjectKind::Blob, head);
+    let tail_id = ObjectId::of(ObjectKind::Blob, tail);
+    let blob_a = ObjectId::of(ObjectKind::Blob, b"volatile-blob-a");
+    let blob_b = ObjectId::of(ObjectKind::Blob, b"volatile-blob-b");
+
+    let make_tree = |blob_id: ObjectId| {
+        let tree = TreeObject {
+            parts: vec![PartEntry {
+                kind: PartKind::Track,
+                tag: Some("AudioTrack".into()),
+                id: Some("1".into()),
+                leaves: vec![
+                    LeafEntry {
+                        kind: LeafKind::Text,
+                        tag: None,
+                        object: head_id,
+                    },
+                    LeafEntry {
+                        kind: LeafKind::Blob,
+                        tag: Some("ControllerState".into()),
+                        object: blob_id,
+                    },
+                    LeafEntry {
+                        kind: LeafKind::Text,
+                        tag: None,
+                        object: tail_id,
+                    },
+                ],
+            }],
+        };
+        let body = encode_tree(&tree);
+        (ObjectId::of(ObjectKind::Tree, &body), body)
+    };
+
+    let (tree_a_id, tree_a_body) = make_tree(blob_a);
+    let (tree_b_id, tree_b_body) = make_tree(blob_b);
+    // Pack contains ONLY trees and text leaves (ZERO Blob leaf objects).
+    let pack = encode_pack(&vec![
+        (tree_a_id, ObjectKind::Tree, tree_a_body),
+        (tree_b_id, ObjectKind::Tree, tree_b_body),
+        (head_id, ObjectKind::Blob, head.to_vec()),
+        (tail_id, ObjectKind::Blob, tail.to_vec()),
+    ]);
+
+    let shared_digest = "a".repeat(64);
+    let from_meta = SetMeta {
+        blob_digests: Some(BTreeMap::from([(
+            blob_a.to_string(),
+            shared_digest.clone(),
+        )])),
+        ..SetMeta::default()
+    };
+    let to_meta = SetMeta {
+        blob_digests: Some(BTreeMap::from([(blob_b.to_string(), shared_digest)])),
+        ..SetMeta::default()
+    };
+    let from_json = serde_json::to_vec(&from_meta).unwrap();
+    let to_json = serde_json::to_vec(&to_meta).unwrap();
+
+    let handle = call_deep_diff(
+        ableton(),
+        &pack,
+        &tree_a_id,
+        &tree_b_id,
+        Some(&from_json),
+        Some(&to_json),
+        None,
+    );
+    assert_ne!(handle, 0);
+    let diff: dit_core::DeepDiff = serde_json::from_slice(&take(handle)).unwrap();
+    assert!(
+        diff.tracks.is_empty(),
+        "matching normalized blob_digests must suppress volatile plugin diff in dit.wasm: {diff:?}"
+    );
+}

@@ -36,7 +36,8 @@ pub use deep_diff::{
 };
 pub use diff::{
     Clause, ClauseKind, DetailedDiff, DiffSummary, INITIAL_COMMIT, ScalarChange, SectionChange,
-    TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses, summary_line,
+    TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses,
+    summary_clauses_for_daw, summary_line, summary_line_for_daw,
 };
 pub use materialise::{MaterialiseError, materialise_xml};
 pub use merge::{MergeOutcome, MergeReport, TrackConflict, TrackPick, TrackSideSummary};

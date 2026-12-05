@@ -2448,6 +2448,7 @@ mod tests {
                     plugins: Some(plugins),
                     truncated: Some(false),
                 }),
+                blob_digests: None,
             }
         }
 
@@ -2491,6 +2492,7 @@ mod tests {
                     plugins: None,
                     truncated: Some(false),
                 }),
+                blob_digests: None,
             }
         }
 

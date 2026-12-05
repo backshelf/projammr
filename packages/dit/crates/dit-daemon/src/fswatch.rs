@@ -181,9 +181,9 @@ fn reconcile_roots(inner: &mut WatcherInner, subscribers: &Subscribers) {
     let desired = minimal_roots(&prefixes);
     let mut active = Vec::with_capacity(desired.len());
     for root in &desired {
-        if inner.roots.iter().any(|r| same_path(r, root)) {
-            active.push(root.clone());
-        } else if inner.watcher.watch(root, RecursiveMode::Recursive).is_ok() {
+        if inner.roots.iter().any(|r| same_path(r, root))
+            || inner.watcher.watch(root, RecursiveMode::Recursive).is_ok()
+        {
             active.push(root.clone());
         }
     }

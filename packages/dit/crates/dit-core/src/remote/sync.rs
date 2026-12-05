@@ -21,16 +21,6 @@ use crate::repo::{
 };
 use crate::store::{ObjectId, StoreError};
 
-/// DAW-managed subfolder names (lowercased) whose paths are never materialised
-/// as working sets during `clone` or `pull`.
-const SKIPPED_SUBFOLDERS: &[&str] = &[
-    "backup",
-    "freeze",
-    "recorded",
-    "ableton project info",
-    "samples",
-];
-
 /// Progress updates emitted during `clone`, `fetch` and `pull`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncProgress {
@@ -923,10 +913,7 @@ fn is_safe_set_rel(rel: &str, daw: &dyn Daw) -> bool {
                     return false;
                 };
                 let lower = name.to_lowercase();
-                if lower == ".dit"
-                    || SKIPPED_SUBFOLDERS.contains(&lower.as_str())
-                    || managed.contains(&lower)
-                {
+                if lower == ".dit" || lower == "samples" || managed.contains(&lower) {
                     return false;
                 }
                 count += 1;

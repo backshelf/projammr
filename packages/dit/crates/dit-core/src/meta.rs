@@ -107,6 +107,12 @@ pub struct SetMeta {
     pub daw_version: Option<String>,
     pub sample_paths: Option<Vec<String>>,
     pub structure: Option<SetStructure>,
+    /// Normalized diff digests for `LeafKind::Blob` leaves, keyed by raw leaf `ObjectId` hex.
+    /// Populated at save time via [`crate::Daw::blob_diff_digest`] so web (`dit.wasm`) and
+    /// desktop `deep_diff` suppress identical volatile plugin blob churn without transferring
+    /// raw blob bytes to WASM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob_digests: Option<BTreeMap<String, String>>,
 }
 
 #[cfg(test)]

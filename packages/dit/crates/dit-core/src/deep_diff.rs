@@ -5,14 +5,13 @@
 //! `LeafKind::Blob` leaves are substituted with `blob:<object-id>` markers and
 //! are never fetched from the object store.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::daw::{Daw, PartDiffContext};
 use crate::diff::{
-    PartKey, find_track, group_path, is_track_renumber, keyed, section_name, track_name,
-    track_positions,
+    PartKey, find_track, group_path, keyed, section_name, track_name, track_positions,
 };
 use crate::meta::{SetMeta, TrackKind};
 use crate::store::{ObjectId, ObjectRead, PartEntry, StoreError, read_leaf, read_tree_object};
@@ -242,6 +241,17 @@ pub(crate) fn part_diff_bytes(
     objects: &impl ObjectRead,
     part: &PartEntry,
 ) -> Result<Vec<u8>, StoreError> {
+    part_diff_bytes_with_digests(objects, part, None)
+}
+
+/// Joins a part's masked `Text` leaves into one buffer, substituting each `Blob` leaf with its
+/// precomputed normalized digest from `blob_digests` when available (else its raw `ObjectId`),
+/// without ever reading any `Blob` leaf from `objects`.
+pub(crate) fn part_diff_bytes_with_digests(
+    objects: &impl ObjectRead,
+    part: &PartEntry,
+    blob_digests: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<u8>, StoreError> {
     let mut out = Vec::new();
     for leaf in &part.leaves {
         match leaf.kind {
@@ -251,11 +261,57 @@ pub(crate) fn part_diff_bytes(
             }
             LeafKind::Blob => {
                 out.extend_from_slice(b"blob:");
-                out.extend_from_slice(leaf.object.to_string().as_bytes());
+                let raw = leaf.object.to_string();
+                let marker = blob_digests
+                    .and_then(|map| map.get(&raw))
+                    .map(String::as_str)
+                    .unwrap_or(&raw);
+                out.extend_from_slice(marker.as_bytes());
             }
         }
     }
     Ok(out)
+}
+
+/// Returns `true` when two paired parts have identical shape and `Text` leaves, and every
+/// differing `Blob` leaf resolves to the same normalized digest in `a_digests`/`b_digests`.
+/// Works without reading any `Blob` leaves from storage (shared by both web WASM and desktop).
+fn parts_equal_via_digests(
+    a: &PartEntry,
+    a_digests: Option<&BTreeMap<String, String>>,
+    b: &PartEntry,
+    b_digests: Option<&BTreeMap<String, String>>,
+) -> bool {
+    if a.kind == b.kind && a.tag == b.tag && a.id == b.id && a.leaves == b.leaves {
+        return true;
+    }
+    let (Some(a_map), Some(b_map)) = (a_digests, b_digests) else {
+        return false;
+    };
+    if a.kind != b.kind || a.tag != b.tag || a.id != b.id || a.leaves.len() != b.leaves.len() {
+        return false;
+    }
+    for (la, lb) in a.leaves.iter().zip(&b.leaves) {
+        if la.kind != lb.kind || la.tag != lb.tag {
+            return false;
+        }
+        if la.object == lb.object {
+            continue;
+        }
+        match la.kind {
+            LeafKind::Text => return false,
+            LeafKind::Blob => {
+                let a_raw = la.object.to_string();
+                let b_raw = lb.object.to_string();
+                let a_norm = a_map.get(&a_raw).map(String::as_str).unwrap_or(&a_raw);
+                let b_norm = b_map.get(&b_raw).map(String::as_str).unwrap_or(&b_raw);
+                if a_norm != b_norm {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 /// Returns whether two paired parts are identical after applying [`Daw::blob_diff_digest`] to
@@ -385,17 +441,6 @@ pub(crate) fn beats_per_bar_from_time_sig(time_sig: Option<&str>) -> Option<f64>
         Some(num * (4.0 / den))
     } else {
         None
-    }
-}
-
-fn infer_track_kind(tag: Option<&str>) -> TrackKind {
-    match tag {
-        Some("AudioTrack") => TrackKind::Audio,
-        Some("MidiTrack") => TrackKind::Midi,
-        Some("ReturnTrack") => TrackKind::Return,
-        Some("GroupTrack") => TrackKind::Group,
-        Some("MasterTrack" | "MainTrack") => TrackKind::Master,
-        _ => TrackKind::Other,
     }
 }
 
@@ -543,10 +588,18 @@ fn deep_diff_inner(
     let mut sections = Vec::new();
     let mut truncated = false;
 
+    let a_digests = from_meta.and_then(|m| m.blob_digests.as_ref());
+    let b_digests = to_meta.and_then(|m| m.blob_digests.as_ref());
+
     for entry in &b_parts {
         let before = a_by_key.get(&entry.key);
         let differs = before.is_none_or(|(digest, _)| *digest != &entry.digest);
         if !differs {
+            continue;
+        }
+        if let Some((_, earlier_part)) = before
+            && parts_equal_via_digests(earlier_part, a_digests, entry.part, b_digests)
+        {
             continue;
         }
         #[cfg(feature = "store")]
@@ -572,14 +625,14 @@ fn deep_diff_inner(
                 .or_else(|| current.and_then(|(_, t)| t.id));
             let kind = current
                 .map(|(_, t)| t.kind)
-                .unwrap_or_else(|| infer_track_kind(entry.part.tag.as_deref()));
+                .unwrap_or_else(|| daw.infer_track_kind(entry.part.tag.as_deref()));
             let group_path = current
                 .map(|(_, t)| group_path(t, to_meta))
                 .unwrap_or_default();
 
             match before {
                 None => {
-                    let after_bytes = part_diff_bytes(objects, entry.part)?;
+                    let after_bytes = part_diff_bytes_with_digests(objects, entry.part, b_digests)?;
                     let mut part_diff =
                         daw.diff_part(entry.part.tag.as_deref(), &[], &after_bytes, &part_ctx);
                     cap_part_diff(&mut part_diff, &mut truncated);
@@ -603,7 +656,7 @@ fn deep_diff_inner(
                     let previous_name = match (earlier, current) {
                         (Some((ai, et)), Some((bi, ct)))
                             if et.name != ct.name
-                                && !is_track_renumber(
+                                && !daw.is_track_renumber(
                                     et,
                                     a_positions
                                         .as_ref()
@@ -622,19 +675,19 @@ fn deep_diff_inner(
                     };
                     let (before_bytes, after_bytes) = {
                         #[cfg(feature = "store")]
-                        if normalize_blobs {
+                        if normalize_blobs && (a_digests.is_none() || b_digests.is_none()) {
                             part_diff_bytes_paired(objects, daw, earlier_part, entry.part)?
                         } else {
                             (
-                                part_diff_bytes(objects, earlier_part)?,
-                                part_diff_bytes(objects, entry.part)?,
+                                part_diff_bytes_with_digests(objects, earlier_part, a_digests)?,
+                                part_diff_bytes_with_digests(objects, entry.part, b_digests)?,
                             )
                         }
                         #[cfg(not(feature = "store"))]
                         {
                             (
-                                part_diff_bytes(objects, earlier_part)?,
-                                part_diff_bytes(objects, entry.part)?,
+                                part_diff_bytes_with_digests(objects, earlier_part, a_digests)?,
+                                part_diff_bytes_with_digests(objects, entry.part, b_digests)?,
                             )
                         }
                     };
@@ -668,7 +721,7 @@ fn deep_diff_inner(
             }
             let (status, mut part_diff) = match before {
                 None => {
-                    let after_bytes = part_diff_bytes(objects, entry.part)?;
+                    let after_bytes = part_diff_bytes_with_digests(objects, entry.part, b_digests)?;
                     let mut diff =
                         daw.diff_part(entry.part.tag.as_deref(), &[], &after_bytes, &part_ctx);
                     diff.mixer = None;
@@ -677,19 +730,19 @@ fn deep_diff_inner(
                 Some((_, earlier_part)) => {
                     let (before_bytes, after_bytes) = {
                         #[cfg(feature = "store")]
-                        if normalize_blobs {
+                        if normalize_blobs && (a_digests.is_none() || b_digests.is_none()) {
                             part_diff_bytes_paired(objects, daw, earlier_part, entry.part)?
                         } else {
                             (
-                                part_diff_bytes(objects, earlier_part)?,
-                                part_diff_bytes(objects, entry.part)?,
+                                part_diff_bytes_with_digests(objects, earlier_part, a_digests)?,
+                                part_diff_bytes_with_digests(objects, entry.part, b_digests)?,
                             )
                         }
                         #[cfg(not(feature = "store"))]
                         {
                             (
-                                part_diff_bytes(objects, earlier_part)?,
-                                part_diff_bytes(objects, entry.part)?,
+                                part_diff_bytes_with_digests(objects, earlier_part, a_digests)?,
+                                part_diff_bytes_with_digests(objects, entry.part, b_digests)?,
                             )
                         }
                     };
@@ -732,11 +785,11 @@ fn deep_diff_inner(
                 .or_else(|| found.and_then(|(_, t)| t.id));
             let kind = found
                 .map(|(_, t)| t.kind)
-                .unwrap_or_else(|| infer_track_kind(entry.part.tag.as_deref()));
+                .unwrap_or_else(|| daw.infer_track_kind(entry.part.tag.as_deref()));
             let group_path = found
                 .map(|(_, t)| group_path(t, from_meta))
                 .unwrap_or_default();
-            let before_bytes = part_diff_bytes(objects, entry.part)?;
+            let before_bytes = part_diff_bytes_with_digests(objects, entry.part, a_digests)?;
             let mut part_diff =
                 daw.diff_part(entry.part.tag.as_deref(), &before_bytes, &[], &part_ctx);
             cap_part_diff(&mut part_diff, &mut truncated);

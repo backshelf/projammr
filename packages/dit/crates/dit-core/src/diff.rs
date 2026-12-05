@@ -159,12 +159,16 @@ fn key_of(meta: &SetMeta) -> Option<String> {
 }
 
 fn scalars(a: &SetMeta, b: &SetMeta) -> Vec<ScalarChange> {
+    scalars_for(a, b, "DAW")
+}
+
+fn scalars_for(a: &SetMeta, b: &SetMeta, daw_label: &str) -> Vec<ScalarChange> {
     Scalar::ALL
         .into_iter()
         .filter_map(|scalar| {
             let (from, to) = (scalar.read(a), scalar.read(b));
             (!scalar.same(&from, &to)).then(|| ScalarChange {
-                field: scalar.field().to_owned(),
+                field: scalar.field_for(daw_label).to_owned(),
                 from,
                 to,
             })
@@ -311,21 +315,25 @@ impl Scalar {
         Scalar::DawVersion,
     ];
 
-    /// The name `ScalarChange::field` carries.
-    fn field(self) -> &'static str {
+    /// The name `ScalarChange::field` carries, using `daw_label` for [`Scalar::DawVersion`].
+    fn field_for(self, daw_label: &str) -> &str {
         match self {
             Scalar::Tempo => "tempo",
             Scalar::TimeSignature => "time signature",
             Scalar::Key => "key",
             Scalar::Scenes => "scenes",
-            Scalar::DawVersion => "Live",
+            Scalar::DawVersion => daw_label,
         }
     }
 
-    fn named(field: &str) -> Option<Scalar> {
+    fn named_for(field: &str, daw_label: &str) -> Option<Scalar> {
         Scalar::ALL
             .into_iter()
-            .find(|scalar| scalar.field() == field)
+            .find(|scalar| scalar.field_for(daw_label) == field)
+            .or_else(|| {
+                // Recognize standard version field names across DAWs when serialized without a Daw handle.
+                (field == "DAW" || field == "Live").then_some(Scalar::DawVersion)
+            })
     }
 
     fn read(self, meta: &SetMeta) -> Option<String> {
@@ -493,7 +501,7 @@ pub(crate) fn is_track_renumber(
 /// 1-to-1 rather than colliding. A pair with another name is a rename unless only its DAW track number
 /// shifted; a pair with other devices names the devices it gained and lost using multiset counts.
 /// Past `DEVICE_CLAUSES` the rest of the device changes are one clause.
-fn track_moves(before: &SetMeta, after: &SetMeta) -> TrackMoves {
+fn track_moves(before: &SetMeta, after: &SetMeta, daw: Option<&dyn crate::Daw>) -> TrackMoves {
     let (Some(was), Some(now)) = (&before.structure, &after.structure) else {
         return TrackMoves::default();
     };
@@ -561,7 +569,10 @@ fn track_moves(before: &SetMeta, after: &SetMeta) -> TrackMoves {
         };
         let earlier = &was.tracks[was_idx];
         if earlier.name != track.name
-            && !is_track_renumber(earlier, was_pos[was_idx], track, now_pos[now_idx])
+            && !daw.map_or_else(
+                || is_track_renumber(earlier, was_pos[was_idx], track, now_pos[now_idx]),
+                |d| d.is_track_renumber(earlier, was_pos[was_idx], track, now_pos[now_idx]),
+            )
         {
             moves.renames.push(Clause::new(
                 ClauseKind::Rename,
@@ -656,6 +667,26 @@ pub fn summary_clauses(
     before: Option<&SetMeta>,
     after: Option<&SetMeta>,
 ) -> Vec<Clause> {
+    summary_clauses_inner(None, diff, before, after)
+}
+
+/// Like [`summary_clauses`], delegating DAW-specific track renumber rules and version labels to `daw`.
+pub fn summary_clauses_for_daw(
+    daw: &dyn crate::Daw,
+    diff: &DiffSummary,
+    before: Option<&SetMeta>,
+    after: Option<&SetMeta>,
+) -> Vec<Clause> {
+    summary_clauses_inner(Some(daw), diff, before, after)
+}
+
+fn summary_clauses_inner(
+    daw: Option<&dyn crate::Daw>,
+    diff: &DiffSummary,
+    before: Option<&SetMeta>,
+    after: Option<&SetMeta>,
+) -> Vec<Clause> {
+    let daw_label = daw.map_or("DAW", crate::Daw::version_label);
     let mut clauses = Vec::new();
     for (names, sign) in [(&diff.tracks_added, 1), (&diff.tracks_removed, -1)] {
         if !names.is_empty() {
@@ -665,7 +696,7 @@ pub fn summary_clauses(
     }
     let metas = before.zip(after);
     let moves = metas.map_or_else(TrackMoves::default, |(before, after)| {
-        track_moves(before, after)
+        track_moves(before, after, daw)
     });
     clauses.extend(moves.renames);
     clauses.extend(moves.devices);
@@ -675,7 +706,8 @@ pub fn summary_clauses(
             .map(|tag| Clause::new(ClauseKind::Section, format!("~{tag}"))),
     );
     clauses.extend(diff.scalars.iter().filter_map(|change| {
-        Scalar::named(&change.field)?.clause(change.from.as_deref(), change.to.as_deref()?)
+        Scalar::named_for(&change.field, daw_label)?
+            .clause(change.from.as_deref(), change.to.as_deref()?)
     }));
     if let Some((before, after)) = metas {
         clauses.extend(clip_clauses(before, after));
@@ -704,7 +736,20 @@ pub fn summary_line(
     before: Option<&SetMeta>,
     after: Option<&SetMeta>,
 ) -> String {
-    let clauses = summary_clauses(diff, before, after);
+    format_summary_line(diff, summary_clauses(diff, before, after))
+}
+
+/// Like [`summary_line`], using DAW-owned rules from `daw`.
+pub fn summary_line_for_daw(
+    daw: &dyn crate::Daw,
+    diff: &DiffSummary,
+    before: Option<&SetMeta>,
+    after: Option<&SetMeta>,
+) -> String {
+    format_summary_line(diff, summary_clauses_for_daw(daw, diff, before, after))
+}
+
+fn format_summary_line(diff: &DiffSummary, clauses: Vec<Clause>) -> String {
     if clauses.is_empty() {
         let count = diff.tracks_changed.len();
         if count > 0 {
@@ -820,7 +865,8 @@ impl DetailedDiff {
         }
         for change in &self.scalars {
             if let Some(to) = change.to.as_deref()
-                && let Some(scalar) = Scalar::named(&change.field)
+                && let Some(scalar) = Scalar::named_for(&change.field, "DAW")
+                    .or_else(|| (!change.field.is_empty()).then_some(Scalar::DawVersion))
                 && let Some(clause) = scalar.clause(change.from.as_deref(), to)
             {
                 lines.push(clause.text);
@@ -1046,8 +1092,8 @@ mod repo_diff {
 
     use super::{
         Clause, DetailedDiff, DiffSummary, PartKey, SectionChange, TrackChange, TrackDetail,
-        device_counts, find_track, group_path, is_track_renumber, keyed, scalars, section_name,
-        summary_clauses, track_name, track_positions,
+        device_counts, find_track, group_path, keyed, scalars_for, section_name,
+        summary_clauses_for_daw, track_name, track_positions,
     };
     use crate::daw::{PartDiff, PartDiffContext};
     use crate::deep_diff::{
@@ -1152,7 +1198,7 @@ mod repo_diff {
                 }
             }
             if let (Some(am), Some(bm)) = (a_meta, b_meta) {
-                summary.scalars = scalars(am, bm);
+                summary.scalars = scalars_for(am, bm, self.daw().version_label());
             }
             summary.samples_replaced = replaced_samples(a, b);
             Ok(summary)
@@ -1175,9 +1221,10 @@ mod repo_diff {
         }
 
         /// The clauses of the suggested message for the change from `a` to `b`: [`Repo::diff`] worded by
-        /// [`summary_clauses`] with each save's meta.
+        /// [`summary_clauses_for_daw`] with each save's meta.
         pub fn clauses(&self, a: &Save, b: &Save) -> Result<Vec<Clause>, RepoError> {
-            Ok(summary_clauses(
+            Ok(summary_clauses_for_daw(
+                self.daw(),
                 &self.diff(a, b)?,
                 a.meta.as_ref(),
                 b.meta.as_ref(),
@@ -1266,7 +1313,7 @@ mod repo_diff {
 
             let mut out = DetailedDiff::default();
             if let (Some(am), Some(bm)) = (a_meta, b_meta) {
-                out.scalars = scalars(am, bm);
+                out.scalars = scalars_for(am, bm, self.daw().version_label());
                 if let (Some(was), Some(now)) = (
                     am.structure.as_ref().and_then(|s| s.clips),
                     bm.structure.as_ref().and_then(|s| s.clips),
@@ -1331,7 +1378,7 @@ mod repo_diff {
                             let renamed_from = match (earlier, current) {
                                 (Some((ai, et)), Some((bi, ct)))
                                     if et.name != ct.name
-                                        && !is_track_renumber(
+                                        && !self.daw().is_track_renumber(
                                             et,
                                             a_positions
                                                 .as_ref()
@@ -1661,7 +1708,7 @@ mod tests {
                 change("time signature", Some("4/4"), Some("3/4")),
                 change("key", Some("C Minor"), Some("C Major")),
                 change("scenes", Some("8"), Some("9")),
-                change("Live", Some("12.0"), None),
+                change("DAW", Some("12.0"), None),
             ]
         );
         assert_eq!(

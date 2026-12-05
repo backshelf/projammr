@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use dit_core::remote::{self, AssignedTrack, Bound, Pending, PushOptions};
 use dit_core::{
     Commit, CommitKind, DiffSummary, ObjectId, PendingHubOp, Repo, RepoError, RepoList, Save,
-    summary_line,
+    summary_line_for_daw,
 };
 use dit_daws::registry;
 use serde::Serialize;
@@ -1010,8 +1010,15 @@ fn generate_ai_message(
     let detailed = repo.describe_diff(head_save, latest_save)?;
     let recent = repo.recent_commit_messages(&file.set_id, &file.branch, 5);
     let stem = Path::new(&file.file).file_stem().and_then(|s| s.to_str());
-    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem, &recent)
-        .map_err(|e| CliError(e.to_string()))
+    dit_core::llm::generate_commit_message_for_daw(
+        repo.daw(),
+        &llm_config,
+        api_key.as_ref(),
+        &detailed,
+        stem,
+        &recent,
+    )
+    .map_err(|e| CliError(e.to_string()))
 }
 
 /// The difference from `from` to `to` and the line that words it. `None` when either save holds its file whole
@@ -1019,7 +1026,8 @@ fn generate_ai_message(
 fn compare(repo: &Repo, from: &Save, to: &Save) -> Result<Option<(DiffSummary, String)>, CliError> {
     match repo.diff(from, to) {
         Ok(diff) => {
-            let line = summary_line(&diff, from.meta.as_ref(), to.meta.as_ref());
+            let line =
+                summary_line_for_daw(repo.daw(), &diff, from.meta.as_ref(), to.meta.as_ref());
             Ok(Some((diff, line)))
         }
         Err(RepoError::NoDocument) => Ok(None),

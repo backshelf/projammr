@@ -603,10 +603,13 @@ pub(super) fn read_records(
         let id = ObjectId::from_bytes(header[..32].try_into().expect("32 bytes"));
         let kind_byte = header[32];
         let length = u32::from_le_bytes(header[33..37].try_into().expect("4 bytes")) as usize;
+        let end = RECORD_HEADER
+            .checked_add(length)
+            .ok_or_else(|| bad("an answer with an overflowing record length"))?;
         let frame = rest
-            .get(RECORD_HEADER..RECORD_HEADER + length)
+            .get(RECORD_HEADER..end)
             .ok_or_else(|| bad("an answer that stops short of a frame"))?;
-        rest = &rest[RECORD_HEADER + length..];
+        rest = &rest[end..];
         if !wanted.remove(&id) {
             return Err(FetchError::BadAnswer(format!(
                 "object {id}, which was not asked for or came twice"
@@ -644,4 +647,22 @@ fn open_frame(id: &ObjectId, kind_byte: u8, frame: &[u8]) -> Result<Object, Fetc
         return Err(FetchError::Store(StoreError::Corrupt(*id)));
     }
     Ok((kind, content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_records_rejects_u32_max_record_length_without_overflow() {
+        let id = ObjectId::of(ObjectKind::Blob, b"x");
+        let mut raw = Vec::with_capacity(RECORD_HEADER);
+        raw.extend_from_slice(id.as_bytes());
+        raw.push(ObjectKind::Blob.as_byte());
+        raw.extend_from_slice(&u32::MAX.to_le_bytes());
+
+        let mut objects = HashMap::new();
+        let err = read_records(&raw, &[id], &mut objects).unwrap_err();
+        assert!(matches!(err, FetchError::BadAnswer(_)), "{err:?}");
+    }
 }

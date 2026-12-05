@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { BLOB, TREE, buildPack, concat, idOf, packRecord } from "./test-pack";
 import {
   ABI_VERSION,
+  DAWS,
   DitError,
   DitErrorCode,
   type SetMeta,
@@ -33,6 +34,24 @@ describe("loadDit", () => {
     const match = /pub const ABI_VERSION: u32 = (\d+);/.exec(source);
     expect(Number(match?.[1])).toBe(ABI_VERSION);
     expect(loadDit().exports.dit_abi_version()).toBe(ABI_VERSION);
+  });
+
+  test("matches the Rust registry DAWS list and resolves indices dynamically via dit_daw_index", () => {
+    const dit = loadDit();
+    for (let i = 0; i < DAWS.length; i++) {
+      expect(dit.dawIndex(DAWS[i]!)).toBe(i);
+    }
+    const dawsLib = readFileSync(
+      new URL("../crates/dit-daws/src/lib.rs", import.meta.url),
+      "utf8"
+    );
+    const vecMatch = /Registry::new\(vec!\[([^\]]*)\]\)/.exec(dawsLib);
+    expect(vecMatch).not.toBeNull();
+    const entries = (vecMatch?.[1] ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    expect(entries.length).toBe(DAWS.length);
   });
 });
 

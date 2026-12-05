@@ -385,3 +385,129 @@ fn reads_the_samples_a_fixture_references_without_panicking() {
         }
     }
 }
+
+#[test]
+fn prepares_a_project_folder_that_is_recognized_as_one() {
+    for daw in registry().all() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("New Project");
+        fs::create_dir_all(&target).unwrap();
+        daw.prepare_project_folder(&target)
+            .unwrap_or_else(|e| panic!("{}: prepare_project_folder failed: {e}", daw.id()));
+        assert!(
+            daw.is_project_folder(&target),
+            "{}: folder prepared by prepare_project_folder must satisfy is_project_folder",
+            daw.id()
+        );
+    }
+}
+
+#[test]
+fn diff_part_describe_part_diff_blob_diff_digest_and_locators_obey_contract() {
+    use dit_core::{LeafKind, PartDiffContext, PartKind};
+
+    let ctx = PartDiffContext::default();
+    for daw in registry().all() {
+        for set in fixture_sets(*daw) {
+            let doc = document(*daw, &set);
+            let name = label(*daw, &set);
+            let tree = daw.split(&doc).unwrap();
+            for part in &tree.parts {
+                match part.kind {
+                    PartKind::Gap => {
+                        let gap_bytes: Vec<u8> = part
+                            .leaves
+                            .iter()
+                            .filter(|l| l.kind == LeafKind::Text)
+                            .flat_map(|l| l.bytes.iter().copied())
+                            .collect();
+                        let locators = must(&name, "extract_locators", || {
+                            daw.extract_locators(&gap_bytes)
+                        });
+                        for pair in locators.windows(2) {
+                            assert!(
+                                pair[0].0 <= pair[1].0,
+                                "{name}: extract_locators must be sorted by beat time: {locators:?}"
+                            );
+                        }
+                    }
+                    PartKind::Track | PartKind::Section => {
+                        let text_bytes: Vec<u8> = part
+                            .leaves
+                            .iter()
+                            .filter(|l| l.kind == LeafKind::Text)
+                            .flat_map(|l| l.bytes.iter().copied())
+                            .collect();
+                        let deep = must(&name, "diff_part", || {
+                            daw.diff_part(part.tag.as_deref(), &text_bytes, &text_bytes, &ctx)
+                        });
+                        assert!(
+                            deep.devices.is_empty()
+                                && deep.clips.is_empty()
+                                && deep.automation.is_empty()
+                                && deep.details.is_empty(),
+                            "{name}: diff_part on identical bytes must be empty"
+                        );
+                        let desc = must(&name, "describe_part_diff", || {
+                            daw.describe_part_diff(
+                                part.tag.as_deref(),
+                                &text_bytes,
+                                &text_bytes,
+                                &ctx,
+                            )
+                        });
+                        assert!(
+                            desc.details.is_empty() && desc.blob_only_plugins.is_empty(),
+                            "{name}: describe_part_diff on identical bytes must be empty"
+                        );
+                    }
+                }
+                for leaf in &part.leaves {
+                    if leaf.kind == LeafKind::Blob {
+                        let d1 = must(&name, "blob_diff_digest", || {
+                            daw.blob_diff_digest(leaf.tag.as_deref(), &leaf.bytes)
+                        });
+                        let d2 = daw.blob_diff_digest(leaf.tag.as_deref(), &leaf.bytes);
+                        assert_eq!(d1, d2, "{name}: blob_diff_digest must be deterministic");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn merge_documents_obeys_identity_law_and_produces_parseable_document() {
+    use dit_core::{DawError, MergeOutcome};
+    use std::collections::BTreeMap;
+
+    let picks = BTreeMap::new();
+    for daw in registry().all() {
+        for set in fixture_sets(*daw) {
+            let doc = document(*daw, &set);
+            let name = label(*daw, &set);
+            match must(&name, "merge_documents", || {
+                daw.merge_documents(&doc, &doc, &doc, &picks)
+            }) {
+                Ok(MergeOutcome::Clean {
+                    document: merged, ..
+                }) => {
+                    daw.parse(&merged).unwrap_or_else(|e| {
+                        panic!("{name}: identity merge produced unparseable document: {e}")
+                    });
+                    daw.split(&merged).unwrap_or_else(|e| {
+                        panic!("{name}: identity merge produced unsplittable document: {e}")
+                    });
+                }
+                Ok(MergeOutcome::Conflicts { conflicts, .. }) => {
+                    panic!(
+                        "{name}: identical base/ours/theirs must not conflict, got {} conflicts",
+                        conflicts.len()
+                    );
+                }
+                Err(DawError::Unsupported) => {}
+                Err(error) => panic!("{name}: merge_documents failed: {error}"),
+            }
+        }
+    }
+}

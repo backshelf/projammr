@@ -37,7 +37,7 @@ use dit_core::{
 };
 use pack::Pack;
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// The length of an object id.
 const ID_LEN: usize = 32;
@@ -199,8 +199,31 @@ pub extern "C" fn dit_alloc(bytes: usize) -> *mut u8 {
     ptr
 }
 
+/// Resolves a DAW id (UTF-8, e.g. `"ableton"`) to its registry index, or returns `-1` and records
+/// `BadArgument` when unknown or invalid UTF-8.
+///
+/// # Safety
+///
+/// A non-null `name` is valid for reads of `len` bytes for the length of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dit_daw_index(name: *const u8, len: usize) -> i32 {
+    let lookup = || -> Result<i32, ErrorCode> {
+        // SAFETY: caller guarantees `len` readable bytes at non-null `name`.
+        let raw = unsafe { input(name, len) }?;
+        let id = std::str::from_utf8(raw).map_err(|_| ErrorCode::BadArgument)?;
+        let pos = DAWS
+            .all()
+            .iter()
+            .position(|daw| daw.id() == id)
+            .ok_or(ErrorCode::BadArgument)?;
+        i32::try_from(pos).map_err(|_| ErrorCode::BadArgument)
+    };
+    record(lookup()).unwrap_or(-1)
+}
+
 /// Frees an allocation `dit_alloc(bytes)` returned. A null pointer or 0 bytes
-/// is ignored.
+/// is ignored. Preserves `LAST_ERROR` so callers freeing input buffers before
+/// reading `dit_last_error()` do not lose the preceding failure code.
 ///
 /// # Safety
 ///
@@ -208,7 +231,6 @@ pub extern "C" fn dit_alloc(bytes: usize) -> *mut u8 {
 /// not been freed since.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dit_free(ptr: *mut u8, bytes: usize) {
-    record(Ok(()));
     if ptr.is_null() || bytes == 0 {
         return;
     }

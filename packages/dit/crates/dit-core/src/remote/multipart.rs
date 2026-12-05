@@ -4,12 +4,11 @@
 //! streamed straight from disk with a known `Content-Length` and never buffered
 //! whole in memory.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::fs::File;
 use std::io::{self, Cursor, Read};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::de::DeserializeOwned;
 
@@ -123,20 +122,16 @@ fn upload_file_inner<T: DeserializeOwned>(
     Ok(remote.post_stream(endpoint, &content_type, length, &mut body)?)
 }
 
-/// A boundary no file is likely to contain: the time to the nanosecond, the process and a counter,
-/// hashed together with the address of a stack value.
+/// A cryptographically random boundary no file is likely to contain (16 OS-random bytes, hex-encoded).
 pub(crate) fn boundary() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let marker = 0u8;
-    let address = std::ptr::addr_of!(marker) as usize;
-    format!(
-        "----dit-{nanos:x}-{:x}-{count:x}-{address:x}",
-        std::process::id()
-    )
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("OS randomness available for multipart boundary");
+    let mut out = String::with_capacity("----dit-".len() + 32);
+    out.push_str("----dit-");
+    for byte in bytes {
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
 }
 
 /// A `multipart/form-data` body of text fields and one file, as the bytes before the file's,
@@ -259,8 +254,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn boundaries_differ() {
-        assert_ne!(boundary(), boundary());
+    fn boundaries_differ_and_use_random_hex_without_stack_pointers() {
+        let a = boundary();
+        let b = boundary();
+        assert_ne!(a, b);
+        for value in [&a, &b] {
+            let hex = value
+                .strip_prefix("----dit-")
+                .expect("boundary must carry ----dit- prefix");
+            assert_eq!(hex.len(), 32);
+            assert!(hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        }
     }
 
     #[test]

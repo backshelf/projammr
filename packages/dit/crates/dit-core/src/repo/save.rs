@@ -343,13 +343,20 @@ impl Repo {
         } = state;
         let (tree, side) = mask_tree(self.daw, &self.daw.split(xml)?);
         let mut parts = Vec::with_capacity(tree.parts.len());
+        let mut blob_digests = std::collections::BTreeMap::new();
         for part in &tree.parts {
             let mut leaves = Vec::with_capacity(part.leaves.len());
             for leaf in &part.leaves {
+                let object = batch.put_leaf(&leaf.bytes)?;
+                if leaf.kind == LeafKind::Blob {
+                    let digest = self.daw.blob_diff_digest(leaf.tag.as_deref(), &leaf.bytes);
+                    blob_digests
+                        .insert(object.to_string(), ObjectId::from_bytes(digest).to_string());
+                }
                 leaves.push(LeafEntry {
                     kind: leaf.kind,
                     tag: leaf.tag.clone(),
-                    object: batch.put_leaf(&leaf.bytes)?,
+                    object,
                 });
             }
             parts.push(PartEntry {
@@ -367,7 +374,12 @@ impl Repo {
         )?;
 
         let (meta, unreadable) = match self.daw.parse(xml) {
-            Ok(meta) => (Some(meta), false),
+            Ok(mut meta) => {
+                if !blob_digests.is_empty() {
+                    meta.blob_digests = Some(blob_digests);
+                }
+                (Some(meta), false)
+            }
             Err(_) => (None, true),
         };
         let samples = self.tracked_samples(batch, cache, xml);
