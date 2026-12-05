@@ -39,4 +39,24 @@ describe("HeightReveal", () => {
     fireEvent.transitionEnd(panel(), { propertyName: "grid-template-rows" });
     expect(screen.queryByTestId("inner")).toBeNull();
   });
+
+  it("unmounts children immediately when closed inside a display: none ancestor where transitionend cannot fire", () => {
+    const { rerender } = render(
+      <div style={{ display: "none" }}>
+        <HeightReveal open>
+          <span data-testid="hidden-inner">Rack</span>
+        </HeightReveal>
+      </div>
+    );
+    expect(screen.getByTestId("hidden-inner")).toBeDefined();
+
+    rerender(
+      <div style={{ display: "none" }}>
+        <HeightReveal open={false}>
+          <span data-testid="hidden-inner">Rack</span>
+        </HeightReveal>
+      </div>
+    );
+    expect(screen.queryByTestId("hidden-inner")).toBeNull();
+  });
 });

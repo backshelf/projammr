@@ -360,4 +360,153 @@ describe("useDismissBack", () => {
       stack.restore();
     }
   });
+
+  it("drains all sentinels when nested overlays close in the same commit with async history.back()", () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href = "https://projammr.test/page";
+    const stack = installHistoryStack([
+      { url: "/page", state: { __NA: true, __pj: { entry: "e1" } } },
+    ]);
+
+    // Make history.back() asynchronous like real browsers so simultaneous
+    // cleanups observe the pre-pop history.state.
+    const pendingBackCallbacks: Array<() => void> = [];
+    const syncBack = window.history.back;
+    window.history.back = () => {
+      pendingBackCallbacks.push(() => syncBack());
+    };
+    const flushBack = () => {
+      while (pendingBackCallbacks.length > 0) {
+        const next = pendingBackCallbacks.shift()!;
+        act(() => next());
+      }
+    };
+
+    try {
+      const dismissA = mock(() => {});
+      const dismissB = mock(() => {});
+      const view = render(
+        <>
+          <Probe open onDismiss={dismissA} />
+          <Probe open onDismiss={dismissB} />
+        </>
+      );
+      expect(stack.index).toBe(2);
+
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open={false} onDismiss={dismissB} />
+          </>
+        );
+      });
+      flushBack();
+
+      expect(stack.index).toBe(0);
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+      expect(dismissA).not.toHaveBeenCalled();
+      expect(dismissB).not.toHaveBeenCalled();
+    } finally {
+      stack.restore();
+    }
+  });
+
+  it("does not dismiss a newly opened overlay when an earlier programmatic history.back() settles asynchronously", () => {
+    stubGlobal("CloseWatcher", undefined);
+    window.location.href =
+      "https://projammr.test/project/5/track/10?studio=overview";
+    const stack = installHistoryStack([
+      {
+        url: "/project/5/track/10?studio=overview",
+        state: { __NA: true, __pj: { entry: "e1" } },
+      },
+    ]);
+
+    const pendingBackCallbacks: Array<() => void> = [];
+    const syncBack = window.history.back;
+    window.history.back = () => {
+      pendingBackCallbacks.push(() => syncBack());
+    };
+
+    try {
+      const dismissA = mock(() => {});
+      const dismissC = mock(() => {});
+      const view = render(
+        <>
+          <Probe open onDismiss={dismissA} />
+          <Probe open={false} onDismiss={dismissC} />
+        </>
+      );
+      expect(stack.index).toBe(1);
+
+      // Close A (clearing ?studio= so pendingReplaceUrl is queued with async history.back()),
+      // then immediately open C before A's popstate arrives.
+      shallowUrl.replace("/project/5/track/10");
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open onDismiss={dismissC} />
+          </>
+        );
+      });
+
+      // Now flush A's in-flight popstate: C must NOT be dismissed, A's sentinel
+      // must not be orphaned (stack.index === 1), and E0 must receive the
+      // cleared base URL before C's deferred sentinel is pushed.
+      while (pendingBackCallbacks.length > 0) {
+        const next = pendingBackCallbacks.shift()!;
+        act(() => next());
+      }
+
+      expect(dismissC).not.toHaveBeenCalled();
+      expect(stack.index).toBe(1);
+      expect(stack.entries[0]!.url).toBe("/project/5/track/10");
+
+      // A genuine user Back press afterwards dismisses C cleanly and lands on
+      // E0 with the cleared base URL (no extra Back tap eaten by an orphan).
+      act(() => syncBack());
+      expect(dismissC).toHaveBeenCalledTimes(1);
+      expect(stack.index).toBe(0);
+      expect(stack.current.url).toBe("/project/5/track/10");
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+
+      // Opening and closing an overlay before an in-flight pop settles skips
+      // pushing/popping its sentinel and still leaves E0 clean.
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open onDismiss={dismissA} />
+            <Probe open={false} onDismiss={dismissC} />
+          </>
+        );
+      });
+      expect(stack.index).toBe(1);
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open onDismiss={dismissC} />
+          </>
+        );
+      });
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open={false} onDismiss={dismissC} />
+          </>
+        );
+      });
+      while (pendingBackCallbacks.length > 0) {
+        const next = pendingBackCallbacks.shift()!;
+        act(() => next());
+      }
+      expect(stack.index).toBe(0);
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+    } finally {
+      stack.restore();
+    }
+  });
 });

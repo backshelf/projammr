@@ -52,9 +52,13 @@ pub struct Spectrum {
 
 impl Spectrum {
     pub fn new(sample_rate: u32, layout: SpectrumLayout) -> Result<Self, DspError> {
-        if layout.bands == 0
+        if layout.bands < 2
             || layout.fft_size < 2
             || !layout.fft_size.is_power_of_two()
+            || !layout.low_hz.is_finite()
+            || !layout.high_hz.is_finite()
+            || !layout.tilt_db_per_octave.is_finite()
+            || !layout.floor_db.is_finite()
             || layout.low_hz <= 0.0
             || layout.high_hz <= layout.low_hz
             || sample_rate == 0
@@ -437,6 +441,44 @@ mod tests {
         bad.fft_size = 100;
         assert_eq!(
             Spectrum::new(SAMPLE_RATE, bad).err(),
+            Some(DspError::BadArgument)
+        );
+    }
+
+    #[test]
+    fn construction_rejects_fewer_than_two_bands_and_non_finite_floats() {
+        let mut one_band = layout();
+        one_band.bands = 1;
+        assert_eq!(
+            Spectrum::new(SAMPLE_RATE, one_band).err(),
+            Some(DspError::BadArgument)
+        );
+
+        let mut nan_low = layout();
+        nan_low.low_hz = f64::NAN;
+        assert_eq!(
+            Spectrum::new(SAMPLE_RATE, nan_low).err(),
+            Some(DspError::BadArgument)
+        );
+
+        let mut inf_high = layout();
+        inf_high.high_hz = f64::INFINITY;
+        assert_eq!(
+            Spectrum::new(SAMPLE_RATE, inf_high).err(),
+            Some(DspError::BadArgument)
+        );
+
+        let mut nan_tilt = layout();
+        nan_tilt.tilt_db_per_octave = f64::NAN;
+        assert_eq!(
+            Spectrum::new(SAMPLE_RATE, nan_tilt).err(),
+            Some(DspError::BadArgument)
+        );
+
+        let mut inf_floor = layout();
+        inf_floor.floor_db = f64::NEG_INFINITY;
+        assert_eq!(
+            Spectrum::new(SAMPLE_RATE, inf_floor).err(),
             Some(DspError::BadArgument)
         );
     }

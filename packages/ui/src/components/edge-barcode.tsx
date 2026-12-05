@@ -95,6 +95,7 @@ export function EdgeBarcode({
     >
       <button
         type="button"
+        data-haptic={onEdit ? undefined : "off"}
         onClick={handleClick}
         title={tooltip}
         aria-label={tooltip}

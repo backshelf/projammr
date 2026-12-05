@@ -7,6 +7,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import * as React from "react";
+import { ModalScopeProvider, type ModalSurface } from "../lib/modal-scope";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./dialog";
 import { MotionProvider } from "./motion-provider";
 
@@ -70,5 +72,36 @@ describe("Dialog", () => {
     expect(
       onOpenChangeComplete.mock.calls.filter(([open]) => !open)
     ).toHaveLength(1);
+  });
+
+  it("composes a caller ref with internal popupRef so modalScope confirm still submits the form", () => {
+    const surfaces: ModalSurface[] = [];
+    const callerRef = React.createRef<HTMLDivElement>();
+    const onSubmit = mock((event: React.FormEvent) => event.preventDefault());
+
+    render(
+      <MotionProvider>
+        <ModalScopeProvider
+          push={(surface) => {
+            surfaces.push(surface);
+            return () => {};
+          }}
+        >
+          <Dialog open>
+            <DialogContent ref={callerRef}>
+              <DialogTitle>Edit</DialogTitle>
+              <form onSubmit={onSubmit}>
+                <button type="submit">Save</button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </ModalScopeProvider>
+      </MotionProvider>
+    );
+
+    expect<HTMLElement | null>(callerRef.current).toBe(content());
+    expect(surfaces).toHaveLength(1);
+    surfaces[0]!.confirm?.();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });

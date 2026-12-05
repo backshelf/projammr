@@ -6,6 +6,7 @@ import {
   settingsReceivedBy,
 } from "./registry.js";
 import type { SettingScope } from "./types.js";
+import { valuesSchema } from "./values.js";
 
 describe("registry", () => {
   it("isSettingKey matches only own registered keys, not prototype properties", () => {
@@ -25,6 +26,41 @@ describe("registry", () => {
     const userKeys = settingsFor("user").map(({ key }) => key);
     expect(userKeys).toContain("editor.rhymePrefix");
     expect(userKeys).not.toContain("instance-access.registration");
+  });
+
+  it("restricts project-specific FK defaults to project scope and aligns numeric bounds", () => {
+    const instanceSchema = valuesSchema(settingsFor("instance"));
+    const projectSchema = valuesSchema(settingsFor("project"));
+
+    for (const key of [
+      "project-defaults.trackStatusId",
+      "project-defaults.collectionStatusId",
+      "project-defaults.labelIds",
+    ] as const) {
+      const value = key === "project-defaults.labelIds" ? [1, 2] : 1;
+      expect(instanceSchema.safeParse({ [key]: value }).success).toBe(false);
+      expect(projectSchema.safeParse({ [key]: value }).success).toBe(true);
+    }
+
+    // auditTooShortSeconds allows 0 matching its control min, and rejects out-of-range values.
+    expect(
+      SETTINGS["project-audio.auditTooShortSeconds"].schema.safeParse(0).success
+    ).toBe(true);
+    expect(
+      SETTINGS["project-audio.auditTooShortSeconds"].schema.safeParse(0.25)
+        .success
+    ).toBe(true);
+    expect(
+      SETTINGS["project-audio.auditTooShortSeconds"].schema.safeParse(99999)
+        .success
+    ).toBe(false);
+    expect(
+      SETTINGS["project-audio.auditHotPeakDbtp"].schema.safeParse(100).success
+    ).toBe(false);
+    expect(
+      SETTINGS["project-audio.auditNearSilentLufs"].schema.safeParse(-200)
+        .success
+    ).toBe(false);
   });
 
   it("settingsReceivedBy excludes admin-only settings from non-admin clients", () => {

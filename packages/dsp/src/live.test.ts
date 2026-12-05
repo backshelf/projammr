@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { ANALYSIS_LIVE, ANALYSIS_SPECTRUM } from "./analysis";
 import { loadDsp } from "./host/bun";
 import {
   createLiveLoudnessMeter,
@@ -118,6 +119,25 @@ describe("createLiveSpectrumMeter", () => {
     const live = createLiveSpectrumMeter(dsp, RATE, 1);
     live.process([new Float32Array(1024)]);
     expect(live.take()).toBeNull();
+  });
+
+  test("opens only ANALYSIS_SPECTRUM without ANALYSIS_LIVE loudness filtering", () => {
+    const observedFlags: number[] = [];
+    const origAnalysisNew = dsp.exports.analysis_new;
+    const spyDsp = Object.assign(Object.create(Object.getPrototypeOf(dsp)), {
+      exports: {
+        ...dsp.exports,
+        analysis_new(rate: number, channels: number, flags: number) {
+          observedFlags.push(flags);
+          return origAnalysisNew(rate, channels, flags);
+        },
+      },
+    }) as Dsp;
+
+    const meter = createLiveSpectrumMeter(spyDsp, RATE, 2);
+    expect(observedFlags).toEqual([ANALYSIS_SPECTRUM]);
+    expect(observedFlags[0]! & ANALYSIS_LIVE).toBe(0);
+    meter.free();
   });
 
   test("128-frame quanta perform zero WASM allocations in steady state", () => {

@@ -1,9 +1,10 @@
-//! The offline analysers (flag bits 4 to 12 of an `Analysis` session): they
+//! The offline analysers (flag bits 4 to 13 of an `Analysis` session): they
 //! read the same stream as the streaming analysers and compute their results
 //! when the session finishes, because each needs the whole file. The ones
-//! that read spectra share one front end (`onsets`), so a file is transformed
-//! once. `diff` compares two versions from their stored feature buffers
-//! without a session.
+//! that share the 2048-pt STFT (`features`, `tempo`, `key`, `sections`,
+//! `band_envelope`) run through one front end (`onsets`); `spectrogram`
+//! (4096-pt STFT) and `pitch_track` run independently. `diff` compares two
+//! versions from their stored feature buffers without a session.
 
 mod band_envelope;
 mod curves;
@@ -22,6 +23,7 @@ use diff::Series;
 use fingerprint::Quantised;
 use onsets::FrontEnd;
 use pitch_track::PitchTrack;
+use spectrogram::Spectrogram;
 
 use crate::analysis::loudness::Loudness;
 
@@ -39,10 +41,9 @@ pub const FLAG_SILENCE: u32 = 1 << 11;
 pub const FLAG_PITCH: u32 = 1 << 12;
 pub const FLAG_BAND_ENVELOPE: u32 = 1 << 13;
 
-const FRONT_END: u32 =
-    FLAG_FEATURES | FLAG_TEMPO | FLAG_KEY | FLAG_SECTIONS | FLAG_SPECTROGRAM | FLAG_BAND_ENVELOPE;
+const FRONT_END: u32 = FLAG_FEATURES | FLAG_TEMPO | FLAG_KEY | FLAG_SECTIONS | FLAG_BAND_ENVELOPE;
 const TIMELINE: u32 = FLAG_CURVES | FLAG_CLIPPING | FLAG_SILENCE;
-pub const FLAGS: u32 = FRONT_END | TIMELINE | FLAG_PITCH;
+pub const FLAGS: u32 = FRONT_END | FLAG_SPECTROGRAM | TIMELINE | FLAG_PITCH;
 /// The offline flags that read the session's loudness meter.
 pub const LOUDNESS_FLAGS: u32 = FLAG_CURVES | FLAG_CLIPPING;
 
@@ -88,6 +89,7 @@ pub struct Offline {
     channels: usize,
     mono: Vec<f32>,
     front_end: Option<FrontEnd>,
+    spectrogram: Option<Spectrogram>,
     timeline: Option<Timeline>,
     pitch: Option<PitchTrack>,
     finished: bool,
@@ -107,8 +109,8 @@ impl Offline {
             flags,
             channels: channels as usize,
             mono: Vec::new(),
-            front_end: has(FRONT_END)
-                .then(|| FrontEnd::new(rate, has(FLAG_SPECTROGRAM), has(FLAG_BAND_ENVELOPE))),
+            front_end: has(FRONT_END).then(|| FrontEnd::new(rate, has(FLAG_BAND_ENVELOPE))),
+            spectrogram: has(FLAG_SPECTROGRAM).then(|| Spectrogram::new(rate)),
             timeline: has(TIMELINE).then(|| {
                 Timeline::new(
                     rate,
@@ -141,7 +143,7 @@ impl Offline {
         if let Some(timeline) = &mut self.timeline {
             timeline.push(interleaved, loudness);
         }
-        if self.front_end.is_none() && self.pitch.is_none() {
+        if self.front_end.is_none() && self.spectrogram.is_none() && self.pitch.is_none() {
             return;
         }
         let scale = 1.0 / self.channels as f32;
@@ -153,6 +155,9 @@ impl Offline {
         );
         if let Some(front_end) = &mut self.front_end {
             front_end.push(&self.mono);
+        }
+        if let Some(spectrogram) = &mut self.spectrogram {
+            spectrogram.push(&self.mono);
         }
         if let Some(pitch) = &mut self.pitch {
             pitch.push(&self.mono);
@@ -208,6 +213,9 @@ impl Offline {
                 ];
             }
         }
+        if let Some(spectrogram) = &mut self.spectrogram {
+            spectrogram.finish();
+        }
         if let Some(timeline) = &mut self.timeline {
             timeline.finish(loudness);
         }
@@ -235,9 +243,10 @@ impl Offline {
 
     /// 160 log-spaced bytes per 50 ms column, lowest band first.
     pub fn spectrogram(&self) -> &[u8] {
-        self.finished_front_end()
-            .and_then(|front_end| front_end.spectrogram.as_ref())
-            .map_or(&[], |spectrogram| spectrogram.bytes())
+        self.spectrogram
+            .as_ref()
+            .filter(|_| self.finished)
+            .map_or(&[], Spectrogram::bytes)
     }
 
     /// 5 frequency-band bytes per 50 ms frame (sub, low-mid, mid, high-mid, treble).
@@ -332,5 +341,32 @@ pub(crate) mod test_signals {
                 amplitude * ((state >> 8) as f32 / (1u32 << 23) as f32 - 1.0)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_signals::{RATE, sine};
+    use super::*;
+
+    #[test]
+    fn standalone_spectrogram_does_not_instantiate_front_end() {
+        let mut offline = Offline::new(RATE, 1, FLAG_SPECTROGRAM);
+        assert!(offline.front_end.is_none());
+        assert!(offline.spectrogram.is_some());
+
+        let signal = sine(1000.0, 1.0, 1.0);
+        for chunk in signal.chunks(4096) {
+            offline.push(chunk, None);
+        }
+        assert!(offline.spectrogram().is_empty());
+        offline.finish(1000.0, None);
+
+        let bytes = offline.spectrogram();
+        assert_eq!(bytes.len(), 20 * 160);
+        let column = &bytes[160 * 10..160 * 11];
+        let loudest = *column.iter().max().unwrap();
+        assert!(loudest >= 235, "{loudest}");
+        assert!(column[0] < 20, "{}", column[0]);
     }
 }

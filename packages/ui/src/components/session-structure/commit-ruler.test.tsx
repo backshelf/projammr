@@ -140,4 +140,54 @@ describe("CommitRuler", () => {
     fireEvent.keyDown(toolbar, { key: "Escape" });
     expect(log.cleared).toBe(1);
   });
+
+  it("clears stale anchor state when commits change", () => {
+    const { rerender } = render(
+      <CommitRuler
+        commits={COMMITS}
+        saves={SAVES}
+        format={format}
+        asOf={asOf}
+        onReveal={() => {}}
+        onCompare={() => {}}
+        onClear={() => {}}
+      />
+    );
+
+    const mark12 = document.querySelector(
+      '[data-state="commit:12"]'
+    ) as HTMLButtonElement;
+    fireEvent.click(mark12);
+    expect(mark12.getAttribute("aria-pressed")).toBe("true");
+
+    // Switching to another branch's commits removes commit 12; switching back
+    // must not restore a stale anchor on commit 12.
+    const otherCommits = [commit(99, 50, 99, { branch: "alt" })];
+    rerender(
+      <CommitRuler
+        commits={otherCommits}
+        saves={[{ id: 99, fileUpdatedAt: iso(50), machineName: "studio" }]}
+        format={format}
+        asOf={asOf}
+        onReveal={() => {}}
+        onCompare={() => {}}
+        onClear={() => {}}
+      />
+    );
+    rerender(
+      <CommitRuler
+        commits={COMMITS}
+        saves={SAVES}
+        format={format}
+        asOf={asOf}
+        onReveal={() => {}}
+        onCompare={() => {}}
+        onClear={() => {}}
+      />
+    );
+    const mark12Again = document.querySelector(
+      '[data-state="commit:12"]'
+    ) as HTMLButtonElement;
+    expect(mark12Again.getAttribute("aria-pressed")).toBe("false");
+  });
 });

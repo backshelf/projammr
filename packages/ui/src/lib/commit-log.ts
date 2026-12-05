@@ -130,15 +130,33 @@ export function savesForBranch<T extends KnownSave>(
   );
 }
 
-/** Sets or drops `?branch=` on `href` while keeping other query parameters. */
+function splitHref(href: string): {
+  path: string;
+  query: string;
+  hash: string;
+} {
+  const hashIndex = href.indexOf("#");
+  const beforeHash = hashIndex === -1 ? href : href.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? "" : href.slice(hashIndex);
+  const queryIndex = beforeHash.indexOf("?");
+  const path = queryIndex === -1 ? beforeHash : beforeHash.slice(0, queryIndex);
+  const query = queryIndex === -1 ? "" : beforeHash.slice(queryIndex + 1);
+  return { path, query, hash };
+}
+
+function joinHref(path: string, params: URLSearchParams, hash: string): string {
+  const rest = params.toString();
+  return `${rest ? `${path}?${rest}` : path}${hash}`;
+}
+
+/** Sets or drops `?branch=` on `href` while keeping other query parameters and any `#hash`. */
 export function withBranchHref(href: string, branch: string | null): string {
-  const [path = "", query = ""] = href.split("?");
+  const { path, query, hash } = splitHref(href);
   const params = new URLSearchParams(query);
   const trimmed = branch?.trim() || null;
   if (trimmed) params.set("branch", trimmed);
   else params.delete("branch");
-  const rest = params.toString();
-  return rest ? `${path}?${rest}` : path;
+  return joinHref(path, params, hash);
 }
 
 /** The DOM id a commit's row carries, so the ruler can scroll the log to it. */
@@ -176,7 +194,7 @@ function withCompare(
   historyHref: string,
   compare: { fromId: number | null; toId: number } | null
 ): string {
-  const [path = "", query = ""] = historyHref.split("?");
+  const { path, query, hash } = splitHref(historyHref);
   const params = new URLSearchParams(query);
   params.delete("from");
   params.delete("to");
@@ -184,16 +202,25 @@ function withCompare(
     if (compare.fromId != null) params.set("from", String(compare.fromId));
     params.set("to", String(compare.toId));
   }
-  const rest = params.toString();
-  return rest ? `${path}?${rest}` : path;
+  return joinHref(path, params, hash);
 }
 
-const byTime = (a: KnownSave, b: KnownSave) =>
-  a.fileUpdatedAt < b.fileUpdatedAt
-    ? -1
-    : a.fileUpdatedAt > b.fileUpdatedAt
-      ? 1
-      : a.id - b.id;
+function timestampMs(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+const byTime = (
+  a: Pick<KnownSave, "fileUpdatedAt" | "id">,
+  b: Pick<KnownSave, "fileUpdatedAt" | "id">
+) => {
+  const diff = timestampMs(a.fileUpdatedAt) - timestampMs(b.fileUpdatedAt);
+  if (diff !== 0) return diff;
+  if (a.fileUpdatedAt !== b.fileUpdatedAt) {
+    return a.fileUpdatedAt < b.fileUpdatedAt ? -1 : 1;
+  }
+  return a.id - b.id;
+};
 
 /** Saves grouped by branch (saves with none, recorded before dit, among them), oldest first. */
 function byBranch(saves: Iterable<KnownSave>): Map<number, KnownSave[]> {
@@ -353,12 +380,18 @@ export function uncommittedSaves({
     (save) => save.hash === newest.saveHash
   );
   const targetBranchId = branchId ?? ownNewest?.branchId ?? null;
-  const branches = byBranch(saves);
+  const branches = byBranch(knownSaves(saves, commits));
 
   return saves
     .filter((save) => {
       if (covered.has(save.id)) return false;
-      if (branchId != null && save.branchId !== branchId) return false;
+      if (
+        branchId != null &&
+        save.branchId != null &&
+        save.branchId !== branchId
+      ) {
+        return false;
+      }
       if (ownNewest == null) return true;
       return (
         (save.branchId == null || save.branchId === targetBranchId) &&
@@ -368,13 +401,7 @@ export function uncommittedSaves({
     .map((save) =>
       toLogSave(save, previousOn(branches, save), capabilities, format)
     )
-    .sort((a, b) =>
-      a.fileUpdatedAt < b.fileUpdatedAt
-        ? 1
-        : a.fileUpdatedAt > b.fileUpdatedAt
-          ? -1
-          : b.id - a.id
-    );
+    .sort((a, b) => byTime(b, a));
 }
 
 /**

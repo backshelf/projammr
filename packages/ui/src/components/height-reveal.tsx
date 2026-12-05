@@ -2,7 +2,24 @@
 
 import { useReducedMotion } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { type ReactNode, type TransitionEvent, useState } from "react";
+import {
+  type ReactNode,
+  type TransitionEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
+function isHiddenByAncestor(element: HTMLElement | null): boolean {
+  let current: HTMLElement | null = element;
+  while (current) {
+    if (current.hidden || getComputedStyle(current).display === "none") {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
 
 /**
  * A panel that opens in height instead of appearing: a one-row grid whose
@@ -12,8 +29,8 @@ import { type ReactNode, type TransitionEvent, useState } from "react";
  *
  * Children mount when the panel opens and unmount once it has finished
  * closing, so a closed panel holding a live meter costs nothing. Under
- * reduced motion the track has no transition to wait for, so they unmount
- * straight away.
+ * reduced motion or when detached inside a `display: none` ancestor, no
+ * transition can run, so they unmount straight away.
  */
 export function HeightReveal({
   open,
@@ -24,10 +41,18 @@ export function HeightReveal({
   className?: string;
   children: ReactNode;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
   if (!open && mounted && reduced) setMounted(false);
+
+  useEffect(() => {
+    if (open || !mounted) return;
+    if (isHiddenByAncestor(rootRef.current)) {
+      setMounted(false);
+    }
+  }, [open, mounted]);
 
   // The track and the fade share one duration, so whichever of the panel's
   // own transitions ends first marks it closed; one ending on a child does not.
@@ -37,6 +62,7 @@ export function HeightReveal({
 
   return (
     <div
+      ref={rootRef}
       data-slot="height-reveal"
       data-open={open ? "" : undefined}
       inert={!open}

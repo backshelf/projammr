@@ -1,3 +1,5 @@
+"use client";
+
 import { Kbd } from "@workspace/ui/components/kbd";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
 import {

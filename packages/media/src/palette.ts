@@ -62,20 +62,35 @@ export function rgbToOklch(r8: number, g8: number, b8: number): Oklch {
   return { L, C: Math.hypot(A, B), h: (hue + 360) % 360 };
 }
 
+/** Minimum alpha (0..255) for an RGBA pixel to contribute to palette bins. */
+const ALPHA_THRESHOLD = 128;
+
 /**
  * Bins interleaved RGB/RGBA pixels into a coarse RGB histogram and returns
- * each bin's rounded average colour plus its pixel count.
+ * each bin's rounded average colour plus its pixel count. When `channels >= 4`,
+ * pixels with alpha below 128 are ignored.
  */
 export function binPixels(
   data: Uint8Array | Uint8ClampedArray,
   channels: number,
   quantiseStep = 2
 ): RgbBin[] {
+  if (!Number.isInteger(channels) || channels < 3) {
+    throw new RangeError(
+      `channels must be an integer >= 3 (got ${String(channels)})`
+    );
+  }
+  if (!Number.isFinite(quantiseStep) || quantiseStep <= 0) {
+    throw new RangeError(
+      `quantiseStep must be a finite positive number (got ${String(quantiseStep)})`
+    );
+  }
   const counts = new Map<
     number,
     { r: number; g: number; b: number; n: number }
   >();
-  for (let i = 0; i + 2 < data.length; i += channels) {
+  for (let i = 0; i + channels <= data.length; i += channels) {
+    if (channels >= 4 && data[i + 3]! < ALPHA_THRESHOLD) continue;
     const r = data[i]!;
     const g = data[i + 1]!;
     const b = data[i + 2]!;

@@ -17,7 +17,14 @@ import {
 } from "@workspace/ui/lib/formatters";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 const LANE_WIDTH = 18;
 const LANE_PAD_X = 12;
@@ -91,20 +98,32 @@ export type BranchGraphProps = {
  * or click to anchor a commit and compare against any other commit across
  * branches, and `Escape` to clear.
  */
+const noSubscribe = () => () => {};
+const currentMinute = () => Math.floor(Date.now() / 60_000);
+
 export function BranchGraph({
   commits,
   branches = [],
   activeBranch,
   marked,
   format,
-  // eslint-disable-next-line @eslint-react/purity
-  asOf = new Date(),
+  asOf,
   onCompare,
   onClear,
   onSelectBranch,
   className,
 }: BranchGraphProps) {
   const formats = format ?? defaultFormatters();
+  const clientMinute = useSyncExternalStore(
+    noSubscribe,
+    currentMinute,
+    () => null
+  );
+  const effectiveAsOf = useMemo(
+    () =>
+      asOf ?? (clientMinute !== null ? new Date(clientMinute * 60_000) : null),
+    [asOf, clientMinute]
+  );
   const coarse = useCoarsePointer();
   const rowHeight = coarse ? COARSE_ROW_HEIGHT : ROW_HEIGHT;
   const helpId = useId();
@@ -228,9 +247,9 @@ export function BranchGraph({
       if (anchorId != null) {
         setAnchorId(null);
         setAnnounced("Selection cleared.");
-      } else {
-        setAnnounced("Compare cleared.");
+        return;
       }
+      setAnnounced("Compare cleared.");
       onClear?.();
       return;
     }
@@ -541,7 +560,9 @@ export function BranchGraph({
                         dateTime={node.committedAt}
                         title={formats.dateTime(node.committedAt)}
                       >
-                        {formats.relative(node.committedAt, asOf)}
+                        {effectiveAsOf
+                          ? formats.relative(node.committedAt, effectiveAsOf)
+                          : formats.date(node.committedAt)}
                       </time>
                     </span>
                   </button>

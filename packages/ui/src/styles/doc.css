@@ -49,20 +49,6 @@
   padding: 0 !important;
 }
 
-/* Safari zooms the page when a field it focuses sets text under 16px, and the
-   editor is a field the whole width of a phone. Below the phone tier the
-   document takes at least the browser default instead (a larger text size
-   keeps its own), and the compact body size returns above it. Headings and
-   lyric section labels are caret positions too, so the floor has to reach the
-   sizes set on them further down. */
-@media (width < 768px) {
-  .doc :is(.bn-editor, .bn-root.bn-shadcn > [contenteditable]),
-  .doc :is(h1, h2, h3, h4, h5, h6),
-  .doc :is([data-content-type="heading"], [data-content-type="section"]) {
-    font-size: max(1rem, var(--t-body)) !important;
-  }
-}
-
 .doc :is(.bn-default-styles, .bn-default-styles :is(p, li)) {
   font-family: var(--font-doc) !important;
 }
@@ -91,6 +77,20 @@
   text-transform: uppercase;
   color: var(--ink);
   line-height: 1.3;
+}
+
+/* Safari zooms the page when a field it focuses sets text under 16px, and the
+   editor is a field the whole width of a phone. Below the phone tier the
+   document takes at least the browser default instead (a larger text size
+   keeps its own), and the compact body size returns above it. Placed after the
+   heading/section rules above so equal-specificity source order keeps headings
+   and lyric section labels at or above 16px on phones. */
+@media (width < 768px) {
+  .doc :is(.bn-editor, .bn-root.bn-shadcn > [contenteditable]),
+  .doc :is(h1, h2, h3, h4, h5, h6),
+  .doc :is([data-content-type="heading"], [data-content-type="section"]) {
+    font-size: max(1rem, var(--t-body)) !important;
+  }
 }
 
 .doc :is(h1, h2, h3, h4, h5, h6) {
@@ -273,8 +273,9 @@
   content: attr(data-rhyme) !important;
 }
 
-/* `editor.syllableCounts` / `editor.rhymeLetters` off: the gutter column
-   still reserves its width (the rules above), but prints nothing. */
+/* `editor.syllableCounts` off keeps the left gutter column width via an empty
+   `::before` so lines do not jump; `editor.rhymeLetters` off omits the right
+   `::after` badge via `content: none !important`. */
 html[data-lyrics-syllables="off"]
   .doc[data-variant="lyrics"]
   .bn-block-content[data-content-type="paragraph"]::before {

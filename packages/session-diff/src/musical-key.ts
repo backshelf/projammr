@@ -21,8 +21,8 @@ export function keyParts(musicalKey: string): {
   return { tonic: tonic || null, scale: scale.join(" ") || null };
 }
 
-/** Enharmonic flat tonics normalized to the sharp spelling the circle uses. */
-const FLAT_TO_SHARP: Readonly<Record<string, string>> = {
+/** Enharmonic tonics normalized to the canonical sharp/natural spelling the circle uses. */
+const ENHARMONIC_TO_SHARP: Readonly<Record<string, string>> = {
   Db: "C♯",
   "D♭": "C♯",
   Eb: "D♯",
@@ -37,12 +37,22 @@ const FLAT_TO_SHARP: Readonly<Record<string, string>> = {
   "C♭": "B",
   Fb: "E",
   "F♭": "E",
+  "E#": "F",
+  "E♯": "F",
+  "B#": "C",
+  "B♯": "C",
 };
 
 function normalizeTonic(tonic: string): string {
   const canonical =
     tonic.length >= 1 ? `${tonic[0]!.toUpperCase()}${tonic.slice(1)}` : tonic;
-  return FLAT_TO_SHARP[canonical] ?? canonical.replace("#", "♯");
+  return ENHARMONIC_TO_SHARP[canonical] ?? canonical.replace("#", "♯");
+}
+
+function sharpName(tonic: string): string {
+  const canonical =
+    tonic.length >= 1 ? `${tonic[0]!.toUpperCase()}${tonic.slice(1)}` : tonic;
+  return ENHARMONIC_TO_SHARP[canonical] ?? tonic;
 }
 
 /** A tonic and a mode as the circle reads them, or null for a mode other
@@ -156,7 +166,7 @@ const wheel = (label: (index: number, ring: "outer" | "inner") => string) =>
 
 const SPELLINGS: Readonly<Record<KeyNotation, Spelling>> = {
   sharps: {
-    key: written,
+    key: (tonic, scale) => written(sharpName(tonic), scale),
     spoke: (index) => CIRCLE_OF_FIFTHS_MAJORS[index] ?? "",
   },
   flats: {

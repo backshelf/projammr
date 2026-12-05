@@ -1,6 +1,6 @@
 # packages/ui (`@workspace/ui`)
 
-shadcn/ui component library (radix-mira style, Tabler icons) consumed as source TSX by the client and the
+shadcn/ui component library (radix-mira style, `@backshelf/icons`) consumed as source TSX by the client and the
 dit app, plus `src/styles/globals.css`, the design-token layer. Full reference: `docs/agents/packages.md`
 (component index, custom component APIs, `cn()`, block editor, `@workspace/api`). Design language:
 `DESIGN.md`. Read both before adding or changing a component.

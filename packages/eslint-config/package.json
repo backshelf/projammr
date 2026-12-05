@@ -5,7 +5,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "format": "bun --bun prettier --write \"**/*.js\""
+    "format": "bun --bun prettier --write \"**/*.js\"",
+    "test": "bun test --timeout=30000"
   },
   "exports": {
     "./base": "./base.js",

@@ -41,8 +41,24 @@ export const sectionInputRule = createExtension({
         if (!label) {
           return undefined;
         }
-        const { block } = editor.getTextCursorPosition();
-        queueMicrotask(() => editor.setTextCursorPosition(block.id, "end"));
+        let blockId: string | null = null;
+        try {
+          blockId = editor.getTextCursorPosition().block.id;
+        } catch {
+          blockId = null;
+        }
+        if (blockId) {
+          queueMicrotask(() => {
+            try {
+              if (!editor.getBlock(blockId)) {
+                return;
+              }
+              editor.setTextCursorPosition(blockId, "end");
+            } catch {
+              // Editor unmounted or block removed before the microtask ran.
+            }
+          });
+        }
         return { type: "section", content: label };
       },
     },

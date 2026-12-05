@@ -1,6 +1,17 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
-import { SidebarProvider, SidebarTrigger } from "./sidebar";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MotionProvider } from "./motion-provider";
+import {
+  Sidebar,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSkeleton,
+  SidebarProvider,
+  SidebarTrigger,
+} from "./sidebar";
+import { TooltipProvider } from "./tooltip";
 
 afterEach(cleanup);
 
@@ -25,5 +36,32 @@ describe("SidebarTrigger", () => {
     );
 
     expect(screen.getByRole("button", { name: "Toggle Sidebar" })).toBeTruthy();
+  });
+
+  it("avoids nested buttons when SidebarMenuButton carries a tooltip and renders deterministic SidebarMenuSkeleton widths", () => {
+    const { container } = render(
+      <MotionProvider>
+        <TooltipProvider>
+          <SidebarProvider defaultOpen={false}>
+            <Sidebar>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton tooltip="Projects">
+                    Projects
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </Sidebar>
+          </SidebarProvider>
+        </TooltipProvider>
+      </MotionProvider>
+    );
+
+    expect(container.querySelector("button button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
+
+    const ssrA = renderToStaticMarkup(<SidebarMenuSkeleton showIcon />);
+    const ssrB = renderToStaticMarkup(<SidebarMenuSkeleton showIcon />);
+    expect(ssrA).toBe(ssrB);
   });
 });

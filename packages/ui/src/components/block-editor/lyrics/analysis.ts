@@ -66,7 +66,7 @@ const lastWordRange = (content: Node, start: number) => {
  */
 export const readLines = (
   doc: Node,
-  cache: ReadonlyMap<string, WordAnalysis>
+  cache: ReadonlyMap<string, WordAnalysis | null>
 ): LineFacts[] => {
   const lines: LineFacts[] = [];
 
@@ -345,6 +345,10 @@ export type Analysis = { set: DecorationSet; unknown: string[] };
 
 export const analysisKey = new PluginKey<Analysis>("lyrics-analysis");
 
+const ANALYSIS_DEBOUNCE_MS = 300;
+const FAILURE_COOLDOWN_MS = 5_000;
+const MAX_FAILURE_COOLDOWN_MS = 30_000;
+
 /**
  * One pass per change. `decorate` clusters the rhymes in every section, so
  * running it a second time just to reach the unknown words would double the
@@ -354,9 +358,11 @@ export const analysisKey = new PluginKey<Analysis>("lyrics-analysis");
  * for it.
  */
 export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
-  const cache = new Map<string, WordAnalysis>();
+  const cache = new Map<string, WordAnalysis | null>();
   const held = new Map<string, HeldCount>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+  let consecutiveFailures = 0;
 
   const compute = (doc: Node): Analysis => {
     const lines = holdCounts(readLines(doc, cache), held);
@@ -380,7 +386,7 @@ export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
     },
     view: (view) => {
       const request = () => {
-        if (!dictionary) {
+        if (!dictionary || cooldownTimer !== undefined) {
           return;
         }
         const unknown = analysisKey.getState(view.state)?.unknown;
@@ -388,15 +394,43 @@ export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
           return;
         }
         clearTimeout(timer);
-        timer = setTimeout(async () => {
-          const entries = await dictionary.analyze(unknown);
-          for (const entry of entries) {
-            cache.set(entry.word.toLowerCase(), entry);
-          }
-          if (!view.isDestroyed) {
-            view.dispatch(view.state.tr.setMeta(analysisKey, "refresh"));
-          }
-        }, 300);
+        timer = setTimeout(() => {
+          timer = undefined;
+          void (async () => {
+            try {
+              const entries = await dictionary.analyze(unknown);
+              consecutiveFailures = 0;
+              const resolved = new Set<string>();
+              for (const entry of entries) {
+                const key = entry.word.toLowerCase();
+                cache.set(key, entry);
+                resolved.add(key);
+              }
+              for (const word of unknown) {
+                const key = word.toLowerCase();
+                if (!resolved.has(key) && !cache.has(key)) {
+                  cache.set(key, null);
+                }
+              }
+              if (!view.isDestroyed) {
+                view.dispatch(view.state.tr.setMeta(analysisKey, "refresh"));
+              }
+            } catch {
+              if (view.isDestroyed) {
+                return;
+              }
+              consecutiveFailures += 1;
+              const delay = Math.min(
+                FAILURE_COOLDOWN_MS * 2 ** (consecutiveFailures - 1),
+                MAX_FAILURE_COOLDOWN_MS
+              );
+              clearTimeout(cooldownTimer);
+              cooldownTimer = setTimeout(() => {
+                cooldownTimer = undefined;
+              }, delay);
+            }
+          })();
+        }, ANALYSIS_DEBOUNCE_MS);
       };
 
       request();
@@ -407,7 +441,12 @@ export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
             request();
           }
         },
-        destroy: () => clearTimeout(timer),
+        destroy: () => {
+          clearTimeout(timer);
+          clearTimeout(cooldownTimer);
+          timer = undefined;
+          cooldownTimer = undefined;
+        },
       };
     },
   });

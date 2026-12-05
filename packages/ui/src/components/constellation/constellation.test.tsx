@@ -23,10 +23,28 @@ HTMLCanvasElement.prototype.getContext = function (kind: string) {
 } as unknown as HTMLCanvasElement["getContext"];
 
 let reducedMotion = false;
+let popoverExitCompletions = 0;
 const motion = await import("@workspace/ui/lib/motion");
+const RealAnimatePresence = motion.AnimatePresence;
 mock.module("@workspace/ui/lib/motion", () => ({
   ...motion,
   useReducedMotion: () => reducedMotion,
+  AnimatePresence: ({
+    onExitComplete,
+    ...rest
+  }: Parameters<typeof RealAnimatePresence>[0]) => (
+    <RealAnimatePresence
+      {...rest}
+      onExitComplete={
+        onExitComplete
+          ? () => {
+              popoverExitCompletions += 1;
+              onExitComplete();
+            }
+          : undefined
+      }
+    />
+  ),
 }));
 
 type Handler = (payload: unknown) => void;
@@ -34,6 +52,7 @@ type Handler = (payload: unknown) => void;
 class FakeSigma {
   handlers = new Map<string, Set<Handler>>();
   settings: Record<string, unknown> = {};
+  refreshCalls: unknown[] = [];
   canvas = document.createElement("canvas");
   mouse = { isMouseDown: false };
   camera = {
@@ -75,7 +94,9 @@ class FakeSigma {
   setSettings(settings: Record<string, unknown>) {
     Object.assign(this.settings, settings);
   }
-  refresh() {}
+  refresh(options?: unknown) {
+    this.refreshCalls.push(options);
+  }
   getCamera() {
     return this.camera;
   }
@@ -111,16 +132,21 @@ class FakeSigma {
 }
 
 let sigma = new FakeSigma();
-const containerProps: { graph?: unknown }[] = [];
+const containerProps: {
+  graph?: unknown;
+  settings?: Record<string, unknown>;
+}[] = [];
 
 function FakeContainer({
   ref,
   graph,
+  settings,
 }: {
   ref: Ref<FakeSigma | null>;
   graph: unknown;
+  settings?: Record<string, unknown>;
 }) {
-  containerProps.push({ graph });
+  containerProps.push({ graph, settings });
   useEffect(() => {
     if (typeof ref === "function") ref(sigma);
   }, [ref, graph]);
@@ -130,6 +156,7 @@ function FakeContainer({
 mock.module("@react-sigma/core", () => ({ SigmaContainer: FakeContainer }));
 
 const { Constellation } = await import("./constellation");
+const { MotionProvider } = await import("../motion-provider");
 
 const DATA: ConstellationData = {
   nodes: [
@@ -190,7 +217,8 @@ function renderWeb(highlight = "") {
       data={DATA}
       label="4 devices across 2 sets"
       highlight={highlight}
-    />
+    />,
+    { wrapper: MotionProvider }
   );
   return {
     ...result,
@@ -384,5 +412,146 @@ describe("Constellation", () => {
     } finally {
       window.matchMedia = orig;
     }
+  });
+
+  it("truncates long labels and culls colliding label bounding boxes per frame", () => {
+    renderWeb();
+    const initialSettings = containerProps.at(-1)?.settings ?? {};
+    const drawNodeLabel = initialSettings.defaultDrawNodeLabel as (
+      context: CanvasRenderingContext2D,
+      data: {
+        x: number;
+        y: number;
+        size: number;
+        label: string;
+        halo?: string;
+        labelColor?: string;
+      },
+      settings: {
+        labelSize: number;
+        labelFont: string;
+        labelWeight: string;
+        labelColor: { color: string };
+      }
+    ) => void;
+    expect(typeof drawNodeLabel).toBe("function");
+
+    const drawn: { text: string; x: number; y: number }[] = [];
+    const ctx = {
+      font: "",
+      lineWidth: 0,
+      lineJoin: "miter",
+      strokeStyle: "",
+      fillStyle: "",
+      measureText: (text: string) => ({ width: text.length * 7 }),
+      strokeText() {},
+      fillText(text: string, x: number, y: number) {
+        drawn.push({ text, x, y });
+      },
+    } as unknown as CanvasRenderingContext2D;
+    const renderSettings = {
+      labelSize: 11,
+      labelFont: "monospace",
+      labelWeight: "400",
+      labelColor: { color: "#111" },
+    };
+
+    sigma.emit("beforeRender");
+
+    // First node: overly long sample filename gets truncated with an ellipsis.
+    const longName =
+      "2026-11-18_Analog_Bass_Layer_Sub_Resampled_Take_04_Final_Master.wav";
+    drawNodeLabel(
+      ctx,
+      { x: 100, y: 100, size: 4, label: longName },
+      renderSettings
+    );
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.text.endsWith("…")).toBe(true);
+    expect(drawn[0]!.text.length).toBeLessThan(longName.length);
+
+    // Second node overlaps the first label's bounding box -> culled.
+    drawNodeLabel(
+      ctx,
+      { x: 140, y: 102, size: 4, label: "Colliding Sample.wav" },
+      renderSettings
+    );
+    expect(drawn).toHaveLength(1);
+
+    // Third node sits clearly below the first -> drawn.
+    drawNodeLabel(
+      ctx,
+      { x: 100, y: 140, size: 4, label: "Kick 01.wav" },
+      renderSettings
+    );
+    expect(drawn).toHaveLength(2);
+    expect(drawn[1]!.text).toBe("Kick 01.wav");
+
+    // Hover drawer truncates long labels without being culled by static boxes.
+    const drawNodeHover =
+      initialSettings.defaultDrawNodeHover as typeof drawNodeLabel;
+    drawNodeHover(
+      ctx,
+      { x: 140, y: 102, size: 4, label: longName },
+      renderSettings
+    );
+    expect(drawn).toHaveLength(3);
+    expect(drawn[2]!.text.endsWith("…")).toBe(true);
+
+    // Next render frame resets collision tracking, so the earlier slot can draw again.
+    drawn.length = 0;
+    sigma.emit("beforeRender");
+    drawNodeLabel(
+      ctx,
+      { x: 140, y: 102, size: 4, label: "Colliding Sample.wav" },
+      renderSettings
+    );
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.text).toBe("Colliding Sample.wav");
+  });
+
+  it("resets pinned/hovered/lit graph state when data.key changes so partialGraph never references stale nodes", async () => {
+    const { rerender } = renderWeb();
+
+    sigma.emit("clickNode", { node: "2" });
+    await waitFor(() => expect(popover()).not.toBeNull());
+    expect(sigma.node("0")).toMatchObject({ zIndex: 2 });
+
+    sigma.refreshCalls.length = 0;
+    const smaller: ConstellationData = {
+      key: "web-smaller",
+      nodes: [DATA.nodes[0]!],
+      edges: [],
+    };
+    rerender(<Constellation data={smaller} label="x" />);
+
+    await waitFor(() => expect(popover()).toBeNull());
+    expect(sigma.node("0")).toMatchObject({ zIndex: 1 });
+
+    // Subsequent hover on the new graph must never include stale node/edge keys
+    // from the previous dataset in sigma.refresh({ partialGraph }).
+    sigma.refreshCalls.length = 0;
+    mouseOver("0");
+    for (const call of sigma.refreshCalls) {
+      const partial = (
+        call as { partialGraph?: { nodes?: string[]; edges?: string[] } }
+      )?.partialGraph;
+      if (partial) {
+        expect(partial.nodes ?? []).not.toContain("2");
+        expect(partial.edges ?? []).toEqual([]);
+      }
+    }
+  });
+
+  it("keeps PopoverContent mounted across close so AnimatePresence completes Base UI unmount", async () => {
+    popoverExitCompletions = 0;
+    renderWeb();
+
+    sigma.emit("clickNode", { node: "2" });
+    await waitFor(() => expect(popover()).not.toBeNull());
+
+    sigma.emit("clickStage");
+    await waitFor(() => expect(popover()).toBeNull());
+    expect(popoverExitCompletions).toBe(1);
   });
 });

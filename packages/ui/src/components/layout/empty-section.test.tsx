@@ -142,11 +142,10 @@ describe("EmptySection", () => {
     const editable = document.createElement("div");
     editable.setAttribute("contenteditable", "true");
     editable.tabIndex = 0;
-    await act(async () => {
+    act(() => {
       screen.getByTestId("editor").appendChild(editable);
-      await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(document.activeElement).toBe(editable);
+    await waitFor(() => expect(document.activeElement).toBe(editable));
   });
 
   it("unfolds and removes from add line once data fills an empty section", async () => {
@@ -171,5 +170,10 @@ describe("EmptySection", () => {
     await waitFor(() => {
       expect(lineActions()).toEqual(["+ Add Attachment"]);
     });
+
+    // AddLine action wrappers must paint opacity on a real box (inline-flex), not display: contents.
+    const addLine = document.querySelector('[data-slot="add-line"]');
+    expect(addLine?.querySelector(".contents")).toBeNull();
+    expect(addLine?.querySelector("span.inline-flex")).not.toBeNull();
   });
 });

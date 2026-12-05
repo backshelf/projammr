@@ -66,7 +66,6 @@ export type { SampleDelta } from "./samples.js";
 export {
   type DeviceRow,
   diffStructure,
-  pairRenames,
   partitionTracks,
   type StructureDiff,
   type TrackRow,
@@ -178,9 +177,9 @@ export function diffSave(
     readouts: changes.flatMap((change) => change.readout ?? []),
     structure: listsTracks ? diffStructure(before, after) : null,
     samples:
-      before && claims(capabilities, samplesFacet.capability)
+      (before && claims(capabilities, samplesFacet.capability)
         ? sampleDelta(before, after)
-        : NO_SAMPLE_CHANGE,
+        : null) ?? NO_SAMPLE_CHANGE,
     // A colour is only there because a module read it, so a column of
     // swatches waits for the claim itself.
     colors: capabilities.includes("trackColors"),

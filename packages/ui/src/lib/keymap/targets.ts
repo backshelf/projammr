@@ -36,6 +36,26 @@ export function isTypingTarget(target: EventTarget | null) {
  * `gridcell` is the grid's own key (it opens the cell's editor), so the cell
  * does not claim it; space on one still does, as on any other role.
  */
+/** Interactive widget roles that consume Space / Enter activation. */
+const ACTIVATION_ROLES = new Set([
+  "button",
+  "checkbox",
+  "combobox",
+  "gridcell",
+  "link",
+  "listbox",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "radio",
+  "slider",
+  "spinbutton",
+  "switch",
+  "tab",
+  "treeitem",
+]);
+
 export function isActivationTarget(target: EventTarget | null, key?: string) {
   const element = elementOf(target);
 
@@ -47,6 +67,8 @@ export function isActivationTarget(target: EventTarget | null, key?: string) {
   return (
     element.tagName === "BUTTON" ||
     element.tagName === "A" ||
-    (role !== null && !(role === "gridcell" && key === "Enter"))
+    (role !== null &&
+      ACTIVATION_ROLES.has(role) &&
+      !(role === "gridcell" && key === "Enter"))
   );
 }

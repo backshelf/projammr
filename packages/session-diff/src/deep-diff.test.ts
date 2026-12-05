@@ -675,4 +675,24 @@ describe("isDeepDiff & parseDeepDiff", () => {
       })
     ).toBe(false);
   });
+
+  it("disambiguates duplicate ID-less tracks by occurrence in indexDeepDiffByTrack", () => {
+    const first = trackDiff({
+      id: null,
+      name: "Audio",
+      mixer: { volumeDb: { from: 0, to: -2 }, sends: [] },
+    });
+    const second = trackDiff({
+      id: null,
+      name: "Audio",
+      mixer: { volumeDb: { from: 0, to: -6 }, sends: [] },
+    });
+    const index = indexDeepDiffByTrack({
+      ...emptyDiff(),
+      tracks: [first, second],
+    });
+
+    expect(index.get({ name: "Audio", occurrence: 0 })).toBe(first);
+    expect(index.get({ name: "Audio", occurrence: 1 })).toBe(second);
+  });
 });

@@ -49,7 +49,9 @@ describe("formatters", () => {
     expect(full(-8 * DAY)).toBe("last week");
     expect(full(-40 * DAY)).toBe("last month");
     expect(full(-400 * DAY)).toBe("last year");
-    expect(utc.relative(Date.now() - 3 * DAY)).toBe("3 days ago");
+    expect(utc.relative("not-a-date", now)).toBe("Invalid Date");
+    expect(utc.dayLabel("not-a-date", new Date(now))).toBe("Invalid Date");
+    expect(Number.isNaN(zonedParts("not-a-date", "UTC").year)).toBe(true);
 
     const short = formattersFor(prefs({ relativeWording: "short" }), "UTC");
     const s = (ms: number) => short.relative(now + ms, now);
@@ -86,6 +88,11 @@ describe("formatters", () => {
       utc.bytes(5 * 1024 ** 3),
       utc.bytes(1600, 1),
       utc.bytes(1600, -1),
+      utc.bytes(-5),
+      utc.bytes(0.5),
+      utc.bytes(Number.NaN),
+      utc.bytes(Number.POSITIVE_INFINITY),
+      utc.bytes(1024 ** 10),
     ]).toEqual([
       "0 Bytes",
       "1 KB",
@@ -94,6 +101,11 @@ describe("formatters", () => {
       "5 GB",
       "1.6 KB",
       "2 KB",
+      "0 Bytes",
+      "0.5 Bytes",
+      "0 Bytes",
+      "0 Bytes",
+      "1048576 YB",
     ]);
     expect([
       utc.lufs(-14),

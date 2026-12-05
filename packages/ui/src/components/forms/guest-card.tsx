@@ -18,25 +18,42 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 export const guestSchema = z.object({
-  displayName: z.string("Enter a display name"),
+  displayName: z
+    .string("Enter a display name")
+    .trim()
+    .min(1, "Enter a display name"),
 });
 
+type GuestAuthClient = typeof authClient;
+
 const signInGuest = async (
+  client: GuestAuthClient,
   values: z.infer<typeof guestSchema>
 ): Promise<AuthSubmitResult> => {
-  const { data, error } = await authClient.signIn.anonymous({});
+  const { data, error } = await client.signIn.anonymous({});
   if (!data) {
     return { error: error?.message ?? "Could not sign in. Please try again." };
   }
-  await authClient.updateUser({ name: values.displayName.trim() });
+  const updated = await client.updateUser({ name: values.displayName.trim() });
+  if (updated?.error) {
+    return {
+      error:
+        updated.error.message ??
+        "Could not save your display name. Please try again.",
+    };
+  }
   return { token: data.token ?? null };
 };
 
 export type GuestFormProps = {
   onSuccess?: (data: AuthSuccess) => void;
+  authClient?: GuestAuthClient;
 };
 
-export const GuestForm = ({ onSuccess }: GuestFormProps = {}) => {
+export const GuestForm = ({
+  onSuccess,
+  authClient: client = authClient,
+}: GuestFormProps = {}) => {
   const [formError, setFormError] = useState<string | null>(null);
 
   const form = useForm<z.infer<typeof guestSchema>>({
@@ -49,7 +66,17 @@ export const GuestForm = ({ onSuccess }: GuestFormProps = {}) => {
   const onSubmit = async (data: z.infer<typeof guestSchema>) => {
     setFormError(null);
 
-    const result = await signInGuest(data);
+    let result: AuthSubmitResult;
+    try {
+      result = await signInGuest(client, data);
+    } catch (err) {
+      setFormError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not sign in. Please try again."
+      );
+      return;
+    }
 
     if ("error" in result) {
       setFormError(result.error);
@@ -63,7 +90,7 @@ export const GuestForm = ({ onSuccess }: GuestFormProps = {}) => {
   const isSubmitting = form.formState.isSubmitting;
 
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)} id={"login-form"}>
+    <form onSubmit={form.handleSubmit(onSubmit)} id={"guest-form"}>
       <FieldSet>
         <FieldGroup>
           <FormController
@@ -81,7 +108,7 @@ export const GuestForm = ({ onSuccess }: GuestFormProps = {}) => {
           )}
           <Field>
             <Button type={"submit"} variant={"default"} disabled={isSubmitting}>
-              {isSubmitting && <Spinner />}
+              {isSubmitting && <Spinner aria-hidden />}
               {isSubmitting ? "Signing in…" : "Continue as guest"}
             </Button>
           </Field>

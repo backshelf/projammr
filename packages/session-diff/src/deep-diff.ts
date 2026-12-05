@@ -612,6 +612,8 @@ export type DeepTrackLookupQuery = {
   was?: string | null;
   previousName?: string | null;
   status?: DeepChangeStatus | "same" | "renamed";
+  /** 0-based index among duplicate tracks sharing the same name when IDs are absent. */
+  occurrence?: number;
 };
 
 /** Lookup index mapping rendered tracks to their `DeepTrackDiff` by DAW id or normalized name. */
@@ -661,8 +663,8 @@ function pickBestCandidate(
   const normalizedName = normalizeTrackName(query.name);
   const expectedStatus = normalizeQueryStatus(query.status);
 
-  let best = compatible[0]!;
   let bestScore = -1;
+  let tied: DeepTrackDiff[] = [];
   for (const candidate of compatible) {
     let score = 0;
     if (query.kind && candidate.kind === query.kind) score += 4;
@@ -670,10 +672,15 @@ function pickBestCandidate(
     if (normalizeTrackName(candidate.name) === normalizedName) score += 1;
     if (score > bestScore) {
       bestScore = score;
-      best = candidate;
+      tied = [candidate];
+    } else if (score === bestScore) {
+      tied.push(candidate);
     }
   }
-  return best;
+  if (query.occurrence != null && query.occurrence >= 0) {
+    return tied[query.occurrence] ?? tied[tied.length - 1];
+  }
+  return tied[0];
 }
 
 /**

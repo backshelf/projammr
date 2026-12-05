@@ -192,9 +192,9 @@ export const settings = [
     description:
       "The most audio an analysis or a conversion reads from one file, whatever length the file declares.",
     keywords: ["audio", "duration", "analysis", "conversion"],
-    schema: z.number().positive().max(24),
+    schema: z.number().finite().positive().max(24),
     default: 6,
-    control: { kind: "duration", unit: "h", max: 24 },
+    control: { kind: "duration", unit: "h", min: 0.25, max: 24 },
     audience: "admin",
   }),
 ];

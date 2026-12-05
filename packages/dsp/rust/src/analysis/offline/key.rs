@@ -98,7 +98,7 @@ mod tests {
     use crate::analysis::offline::test_signals::{RATE, midi_hz, tone};
 
     fn key_of(signal: &[f32]) -> Option<Key> {
-        let mut front = FrontEnd::new(RATE, false, false);
+        let mut front = FrontEnd::new(RATE, false);
         front.push(signal);
         front.finish();
         estimate(front.chroma_total())

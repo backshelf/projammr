@@ -93,4 +93,41 @@ describe("DropdownMenu", () => {
     fireEvent.click(item);
     expect(item.getAttribute("aria-checked")).toBe("true");
   });
+
+  it("does not strip destructive red text/icon styling via !important popup overrides", () => {
+    render(
+      <DropdownMenu open>
+        <DropdownMenuTrigger>Open</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem variant="destructive">
+            Delete project
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+      { wrapper: MotionProvider }
+    );
+
+    const content = document.body.querySelector(
+      '[data-slot="dropdown-menu-content"]'
+    )!;
+    const item = screen
+      .getByText("Delete project")
+      .closest('[role="menuitem"]')!;
+    expect(content.className).not.toContain(
+      "data-[variant=destructive]:text-accent-foreground!"
+    );
+    expect(content.className).not.toContain(
+      "data-[variant=destructive]:**:text-accent-foreground!"
+    );
+    expect(content.className).not.toContain(
+      "data-[variant=destructive]:focus:bg-foreground/10!"
+    );
+    expect(item.getAttribute("data-variant")).toBe("destructive");
+    expect(item.className).toContain(
+      "data-[variant=destructive]:text-destructive"
+    );
+    expect(item.className).toContain(
+      "data-[variant=destructive]:*:[svg]:text-destructive"
+    );
+  });
 });

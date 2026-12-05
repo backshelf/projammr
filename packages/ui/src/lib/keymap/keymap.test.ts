@@ -153,6 +153,15 @@ describe("dispatch & targets", () => {
     keymap.dispatch(keydown(" ", { target: { tagName: "DIV" } }));
     keymap.dispatch(keydown("Escape", { target: { tagName: "INPUT" } }));
     expect(ran()).toEqual(["play", "close"]);
+
+    // Non-widget landmark/container roles (TableScroll region, Constellation
+    // img, dialog, group, presentation) must not block Space or Enter.
+    for (const role of ["region", "img", "dialog", "group", "presentation"]) {
+      const before = ran().length;
+      keymap.dispatch(keydown(" ", { target: { tagName: "DIV", role } }));
+      keymap.dispatch(keydown("Enter", { target: { tagName: "DIV", role } }));
+      expect(ran().slice(before), role).toEqual(["play", "open"]);
+    }
   });
 });
 
@@ -474,5 +483,23 @@ describe("overrides, conflicts, state, and formatCombo", () => {
     expect(formatCombo("mod+shift+z", false)).toBe("Ctrl+Shift+Z");
     expect(formatCombo("shift+ArrowRight", true)).toBe("⇧→");
     expect(formatCombo("alt+k", false)).toBe("Alt+K");
+  });
+
+  it("bounds digit count length and clears pending chords/counts when pushScope enters a new scope", () => {
+    const { keymap, press } = setup([
+      binding({ id: "down", keys: ["j"], countable: true }),
+      binding({ id: "top", keys: ["g g"] }),
+    ]);
+
+    press("1", "2", "3", "4", "5", "6", "7", "8");
+    expect(keymap.state().count).toBe(1234);
+
+    press("g");
+    expect(keymap.state().pending).toEqual(["g"]);
+
+    const release = keymap.pushScope("modal", { modal: true });
+    expect(keymap.state().pending).toEqual([]);
+    expect(keymap.state().count).toBeNull();
+    release();
   });
 });

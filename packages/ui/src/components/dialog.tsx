@@ -131,6 +131,7 @@ function DialogContent({
   entrance = "pop",
   modalScope = true,
   dismissOnBack = true,
+  ref,
   ...props
 }: Omit<DialogPrimitive.Popup.Props, "className" | "render"> & {
   className?: string;
@@ -149,6 +150,14 @@ function DialogContent({
   const { open, onExitComplete } = useOverlayPresence("DialogContent");
   const dismiss = React.use(DialogDismissContext);
   const popupRef = React.useRef<HTMLDivElement>(null);
+  const assignPopupRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      popupRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref]
+  );
   useModalScope(modalScope && open, {
     confirm: () =>
       popupRef.current?.querySelector<HTMLFormElement>("form")?.requestSubmit(),
@@ -160,7 +169,6 @@ function DialogContent({
         <DialogPortal key="dialog-portal" keepMounted>
           <DialogOverlay />
           <DialogPrimitive.Popup
-            ref={popupRef}
             data-slot="dialog-content"
             render={
               <m.div
@@ -173,6 +181,7 @@ function DialogContent({
             }
             className={cn(OVERLAY_SURFACE, POPUP, className)}
             {...props}
+            ref={assignPopupRef}
           >
             {children}
             {showCloseButton && (

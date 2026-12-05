@@ -2,7 +2,7 @@ import {
   SPECTRUM_LAYOUT,
   spectrumBandCentres,
   type Spectrum,
-} from "./spectrum";
+} from "./spectrum.js";
 
 /**
  * The ISO 1/3-octave centre frequencies the Lab's match EQ reports gains on —
@@ -57,6 +57,14 @@ function bandsNear(centres: readonly number[], hz: number): number[] {
  */
 export function matchEqGains(reference: Spectrum, mine: Spectrum): number[] {
   const centres = spectrumBandCentres(SPECTRUM_LAYOUT);
+  if (
+    reference.db.length !== centres.length ||
+    mine.db.length !== centres.length
+  ) {
+    throw new RangeError(
+      `matchEqGains expects ${centres.length}-band curves (got reference=${reference.db.length}, mine=${mine.db.length})`
+    );
+  }
   const diffs = MATCH_EQ_BANDS.map((hz) => {
     const indices = bandsNear(centres, hz);
     const sum = indices.reduce(
@@ -65,6 +73,9 @@ export function matchEqGains(reference: Spectrum, mine: Spectrum): number[] {
     );
     return sum / indices.length;
   });
+  if (diffs.some((value) => !Number.isFinite(value))) {
+    throw new RangeError("matchEqGains received non-finite dB values");
+  }
   const mean = diffs.reduce((total, value) => total + value, 0) / diffs.length;
   return diffs.map((value) =>
     clamp(value - mean, -MATCH_EQ_MAX_DB, MATCH_EQ_MAX_DB)

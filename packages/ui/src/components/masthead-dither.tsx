@@ -10,8 +10,10 @@ import {
   DITHER_SAMPLE_W,
   type DitherAudioEnergy,
   type DitherGridCache,
+  ditherFrameParams,
+  evaluateCachedCell,
   fadeDitherEnvelope,
-  fastSparkleHash,
+  fillDitherWaveTables,
   glyphTierFor,
   IDLE_AUDIO_ENERGY,
   readAnalyserBands,
@@ -178,22 +180,9 @@ function drawGlyphMatrix(
   ensureScratch(scratch, totalCells);
   scratch.len.fill(0);
 
-  const { base, jitter, weight, sinCol, cosRow, hasGrid } = cache;
-  const xFreq = hasGrid ? 8.5 : 9.5;
-  const yFreq = hasGrid ? 6.5 : 7.5;
-  const yPhaseScale = hasGrid ? 0.6 : 0.7;
-  for (let col = 0; col < cols; col++) {
-    sinCol[col] = Math.sin((col / cols) * xFreq + phase);
-  }
-  for (let row = 0; row < rows; row++) {
-    cosRow[row] = Math.cos((row / rows) * yFreq - phase * yPhaseScale);
-  }
-
-  const bassBoost = 1 + audio.bass * 0.38 + audio.kick * 0.42;
-  const waveAmp = hasGrid ? 0.04 + audio.mid * 0.22 + audio.kick * 0.08 : 0.12;
-  const hasSparkle = audio.high > 0.02;
+  fillDitherWaveTables(cache, phase);
+  const params = ditherFrameParams(audio, cache.hasGrid);
   const phaseStep = Math.floor(phase * 3);
-  const sparkleGain = audio.high * 0.24;
   const alphaBoost = audio.bass * 0.12 + audio.kick * 0.1;
   const loAlpha = dark ? 0.14 : 0.11;
   const invSpan = ALPHA_BUCKETS / (dark ? 0.8 - loAlpha : 0.62 - loAlpha);
@@ -201,24 +190,9 @@ function drawGlyphMatrix(
 
   for (let row = 0; row < rows; row++) {
     const cy = row * cell + halfCell;
-    const cosY = cosRow[row]! * waveAmp;
-    const rowOffset = row * cols;
 
     for (let col = 0; col < cols; col++) {
-      const idx = rowOffset + col;
-      const w = weight[idx]!;
-      const wave = sinCol[col]! * cosY;
-      const sparkle = hasSparkle
-        ? (fastSparkleHash(col, row, phaseStep) - 0.35) * sparkleGain
-        : 0;
-
-      let val: number;
-      if (hasGrid) {
-        val = base[idx]! * bassBoost + jitter[idx]! + w * (wave + sparkle);
-      } else {
-        const raw = base[idx]! + jitter[idx]! + w * wave;
-        val = (raw > 0 ? raw : 0) * bassBoost + w * sparkle;
-      }
+      const val = evaluateCachedCell(cache, col, row, phaseStep, params);
       if (val < 0.14) continue;
 
       const tier = glyphTierFor(val);
@@ -335,6 +309,7 @@ export function MastheadDither({
   const envelopeRef = useRef(createDitherEnvelope());
   const phaseRef = useRef(0);
   const visibleRef = useRef(true);
+  const onIntersectRef = useRef<((visible: boolean) => void) | null>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
   const cacheRef = useRef<DitherGridCache | null>(null);
   const scratchRef = useRef<DrawScratch | null>(null);
@@ -444,7 +419,7 @@ export function MastheadDither({
     const rootObserver = new MutationObserver(() => syncStyleAndDraw());
     rootObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-dither", "data-ambient"],
+      attributeFilter: ["class", "style", "data-dither", "data-ambient"],
     });
 
     const parent = canvas.parentElement;
@@ -462,7 +437,9 @@ export function MastheadDither({
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver((entries) => {
             const entry = entries[0];
-            if (entry) visibleRef.current = entry.isIntersecting;
+            if (!entry) return;
+            visibleRef.current = entry.isIntersecting;
+            onIntersectRef.current?.(entry.isIntersecting);
           })
         : null;
     io?.observe(canvas);
@@ -521,7 +498,7 @@ export function MastheadDither({
 
     const tick = (now: number) => {
       rafId = 0;
-      if (stopped || document.hidden) return;
+      if (stopped || document.hidden || !visibleRef.current) return;
       const dt = Math.max(0, now - lastTick);
       lastTick = now;
 
@@ -550,7 +527,7 @@ export function MastheadDither({
         settled = res.settled;
       }
 
-      if (visibleRef.current && (now - lastDraw >= minFrameMs || settled)) {
+      if (now - lastDraw >= minFrameMs || settled) {
         lastDraw = now;
         drawGlyphMatrix(
           canvas,
@@ -568,34 +545,43 @@ export function MastheadDither({
         );
       }
 
-      if (!settled) {
+      if (!settled && visibleRef.current) {
         rafId = window.requestAnimationFrame(tick);
       }
     };
 
+    const stopRaf = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
     const schedule = () => {
-      if (!stopped && !document.hidden && !rafId) {
+      if (!stopped && !document.hidden && visibleRef.current && !rafId) {
         lastTick = performance.now();
         rafId = window.requestAnimationFrame(tick);
       }
     };
     const onVisibility = () => {
-      if (document.hidden) {
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+      if (document.hidden || !visibleRef.current) {
+        stopRaf();
       } else {
         schedule();
       }
+    };
+    onIntersectRef.current = (visible) => {
+      if (!visible) stopRaf();
+      else schedule();
     };
 
     document.addEventListener("visibilitychange", onVisibility);
     schedule();
     return () => {
       stopped = true;
+      onIntersectRef.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
-      if (rafId) window.cancelAnimationFrame(rafId);
+      stopRaf();
     };
   }, [
     analyser,

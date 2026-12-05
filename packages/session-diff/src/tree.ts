@@ -59,6 +59,13 @@ export const subtreeChanged = (node: RowNode): boolean =>
     (child) => child.row.status !== "same" || subtreeChanged(child)
   );
 
+/** The index of the first row a group holds, however deep. */
+export const firstIndexOf = (node: RowNode): number =>
+  node.children.reduce(
+    (first, child) => Math.min(first, firstIndexOf(child)),
+    node.index
+  );
+
 /** The index of the last row a group holds, however deep. */
 export const lastIndexOf = (node: RowNode): number =>
   node.children.reduce(

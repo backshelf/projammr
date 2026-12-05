@@ -114,7 +114,9 @@ describe("ArrivalRoot", () => {
       );
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     await act(async () => {
       rerender(

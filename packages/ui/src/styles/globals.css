@@ -18,5 +18,5 @@
 @import "./doc.css";
 @import "./motion.css";
 
-@source "../../../../apps/client/node_modules/@blocknote/shadcn";
+@source "../../node_modules/@blocknote/shadcn";
 @source "../**/*.{ts,tsx}";

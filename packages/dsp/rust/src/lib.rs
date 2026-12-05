@@ -93,11 +93,64 @@ thread_local! {
 /// bit 1 loudness, bit 2 spectrum, bit 3 live readouts, then the offline
 /// analyses `analysis_finish` computes — bit 4 features, 5 tempo, 6 key,
 /// 7 sections, 8 spectrogram, 9 loudness and correlation curves, 10 clipping,
-/// 11 silence, 12 pitch track. A higher bit fails the call. Returns 0 on
-/// failure, with the reason in `dsp_last_error()`.
+/// 11 silence, 12 pitch track, 13 band envelope. A higher bit fails the call.
+/// Returns 0 on failure, with the reason in `dsp_last_error()`.
 #[unsafe(no_mangle)]
 pub extern "C" fn analysis_new(rate: u32, channels: u32, flags: u32) -> u32 {
     ANALYSES.open(analysis::Session::new(rate, channels, flags))
+}
+
+/// Turns an FFI `(ptr, len)` pair into a shared slice, returning `BadArgument`
+/// when `len` exceeds `isize::MAX` bytes, `ptr` is null for a non-empty length,
+/// or `ptr` is misaligned.
+///
+/// # Safety
+///
+/// When `len > 0`, `ptr` points at `len` readable `T`s owned by the caller.
+unsafe fn ffi_slice<'a, T>(ptr: *const T, len: usize) -> Result<&'a [T], DspError> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    let _ = len
+        .checked_mul(size_of::<T>())
+        .filter(|&bytes| bytes <= isize::MAX as usize)
+        .ok_or(DspError::BadArgument)?;
+    if ptr.is_null() || !ptr.is_aligned() {
+        return Err(DspError::BadArgument);
+    }
+    // SAFETY: `ptr` is non-null and aligned, `len * size_of::<T>() <= isize::MAX`,
+    // and the caller guarantees `len` readable elements.
+    Ok(unsafe { std::slice::from_raw_parts(ptr, len) })
+}
+
+/// Mutable counterpart to [`ffi_slice`].
+///
+/// # Safety
+///
+/// When `len > 0`, `ptr` points at `len` writable, non-aliased `T`s.
+unsafe fn ffi_slice_mut<'a, T>(ptr: *mut T, len: usize) -> Result<&'a mut [T], DspError> {
+    if len == 0 {
+        return Ok(&mut []);
+    }
+    let _ = len
+        .checked_mul(size_of::<T>())
+        .filter(|&bytes| bytes <= isize::MAX as usize)
+        .ok_or(DspError::BadArgument)?;
+    if ptr.is_null() || !ptr.is_aligned() {
+        return Err(DspError::BadArgument);
+    }
+    // SAFETY: `ptr` is non-null and aligned, `len * size_of::<T>() <= isize::MAX`,
+    // and the caller guarantees `len` writable, non-aliased elements.
+    Ok(unsafe { std::slice::from_raw_parts_mut(ptr, len) })
+}
+
+/// Returns a pointer to `values`, or null when `values` is empty.
+fn slice_ptr<T>(values: &[T]) -> *const T {
+    if values.is_empty() {
+        std::ptr::null()
+    } else {
+        values.as_ptr()
+    }
 }
 
 /// Feeds `frames` interleaved frames (`frames * channels` `f32` samples,
@@ -110,21 +163,11 @@ pub extern "C" fn analysis_new(rate: u32, channels: u32, flags: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn analysis_push(handle: u32, ptr: *const f32, frames: u32) -> i32 {
     let result = ANALYSES.with_object(handle, |session| {
-        let Some(len) = (frames as usize)
-            .checked_mul(session.channels() as usize)
-            .filter(|&samples| samples <= (isize::MAX as usize) / size_of::<f32>())
-        else {
+        let Some(len) = (frames as usize).checked_mul(session.channels() as usize) else {
             return Err(DspError::BadArgument);
         };
-        let interleaved = if len == 0 {
-            &[]
-        } else if ptr.is_null() {
-            return Err(DspError::BadArgument);
-        } else {
-            // SAFETY: `ptr` is non-null, `len * size_of::<f32>() <= isize::MAX`,
-            // and the caller guarantees `len` readable samples.
-            unsafe { std::slice::from_raw_parts(ptr, len) }
-        };
+        // SAFETY: caller guarantees `len` readable samples when `len > 0`.
+        let interleaved = unsafe { ffi_slice(ptr, len)? };
         session.push(interleaved)
     });
     DspError::status(result.and_then(|inner| inner))
@@ -251,8 +294,8 @@ pub extern "C" fn analysis_take_loudness(handle: u32) -> *const f32 {
 }
 
 /// A pointer to the newest spectrum window's band levels (as many as
-/// `analysis_spectrum_layout` set `bands` to) for the session's live flag,
-/// or 0 when no window has closed since the last call.
+/// `analysis_spectrum_layout` set `bands` to) for a session with the spectrum
+/// flag, or 0 when no window has closed since the last call.
 #[unsafe(no_mangle)]
 pub extern "C" fn analysis_take_spectrum(handle: u32) -> *const f32 {
     ANALYSES
@@ -321,11 +364,12 @@ pub extern "C" fn chain_set_bypass(handle: u32, block: u32, bypassed: u32) -> i3
 pub unsafe extern "C" fn chain_set_eq_curve(handle: u32, gains: *const f32, len: usize) -> i32 {
     let gains = if len == 0 {
         None
-    } else if gains.is_null() {
-        return DspError::BadArgument as i32;
     } else {
-        // SAFETY: the caller guarantees `len` readable samples at `gains`.
-        Some(unsafe { std::slice::from_raw_parts(gains, len) })
+        // SAFETY: caller guarantees `len` readable samples at `gains`.
+        match unsafe { ffi_slice(gains, len) } {
+            Ok(slice) => Some(slice),
+            Err(error) => return error as i32,
+        }
     };
     DspError::status(
         CHAINS
@@ -361,21 +405,34 @@ pub unsafe extern "C" fn chain_process(
     ) else {
         return negative_status(DspError::BadArgument);
     };
-    if (input.is_null() && input_len > 0) || (output.is_null() && output_len > 0) {
-        return negative_status(DspError::BadArgument);
+    if input_len > 0 && output_len > 0 {
+        let (Some(in_bytes), Some(out_bytes)) = (
+            input_len
+                .checked_mul(size_of::<f32>())
+                .filter(|&b| b <= isize::MAX as usize),
+            output_len
+                .checked_mul(size_of::<f32>())
+                .filter(|&b| b <= isize::MAX as usize),
+        ) else {
+            return negative_status(DspError::BadArgument);
+        };
+        let in_start = input as usize;
+        let out_start = output as usize;
+        let in_end = in_start.saturating_add(in_bytes);
+        let out_end = out_start.saturating_add(out_bytes);
+        if in_start < out_end && out_start < in_end {
+            return negative_status(DspError::BadArgument);
+        }
     }
-    let source: &[f32] = if input_len == 0 {
-        &[]
-    } else {
-        // SAFETY: non-null, and the caller guarantees `input_len` readable samples.
-        unsafe { std::slice::from_raw_parts(input, input_len) }
+    // SAFETY: bounds, alignment, and non-overlap are validated above; caller
+    // guarantees `input_len` readable and `output_len` writable samples.
+    let source = match unsafe { ffi_slice(input, input_len) } {
+        Ok(slice) => slice,
+        Err(error) => return negative_status(error),
     };
-    let out: &mut [f32] = if output_len == 0 {
-        &mut []
-    } else {
-        // SAFETY: non-null, and the caller guarantees `output_len` writable
-        // samples that do not overlap `source`.
-        unsafe { std::slice::from_raw_parts_mut(output, output_len) }
+    let out = match unsafe { ffi_slice_mut(output, output_len) } {
+        Ok(slice) => slice,
+        Err(error) => return negative_status(error),
     };
     match CHAINS.with_object(handle, |chain| chain.process(source, out)) {
         Ok(consumed) => i32::try_from(consumed).unwrap_or(i32::MAX),
@@ -643,13 +700,10 @@ pub unsafe extern "C" fn offline_features_set(
         Ok(series) => series,
         Err(error) => return error as i32,
     };
-    let values: &[u8] = if len == 0 {
-        &[]
-    } else if bytes.is_null() {
-        return DspError::BadArgument as i32;
-    } else {
-        // SAFETY: the caller guarantees `len` readable bytes at `bytes`.
-        unsafe { std::slice::from_raw_parts(bytes, len) }
+    // SAFETY: caller guarantees `len` readable bytes when `len > 0`.
+    let values = match unsafe { ffi_slice(bytes, len) } {
+        Ok(slice) => slice,
+        Err(error) => return error as i32,
     };
     DspError::status(
         FEATURES
@@ -670,13 +724,10 @@ pub unsafe extern "C" fn offline_features_set_loudness(
     lufs: *const f32,
     len: usize,
 ) -> i32 {
-    let values: &[f32] = if len == 0 {
-        &[]
-    } else if lufs.is_null() {
-        return DspError::BadArgument as i32;
-    } else {
-        // SAFETY: the caller guarantees `len` readable samples at `lufs`.
-        unsafe { std::slice::from_raw_parts(lufs, len) }
+    // SAFETY: caller guarantees `len` readable samples when `len > 0`.
+    let values = match unsafe { ffi_slice(lufs, len) } {
+        Ok(slice) => slice,
+        Err(error) => return error as i32,
     };
     DspError::status(FEATURES.with_object(handle, |features| features.set_loudness(values)))
 }
@@ -724,7 +775,7 @@ pub extern "C" fn offline_diff_new(a: u32, b: u32, offset_ms: i32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn offline_diff_change_ptr(handle: u32) -> *const f32 {
     DIFFS
-        .with_object(handle, |diff| diff.change.as_ptr())
+        .with_object(handle, |diff| slice_ptr(&diff.change))
         .unwrap_or(std::ptr::null())
 }
 
@@ -740,7 +791,7 @@ pub extern "C" fn offline_diff_change_len(handle: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn offline_diff_loudness_ptr(handle: u32) -> *const f32 {
     DIFFS
-        .with_object(handle, |diff| diff.loudness_delta.as_ptr())
+        .with_object(handle, |diff| slice_ptr(&diff.loudness_delta))
         .unwrap_or(std::ptr::null())
 }
 
@@ -837,5 +888,86 @@ mod tests {
             );
         }
         assert_eq!(analysis_free(handle), 0);
+    }
+
+    #[test]
+    fn ffi_exports_reject_oversized_lengths_and_overlapping_chain_buffers() {
+        let too_many_f32 = (isize::MAX as usize) / size_of::<f32>() + 1;
+        let too_many_u8 = (isize::MAX as usize) + 1;
+        let mut buf = [0.0f32; 16];
+
+        let chain = chain_new(48_000);
+        assert_ne!(chain, 0);
+        // SAFETY: oversized lengths and overlapping pointers are rejected before
+        // `from_raw_parts(_mut)` is ever reached.
+        unsafe {
+            assert_eq!(
+                chain_set_eq_curve(chain, buf.as_ptr(), too_many_f32),
+                DspError::BadArgument as i32
+            );
+            assert_eq!(
+                chain_process(
+                    chain,
+                    buf.as_ptr(),
+                    too_many_f32 / 2 + 1,
+                    buf.as_mut_ptr(),
+                    0
+                ),
+                negative_status(DspError::BadArgument)
+            );
+            // Overlapping input and output buffers must be rejected.
+            assert_eq!(
+                chain_process(chain, buf.as_ptr(), 4, buf.as_mut_ptr(), 4),
+                negative_status(DspError::BadArgument)
+            );
+            assert_eq!(
+                chain_process(chain, buf.as_ptr(), 4, buf.as_mut_ptr().add(2), 4),
+                negative_status(DspError::BadArgument)
+            );
+        }
+        assert_eq!(chain_free(chain), 0);
+
+        let features = offline_features_new();
+        assert_ne!(features, 0);
+        // SAFETY: oversized lengths are rejected before `from_raw_parts`.
+        unsafe {
+            assert_eq!(
+                offline_features_set(
+                    features,
+                    0,
+                    buf.as_ptr().cast::<u8>(),
+                    too_many_u8,
+                    0.0,
+                    1.0
+                ),
+                DspError::BadArgument as i32
+            );
+            assert_eq!(
+                offline_features_set_loudness(features, buf.as_ptr(), too_many_f32),
+                DspError::BadArgument as i32
+            );
+        }
+        assert_eq!(offline_features_free(features), 0);
+    }
+
+    #[test]
+    fn empty_slice_pointer_exports_return_null() {
+        let a = offline_features_new();
+        let b = offline_features_new();
+        let diff = offline_diff_new(a, b, 0);
+        assert_ne!(diff, 0);
+        assert_eq!(offline_diff_change_len(diff), 0);
+        assert!(offline_diff_change_ptr(diff).is_null());
+        assert_eq!(offline_diff_loudness_len(diff), 0);
+        assert!(offline_diff_loudness_ptr(diff).is_null());
+        assert_eq!(offline_diff_free(diff), 0);
+        assert_eq!(offline_features_free(a), 0);
+        assert_eq!(offline_features_free(b), 0);
+
+        let session = analysis_new(48_000, 1, 1);
+        assert_ne!(session, 0);
+        assert_eq!(analysis_peaks_len(session), 0);
+        assert!(analysis_peaks_ptr(session).is_null());
+        assert_eq!(analysis_free(session), 0);
     }
 }

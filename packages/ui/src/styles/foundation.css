@@ -60,11 +60,6 @@
 
   --radius: 0.45rem;
   --overlay-lift-alpha: 28%;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
 
   /* --- Token layer ---------------------------------------------------
        Grayscale spine + artwork channel. Nothing here is chromatic except
@@ -288,11 +283,6 @@
   color-scheme: dark;
 
   --overlay-lift-alpha: 65%;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
 
   /* --- Token layer (dark) ------------------------------------------ */
   --paper: oklch(0.135 0 0);
@@ -438,11 +428,6 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);

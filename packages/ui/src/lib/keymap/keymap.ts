@@ -276,7 +276,7 @@ export function createKeymap<Id extends string>(
     if (DIGIT.test(combo)) {
       const builds = (combo !== "0" || digits !== "") && countsAnswer();
       if (builds) {
-        digits += combo;
+        if (digits.length < 4) digits += combo;
         lastAt = Date.now();
         arm();
       }
@@ -393,6 +393,7 @@ export function createKeymap<Id extends string>(
   }
 
   function pushScope(name: string, scopeOptions: ScopeOptions = {}) {
+    clear();
     const push: Push = { name, modal: scopeOptions.modal ?? false };
     stack.push(push);
     notify();

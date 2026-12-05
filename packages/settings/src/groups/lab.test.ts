@@ -28,7 +28,7 @@ const OWN_VALUES = {
   "lab.reverb": { on: true, preset: "hall", wet: 0.3, preDelayMs: 20 },
   "lab.eqPreset": {
     on: true,
-    bands: [{ kind: "peak", hz: 1000, gainDb: 2, q: 1 }],
+    bands: [{ kind: "peaking", hz: 1000, gainDb: 2, q: 1 }],
   },
 };
 
@@ -71,5 +71,87 @@ describe("lab rack defaults", () => {
       expect(inherited.value, `${key} inherited`).toEqual(OWN_VALUES[key]);
       expect(inherited.source, `${key} inherited`).toBe("instance");
     }
+  });
+
+  it("enforces DSP domain bounds and valid enums on persisted Lab presets and ranges", () => {
+    expect(
+      SETTINGS["lab.speedRange"].schema.safeParse({ min: 0.1, max: 1.5 })
+        .success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.speedRange"].schema.safeParse({ min: 0.5, max: 4 }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.pitchRange"].schema.safeParse({ min: -24, max: 6 }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.pitchRange"].schema.safeParse({ min: -6, max: 18 }).success
+    ).toBe(false);
+
+    expect(
+      SETTINGS["lab.eqPreset"].schema.safeParse({
+        on: true,
+        bands: [{ kind: "peaking", hz: 0, gainDb: 0, q: 1 }],
+      }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.eqPreset"].schema.safeParse({
+        on: true,
+        bands: [{ kind: "peaking", hz: 1000, gainDb: 0, q: 0 }],
+      }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.eqPreset"].schema.safeParse({
+        on: true,
+        bands: [{ kind: "peaking", hz: 1000, gainDb: 24, q: 1 }],
+      }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.eqPreset"].schema.safeParse({
+        on: true,
+        bands: [{ kind: "notch", hz: 1000, gainDb: 0, q: 1 }],
+      }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.eqPreset"].schema.safeParse({
+        on: true,
+        bands: Array.from({ length: 9 }, () => ({
+          kind: "peaking",
+          hz: 1000,
+          gainDb: 0,
+          q: 1,
+        })),
+      }).success
+    ).toBe(false);
+
+    expect(
+      SETTINGS["lab.compressor"].schema.safeParse({
+        ...compressor,
+        ratio: 0.5,
+      }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.compressor"].schema.safeParse({
+        ...compressor,
+        thresholdDb: 5,
+      }).success
+    ).toBe(false);
+
+    expect(
+      SETTINGS["lab.reverb"].schema.safeParse({
+        on: true,
+        preset: "cave",
+        wet: 0.3,
+        preDelayMs: 20,
+      }).success
+    ).toBe(false);
+    expect(
+      SETTINGS["lab.reverb"].schema.safeParse({
+        on: true,
+        preset: "hall",
+        wet: 1.5,
+        preDelayMs: 20,
+      }).success
+    ).toBe(false);
   });
 });

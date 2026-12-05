@@ -297,7 +297,19 @@ export class Builder {
       );
       labels.set(label.name, created.id);
     }
-    const labelIds = (names: string[]) => names.map((n) => labels.get(n)!);
+    const requireFromMap = (
+      map: ReadonlyMap<string, number>,
+      key: string,
+      kind: string
+    ) => {
+      const value = map.get(key);
+      if (value === undefined) {
+        throw new Error(`unknown ${kind} "${key}" in project "${project.key}"`);
+      }
+      return value;
+    };
+    const labelIds = (names: string[]) =>
+      names.map((n) => requireFromMap(labels, n, "label"));
 
     const sessionFor = new Map(project.sessions.map((s) => [s.track, s]));
     const assetsByTrack = new Map<string, number[]>();
@@ -371,9 +383,15 @@ export class Builder {
         audioIds.push(audio.id);
         this.queueJobs(project, linked.analysisJobIds);
       }
+      const primaryAudioId = audioIds[primaryIndex(track)];
+      if (primaryAudioId === undefined) {
+        throw new Error(
+          `${track.key}: missing primary audio at index ${primaryIndex(track)} (have ${audioIds.length})`
+        );
+      }
       must(
         await owner.api.PATCH("/api/track-audios/{id}/primary", {
-          params: path(audioIds[primaryIndex(track)]!),
+          params: path(primaryAudioId),
         }),
         `${track.key} primary`
       );
@@ -682,12 +700,33 @@ export class Builder {
     const query = new URLSearchParams();
     if (view.sort) query.set("sort", view.sort);
     if (view.group) query.set("group", view.group);
-    if (view.filter?.status)
-      query.set("status", String(statuses.get(view.filter.status)));
-    if (view.filter?.label)
-      query.set("label", String(labels.get(view.filter.label)));
-    if (view.filter?.collection)
-      query.set("collection", String(collections[view.filter.collection]));
+    if (view.filter?.status) {
+      const id = statuses.get(view.filter.status);
+      if (id === undefined) {
+        throw new Error(
+          `saved view "${view.name}" references unknown status "${view.filter.status}"`
+        );
+      }
+      query.set("status", String(id));
+    }
+    if (view.filter?.label) {
+      const id = labels.get(view.filter.label);
+      if (id === undefined) {
+        throw new Error(
+          `saved view "${view.name}" references unknown label "${view.filter.label}"`
+        );
+      }
+      query.set("label", String(id));
+    }
+    if (view.filter?.collection) {
+      const id = collections[view.filter.collection];
+      if (id === undefined) {
+        throw new Error(
+          `saved view "${view.name}" references unknown collection "${view.filter.collection}"`
+        );
+      }
+      query.set("collection", String(id));
+    }
 
     const owner = this.person(view.owner);
     const created = must(

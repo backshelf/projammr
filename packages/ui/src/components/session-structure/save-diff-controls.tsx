@@ -127,7 +127,10 @@ export function SaveDiffControls({
       details;
       details = details.parentElement?.closest("details")
     ) {
-      details.open = true;
+      if (!details.open) {
+        details.open = true;
+        details.dispatchEvent(new Event("toggle"));
+      }
     }
     row.scrollIntoView({
       block: "center",

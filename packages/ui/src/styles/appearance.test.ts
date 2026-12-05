@@ -5,8 +5,8 @@ import {
 } from "@workspace/ui/lib/appearance";
 import { ACCENT_TONES, artVarsFromAccent } from "@workspace/ui/lib/art";
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 type Block = {
   prelude: string;
@@ -386,5 +386,62 @@ describe("appearance stylesheet invariants", () => {
         b.prelude.includes(".wash::after") && "will-change" in b.declarations
     );
     expect(grain?.declarations["will-change"]).toBe("auto");
+  });
+
+  it("places the phone 16px auto-zoom floor in doc.css after heading/section sizing rules", () => {
+    const doc = files["doc.css"]!;
+    const headingIndex = doc.findIndex(
+      (b) =>
+        b.context.length === 0 &&
+        b.prelude.includes('[data-content-type="heading"]') &&
+        b.prelude.includes('[data-content-type="section"]') &&
+        b.declarations["font-size"] === "var(--t-small) !important"
+    );
+    const mobileFloorIndex = doc.findIndex(
+      (b) =>
+        b.context.join() === "@media (width < 768px)" &&
+        b.prelude.includes('[data-content-type="heading"]') &&
+        b.prelude.includes('[data-content-type="section"]') &&
+        b.declarations["font-size"] === "max(1rem, var(--t-body)) !important"
+    );
+
+    expect(headingIndex).toBeGreaterThanOrEqual(0);
+    expect(mobileFloorIndex).toBeGreaterThan(headingIndex);
+  });
+
+  it("resolves every non-glob @source directive in globals.css to an existing path", () => {
+    const globals = readFileSync(join(import.meta.dir, "globals.css"), "utf8");
+    const sources = [...globals.matchAll(/@source\s+"([^"]+)";/g)].map(
+      (m) => m[1]!
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    for (const target of sources) {
+      if (target.includes("*")) continue;
+      expect(existsSync(resolve(import.meta.dir, target)), target).toBe(true);
+    }
+  });
+
+  it("gates grain-shift activation to desktop viewports and covers removed toasts under reduced motion", () => {
+    const grainRules = files["atmosphere.css"]!.filter((b) =>
+      b.declarations.animation?.includes("grain-shift")
+    );
+    expect(grainRules.length).toBeGreaterThan(0);
+    for (const rule of grainRules) {
+      expect(rule.context, selectorOf(rule)).toContain(
+        "@media (width >= 768px)"
+      );
+    }
+
+    const reducedRemovedToast = files["motion.css"]!.find(
+      (b) =>
+        b.prelude === "@variant motion-reduce" &&
+        b.context.some(
+          (ctx) =>
+            ctx.includes("[data-sonner-toast].cn-toast") &&
+            ctx.includes('[data-removed="true"]')
+        ) &&
+        b.declarations["transition-property"] === "opacity, height"
+    );
+    expect(reducedRemovedToast).toBeDefined();
   });
 });

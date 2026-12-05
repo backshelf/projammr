@@ -119,7 +119,9 @@ describe("Sheet", () => {
       wrapper: MotionProvider,
     });
     unmount();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(onClosed).not.toHaveBeenCalled();
   });
 
@@ -157,5 +159,13 @@ describe("Sheet", () => {
     });
     expect(onOpenChange).not.toHaveBeenCalled();
     peek.unmount();
+  });
+
+  it("uses the shared BACKDROP scrim rather than raw bg-black/80", () => {
+    render(<TestSheet open />, { wrapper: MotionProvider });
+    const scrim = overlay();
+    expect(scrim?.className).toContain("bg-[oklch(0.09_0_0/55%)]");
+    expect(scrim?.className).toContain("backdrop-blur-sm");
+    expect(scrim?.className).not.toContain("bg-black/80");
   });
 });

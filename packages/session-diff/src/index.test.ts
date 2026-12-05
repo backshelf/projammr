@@ -2,6 +2,8 @@ import type { SaveMeta, SessionTrack } from "./meta.js";
 import { describe, expect, it } from "bun:test";
 import { diffFormat } from "./format.js";
 import { diffSaves, diffSave, diffStructure } from "./index.js";
+import { sampleDelta } from "./samples.js";
+import { structureFacet } from "./structure.js";
 import { rowTree } from "./tree.js";
 
 const track = (
@@ -616,5 +618,37 @@ describe("diffSave", () => {
     ]);
     expect(fallback.structure?.rows).toHaveLength(2);
     expect(fallback.colors).toBe(false);
+  });
+
+  it("treats null samplePaths and null structure as absent rather than empty arrays", () => {
+    const withData = meta({
+      samplePaths: ["/kick.wav", "/snare.wav"],
+      structure: structure([track("Vox", ["Reverb"]), track("Bass")]),
+    });
+    const withoutData = meta({ samplePaths: null, structure: null });
+
+    expect(sampleDelta(withoutData, withData)).toBeNull();
+    expect(sampleDelta(withData, withoutData)).toBeNull();
+    expect(
+      structureFacet.compare(withoutData, withData, diffFormat())
+    ).toBeNull();
+    expect(
+      structureFacet.compare(withData, withoutData, diffFormat())
+    ).toBeNull();
+
+    const lostMeta = diffSave(withData, withoutData, ABLETON);
+    expect(lostMeta.changed).toBe(false);
+    expect(lostMeta.chips).toEqual([]);
+    expect(lostMeta.structure).toBeNull();
+    expect(lostMeta.samples).toEqual({ added: [], removed: [] });
+
+    const gainedMeta = diffSave(withoutData, withData, ABLETON);
+    expect(gainedMeta.changed).toBe(false);
+    expect(gainedMeta.chips).toEqual([]);
+    expect(gainedMeta.samples).toEqual({ added: [], removed: [] });
+    expect(gainedMeta.structure?.rows.map((r) => r.status)).toEqual([
+      "same",
+      "same",
+    ]);
   });
 });

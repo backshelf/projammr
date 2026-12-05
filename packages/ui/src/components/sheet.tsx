@@ -15,7 +15,7 @@ import {
 } from "@workspace/ui/lib/motion";
 import { useDismissBack } from "@workspace/ui/hooks/use-dismiss-back";
 import { useModalScope } from "@workspace/ui/lib/modal-scope";
-import { composeRender } from "@workspace/ui/lib/overlay";
+import { BACKDROP, composeRender } from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -179,7 +179,8 @@ function SheetOverlay({ className }: { className?: string }) {
         />
       }
       className={cn(
-        "fixed inset-0 z-50 bg-black/80 select-none [-webkit-touch-callout:none] supports-backdrop-filter:backdrop-blur-xs phone:supports-backdrop-filter:backdrop-blur-none",
+        BACKDROP,
+        "select-none [-webkit-touch-callout:none] phone:supports-backdrop-filter:backdrop-blur-none",
         className
       )}
     />

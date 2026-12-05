@@ -28,12 +28,12 @@ export interface RetryOptions {
 }
 
 /** The fields Node and undici hang off an `Error` to describe a socket failure. */
-type NodeError = { code?: string; errno?: number; cause?: unknown };
+type NodeError = { code?: string; cause?: unknown };
 
 const isNodeError = (value: unknown): value is NodeError =>
   typeof value === "object" &&
   value !== null &&
-  ("code" in value || "errno" in value || "cause" in value);
+  ("code" in value || "cause" in value);
 
 const asNodeError = (value: unknown): NodeError | null =>
   isNodeError(value) ? value : null;
@@ -54,9 +54,6 @@ const TRANSIENT_CODES = new Set<string>([
   "EHOSTUNREACH",
   "ENETUNREACH",
 ]);
-
-/** libuv's negated errno for EPIPE, ECONNRESET, ETIMEDOUT and ECONNREFUSED. */
-const TRANSIENT_ERRNOS = new Set<number>([-32, -54, -60, -61]);
 
 /**
  * Socket dropouts that arrive with no code at all — a stale keep-alive
@@ -87,9 +84,6 @@ export function isTransientNetworkError(error: unknown): boolean {
   const code = node?.code ?? cause?.code;
 
   if (code && TRANSIENT_CODES.has(code)) return true;
-  if (typeof node?.errno === "number" && TRANSIENT_ERRNOS.has(node.errno)) {
-    return true;
-  }
 
   const causeMessage =
     node?.cause instanceof Error
@@ -110,11 +104,7 @@ function isStaleSocket(error: unknown): boolean {
   const cause = asNodeError(node?.cause);
   const codes = [node?.code, cause?.code];
 
-  return (
-    codes.includes("UND_ERR_SOCKET") ||
-    codes.includes("EPIPE") ||
-    node?.errno === -32
-  );
+  return codes.includes("UND_ERR_SOCKET") || codes.includes("EPIPE");
 }
 
 /**
@@ -186,14 +176,21 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
     }
 
     const canRetry = IDEMPOTENT_METHODS.has(requestMethod);
-    const allowedRetries = canRetry ? maxRetries : 0;
+    let allowedRetries = canRetry ? maxRetries : 0;
 
-    if (canRetry && input instanceof Request && input.body && !input.bodyUsed) {
-      try {
-        bufferedBody = await input.clone().arrayBuffer();
-      } catch {
-        // If clone fails (e.g. stream already locked), proceed with input as-is
+    if (allowedRetries > 0 && input instanceof Request && input.body !== null) {
+      if (input.bodyUsed) {
+        allowedRetries = 0;
+      } else {
+        try {
+          bufferedBody = await input.clone().arrayBuffer();
+        } catch {
+          // Stream is locked or uncloneable; run the first attempt without retrying.
+          allowedRetries = 0;
+        }
       }
+    } else if (allowedRetries > 0 && init?.body instanceof ReadableStream) {
+      allowedRetries = 0;
     }
 
     let lastError: unknown;
@@ -210,9 +207,12 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
         if (input instanceof Request) {
           if (bufferedBody !== undefined) {
             reqToFetch = new Request(input.url, {
-              method: input.method,
+              method: requestMethod,
               headers: input.headers,
-              body: bufferedBody,
+              body:
+                requestMethod === "GET" || requestMethod === "HEAD"
+                  ? undefined
+                  : bufferedBody,
               credentials: input.credentials,
               cache: input.cache,
               redirect: input.redirect,
@@ -222,8 +222,7 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
               signal: input.signal,
             });
           } else {
-            // For requests without body or where cloning succeeded via fresh clone
-            reqToFetch = attempt === 0 ? input : input.clone();
+            reqToFetch = allowedRetries > 0 ? input.clone() : input;
           }
           initToFetch = init;
         } else {
@@ -238,6 +237,7 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
           retryOnStatus.includes(response.status) &&
           attempt < allowedRetries
         ) {
+          await response.body?.cancel().catch(() => {});
           const delay = Math.min(
             initialDelayMs * Math.pow(backoffFactor, attempt),
             maxDelayMs

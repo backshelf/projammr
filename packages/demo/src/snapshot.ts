@@ -17,7 +17,7 @@
  * `seed.ts` then this script whenever the catalogue or the schema moves on.
  */
 import { $, SQL } from "bun";
-import { mkdir, rm, symlink } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
@@ -30,6 +30,7 @@ import {
   assertNotOwnerDatabase,
   assertWorkspaceEnv,
   demoNotesKey,
+  linkLatestSnapshot,
   readServerEnv,
   sha256,
   snapshotsDir,
@@ -116,8 +117,7 @@ await Bun.write(
 );
 
 const latest = join(snapshotsDir(values.inputs), "latest");
-await rm(latest, { force: true });
-await symlink(basename(dir), latest);
+await linkLatestSnapshot(dir, latest);
 
 const mb = Object.values(parts).reduce((sum, p) => sum + p.bytes, 0) / 1048576;
 console.log(

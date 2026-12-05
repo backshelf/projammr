@@ -7,8 +7,10 @@ import * as React from "react";
  */
 export const MOBILE_BREAKPOINT = 768;
 
+const MOBILE_QUERY = `(width < ${MOBILE_BREAKPOINT}px)`;
+
 const subscribe = (onChange: () => void): (() => void) => {
-  const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
+  const mql = window.matchMedia(MOBILE_QUERY);
   mql.addEventListener("change", onChange);
   return () => mql.removeEventListener("change", onChange);
 };
@@ -16,7 +18,9 @@ const subscribe = (onChange: () => void): (() => void) => {
 export function useIsMobile(): boolean {
   return React.useSyncExternalStore(
     subscribe,
-    () => window.innerWidth < MOBILE_BREAKPOINT,
+    () =>
+      window.matchMedia(MOBILE_QUERY).matches ||
+      window.innerWidth < MOBILE_BREAKPOINT,
     // The server has no viewport; desktop is the layout it renders.
     () => false
   );

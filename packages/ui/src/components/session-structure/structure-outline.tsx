@@ -11,7 +11,10 @@ import {
   type DeepDiffOutlineProps,
   type DeepDiffStatus,
 } from "@workspace/ui/components/session-structure/deep-diff-details";
-import { DeepTrackDisclosure } from "@workspace/ui/components/session-structure/deep-diff-disclosure";
+import {
+  DeepTrackDisclosure,
+  GroupDisclosure,
+} from "@workspace/ui/components/session-structure/deep-diff-disclosure";
 import { TrackSwatch } from "@workspace/ui/components/session-structure/track-swatch";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { keyedByContent } from "@workspace/ui/lib/keyed";
@@ -186,6 +189,7 @@ function OutlineRow({
   columns,
   groupCount,
   hideable = false,
+  hasDeepChange = false,
   trailing,
 }: {
   node: RowNode;
@@ -194,17 +198,21 @@ function OutlineRow({
   groupCount?: number;
   /** The row hides while a client shows only what changed. */
   hideable?: boolean;
+  /** True when the track has deep parameter/clip/mixer changes despite an unchanged header. */
+  hasDeepChange?: boolean;
   /** Optional trailing slot (such as a deep-diff disclosure button). */
   trailing?: ReactNode;
 }) {
   const { row } = node;
   const { Icon, title } = KIND_GLYPH[row.kind];
   const gutter = row.status === "same" ? null : GUTTER[row.status];
+  const changeKind =
+    row.status !== "same" ? row.status : hasDeepChange ? "changed" : undefined;
 
   return (
     <Row
       data-diff-row={node.index}
-      data-change={row.status === "same" ? undefined : row.status}
+      data-change={changeKind}
       data-unchanged={hideable ? "" : undefined}
       className={cn(
         "data-hot:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
@@ -233,7 +241,8 @@ function OutlineRow({
       {groupCount != null ? (
         <ChevronRight
           size={12}
-          className="shrink-0 text-ink-faint motion-move group-open/disclosure:rotate-90"
+          data-slot="disclosure-chevron"
+          className="shrink-0 text-ink-faint motion-move"
         />
       ) : (
         columns.disclosure && <span aria-hidden className="w-3 shrink-0" />
@@ -279,6 +288,7 @@ function LeafOutlineRow({
   }
 
   const deepTrack = lookupDeepTrack(node.row, deepContext.index);
+  const hasDeepChange = deepTrack != null && hasDeepTrackDetails(deepTrack);
 
   return (
     <div
@@ -293,7 +303,12 @@ function LeafOutlineRow({
         onRequestDeepDiff={deepContext.onRequestDeepDiff}
       >
         {(trigger) => (
-          <OutlineRow node={node} columns={columns} trailing={trigger} />
+          <OutlineRow
+            node={node}
+            columns={columns}
+            hasDeepChange={hasDeepChange}
+            trailing={trigger}
+          />
         )}
       </DeepTrackDisclosure>
     </div>
@@ -433,26 +448,29 @@ function OutlineLevel({
     }
 
     const groupDeepTrack = lookupDeepTrack(node.row, deepIndex);
+    const groupHasDeepChange =
+      groupDeepTrack != null && hasDeepTrackDetails(groupDeepTrack);
     const showGroupDeepDisclosure =
       deepContext != null &&
-      ((groupDeepTrack != null && hasDeepTrackDetails(groupDeepTrack)) ||
+      (groupHasDeepChange ||
         (deepContext.status !== "ok" && node.row.status !== "same"));
 
     return (
-      <details
+      <GroupDisclosure
         key={node.row.key}
-        data-unchanged={unchanged(node, deepIndex) ? "" : undefined}
+        unchanged={unchanged(node, deepIndex)}
         className={cn(
-          "group/disclosure",
+          "[&[open]>summary_[data-slot=disclosure-chevron]]:rotate-90",
           unchanged(node, deepIndex) && UNCHANGED
         )}
-        open={startsOpen(node, deepIndex)}
+        defaultOpen={startsOpen(node, deepIndex)}
       >
         <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
           <OutlineRow
             node={node}
             columns={level}
             groupCount={subtreeSize(node)}
+            hasDeepChange={groupHasDeepChange}
           />
         </summary>
         <div className="pl-4">
@@ -485,7 +503,7 @@ function OutlineLevel({
             deepContext={deepContext}
           />
         </div>
-      </details>
+      </GroupDisclosure>
     );
   };
 

@@ -406,4 +406,31 @@ describe("useScrollRestoration", () => {
     expect(mount().scrollTop).toBe(320);
     expect(el).toBeTruthy();
   });
+
+  it("falls back when crypto.randomUUID is unavailable in non-secure HTTP contexts", async () => {
+    stubGlobal("crypto", {
+      getRandomValues: (arr: Uint8Array) => {
+        for (let i = 0; i < arr.length; i++) arr[i] = i + 1;
+        return arr;
+      },
+    });
+
+    const el = await scrollTo(mount(), 240);
+    const firstStamp = stamp();
+    expect(typeof firstStamp).toBe("string");
+    expect(firstStamp!.length).toBeGreaterThan(0);
+
+    cleanup();
+    expect(mount().scrollTop).toBe(240);
+    expect(el).toBeTruthy();
+
+    // Also survives when crypto is completely absent.
+    cleanup();
+    window.history.replaceState(null, "", "/no-crypto");
+    stubGlobal("crypto", undefined);
+    const second = mount("/no-crypto");
+    expect(typeof stamp()).toBe("string");
+    expect(stamp()!.length).toBeGreaterThan(0);
+    expect(second).toBeTruthy();
+  });
 });

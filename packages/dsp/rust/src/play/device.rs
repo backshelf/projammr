@@ -150,13 +150,18 @@ impl Device {
 
 pub struct DeviceCurve {
     image: Image,
+    previous_image: Image,
     eq: Eq,
     crossover: Crossover,
     high: Vec<f32>,
+    scratch: Vec<f32>,
     room: Reverb,
     room_on: bool,
+    room_mix: f32,
     compressor: Compressor,
     compressor_on: bool,
+    compressor_mix: f32,
+    primed: bool,
 }
 
 impl DeviceCurve {
@@ -164,13 +169,18 @@ impl DeviceCurve {
         let device = Device::from_value(ParamId::Device.spec().domain.default_value());
         let mut curve = Self {
             image: Image::Width(1.0),
+            previous_image: Image::Width(1.0),
             eq: Eq::new(rate, [OFF; BANDS]),
             crossover: Crossover::new(CLUB_MONO_HZ, rate),
             high: vec![0.0; max_frames * CHANNELS],
+            scratch: vec![0.0; max_frames * CHANNELS],
             room: Reverb::new(rate, Preset::Room, 0.0),
             room_on: false,
+            room_mix: 0.0,
             compressor: Compressor::with_defaults(rate),
             compressor_on: false,
+            compressor_mix: 0.0,
+            primed: false,
         };
         curve.select(device);
         curve.reset();
@@ -187,31 +197,25 @@ impl DeviceCurve {
         if let Some((preset, wet)) = profile.room {
             self.room.set_preset(preset);
             self.room.set(ParamId::ReverbWet, wet);
+        } else if !self.primed || self.room_mix == 0.0 {
+            self.room.reset();
         }
         self.room_on = profile.room.is_some();
         if let Some(settings) = profile.compressor {
             self.compressor.apply(settings);
+        } else if !self.primed || self.compressor_mix == 0.0 {
+            self.compressor.reset();
         }
         self.compressor_on = profile.compressor.is_some();
-    }
-
-    #[cfg(test)]
-    fn response_db(&self, hz: f32) -> f64 {
-        self.eq.response_db(hz)
-    }
-}
-
-impl Block for DeviceCurve {
-    fn set(&mut self, _param: ParamId, value: f32) {
-        self.select(Device::from_value(value));
-    }
-
-    fn process(&mut self, samples: &mut [f32]) {
-        self.eq.process(samples);
-        if self.compressor_on {
-            self.compressor.process(samples);
+        if profile.image != Image::MonoBass
+            && (!self.primed || self.previous_image != Image::MonoBass)
+        {
+            self.crossover.reset();
         }
-        match self.image {
+    }
+
+    fn apply_image(image: Image, samples: &mut [f32], crossover: &mut Crossover, high: &mut [f32]) {
+        match image {
             Image::Width(width) => {
                 if width != 1.0 {
                     for frame in samples.chunks_exact_mut(CHANNELS) {
@@ -227,8 +231,7 @@ impl Block for DeviceCurve {
                 }
             }
             Image::MonoBass => {
-                let high = &mut self.high[..samples.len()];
-                self.crossover.split(samples, high);
+                crossover.split(samples, high);
                 for (frame, high) in samples
                     .chunks_exact_mut(CHANNELS)
                     .zip(high.chunks_exact(CHANNELS))
@@ -239,8 +242,98 @@ impl Block for DeviceCurve {
                 }
             }
         }
-        if self.room_on {
+    }
+
+    fn cross_fade(samples: &mut [f32], dry: &[f32], from: f32, to: f32) {
+        let frames = samples.len() / CHANNELS;
+        for (i, (wet, dry)) in samples
+            .chunks_exact_mut(CHANNELS)
+            .zip(dry.chunks_exact(CHANNELS))
+            .enumerate()
+        {
+            let mix = from + (to - from) * (i + 1) as f32 / frames as f32;
+            wet[0] = dry[0] + (wet[0] - dry[0]) * mix;
+            wet[1] = dry[1] + (wet[1] - dry[1]) * mix;
+        }
+    }
+
+    #[cfg(test)]
+    fn response_db(&self, hz: f32) -> f64 {
+        self.eq.response_db(hz)
+    }
+}
+
+impl Block for DeviceCurve {
+    fn set(&mut self, _param: ParamId, value: f32) {
+        self.select(Device::from_value(value));
+    }
+
+    fn process(&mut self, samples: &mut [f32]) {
+        let len = samples.len();
+        let target_comp = if self.compressor_on { 1.0 } else { 0.0 };
+        let target_room = if self.room_on { 1.0 } else { 0.0 };
+        if !self.primed {
+            self.previous_image = self.image;
+            self.compressor_mix = target_comp;
+            self.room_mix = target_room;
+            self.primed = true;
+        }
+
+        self.eq.process(samples);
+
+        if self.compressor_mix == 1.0 && target_comp == 1.0 {
+            self.compressor.process(samples);
+        } else if self.compressor_mix != 0.0 || target_comp != 0.0 {
+            let dry = &mut self.scratch[..len];
+            dry.copy_from_slice(samples);
+            self.compressor.process(samples);
+            Self::cross_fade(samples, dry, self.compressor_mix, target_comp);
+            if target_comp == 0.0 {
+                self.compressor.reset();
+            }
+            self.compressor_mix = target_comp;
+        }
+
+        if self.previous_image == self.image {
+            Self::apply_image(
+                self.image,
+                samples,
+                &mut self.crossover,
+                &mut self.high[..len],
+            );
+        } else {
+            let old = &mut self.scratch[..len];
+            old.copy_from_slice(samples);
+            Self::apply_image(
+                self.previous_image,
+                old,
+                &mut self.crossover,
+                &mut self.high[..len],
+            );
+            Self::apply_image(
+                self.image,
+                samples,
+                &mut self.crossover,
+                &mut self.high[..len],
+            );
+            Self::cross_fade(samples, old, 0.0, 1.0);
+            if self.previous_image == Image::MonoBass && self.image != Image::MonoBass {
+                self.crossover.reset();
+            }
+            self.previous_image = self.image;
+        }
+
+        if self.room_mix == 1.0 && target_room == 1.0 {
             self.room.process(samples);
+        } else if self.room_mix != 0.0 || target_room != 0.0 {
+            let dry = &mut self.scratch[..len];
+            dry.copy_from_slice(samples);
+            self.room.process(samples);
+            Self::cross_fade(samples, dry, self.room_mix, target_room);
+            if target_room == 0.0 {
+                self.room.reset();
+            }
+            self.room_mix = target_room;
         }
     }
 
@@ -249,6 +342,10 @@ impl Block for DeviceCurve {
         self.crossover.reset();
         self.compressor.reset();
         self.room.reset();
+        self.previous_image = self.image;
+        self.compressor_mix = if self.compressor_on { 1.0 } else { 0.0 };
+        self.room_mix = if self.room_on { 1.0 } else { 0.0 };
+        self.primed = false;
     }
 }
 
@@ -322,5 +419,62 @@ mod tests {
         for index in 0..Device::CHOICES.names.len() {
             assert!(Device::from_value(index as f32).profile().bands.len() <= BANDS);
         }
+    }
+
+    #[test]
+    fn disabling_room_resets_stale_reverb_tail() {
+        let mut dev = curve(Device::Car);
+        // Feed loud bursts into Car's room reverb.
+        for _ in 0..20 {
+            let mut loud = [0.8f32; 128 * CHANNELS];
+            dev.process(&mut loud);
+        }
+        // Switch to Phone (no room) and process enough silence to settle.
+        dev.set(ParamId::Device, Device::Phone as usize as f32);
+        for _ in 0..4 {
+            let mut silence = [0.0f32; 128 * CHANNELS];
+            dev.process(&mut silence);
+        }
+        // Switch back to Car on pure silence: no stale reverb tail should replay.
+        dev.set(ParamId::Device, Device::Car as usize as f32);
+        let mut peak = 0.0f32;
+        for _ in 0..16 {
+            let mut silence = [0.0f32; 128 * CHANNELS];
+            dev.process(&mut silence);
+            for &s in &silence {
+                peak = peak.max(s.abs());
+            }
+        }
+        assert!(peak < 1e-4, "stale reverb tail replayed: peak {peak}");
+    }
+
+    #[test]
+    fn switching_device_presets_cross_fades_without_clicking() {
+        let mut dev = curve(Device::Earbuds);
+        let mut prev_l = 0.0f32;
+        let mut max_step = 0.0f32;
+        for q in 0..16 {
+            let mut chunk: Vec<f32> = (0..128)
+                .flat_map(|i| {
+                    let idx = q * 128 + i;
+                    let v = 0.5 * (std::f32::consts::TAU * 600.0 * idx as f32 / RATE).sin();
+                    // Pure side signal: full level on Earbuds, silent on Phone (mono).
+                    [v, -v]
+                })
+                .collect();
+            if q == 8 {
+                dev.set(ParamId::Device, Device::Phone as usize as f32);
+            }
+            dev.process(&mut chunk);
+            if q >= 7 {
+                for frame in chunk.chunks_exact(CHANNELS) {
+                    max_step = max_step.max((frame[0] - prev_l).abs());
+                    prev_l = frame[0];
+                }
+            } else {
+                prev_l = chunk[chunk.len() - CHANNELS];
+            }
+        }
+        assert!(max_step < 0.08, "click detected: max step {max_step}");
     }
 }

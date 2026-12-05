@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VERSION_PATTERN, releaseHeadingPrefix } from "./release";
-import { REPO_ROOT, readRootVersion } from "./sync-version";
+import { REPO_ROOT, readRootVersion, syncVersion } from "./sync-version";
 
 const LINK_REFERENCE = /^\[[^\]]+\]: /;
 
@@ -46,6 +46,12 @@ export function verifyTag(root: string, tag: string): VerifiedTag {
   if (version !== rootVersion) {
     throw new Error(
       `The tag ${tag} does not match the version ${rootVersion} in package.json.`
+    );
+  }
+  const drifted = syncVersion(root, { check: true });
+  if (drifted.length > 0) {
+    throw new Error(
+      `These manifests are not at ${version}: ${drifted.join(", ")}. Run \`bun run version:sync\` and commit the result.`
     );
   }
   const notes = changelogSection(

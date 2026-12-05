@@ -158,7 +158,9 @@ export function syncVersion(root: string, { check = false } = {}): string[] {
   const changed: string[] = [];
   for (const [file, set] of managedFiles(root)) {
     const path = join(root, file);
-    if (!existsSync(path)) continue;
+    if (!existsSync(path)) {
+      throw new Error(`Expected versioned manifest is missing: ${file}`);
+    }
     const before = readFileSync(path, "utf8");
     const after = set(before, version);
     if (after === before) continue;

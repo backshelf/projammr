@@ -10,6 +10,7 @@ import {
 
 import { useHaptics } from "@workspace/ui/components/haptics";
 import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
+import { MENU_POPUP_SURFACE } from "@workspace/ui/lib/overlay";
 import {
   OverlayPresenceContext,
   PRESENT,
@@ -131,6 +132,9 @@ function SelectContent({
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (
+        // Base UI's Select.Portal has no `keepMounted` prop; Select.Root
+        // retains `mounted` via `preventUnmountOnClose` until `onExitComplete`
+        // calls `actionsRef.unmount()`.
         <SelectPrimitive.Portal key="select-portal">
           <SelectPrimitive.Positioner
             side={side}
@@ -153,7 +157,8 @@ function SelectContent({
                 />
               }
               className={cn(
-                "relative min-w-32 overflow-hidden rounded-lg bg-popover/70 text-popover-foreground shadow-menu ring-1 ring-foreground/10 before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-2xl before:backdrop-saturate-150 **:data-[slot$=-item]:focus:bg-foreground/10 **:data-[slot$=-item]:data-highlighted:bg-foreground/10 **:data-[slot$=-separator]:bg-foreground/5 **:data-[slot$=-trigger]:focus:bg-foreground/10 **:data-[slot$=-trigger]:aria-expanded:bg-foreground/10! **:data-[variant=destructive]:**:text-accent-foreground! **:data-[variant=destructive]:text-accent-foreground! **:data-[variant=destructive]:focus:bg-foreground/10!",
+                MENU_POPUP_SURFACE,
+                "min-w-32 bg-popover/70 ring-1 ring-foreground/10",
                 className
               )}
               {...props}

@@ -54,4 +54,16 @@ describe("matchEqGains", () => {
     expect(Math.max(...gains)).toBeCloseTo(MATCH_EQ_MAX_DB, 5);
     expect(Math.min(...gains)).toBeCloseTo(-MATCH_EQ_MAX_DB, 5);
   });
+
+  test("rejects mismatched curve lengths and non-finite dB values", () => {
+    expect(() => matchEqGains({ hz: [100], db: [-20] }, flat(-20))).toThrow(
+      RangeError
+    );
+    expect(() =>
+      matchEqGains(flat(-20), { hz: centres, db: centres.slice(0, 10) })
+    ).toThrow(RangeError);
+    const withNaN = flat(-20);
+    withNaN.db[0] = Number.NaN;
+    expect(() => matchEqGains(withNaN, flat(-20))).toThrow(RangeError);
+  });
 });

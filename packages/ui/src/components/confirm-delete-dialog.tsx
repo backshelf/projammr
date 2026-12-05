@@ -14,6 +14,7 @@ import { Field, FieldLabel } from "./field";
 import { Input } from "./input";
 import {
   useId,
+  useRef,
   useState,
   type ComponentProps,
   type MouseEvent,
@@ -65,6 +66,7 @@ export function ConfirmDeleteDialog({
   children,
 }: ConfirmDeleteDialogProps) {
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
   const [typed, setTyped] = useState("");
   const confirmInputId = useId();
 
@@ -84,11 +86,17 @@ export function ConfirmDeleteDialog({
   const confirmDisabled = pending || !textConfirmed;
 
   const confirm = async () => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
     setPending(true);
     try {
       await onConfirm();
       onOpenChange(false);
+    } catch {
+      // Callers report deletion failures (e.g. toast); keep the dialog open
+      // and prevent unhandled promise rejections from click/hotkey handlers.
     } finally {
+      pendingRef.current = false;
       setPending(false);
     }
   };

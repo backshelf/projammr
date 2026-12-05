@@ -253,4 +253,49 @@ describe("ResponsivePicker", () => {
         .getAttribute("aria-selected")
     ).toBe("true");
   });
+
+  it("bridges ArrowDown/ArrowUp from search to list and prefers matching options over create on Enter", async () => {
+    const onSelect = mock<(value: string) => void>();
+    const onCreate = mock<(query: string) => void>();
+
+    render(
+      <ResponsivePicker
+        title="Status"
+        options={OPTIONS}
+        searchable
+        searchPlaceholder="Search…"
+        onSelect={onSelect}
+        onCreate={onCreate}
+        trigger={<button type="button">Pick</button>}
+      />,
+      { wrapper: MotionProvider }
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pick" }));
+    });
+    const input = screen.getByPlaceholderText("Search…");
+    input.focus();
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("option", { name: /Mixing/ })
+    );
+
+    input.focus();
+    fireEvent.change(input, { target: { value: "Mix" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSelect).toHaveBeenCalledWith("mixing");
+    expect(onCreate).not.toHaveBeenCalled();
+
+    // When no option matches, Enter still creates the new value.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pick" }));
+    });
+    const input2 = screen.getByPlaceholderText("Search…");
+    fireEvent.change(input2, { target: { value: "Ambient" } });
+    fireEvent.keyDown(input2, { key: "Enter" });
+    expect(onCreate).toHaveBeenCalledWith("Ambient");
+  });
 });

@@ -5,7 +5,7 @@ WebAssembly module, `pkg/dsp.wasm`, and a TypeScript loader runs that module in 
 holds the spectrum layout and display helpers; `src/analysis.ts` wraps one streaming `Analysis` session (peaks,
 BS.1770 loudness, the long-term average spectrum), `src/live.ts` wraps its live per-hop readouts, and
 `src/offline.ts` reads the analyses the session computes when it finishes (tempo, key, sections, spectrogram,
-curves, clipping, silence, pitch track, feature buffers) and compares two versions from their stored features.
+curves, clipping, silence, pitch track, band envelope, feature buffers) and compares two versions from their stored features.
 
 ## Prerequisites
 
@@ -18,7 +18,7 @@ curves, clipping, silence, pitch track, feature buffers) and compares two versio
 
 | Script              | What it does                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------ |
-| `bun run build`     | `cargo build` for `wasm32-unknown-unknown`, then `wasm-opt -Oz`, then a 160 KB gzipped size gate |
+| `bun run build`     | `cargo build` for `wasm32-unknown-unknown`, then `wasm-opt -O3`, then a 160 KB gzipped size gate |
 | `bun run params`    | Regenerates `src/params.ts` from the parameter table in `rust/src/play/params.rs`                |
 | `bun run test`      | `cargo test` in `rust/`, then `bun test` over the built `pkg/dsp.wasm`                           |
 | `bun run lint`      | `cargo clippy -D warnings` for the wasm target, then ESLint                                      |

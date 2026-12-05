@@ -5,7 +5,7 @@
 //! right channel spread by 23 samples.
 
 use super::params::{ParamId, choices};
-use super::{Block, CHANNELS};
+use super::{Block, CHANNELS, ramp_step};
 
 const COMB_TUNING: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
 const ALLPASS_TUNING: [usize; 4] = [556, 441, 341, 225];
@@ -123,6 +123,12 @@ pub struct Reverb {
     preset: Preset,
     wet: f32,
     pre_delay: usize,
+    pre_delay_explicit: bool,
+    applied_wet: f32,
+    applied_feedback: f32,
+    applied_damp: f32,
+    applied_pre_delay: usize,
+    primed: bool,
     delay_line: Vec<f32>,
     delay_index: usize,
     combs: [Vec<Comb>; CHANNELS],
@@ -136,11 +142,19 @@ impl Reverb {
                 .max(1)
         };
         let max_delay = (MAX_PRE_DELAY_MS * 1e-3 * rate).ceil() as usize + 1;
+        let room = preset.room();
+        let effective_wet = wet.min(room.max_wet);
         let mut reverb = Self {
             rate,
             preset,
             wet,
             pre_delay: 0,
+            pre_delay_explicit: false,
+            applied_wet: effective_wet,
+            applied_feedback: preset.feedback(),
+            applied_damp: room.damping * SCALE_DAMP,
+            applied_pre_delay: 0,
+            primed: false,
             delay_line: vec![0.0; max_delay * CHANNELS],
             delay_index: 0,
             combs: std::array::from_fn(|c| {
@@ -156,7 +170,8 @@ impl Reverb {
                     .collect()
             }),
         };
-        reverb.set_preset(preset);
+        reverb.set_preset_pre_delay(room.pre_delay_ms);
+        reverb.applied_pre_delay = reverb.pre_delay;
         reverb
     }
 
@@ -168,21 +183,29 @@ impl Reverb {
             Preset::from_value(default(ParamId::ReverbPreset)),
             default(ParamId::ReverbWet),
         );
-        reverb.set_pre_delay_ms(default(ParamId::ReverbPreDelayMs));
+        reverb.set_preset_pre_delay(default(ParamId::ReverbPreDelayMs));
+        reverb.applied_pre_delay = reverb.pre_delay;
         reverb
     }
 
-    /// Selects a room, which also sets the pre-delay to the room's own; a
-    /// pre-delay set afterwards overrides it.
-    pub fn set_preset(&mut self, preset: Preset) {
-        self.preset = preset;
-        self.set_pre_delay_ms(preset.room().pre_delay_ms);
-    }
-
-    pub fn set_pre_delay_ms(&mut self, ms: f32) {
+    fn set_preset_pre_delay(&mut self, ms: f32) {
         let frames = self.delay_line.len() / CHANNELS;
         self.pre_delay =
             ((ms.clamp(0.0, MAX_PRE_DELAY_MS) * 1e-3 * self.rate).round() as usize).min(frames - 1);
+    }
+
+    /// Selects a room. Uses the room's default pre-delay unless a pre-delay has
+    /// been explicitly set.
+    pub fn set_preset(&mut self, preset: Preset) {
+        self.preset = preset;
+        if !self.pre_delay_explicit {
+            self.set_preset_pre_delay(preset.room().pre_delay_ms);
+        }
+    }
+
+    pub fn set_pre_delay_ms(&mut self, ms: f32) {
+        self.pre_delay_explicit = true;
+        self.set_preset_pre_delay(ms);
     }
 }
 
@@ -197,19 +220,50 @@ impl Block for Reverb {
 
     fn process(&mut self, samples: &mut [f32]) {
         let room = self.preset.room();
-        let feedback = self.preset.feedback();
-        let damp = room.damping * SCALE_DAMP;
-        let wet = self.wet.min(room.max_wet);
-        let wet_gain = wet * SCALE_WET;
-        let dry_gain = 1.0 - wet;
-        let frames = self.delay_line.len() / CHANNELS;
+        let target_feedback = self.preset.feedback();
+        let target_damp = room.damping * SCALE_DAMP;
+        let target_wet = self.wet.min(room.max_wet);
+        let delay_frames = self.delay_line.len() / CHANNELS;
+        let out_frames = samples.len() / CHANNELS;
 
-        for frame in samples.chunks_exact_mut(CHANNELS) {
+        if !self.primed {
+            self.applied_wet = target_wet;
+            self.applied_feedback = target_feedback;
+            self.applied_damp = target_damp;
+            self.applied_pre_delay = self.pre_delay;
+            self.primed = true;
+        }
+
+        let wet_step = ramp_step(self.applied_wet, target_wet, out_frames);
+        let feedback_step = ramp_step(self.applied_feedback, target_feedback, out_frames);
+        let damp_step = ramp_step(self.applied_damp, target_damp, out_frames);
+        let fade_delay = self.applied_pre_delay != self.pre_delay;
+
+        for (i, frame) in samples.chunks_exact_mut(CHANNELS).enumerate() {
+            let step = (i + 1) as f32;
+            let wet = self.applied_wet + wet_step * step;
+            let feedback = self.applied_feedback + feedback_step * step;
+            let damp = self.applied_damp + damp_step * step;
+            let wet_gain = wet * SCALE_WET;
+            let dry_gain = 1.0 - wet;
+
             let write = self.delay_index * CHANNELS;
             self.delay_line[write..write + CHANNELS].copy_from_slice(frame);
-            let read = (self.delay_index + frames - self.pre_delay) % frames * CHANNELS;
-            let input = (self.delay_line[read] + self.delay_line[read + 1]) * FIXED_GAIN;
-            self.delay_index = (self.delay_index + 1) % frames;
+            let new_read =
+                (self.delay_index + delay_frames - self.pre_delay) % delay_frames * CHANNELS;
+            let new_in = (self.delay_line[new_read] + self.delay_line[new_read + 1]) * FIXED_GAIN;
+            let input = if fade_delay {
+                let old_read = (self.delay_index + delay_frames - self.applied_pre_delay)
+                    % delay_frames
+                    * CHANNELS;
+                let old_in =
+                    (self.delay_line[old_read] + self.delay_line[old_read + 1]) * FIXED_GAIN;
+                let t = step / out_frames as f32;
+                old_in + (new_in - old_in) * t
+            } else {
+                new_in
+            };
+            self.delay_index = (self.delay_index + 1) % delay_frames;
 
             for (c, sample) in frame.iter_mut().enumerate() {
                 let mut out = 0.0;
@@ -222,6 +276,11 @@ impl Block for Reverb {
                 *sample = *sample * dry_gain + out * wet_gain;
             }
         }
+
+        self.applied_wet = target_wet;
+        self.applied_feedback = target_feedback;
+        self.applied_damp = target_damp;
+        self.applied_pre_delay = self.pre_delay;
     }
 
     fn reset(&mut self) {
@@ -232,6 +291,12 @@ impl Block for Reverb {
         for allpass in self.allpasses.iter_mut().flatten() {
             allpass.clear();
         }
+        let room = self.preset.room();
+        self.applied_wet = self.wet.min(room.max_wet);
+        self.applied_feedback = self.preset.feedback();
+        self.applied_damp = room.damping * SCALE_DAMP;
+        self.applied_pre_delay = self.pre_delay;
+        self.primed = false;
     }
 }
 
@@ -311,5 +376,40 @@ mod tests {
         };
         assert_eq!(loudness(Preset::Hall), 0.0);
         assert!((loudness(Preset::Club) - 0.65).abs() < 1e-6);
+    }
+
+    #[test]
+    fn changing_preset_does_not_clobber_an_explicit_pre_delay() {
+        let mut reverb = Reverb::with_defaults(RATE);
+        reverb.set(ParamId::ReverbWet, 1.0);
+        reverb.set(ParamId::ReverbPreDelayMs, 50.0);
+        reverb.set(ParamId::ReverbPreset, Preset::Booth as usize as f32);
+        let mut samples = vec![0.0f32; RATE as usize / 10 * CHANNELS];
+        samples[0] = 1.0;
+        reverb.process(&mut samples);
+        let first = samples.iter().position(|v| v.abs() > 1e-9).unwrap() / CHANNELS;
+        // Booth's default pre-delay is 5 ms, whereas explicit pre-delay is 50 ms.
+        let expected = (0.05 * RATE) as usize + (556.0 * RATE / TUNING_RATE).round() as usize;
+        assert!(first >= expected - 2, "{first} < {expected}");
+    }
+
+    #[test]
+    fn changing_wet_mid_stream_ramps_without_clicking() {
+        let mut reverb = Reverb::new(RATE, Preset::Room, 0.0);
+        let mut prev = 0.5f32;
+        let mut max_step = 0.0f32;
+        for q in 0..4 {
+            let mut chunk = [0.5f32; 128 * CHANNELS];
+            if q == 2 {
+                reverb.set(ParamId::ReverbWet, 1.0);
+            }
+            reverb.process(&mut chunk);
+            for frame in chunk.chunks_exact(CHANNELS) {
+                max_step = max_step.max((frame[0] - prev).abs());
+                prev = frame[0];
+            }
+        }
+        // Jumping wet 0 -> 1 on a 0.5 DC signal steps by 0.5 without smoothing.
+        assert!(max_step < 0.05, "click detected: max step {max_step}");
     }
 }

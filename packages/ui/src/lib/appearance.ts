@@ -36,13 +36,29 @@ export function readAppearance<K extends AppearanceKey>(
   return isValue(key, value) ? value : APPEARANCE[key].default;
 }
 
+const listeners = new Set<() => void>();
+let sharedObserver: MutationObserver | null = null;
+
 function subscribe(onChange: () => void): () => void {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ATTRIBUTES,
-  });
-  return () => observer.disconnect();
+  listeners.add(onChange);
+  if (!sharedObserver && typeof document !== "undefined") {
+    sharedObserver = new MutationObserver(() => {
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+    sharedObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ATTRIBUTES,
+    });
+  }
+  return () => {
+    listeners.delete(onChange);
+    if (listeners.size === 0 && sharedObserver) {
+      sharedObserver.disconnect();
+      sharedObserver = null;
+    }
+  };
 }
 
 /**
@@ -51,15 +67,19 @@ function subscribe(onChange: () => void): () => void {
  * decision a stylesheet cannot make, such as the transition Motion picks or a
  * virtualiser's row estimate.
  *
- * The first client render reads the document too, as Motion's own
- * `useReducedMotion` reads the OS: none of its callers renders markup from
- * the answer, so the hydration pass can already carry the right one.
+ * `getServerSnapshot` always returns the static default so SSR and client
+ * hydration produce identical markup even when pre-hydration attributes are
+ * already present on `<html>`. React reconciles against the live DOM attribute
+ * right after hydration.
  */
 export function useAppearance<K extends AppearanceKey>(
   key: K
 ): AppearanceValue<K> {
-  const read = () => readAppearance(key);
-  return useSyncExternalStore(subscribe, read, read);
+  return useSyncExternalStore(
+    subscribe,
+    () => readAppearance(key),
+    () => APPEARANCE[key].default
+  );
 }
 
 /**

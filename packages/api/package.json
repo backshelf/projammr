@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@better-auth/oauth-provider": "^1.7.29",
+    "@workspace/settings": "workspace:*",
     "better-auth": "^1.7.29",
     "openapi-fetch": "^0.17.0"
   },
@@ -23,7 +24,6 @@
     "@types/bun": "^1.4.5",
     "@types/node": "^26.6.11",
     "@workspace/eslint-config": "workspace:*",
-    "@workspace/settings": "workspace:*",
     "@workspace/test": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
     "eslint": "^10.16.0",

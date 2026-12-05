@@ -123,6 +123,31 @@ export function resetScrollRestorationCache() {
   dirty = false;
 }
 
+let fallbackEntryCounter = 0;
+
+/**
+ * Generates a unique history entry key, falling back cleanly when
+ * `crypto.randomUUID` is unavailable (non-secure LAN HTTP contexts).
+ */
+function generateEntryKey(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.getRandomValues === "function"
+  ) {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  fallbackEntryCounter += 1;
+  return `${Date.now().toString(36)}-${fallbackEntryCounter.toString(36)}`;
+}
+
 /**
  * The identity of the history entry the page is standing on. The Navigation
  * API owns one per entry and Next never rewrites it. Where it is missing (iOS
@@ -136,7 +161,7 @@ function entryKey(): string {
   if (platform) return platform;
   const stamped = shallowUrl.readState().entry;
   if (stamped) return stamped;
-  const key = crypto.randomUUID();
+  const key = generateEntryKey();
   shallowUrl.patchState({ entry: key });
   return key;
 }

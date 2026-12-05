@@ -1,3 +1,6 @@
+import { MastheadDither } from "@workspace/ui/components/masthead-dither";
+import { ArrivalRoot } from "@workspace/ui/components/motion/arrival";
+import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import {
   APPEARANCE,
   readAppearance,
@@ -6,6 +9,9 @@ import {
 } from "@workspace/ui/lib/appearance";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "bun:test";
+import { createElement, type ComponentProps } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 
 const root = document.documentElement;
 
@@ -47,5 +53,56 @@ describe("appearance hooks", () => {
 
     act(() => root.setAttribute("data-density", "compact"));
     await waitFor(() => expect(result.current).toBe(0.5));
+  });
+
+  it("hydrates without mismatch when data-dither='off' and data-motion='reduce' are set pre-hydration", () => {
+    const tree = createElement(
+      MotionProvider,
+      null as unknown as ComponentProps<typeof MotionProvider>,
+      createElement(
+        ArrivalRoot,
+        { kind: "load" } as ComponentProps<typeof ArrivalRoot>,
+        createElement(MastheadDither, { imageUrl: null })
+      )
+    );
+
+    // Server render sees default appearance (no document attributes).
+    const html = renderToString(tree);
+    expect(html).toContain('data-slot="masthead-dither"');
+    expect(html).toContain('data-arrival="load"');
+
+    // Inline pre-hydration script applies user preferences to <html>.
+    root.setAttribute("data-dither", "off");
+    root.setAttribute("data-motion", "reduce");
+
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    document.body.append(container);
+
+    const recoverableErrors: unknown[] = [];
+    let hydrationRoot: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      act(() => {
+        hydrationRoot = hydrateRoot(container, tree, {
+          onRecoverableError(error) {
+            recoverableErrors.push(error);
+          },
+        });
+      });
+
+      expect(recoverableErrors).toEqual([]);
+      // Post-hydration, live DOM preferences take effect.
+      expect(
+        container.querySelector('[data-slot="masthead-dither"]')
+      ).toBeNull();
+      expect(container.firstElementChild?.hasAttribute("data-arrival")).toBe(
+        false
+      );
+    } finally {
+      act(() => {
+        hydrationRoot?.unmount();
+      });
+      container.remove();
+    }
   });
 });

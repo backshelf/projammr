@@ -18,7 +18,7 @@ import { useHaptic } from "use-haptic";
 const PRESSABLE = 'button, a[href], summary, [role="button"]';
 const RINGS_FOR_ITSELF =
   '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],' +
-  ' [role="option"], [role="tab"], [role="slider"]';
+  ' [role="option"], [role="tab"], [role="slider"], [data-haptic="off"]';
 const INERT = "[disabled], [aria-disabled='true'], [data-disabled]";
 
 /**

@@ -90,16 +90,47 @@ describe("release", () => {
     run("config", "user.name", "T");
     run("config", "commit.gpgsign", "false");
     run("config", "tag.gpgsign", "false");
-    writeFileSync(
-      join(dir, "package.json"),
+    const write = (file: string, text: string) => {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    write(
+      "package.json",
       `{\n  "name": "root",\n  "version": "0.9.0",\n  "workspaces": [\n    "packages/*"\n  ]\n}\n`
     );
-    mkdirSync(join(dir, "packages/a"), { recursive: true });
-    writeFileSync(
-      join(dir, "packages/a/package.json"),
+    write(
+      "packages/a/package.json",
       `{\n  "name": "a",\n  "version": "0.9.0"\n}\n`
     );
-    writeFileSync(join(dir, "CHANGELOG.md"), changelog);
+    write(
+      "packages/dsp/rust/Cargo.toml",
+      `[package]\nname = "projammr_dsp"\nversion = "0.9.0"\n`
+    );
+    write(
+      "packages/dsp/rust/Cargo.lock",
+      `[[package]]\nname = "projammr_dsp"\nversion = "0.9.0"\n`
+    );
+    write(
+      "packages/dit/Cargo.toml",
+      `[workspace.package]\nversion = "0.9.0"\n`
+    );
+    write(
+      "packages/dit/Cargo.lock",
+      `[[package]]\nname = "dit-core"\nversion = "0.9.0"\n`
+    );
+    write(
+      "apps/dit-app/src-tauri/Cargo.toml",
+      `[package]\nname = "dit-app"\nversion = "0.9.0"\n`
+    );
+    write(
+      "apps/dit-app/src-tauri/Cargo.lock",
+      `[[package]]\nname = "dit-app"\nversion = "0.9.0"\n`
+    );
+    write(
+      "bun.lock",
+      `{\n  "workspaces": {\n    "packages/a": {\n      "name": "a",\n      "version": "0.9.0",\n    },\n  },\n}\n`
+    );
+    write("CHANGELOG.md", changelog);
     run("add", "-A");
     run("commit", "-q", "-m", "init");
     return dir;
@@ -116,7 +147,18 @@ describe("release", () => {
     expect(git(dir, "log", "-1", "--format=%s")).toBe("chore(release): 1.0.0");
     expect(
       git(dir, "show", "--name-only", "--format=", "HEAD").split("\n").sort()
-    ).toEqual(["CHANGELOG.md", "package.json", "packages/a/package.json"]);
+    ).toEqual([
+      "CHANGELOG.md",
+      "apps/dit-app/src-tauri/Cargo.lock",
+      "apps/dit-app/src-tauri/Cargo.toml",
+      "bun.lock",
+      "package.json",
+      "packages/a/package.json",
+      "packages/dit/Cargo.lock",
+      "packages/dit/Cargo.toml",
+      "packages/dsp/rust/Cargo.lock",
+      "packages/dsp/rust/Cargo.toml",
+    ]);
     expect(git(dir, "cat-file", "-t", "v1.0.0")).toBe("tag");
     expect(git(dir, "status", "--porcelain")).toBe("");
     expect(

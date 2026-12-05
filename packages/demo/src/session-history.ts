@@ -49,11 +49,13 @@ function topLevelOf(tracks: SessionTrack[]) {
   );
   return (track: SessionTrack): SessionTrack => {
     let current = track;
+    const visited = new Set<SessionTrack>([current]);
     for (
       let parent = byId.get(current.groupId);
-      parent;
+      parent && !visited.has(parent);
       parent = byId.get(current.groupId)
     ) {
+      visited.add(parent);
       current = parent;
     }
     return current;
@@ -159,7 +161,9 @@ export function buildHistory(
   const states = session.history.map((milestone, i) => {
     const s = structureAt(structure, milestone);
     const share =
-      s.tracks.filter((t) => t.kind !== "return").length / nonReturns;
+      nonReturns > 0
+        ? s.tracks.filter((t) => t.kind !== "return").length / nonReturns
+        : 0;
     const growth = 0.5 + (0.5 * (i + 1)) / (session.history.length + 1);
     return {
       at: Date.parse(milestone.at),

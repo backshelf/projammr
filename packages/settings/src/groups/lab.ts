@@ -27,31 +27,53 @@ export const RACK_DEFAULT: RackDefault = { rack: true };
 export const isRackDefault = (value: unknown): value is RackDefault =>
   rackDefault.safeParse(value).success;
 
-/**
- * A range inside the Lab's own bounds. The Lab clamps it to them, so the
- * schema holds only its shape; the rack default is the Lab's whole range.
- */
-const range = z.union([
-  rackDefault,
-  z
-    .object({ min: z.number(), max: z.number() })
-    .refine(({ min, max }) => min <= max, "The low end is above the high end."),
+/** DSP parameter domain bounds aligned with `@workspace/dsp/params`. */
+const SPEED_MIN = 0.5;
+const SPEED_MAX = 2;
+const PITCH_MIN = -12;
+const PITCH_MAX = 12;
+const EQ_MAX_BANDS = 8;
+const EQ_FILTER_KINDS = new Set([
+  "off",
+  "peaking",
+  "lowShelf",
+  "highShelf",
+  "lowPass",
+  "highPass",
 ]);
+const REVERB_PRESETS = new Set(["booth", "room", "hall", "club"]);
+
+const boundedRange = (min: number, max: number) =>
+  z.union([
+    rackDefault,
+    z
+      .object({
+        min: z.number().min(min).max(max),
+        max: z.number().min(min).max(max),
+      })
+      .refine(
+        ({ min: low, max: high }) => low <= high,
+        "The low end is above the high end."
+      ),
+  ]);
+
+const speedRange = boundedRange(SPEED_MIN, SPEED_MAX);
+const pitchRange = boundedRange(PITCH_MIN, PITCH_MAX);
 
 /**
- * The rack parts a fresh browser's Lab starts with. The Lab owns their
- * parameters and bounds, so these hold their shape alone, and the rack
- * default is the rack's own.
+ * The rack parts a fresh browser's Lab starts with, validated against the
+ * chain's DSP parameter bounds (`@workspace/dsp/params`). The rack default is
+ * the rack's own.
  */
 const compressor = z.union([
   rackDefault,
   z.object({
     on: z.boolean(),
-    thresholdDb: z.number(),
-    ratio: z.number(),
-    attackMs: z.number(),
-    releaseMs: z.number(),
-    makeupDb: z.number(),
+    thresholdDb: z.number().min(-60).max(0),
+    ratio: z.number().min(1).max(20),
+    attackMs: z.number().min(0.1).max(200),
+    releaseMs: z.number().min(5).max(2000),
+    makeupDb: z.number().min(0).max(24),
   }),
 ]);
 
@@ -59,9 +81,12 @@ const reverb = z.union([
   rackDefault,
   z.object({
     on: z.boolean(),
-    preset: z.string().min(1),
-    wet: z.number(),
-    preDelayMs: z.number(),
+    preset: z
+      .string()
+      .min(1)
+      .refine((value) => REVERB_PRESETS.has(value), "Unknown reverb preset."),
+    wet: z.number().min(0).max(1),
+    preDelayMs: z.number().min(0).max(100),
   }),
 ]);
 
@@ -69,14 +94,22 @@ const eq = z.union([
   rackDefault,
   z.object({
     on: z.boolean(),
-    bands: z.array(
-      z.object({
-        kind: z.string().min(1),
-        hz: z.number(),
-        gainDb: z.number(),
-        q: z.number(),
-      })
-    ),
+    bands: z
+      .array(
+        z.object({
+          kind: z
+            .string()
+            .min(1)
+            .refine(
+              (value) => EQ_FILTER_KINDS.has(value),
+              "Unknown EQ filter kind."
+            ),
+          hz: z.number().min(20).max(20000),
+          gainDb: z.number().min(-18).max(18),
+          q: z.number().min(0.1).max(10),
+        })
+      )
+      .max(EQ_MAX_BANDS),
   }),
 ]);
 
@@ -108,7 +141,7 @@ export const settings = [
     description: "Where the speed control stops either way.",
     keywords: ["tempo", "slow", "fast"],
     scopes: ["user", "instance"],
-    schema: range,
+    schema: speedRange,
     default: RACK_DEFAULT,
     control: { kind: "custom", component: "lab-speed-range" },
     audience: "all",
@@ -120,7 +153,7 @@ export const settings = [
     description: "Where the pitch control stops either way, in semitones.",
     keywords: ["semitones", "transpose"],
     scopes: ["user", "instance"],
-    schema: range,
+    schema: pitchRange,
     default: RACK_DEFAULT,
     control: { kind: "custom", component: "lab-pitch-range" },
     audience: "all",

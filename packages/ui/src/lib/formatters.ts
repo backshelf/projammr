@@ -128,6 +128,17 @@ const CLOCKS = new Map<string, Intl.DateTimeFormat>();
 
 /** The wall-clock reading of `instant` in `timeZone`, month counted from 1. */
 export function zonedParts(instant: DateInput, timeZone: string): ZonedParts {
+  const date = toDate(instant);
+  if (Number.isNaN(date.getTime())) {
+    return {
+      year: NaN,
+      month: NaN,
+      day: NaN,
+      hour: NaN,
+      minute: NaN,
+      second: NaN,
+    };
+  }
   let clock = CLOCKS.get(timeZone);
   if (!clock) {
     clock = new Intl.DateTimeFormat("en-US", {
@@ -143,7 +154,7 @@ export function zonedParts(instant: DateInput, timeZone: string): ZonedParts {
     CLOCKS.set(timeZone, clock);
   }
   const read: Record<string, number> = {};
-  for (const part of clock.formatToParts(toDate(instant))) {
+  for (const part of clock.formatToParts(date)) {
     if (part.type !== "literal") read[part.type] = Number(part.value);
   }
   return read as ZonedParts;
@@ -151,6 +162,9 @@ export function zonedParts(instant: DateInput, timeZone: string): ZonedParts {
 
 const calendarDayIn = (value: DateInput, timeZone: string) => {
   const { year, month, day } = zonedParts(value, timeZone);
+  if (Number.isNaN(year) || Number.isNaN(month) || Number.isNaN(day)) {
+    return NaN;
+  }
   return Date.UTC(year, month - 1, day);
 };
 
@@ -318,7 +332,10 @@ export function formattersFor(
     monthYear,
     time,
     relative(value, now = Date.now()) {
-      const seconds = (toDate(value).getTime() - toDate(now).getTime()) / 1000;
+      const target = toDate(value).getTime();
+      const base = toDate(now).getTime();
+      if (Number.isNaN(target) || Number.isNaN(base)) return INVALID;
+      const seconds = (target - base) / 1000;
       const [unit, size]: readonly [Intl.RelativeTimeFormatUnit, number] =
         RELATIVE_STEPS.find(([, size]) => Math.abs(seconds) >= size) ?? [
           "second",
@@ -327,9 +344,10 @@ export function formattersFor(
       return worded(Math.round(seconds / size), unit);
     },
     dayLabel(value, asOf) {
-      const days = Math.round(
-        (calendarDay(asOf) - calendarDay(value)) / DAY_MS
-      );
+      const targetDay = calendarDay(value);
+      const asOfDay = calendarDay(asOf);
+      if (Number.isNaN(targetDay) || Number.isNaN(asOfDay)) return INVALID;
+      const days = Math.round((asOfDay - targetDay) / DAY_MS);
       return days === 0 || days === 1
         ? capitalise(dayWords.format(-days, "day"))
         : day(value);
@@ -340,8 +358,14 @@ export function formattersFor(
     timeInSet: formatTimeInSet,
     timecode: formatTimecode,
     bytes(bytes, places = 2) {
-      if (bytes === 0) return "0 Bytes";
-      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      if (!Number.isFinite(bytes) || bytes <= 0) return "0 Bytes";
+      const i = Math.max(
+        0,
+        Math.min(
+          BYTE_UNITS.length - 1,
+          Math.floor(Math.log(bytes) / Math.log(1024))
+        )
+      );
       const figure = parseFloat(
         (bytes / 1024 ** i).toFixed(Math.max(0, places))
       );

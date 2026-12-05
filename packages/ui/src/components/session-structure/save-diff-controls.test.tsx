@@ -160,4 +160,93 @@ describe("SaveDiffControls", () => {
     expect(drums.open).toBe(true);
     expect(row(container, 1).hasAttribute("data-hot")).toBe(true);
   });
+
+  it("scopes nested group chevrons, preserves stepper-opened groups across re-renders, and exposes deep-only changes to the stepper", () => {
+    const nestedBefore = meta([
+      track("OUTER", { kind: "group", id: 1 }),
+      track("INNER", { kind: "group", id: 2, groupId: 1 }),
+      ...Array.from({ length: 10 }, (_, i) =>
+        track(`Sub ${i}`, { id: 20 + i, groupId: 2 })
+      ),
+      track("Synth", { id: 99, devices: ["Wavetable"] }),
+    ]);
+    const nestedAfter = meta([
+      track("OUTER", { kind: "group", id: 1 }),
+      track("INNER", { kind: "group", id: 2, groupId: 1 }),
+      ...Array.from({ length: 10 }, (_, i) =>
+        track(`Sub ${i}`, { id: 20 + i, groupId: 2 })
+      ),
+      track("Synth", { id: 99, devices: ["Wavetable"] }),
+    ]);
+    const diff = diffSave(nestedBefore, nestedAfter, ["structure"]);
+    const deepDiff = {
+      tracks: [
+        {
+          id: 99,
+          name: "Synth",
+          kind: "audio" as const,
+          status: "changed" as const,
+          mixer: {
+            volumeDb: { from: -6, to: -3 },
+            pan: null,
+            muted: null,
+            sends: [],
+          },
+          routing: null,
+          frozen: null,
+          devices: [],
+          clips: [],
+          automation: [],
+        },
+      ],
+      sections: [],
+      samplesReplaced: [],
+      truncated: false,
+    };
+
+    const renderNested = (extraLabel = "a") => (
+      <SaveDiffControls changes={1} defaultMode="whole">
+        <SaveDiffCard
+          diff={diff}
+          saves={{
+            before: { at: "2026-06-14T18:32:00Z" },
+            after: { at: "2026-06-14T21:05:00Z" },
+          }}
+          asOf={new Date("2026-06-20T12:00:00Z")}
+          timeZone="UTC"
+          deepDiff={deepDiff}
+          deepDiffStatus="ok"
+          actions={
+            <>
+              <SaveDiffModeSwitch />
+              <SaveDiffStepper />
+              <span data-testid="tick">{extraLabel}</span>
+            </>
+          }
+        />
+      </SaveDiffControls>
+    );
+
+    const { container, rerender } = render(renderNested("a"));
+
+    // Nested group chevrons must not rely on leaking group-open/disclosure selectors.
+    const chevrons = container.querySelectorAll(
+      "svg.group-open\\/disclosure\\:rotate-90"
+    );
+    expect(chevrons).toHaveLength(0);
+
+    // Deep-only changed track must carry data-change so the stepper visits it.
+    const synthRow = row(container, 12);
+    expect(synthRow.hasAttribute("data-change")).toBe(true);
+
+    // Revealing a track inside a collapsed group opens the <details> and keeps
+    // it open even when SaveDiffCard re-renders afterwards.
+    const innerDetails = row(container, 2).closest("details")!;
+    expect(innerDetails.open).toBe(false);
+    fireEvent.click(bar(container, 2));
+    expect(innerDetails.open).toBe(true);
+
+    rerender(renderNested("b"));
+    expect(innerDetails.open).toBe(true);
+  });
 });

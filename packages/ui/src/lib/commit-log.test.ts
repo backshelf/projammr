@@ -246,6 +246,50 @@ describe("commit-log", () => {
         branchId: 2,
       }).map((r) => r.id)
     ).toEqual([otherBranch.id]);
+
+    // Legacy branchless saves (branchId == null) remain visible when viewing a named branch.
+    const branchless = save("u-legacy", 15, "124", {
+      branchId: null as unknown as number,
+    });
+    expect(
+      uncommittedSaves({
+        commits: [],
+        saves: [s1, otherBranch, branchless],
+        branchId: 2,
+      }).map((r) => r.id)
+    ).toEqual([branchless.id, otherBranch.id]);
+  });
+
+  it("preserves #hash fragments in branch and compare URL helpers and sorts mixed-precision ISO timestamps chronologically", () => {
+    expect(withBranchHref("/project/1/history#commit-9", "alt")).toBe(
+      "/project/1/history?branch=alt#commit-9"
+    );
+    expect(withBranchHref("/project/1/history?branch=alt#commit-9", null)).toBe(
+      "/project/1/history#commit-9"
+    );
+    expect(compareHref("/project/1/history?branch=alt#commit-9", 1, 2)).toBe(
+      "/project/1/history?branch=alt&from=1&to=2#commit-9"
+    );
+    expect(
+      clearCompareHref("/project/1/history?branch=alt&from=1&to=2#commit-9")
+    ).toBe("/project/1/history?branch=alt#commit-9");
+
+    // Mixed fractional-second widths & timezone offsets sort by epoch ms, not string order.
+    const earlier = save("iso-earlier", 0, "120", {
+      fileUpdatedAt: "2026-06-01T10:00:00.123Z",
+    });
+    const later = save("iso-later", 0, "121", {
+      fileUpdatedAt: "2026-06-01T10:00:00.5Z",
+    });
+    const offsetEarlier = save("iso-offset", 0, "119", {
+      fileUpdatedAt: "2026-06-01T11:59:59+02:00",
+    });
+    expect(
+      uncommittedSaves({
+        commits: [],
+        saves: [earlier, later, offsetEarlier],
+      }).map((r) => r.id)
+    ).toEqual([later.id, earlier.id, offsetEarlier.id]);
   });
 
   it("resolveBranchName prefers active URL branch, then currentBranchName, then isCurrent, falling back to main", () => {

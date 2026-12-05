@@ -52,5 +52,27 @@ describe("spectrum helpers", () => {
     ])!;
     expect(skipped.mean).toEqual([0]);
     expect(skipped.min).toEqual([0]);
+
+    // Returns null when no curve matches head.hz.length or head.hz is empty.
+    expect(spectrumEnvelope([{ hz: [100, 1000], db: [-20] }])).toBeNull();
+    expect(spectrumEnvelope([{ hz: [], db: [] }])).toBeNull();
+  });
+
+  test("spectrumBandCentres rejects invalid band counts or non-finite bounds", () => {
+    expect(() => spectrumBandCentres({ ...SPECTRUM_LAYOUT, bands: 1 })).toThrow(
+      RangeError
+    );
+    expect(() =>
+      spectrumBandCentres({ ...SPECTRUM_LAYOUT, lowHz: Number.NaN })
+    ).toThrow(RangeError);
+    expect(() =>
+      spectrumBandCentres({
+        ...SPECTRUM_LAYOUT,
+        highHz: Number.POSITIVE_INFINITY,
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      spectrumBandCentres({ ...SPECTRUM_LAYOUT, lowHz: 1000, highHz: 500 })
+    ).toThrow(RangeError);
   });
 });

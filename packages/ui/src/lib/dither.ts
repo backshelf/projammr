@@ -288,116 +288,67 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/**
- * Computes the final shaped dither value for one lattice cell at normalized
- * `(nx, ny)` in `[0, 1]`, combining either a sampled cover grid or the
- * procedural fallback with:
- * - smooth organic calm zones (top breadcrumbs, bottom-left title/sleeve,
- *   barcode digits, and lower waveform/spectrogram axis in masthead mode;
- *   gentle center-stage calm in full-bleed player mode) with zero hard edges,
- * - live audio modulation (bass/kick punch, mid harmonic wave, high shimmer),
- * - vertical dissolve into `--paper` toward the masthead bottom seam,
- * - subtle density scaling for `data-dither="subtle"`.
- */
-export function evaluateDitherCell(options: {
-  nx: number;
-  ny: number;
-  col: number;
-  row: number;
-  phase: number;
-  subtle: boolean;
-  fullBleed?: boolean;
-  audio?: DitherAudioEnergy;
-  grid: Float32Array | null;
-  gridWidth: number;
-  gridHeight: number;
-}): number {
-  const {
-    nx,
-    ny,
-    col,
-    row,
-    phase,
-    subtle,
-    fullBleed = false,
-    audio = IDLE_AUDIO_ENERGY,
-    grid,
-    gridWidth,
-    gridHeight,
-  } = options;
+export interface DitherFrameParams {
+  readonly bassBoost: number;
+  readonly waveAmp: number;
+  readonly hasSparkle: boolean;
+  readonly sparkleGain: number;
+}
 
-  const bassBoost = 1 + audio.bass * 0.38 + audio.kick * 0.42;
-  const waveAmp = 0.04 + audio.mid * 0.22 + audio.kick * 0.08;
-  const sparkle =
-    audio.high > 0.02
-      ? (deterministicHash(col + Math.floor(phase * 3), row) - 0.35) *
-        audio.high *
-        0.24
-      : 0;
+/** Per-frame audio modulation coefficients shared by canvas drawing and unit tests. */
+export function ditherFrameParams(
+  audio: DitherAudioEnergy,
+  hasGrid: boolean
+): DitherFrameParams {
+  return {
+    bassBoost: 1 + audio.bass * 0.38 + audio.kick * 0.42,
+    waveAmp: hasGrid ? 0.04 + audio.mid * 0.22 + audio.kick * 0.08 : 0.12,
+    hasSparkle: audio.high > 0.02,
+    sparkleGain: audio.high * 0.24,
+  };
+}
 
-  let raw: number;
-  if (grid && gridWidth > 0 && gridHeight > 0) {
-    const gx = Math.min(gridWidth - 1, Math.max(0, Math.floor(nx * gridWidth)));
-    const gy = Math.min(
-      gridHeight - 1,
-      Math.max(0, Math.floor(ny * gridHeight))
-    );
-    const sample = grid[gy * gridWidth + gx] ?? 0;
-    const ripple =
-      Math.sin(nx * 8.5 + phase) * Math.cos(ny * 6.5 - phase * 0.6) * waveAmp;
-    const jitter = (deterministicHash(col, row) - 0.5) * 0.14;
-    const spatialBias = fullBleed ? 0.88 : 0.62 + 0.42 * nx;
-    raw = (sample * spatialBias * bassBoost + ripple + jitter + sparkle) * 0.9;
-  } else {
-    raw = proceduralField(nx, ny, col, row, phase) * bassBoost + sparkle;
+/** Populates `cache.sinCol` and `cache.cosRow` for `phase` in place (zero allocations). */
+export function fillDitherWaveTables(
+  cache: DitherGridCache,
+  phase: number
+): void {
+  const { cols, rows, sinCol, cosRow, hasGrid } = cache;
+  const xFreq = hasGrid ? 8.5 : 9.5;
+  const yFreq = hasGrid ? 6.5 : 7.5;
+  const yPhaseScale = hasGrid ? 0.6 : 0.7;
+  for (let col = 0; col < cols; col++) {
+    sinCol[col] = Math.sin((col / cols) * xFreq + phase);
   }
-
-  let val: number;
-  if (fullBleed) {
-    // Full-screen player: frame the outer field vibrantly while keeping the
-    // central cover art and bottom transport calm and legible.
-    const cx = (nx - 0.5) * 1.45;
-    const cy = (ny - 0.48) * 1.35;
-    const centerDist = Math.sqrt(cx * cx + cy * cy);
-    const centerCalm = 0.34 + 0.66 * smoothstep(0.18, 0.72, centerDist);
-    const transportCalm = 1 - 0.66 * smoothstep(0.74, 0.94, ny);
-    val = raw * centerCalm * transportCalm;
-  } else {
-    // Masthead: smooth Gaussian/smoothstep calm zones so breadcrumbs, cover
-    // sleeve + title, barcode digits, and the lower audio controls stay legible
-    // while leaving the open atmospheric sky above the title vivid.
-    const topStripCalm = 0.36 + 0.64 * smoothstep(0.02, 0.12, ny);
-
-    // Smooth elliptical calm around the cover & display title sitting in the
-    // lower half of the hero zone
-    const tx = (nx - 0.26) / 0.42;
-    const ty = (ny - 0.44) / 0.28;
-    const titleCalm = 1 - 0.66 * Math.exp(-(tx * tx + ty * ty) * 1.6);
-
-    // Gentle softening behind the right-hand waveform & toolbar controls
-    const sx = (nx - 0.78) / 0.34;
-    const sy = (ny - 0.62) / 0.26;
-    const specCalm = 1 - 0.44 * Math.exp(-(sx * sx + sy * sy) * 1.8);
-
-    // Soft calm behind the top-right barcode digits pill
-    const bx = (nx - 0.88) / 0.18;
-    const by = (ny - 0.1) / 0.1;
-    const barcodeCalm = 1 - 0.52 * Math.exp(-(bx * bx + by * by) * 2.0);
-
-    // Smooth S-curve dissolve reaching zero well before the canvas bottom so
-    // the lattice tapers naturally through glyph tiers with no hard horizon.
-    const verticalDissolve = 1 - smoothstep(0.32, 0.92, ny);
-    val =
-      raw *
-      topStripCalm *
-      titleCalm *
-      specCalm *
-      barcodeCalm *
-      verticalDissolve;
+  for (let row = 0; row < rows; row++) {
+    cosRow[row] = Math.cos((row / rows) * yFreq - phase * yPhaseScale);
   }
+}
 
-  if (subtle) val *= 0.62;
-  return Math.max(0, val);
+/** Evaluates one cell against pre-computed grid cache and wave tables. */
+export function evaluateCachedCell(
+  cache: DitherGridCache,
+  col: number,
+  row: number,
+  phaseStep: number,
+  params: DitherFrameParams
+): number {
+  const idx = row * cache.cols + col;
+  const w = cache.weight[idx]!;
+  const wave = cache.sinCol[col]! * cache.cosRow[row]! * params.waveAmp;
+  const sparkle = params.hasSparkle
+    ? (fastSparkleHash(col, row, phaseStep) - 0.35) * params.sparkleGain
+    : 0;
+  if (cache.hasGrid) {
+    const val =
+      cache.base[idx]! * params.bassBoost +
+      cache.jitter[idx]! +
+      w * (wave + sparkle);
+    return val > 0 ? val : 0;
+  }
+  const raw = cache.base[idx]! + cache.jitter[idx]! + w * wave;
+  const val = (raw > 0 ? raw : 0) * params.bassBoost + w * sparkle;
+  return val > 0 ? val : 0;
 }
 
 /**
@@ -452,10 +403,12 @@ export function buildDitherGridCache(
   rows: number,
   grid: Float32Array | null,
   subtle: boolean,
-  fullBleed: boolean
+  fullBleed: boolean,
+  sampleW: number = DITHER_SAMPLE_W,
+  sampleH: number = DITHER_SAMPLE_H
 ): DitherGridCache {
   const count = cols * rows;
-  const hasGrid = grid !== null;
+  const hasGrid = grid !== null && sampleW > 0 && sampleH > 0;
   const base = new Float32Array(count);
   const jitter = new Float32Array(count);
   const weight = new Float32Array(count);
@@ -474,10 +427,7 @@ export function buildDitherGridCache(
     const dy1 = (ny - 0.24) * 1.45;
     const dy2 = (ny - 0.14) * 1.9;
     const gy = hasGrid
-      ? Math.min(
-          DITHER_SAMPLE_H - 1,
-          Math.max(0, Math.floor(ny * DITHER_SAMPLE_H))
-        )
+      ? Math.min(sampleH - 1, Math.max(0, Math.floor(ny * sampleH)))
       : 0;
     const rowOffset = row * cols;
 
@@ -505,11 +455,8 @@ export function buildDitherGridCache(
 
       const hash = deterministicHash(col, row) - 0.5;
       if (hasGrid) {
-        const gx = Math.min(
-          DITHER_SAMPLE_W - 1,
-          Math.max(0, Math.floor(nx * DITHER_SAMPLE_W))
-        );
-        const sample = grid[gy * DITHER_SAMPLE_W + gx] ?? 0;
+        const gx = Math.min(sampleW - 1, Math.max(0, Math.floor(nx * sampleW)));
+        const sample = grid[gy * sampleW + gx] ?? 0;
         const spatialBias = fullBleed ? 0.88 : 0.62 + 0.42 * nx;
         const w = 0.9 * calm;
         base[idx] = sample * spatialBias * w;
