@@ -231,7 +231,10 @@ function NoteRow({ note, selected }: { note: NoteSummary; selected: boolean }) {
           aria-current={selected ? "page" : undefined}
           className={"block min-w-0 after:absolute after:inset-0"}
         >
-          <RowTitle className={cn(!note.title && "text-ink-soft italic")}>
+          <RowTitle
+            title={noteTitle(note.title)}
+            className={cn(!note.title && "text-ink-soft italic")}
+          >
             {noteTitle(note.title)}
           </RowTitle>
         </AppLink>

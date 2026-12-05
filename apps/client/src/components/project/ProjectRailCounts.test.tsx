@@ -21,4 +21,19 @@ describe("ProjectRailCounts", () => {
     expect(html).toContain("2 collections · 5 tracks");
     expect(html).not.toContain("8 tracks");
   });
+
+  it("links collections and tracks counts when projectId is supplied", async () => {
+    const element = await ProjectRailCounts({
+      projectId: 7,
+      name: "Album",
+      collectionsPromise: Promise.resolve([
+        { id: 1, title: "EP", trackCount: 4 },
+      ] as CollectionSummary[]),
+      trackCountPromise: Promise.resolve({ rowCount: 5 } as TracksPage),
+    });
+
+    const html = renderToStaticMarkup(element);
+    expect(html).toContain('href="/project/7/collection/all"');
+    expect(html).toContain('href="/project/7/track/all"');
+  });
 });

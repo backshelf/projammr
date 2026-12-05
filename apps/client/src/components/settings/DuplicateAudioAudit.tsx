@@ -1,9 +1,11 @@
 "use client";
 
+import { AppLink } from "@/components/navigation/AppLink";
 import { useMutate } from "@/hooks/use-mutate";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { removeDuplicateAudio } from "@/lib/asset-mutations";
 import { getDuplicateAudio } from "@/lib/asset-queries";
+import { settingsHref } from "@/lib/settings/href";
 import type { DuplicateAudioGroup } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
@@ -45,11 +47,15 @@ function FileRow({
   size,
   note,
   detail,
+  href,
+  onNavigate,
 }: {
   name: string;
   size: number;
   note: string;
   detail?: string;
+  href: string;
+  onNavigate: () => void;
 }) {
   const format = useFormat();
 
@@ -59,9 +65,14 @@ function FileRow({
         {note}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate" title={name}>
+        <AppLink
+          href={href}
+          onClick={onNavigate}
+          className="block truncate motion-ink hover:text-art hover:underline"
+          title={name}
+        >
           {name}
-        </span>
+        </AppLink>
         {detail && (
           <span className="block text-micro text-ink-soft">{detail}</span>
         )}
@@ -73,15 +84,37 @@ function FileRow({
   );
 }
 
-function GroupList({ groups }: { groups: DuplicateAudioGroup[] }) {
+function GroupList({
+  projectId,
+  groups,
+  onNavigate,
+}: {
+  projectId: number;
+  groups: DuplicateAudioGroup[];
+  onNavigate: () => void;
+}) {
+  const fileHref = (name: string) =>
+    `${settingsHref({ section: "project", projectId, group: "assets" })}?q=${encodeURIComponent(name)}`;
+
   return (
     <ul className="max-h-[50vh] space-y-4 overflow-y-auto pr-1">
       {groups.map((group) => (
         <li key={group.kept.id}>
           <ul className="space-y-1.5 border-t border-rule pt-3">
-            <FileRow {...group.kept} note="Keeps" />
+            <FileRow
+              {...group.kept}
+              note="Keeps"
+              href={fileHref(group.kept.name)}
+              onNavigate={onNavigate}
+            />
             {group.remove.map((file) => (
-              <FileRow key={file.id} {...file} note="Removes" />
+              <FileRow
+                key={file.id}
+                {...file}
+                note="Removes"
+                href={fileHref(file.name)}
+                onNavigate={onNavigate}
+              />
             ))}
             {group.skipped.map((file) => (
               <FileRow
@@ -89,6 +122,8 @@ function GroupList({ groups }: { groups: DuplicateAudioGroup[] }) {
                 {...file}
                 note="Skipped"
                 detail={SKIP_REASONS[file.reason]}
+                href={fileHref(file.name)}
+                onNavigate={onNavigate}
               />
             ))}
           </ul>
@@ -190,7 +225,11 @@ export function DuplicateAudioAudit({ projectId }: { projectId: number }) {
             <p className="text-small">No duplicate audio found.</p>
           )}
           {audit.status === "ready" && audit.groups.length > 0 && (
-            <GroupList groups={audit.groups} />
+            <GroupList
+              projectId={projectId}
+              groups={audit.groups}
+              onNavigate={() => setOpen(false)}
+            />
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={removing}>Close</AlertDialogCancel>

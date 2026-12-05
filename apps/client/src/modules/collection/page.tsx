@@ -233,7 +233,7 @@ export default async function CollectionPage({
         eyebrow={
           release ? (
             <>
-              Collection ·{" "}
+              <span className="whitespace-nowrap">Collection&nbsp;·</span>{" "}
               <span className={cn(releaseNotReady && "text-warn")}>
                 {release.label}
               </span>

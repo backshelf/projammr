@@ -412,6 +412,7 @@ export default async function ProjectPage({
           }
         >
           <ProjectRailCounts
+            projectId={projectId}
             name={project.name}
             action={<RailCollapseButton />}
             collectionsPromise={collectionsPromise}
@@ -726,15 +727,25 @@ async function ProjectStudioRailBlock({
 async function ProjectMembers({ projectId }: { projectId: number }) {
   const result = await getProjectMembers(projectId);
   const members = Array.isArray(result) ? result : [];
+  const names = members
+    .map((member) => member.user?.name)
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <MetadataItem>
-      {members.length > 0
-        ? members
-            .map((member) => member.user?.name)
-            .filter(Boolean)
-            .join(" · ")
-        : undefined}
+      {names ? (
+        <AppLink
+          href={settingsHref({
+            section: "project",
+            projectId,
+            group: "members",
+          })}
+          className="motion-ink hover:text-art hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+        >
+          {names}
+        </AppLink>
+      ) : undefined}
     </MetadataItem>
   );
 }

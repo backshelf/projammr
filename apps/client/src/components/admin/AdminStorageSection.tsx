@@ -1,3 +1,6 @@
+import { AppLink } from "@/components/navigation/AppLink";
+import { settingsHref } from "@/lib/settings/href";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import type { AdminStorage, StorageReport } from "@workspace/api/api";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
@@ -87,10 +90,23 @@ function StorageRows({
     <Rows>
       {scopes.map((scope) => {
         const used = format.bytes(scope.usedBytes, 1);
+        const label = scope.name ?? scope.scopeId;
+        const href = storageScopeHref(scope);
         return (
           <Row key={scope.scopeId}>
             <RowMain>
-              <RowTitle>{scope.name ?? scope.scopeId}</RowTitle>
+              <RowTitle title={label}>
+                {href ? (
+                  <AppLink
+                    href={href}
+                    className="motion-ink hover:text-art hover:underline"
+                  >
+                    {label}
+                  </AppLink>
+                ) : (
+                  label
+                )}
+              </RowTitle>
               {scope.repositoryBytes != null && scope.repositoryBytes > 0 && (
                 <span className="text-small text-ink-soft tabular-nums">
                   Repositories {format.bytes(scope.repositoryBytes, 1)}
@@ -118,4 +134,19 @@ function StorageRows({
       })}
     </Rows>
   );
+}
+
+function storageScopeHref(
+  scope: Pick<StorageReport, "scopeKind" | "scopeId">
+): string | null {
+  if (scope.scopeKind === "project") {
+    const projectId = Number(scope.scopeId);
+    return Number.isInteger(projectId) && projectId > 0
+      ? hrefFromParsedRoute({ kind: "project" }, projectId)
+      : null;
+  }
+  if (scope.scopeKind === "user") {
+    return settingsHref({ section: "instance", group: "users" });
+  }
+  return null;
 }
