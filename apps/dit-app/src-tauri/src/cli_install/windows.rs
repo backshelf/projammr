@@ -2,11 +2,15 @@
 //! privileges required) and adds that folder to the user's `HKCU\Environment\Path` via Win32 Registry APIs, then
 //! broadcasts `WM_SETTINGCHANGE`.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::{self, Read};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, SystemTime};
 
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
@@ -63,14 +67,119 @@ fn install_binary(sidecar: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn same_binary(a: &Path, b: &Path) -> bool {
+/// Chunk size for streaming binary comparisons so `dit.exe` is never loaded whole into RAM.
+const COMPARE_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Minimum file age before trusting a cached `(len, mtime)` match, avoiding false positives when a file is
+/// rewritten twice within the same filesystem timestamp tick.
+const MTIME_SETTLE: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: SystemTime,
+}
+
+type VerifiedCache = HashMap<(PathBuf, PathBuf), (FileStamp, FileStamp)>;
+
+static VERIFIED_BINARIES: LazyLock<Mutex<VerifiedCache>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn file_stamp(meta: &fs::Metadata) -> Option<FileStamp> {
+    Some(FileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok()?,
+    })
+}
+
+fn is_settled(stamp: FileStamp, now: SystemTime) -> bool {
+    now.duration_since(stamp.modified)
+        .is_ok_and(|age| age >= MTIME_SETTLE)
+}
+
+fn read_chunk(file: &mut fs::File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut total = 0;
+    while total < buf.len() {
+        match file.read(&mut buf[total..]) {
+            Ok(0) => break,
+            Ok(n) => total += n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(total)
+}
+
+fn files_equal_streaming(a: &Path, b: &Path) -> io::Result<bool> {
+    let mut file_a = fs::File::open(a)?;
+    let mut file_b = fs::File::open(b)?;
+    let mut buf_a = vec![0u8; COMPARE_CHUNK_BYTES];
+    let mut buf_b = vec![0u8; COMPARE_CHUNK_BYTES];
+    loop {
+        let read_a = read_chunk(&mut file_a, &mut buf_a)?;
+        let read_b = read_chunk(&mut file_b, &mut buf_b)?;
+        if read_a != read_b || buf_a[..read_a] != buf_b[..read_b] {
+            return Ok(false);
+        }
+        if read_a == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+fn same_binary_with_cache(
+    a: &Path,
+    b: &Path,
+    cache: &Mutex<VerifiedCache>,
+    now: SystemTime,
+    compare: impl FnOnce(&Path, &Path) -> io::Result<bool>,
+) -> bool {
+    let key = (a.to_path_buf(), b.to_path_buf());
     let (Ok(meta_a), Ok(meta_b)) = (fs::metadata(a), fs::metadata(b)) else {
+        cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
         return false;
     };
     if !meta_a.is_file() || !meta_b.is_file() || meta_a.len() != meta_b.len() {
+        cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
         return false;
     }
-    matches!((fs::read(a), fs::read(b)), (Ok(bytes_a), Ok(bytes_b)) if bytes_a == bytes_b)
+    let stamps = file_stamp(&meta_a).zip(file_stamp(&meta_b));
+    if let Some((stamp_a, stamp_b)) = stamps
+        && is_settled(stamp_a, now)
+        && is_settled(stamp_b, now)
+        && cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .is_some_and(|cached| *cached == (stamp_a, stamp_b))
+    {
+        return true;
+    }
+    match compare(a, b) {
+        Ok(true) => {
+            if let Some(pair) = stamps {
+                cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key, pair);
+            }
+            true
+        }
+        _ => {
+            cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+            false
+        }
+    }
+}
+
+fn same_binary(a: &Path, b: &Path) -> bool {
+    same_binary_with_cache(
+        a,
+        b,
+        &VERIFIED_BINARIES,
+        SystemTime::now(),
+        files_equal_streaming,
+    )
 }
 
 fn normalize_dir(entry: &str) -> String {
@@ -304,5 +413,60 @@ mod tests {
         assert!(!same_binary(&dest, &sidecar));
         install_binary(&sidecar, &dest).unwrap();
         assert!(same_binary(&dest, &sidecar));
+    }
+
+    #[test]
+    fn streaming_compare_detects_multi_chunk_differences_and_caches_settled_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.exe");
+        let b = dir.path().join("b.exe");
+        let mut payload = vec![0x5Au8; COMPARE_CHUNK_BYTES * 2 + 37];
+        fs::write(&a, &payload).unwrap();
+        fs::write(&b, &payload).unwrap();
+
+        let cache = Mutex::new(HashMap::new());
+        let mut reads = 0usize;
+        let settled_now = SystemTime::now() + MTIME_SETTLE + Duration::from_secs(5);
+
+        // First check streams both files and caches their verified `(len, mtime)` stamps.
+        assert!(same_binary_with_cache(
+            &a,
+            &b,
+            &cache,
+            settled_now,
+            |p, q| {
+                reads += 1;
+                files_equal_streaming(p, q)
+            }
+        ));
+        assert_eq!(reads, 1);
+
+        // Repeat check with settled metadata hits the cache without re-reading disk.
+        assert!(same_binary_with_cache(
+            &a,
+            &b,
+            &cache,
+            settled_now,
+            |p, q| {
+                reads += 1;
+                files_equal_streaming(p, q)
+            }
+        ));
+        assert_eq!(reads, 1);
+
+        // Modifying the last byte across chunk boundaries (same length) is caught when unsettled.
+        *payload.last_mut().unwrap() = 0xA5;
+        fs::write(&b, &payload).unwrap();
+        assert!(!same_binary_with_cache(
+            &a,
+            &b,
+            &cache,
+            SystemTime::now(),
+            |p, q| {
+                reads += 1;
+                files_equal_streaming(p, q)
+            }
+        ));
+        assert_eq!(reads, 2);
     }
 }

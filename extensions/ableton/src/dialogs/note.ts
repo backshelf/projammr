@@ -1,4 +1,4 @@
-import { escapeHtml, renderDialog } from "./shared.js";
+import { escapeHtml, formatModShortcut, renderDialog } from "./shared.js";
 
 export interface NoteDialogData {
   setName: string;
@@ -9,10 +9,13 @@ export interface NoteDialogData {
   canPostToProjammr: boolean;
   projammrTargetLabel: string | null;
   projammrReason: string | null;
+  ditRunning?: boolean;
+  platform?: NodeJS.Platform;
 }
 
 export type NoteDialogResult =
   | { action: "cancel" }
+  | { action: "open-panel" }
   | {
       action: "submit";
       content: string;
@@ -20,10 +23,17 @@ export type NoteDialogResult =
       postToProjammr: boolean;
     };
 
+function formatCueStartBar(barRange: string): string {
+  const start = barRange.split("–")[0] ?? barRange;
+  return start.replace(/^Bars\b/, "Bar");
+}
+
 export function buildNoteDialog(data: NoteDialogData): string {
   const tracksLabel =
     data.trackNames.length > 0 ? data.trackNames.join(", ") : "Arrangement";
-  const cueBar = data.barRange.split("–")[0] ?? data.barRange;
+  const cueBar = formatCueStartBar(data.barRange);
+  const saveShortcut = formatModShortcut("Enter", data.platform);
+  const ditRunning = data.ditRunning ?? data.canPostToProjammr;
 
   return renderDialog({
     title: `Note · ${data.barRange}`,
@@ -53,22 +63,25 @@ export function buildNoteDialog(data: NoteDialogData): string {
             : `<p class="status-line">${escapeHtml(data.projammrReason ?? "Projammr isn\u2019t connected.")}</p>`
         }
       </div>
-      <div class="spacer"></div>
-      <div class="actions">
-        <button id="cancel" class="ghost">Cancel</button>
-        <button id="submit" class="primary">Save <span class="kbd">⌘↩</span></button>
-      </div>
+    `,
+    actions: `
+      <button id="openPanel" class="ghost actions-left" ${ditRunning ? "" : "disabled"}>Open dit panel ↗</button>
+      <button id="cancel" class="ghost">Cancel</button>
+      <button id="submit" class="primary" disabled>Save <span class="kbd">${escapeHtml(saveShortcut)}</span></button>
     `,
     script: `
       const textarea = document.getElementById("content");
       const addCuePoint = document.getElementById("addCuePoint");
       const postToProjammr = document.getElementById("postToProjammr");
       const submit = document.getElementById("submit");
+      const openPanel = document.getElementById("openPanel");
       textarea.focus();
       function syncSubmitState() {
         const hasDestination = Boolean(addCuePoint.checked) || Boolean(postToProjammr && postToProjammr.checked);
-        submit.disabled = !hasDestination;
+        const hasContent = textarea.value.trim().length > 0;
+        submit.disabled = !hasDestination || !hasContent;
       }
+      textarea.addEventListener("input", syncSubmitState);
       addCuePoint.addEventListener("change", syncSubmitState);
       if (postToProjammr) postToProjammr.addEventListener("change", syncSubmitState);
       syncSubmitState();
@@ -88,6 +101,11 @@ export function buildNoteDialog(data: NoteDialogData): string {
       }
       submit.addEventListener("click", doSubmit);
       document.getElementById("cancel").addEventListener("click", () => closeWithResult({ action: "cancel" }));
+      if (openPanel) {
+        openPanel.addEventListener("click", () => {
+          if (!openPanel.disabled) closeWithResult({ action: "open-panel" });
+        });
+      }
       textarea.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();

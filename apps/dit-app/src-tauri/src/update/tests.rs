@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Condvar;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,8 @@ struct Recorder {
     shown: Mutex<Vec<UpdateState>>,
     idle: AtomicBool,
     relaunched: AtomicBool,
+    idle_polls: Mutex<usize>,
+    idle_polled: Condvar,
 }
 
 impl Recorder {
@@ -52,6 +55,25 @@ impl Recorder {
     fn relaunched(&self) -> bool {
         self.relaunched.load(Ordering::SeqCst)
     }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn wait_for_idle_polls(&self, at_least: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut count = lock(&self.idle_polls);
+        while *count < at_least {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero(),
+                "timed out waiting for {at_least} idle polls (saw {})",
+                *count
+            );
+            count = self
+                .idle_polled
+                .wait_timeout(count, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
 }
 
 impl Shell for Recorder {
@@ -60,7 +82,11 @@ impl Shell for Recorder {
     }
 
     fn is_idle(&self) -> bool {
-        self.idle.load(Ordering::SeqCst)
+        let idle = self.idle.load(Ordering::SeqCst);
+        let mut count = lock(&self.idle_polls);
+        *count += 1;
+        self.idle_polled.notify_all();
+        idle
     }
 
     fn relaunch(&self) {
@@ -341,7 +367,7 @@ fn the_click_waits_for_idle_then_installs_and_relaunches() {
     eventually("the download", || {
         feed.hits("dit-macos-arm64.app.tar.gz") == 1
     });
-    thread::sleep(QUICK.idle_poll * 10);
+    harness.shell.wait_for_idle_polls(3);
     assert_eq!(version_of(&app), RUNNING);
     assert!(!harness.shell.relaunched());
     assert_eq!(

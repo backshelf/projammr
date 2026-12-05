@@ -175,6 +175,8 @@ describe("RenderBand", () => {
       playing: true,
       currentTime: 72,
       duration: 222,
+      error: null,
+      errorFilePath: null,
     });
     const seekFraction = spyOn(previewPlayer, "seekFraction").mockReturnValue();
     previewPlayer.pause();
@@ -209,6 +211,8 @@ describe("RenderBand", () => {
       playing: true,
       currentTime: 30,
       duration: 222,
+      error: null,
+      errorFilePath: null,
     });
 
     show([

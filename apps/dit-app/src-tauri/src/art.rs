@@ -434,4 +434,22 @@ mod tests {
         });
         assert_eq!(fetches, 5);
     }
+
+    #[test]
+    fn windows_webview2_http_localhost_scheme_urls_resolve_the_same_hub_target() {
+        let cache = Mutex::new(ArtCache::new(2));
+        let creds = || Some(("https://hub.example".to_string(), "tok".to_string()));
+        let request = Request::builder()
+            .uri("http://dit-art.localhost/static/ab/cover.png?w=800")
+            .body(Vec::new())
+            .unwrap();
+        let mut seen_target = None;
+        let response = respond_with(&request, creds, &cache, |_, _, target| {
+            seen_target = Some(target.to_string());
+            Some((b"img-win".to_vec(), "image/png".to_string()))
+        });
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.body(), b"img-win");
+        assert_eq!(seen_target.as_deref(), Some("/static/ab/cover.png?w=800"));
+    }
 }

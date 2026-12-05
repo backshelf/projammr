@@ -47,14 +47,9 @@ export function useFocusController(): FocusController {
   return { claim, focusCurrent };
 }
 
-/** Backwards-compatible wrapper returning the claim callback alone. */
-export function useFocusOnShow(): RefCallback<HTMLElement> {
-  return useFocusController().claim;
-}
-
 const FocusTargetContext = createContext<RefCallback<HTMLElement> | null>(null);
 
-/** Provides the claim `useFocusOnShow` returned to every screen below it. */
+/** Provides the claim `useFocusController` returned to every screen below it. */
 export const FocusTargetProvider = FocusTargetContext.Provider;
 
 /** A ref for the field this screen wants focus in when the panel is shown. */

@@ -33,8 +33,28 @@ struct CommitView {
     #[serde(default)]
     repo_name: String,
     #[serde(default)]
+    daw: Option<String>,
+    #[serde(default)]
     project_id: i64,
     session_name: String,
+}
+
+/// Resolves the DAW module for a clone-on-restore operation using the hub's DAW identifier when provided,
+/// refusing unknown DAW ids rather than silently cloning as another DAW.
+fn resolve_clone_daw(
+    registry: &Registry,
+    daw_id: Option<&str>,
+) -> Result<&'static dyn dit_core::Daw, String> {
+    if let Some(id) = daw_id.map(str::trim).filter(|id| !id.is_empty()) {
+        return registry
+            .by_id(id)
+            .ok_or_else(|| format!("dit doesn't support {id} projects yet."));
+    }
+    match registry.all() {
+        [only] => Ok(*only),
+        [] => Err("No DAW module is available.".to_string()),
+        _ => Err("This commit didn't say which DAW it belongs to.".to_string()),
+    }
 }
 
 /// Folds the result of looking up a commit on the hub (and checking local tracked repos) into [`PendingRestore`].
@@ -54,7 +74,12 @@ fn apply_commit_lookup(
             } else {
                 view.repo_name
             };
+            pending.clone_folder_name = Some(rules::clone_folder_name(&repo_name));
             pending.repo_name = Some(repo_name);
+            pending.daw = view
+                .daw
+                .map(|daw| daw.trim().to_string())
+                .filter(|daw| !daw.is_empty());
             pending.project_id = (view.project_id > 0).then_some(view.project_id);
             if home.is_none() {
                 if view.dit_set_id.is_none() {
@@ -95,16 +120,19 @@ fn failed_state(error: &dit_core::remote::RestoreError) -> RestoreState {
             ),
             suggestion: Some(suggestion.clone()),
             existing: Some(path.display().to_string()),
+            existing_open_in_daw: false,
         },
         RestoreError::BranchExists { name, suggestion } => RestoreState::Failed {
             message: format!("A branch named {name} already exists."),
             suggestion: Some(suggestion.clone()),
             existing: None,
+            existing_open_in_daw: false,
         },
         other => RestoreState::Failed {
             message: other.to_string(),
             suggestion: None,
             existing: None,
+            existing_open_in_daw: false,
         },
     }
 }
@@ -144,14 +172,14 @@ impl Core {
         thread::spawn(move || core.read_commit(commit_id));
     }
 
-    /// Asks the hub for the commit and says what came of it on the screen.
+    /// Asks the hub for the commit and says what came of it on the screen. Stores `restore_home` only while
+    /// `commit_id` is still the active `pending_restore` so an older lookup finishing late cannot clobber a newer link.
     fn read_commit(&self, commit_id: i64) {
         let found = self.commit_view(commit_id);
-        if let Ok((_, home)) = &found {
-            *lock(&self.restore_home) = home.clone().map(|home| (commit_id, home));
-        }
+        let home = found.as_ref().ok().and_then(|(_, home)| home.clone());
         self.with_reducer(|reducer| {
             reducer.fill_pending_restore(commit_id, |pending| {
+                *lock(&self.restore_home) = home.clone().map(|home| (commit_id, home));
                 apply_commit_lookup(pending, found);
             });
         });
@@ -211,13 +239,7 @@ impl Core {
             None
         };
         let daw = if clone_target.is_some() {
-            Some(
-                *self
-                    .registry
-                    .all()
-                    .first()
-                    .ok_or("No DAW module is available.")?,
-            )
+            Some(resolve_clone_daw(&self.registry, pending.daw.as_deref())?)
         } else {
             None
         };
@@ -276,7 +298,7 @@ impl Core {
         let repos = RepoList::load(&self.paths.repos)
             .map(|list| list.repos)
             .unwrap_or_default();
-        let file = rules::writing_file(home.as_ref(), set_name, name);
+        let file = rules::writing_file(home.as_ref(), set_name, name, None);
         let outcome = dit_core::remote::restore(
             &repos,
             &self.registry,
@@ -315,7 +337,7 @@ impl Core {
         set_name: Option<&str>,
         closed: &AtomicBool,
     ) {
-        let file = rules::writing_file(None, set_name, name);
+        let file = rules::writing_file(None, set_name, name, Some(daw));
         let outcome = dit_core::remote::restore_into(
             target,
             daw,
@@ -415,6 +437,7 @@ mod tests {
                 message: "Not tracked by dit on this computer.".to_string(),
                 suggestion: None,
                 existing: None,
+                existing_open_in_daw: false,
             }
         );
         assert_eq!(
@@ -426,6 +449,7 @@ mod tests {
                 message: "A branch named fix already exists.".to_string(),
                 suggestion: Some("fix-2".to_string()),
                 existing: None,
+                existing_open_in_daw: false,
             }
         );
     }
@@ -442,6 +466,7 @@ mod tests {
                 message: "science @restore-a1b2c3d.als already exists.".to_string(),
                 suggestion: Some("restore-a1b2c3d-2".to_string()),
                 existing: Some("/Music/science Project/science @restore-a1b2c3d.als".to_string()),
+                existing_open_in_daw: false,
             }
         );
     }
@@ -496,6 +521,7 @@ mod tests {
             dit_set_id: Some("set123".to_string()),
             repo_id: 3,
             repo_name: "Science Project".to_string(),
+            daw: Some("ableton".to_string()),
             project_id: 9,
             session_name: "science123".to_string(),
         };
@@ -504,6 +530,11 @@ mod tests {
         assert!(pending.needs_clone);
         assert_eq!(pending.problem, None);
         assert_eq!(pending.repo_name.as_deref(), Some("Science Project"));
+        assert_eq!(
+            pending.clone_folder_name.as_deref(),
+            Some("Science Project")
+        );
+        assert_eq!(pending.daw.as_deref(), Some("ableton"));
         assert_eq!(pending.project_id, Some(9));
         assert_eq!(pending.branch.as_deref(), Some("restore-a1b2c3d"));
 
@@ -514,6 +545,7 @@ mod tests {
             dit_set_id: Some("set123".to_string()),
             repo_id: 3,
             repo_name: "Science Project".to_string(),
+            daw: None,
             project_id: 9,
             session_name: "science123".to_string(),
         };
@@ -538,6 +570,7 @@ mod tests {
             dit_set_id: None,
             repo_id: 3,
             repo_name: String::new(),
+            daw: None,
             project_id: 0,
             session_name: "science123".to_string(),
         };
@@ -545,5 +578,51 @@ mod tests {
         apply_commit_lookup(&mut no_set, Ok((no_set_view, None)));
         assert!(!no_set.needs_clone);
         assert_eq!(no_set.problem.as_deref(), Some(NO_SET));
+    }
+
+    #[test]
+    fn stale_commit_lookup_does_not_overwrite_newer_restore_home() {
+        let settings = settings_of(&UserConfig::default(), Path::new("/"), &Host::default());
+        let mut reducer = Reducer::new(
+            Snapshot::empty(settings),
+            Arc::new(RepoReadout::new(dit_daws::registry())),
+        );
+        let restore_home: Mutex<Option<(i64, rules::Home)>> = Mutex::new(None);
+
+        let home_two = rules::Home {
+            repo: PathBuf::from("/Music/Two Project"),
+            main_rel: "two.als".to_string(),
+        };
+        let home_one = rules::Home {
+            repo: PathBuf::from("/Music/One Project"),
+            main_rel: "one.als".to_string(),
+        };
+
+        // Deep link 2 superseded deep link 1; link 2 completes first.
+        reducer.set_pending_restore(Some(PendingRestore::link(2)));
+        reducer.fill_pending_restore(2, |_pending| {
+            *lock(&restore_home) = Some((2, home_two.clone()));
+        });
+        assert_eq!(*lock(&restore_home), Some((2, home_two.clone())));
+
+        // Stale lookup for link 1 arrives later and must be ignored.
+        reducer.fill_pending_restore(1, |_pending| {
+            *lock(&restore_home) = Some((1, home_one.clone()));
+        });
+        assert_eq!(*lock(&restore_home), Some((2, home_two)));
+    }
+
+    #[test]
+    fn resolve_clone_daw_dispatches_by_id_and_refuses_unknown_daws() {
+        let registry = dit_daws::registry();
+        assert_eq!(
+            resolve_clone_daw(&registry, Some("ableton")).unwrap().id(),
+            "ableton"
+        );
+        assert_eq!(resolve_clone_daw(&registry, None).unwrap().id(), "ableton");
+        let err = resolve_clone_daw(&registry, Some("logic-pro"))
+            .err()
+            .expect("unknown DAW must be refused");
+        assert!(err.contains("logic-pro"), "{err}");
     }
 }

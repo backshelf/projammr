@@ -7,6 +7,7 @@
 import type { DeepDiff, DeepTrackDiff } from "@workspace/session-diff";
 
 import type { BackfillCommands } from "./backfill-ipc";
+import { detectPlatform } from "./platform";
 
 /** The `dit://state` event's name; its payload is a whole {@link Snapshot}. */
 export const STATE_EVENT = "dit://state";
@@ -14,17 +15,25 @@ export const STATE_EVENT = "dit://state";
 /**
  * The URL of a hub image in the app's `dit-art` scheme: Rust fetches `/static/<assetPath>` from the hub with the
  * sign-in's token, which never reaches the webview. `assetPath` is the path after `/static/`; `width`, when given,
- * asks the hub for that resized variant. The response allows any origin, so a canvas may read the pixels of an image
- * loaded with `crossOrigin="anonymous"`. A failure of any kind is a 404 with no body.
+ * asks the hub for that resized variant. On Windows WebView2, custom URI schemes are routed through
+ * `http://<scheme>.localhost/`; on macOS and Linux they use `<scheme>://localhost/`. The response allows any origin,
+ * so a canvas may read the pixels of an image loaded with `crossOrigin="anonymous"`. A failure of any kind is a 404
+ * with no body.
  */
-export function artUrl(assetPath: string, width?: number): string {
+export function artUrl(
+  assetPath: string,
+  width?: number,
+  platform: Platform = detectPlatform()
+): string {
   const path = assetPath
     .replace(/^\/+/, "")
     .split("/")
     .map(encodeURIComponent)
     .join("/");
   const query = width === undefined ? "" : `?w=${width}`;
-  return `dit-art://localhost/static/${path}${query}`;
+  const origin =
+    platform === "windows" ? "http://dit-art.localhost" : "dit-art://localhost";
+  return `${origin}/static/${path}${query}`;
 }
 
 /** The host operating system running the dit app. */
@@ -387,6 +396,8 @@ export type RenderCard = {
   set: string | null;
   /** The other sets of the same repo that are sessions on the hub, by name. */
   otherSets: RenderSet[];
+  /** Path on the hub to open an added bounce's track or session; null when unknown. */
+  webPath: string | null;
   /**
    * How long after the set's nearest save the file was written, in milliseconds; negative when it was before. Null when
    * the engine does not say.
@@ -409,6 +420,10 @@ export type PendingRestore = {
   branch: string | null;
   /** The hub repo's name, shown when cloning onto this computer first. */
   repoName: string | null;
+  /** The folder name Rust's `default_clone_dir` creates inside the chosen clone parent folder. */
+  cloneFolderName: string | null;
+  /** Optional DAW identifier from the hub commit (`"ableton"`, etc.). */
+  daw: string | null;
   /** The hub project id holding this commit's repo. */
   projectId: number | null;
   /** True when the commit's repo isn't tracked on this computer yet and must be cloned into a chosen folder first. */
@@ -425,13 +440,15 @@ export type RestoreState =
   /**
    * The restore did not happen. `message` says why, without a name to try. `suggestion` is a free branch name the
    * field can take ("Use restore-a1b2c3d-2"); `existing` is the absolute path of the file that was in the way (the
-   * restore never overwrites it), null when a branch of that name was the clash instead.
+   * restore never overwrites it), null when a branch of that name was the clash instead. `existingOpenInDaw` is
+   * derived by Rust using canonicalized path matching.
    */
   | {
       state: "failed";
       message: string;
       suggestion: string | null;
       existing: string | null;
+      existingOpenInDaw?: boolean;
     };
 
 /**

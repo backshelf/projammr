@@ -101,6 +101,8 @@ describe("RenderPreviewPlayer", () => {
       playing: true,
       currentTime: 0,
       duration: 0,
+      error: null,
+      errorFilePath: null,
     });
     expect(notifications).toBeGreaterThan(0);
     unsub();
@@ -163,11 +165,23 @@ describe("RenderPreviewPlayer", () => {
     expect(retryPlayer.getSnapshot()).toMatchObject({
       filePath: null,
       playing: false,
+      error: "outside watch roots",
+      errorFilePath: "/music/retry.wav",
     });
     await retryPlayer.play("/music/retry.wav");
     expect(retryPlayer.getSnapshot()).toMatchObject({
       filePath: "/music/retry.wav",
       playing: true,
+      error: null,
+      errorFilePath: null,
+    });
+
+    audio2.emit("error");
+    expect(retryPlayer.getSnapshot()).toMatchObject({
+      filePath: "/music/retry.wav",
+      playing: false,
+      error: "Couldn't play that audio file.",
+      errorFilePath: "/music/retry.wav",
     });
   });
 
@@ -239,6 +253,8 @@ describe("RenderPreviewPlayer", () => {
       playing: false,
       currentTime: 0,
       duration: 0,
+      error: null,
+      errorFilePath: null,
     });
   });
 });

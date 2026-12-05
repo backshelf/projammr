@@ -28,17 +28,17 @@ const titles = (): string[] =>
     .map((item) => item.querySelector("[id]")?.textContent ?? "");
 
 describe("Repos", () => {
-  test("empty state hides filter, opens backfill window on Track a folder…, and surfaces errors", async () => {
+  test("empty state hides filter, opens backfill window on Bring in projects…, and surfaces errors", async () => {
     const calls = mockApp(base, (command) => {
       if (command === "open_backfill" && calls.length > 1) throw "No window.";
     });
     renderScreen(<Repos repos={[]} />);
 
     expect(screen.queryByLabelText("Filter repos")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Track a folder…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in projects…" }));
     await waitFor(() => expect(argsOf(calls, "open_backfill")).toHaveLength(1));
 
-    fireEvent.click(screen.getByRole("button", { name: "Track a folder…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in projects…" }));
     expect(await screen.findByText("No window.")).toBeTruthy();
   });
 
@@ -121,5 +121,14 @@ describe("Repos", () => {
         },
       ])
     );
+  });
+
+  test("sticky repos header uses registered bg-paper token instead of unregistered bg-panel", () => {
+    mockApp(base);
+    const { container } = renderScreen(<Repos repos={[science!]} />);
+    const stickyHeader = container.querySelector(".sticky");
+    expect(stickyHeader).not.toBeNull();
+    expect(stickyHeader?.className).toContain("bg-paper");
+    expect(stickyHeader?.className).not.toContain("bg-panel");
   });
 });

@@ -1,6 +1,6 @@
 //! Playing a file from disk in the panel: the webview may load a file through the asset protocol only once the app
 //! has put that one file in the protocol's scope, and `allow_media` does so only for an audio file the person's own
-//! projects or home folder hold.
+//! projects, watched bounce folders or home folder hold.
 
 use std::path::{Path, PathBuf};
 
@@ -9,10 +9,16 @@ const AUDIO: &[&str] = &[
     "wav", "aif", "aiff", "aifc", "flac", "mp3", "m4a", "aac", "ogg", "opus", "caf",
 ];
 
-/// The file at `path`, canonical, when it is an audio file inside `home` or inside one of `repos` (the project
-/// folders dit tracks, which may be on another drive). A path that climbs out of those with `..` or through a
-/// symlink is judged by where it lands, so it is refused.
-pub fn playable(path: &Path, repos: &[PathBuf], home: &Path) -> Result<PathBuf, String> {
+/// The file at `path`, canonical, when it is an audio file inside `home`, inside one of `repos` (the project
+/// folders dit tracks, which may be on another drive), or inside one of `watch_roots` (custom bounce folders on
+/// another drive). A path that climbs out of those with `..` or through a symlink is judged by where it lands, so it
+/// is refused.
+pub fn playable(
+    path: &Path,
+    repos: &[PathBuf],
+    watch_roots: &[PathBuf],
+    home: &Path,
+) -> Result<PathBuf, String> {
     let file = path
         .canonicalize()
         .map_err(|_| format!("{} isn't there to play.", path.display()))?;
@@ -31,11 +37,14 @@ pub fn playable(path: &Path, repos: &[PathBuf], home: &Path) -> Result<PathBuf, 
             .canonicalize()
             .is_ok_and(|folder| file.starts_with(folder))
     };
-    if inside(home) || repos.iter().any(|repo| inside(repo)) {
+    if inside(home)
+        || repos.iter().any(|repo| inside(repo))
+        || watch_roots.iter().any(|root| inside(root))
+    {
         Ok(file)
     } else {
         Err(format!(
-            "{} is outside your projects and your home folder.",
+            "{} is outside your projects, watched folders and home folder.",
             path.display()
         ))
     }
@@ -100,14 +109,26 @@ mod tests {
     }
 
     #[test]
-    fn an_audio_file_in_home_or_a_tracked_repo_is_playable() {
+    fn an_audio_file_in_home_a_tracked_repo_or_a_watch_root_is_playable() {
         let f = folders();
         let in_home = touch(&f.home.join("Music/bounce.WAV"));
         let in_repo = touch(&f.drive.join("Song Project/Renders/take.flac"));
+        let in_watch_root = touch(&f.drive.join("Bounces/master.wav"));
         let repos = [f.drive.join("Song Project")];
+        let watch_roots = [f.drive.join("Bounces")];
 
-        assert_eq!(playable(&in_home, &repos, &f.home).unwrap(), in_home);
-        assert_eq!(playable(&in_repo, &repos, &f.home).unwrap(), in_repo);
+        assert_eq!(
+            playable(&in_home, &repos, &watch_roots, &f.home).unwrap(),
+            in_home
+        );
+        assert_eq!(
+            playable(&in_repo, &repos, &watch_roots, &f.home).unwrap(),
+            in_repo
+        );
+        assert_eq!(
+            playable(&in_watch_root, &repos, &watch_roots, &f.home).unwrap(),
+            in_watch_root
+        );
     }
 
     #[test]
@@ -115,20 +136,22 @@ mod tests {
         let f = folders();
         for extension in AUDIO {
             let file = touch(&f.home.join(format!("a.{extension}")));
-            assert!(playable(&file, &[], &f.home).is_ok(), "{extension}");
+            assert!(playable(&file, &[], &[], &f.home).is_ok(), "{extension}");
         }
     }
 
     #[test]
-    fn a_file_outside_home_and_the_repos_is_refused() {
+    fn a_file_outside_home_repos_and_watch_roots_is_refused() {
         let f = folders();
         let outside = touch(&f.elsewhere.join("take.wav"));
         let beside = touch(&f.drive.join("Other Project/take.wav"));
         let repos = [f.drive.join("Song Project")];
+        let watch_roots = [f.drive.join("Bounces")];
         fs::create_dir_all(&repos[0]).unwrap();
+        fs::create_dir_all(&watch_roots[0]).unwrap();
 
         for file in [outside, beside] {
-            let error = playable(&file, &repos, &f.home).unwrap_err();
+            let error = playable(&file, &repos, &watch_roots, &f.home).unwrap_err();
             assert!(error.contains("outside your projects"), "{error}");
         }
     }
@@ -138,11 +161,11 @@ mod tests {
         let f = folders();
         let outside = touch(&f.elsewhere.join("secret.wav"));
         let climbing = f.home.join("../else/secret.wav");
-        assert!(playable(&climbing, &[], &f.home).is_err());
+        assert!(playable(&climbing, &[], &[], &f.home).is_err());
 
         let link = f.home.join("link.wav");
         if create_file_symlink(&outside, &link).unwrap() {
-            assert!(playable(&link, &[], &f.home).is_err());
+            assert!(playable(&link, &[], &[], &f.home).is_err());
         }
     }
 
@@ -151,21 +174,25 @@ mod tests {
         let f = folders();
         let text = touch(&f.home.join("notes.txt"));
         let no_extension = touch(&f.home.join("take"));
-        assert!(playable(&text, &[], &f.home).unwrap_err().contains("audio"));
         assert!(
-            playable(&no_extension, &[], &f.home)
+            playable(&text, &[], &[], &f.home)
                 .unwrap_err()
                 .contains("audio")
         );
         assert!(
-            playable(&f.home.join("gone.wav"), &[], &f.home)
+            playable(&no_extension, &[], &[], &f.home)
+                .unwrap_err()
+                .contains("audio")
+        );
+        assert!(
+            playable(&f.home.join("gone.wav"), &[], &[], &f.home)
                 .unwrap_err()
                 .contains("isn't there")
         );
         let folder = f.home.join("folder.wav");
         fs::create_dir(&folder).unwrap();
         assert!(
-            playable(&folder, &[], &f.home)
+            playable(&folder, &[], &[], &f.home)
                 .unwrap_err()
                 .contains("isn't a file")
         );

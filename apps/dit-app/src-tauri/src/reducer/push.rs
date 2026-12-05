@@ -1,0 +1,201 @@
+//! Repo row tracking, push-queue state, and merge/set reread helpers for [`Reducer`].
+
+use std::path::Path;
+
+use dit_daemon::queue::PushEvent;
+
+use crate::snapshot::{Connection, PushPhase, PushProgress, PushState, RepoRow};
+
+use super::{Reducer, Wait, name_of};
+
+impl Reducer {
+    pub(super) fn tracked(&mut self, repo: &Path) {
+        self.row(repo).unreachable = None;
+        self.reread_repo(repo);
+        self.clear_adopt_offer(repo);
+        self.want(repo);
+        self.reread_if_open(repo);
+    }
+
+    /// The repo's row, added first when it is new.
+    pub(super) fn row(&mut self, repo: &Path) -> &mut RepoRow {
+        let path = repo.display().to_string();
+        let at = match self.snapshot.repos.iter().position(|row| row.path == path) {
+            Some(at) => at,
+            None => {
+                self.snapshot.repos.push(RepoRow {
+                    path,
+                    name: name_of(repo),
+                    unreachable: None,
+                    busy: false,
+                    last_commit: None,
+                    last_active_at: None,
+                    web_path: None,
+                });
+                self.snapshot.repos.len() - 1
+            }
+        };
+        &mut self.snapshot.repos[at]
+    }
+
+    /// Reads the repo's own facts (its newest commit and activity, the hub repo it is bound to) into its row.
+    pub(super) fn reread_repo(&mut self, repo: &Path) {
+        let facts = self.readout.repo(repo);
+        self.repo_sets
+            .insert(repo.to_path_buf(), facts.hub_sets.clone());
+        let row = self.row(repo);
+        row.last_commit = facts.last_commit;
+        row.last_active_at = facts.last_active_at;
+        match facts.hub {
+            Some(hub) => self.hub_repos.insert(repo.to_path_buf(), hub),
+            None => self.hub_repos.remove(repo),
+        };
+        self.reread_merge(repo);
+    }
+
+    pub(super) fn reread_merge(&mut self, repo: &Path) {
+        match self.readout.merge_state(repo) {
+            Some(conflict) => {
+                self.merges.insert(repo.to_path_buf(), conflict);
+                self.last_merge_repo = Some(repo.to_path_buf());
+            }
+            None => {
+                self.merges.remove(repo);
+                if self.last_merge_repo.as_deref() == Some(repo) {
+                    self.last_merge_repo = self.merges.keys().next().cloned();
+                }
+            }
+        }
+    }
+
+    /// Moves the repo to the head of the list, which reads recent first, and says it is not waiting on a lock.
+    pub(super) fn touch(&mut self, repo: &Path) {
+        self.row(repo).busy = false;
+        self.reread_repo(repo);
+        let path = repo.display().to_string();
+        if let Some(at) = self.snapshot.repos.iter().position(|row| row.path == path) {
+            let row = self.snapshot.repos.remove(at);
+            self.snapshot.repos.insert(0, row);
+        }
+    }
+
+    pub(super) fn want(&mut self, repo: &Path) {
+        if self.hub {
+            self.waits.entry(repo.to_path_buf()).or_insert(Wait::Wanted);
+            self.burst.insert(repo.to_path_buf());
+        }
+    }
+
+    pub(super) fn pushed(&mut self, event: &PushEvent) {
+        if !self.hub {
+            return;
+        }
+        match event {
+            PushEvent::Started { repo, .. } => {
+                self.waits.insert(repo.clone(), Wait::Pushing);
+                self.burst.insert(repo.clone());
+                self.snapshot.connection = Connection::Online;
+            }
+            PushEvent::Pushed { repo, .. } => {
+                self.waits.remove(repo);
+                self.snapshot.connection = Connection::Online;
+                // The push may have bound the repo to a hub repo.
+                self.reread_repo(repo);
+                self.reread_if_open(repo);
+            }
+            PushEvent::Waiting { repo, message, .. } => {
+                self.waits
+                    .insert(repo.clone(), Wait::Waiting(message.clone()));
+                self.snapshot.connection = Connection::Offline;
+            }
+            PushEvent::Failed { repo, message, .. } => {
+                self.waits
+                    .insert(repo.clone(), Wait::Failed(message.clone()));
+                self.snapshot.connection = Connection::Refused;
+            }
+        }
+    }
+
+    pub(super) fn reread_if_open(&mut self, repo: &Path) {
+        if self.focus.as_ref().is_some_and(|focus| focus.repo == repo) {
+            self.reread_current();
+        }
+    }
+
+    /// Re-reads the currently open set and drops its draft if a commit landed outside the panel (head commit moved or
+    /// pending saves cleared).
+    pub(super) fn reread_current(&mut self) {
+        let had_saves = !self.read.saves.is_empty();
+        let prev_commit = self
+            .read
+            .last_commit
+            .as_ref()
+            .map(|head| (head.at, head.message.clone()));
+        self.reread();
+        let next_commit = self
+            .read
+            .last_commit
+            .as_ref()
+            .map(|head| (head.at, head.message.clone()));
+        let committed_externally = (had_saves && self.read.saves.is_empty())
+            || (next_commit.is_some() && next_commit != prev_commit);
+        if committed_externally && let Some(open) = &self.snapshot.open {
+            self.drafts.remove(&open.path);
+        }
+    }
+
+    pub(super) fn reread(&mut self) {
+        self.read = self
+            .focus
+            .as_ref()
+            .and_then(|focus| self.readout.read(&focus.repo, &focus.set_id, &focus.branch))
+            .unwrap_or_default();
+        if let Some(repo) = self.focus.as_ref().map(|focus| focus.repo.clone()) {
+            self.reread_merge(&repo);
+        }
+    }
+
+    /// Computes aggregate push phase, pending count, and active burst progress from per-repo waits.
+    pub(super) fn derive_push(&mut self) {
+        let first = |pick: fn(&Wait) -> Option<&str>| {
+            self.waits
+                .values()
+                .find_map(|wait| pick(wait).map(str::to_string))
+        };
+        let (state, message) = if self.waits.values().any(|wait| *wait == Wait::Pushing) {
+            (PushPhase::Pushing, None)
+        } else if let Some(message) = first(|wait| match wait {
+            Wait::Waiting(message) => Some(message),
+            _ => None,
+        }) {
+            (PushPhase::Waiting, Some(message))
+        } else if let Some(message) = first(|wait| match wait {
+            Wait::Failed(message) => Some(message),
+            _ => None,
+        }) {
+            (PushPhase::Failed, Some(message))
+        } else {
+            (PushPhase::Idle, None)
+        };
+        // A burst ends when no repo is waiting to go or going; its repos that finished, or stopped for a reason of
+        // their own, are the arc's done.
+        let unfinished = self
+            .waits
+            .values()
+            .filter(|wait| matches!(wait, Wait::Wanted | Wait::Pushing))
+            .count();
+        if unfinished == 0 {
+            self.burst.clear();
+        }
+        let progress = (state == PushPhase::Pushing).then(|| PushProgress {
+            done: self.burst.len().saturating_sub(unfinished),
+            total: self.burst.len(),
+        });
+        self.snapshot.push = PushState {
+            state,
+            pending: self.waits.len(),
+            message,
+            progress,
+        };
+    }
+}

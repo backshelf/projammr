@@ -19,15 +19,36 @@ export function msToBeats(ms: number, tempo: number): number {
   return Math.max(0, (ms / MS_PER_MINUTE) * tempo);
 }
 
+/** Quarter-note beats per bar for a `numerator / denominator` time signature (default 4). */
+export function beatsPerBarFromSignature(
+  numerator?: number,
+  denominator?: number
+): number {
+  if (
+    typeof numerator === "number" &&
+    typeof denominator === "number" &&
+    Number.isFinite(numerator) &&
+    Number.isFinite(denominator) &&
+    numerator > 0 &&
+    denominator > 0
+  ) {
+    return numerator * (4 / denominator);
+  }
+  return 4;
+}
+
 /** Formats 0-based beats as Ableton's 1-based `Bar.Beat` (assuming `beatsPerBar`, default 4). */
 export function formatBarsBeats(beats: number, beatsPerBar = 4): string {
+  const safeBeatsPerBar =
+    Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : 4;
   const safe = Math.max(0, Number.isFinite(beats) ? beats : 0);
-  const bar = Math.floor(safe / beatsPerBar) + 1;
-  const beatInBar = (safe % beatsPerBar) + 1;
-  const rounded = Math.round(beatInBar * 100) / 100;
-  const whole = Math.floor(rounded);
-  const frac = Math.round((rounded - whole) * 100);
-  return frac === 0 ? `${bar}.${whole}` : `${bar}.${rounded}`;
+  const barTicks = Math.round(safeBeatsPerBar * 100);
+  const beatTicks = Math.round(safe * 100);
+  const bar = Math.floor(beatTicks / barTicks) + 1;
+  const remTicks = beatTicks % barTicks;
+  const whole = Math.floor(remTicks / 100) + 1;
+  const frac = remTicks % 100;
+  return frac === 0 ? `${bar}.${whole}` : `${bar}.${whole + frac / 100}`;
 }
 
 export function formatTimecode(ms: number): string {

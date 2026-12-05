@@ -2,7 +2,6 @@ import { useId, useState, type JSX } from "react";
 import { Check, Sparkles } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
-import { Spinner } from "@workspace/ui/components/spinner";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 
@@ -151,15 +150,11 @@ export function CommitBox({
         {showGenerate ? (
           <Button
             variant="outline"
-            size="sm"
             disabled={pending || generating}
+            aria-busy={generating || undefined}
             onClick={() => void generate()}
           >
-            {generating ? (
-              <Spinner className="size-3.5" />
-            ) : (
-              <Sparkles aria-hidden className="size-3.5" />
-            )}
+            {!generating && <Sparkles aria-hidden className="size-3.5" />}
             {generating
               ? "Generating\u2026"
               : llm.ready

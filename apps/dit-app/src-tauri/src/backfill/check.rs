@@ -195,12 +195,12 @@ impl Backfill {
         });
     }
 
-    /// The hub's answers for every checked folder; `None` when Check was dropped meanwhile. With `moved`, that folder
-    /// goes into the project named and is proposed again from nothing: its corrections were for another project.
+    /// The hub's answers for every checked folder; `None` when Check was dropped meanwhile. With `moved`, those folders
+    /// go into the project named and are proposed again from nothing: their corrections were for another project.
     fn read_hub(
         &self,
         epoch: u64,
-        moved: Option<(&Path, i64)>,
+        moved: Option<(&[PathBuf], i64)>,
     ) -> Result<Option<Assessed>, String> {
         let line = |error: RemoteError| self.hub_line(&error);
         let remote = self.host.remote().map_err(line)?;
@@ -223,7 +223,8 @@ impl Backfill {
                 .filter_map(|entry| {
                     let checked = entry.checked()?.clone();
                     let correction = inner.corrections.get(&entry.facts.path);
-                    let forced = moved.filter(|(folder, _)| *folder == entry.facts.path);
+                    let forced =
+                        moved.filter(|(folders, _)| folders.iter().any(|f| f == &entry.facts.path));
                     Some(Asked {
                         folder: entry.facts.path.clone(),
                         checked,
@@ -302,15 +303,7 @@ impl Backfill {
         let _serial = lock(&self.project_lock);
         let path = PathBuf::from(folder);
         let epoch = self.update(|inner| {
-            if inner.step != view::Step::Check {
-                return Err("Projects are chosen when the folders are checked.".to_string());
-            }
-            if inner.asking {
-                return Err("The hub is still being asked. Try again in a moment.".to_string());
-            }
-            if !inner.projects.iter().any(|mine| mine.id == project) {
-                return Err("That project isn't one of yours.".to_string());
-            }
+            validate_project_change(inner, project)?;
             if !inner
                 .entries
                 .iter()
@@ -321,17 +314,49 @@ impl Backfill {
             inner.asking = true;
             Ok(inner.epoch)
         })?;
-        let result = self.read_hub(epoch, Some((&path, project)));
+        self.apply_project_move(epoch, &[path], project)
+    }
+
+    /// Moves every checked folder into `project` in a single hub pass, skipping folders that failed Check.
+    /// Serialised through `project_lock` alongside single-folder project changes.
+    pub fn set_all_projects(&self, project: i64) -> Result<(), String> {
+        let _serial = lock(&self.project_lock);
+        let (epoch, folders) = self.update(|inner| {
+            validate_project_change(inner, project)?;
+            let folders: Vec<PathBuf> = inner
+                .entries
+                .iter()
+                .filter(|entry| entry.checked().is_some())
+                .map(|entry| entry.facts.path.clone())
+                .collect();
+            if folders.is_empty() {
+                return Err("No folders have been read yet.".to_string());
+            }
+            inner.asking = true;
+            Ok((inner.epoch, folders))
+        })?;
+        self.apply_project_move(epoch, &folders, project)
+    }
+
+    fn apply_project_move(
+        &self,
+        epoch: u64,
+        folders: &[PathBuf],
+        project: i64,
+    ) -> Result<(), String> {
+        let result = self.read_hub(epoch, Some((folders, project)));
         self.update_if(epoch, |inner| {
             inner.asking = false;
             if let Ok(Some(assessed)) = &result {
-                inner.corrections.insert(
-                    path.clone(),
-                    Correction {
-                        project: Some(project),
-                        targets: HashMap::new(),
-                    },
-                );
+                for folder in folders {
+                    inner.corrections.insert(
+                        folder.clone(),
+                        Correction {
+                            project: Some(project),
+                            targets: HashMap::new(),
+                        },
+                    );
+                }
                 assessed.apply(inner);
             }
         });
@@ -404,6 +429,19 @@ impl Backfill {
             Ok(())
         })
     }
+}
+
+fn validate_project_change(inner: &Inner, project: i64) -> Result<(), String> {
+    if inner.step != view::Step::Check {
+        return Err("Projects are chosen when the folders are checked.".to_string());
+    }
+    if inner.asking {
+        return Err("The hub is still being asked. Try again in a moment.".to_string());
+    }
+    if !inner.projects.iter().any(|mine| mine.id == project) {
+        return Err("That project isn't one of yours.".to_string());
+    }
+    Ok(())
 }
 
 impl Assessed {
@@ -511,6 +549,8 @@ fn objects_by_project(
 
 /// Summarises per-project storage checks for the window. Each project's own new bytes are compared against its own
 /// remaining quota; an overflowing project surfaces its own bytes and room left so the footer matches `canStart`.
+/// Remaining bytes are never summed across projects (avoiding double-counting shared quotas), and one uncapped
+/// project never hides another project's cap.
 fn summarise_storage(per_project: &[ProjectStorage]) -> view::Storage {
     let overflow = per_project
         .iter()
@@ -529,17 +569,21 @@ fn summarise_storage(per_project: &[ProjectStorage]) -> view::Storage {
     let bytes = per_project
         .iter()
         .fold(0u64, |sum, room| sum.saturating_add(room.bytes));
-    let remaining =
-        if per_project.is_empty() || per_project.iter().any(|room| room.remaining.is_none()) {
-            None
+    let min_remaining = per_project.iter().filter_map(|room| room.remaining).min();
+    let remaining = min_remaining.map(|cap| {
+        if bytes <= cap {
+            cap
         } else {
-            Some(
-                per_project
-                    .iter()
-                    .filter_map(|room| room.remaining)
-                    .fold(0u64, u64::saturating_add),
-            )
-        };
+            // Every capped project individually fits its own quota even though the combined total exceeds the
+            // smallest individual cap; preserve the tightest per-project headroom without contradicting `canStart`.
+            let min_headroom = per_project
+                .iter()
+                .filter_map(|room| room.remaining.map(|left| left.saturating_sub(room.bytes)))
+                .min()
+                .unwrap_or(0);
+            bytes.saturating_add(min_headroom)
+        }
+    });
     view::Storage { bytes, remaining }
 }
 
@@ -834,7 +878,26 @@ mod tests {
 
     #[test]
     fn multi_project_storage_compares_each_project_against_its_own_remaining_quota() {
-        // Two projects each fitting their own 600-byte cap must not fail just because 400 + 400 > min(600, 600).
+        // Two projects sharing small uploads under 600-byte caps must not sum remaining to 1200.
+        let small_both = vec![
+            ProjectStorage {
+                bytes: 100,
+                remaining: Some(600),
+            },
+            ProjectStorage {
+                bytes: 150,
+                remaining: Some(600),
+            },
+        ];
+        assert_eq!(
+            summarise_storage(&small_both),
+            view::Storage {
+                bytes: 250,
+                remaining: Some(600),
+            }
+        );
+
+        // Two projects each fitting their own 600-byte cap preserve tightest headroom (200) without summing caps.
         let both_fit = vec![
             ProjectStorage {
                 bytes: 400,
@@ -849,7 +912,45 @@ mod tests {
             summarise_storage(&both_fit),
             view::Storage {
                 bytes: 800,
-                remaining: Some(1200),
+                remaining: Some(1000),
+            }
+        );
+
+        // An uncapped project alongside a capped project preserves the capped project's limit (never drops to None).
+        let mixed_fit = vec![
+            ProjectStorage {
+                bytes: 100,
+                remaining: None,
+            },
+            ProjectStorage {
+                bytes: 300,
+                remaining: Some(600),
+            },
+        ];
+        assert_eq!(
+            summarise_storage(&mixed_fit),
+            view::Storage {
+                bytes: 400,
+                remaining: Some(600),
+            }
+        );
+
+        // An uncapped project alongside an overflowing capped project surfaces the shortfall.
+        let mixed_over = vec![
+            ProjectStorage {
+                bytes: 100,
+                remaining: None,
+            },
+            ProjectStorage {
+                bytes: 600,
+                remaining: Some(500),
+            },
+        ];
+        assert_eq!(
+            summarise_storage(&mixed_over),
+            view::Storage {
+                bytes: 600,
+                remaining: Some(500),
             }
         );
 

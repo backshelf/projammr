@@ -194,7 +194,6 @@ function ScreenView({
           key={screen.pending.commitId}
           pending={screen.pending}
           restore={snapshot.restore}
-          liveOpen={snapshot.open?.path ?? null}
           home={snapshot.settings.home}
         />
       );

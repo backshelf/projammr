@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import type { BackfillChosen, BackfillView } from "../backfill-ipc";
 import {
@@ -63,21 +69,23 @@ describe("Find", () => {
     );
     renderWindow(findView());
 
-    const chooseBtn = screen.getByRole("button", { name: "Choose folders…" });
+    const chooseBtn = screen.getByRole("button", {
+      name: "Choose folders…",
+    }) as HTMLButtonElement;
     expect(document.activeElement).toBe(chooseBtn);
     expect(
       (screen.getByRole("button", { name: "Next" }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
 
-    fireEvent.click(chooseBtn);
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_roots")).toEqual([{ roots: [ROOT] }])
-    );
-    fireEvent.keyDown(window, { key: "o", metaKey: true });
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_roots")).toHaveLength(2)
-    );
+    await act(async () => {
+      fireEvent.click(chooseBtn);
+    });
+    expect(argsOf(calls, "backfill_roots")).toEqual([{ roots: [ROOT] }]);
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "o", metaKey: true });
+    });
+    expect(argsOf(calls, "backfill_roots")).toHaveLength(2);
 
     await teardown();
     mockBackfillApp(findView(), (command) => {
@@ -198,17 +206,17 @@ describe("Find", () => {
       ])
     );
 
-    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_check")).toEqual([
-        { folders: [SCIENCE.path, HALOGEN.path] },
-      ])
-    );
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    });
+    expect(argsOf(calls, "backfill_check")).toEqual([
+      { folders: [SCIENCE.path, HALOGEN.path] },
+    ]);
 
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_close")).toHaveLength(1)
-    );
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(argsOf(calls, "backfill_close")).toHaveLength(1);
 
     await teardown();
     mockBackfillApp(found(), (command) => {
@@ -221,5 +229,34 @@ describe("Find", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Not signed in to projammr.example."
     );
+  });
+
+  test("scopes Tick all / Untick all to filtered rows without changing hidden selections", () => {
+    mockBackfillApp(found());
+    renderWindow(found());
+
+    // Filter down to halogen only and untick it; science (hidden) must stay ticked.
+    const filter = screen.getByLabelText("Filter folders");
+    fireEvent.change(filter, { target: { value: "hal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
+    expect(screen.getByText("1 of 2 ticked")).toBeTruthy();
+
+    // Clear filter: science is still ticked, halogen is unticked.
+    fireEvent.change(filter, { target: { value: "" } });
+    const [science, halogen] = within(list()).getAllByRole("option");
+    expect(science!.getAttribute("aria-selected")).toBe("true");
+    expect(halogen!.getAttribute("aria-selected")).toBe("false");
+
+    // Re-filter to halogen and Tick all -> restores halogen while leaving science ticked.
+    fireEvent.change(filter, { target: { value: "hal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tick all" }));
+    expect(screen.getByText("2 of 2 ticked")).toBeTruthy();
+
+    // When filter matches no tickable rows, Tick all is disabled.
+    fireEvent.change(filter, { target: { value: "old" } });
+    expect(
+      (screen.getByRole("button", { name: "Tick all" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
   });
 });

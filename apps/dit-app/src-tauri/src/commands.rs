@@ -389,6 +389,12 @@ pub fn backfill_set_project(core: Shared, folder: String, project: i64) -> Answe
     core.backfill.set_project(&folder, project)
 }
 
+/// Moves every checked folder into `project` in a single hub pass, skipping folders that failed Check.
+#[tauri::command(async)]
+pub fn backfill_set_all_projects(core: Shared, project: i64) -> Answer {
+    core.backfill.set_all_projects(project)
+}
+
 /// Back: from Check to Find, removing what Check made.
 #[tauri::command(async)]
 pub fn backfill_back(core: Shared) -> Answer {

@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && tsx build.ts",
     "build:prod": "tsc --noEmit && tsx build.ts --production",
-    "test": "tsx --test src/*.test.ts",
+    "test": "tsx --test src/*.test.ts src/dialogs/*.test.ts",
     "start": "tsx build.ts && ableton-extensions-cli run",
     "pack": "npm run build:prod && ableton-extensions-cli package"
   },

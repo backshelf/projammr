@@ -331,6 +331,7 @@
           "name": "science123 remix"
         }
       ],
+      "webPath": "/project/4/session/812",
       "bouncedAfterMs": 240000,
       "reasonKinds": { "named": true, "inFolder": true, "nearSave": true }
     },
@@ -362,6 +363,7 @@
       "durationMs": null,
       "set": null,
       "otherSets": [],
+      "webPath": null,
       "bouncedAfterMs": null,
       "reasonKinds": { "named": false, "inFolder": false, "nearSave": false }
     },
@@ -386,6 +388,7 @@
       "durationMs": 612000,
       "set": "science123",
       "otherSets": [],
+      "webPath": "/project/4/session/812",
       "bouncedAfterMs": null,
       "reasonKinds": { "named": false, "inFolder": false, "nearSave": false }
     }
@@ -447,6 +450,8 @@
     "set": "science123",
     "branch": "restore-a1b2c3d",
     "repoName": "science Project",
+    "cloneFolderName": "science Project",
+    "daw": null,
     "projectId": 4,
     "needsClone": false,
     "problem": null

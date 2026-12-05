@@ -1119,3 +1119,84 @@ fn concurrent_set_project_calls_preserve_both_folders_changes() {
         .collect();
     assert_eq!(projects, [Some(9), Some(9)]);
 }
+
+#[test]
+fn set_all_projects_moves_all_checked_folders_in_one_hub_pass_and_skips_failed_entries() {
+    use std::sync::atomic::AtomicUsize;
+
+    let rig = rig();
+    rig.checked();
+
+    // Inject a failed folder alongside the two checked folders to mirror a partial Check failure.
+    let failed_path = rig.root.join("broken Project");
+    {
+        let mut inner = lock(&rig.backfill.inner);
+        inner.entries.push(Entry {
+            facts: ProjectFacts {
+                path: failed_path.clone(),
+                sets: 1,
+                bytes: 0,
+                newest: None,
+                already: false,
+                synced_by: None,
+            },
+            created: false,
+            outcome: Outcome::Failed("Permission denied".to_string()),
+            project: None,
+            targets: HashMap::new(),
+        });
+    }
+
+    let project_reads = Arc::new(AtomicUsize::new(0));
+    let reads = project_reads.clone();
+    let server = MockServer::route(move |request: &Recorded| {
+        let path = request.path_only().trim_start_matches("/api");
+        match path {
+            "/me/projects" => {
+                reads.fetch_add(1, Ordering::SeqCst);
+                Reply::json(
+                    200,
+                    json!([
+                        { "id": 4, "name": "Alex", "role": "owner" },
+                        { "id": 9, "name": "Collabs", "role": "editor" }
+                    ])
+                    .to_string(),
+                )
+            }
+            "/projects/9/sessions/dit-candidates" => {
+                Reply::json(200, json!({ "sessions": [] }).to_string())
+            }
+            "/projects/9/tracks/summary" => Reply::json(200, json!([]).to_string()),
+            "/uploads/limits" => Reply::json(
+                200,
+                json!({ "maxBytes": 1_000_000_000, "audioTypes": ["wav"] }).to_string(),
+            ),
+            "/projects/9/repos/storage-check" => Reply::json(
+                200,
+                json!({ "bytes": 400, "held": 0, "remainingBytes": 600 }).to_string(),
+            ),
+            _ => Reply::json(404, json!({ "message": "no such route" }).to_string()),
+        }
+    });
+    *lock(&rig.host.hub) = Some(server);
+
+    assert_eq!(rig.backfill.set_all_projects(9), Ok(()));
+    assert_eq!(
+        project_reads.load(Ordering::SeqCst),
+        1,
+        "set_all_projects must perform a single hub read pass"
+    );
+
+    let inner = lock(&rig.backfill.inner);
+    let projects: Vec<Option<i64>> = inner.entries.iter().map(|entry| entry.project).collect();
+    assert_eq!(projects, [Some(9), Some(9), None]);
+    assert_eq!(
+        inner.corrections.get(&rig.science).and_then(|c| c.project),
+        Some(9)
+    );
+    assert_eq!(
+        inner.corrections.get(&rig.halogen).and_then(|c| c.project),
+        Some(9)
+    );
+    assert!(!inner.corrections.contains_key(&failed_path));
+}

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import {
   argsOf,
@@ -133,23 +139,33 @@ describe("Check", () => {
     );
   });
 
-  test("changes folder project and applies project to all folders", async () => {
-    const view = checkView();
+  test("changes folder project and applies project to all folders in one bulk call even when a folder failed check", async () => {
+    const view = checkView({
+      folders: [
+        ...mother.folders,
+        folder("broken", {
+          state: { state: "failed", reason: "Permission denied" },
+        }),
+      ],
+    });
     const calls = mockBackfillApp(view);
     renderWindow(view);
 
-    await choose(picker("Goes into"), "Collabs");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Apply to all folders" })
-    );
+    await act(async () => {
+      await choose(picker("Goes into"), "Collabs");
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to all folders" })
+      );
+    });
 
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_set_project")).toEqual([
-        { folder: SCIENCE, project: 9 },
-        { folder: SCIENCE, project: 4 },
-        { folder: mother.folders[1]!.path, project: 4 },
-      ])
-    );
+    expect(argsOf(calls, "backfill_set_project")).toEqual([
+      { folder: SCIENCE, project: 9 },
+    ]);
+    expect(argsOf(calls, "backfill_set_all_projects")).toEqual([
+      { project: 4 },
+    ]);
   });
 
   test("handles storage quota block, unlimited storage, and unreachable hub retry", async () => {
@@ -206,21 +222,32 @@ describe("Check", () => {
     await teardown();
     const calls = mockBackfillApp(checkView());
     renderWindow(checkView());
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
-    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
-    fireEvent.keyDown(
-      screen.getByRole("listbox", { name: "Folders to bring in" }),
-      { key: "Enter" }
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.keyDown(window, { key: "[", metaKey: true });
-    fireEvent.keyDown(window, { key: "Escape" });
 
-    await waitFor(() => {
-      expect(argsOf(calls, "backfill_start")).toHaveLength(3);
-      expect(argsOf(calls, "backfill_back")).toHaveLength(2);
-      expect(argsOf(calls, "backfill_close")).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
     });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.keyDown(
+        screen.getByRole("listbox", { name: "Folders to bring in" }),
+        { key: "Enter" }
+      );
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "[", metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+
+    expect(argsOf(calls, "backfill_start")).toHaveLength(3);
+    expect(argsOf(calls, "backfill_back")).toHaveLength(2);
+    expect(argsOf(calls, "backfill_close")).toHaveLength(1);
 
     await teardown();
     mockBackfillApp(checkView());
@@ -231,5 +258,30 @@ describe("Check", () => {
     expect(backBtn.getAttribute("aria-keyshortcuts")).toBe("Control+[");
     expect(startBtn.textContent).toContain("Ctrl+Enter");
     expect(startBtn.getAttribute("aria-keyshortcuts")).toBe("Control+Enter");
+  });
+
+  test("keeps every ARIA table row aligned to the 4 columnheaders via aria-colspan", () => {
+    const view = checkView();
+    mockBackfillApp(view);
+    renderWindow(view);
+
+    const table = screen.getByRole("table", { name: "Sets" });
+    expect(table.getAttribute("aria-colcount")).toBe("4");
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers).toHaveLength(4);
+
+    const dataRows = within(table)
+      .getAllByRole("row")
+      .filter((row) => within(row).queryAllByRole("cell").length > 0);
+    expect(dataRows.length).toBeGreaterThanOrEqual(4);
+
+    for (const row of dataRows) {
+      const cells = within(row).getAllByRole("cell");
+      const totalSpan = cells.reduce(
+        (sum, cell) => sum + Number(cell.getAttribute("aria-colspan") ?? "1"),
+        0
+      );
+      expect(totalSpan).toBe(4);
+    }
   });
 });

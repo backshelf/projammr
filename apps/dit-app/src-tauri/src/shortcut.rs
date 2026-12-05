@@ -8,31 +8,29 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::panel;
 
+/// Platform-independent modifier aliases that map to Command (`Super`) on macOS and `Ctrl` on Windows/Linux.
+const MOD_NAMES: &[&str] = &[
+    "mod",
+    "cmdorctrl",
+    "cmdorcontrol",
+    "commandorctrl",
+    "commandorcontrol",
+];
+
 /// The modifiers in the order an accelerator names them.
 const ORDER: [(&str, &[&str]); 4] = [
     ("Ctrl", &["ctrl", "control"]),
     ("Alt", &["alt", "option", "opt"]),
     ("Shift", &["shift"]),
-    (
-        "Super",
-        &[
-            "super",
-            "cmd",
-            "command",
-            "meta",
-            "win",
-            "mod",
-            "cmdorctrl",
-            "cmdorcontrol",
-            "commandorctrl",
-            "commandorcontrol",
-        ],
-    ),
+    ("Super", &["super", "cmd", "command", "meta", "win"]),
 ];
 
 /// The modifier `token` names, as its place in [`ORDER`].
-fn modifier(token: &str) -> Option<usize> {
+fn modifier(token: &str, apple: bool) -> Option<usize> {
     let lower = token.to_ascii_lowercase();
+    if MOD_NAMES.contains(&lower.as_str()) {
+        return Some(if apple { 3 } else { 0 });
+    }
     ORDER
         .iter()
         .position(|(_, names)| names.contains(&lower.as_str()))
@@ -46,12 +44,17 @@ fn is_function_key(key: &str) -> bool {
 }
 
 /// The accelerator for what the recorder sent: modifiers first in the order Ctrl, Alt, Shift, Super, then the key,
-/// joined with `+` (`Alt+Shift+D`). `Mod`, `Cmd` and `Command` are Super, which is Command on a Mac.
+/// joined with `+` (`Alt+Shift+D`). `Mod` and `CmdOrCtrl` resolve to `Super` (Command) on macOS and `Ctrl` on
+/// Windows and Linux.
 ///
 /// Refused, with a line the panel shows as it is: nothing to register, a sequence of keys (a chord), more than one
-/// key, a key the plugin has no name for, and a key held with no Command, Control or Option, which would take that
-/// key from everything typed (F1 to F24 are the exception).
+/// key, a key the plugin has no name for, and a key held with no primary/alt modifier, which would take that key
+/// from everything typed (F1 to F24 are the exception).
 pub fn accelerator(recorded: &str) -> Result<String, String> {
+    accelerator_for(recorded, cfg!(target_os = "macos"))
+}
+
+fn accelerator_for(recorded: &str, apple: bool) -> Result<String, String> {
     let text = recorded.trim();
     if text.is_empty() {
         return Err("Press the shortcut you want.".to_string());
@@ -69,7 +72,7 @@ pub fn accelerator(recorded: &str) -> Result<String, String> {
         if token.is_empty() {
             return Err("Press the key together with the modifiers.".to_string());
         }
-        match modifier(token) {
+        match modifier(token, apple) {
             Some(place) => held[place] = true,
             None => keys.push(token),
         }
@@ -85,10 +88,12 @@ pub fn accelerator(recorded: &str) -> Result<String, String> {
     // Shift alone is not enough: Shift and a letter is a capital letter.
     let guards_typing = held[0] || held[1] || held[3];
     if !guards_typing && !is_function_key(key) {
-        return Err(
+        return Err(if apple {
             "Hold Command, Control or Option with the key, or it would catch your typing."
-                .to_string(),
-        );
+                .to_string()
+        } else {
+            "Hold Ctrl or Alt with the key, or it would catch your typing.".to_string()
+        });
     }
 
     let key = if key.len() == 1 || is_function_key(key) {
@@ -148,11 +153,35 @@ mod tests {
     }
 
     #[test]
-    fn mod_cmd_and_command_are_super() {
-        for spelled in ["Mod", "Cmd", "Command", "CmdOrCtrl", "Meta", "cmd"] {
+    fn mod_cmd_and_command_resolve_per_platform() {
+        for spelled in ["Cmd", "Command", "Meta", "cmd"] {
             assert_eq!(ok(&format!("{spelled}+K")), "Super+K", "{spelled}");
         }
+        for spelled in ["Mod", "CmdOrCtrl", "CommandOrControl"] {
+            assert_eq!(
+                accelerator_for(&format!("{spelled}+K"), true).unwrap(),
+                "Super+K",
+                "macOS {spelled}"
+            );
+            assert_eq!(
+                accelerator_for(&format!("{spelled}+K"), false).unwrap(),
+                "Ctrl+K",
+                "Windows/Linux {spelled}"
+            );
+        }
         assert_eq!(ok("Control+Option+Shift+1"), "Ctrl+Alt+Shift+1");
+    }
+
+    #[test]
+    fn bare_key_refusal_uses_platform_modifier_names() {
+        let mac = accelerator_for("D", true).unwrap_err();
+        assert!(mac.contains("Command"), "{mac}");
+        assert!(mac.contains("Option"), "{mac}");
+
+        let win = accelerator_for("D", false).unwrap_err();
+        assert!(win.contains("Ctrl or Alt"), "{win}");
+        assert!(!win.contains("Command"), "{win}");
+        assert!(!win.contains("Option"), "{win}");
     }
 
     #[test]

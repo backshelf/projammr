@@ -312,7 +312,13 @@ fn resolve_target_file(repo: &Repo, set_id: &str, branch: &str) -> PathBuf {
             return repo.root().join(rel);
         }
     }
-    repo.root().join(format!("{set_id}.als"))
+    let ext = repo
+        .daw()
+        .set_extensions()
+        .first()
+        .copied()
+        .unwrap_or("als");
+    repo.root().join(format!("{set_id}.{ext}"))
 }
 
 /// Converts any persisted `.dit/MERGE_STATE` or `.dit/REBASE_STATE` in `repo` into a [`MergeConflictSnapshot`].
@@ -361,7 +367,10 @@ impl Readout for RepoReadout {
         merge_conflict_snapshot(&repo)
     }
 
-    fn track_colour(&self, index: i64) -> Option<String> {
+    fn track_colour(&self, daw_id: Option<&str>, index: i64) -> Option<String> {
+        if let Some(daw) = daw_id.and_then(|id| self.registry.by_id(id)) {
+            return daw.track_colour(index).map(str::to_string);
+        }
         self.registry
             .all()
             .iter()
@@ -369,7 +378,12 @@ impl Readout for RepoReadout {
             .map(str::to_string)
     }
 
-    fn device_display_name(&self, class_name: &str, name: &str) -> String {
+    fn device_display_name(&self, daw_id: Option<&str>, class_name: &str, name: &str) -> String {
+        if let Some(daw) = daw_id.and_then(|id| self.registry.by_id(id)) {
+            return daw
+                .device_display_name(class_name, name)
+                .unwrap_or_else(|| name.to_string());
+        }
         self.registry
             .all()
             .iter()

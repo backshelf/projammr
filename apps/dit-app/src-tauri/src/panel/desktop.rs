@@ -77,8 +77,9 @@ fn show_here(app: &AppHandle, anchor: Option<Rect>) {
         *last
     };
     // Start at login and the `dit` CLI install may have been changed outside the app since the panel last opened.
+    // Refresh off the UI thread so opening the panel never stalls on registry or binary verification I/O.
     if let Some(core) = app.try_state::<Arc<Core>>() {
-        core.refresh_machine();
+        core.refresh_machine_async();
     }
     place_beside_taskbar(app, anchor);
     let _ = window.unminimize();
@@ -174,4 +175,73 @@ fn place_beside_taskbar(app: &AppHandle, anchor: Option<Rect>) {
     );
     state(app).set_bottom_anchored(bottom_anchored);
     let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    use crate::core::machine::spawn_coalesced;
+
+    #[test]
+    fn panel_refresh_runs_off_caller_thread_and_coalesces_overlapping_opens() {
+        let caller_thread = thread::current().id();
+        let in_flight = Arc::new(AtomicBool::new(false));
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let runs = Arc::new(AtomicUsize::new(0));
+
+        let runs_first = runs.clone();
+        let spawned = spawn_coalesced(&in_flight, move || {
+            let worker_thread = thread::current().id();
+            runs_first.fetch_add(1, Ordering::SeqCst);
+            started_tx.send(worker_thread).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            done_tx.send(()).unwrap();
+        });
+        assert!(spawned);
+
+        let worker_thread = started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_ne!(
+            worker_thread, caller_thread,
+            "panel refresh must not run synchronously on the UI thread"
+        );
+
+        // Rapid panel reopen while the first refresh is still in flight is coalesced.
+        let runs_second = runs.clone();
+        let overlapped = spawn_coalesced(&in_flight, move || {
+            runs_second.fetch_add(1, Ordering::SeqCst);
+        });
+        assert!(!overlapped);
+
+        release_tx.send(()).unwrap();
+        done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // Wait until the RAII guard resets `in_flight` on thread exit, then verify a fresh trigger runs.
+        let (next_tx, next_rx) = mpsc::channel();
+        let runs_third = runs.clone();
+        let mut respawned = false;
+        for _ in 0..200 {
+            if spawn_coalesced(&in_flight, {
+                let next_tx = next_tx.clone();
+                let runs_third = runs_third.clone();
+                move || {
+                    runs_third.fetch_add(1, Ordering::SeqCst);
+                    let _ = next_tx.send(());
+                }
+            }) {
+                respawned = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(respawned, "refresh flag must reset after completion");
+        next_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+    }
 }

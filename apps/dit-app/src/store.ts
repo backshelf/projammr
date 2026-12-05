@@ -52,6 +52,7 @@ export function createPushedStore<Value, State>(
     let live = true;
     let pushed = false;
     const unlisten = source.listen((value) => {
+      if (!live) return;
       pushed = true;
       set(source.have(value, state));
     });

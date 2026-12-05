@@ -202,7 +202,6 @@ export function DeepDiffTracks({
           <Button
             type="button"
             variant="link"
-            size="sm"
             className="h-auto self-start px-0 text-micro text-ink"
             onClick={retry}
           >
@@ -342,7 +341,6 @@ export function DeepDiffTracks({
                     <Button
                       type="button"
                       variant="link"
-                      size="sm"
                       className="h-auto self-start px-0 text-micro text-ink"
                       onClick={retry}
                     >

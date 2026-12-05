@@ -79,19 +79,22 @@ impl Core {
         };
         // The daemon tracks the folder by its canonical path.
         let key = folder.canonicalize().unwrap_or_else(|_| folder.clone());
+        let project_id = project.as_ref().map(|project| project.id);
+        let project_name = project.map(|project| project.name);
         self.with_reducer(|reducer| reducer.begin_adopting(&folder, key.clone()));
         let adopted = folder.clone();
-        let told = self.tell(move |running| {
-            running.send(Input::Adopt(adopted));
+        let told = stage_adopt_bind(&self.binds, &key, project_name, || {
+            self.tell(move |running| {
+                running.send(Input::Adopt(adopted));
+            })
         });
         if let Err(error) = told {
             self.with_reducer(|reducer| reducer.finish_adopting(&key));
             return Err(error);
         }
-        if let Some(project) = project {
-            lock(&self.binds).insert(key, project.name);
+        if let Some(id) = project_id {
             let _ = AppState::update(&self.paths.state, |state| {
-                state.last_project = Some(project.id);
+                state.last_project = Some(id);
             });
         }
         self.with_reducer(|reducer| reducer.clear_adopt_offer(&folder));
@@ -132,6 +135,27 @@ impl Core {
             core.refresh();
         });
     }
+}
+
+/// Records the chosen project binding before dispatching `Input::Adopt` so an immediate `RepoTracked` event
+/// cannot race ahead of the map insert, and removes the staged entry if dispatching fails.
+fn stage_adopt_bind(
+    binds: &Mutex<HashMap<PathBuf, String>>,
+    key: &Path,
+    project_name: Option<String>,
+    dispatch: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let staged = project_name.is_some();
+    if let Some(name) = project_name {
+        lock(binds).insert(key.to_path_buf(), name);
+    }
+    if let Err(error) = dispatch() {
+        if staged {
+            lock(binds).remove(key);
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// What "Track a folder…" does with a folder.
@@ -283,5 +307,35 @@ mod tests {
                 .unwrap_err()
                 .ends_with("isn't a folder dit can read.")
         );
+    }
+
+    #[test]
+    fn adopt_stages_project_bind_before_dispatch_and_rolls_back_on_error() {
+        let binds = Mutex::new(HashMap::new());
+        let key = PathBuf::from("/music/Canopy Project");
+
+        // Simulates an immediate `RepoTracked` event firing while dispatch is still executing:
+        // the binding must already be present for `bind_if_chosen` to claim.
+        let mut claimed_during_dispatch = None;
+        stage_adopt_bind(&binds, &key, Some("Album".to_string()), || {
+            claimed_during_dispatch = lock(&binds).remove(&key);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(claimed_during_dispatch.as_deref(), Some("Album"));
+        assert!(lock(&binds).is_empty());
+
+        // If dispatching to the daemon fails, the staged entry is removed so `binds` does not leak.
+        let error = stage_adopt_bind(&binds, &key, Some("Album".to_string()), || {
+            assert_eq!(
+                lock(&binds).get(&key).map(String::as_str),
+                Some("Album"),
+                "staged before dispatch attempt"
+            );
+            Err("daemon unavailable".to_string())
+        })
+        .unwrap_err();
+        assert_eq!(error, "daemon unavailable");
+        assert!(!lock(&binds).contains_key(&key));
     }
 }

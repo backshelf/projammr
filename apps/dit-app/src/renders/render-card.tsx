@@ -1,5 +1,6 @@
 import { Fragment, memo, useRef, useState, type JSX } from "react";
 import {
+  ArrowUpRight,
   Check,
   ChevronDown,
   ClockPause,
@@ -25,11 +26,19 @@ import {
 import { Progress } from "@workspace/ui/components/progress";
 import { cn } from "@workspace/ui/lib/utils";
 
+import { call } from "../bridge";
 import { ErrorLine } from "../error-line";
 import type { RenderCard } from "../ipc";
 import { useOptionalPanelActions } from "../panel-actions";
+import { useCommand } from "../use-command";
 import { NotThisSet } from "./not-this-set";
-import { previewPlayer, toggleAudition, usePreviewOf } from "./preview";
+import {
+  previewPlayer,
+  toggleAudition,
+  usePreviewError,
+  usePreviewOf,
+} from "./preview";
+import { AUDITION_SEEK_SECONDS } from "./preview-player";
 import {
   factsOf,
   fileName,
@@ -79,9 +88,11 @@ export const RenderCardView = memo(function RenderCardView({
 }): JSX.Element {
   const format = useFormat();
   const panelActions = useOptionalPanelActions();
+  const openWeb = useCommand();
   const main = mainFile(card);
   const path = main?.path ?? null;
   const preview = usePreviewOf(path);
+  const previewError = usePreviewError(path);
   const names = namesOf(card);
   const folder = path === null ? "" : folderOf(path);
   const folderLabel = folder === "" ? "" : fileName(folder);
@@ -186,6 +197,31 @@ export const RenderCardView = memo(function RenderCardView({
               );
               previewPlayer.seekFraction(fraction);
             }}
+            onKeyDown={(event) => {
+              if (event.metaKey || event.ctrlKey || event.altKey) return;
+              switch (event.key) {
+                case "ArrowLeft":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekBy(-AUDITION_SEEK_SECONDS);
+                  return;
+                case "ArrowRight":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekBy(AUDITION_SEEK_SECONDS);
+                  return;
+                case "Home":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekFraction(0);
+                  return;
+                case "End":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekFraction(1);
+                  return;
+              }
+            }}
             className="relative -my-1 cursor-pointer rounded-xs py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             <div className="h-0.5 w-full overflow-hidden rounded-full bg-rule">
@@ -215,6 +251,9 @@ export const RenderCardView = memo(function RenderCardView({
         <StateLine
           card={card}
           onRaiseLimit={() => panelActions?.go("settings", "bounces")}
+          onOpenWeb={(webPath) =>
+            void openWeb.run(() => call("open_web", { path: webPath }))
+          }
         />
         {card.message !== null &&
           card.state !== "added" &&
@@ -234,7 +273,7 @@ export const RenderCardView = memo(function RenderCardView({
             onDecide={(decision) => onDecide(card, decision)}
           />
         )}
-        <ErrorLine error={error} />
+        <ErrorLine error={error ?? openWeb.error ?? previewError} />
       </div>
     </div>
   );
@@ -244,9 +283,11 @@ export const RenderCardView = memo(function RenderCardView({
 function StateLine({
   card,
   onRaiseLimit,
+  onOpenWeb,
 }: {
   card: RenderCard;
   onRaiseLimit: () => void;
+  onOpenWeb: (path: string) => void;
 }): JSX.Element | null {
   const format = useFormat();
   switch (card.state) {
@@ -280,14 +321,29 @@ function StateLine({
       );
     case "added":
       return (
-        <p className="flex items-center gap-1.5 text-small/snug text-ink">
-          <Check aria-hidden className="size-3.5 shrink-0 text-art" />
-          <span>
-            Added as version
-            {card.set !== null && (
-              <span className="text-ink-soft"> to {card.set}</span>
-            )}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-small/snug text-ink">
+          <span className="inline-flex items-center gap-1.5">
+            <Check aria-hidden className="size-3.5 shrink-0 text-art" />
+            <span>
+              Added as version
+              {card.set !== null && (
+                <span className="text-ink-soft"> to {card.set}</span>
+              )}
+            </span>
           </span>
+          {card.webPath !== null && (
+            <Button
+              variant="link"
+              className="h-auto gap-0.5 p-0 text-small text-ink-soft hover:text-ink"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenWeb(card.webPath!);
+              }}
+            >
+              Open on web
+              <ArrowUpRight aria-hidden className="size-3" />
+            </Button>
+          )}
         </p>
       );
     case "over-limit":

@@ -5,7 +5,7 @@ import { waitFor } from "@workspace/test/wait-for";
 
 import fixture from "../fixtures/snapshot.json";
 import { STATE_EVENT, type Snapshot } from "./ipc";
-import { createSnapshotStore } from "./store";
+import { createPushedStore, createSnapshotStore } from "./store";
 
 const snapshot = fixture as Snapshot;
 
@@ -65,5 +65,36 @@ describe("snapshot store", () => {
       expect(store.getState().error).toBe("the daemon is not up")
     );
     unsubscribe();
+  });
+
+  test("ignores pushed events that arrive after unsubscribe before unlisten resolves", async () => {
+    let push: ((value: number) => void) | null = null;
+    let resolveUnlisten: ((off: () => void) => void) | null = null;
+    let unsubscribed = false;
+
+    const store = createPushedStore<number, { value: number | null }>({
+      initial: { value: null },
+      listen: (handler) => {
+        push = handler;
+        return new Promise((resolve) => {
+          resolveUnlisten = resolve;
+        });
+      },
+      read: () => new Promise(() => {}),
+      have: (value) => ({ value }),
+      failed: () => ({ value: null }),
+    });
+
+    const unsubscribe = store.subscribe(() => {});
+    expect(push).not.toBeNull();
+    unsubscribe();
+
+    push!(42);
+    expect(store.getState().value).toBeNull();
+
+    resolveUnlisten!(() => {
+      unsubscribed = true;
+    });
+    await waitFor(() => expect(unsubscribed).toBe(true));
   });
 });

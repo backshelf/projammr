@@ -94,6 +94,7 @@ export function Done({
                   </RowMain>
                   <Button
                     variant="outline"
+                    disabled={actions.pending}
                     onClick={() => void actions.retry(folder.path)}
                   >
                     Try again
@@ -109,6 +110,7 @@ export function Done({
           <Button
             variant="outline"
             size="lg"
+            disabled={actions.pending}
             onClick={() => void actions.openSessions(view.sessionsPath)}
           >
             Review unmatched sessions
@@ -118,6 +120,7 @@ export function Done({
         <Button
           size="lg"
           autoFocus
+          disabled={actions.pending}
           aria-keyshortcuts={ariaModShortcut("Enter", platform)}
           aria-describedby={readoutId}
           onClick={() => void actions.close()}

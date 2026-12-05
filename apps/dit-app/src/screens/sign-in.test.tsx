@@ -115,4 +115,53 @@ describe("SignIn", () => {
     expect(await screen.findByRole("menuitem", { name: /^Quit/ })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
   });
+
+  test("does not falsely confirm Copied when clipboard API is missing or writeText rejects", async () => {
+    mockApp(base);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    renderScreen(
+      <SignIn
+        auth={auth({
+          state: "signing-in",
+          host,
+          pending: { userCode: "WDJB-MJHT", verificationUri: `${host}/device` },
+        })}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "clipboard"
+    );
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+
+    await teardown();
+    mockApp(base);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("Clipboard permission denied");
+        },
+      },
+    });
+    renderScreen(
+      <SignIn
+        auth={auth({
+          state: "signing-in",
+          host,
+          pending: { userCode: "WDJB-MJHT", verificationUri: `${host}/device` },
+        })}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Clipboard permission denied"
+    );
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+  });
 });

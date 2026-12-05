@@ -83,7 +83,7 @@ fn state(app: &AppHandle) -> tauri::State<'_, PanelState> {
     app.state::<PanelState>()
 }
 
-/// Emits `tauri://focus` to the panel webview so `useFocusOnShow` focuses the claimed field reliably on every platform.
+/// Emits `tauri://focus` to the panel webview so `useFocusController` focuses the claimed field reliably on every platform.
 fn emit_focus(app: &AppHandle) {
     let _ = app.emit_to(LABEL, "tauri://focus", ());
 }

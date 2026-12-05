@@ -40,7 +40,7 @@ use crate::{art, cli_install, commit, login_item, media, panel, permissions, sho
 mod backfill;
 mod branches;
 mod hub;
-mod machine;
+pub(crate) mod machine;
 mod merge;
 mod rename;
 mod renders;
@@ -113,6 +113,8 @@ pub struct Core {
     binds: Mutex<HashMap<PathBuf, String>>,
     /// The account's projects are being read for the repo list's links.
     learning: AtomicBool,
+    /// An asynchronous machine-facts refresh (login item, CLI install, permissions) is in flight.
+    refreshing_machine: Arc<AtomicBool>,
     /// The render engine's controls while a hub is attached: what accepting and turning down a render, and `dit
     /// renders` over the socket, call.
     render_control: Mutex<Option<Arc<dyn RenderControl>>>,
@@ -357,6 +359,7 @@ impl Core {
                 links: Waiting::default(),
                 binds: Mutex::default(),
                 learning: AtomicBool::new(false),
+                refreshing_machine: Arc::new(AtomicBool::new(false)),
                 render_control: Mutex::default(),
                 announced: Mutex::default(),
                 restoring: Mutex::default(),
@@ -398,18 +401,24 @@ impl Core {
     }
 
     /// Checks whether an LLM API key is held in the Keychain, only touching the Keychain when an LLM provider is
-    /// enabled so users who leave AI off never see an extra Keychain prompt.
+    /// enabled so users who leave AI off never see an extra Keychain prompt. When AI is disabled, clears any stale
+    /// `has_llm_api_key` state without touching the Keychain.
     pub fn refresh_llm_key(&self) {
-        let config = UserConfig::load(&self.paths.config).unwrap_or_default();
-        if !config.llm.as_ref().is_some_and(|llm| llm.is_enabled()) {
+        let Ok(config) = ({
+            let _held = lock(&self.config);
+            UserConfig::load(&self.paths.config)
+        }) else {
             return;
-        }
-        let has_key = self
-            .remote
-            .tokens()
-            .ok()
-            .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()))
-            .is_some();
+        };
+        let has_key = if config.llm.as_ref().is_some_and(|llm| llm.is_enabled()) {
+            self.remote
+                .tokens()
+                .ok()
+                .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()))
+                .is_some()
+        } else {
+            false
+        };
         let settings = {
             let mut host = lock(&self.host);
             if host.has_llm_api_key == has_key {
@@ -426,13 +435,18 @@ impl Core {
         let tokens = self.remote.tokens().map_err(|e| e.to_string())?;
         dit_core::llm::save_api_key(tokens.as_ref(), key)?;
         let has_key = key.map(str::trim).is_some_and(|s| !s.is_empty());
-        let config = UserConfig::load(&self.paths.config).unwrap_or_default();
+        let config = {
+            let _held = lock(&self.config);
+            UserConfig::load(&self.paths.config)
+        };
         let settings = {
             let mut host = lock(&self.host);
             host.has_llm_api_key = has_key;
-            settings_of(&config, &self.home, &host)
+            machine::settings_after_load(config, &self.home, &host)
         };
-        self.with_reducer(|reducer| reducer.set_settings(settings));
+        if let Some(settings) = settings {
+            self.with_reducer(|reducer| reducer.set_settings(settings));
+        }
         Ok(())
     }
 
@@ -632,6 +646,8 @@ impl Core {
         while !stop.load(Ordering::SeqCst) {
             match running.events().recv_timeout(Duration::from_millis(250)) {
                 Ok(DaemonEvent::Adopted { folder }) => {
+                    // Clean up any unclaimed project binding if adoption ended without `RepoTracked`.
+                    lock(&self.binds).remove(&folder);
                     self.with_reducer(|reducer| reducer.finish_adopting(&folder));
                 }
                 Ok(DaemonEvent::Launched) => self.launched(),
@@ -679,10 +695,10 @@ impl Core {
     /// again and attach the hub to the running daemon, or detach it when there is none. A daemon that is not
     /// running is started with the sign-in.
     pub fn reconcile(self: &Arc<Self>) {
+        // Always flush cached artwork on auth reconciliation so switching accounts on the same origin never
+        // serves the previous account's private covers.
+        art::clear_cache();
         let hub = self.connect();
-        if hub.is_none() {
-            art::clear_cache();
-        }
         let instance = hub
             .as_ref()
             .map(|hub| hub.remote.client().instance().url().to_string());

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 
 import type { BackfillView } from "../backfill-ipc";
 import {
@@ -53,20 +53,26 @@ describe("Done", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(calls).toEqual([]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Review unmatched sessions" })
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
-
-    await waitFor(() => {
-      expect(argsOf(calls, "open_web")).toEqual([
-        { path: "/project/4/session/all?inDit=false" },
-      ]);
-      expect(argsOf(calls, "backfill_retry")).toEqual([{ folder: DRIFT.path }]);
-      expect(argsOf(calls, "backfill_close")).toHaveLength(2);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review unmatched sessions" })
+      );
     });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    });
+
+    expect(argsOf(calls, "open_web")).toEqual([
+      { path: "/project/4/session/all?inDit=false" },
+    ]);
+    expect(argsOf(calls, "backfill_retry")).toEqual([{ folder: DRIFT.path }]);
+    expect(argsOf(calls, "backfill_close")).toHaveLength(2);
   });
 
   test("handles all-failed summary and respects reduced motion", async () => {

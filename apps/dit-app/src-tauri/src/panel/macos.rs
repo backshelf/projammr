@@ -102,7 +102,7 @@ fn show_here(app: &AppHandle, anchor: Option<Rect>) {
     // Screen Recording, the login item and the `dit` link may have been changed in System Settings or a terminal
     // since the panel was last open.
     if let Some(core) = app.try_state::<Arc<Core>>() {
-        core.refresh_machine();
+        core.refresh_machine_async();
     }
     place_under(app, anchor);
     panel.show_and_make_key();

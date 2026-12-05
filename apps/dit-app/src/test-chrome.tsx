@@ -6,7 +6,7 @@ import {
   useCommitShortcutSlot,
 } from "./commit-shortcut";
 import { ErrorLine } from "./error-line";
-import { FocusTargetProvider, useFocusOnShow } from "./focus-target";
+import { FocusTargetProvider, useFocusController } from "./focus-target";
 import type { Platform } from "./ipc";
 import {
   PanelActionsProvider,
@@ -33,7 +33,7 @@ export function Chrome({
   const [nav, setNav] = useState<Nav>(start);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [reported, setReported] = useState<string | null>(null);
-  const focusTarget = useFocusOnShow();
+  const { claim: focusTarget } = useFocusController();
   const commitShortcut = useCommitShortcutSlot();
   usePanelKeys({ commit: commitShortcut.run });
   const actions = useMemo<PanelActions>(
