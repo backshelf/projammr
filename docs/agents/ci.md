@@ -7,11 +7,12 @@ _Updated 2026-12-04._ Split from `docs/agents/monorepo.md`. See also `docs/agent
 `.github/workflows/ci.yml` runs on every push to `master`, every pull request to `master`, and when `release.yml` calls
 it on a tag (it declares `workflow_call`; the caller passes `secrets: inherit` or the `CI_*` secrets arrive empty).
 Concurrency uses `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}`
-so PR pushes cancel stale runs while pushes to `master` finish. A pull request gets one job, `test-build`: the build,
-then every suite. The static jobs (`lint`, `format`, `typecheck`, `audit`) carry `if: github.event_name != 'pull_request'`,
-so they run on pushes to `master` and for releases; before a PR merges they are local gates
-(`bun .claude/scripts/run-gates.ts`). Actions minutes are the constraint: the browser suite, the app package and the
-upgrade check stay off pushes and pull requests. All third-party actions across `.github/workflows/` and
+so PR pushes cancel stale runs while pushes to `master` finish. Every run — pull requests, pushes to `master`, and
+releases — executes all six jobs: `test-build` (the build, every workspace suite, Ableton Python Remote Script
+`unittest`, Ableton extension non-SDK typecheck and unit tests, the server suite on Postgres 17, and the live
+`dit`-to-`server` integration script `apps/e2e/src/dit-integration.ts`), `dit-app-rust` (`apps/dit-app` panel build,
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` on Linux), `lint`, `format`,
+`typecheck` (including `enums.ts` drift and `knip`), and `audit`. All third-party actions across `.github/workflows/` and
 `.github/actions/` are pinned by full 40-character commit SHA with the tag/branch as a trailing comment. The images
 are not built there; a Dockerfile or compose change is checked locally with
 `docker buildx bake -f docker-compose.yml -f docker-compose.build.yml api web` (the compose files need
@@ -36,14 +37,21 @@ workspace's crates monthly (`.github/dependabot.yml`).
 - `format`: `bun run format` then `git diff --exit-code`. The gate is that running the real formatter changes
   nothing, rather than a separate `prettier --check` pass: `turbo format` only reaches workspaces that declare
   the script, so a check over a different file set would miss exactly the drift it is there to catch.
-- `test-build`, the pull request's one job: a `postgres:17` service container, `ffmpeg` installed directly (no
+- `test-build`: a `postgres:17` service container, `ffmpeg` installed directly (no
   PPA), then `bun run build` (first, because it writes `pkg/dsp.wasm` and `pkg/dit.wasm`, which the server suite
   needs and, running outside turbo, cannot build for itself), `bun run test:ci` (every suite but the server's, one
   package at a time: each already runs `bun test --parallel` across the runner's cores and the Rust packages
-  compile, so side by side they starve each other), the `static/{assets,images,analysis}` skeleton (`storeUpload`
-  writes with flag `wx` and never creates the directory), `bun run migrate` and the server's `bun run test`. Needs
+  compile, so side by side they starve each other), Ableton Python Remote Script `unittest`
+  (`packages/dit/crates/dit-daw-ableton/script/tests`), Ableton extension non-SDK typecheck and tests
+  (`extensions/ableton/src/`), the `static/{assets,images,analysis}` skeleton (`storeUpload`
+  writes with flag `wx` and never creates the directory), `bun run migrate`, the server's `bun run test`, and a live
+  `dit`-to-`server` integration check (`apps/e2e/src/dit-integration.ts` against a fresh `projammr_dit_e2e` database
+  with the compiled `dit` CLI binary). Needs
   `DATABASE_URL` (built from the DB password secret), `BETTER_AUTH_SECRET` and `NOTES_MASTER_KEY` (typegen imports
   the Hono app, whose env module throws without them, and turbo runs `server#typegen` ahead of the build).
+- `dit-app-rust`: installs Linux Tauri system libraries on `ubuntu-latest`, runs `bun run typegen` and
+  `apps/dit-app` `bun run build`, then `cargo fmt --check`, `bun run lint:rust` (`clippy -D warnings`), and
+  `cargo test` on `apps/dit-app/src-tauri`.
 - `typecheck`: `bun run typecheck`, then a drift check (`git diff --exit-code packages/api/src/enums.ts`) against
   the enums typegen just regenerated, then `bun run knip`, which sits here rather than in `lint` because it
   resolves imports of the gitignored `v1.d.ts` that step writes. Needs `BETTER_AUTH_SECRET`/`NOTES_MASTER_KEY`.
@@ -117,9 +125,13 @@ each image, merges them into the multi-arch `x.y.z` manifest list with `docker b
 merged manifest digest, and attests it when `PUBLIC_REPO` is `true`; `app` runs in parallel with the image jobs and
 calls `dit-app-package.yml` with `release: true`. `smoke` pulls the pushed images through `apps/e2e/src/stack.ts up`
 (no `--build`) and runs `apps/e2e/src/smoke.ts` with `E2E_EXPECT_VERSION`, which asserts `/api/health` reports the
-tag's version. `draft` downloads the app assets, writes `latest.json` (version, notes, `pub_date`, and a
-`darwin-aarch64` entry with the `.sig` text and the asset's URL) and `SHA256SUMS`, and creates the GitHub release as a
-draft (a rerun uploads over an existing release). `publish` runs last, after the smoke: for a stable version it moves
+tag's version; in parallel, `e2e` installs Playwright's Chromium and WebKit browsers, brings up a fresh stack from the
+same pushed images, and runs `bun run --cwd apps/e2e test:e2e` (the full Playwright + axe suite, uploading reports and
+traces on failure). `.github/workflows/e2e.yml` also exposes both `smoke` and Playwright + axe on `workflow_dispatch`
+(building from the checkout when `version` is empty, or pulling a GHCR tag). `draft` downloads the app assets, writes `latest.json` (version, notes, `pub_date`, and a
+`darwin-aarch64`, `windows-x86_64`, and `linux-x86_64` entry with each `.sig` text and asset URL) and `SHA256SUMS`,
+and creates the GitHub release as a draft (a rerun uploads over an existing release). `publish` runs last, after
+`smoke`, `e2e`, and `draft`: for a stable version it moves
 `x.y` and `latest` onto the `x.y.z` images (`docker buildx imagetools create`), then un-drafts the release (`--latest`,
 or `--prerelease` for an `-rc`, which keeps its images at `x.y.z-rc.N` alone). A failing job leaves a draft and no
 `latest`. With the repository variable `PUBLIC_REPO` set to `true`, `actions/attest-build-provenance` attests both
@@ -129,7 +141,9 @@ the GHCR settings after the first push) also need the repository public, so the 
 
 `.github/workflows/pages.yml` builds and deploys the static Astro + Starlight site (`apps/web`) to GitHub Pages
 (`https://backshelf.github.io/projammr`). It triggers on `push` to `master` when `apps/web/**`,
-`packages/ui/src/lib/site.ts`, `.env.example`, `docker-compose.yml`, or `docker-compose.tailscale.yml` change, plus
+`packages/ui/{package.json,src/**}`, `packages/session-diff/{package.json,src/**}`, `.env.example`,
+`docker-compose.yml`, `docker-compose.tailscale.yml`, `tailscale-serve.json`, `Caddyfile`, `Dockerfile`,
+`package.json`, `bun.lock`, `.github/workflows/pages.yml`, or `.github/workflows/release.yml` change, plus
 `workflow_dispatch`, with `concurrency: pages` (`cancel-in-progress: false`) and `permissions: contents: read, pages: write,
 id-token: write`. `build` installs dependencies with Bun (reusing `~/.bun/install/cache`), configures Pages
 (`actions/configure-pages`), runs `bun run --cwd apps/web build` and `bun run --cwd apps/web test` (no server, DB,

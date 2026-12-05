@@ -93,11 +93,14 @@ async function writeEnvFile(build: boolean): Promise<Map<string, string>> {
  * this one.
  */
 const INHERITED_ENV =
-  /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TERM|LANG|LC_\w+|DOCKER_\w+|BUILDX_\w+|BUILDKIT_\w+|XDG_\w+|SSL_CERT_\w+|(https?|no)_proxy)$/i;
+  /^(PATH|HOME|USER|USERNAME|LOGNAME|SHELL|TMPDIR|TEMP|TMP|TERM|LANG|LC_\w+|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES(\(X86\))?|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|PATHEXT|COMPUTERNAME|OS|DOCKER_\w+|BUILDX_\w+|BUILDKIT_\w+|XDG_\w+|SSL_CERT_\w+|(https?|no)_proxy)$/i;
 
-function composeEnv(): Record<string, string> {
+/** @public */
+export function composeEnv(
+  source: NodeJS.ProcessEnv = process.env
+): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(process.env).filter(
+    Object.entries(source).filter(
       (entry): entry is [string, string] =>
         entry[1] !== undefined && INHERITED_ENV.test(entry[0])
     )
@@ -228,16 +231,18 @@ async function logs(): Promise<number> {
   return compose(["logs", "--no-color", "--tail", "200"], true);
 }
 
-const [command, ...flags] = process.argv.slice(2);
-const usage = "usage: stack.ts up [--build] | down [--images] | logs";
+if (import.meta.main) {
+  const [command, ...flags] = process.argv.slice(2);
+  const usage = "usage: stack.ts up [--build] | down [--images] | logs";
 
-if (command === "up" && flags.every((flag) => flag === "--build")) {
-  process.exit(await up(flags.includes("--build")));
-} else if (command === "logs" && flags.length === 0) {
-  process.exit(await logs());
-} else if (command === "down" && flags.every((flag) => flag === "--images")) {
-  process.exit(await down(flags.includes("--images")));
-} else {
-  console.error(usage);
-  process.exit(2);
+  if (command === "up" && flags.every((flag) => flag === "--build")) {
+    process.exit(await up(flags.includes("--build")));
+  } else if (command === "logs" && flags.length === 0) {
+    process.exit(await logs());
+  } else if (command === "down" && flags.every((flag) => flag === "--images")) {
+    process.exit(await down(flags.includes("--images")));
+  } else {
+    console.error(usage);
+    process.exit(2);
+  }
 }

@@ -34,27 +34,32 @@ test("a guest opens a share link signed out, comments, and the owner sees it", a
 
   // A signed-out visitor reads the share and signs in as a guest to comment.
   const visitor = await newVisitorContext(browser);
-  const guest = await visitor.newPage();
-  await guest.goto(shareUrl);
-  await expect(
-    guest.getByRole("heading", { name: "Shared track" })
-  ).toBeVisible();
-  await expect(
-    guest.getByRole("main").getByText("Sign in as a guest to leave a comment.")
-  ).toBeVisible();
+  try {
+    const guest = await visitor.newPage();
+    await guest.goto(shareUrl);
+    await expect(
+      guest.getByRole("heading", { name: "Shared track" })
+    ).toBeVisible();
+    await expect(
+      guest
+        .getByRole("main")
+        .getByText("Sign in as a guest to leave a comment.")
+    ).toBeVisible();
 
-  await guest.getByLabel("Your name").fill("Guest Listener");
-  await guest.getByRole("button", { name: "Continue as guest" }).click();
-  const composer = guest.getByPlaceholder("Write a comment…");
-  await composer.fill("Love the low end");
-  await guest.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(guest.getByText("Love the low end")).toBeVisible();
-  await expect(guest.getByText("Guest Listener")).toBeVisible();
+    await guest.getByLabel("Your name").fill("Guest Listener");
+    await guest.getByRole("button", { name: "Continue as guest" }).click();
+    const composer = guest.getByPlaceholder("Write a comment…");
+    await composer.fill("Love the low end");
+    await guest.getByRole("button", { name: "Comment", exact: true }).click();
+    await expect(guest.getByText("Love the low end")).toBeVisible();
+    await expect(guest.getByText("Guest Listener")).toBeVisible();
 
-  // The guest's page is one a reader can land on, so axe reads it as well as
-  // the owner's final page.
-  await expectNoSeriousViolations(guest);
-  await visitor.close();
+    // The guest's page is one a reader can land on, so axe reads it as well as
+    // the owner's final page.
+    await expectNoSeriousViolations(guest);
+  } finally {
+    await visitor.close();
+  }
 
   // The owner's own page carries the guest's comment on the audio.
   await page.goto(`/project/${projectId}/track/${trackId}`);

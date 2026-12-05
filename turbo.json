@@ -65,6 +65,9 @@
         "$TURBO_ROOT$/packages/ui/package.json",
         "$TURBO_ROOT$/packages/ui/src/**",
         "!$TURBO_ROOT$/packages/ui/src/**/*.test.{ts,tsx}",
+        "$TURBO_ROOT$/packages/session-diff/package.json",
+        "$TURBO_ROOT$/packages/session-diff/src/**",
+        "!$TURBO_ROOT$/packages/session-diff/src/**/*.test.{ts,tsx}",
         "$TURBO_ROOT$/.env.example",
         "$TURBO_ROOT$/docker-compose.yml",
         "$TURBO_ROOT$/docker-compose.tailscale.yml"
@@ -125,7 +128,13 @@
         "$TURBO_DEFAULT$",
         "../../packages/settings/package.json",
         "../../packages/settings/src/**",
-        "!../../packages/settings/src/**/*.test.ts"
+        "!../../packages/settings/src/**/*.test.ts",
+        "../../packages/media/package.json",
+        "../../packages/media/src/**",
+        "!../../packages/media/src/**/*.test.ts",
+        "../../packages/session-diff/package.json",
+        "../../packages/session-diff/src/**",
+        "!../../packages/session-diff/src/**/*.test.ts"
       ],
       "outputs": [
         "../../packages/api/src/v1.d.ts",

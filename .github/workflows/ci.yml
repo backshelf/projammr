@@ -1,9 +1,10 @@
 name: CI
 
-# Pushes to `master` and `release.yml` (`workflow_call`) run every job, including
-# the static gates (lint, format, typecheck, knip, audit). A pull request gets
-# one job (`test-build`: the build and every test suite); static gates run
-# locally (`bun .claude/scripts/run-gates.ts`) before merge.
+# Every pull request, push to `master`, and `release.yml` (`workflow_call`) run
+# executes all static gates (`lint`, `format`, `typecheck`, `audit`), the
+# monorepo build and test suites (`test-build`, including Ableton extension,
+# Ableton Python Remote Script, and live `dit`-to-`server` integration tests),
+# and the `dit-app` Rust shell checks (`dit-app-rust`).
 on:
   push:
     branches: [master]
@@ -57,6 +58,23 @@ jobs:
       # across the runner's cores, and the Rust packages compile, so running
       # packages side by side starves the rest.
       - run: bun run test:ci
+      - name: Test Ableton Python Remote Script
+        run: python3 -m unittest discover -s packages/dit/crates/dit-daw-ableton/script/tests -v
+      - name: Typecheck and test Ableton extension
+        run: |
+          bunx tsc --ignoreConfig --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes \
+            --module nodenext --moduleResolution nodenext --target esnext --esModuleInterop \
+            --types bun --typeRoots apps/e2e/node_modules/@types \
+            extensions/ableton/src/fonts.d.ts \
+            extensions/ableton/src/dit-ipc.ts \
+            extensions/ableton/src/time.ts \
+            extensions/ableton/src/dit-ipc.test.ts \
+            extensions/ableton/src/time.test.ts \
+            extensions/ableton/src/dialogs/shared.ts \
+            extensions/ableton/src/dialogs/commit.ts \
+            extensions/ableton/src/dialogs/note.ts \
+            extensions/ableton/src/dialogs/sync-comments.ts
+          bun test extensions/ableton/src/dit-ipc.test.ts extensions/ableton/src/time.test.ts
       # storeUpload writes with flag "wx" and never creates the directory.
       - run: mkdir -p static/assets static/images static/analysis
         working-directory: apps/server
@@ -72,9 +90,66 @@ jobs:
           MIGRATE_BACKUP: "0"
       - run: bun run test
         working-directory: apps/server
+      - name: Build dit CLI and run live dit-to-server integration test
+        env:
+          ADMIN_DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/postgres
+          DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/projammr_dit_e2e
+          MIGRATE_BACKUP: "0"
+        run: |
+          set -euo pipefail
+          bun -e 'import { SQL } from "bun"; const sql = new SQL(process.env.ADMIN_DATABASE_URL!); await sql.unsafe("DROP DATABASE IF EXISTS projammr_dit_e2e WITH (FORCE)"); await sql.unsafe("CREATE DATABASE projammr_dit_e2e"); await sql.close();'
+          (cd apps/server && bun run migrate)
+          cargo build --manifest-path packages/dit/Cargo.toml --bin dit
+          DIT_BIN=packages/dit/target/debug/dit bun apps/e2e/src/dit-integration.ts
+
+  dit-app-rust:
+    runs-on: ubuntu-latest
+    env:
+      BETTER_AUTH_SECRET: ${{ secrets.CI_BETTER_AUTH_SECRET }}
+      NOTES_MASTER_KEY: ${{ secrets.CI_NOTES_MASTER_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+      - uses: ./.github/actions/setup
+        with:
+          wasm-opt: "false"
+      - name: Ensure server secrets for typegen
+        run: |
+          set -euo pipefail
+          if [ -z "${BETTER_AUTH_SECRET:-}" ]; then
+            echo "BETTER_AUTH_SECRET=$(bun -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))')" >> "$GITHUB_ENV"
+          fi
+          if [ -z "${NOTES_MASTER_KEY:-}" ]; then
+            echo "NOTES_MASTER_KEY=$(bun -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))')" >> "$GITHUB_ENV"
+          fi
+      - run: bun run typegen
+      - name: Build dit panel assets
+        working-directory: apps/dit-app
+        run: bun run build
+      - name: Check Rust formatting
+        working-directory: apps/dit-app
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Lint dit-app Rust shell
+        working-directory: apps/dit-app
+        run: bun run lint:rust
+      - name: Test dit-app Rust shell
+        working-directory: apps/dit-app
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
   lint:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -86,7 +161,6 @@ jobs:
       - run: bun run version:check
 
   format:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -100,7 +174,6 @@ jobs:
         run: git diff --exit-code
 
   typecheck:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     env:
       # typegen imports the Hono app, whose env module throws without these.
@@ -109,6 +182,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
+      - name: Ensure server secrets for typegen
+        run: |
+          set -euo pipefail
+          if [ -z "${BETTER_AUTH_SECRET:-}" ]; then
+            echo "BETTER_AUTH_SECRET=$(bun -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))')" >> "$GITHUB_ENV"
+          fi
+          if [ -z "${NOTES_MASTER_KEY:-}" ]; then
+            echo "NOTES_MASTER_KEY=$(bun -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))')" >> "$GITHUB_ENV"
+          fi
       # turbo runs server#typegen ahead of it.
       - run: bun run typecheck
       - name: Committed API enums match the generator
@@ -118,7 +200,6 @@ jobs:
       - run: bun run knip
 
   audit:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

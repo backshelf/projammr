@@ -9,10 +9,20 @@ on:
     branches: [master]
     paths:
       - "apps/web/**"
-      - "packages/ui/src/lib/site.ts"
+      - "packages/ui/package.json"
+      - "packages/ui/src/**"
+      - "packages/session-diff/package.json"
+      - "packages/session-diff/src/**"
       - ".env.example"
       - "docker-compose.yml"
       - "docker-compose.tailscale.yml"
+      - "tailscale-serve.json"
+      - "Caddyfile"
+      - "Dockerfile"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/pages.yml"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 concurrency:

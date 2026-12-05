@@ -1,0 +1,78 @@
+name: E2E
+
+# Runs the Docker Compose smoke check and the full Playwright + axe browser
+# suite (Chromium and WebKit) on demand. Leave `version` empty to build images
+# from the checkout; pass a release version (e.g. `1.0.0`) to test pushed GHCR
+# images.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional GHCR image tag to pull instead of building from source
+        type: string
+        default: ""
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PROJAMMR_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium and WebKit
+        run: bunx --cwd apps/e2e playwright install --with-deps chromium webkit
+      - if: ${{ inputs.version != '' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Start stack for smoke check
+        run: |
+          if [ -n "${PROJAMMR_VERSION:-}" ]; then
+            bun apps/e2e/src/stack.ts up
+          else
+            bun apps/e2e/src/stack.ts up --build
+          fi
+      - name: Run API boot smoke check
+        run: bun apps/e2e/src/smoke.ts
+        env:
+          E2E_CA_FILE: apps/e2e/.stack/ca.crt
+          E2E_EXPECT_VERSION: ${{ inputs.version }}
+      - name: Reset stack for browser suite
+        run: |
+          bun apps/e2e/src/stack.ts down
+          bun apps/e2e/src/stack.ts up
+      - name: Run Playwright + axe browser suite
+        run: bun run --cwd apps/e2e test:e2e
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-playwright-report
+          path: |
+            apps/e2e/playwright-report
+            apps/e2e/test-results
+          if-no-files-found: ignore
+      - name: Stack logs
+        if: failure()
+        run: bun apps/e2e/src/stack.ts logs
+      - name: Stack down
+        if: always()
+        run: bun apps/e2e/src/stack.ts down

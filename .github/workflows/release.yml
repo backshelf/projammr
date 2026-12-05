@@ -5,8 +5,9 @@ name: Release
 # until the last job: the images carry only `x.y.z` until the smoke has passed
 # against them, and the GitHub release stays a draft until then.
 #
-#   verify ─ ci ─┬─ images-arch ─ images ─ smoke ─┐
-#                └─ app ─ draft ──────────────────┴─ publish
+#   verify ─ ci ─┬─ images-arch ─ images ─┬─ smoke ─┐
+#                │                        └─ e2e ───┼─ publish
+#                └─ app ─ draft ────────────────────┘
 on:
   push:
     tags: ["v*"]
@@ -217,6 +218,52 @@ jobs:
         if: always()
         run: bun apps/e2e/src/stack.ts down
 
+  # Full Playwright + axe browser suite (Chromium and WebKit) against a fresh
+  # compose stack running the pushed release images.
+  e2e:
+    needs: [verify, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PROJAMMR_VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium and WebKit
+        run: bunx --cwd apps/e2e playwright install --with-deps chromium webkit
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: bun apps/e2e/src/stack.ts up
+      - name: Run Playwright + axe browser suite
+        run: bun run --cwd apps/e2e test:e2e
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-e2e-playwright-report
+          path: |
+            apps/e2e/playwright-report
+            apps/e2e/test-results
+          if-no-files-found: ignore
+      - name: Stack logs
+        if: failure()
+        run: bun apps/e2e/src/stack.ts logs
+      - name: Stack down
+        if: always()
+        run: bun apps/e2e/src/stack.ts down
+
   # The signed, update-ready dit app (`dit-app-package.yml`, release leg).
   app:
     needs: [verify, ci]
@@ -328,11 +375,11 @@ jobs:
               --notes-file notes/notes.md "${flags[@]}" --repo "$GITHUB_REPOSITORY"
           fi
 
-  # Only a smoke-tested release goes out: `x.y` and `latest` move onto the
-  # image that passed (a release candidate keeps `x.y.z-rc.N` alone), then the
-  # draft is published.
+  # Only a smoke- and browser-E2E-tested release goes out: `x.y` and `latest`
+  # move onto the image that passed (a release candidate keeps `x.y.z-rc.N`
+  # alone), then the draft is published.
   publish:
-    needs: [verify, smoke, draft]
+    needs: [verify, smoke, e2e, draft]
     runs-on: ubuntu-latest
     permissions:
       contents: write
