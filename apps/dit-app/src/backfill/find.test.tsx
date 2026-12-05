@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import type { BackfillChosen, BackfillView } from "../backfill-ipc";
 import {
@@ -63,21 +69,23 @@ describe("Find", () => {
     );
     renderWindow(findView());
 
-    const chooseBtn = screen.getByRole("button", { name: "Choose folders…" });
+    const chooseBtn = screen.getByRole("button", {
+      name: "Choose folders…",
+    }) as HTMLButtonElement;
     expect(document.activeElement).toBe(chooseBtn);
     expect(
       (screen.getByRole("button", { name: "Next" }) as HTMLButtonElement)
         .disabled
     ).toBe(true);
 
-    fireEvent.click(chooseBtn);
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_roots")).toEqual([{ roots: [ROOT] }])
-    );
-    fireEvent.keyDown(window, { key: "o", metaKey: true });
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_roots")).toHaveLength(2)
-    );
+    await act(async () => {
+      fireEvent.click(chooseBtn);
+    });
+    expect(argsOf(calls, "backfill_roots")).toEqual([{ roots: [ROOT] }]);
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "o", metaKey: true });
+    });
+    expect(argsOf(calls, "backfill_roots")).toHaveLength(2);
 
     await teardown();
     mockBackfillApp(findView(), (command) => {
@@ -198,17 +206,17 @@ describe("Find", () => {
       ])
     );
 
-    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_check")).toEqual([
-        { folders: [SCIENCE.path, HALOGEN.path] },
-      ])
-    );
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    });
+    expect(argsOf(calls, "backfill_check")).toEqual([
+      { folders: [SCIENCE.path, HALOGEN.path] },
+    ]);
 
-    fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_close")).toHaveLength(1)
-    );
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+    expect(argsOf(calls, "backfill_close")).toHaveLength(1);
 
     await teardown();
     mockBackfillApp(found(), (command) => {

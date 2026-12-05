@@ -471,6 +471,48 @@ describe("SetScreen", () => {
     );
   });
 
+  test("CommitBox uses default/lg button sizes and avoids nested role=status or spinning icons while generating", async () => {
+    let finishGenerate: (value: string) => void = () => undefined;
+    const llmReady = quiet({
+      settings: {
+        ...base.settings,
+        llm: {
+          provider: "openrouter",
+          baseUrl: "",
+          model: "deepseek/deepseek-chat",
+          hasApiKey: true,
+          ready: true,
+        },
+      },
+    });
+    mockApp(llmReady, (command) => {
+      if (command === "generate_commit_message") {
+        return new Promise<string>((resolve) => {
+          finishGenerate = resolve;
+        });
+      }
+      return undefined;
+    });
+    showSet(llmReady);
+
+    const generateBtn = screen.getByRole("button", { name: "Generate" });
+    const commitBtn = screen.getByRole("button", { name: /^Commit/ });
+    expect(generateBtn.getAttribute("data-size")).toBe("default");
+    expect(commitBtn.getAttribute("data-size")).toBe("lg");
+
+    fireEvent.click(generateBtn);
+    const pendingBtn = await screen.findByRole("button", {
+      name: "Generating…",
+    });
+    expect(pendingBtn.querySelector('[role="status"]')).toBeNull();
+    expect(pendingBtn.querySelector(".animate-spin")).toBeNull();
+
+    await act(async () => {
+      finishGenerate("tightened bass");
+    });
+    await waitFor(() => expect(message().value).toBe("tightened bass"));
+  });
+
   test("adapts commit shortcut badge, Ctrl+Enter commit, and Live menu path across platforms", async () => {
     for (const spec of [
       {

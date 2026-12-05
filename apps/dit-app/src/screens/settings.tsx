@@ -1017,7 +1017,6 @@ function LlmSettingsSection({
               />
               <Button
                 variant="outline"
-                size="sm"
                 disabled={keyCommand.pending || keyDraft.trim() === ""}
                 onClick={() => void saveKey()}
               >
@@ -1026,7 +1025,6 @@ function LlmSettingsSection({
               {llm.hasApiKey && (
                 <Button
                   variant="ghost"
-                  size="sm"
                   disabled={keyCommand.pending}
                   onClick={() => void clearKey()}
                 >
@@ -1051,7 +1049,6 @@ function LlmSettingsSection({
             control={
               <Button
                 variant="outline"
-                size="sm"
                 disabled={testCommand.pending || !llm.ready}
                 onClick={() => void testConnection()}
               >

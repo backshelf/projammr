@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import {
   argsOf,
@@ -138,18 +144,20 @@ describe("Check", () => {
     const calls = mockBackfillApp(view);
     renderWindow(view);
 
-    await choose(picker("Goes into"), "Collabs");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Apply to all folders" })
-    );
+    await act(async () => {
+      await choose(picker("Goes into"), "Collabs");
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Apply to all folders" })
+      );
+    });
 
-    await waitFor(() =>
-      expect(argsOf(calls, "backfill_set_project")).toEqual([
-        { folder: SCIENCE, project: 9 },
-        { folder: SCIENCE, project: 4 },
-        { folder: mother.folders[1]!.path, project: 4 },
-      ])
-    );
+    expect(argsOf(calls, "backfill_set_project")).toEqual([
+      { folder: SCIENCE, project: 9 },
+      { folder: SCIENCE, project: 4 },
+      { folder: mother.folders[1]!.path, project: 4 },
+    ]);
   });
 
   test("handles storage quota block, unlimited storage, and unreachable hub retry", async () => {
@@ -206,21 +214,32 @@ describe("Check", () => {
     await teardown();
     const calls = mockBackfillApp(checkView());
     renderWindow(checkView());
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
-    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
-    fireEvent.keyDown(
-      screen.getByRole("listbox", { name: "Folders to bring in" }),
-      { key: "Enter" }
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    fireEvent.keyDown(window, { key: "[", metaKey: true });
-    fireEvent.keyDown(window, { key: "Escape" });
 
-    await waitFor(() => {
-      expect(argsOf(calls, "backfill_start")).toHaveLength(3);
-      expect(argsOf(calls, "backfill_back")).toHaveLength(2);
-      expect(argsOf(calls, "backfill_close")).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
     });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.keyDown(
+        screen.getByRole("listbox", { name: "Folders to bring in" }),
+        { key: "Enter" }
+      );
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "[", metaKey: true });
+    });
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Escape" });
+    });
+
+    expect(argsOf(calls, "backfill_start")).toHaveLength(3);
+    expect(argsOf(calls, "backfill_back")).toHaveLength(2);
+    expect(argsOf(calls, "backfill_close")).toHaveLength(1);
 
     await teardown();
     mockBackfillApp(checkView());

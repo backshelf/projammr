@@ -327,18 +327,25 @@ describe("Settings", () => {
 
     const keyField = screen.getByLabelText("API key");
     fireEvent.change(keyField, { target: { value: "sk-or-test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const saveBtn = screen.getByRole("button", { name: "Save" });
+    const clearBtn = screen.getByRole("button", { name: "Clear" });
+    const testBtn = screen.getByRole("button", { name: "Test" });
+    expect(saveBtn.getAttribute("data-size")).toBe("default");
+    expect(clearBtn.getAttribute("data-size")).toBe("default");
+    expect(testBtn.getAttribute("data-size")).toBe("default");
+
+    fireEvent.click(saveBtn);
     await waitFor(() =>
       expect(argsOf(calls, "set_llm_api_key")).toEqual([{ key: "sk-or-test" }])
     );
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.click(clearBtn);
     await waitFor(() =>
       expect(argsOf(calls, "set_llm_api_key")).toEqual([
         { key: "sk-or-test" },
         { key: null },
       ])
     );
-    fireEvent.click(screen.getByRole("button", { name: "Test" }));
+    fireEvent.click(testBtn);
 
     expect(await screen.findByText("Connected")).toBeTruthy();
     expect(sentSettings(calls)).toEqual([

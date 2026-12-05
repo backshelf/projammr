@@ -122,4 +122,13 @@ describe("Repos", () => {
       ])
     );
   });
+
+  test("sticky repos header uses registered bg-paper token instead of unregistered bg-panel", () => {
+    mockApp(base);
+    const { container } = renderScreen(<Repos repos={[science!]} />);
+    const stickyHeader = container.querySelector(".sticky");
+    expect(stickyHeader).not.toBeNull();
+    expect(stickyHeader?.className).toContain("bg-paper");
+    expect(stickyHeader?.className).not.toContain("bg-panel");
+  });
 });

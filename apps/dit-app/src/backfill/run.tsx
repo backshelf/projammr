@@ -73,6 +73,7 @@ function FolderProgress({
           <Button
             variant="outline"
             size="lg"
+            disabled={actions.pending}
             onClick={() => void actions.retry(folder.path)}
           >
             Try again
@@ -180,14 +181,18 @@ export function Run({
             </Button>
           )}
           {paused ? (
-            <Button size="lg" onClick={() => void actions.resume()}>
+            <Button
+              size="lg"
+              disabled={actions.pending}
+              onClick={() => void actions.resume()}
+            >
               Resume
             </Button>
           ) : (
             <Button
               variant="outline"
               size="lg"
-              disabled={view.run === null}
+              disabled={view.run === null || actions.pending}
               onClick={() => void actions.pause()}
             >
               Pause

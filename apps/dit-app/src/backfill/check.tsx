@@ -235,6 +235,7 @@ function ChosenBlock({
           {proposals && view.folders.length > 1 && chosen.project !== null && (
             <Button
               variant="link"
+              disabled={actions.pending}
               className="h-auto self-start p-0 text-micro text-ink-soft"
               onClick={() => {
                 const project = chosen.project;
@@ -311,7 +312,7 @@ export function Check({
     view.hubError !== null ? (
       <span className="flex flex-wrap items-center gap-x-3">
         {view.hubError}
-        <Button variant="link" onClick={again}>
+        <Button variant="link" disabled={actions.pending} onClick={again}>
           Try again
         </Button>
       </span>
@@ -328,7 +329,7 @@ export function Check({
           rows={rows}
           chosen={view.chosen?.folder ?? null}
           onChoose={(folder) => void actions.choose(folder)}
-          onPrimary={view.canStart ? start : undefined}
+          onPrimary={view.canStart && !actions.pending ? start : undefined}
           autoFocus
         />
       }
@@ -339,6 +340,7 @@ export function Check({
           <Button
             variant="outline"
             size="lg"
+            disabled={actions.pending}
             aria-keyshortcuts={ariaModShortcut("[", platform)}
             onClick={() => void actions.back()}
           >
@@ -349,7 +351,7 @@ export function Check({
           </Button>
           <Button
             size="lg"
-            disabled={!view.canStart}
+            disabled={!view.canStart || actions.pending}
             aria-keyshortcuts={ariaModShortcut("Enter", platform)}
             onClick={start}
           >

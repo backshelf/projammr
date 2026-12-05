@@ -34,6 +34,7 @@ function Roots({
               </span>
               <IconButton
                 aria-label={`Remove ${root}`}
+                disabled={actions.pending}
                 onClick={() => void actions.removeRoot(roots, root)}
               >
                 <X />
@@ -46,6 +47,7 @@ function Roots({
         variant="outline"
         size="lg"
         autoFocus
+        disabled={actions.pending}
         aria-keyshortcuts={ariaModShortcut("O", platform)}
         className="self-start"
         onClick={() => void actions.chooseRoots(roots)}
@@ -174,7 +176,9 @@ export function Find({
                     unticked,
                     onToggle: (path) => onUnticked(toggled(unticked, path)),
                   }}
-                  onPrimary={ticked.length > 0 ? next : undefined}
+                  onPrimary={
+                    ticked.length > 0 && !actions.pending ? next : undefined
+                  }
                 />
               )}
             </>
@@ -196,7 +200,7 @@ export function Find({
       actions={
         <Button
           size="lg"
-          disabled={ticked.length === 0}
+          disabled={ticked.length === 0 || actions.pending}
           aria-keyshortcuts={ariaModShortcut("Enter", platform)}
           onClick={next}
         >

@@ -30,6 +30,7 @@ import type { RenderCard } from "../ipc";
 import { useOptionalPanelActions } from "../panel-actions";
 import { NotThisSet } from "./not-this-set";
 import { previewPlayer, toggleAudition, usePreviewOf } from "./preview";
+import { AUDITION_SEEK_SECONDS } from "./preview-player";
 import {
   factsOf,
   fileName,
@@ -185,6 +186,31 @@ export const RenderCardView = memo(function RenderCardView({
                 Math.min(1, (event.clientX - rect.left) / rect.width)
               );
               previewPlayer.seekFraction(fraction);
+            }}
+            onKeyDown={(event) => {
+              if (event.metaKey || event.ctrlKey || event.altKey) return;
+              switch (event.key) {
+                case "ArrowLeft":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekBy(-AUDITION_SEEK_SECONDS);
+                  return;
+                case "ArrowRight":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekBy(AUDITION_SEEK_SECONDS);
+                  return;
+                case "Home":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekFraction(0);
+                  return;
+                case "End":
+                  event.preventDefault();
+                  event.stopPropagation();
+                  previewPlayer.seekFraction(1);
+                  return;
+              }
             }}
             className="relative -my-1 cursor-pointer rounded-xs py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >

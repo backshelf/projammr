@@ -48,15 +48,17 @@ export function BackfillWindow({ view }: { view: BackfillView }): JSX.Element {
   const ticked = tickedPaths(view.folders, unticked);
   useBackfillKeys(
     {
-      choose: () => view.step === "find",
+      choose: () => !actions.pending && view.step === "find",
       primary: () =>
-        view.step === "find"
+        !actions.pending &&
+        (view.step === "find"
           ? ticked.length > 0
           : view.step === "check"
             ? view.canStart
-            : view.step === "done",
-      back: () => view.step === "check",
-      close: () => view.step === "find" || view.step === "check",
+            : view.step === "done"),
+      back: () => !actions.pending && view.step === "check",
+      close: () =>
+        !actions.pending && (view.step === "find" || view.step === "check"),
     },
     {
       choose: () => void actions.chooseRoots(view.roots),
