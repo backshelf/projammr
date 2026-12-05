@@ -1,5 +1,7 @@
 import { defineCommands, defineScope } from "@/components/commands/define";
 import type { CommandContext } from "@/components/commands/types";
+import type { TrackStudioActions } from "@/components/track/track-studio-bridge";
+import { Disc, ExternalLink } from "@backshelf/icons";
 
 /** The controls on an entity page that register a key handler by name. */
 export type EntityKeyName =
@@ -14,6 +16,8 @@ export type EntitySurface = {
   nextHref: string | null;
   /** The handler mounted under `name`, if the control is on the page. */
   handler: (name: EntityKeyName) => (() => void) | undefined;
+  /** Track Studio drawer & DAW-open actions registered on the active track page. */
+  trackStudio?: TrackStudioActions | null;
 };
 
 /** The keys that run what a control registered under `name`. */
@@ -101,6 +105,27 @@ export const ENTITY_COMMANDS = [
       run: (ctx: CommandContext<EntitySurface>) =>
         ctx.surface.handler(name)?.(),
     })),
+    {
+      id: "inspect-daw-history",
+      label: "Inspect DAW & history",
+      group: "Track",
+      keys: [],
+      when: (ctx) =>
+        ctx.surface.trackStudio != null && ctx.route?.kind === "track",
+      run: (ctx) => ctx.surface.trackStudio?.openStudio(),
+      palette: { icon: Disc },
+    },
+    {
+      id: "open-in-daw",
+      label: "Open in DAW",
+      group: "Track",
+      keys: [],
+      when: (ctx) =>
+        ctx.surface.trackStudio?.openInDaw != null &&
+        ctx.route?.kind === "track",
+      run: (ctx) => ctx.surface.trackStudio?.openInDaw?.(),
+      palette: { icon: ExternalLink },
+    },
   ]),
   ...defineCommands(
     ENTITY_SCOPE,

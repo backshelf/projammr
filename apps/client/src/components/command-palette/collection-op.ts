@@ -58,8 +58,9 @@ export function planCollectionOp(
   if (op.verb === "add") return [add];
   if (op.fromCollectionId == null || op.fromCollectionId === targetCollectionId)
     return null;
+  // Add to target before removing from source so a failed add never orphans the track.
   return [
-    { kind: "remove", collectionId: op.fromCollectionId, trackId: op.trackId },
     add,
+    { kind: "remove", collectionId: op.fromCollectionId, trackId: op.trackId },
   ];
 }

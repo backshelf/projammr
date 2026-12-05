@@ -69,7 +69,6 @@ import {
   collectionToPlayable,
   trackToPlayable,
 } from "@/components/music-player/play-track";
-import { useTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { linkTracksToCollection } from "@/entities/mutations";
 import { useCurrentRoute } from "@/hooks/use-current-route";
 import { useMutate } from "@/hooks/use-mutate";
@@ -77,7 +76,7 @@ import { useShellPolicy } from "@/lib/policies/provider";
 import type { PaletteEmptyGroup } from "@/lib/policies/shell";
 import { type ParsedRoute } from "@/lib/route-parser";
 import { hrefFromParsedRoute, noteHref } from "@/lib/utils";
-import { ArrowRight, Disc, ExternalLink, X } from "@backshelf/icons";
+import { ArrowRight, Disc, X } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
   Command,
@@ -173,7 +172,6 @@ export function CommandPalette({
   const actionContext = useActionContext();
   const commands = useCommands();
   const runCommand = useRunCommand();
-  const trackStudio = useTrackStudioActions();
 
   const projectId = actionContext.projectId ?? undefined;
   const route: ParsedRoute = actionContext.route;
@@ -187,11 +185,12 @@ export function CommandPalette({
 
   const scopedCollectionId =
     "collectionId" in route ? route.collectionId : undefined;
-  const trackToCollectionMatch = pendingOp
-    ? null
-    : matchCollectionOpPrefix(query, {
-        canMove: scopedCollectionId != null,
-      });
+  const trackToCollectionMatch =
+    pendingOp || !actionContext.canEdit || projectId === undefined
+      ? null
+      : matchCollectionOpPrefix(query, {
+          canMove: scopedCollectionId != null,
+        });
   const prefixMatch = trackToCollectionMatch
     ? null
     : matchPrefixCommand(PREFIX_COMMANDS, query, paletteAliases);
@@ -231,7 +230,7 @@ export function CommandPalette({
     projectId !== undefined && recents?.projectId === projectId
       ? recents
       : undefined;
-  const listedRecents = current ? recents : projectRecents;
+  const listedRecents = projectRecents;
   const recentCollections = useMemo(
     () =>
       projectId !== undefined
@@ -268,47 +267,10 @@ export function CommandPalette({
   const { activeMatch: activePrefixMatch, candidates: commandCandidates } =
     prefixCandidates(prefixMatch, query, actionContext);
 
-  const trackCommands: PaletteCommand[] = useMemo(
-    () =>
-      route.kind === "track" && trackStudio
-        ? [
-            {
-              id: "inspect-daw-history",
-              label: "Inspect DAW & history",
-              group: "Track" as const,
-              keys: ["w"],
-              alsoIn: [],
-              available: true,
-              run: () => trackStudio.openStudio(),
-              palette: { icon: Disc, hidden: false },
-            },
-            ...(trackStudio.openInDaw
-              ? [
-                  {
-                    id: "open-in-daw",
-                    label: "Open in DAW",
-                    group: "Track" as const,
-                    keys: [],
-                    alsoIn: [],
-                    available: true,
-                    run: () => trackStudio.openInDaw?.(),
-                    palette: { icon: ExternalLink, hidden: false },
-                  },
-                ]
-              : []),
-          ]
-        : [],
-    [route.kind, trackStudio]
-  );
-
   const paletteCommands = useMemo(
-    () => [
-      ...commands
-        .filter(isPaletteCommand)
-        .filter((command) => command.available),
-      ...trackCommands,
-    ],
-    [commands, trackCommands]
+    () =>
+      commands.filter(isPaletteCommand).filter((command) => command.available),
+    [commands]
   );
 
   const trimmedQuery = query.trim();

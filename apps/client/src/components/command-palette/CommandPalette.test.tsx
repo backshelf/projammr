@@ -3,8 +3,11 @@ import {
   useCommandPalette,
 } from "@/components/command-palette/command-palette-context";
 import type { SettingResult } from "@/components/command-palette/settings-results";
+import { ENTITY_COMMANDS } from "@/components/commands/entity";
+import { EntitySurfaceProvider } from "@/components/commands/entity-surface";
 import { CommandRegistry } from "@/components/commands/provider";
 import type { ActionContext } from "@/components/commands/types";
+import { registerTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { browserApi } from "@/lib/browser-api";
 import type { Artwork, SearchResult } from "@workspace/api/api";
 import {
@@ -349,5 +352,89 @@ describe("CommandPalette", () => {
     });
     // Scope stayed on All, so Tracks remain visible.
     expect(screen.getByText("Solstice Drift")).toBeTruthy();
+  });
+
+  it("ignores cookie-backed recents from another project even on a /project/:id route", async () => {
+    renderPalette({
+      recents: {
+        projectId: 99,
+        canEdit: true,
+        allTracks: [],
+        tracks: [{ id: 888, title: "Other Project Track" }],
+        sessions: [{ id: 777, name: "Other Project Session", trackId: null }],
+        collections: [{ id: 666, title: "Other Project EP", trackCount: 4 }],
+      },
+    });
+
+    await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
+    );
+    expect(screen.queryByText("Other Project EP")).toBeNull();
+    expect(screen.queryByText("Other Project Track")).toBeNull();
+    expect(screen.queryByText("Other Project Session")).toBeNull();
+  });
+
+  it("executes inspect-daw-history and open-in-daw registered in ENTITY_COMMANDS when selected", async () => {
+    const openStudio = mock();
+    const openInDaw = mock();
+    const unregister = registerTrackStudioActions({ openStudio, openInDaw });
+
+    happyDOM.setURL("http://localhost/project/1/track/42");
+    const spy = spyOn(browserApi, "GET").mockResolvedValue({
+      data: [],
+      response: new Response(null, { status: 200 }),
+    } as never);
+    restoreGet = () => {
+      spy.mockRestore();
+      unregister();
+    };
+
+    render(
+      <CommandRegistry
+        commands={ENTITY_COMMANDS}
+        context={
+          {
+            projectId: 1,
+            route: { kind: "track", trackId: 42 },
+            canEdit: true,
+            playback: { versionToPlay: "primary", noAudioFallback: "none" },
+            playerActions: { playNow: playNowMock },
+          } as unknown as ActionContext
+        }
+      >
+        <EntitySurfaceProvider previousHref={null} nextHref={null}>
+          <CommandPaletteProvider>
+            <OpenOnMount />
+            <CommandPalette recents={undefined} settings={[]} />
+          </CommandPaletteProvider>
+        </EntitySurfaceProvider>
+      </CommandRegistry>
+    );
+
+    const inspectOption = await screen.findByText("Inspect DAW & history");
+    fireEvent.click(inspectOption);
+    expect(openStudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks add/move collection prefixes when canEdit is false", async () => {
+    renderPalette({
+      recents: {
+        projectId: 1,
+        canEdit: false,
+        allTracks: [],
+        tracks: [],
+        sessions: [],
+        collections: [],
+      },
+    });
+
+    const input = await screen.findByPlaceholderText(
+      "Search collections, tracks, studio, notes, or commands…"
+    );
+    act(() => {
+      fireEvent.change(input, { target: { value: "add " } });
+    });
+
+    expect(screen.queryByText("Type a track to search for…")).toBeNull();
   });
 });

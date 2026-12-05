@@ -9,6 +9,7 @@ import {
   useCommandScope,
   useNotifyCommands,
 } from "@/components/commands/provider";
+import { useTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import {
   createContext,
@@ -61,9 +62,10 @@ export function EntitySurfaceProvider({
     [notify]
   );
 
+  const trackStudio = useTrackStudioActions();
   const surface = useMemo<EntitySurface>(
-    () => ({ previousHref, nextHref, handler: handlers.get }),
-    [previousHref, nextHref, handlers]
+    () => ({ previousHref, nextHref, handler: handlers.get, trackStudio }),
+    [previousHref, nextHref, handlers, trackStudio]
   );
   useCommandScope(ENTITY_SCOPE, surface, true);
 

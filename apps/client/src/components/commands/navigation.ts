@@ -25,6 +25,8 @@ function goTo(route: ParsedRoute) {
 }
 
 const inProject = (ctx: ActionContext) => ctx.projectId !== null;
+const canEditInProject = (ctx: ActionContext) =>
+  ctx.projectId !== null && ctx.canEdit;
 
 /** The `g` chords and the palette's destinations, and the `n` chords that
  *  open a new-record form. */
@@ -110,7 +112,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     label: "Track",
     group: "New",
     keys: ["n t"],
-    when: inProject,
+    when: canEditInProject,
     run: goTo({ kind: "track-new" }),
     palette: { icon: Music },
   },
@@ -119,7 +121,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     label: "Collection",
     group: "New",
     keys: ["n c"],
-    when: inProject,
+    when: canEditInProject,
     run: goTo({ kind: "collection-new" }),
     palette: { icon: FileMusic },
   },
@@ -128,7 +130,7 @@ export const NAVIGATION_COMMANDS = defineCommands(GLOBAL, [
     label: "Session",
     group: "New",
     keys: ["n s"],
-    when: inProject,
+    when: canEditInProject,
     run: goTo({ kind: "session-new" }),
     palette: { icon: Disc },
   },

@@ -43,11 +43,24 @@ describe("NAVIGATION_COMMANDS", () => {
       const inside = makeContext({
         projectId: 7,
         route: { kind: "project" },
+        canEdit: true,
       });
       expect(command(id).when!(inside)).toBe(true);
       command(id).run(inside);
       expect(inside.router.push).toHaveBeenCalledWith(href);
     }
+  });
+
+  it("hides project create commands (new-track, new-collection, new-session) from read-only viewers", () => {
+    const viewer = makeContext({
+      projectId: 7,
+      route: { kind: "project" },
+      canEdit: false,
+    });
+    for (const id of ["new-track", "new-collection", "new-session"]) {
+      expect(command(id).when!(viewer)).toBe(false);
+    }
+    expect(command("go-to-tracks").when!(viewer)).toBe(true);
   });
 
   it("keeps settings, notebook, and new-note available outside a project", () => {

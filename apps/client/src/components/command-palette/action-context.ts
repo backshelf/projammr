@@ -424,7 +424,9 @@ function resolveFilter(remainder: string): PrefixRow[] {
 }
 
 function pushWithParam(ctx: ActionContext, key: string, value: string) {
-  const url = new URL(ctx.pathname, "http://placeholder");
+  const currentSearch =
+    typeof window !== "undefined" ? window.location.search : "";
+  const url = new URL(`${ctx.pathname}${currentSearch}`, "http://placeholder");
   url.searchParams.set(key, value);
   ctx.router.push(`${url.pathname}${url.search}`);
 }
@@ -851,7 +853,7 @@ export const PREFIX_COMMANDS: PrefixCommand[] = [
     hint: () => "Create a track with this title…",
     description: "Create a new track, prefilled with the typed title",
     emptyLabel: () => "Type a title",
-    isAvailable: isInProject,
+    isAvailable: (ctx) => ctx.canEdit && isInProject(ctx),
     resolve: (remainder) => resolveNewTrack(remainder),
     run: (row, ctx) => {
       if (row.kind !== "local" || ctx.projectId === null) return;
@@ -868,7 +870,7 @@ export const PREFIX_COMMANDS: PrefixCommand[] = [
     hint: () => "Create a session with this name…",
     description: "Create a new session, prefilled with the typed name",
     emptyLabel: () => "Type a name",
-    isAvailable: isInProject,
+    isAvailable: (ctx) => ctx.canEdit && isInProject(ctx),
     resolve: (remainder) => resolveNewSession(remainder),
     run: (row, ctx) => {
       if (row.kind !== "local" || ctx.projectId === null) return;
@@ -903,7 +905,8 @@ export const PREFIX_COMMANDS: PrefixCommand[] = [
     hint: (remainder) => `Statuses matching “${remainder}”…`,
     description: "Change this track's status",
     emptyLabel: (remainder) => `No status matching “${remainder}”`,
-    isAvailable: (ctx) => ctx.projectId !== null && ctx.route.kind === "track",
+    isAvailable: (ctx) =>
+      ctx.canEdit && ctx.projectId !== null && ctx.route.kind === "track",
     resolve: (remainder, ctx) => resolveStatuses(remainder, ctx),
     run: (row, ctx) => runSetStatus(row, ctx),
   },
@@ -916,7 +919,8 @@ export const PREFIX_COMMANDS: PrefixCommand[] = [
     hint: (remainder) => `Priority levels matching “${remainder}”…`,
     description: "Change this track's priority",
     emptyLabel: (remainder) => `No priority level matching “${remainder}”`,
-    isAvailable: (ctx) => ctx.projectId !== null && ctx.route.kind === "track",
+    isAvailable: (ctx) =>
+      ctx.canEdit && ctx.projectId !== null && ctx.route.kind === "track",
     resolve: (remainder, ctx) => resolvePriorityLevels(remainder, ctx),
     run: (row, ctx) => runSetPriority(row, ctx),
   },
@@ -930,7 +934,8 @@ export const PREFIX_COMMANDS: PrefixCommand[] = [
     description: "Set a field on this page, like “set energy 7”",
     emptyLabel: (remainder) =>
       `No field and value matching “${remainder}”; a name in quotes reaches a custom field`,
-    isAvailable: (ctx) => ctx.projectId !== null && fieldTarget(ctx) !== null,
+    isAvailable: (ctx) =>
+      ctx.canEdit && ctx.projectId !== null && fieldTarget(ctx) !== null,
     resolve: (remainder, ctx) => resolveSetField(remainder, ctx),
     run: (row, ctx) => runSetField(row, ctx),
   },
@@ -943,7 +948,8 @@ export const PREFIX_COMMANDS: PrefixCommand[] = [
     hint: (remainder) => `Labels matching “${remainder}”…`,
     description: "Add an existing label to this track, or create a new one",
     emptyLabel: () => "Type a label name",
-    isAvailable: (ctx) => ctx.projectId !== null && ctx.route.kind === "track",
+    isAvailable: (ctx) =>
+      ctx.canEdit && ctx.projectId !== null && ctx.route.kind === "track",
     resolve: (remainder, ctx) => resolveLabelCandidates(remainder, ctx),
     run: (row, ctx) => runAddLabel(row, ctx),
   },
@@ -957,7 +963,7 @@ export const PREFIX_COMMANDS: PrefixCommand[] = [
     description: "Remove a label from this track",
     emptyLabel: (remainder) =>
       `This track has no label matching “${remainder}”`,
-    isAvailable: (ctx) => ctx.route.kind === "track",
+    isAvailable: (ctx) => ctx.canEdit && ctx.route.kind === "track",
     resolve: (remainder, ctx) => resolveUnlabelCandidates(remainder, ctx),
     run: (row, ctx) => runRemoveLabel(row, ctx),
   },
