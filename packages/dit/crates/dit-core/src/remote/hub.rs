@@ -471,7 +471,7 @@ pub(super) struct Held {
 }
 
 /// One commit as `POST /repos/:id/commits` takes it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CommitItem {
     pub(super) hash: ObjectId,
@@ -493,7 +493,7 @@ pub(super) struct CommitItem {
 }
 
 /// A save a commit covers, with the objects it rebuilds from.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(super) struct CommitSave {
     pub(super) hash: ObjectId,
     pub(super) objects: Vec<ObjectId>,

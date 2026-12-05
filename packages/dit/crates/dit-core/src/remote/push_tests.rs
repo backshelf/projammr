@@ -1046,6 +1046,7 @@ fn a_long_history_goes_up_in_runs_each_recorded_once_the_hub_has_it() {
     let batching = Batching {
         saves: 200,
         run_objects: 1,
+        ..super::push::BATCHING
     };
 
     let error = push_batched(
@@ -1081,6 +1082,7 @@ fn saves_go_up_in_chunks_each_recorded_once_the_hub_has_it() {
     let batching = Batching {
         saves: 2,
         run_objects: 100_000,
+        ..super::push::BATCHING
     };
 
     let error = push_batched(
@@ -3017,4 +3019,204 @@ fn hub_commit_records_deserialize_merge_parent_hash() {
     }))
     .unwrap();
     assert_eq!(row.merge_parent_hash, None);
+}
+
+#[test]
+fn push_splits_over_500_commits_into_batches_within_server_cap() {
+    use std::sync::{Arc, Mutex};
+
+    let (_root, repo) = repo();
+    let save_id = save_main(&repo, &xml(1, 2, "base"));
+    let set = set_id(&repo);
+
+    // Build a linear chain of 505 commits directly in the store so the test runs fast
+    // while exercising real push() batching against the server's .max(500) cap.
+    let mut parent = None;
+    for i in 0..505i64 {
+        let commit = crate::Commit {
+            set_id: set.clone(),
+            branch: "main".into(),
+            save: save_id,
+            parent,
+            merge_parent: None,
+            message: format!("c{i}"),
+            author: "Ada".into(),
+            kind: crate::CommitKind::User,
+            at: 10_000 + i,
+        };
+        let id = repo
+            .store()
+            .put(ObjectKind::Commit, &serde_json::to_vec(&commit).unwrap())
+            .unwrap();
+        parent = Some(id);
+    }
+    repo.write_ref(&set, "main", &parent.unwrap()).unwrap();
+
+    let batch_sizes = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let batch_sizes_srv = batch_sizes.clone();
+    let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/repos/3") => Reply::json(200, repo_state().1),
+        ("POST", "/api/repos/3/saves") => {
+            let n = req.json()["saves"].as_array().unwrap().len();
+            Reply::json(200, json!({ "saved": n }).to_string())
+        }
+        ("POST", "/api/repos/3/objects/missing") => {
+            Reply::json(200, json!({ "missing": [], "claimed": [] }).to_string())
+        }
+        ("POST", "/api/repos/3/commits") => {
+            let commits = req.json()["commits"].as_array().unwrap().clone();
+            if commits.len() > 500 {
+                return Reply::json(
+                    400,
+                    json!({ "error": "Too many commits (max 500)" }).to_string(),
+                );
+            }
+            batch_sizes_srv.lock().unwrap().push(commits.len());
+            Reply::json(200, json!({ "inserted": commits.len() }).to_string())
+        }
+        _ => Reply::json(200, json!({}).to_string()),
+    });
+    adopted(&repo, &server, &set);
+
+    let report = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
+    assert_eq!(report.branches[0].commits, 505);
+    assert_eq!(report.branches[0].lineage, 505);
+    let sizes = batch_sizes.lock().unwrap().clone();
+    assert!(
+        sizes.iter().all(|&n| n <= 500),
+        "every commit batch must be <= 500, got {sizes:?}"
+    );
+    // Commit phase (500 + 5) followed by lineage phase (500 + 5).
+    assert_eq!(sizes, vec![500, 5, 500, 5]);
+}
+
+#[test]
+fn push_enforces_saves_and_sample_object_caps_per_batch_and_commit() {
+    use std::collections::HashSet;
+    use std::sync::{Arc, Mutex};
+
+    let (_root, repo) = repo();
+    let samples_dir = repo.root().join("Samples/Imported");
+    std::fs::create_dir_all(&samples_dir).unwrap();
+    for i in 0..5 {
+        std::fs::write(
+            samples_dir.join(format!("s{i}.wav")),
+            format!("RIFF-SAMPLE-{i}-BYTES"),
+        )
+        .unwrap();
+    }
+    let sample_tags: String = (0..5)
+        .map(|i| {
+            format!(
+                "<sample kind=\"project\" path=\"s{i}.wav\" rel=\"Samples/Imported/s{i}.wav\"/>"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    // 4 saves before commit 1 -> exceeds `commit_saves = 2`, so commit 1 must keep the newest 2
+    // (always including commit 1's own saveHash), and commit 1 has 5 sample objects -> exceeds
+    // `sample_objects = 2`, so sample replay must chunk across 3 requests (2 + 2 + 1) linking all 5.
+    save_main(&repo, &xml(1, 2, "s1"));
+    save_main(&repo, &xml(1, 2, "s2"));
+    save_main(&repo, &xml(1, 2, "s3"));
+    let own_save = save_main(&repo, &format!("{}\n{sample_tags}", xml(1, 2, "s4")));
+    let set = set_id(&repo);
+    let _c1 = user_commit(&repo, &set, "main", "c1");
+
+    // Second commit with 1 save: batch `commit_saves = 2` means c1 (2 saves) and c2 (1 save)
+    // cannot share one commit batch (2 + 1 > 2).
+    save_main(&repo, &xml(1, 2, "s5"));
+    let _c2 = user_commit(&repo, &set, "main", "c2");
+
+    let linked_samples = Arc::new(Mutex::new(HashSet::<String>::new()));
+    let linked_srv = linked_samples.clone();
+    let max_seen_saves = Arc::new(Mutex::new(0usize));
+    let max_seen_saves_srv = max_seen_saves.clone();
+    let max_seen_samples = Arc::new(Mutex::new(0usize));
+    let max_seen_samples_srv = max_seen_samples.clone();
+
+    let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/repos/3") => Reply::json(200, repo_state_with(true, false).1),
+        ("POST", "/api/repos/3/saves") => {
+            let n = req.json()["saves"].as_array().unwrap().len();
+            Reply::json(200, json!({ "saved": n }).to_string())
+        }
+        ("POST", "/api/repos/3/objects/missing") => {
+            Reply::json(200, json!({ "missing": [], "claimed": [] }).to_string())
+        }
+        ("POST", "/api/repos/3/commits") => {
+            let commits = req.json()["commits"].as_array().unwrap().clone();
+            let batch_saves: usize = commits
+                .iter()
+                .map(|c| c["saves"].as_array().unwrap().len())
+                .sum();
+            let batch_samples: usize = commits
+                .iter()
+                .map(|c| {
+                    c.get("sampleObjects")
+                        .and_then(|v| v.as_array())
+                        .map_or(0, Vec::len)
+                })
+                .sum();
+            if batch_saves > 2 || batch_samples > 2 {
+                return Reply::json(
+                    400,
+                    json!({ "error": format!("batch cap exceeded: saves={batch_saves} samples={batch_samples}") })
+                        .to_string(),
+                );
+            }
+            for c in &commits {
+                let save_hash = c["saveHash"].as_str().unwrap();
+                let saves = c["saves"].as_array().unwrap();
+                assert!(
+                    saves.iter().any(|s| s["hash"].as_str() == Some(save_hash)),
+                    "saveHash must always remain present in commit.saves"
+                );
+                let mut ms = max_seen_saves_srv.lock().unwrap();
+                *ms = (*ms).max(saves.len());
+                if let Some(samples) = c.get("sampleObjects").and_then(|v| v.as_array()) {
+                    let mut msa = max_seen_samples_srv.lock().unwrap();
+                    *msa = (*msa).max(samples.len());
+                    for s in samples {
+                        linked_srv
+                            .lock()
+                            .unwrap()
+                            .insert(s.as_str().unwrap().to_string());
+                    }
+                }
+            }
+            Reply::json(200, json!({ "inserted": commits.len() }).to_string())
+        }
+        _ => Reply::json(200, json!({}).to_string()),
+    });
+    adopted(&repo, &server, &set);
+
+    let batching = Batching {
+        saves: 200,
+        run_objects: 100_000,
+        commits: 500,
+        commit_saves: 2,
+        sample_objects: 2,
+    };
+    let report = push_batched(
+        &repo,
+        &remote_to(&server),
+        &PushOptions::default(),
+        &batching,
+    )
+    .unwrap();
+    assert_eq!(report.branches[0].commits, 2);
+    assert_eq!(report.branches[0].samples.commits, 1);
+    assert!(*max_seen_saves.lock().unwrap() <= 2);
+    assert!(*max_seen_samples.lock().unwrap() <= 2);
+    let expected_sample_objects: HashSet<String> = repo
+        .read_save(&own_save)
+        .unwrap()
+        .samples
+        .iter()
+        .filter_map(|s| s.object.map(|id| id.to_string()))
+        .collect();
+    assert_eq!(expected_sample_objects.len(), 5);
+    assert_eq!(*linked_samples.lock().unwrap(), expected_sample_objects);
 }

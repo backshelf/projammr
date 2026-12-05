@@ -84,8 +84,8 @@ pub use hub::{
     project_tracks, projects, rename_branch, rename_set, repo as get_repo,
 };
 pub use machines::{
-    Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat, platform, register,
-    remove as remove_machine,
+    MAX_REPOS_PER_BEAT, Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat,
+    beat_without_repos, platform, register, remove as remove_machine, sync_repos,
 };
 pub use multipart::MultipartError;
 #[cfg(feature = "store")]

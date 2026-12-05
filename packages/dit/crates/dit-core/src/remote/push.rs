@@ -199,6 +199,15 @@ impl From<StoreError> for PushError {
     }
 }
 
+/// Maximum commits sent in one `POST /repos/:id/commits` request (matches server `.max(500)`).
+pub(super) const MAX_COMMITS_PER_BATCH: usize = 500;
+/// Maximum saves listed in one commit or commit batch (matches server `.max(2000)`).
+pub(super) const MAX_SAVES_PER_BATCH: usize = 2_000;
+/// Maximum sample objects listed in one commit or commit batch (matches server `.max(10000)`).
+pub(super) const MAX_SAMPLE_OBJECTS_PER_BATCH: usize = 10_000;
+/// Maximum listed objects per commit batch (matches server `.max(100000)`).
+pub(super) const MAX_OBJECTS_PER_BATCH: usize = 100_000;
+
 /// How a push splits its requests.
 pub(super) struct Batching {
     /// Saves per `POST /saves`: a save's metadata can be large, and the hub caps a JSON body.
@@ -206,11 +215,20 @@ pub(super) struct Batching {
     /// Object ids a run of commits may list before the next commit starts a new run; a run holds at least one
     /// commit whatever it lists.
     pub(super) run_objects: usize,
+    /// Maximum commits per `POST /commits` request.
+    pub(super) commits: usize,
+    /// Maximum saves across a commit batch (and per individual commit).
+    pub(super) commit_saves: usize,
+    /// Maximum sample objects across a commit batch (and per individual commit).
+    pub(super) sample_objects: usize,
 }
 
-const BATCHING: Batching = Batching {
+pub(super) const BATCHING: Batching = Batching {
     saves: 200,
-    run_objects: 100_000,
+    run_objects: MAX_OBJECTS_PER_BATCH,
+    commits: MAX_COMMITS_PER_BATCH,
+    commit_saves: MAX_SAVES_PER_BATCH,
+    sample_objects: MAX_SAMPLE_OBJECTS_PER_BATCH,
 };
 
 /// The message the hub's commit refusal starts with when the repo lacks objects a commit lists.
@@ -766,23 +784,34 @@ fn record_branch_push(branches: &mut Vec<BranchPush>, update: BranchPush) {
 
 type Objects = Vec<(ObjectId, ObjectKind)>;
 
-/// Commits cut into requests by the object ids they list: the commit items, and how many ids they list, repeats
-/// included, which is what a request body carries.
+/// Commits cut into requests respecting server batch limits: commit count, listed object ids,
+/// covered saves, and sample objects.
 #[derive(Default)]
 struct CommitBatch {
     items: Vec<CommitItem>,
     listed: usize,
+    saves: usize,
+    sample_objects: usize,
 }
 
 impl CommitBatch {
-    /// Whether a commit listing `listed` ids joins without the batch passing `limit` ids. A batch holds at least one
-    /// commit whatever it lists.
-    fn fits(&self, listed: usize, limit: usize) -> bool {
-        self.items.is_empty() || self.listed + listed <= limit
+    /// Whether `item` (listing `listed` object ids) joins without the batch exceeding any of
+    /// `batching`'s per-request caps (`commits <= 500`, `commit_saves <= 2000`,
+    /// `sample_objects <= 10000`, `run_objects <= 100000`). A batch holds at least one commit
+    /// whatever it lists.
+    fn fits(&self, item: &CommitItem, listed: usize, batching: &Batching) -> bool {
+        self.items.is_empty()
+            || (self.items.len() < batching.commits.max(1)
+                && self.listed + listed <= batching.run_objects
+                && self.saves + item.saves.len() <= batching.commit_saves.max(1)
+                && self.sample_objects + item.sample_objects.len()
+                    <= batching.sample_objects.max(1))
     }
 
     fn add(&mut self, item: CommitItem, listed: usize) {
         self.listed += listed;
+        self.saves += item.saves.len();
+        self.sample_objects += item.sample_objects.len();
         self.items.push(item);
     }
 }
@@ -916,8 +945,8 @@ fn push_branch(
                 &mut visiting,
             )?;
         }
-        let (item, objects) = commit_item(repo, entry, &mut shared.leaves)?;
-        if !run.commits.fits(objects.len(), batching.run_objects) {
+        let (item, objects) = commit_item(repo, entry, &mut shared.leaves, batching)?;
+        if !run.commits.fits(&item, objects.len(), batching) {
             send_run(repo, hub, pushed, push, &std::mem::take(&mut run), shared)?;
         }
         run.add(item, objects);
@@ -1094,8 +1123,8 @@ fn ensure_commit_pushed(
                 visiting,
             )?;
         }
-        let (item, objects) = commit_item(repo, entry, &mut shared.leaves)?;
-        if !sub_run.commits.fits(objects.len(), batching.run_objects) {
+        let (item, objects) = commit_item(repo, entry, &mut shared.leaves, batching)?;
+        if !sub_run.commits.fits(&item, objects.len(), batching) {
             send_run(
                 repo,
                 hub,
@@ -1119,13 +1148,10 @@ fn ensure_commit_pushed(
         .unwrap_or(0);
     let mut lineage_batch = LineageBatch::default();
     for entry in &chain[start_idx..] {
-        let (mut item, listed) = commit_item(repo, entry, &mut shared.leaves)?;
+        let (mut item, listed) = commit_item(repo, entry, &mut shared.leaves, batching)?;
         let lineage = lineage_of(entry);
         item.lineage_objects = lineage.iter().map(|(id, _)| *id).collect();
-        if !lineage_batch
-            .commits
-            .fits(listed.len(), batching.run_objects)
-        {
+        if !lineage_batch.commits.fits(&item, listed.len(), batching) {
             lineage_batch.flush(repo, hub, pushed, &mut sub_push, shared)?;
         }
         lineage_batch.commits.add(item, listed.len());
@@ -1247,10 +1273,10 @@ fn push_lineage(
     let cursor = branch_state(pushed, &push.branch).lineage;
     let mut batch = LineageBatch::default();
     for entry in pending_commits(history, &push.branch, cursor) {
-        let (mut item, listed) = commit_item(repo, entry, &mut shared.leaves)?;
+        let (mut item, listed) = commit_item(repo, entry, &mut shared.leaves, batching)?;
         let lineage = lineage_of(entry);
         item.lineage_objects = lineage.iter().map(|(id, _)| *id).collect();
-        if !batch.commits.fits(listed.len(), batching.run_objects) {
+        if !batch.commits.fits(&item, listed.len(), batching) {
             batch.flush(repo, hub, pushed, push, shared)?;
         }
         batch.commits.add(item, listed.len());
@@ -1339,11 +1365,17 @@ fn push_samples(
                     }
                 }
             }
-            let (item, listed) = commit_item(repo, entry, &mut shared.leaves)?;
-            if !batch.commits.fits(listed.len(), batching.run_objects) {
-                batch.flush(repo, hub, pushed, push)?;
+            let all_samples = sample_leaves(entry);
+            let sample_chunk_size = batching.sample_objects.max(1);
+            let (base_item, listed) = commit_item(repo, entry, &mut shared.leaves, batching)?;
+            for chunk in all_samples.chunks(sample_chunk_size) {
+                let mut item = base_item.clone();
+                item.sample_objects = chunk.to_vec();
+                if !batch.commits.fits(&item, listed.len(), batching) {
+                    batch.flush(repo, hub, pushed, push)?;
+                }
+                batch.commits.add(item, listed.len());
             }
-            batch.commits.add(item, listed.len());
             batch.sampled += 1;
         }
         batch.last = Some(entry.id);
@@ -1373,14 +1405,16 @@ impl SampleBatch {
         push: &mut BranchPush,
     ) -> Result<(), PushError> {
         let batch = std::mem::take(self);
-        let Some(last) = batch.last else {
+        if batch.commits.items.is_empty() && batch.last.is_none() {
             return Ok(());
-        };
+        }
         if !batch.commits.items.is_empty() {
             hub.push_commits(&push.set_id, &push.branch, &batch.commits.items)?;
         }
-        branch_state(pushed, &push.branch).samples = Some(last);
-        repo.write_pushed(&push.set_id, pushed)?;
+        if let Some(last) = batch.last {
+            branch_state(pushed, &push.branch).samples = Some(last);
+            repo.write_pushed(&push.set_id, pushed)?;
+        }
         push.samples.commits += batch.sampled;
         Ok(())
     }
@@ -1421,16 +1455,40 @@ impl<'o> Shared<'o> {
 }
 
 /// The commit as the hub takes it, and every object id its saves list, in the order listed, repeats included.
+///
+/// Caps `saves` at `batching.commit_saves` (retaining the newest saves and always preserving
+/// `commit.save`) and `sample_objects` at `batching.sample_objects` so a single commit can never
+/// exceed the server's schema limits.
 fn commit_item(
     repo: &Repo,
     entry: &HistoryEntry,
     leaves: &mut LeafObjects,
+    batching: &Batching,
 ) -> Result<(CommitItem, Objects), PushError> {
     let commit = &entry.commit;
+    let max_saves = batching.commit_saves.max(1);
+    let selected_saves: Vec<&(ObjectId, crate::Save)> = if entry.saves.len() <= max_saves {
+        entry.saves.iter().collect()
+    } else {
+        let start = entry.saves.len() - max_saves;
+        let tail = &entry.saves[start..];
+        if tail.iter().any(|(id, _)| *id == commit.save) {
+            tail.iter().collect()
+        } else {
+            let mut kept: Vec<&(ObjectId, crate::Save)> = Vec::with_capacity(max_saves);
+            if let Some(own) = entry.saves.iter().find(|(id, _)| *id == commit.save) {
+                kept.push(own);
+            }
+            let take = max_saves.saturating_sub(kept.len());
+            kept.extend(entry.saves[entry.saves.len() - take..].iter());
+            kept
+        }
+    };
+
     let mut objects = Vec::new();
-    let mut saves = Vec::with_capacity(entry.saves.len());
+    let mut saves = Vec::with_capacity(selected_saves.len());
     let mut machine = None;
-    for (id, save) in &entry.saves {
+    for (id, save) in selected_saves {
         if *id == commit.save {
             machine = Some(save.machine.clone());
         }
@@ -1445,6 +1503,8 @@ fn commit_item(
         Some(machine) => machine,
         None => repo.read_save(&commit.save)?.machine,
     };
+    let mut sample_objects = sample_leaves(entry);
+    sample_objects.truncate(batching.sample_objects.max(1));
     let item = CommitItem {
         hash: entry.id,
         save_hash: commit.save,
@@ -1455,7 +1515,7 @@ fn commit_item(
         committed_at: commit.at,
         machine_name,
         saves,
-        sample_objects: sample_leaves(entry),
+        sample_objects,
         lineage_objects: Vec::new(),
     };
     Ok((item, objects))

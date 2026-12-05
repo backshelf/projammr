@@ -597,3 +597,82 @@ fn a_name_taken_on_the_registration_is_what_the_request_fails_with() {
     ));
     assert_eq!(server.requests().len(), 2);
 }
+
+#[test]
+fn beat_chunks_over_500_repo_ids_via_machine_repos_endpoint() {
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Mutex};
+
+    let stored_repos = Arc::new(Mutex::new(BTreeSet::<i64>::new()));
+    let stored_srv = stored_repos.clone();
+    let id = studio().id;
+    let beat_path = format!("/api/machines/{id}");
+    let repos_path = format!("/api/machines/{id}/repos");
+
+    let server = MockServer::route(move |req| {
+        if req.method == "PUT" && req.path_only() == beat_path {
+            let body = req.json();
+            if let Some(ids) = body.get("repoIds") {
+                let arr = ids.as_array().unwrap();
+                if arr.len() > 500 {
+                    return Reply::json(400, json!({ "error": "repoIds max 500" }).to_string());
+                }
+                let mut guard = stored_srv.lock().unwrap();
+                guard.clear();
+                guard.extend(arr.iter().map(|v| v.as_i64().unwrap()));
+            }
+            return Reply::json(200, view(json!(812)));
+        }
+        if req.method == "PUT" && req.path_only() == repos_path {
+            let body = req.json();
+            let arr = body["repoIds"].as_array().unwrap();
+            if arr.len() > 500 {
+                return Reply::json(400, json!({ "error": "repoIds max 500" }).to_string());
+            }
+            let replace = body["replace"].as_bool().unwrap();
+            let mut guard = stored_srv.lock().unwrap();
+            if replace {
+                guard.clear();
+            }
+            guard.extend(arr.iter().map(|v| v.as_i64().unwrap()));
+            return Reply::json(200, json!({ "count": guard.len() }).to_string());
+        }
+        Reply::json(404, json!({ "error": req.path }).to_string())
+    });
+
+    let all_ids: Vec<i64> = (1..=1205).collect();
+    let result = beat(
+        &remote_to(&server),
+        &studio(),
+        &Presence {
+            open_session_id: Some(812),
+            repo_ids: all_ids.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(result.open_session_id, Some(812));
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests[0].path_only(),
+        format!("/api/machines/{}", studio().id)
+    );
+    assert!(
+        requests[0].json().get("repoIds").is_none(),
+        "beat >500 repos must omit repoIds from PUT /machines/:id"
+    );
+    assert_eq!(
+        requests[1].path_only(),
+        format!("/api/machines/{}/repos", studio().id)
+    );
+    assert_eq!(requests[1].json()["replace"], json!(true));
+    assert_eq!(requests[1].json()["repoIds"].as_array().unwrap().len(), 500);
+    assert_eq!(requests[2].json()["replace"], json!(false));
+    assert_eq!(requests[2].json()["repoIds"].as_array().unwrap().len(), 500);
+    assert_eq!(requests[3].json()["replace"], json!(false));
+    assert_eq!(requests[3].json()["repoIds"].as_array().unwrap().len(), 205);
+
+    let synced: Vec<i64> = stored_repos.lock().unwrap().iter().copied().collect();
+    assert_eq!(synced, all_ids);
+}
