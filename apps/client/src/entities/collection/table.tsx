@@ -58,11 +58,8 @@ function collectionTrackHref(
  *  may name. */
 type CollectionPeekFieldId = "releaseDate" | "tracks" | "upc" | "id";
 
-/** The card's meta line: the release date and the track count. */
-const COLLECTION_CARD_FIELDS: CollectionPeekFieldId[] = [
-  "releaseDate",
-  "tracks",
-];
+/** The card's meta line: the release date (the subtitle already shows the track count). */
+export const COLLECTION_CARD_FIELDS: CollectionPeekFieldId[] = ["releaseDate"];
 
 /** A collection's row data projected onto the peek panel's shape — shared by
  *  the table and the board view, which both open the same panel from a row. */

@@ -221,9 +221,10 @@ export function useCellGrid<TData extends RowData>({
           // rename that is the column's own value, which a custom field's
           // column reads from the row's `fields` bag.
           const config = editableCells?.[columnId];
-          const saveAs = config && fieldKind(config.type).saveAs;
-          const current = saveAs
-            ? (original as Record<string, unknown>)[saveAs]
+          const kindSaveAs = config && fieldKind(config.type).saveAs;
+          const saveAs = config?.saveAs ?? kindSaveAs;
+          const current = kindSaveAs
+            ? (original as Record<string, unknown>)[kindSaveAs]
             : row.getValue(columnId);
           void saveCell(rowId, saveAs ?? columnId, current !== true);
           return;

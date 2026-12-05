@@ -5,7 +5,7 @@ import type { FieldConfig, FieldKindName } from "@/fields/types";
 
 import { planPaste } from "./paste-cells";
 
-type Config = { type: FieldKindName } & FieldConfig;
+type Config = { type: FieldKindName; saveAs?: string } & FieldConfig;
 
 const COLUMN_IDS = ["title", "bpm", "due", "stage", "done"];
 const ROW_IDS = [10, 11, 12];
@@ -168,6 +168,22 @@ describe("planPaste", () => {
 
     expect(plan([["A"], ["B"]], { rowIds: [undefined, 11] })).toEqual({
       saves: [{ rowId: 11, field: "title", value: "B" }],
+      skipped: 0,
+      notEditable: 0,
+    });
+  });
+
+  it("writes to config.saveAs when a column saves under a different API field than its sort/column id", () => {
+    expect(
+      plan([["Ableton Live"]], {
+        rowIds: [10],
+        columnIds: ["daw"],
+        configs: {
+          daw: { type: "suggest", saveAs: "dawName", suggestions: [] },
+        },
+      })
+    ).toEqual({
+      saves: [{ rowId: 10, field: "dawName", value: "Ableton Live" }],
       skipped: 0,
       notEditable: 0,
     });

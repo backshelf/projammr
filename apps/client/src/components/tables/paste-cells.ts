@@ -66,7 +66,10 @@ export function planPaste({
   columnIds: string[];
   start: { row: number; column: number };
   rowIds: (number | undefined)[];
-  configs: Record<string, { type: FieldKindName } & FieldConfig>;
+  configs: Record<
+    string,
+    { type: FieldKindName; saveAs?: string } & FieldConfig
+  >;
 }): PastePlan {
   const kinds = new Map<string, FieldKind | undefined>();
   const saves: PlannedSave[] = [];
@@ -96,7 +99,7 @@ export function planPaste({
       }
       saves.push({
         rowId,
-        field: kind.saveAs ?? columnId,
+        field: config.saveAs ?? kind.saveAs ?? columnId,
         value: parsed.value,
       });
     });

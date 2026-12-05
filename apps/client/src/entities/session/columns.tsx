@@ -106,7 +106,7 @@ export function sessionColumns(
         ) : null,
     }),
     textColumn(columnHelper, {
-      id: "dawName",
+      id: "daw",
       header: "DAW",
       size: 132,
       value: (row) => row.dawName ?? row.daw,

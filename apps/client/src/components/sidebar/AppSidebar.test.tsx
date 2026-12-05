@@ -1,0 +1,71 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, mock } from "bun:test";
+import type { ComponentProps, ReactNode } from "react";
+
+mock.module("server-only", () => ({}));
+
+// Keep async shell reads pending so the Suspense boundaries stay on their
+// fallback during the test.
+const never = <T,>() => new Promise<T>(() => {});
+
+mock.module("@/lib/session", () => ({
+  getCachedSession: () => never(),
+  sessionUser: () => null,
+}));
+mock.module("@/lib/server-data", () => ({
+  cachedShellData: () => never(),
+}));
+mock.module("@/components/sidebar/sidebar-reads", () => ({
+  cachedSidebarProjectToday: () => never(),
+}));
+mock.module("@/components/music-player/MusicPlayer", () => ({
+  MusicPlayer: () => null,
+}));
+mock.module("@/components/navigation/AppLink", () => ({
+  AppLink: ({ children, ...props }: ComponentProps<"a">) => (
+    <a {...props}>{children}</a>
+  ),
+}));
+mock.module("@/components/sidebar/ResponsiveSidebar", () => ({
+  ResponsiveSidebar: ({ children }: { children: ReactNode }) => (
+    <aside>{children}</aside>
+  ),
+}));
+mock.module("@/components/sidebar/AppSidebarHeader", () => ({
+  default: () => null,
+}));
+mock.module("@/components/sidebar/AppSidebarGroup", () => ({
+  AppSidebarGroup: () => null,
+}));
+mock.module("@/components/sidebar/SignOutDropdownMenuItem", () => ({
+  default: () => null,
+}));
+
+const { SidebarProvider } = await import("@workspace/ui/components/sidebar");
+const { TooltipProvider } = await import("@workspace/ui/components/tooltip");
+const { AppSidebar } = await import("./AppSidebar");
+
+afterEach(cleanup);
+
+describe("AppSidebar", () => {
+  it("renders a neutral skeleton placeholder instead of 'Sign in' while SidebarAccount is suspended", async () => {
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(
+        <TooltipProvider>
+          <SidebarProvider>
+            <AppSidebar />
+          </SidebarProvider>
+        </TooltipProvider>
+      ));
+    });
+
+    expect(screen.queryByText("Sign in")).toBeNull();
+    expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
+    const fallback = container.querySelector(
+      '[data-slot="sidebar-account-fallback"]'
+    );
+    expect(fallback).not.toBeNull();
+    expect(fallback?.getAttribute("aria-hidden")).toBe("true");
+  });
+});

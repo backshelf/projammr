@@ -66,7 +66,7 @@ describe("session table columns", () => {
     const sessions = sessionColumns(1, [], undefined, machines);
     const sessionSize = (id: string) =>
       sessions.find((c) => c.id === id)?.size ?? 0;
-    expect(sessionSize("dawName")).toBeGreaterThanOrEqual(124);
+    expect(sessionSize("daw")).toBeGreaterThanOrEqual(124);
     expect(sessionSize("priority")).toBeGreaterThanOrEqual(116);
     expect(sessionSize("tempo")).toBeGreaterThanOrEqual(90);
     expect(sessionSize("tracks")).toBeGreaterThanOrEqual(108);

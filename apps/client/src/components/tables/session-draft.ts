@@ -17,8 +17,8 @@ export function sessionFromDraft(
 ): NewSession {
   return {
     name: String(draft.name),
-    daw: draft.daw == null ? "manual" : String(draft.daw),
-    dawName: draft.dawName == null ? undefined : String(draft.dawName),
+    daw: draft.dawId == null ? "manual" : String(draft.dawId),
+    dawName: draft.daw == null ? undefined : String(draft.daw),
     priorityId: draft.priority == null ? undefined : Number(draft.priority),
     trackId: draft.trackId == null ? trackId : Number(draft.trackId),
     projectId,

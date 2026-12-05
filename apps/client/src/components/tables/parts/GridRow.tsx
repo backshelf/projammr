@@ -158,7 +158,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
         : cell.getValue();
       const value = (rowValue ?? null) as FieldValue;
       const target = {
-        field: kind.saveAs ?? cell.column.id,
+        field: editable.saveAs ?? kind.saveAs ?? cell.column.id,
         columnId: cell.column.id,
         rowId,
         rowKey: row.id,

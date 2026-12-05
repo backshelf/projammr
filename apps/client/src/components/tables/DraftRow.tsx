@@ -68,6 +68,7 @@ const FIELD_LABELS: Record<string, string> = {
   status: "Status",
   priority: "Priority",
   releaseDate: "Release date",
+  daw: "DAW",
   dawName: "DAW",
   trackNumber: "Track #",
   bpm: "BPM",
