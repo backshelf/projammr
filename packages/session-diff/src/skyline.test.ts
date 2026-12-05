@@ -125,4 +125,16 @@ describe("skylineOf", () => {
       { from: 2, to: 3, depth: 1, name: "PERC", color: "#5480e4" },
     ]);
   });
+
+  it("includes child rows that precede their parent group in the group's span", () => {
+    const childFirst: TrackRow[] = [
+      row("Kick", { id: 2, groupId: 1 }),
+      row("Snare", { id: 3, groupId: 1 }),
+      row("DRUMS", { kind: "group", id: 1, color: "#ff3636" }),
+      row("Lead", { id: 4 }),
+    ];
+    expect(skylineOf({ rows: childFirst, truncated: false }).spans).toEqual([
+      { from: 0, to: 2, depth: 0, name: "DRUMS", color: "#ff3636" },
+    ]);
+  });
 });

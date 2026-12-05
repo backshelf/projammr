@@ -10,7 +10,8 @@
   "scripts": {
     "format": "bun --bun prettier --write \"**/*.ts\"",
     "typecheck": "bun check",
-    "lint": "bun --bun eslint ."
+    "lint": "bun --bun eslint .",
+    "test": "bun test --parallel --timeout=30000"
   },
   "dependencies": {
     "@happy-dom/global-registrator": "^21.0.4",

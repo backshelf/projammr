@@ -67,6 +67,31 @@ describe("binPixels", () => {
     expect(redBin.g).toBe(41);
     expect(redBin.b).toBe(41);
   });
+
+  it("ignores transparent RGBA pixels (alpha < 128) and rejects invalid channel counts", () => {
+    const rgba = new Uint8ClampedArray([
+      // Transparent black pixel (alpha 0) — must be skipped.
+      0, 0, 0, 0,
+      // Translucent green pixel (alpha 127) — must be skipped.
+      0, 255, 0, 127,
+      // Opaque red pixel (alpha 128) — included.
+      220, 40, 40, 128,
+    ]);
+    const bins = binPixels(rgba, 4, 2);
+    expect(bins).toEqual([{ r: 220, g: 40, b: 40, count: 1 }]);
+
+    const scored = scorePaletteBins(rgba, { channels: 4 });
+    expect(scored).toHaveLength(1);
+    expect(scored[0]!.share).toBeCloseTo(1, 6);
+
+    const allTransparent = new Uint8ClampedArray([255, 0, 0, 0, 0, 255, 0, 50]);
+    expect(scorePaletteBins(allTransparent, { channels: 4 })).toEqual([]);
+
+    expect(() => binPixels(rgba, 0)).toThrow(RangeError);
+    expect(() => binPixels(rgba, -4)).toThrow(RangeError);
+    expect(() => binPixels(rgba, 2)).toThrow(RangeError);
+    expect(() => binPixels(rgba, 3.5)).toThrow(RangeError);
+  });
 });
 
 describe("scorePaletteBins", () => {

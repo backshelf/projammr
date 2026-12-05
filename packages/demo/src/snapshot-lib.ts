@@ -219,7 +219,7 @@ export function setEnvValues(
     const line = `${key}=${JSON.stringify(value)}`;
     const pattern = new RegExp(`^${key}=.*$`, "m");
     out = pattern.test(out)
-      ? out.replace(pattern, line)
+      ? out.replace(pattern, () => line)
       : `${out.replace(/\n*$/, "\n")}${line}\n`;
   }
   return out;

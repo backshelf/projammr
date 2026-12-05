@@ -11,10 +11,14 @@ const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
  * moves a millisecond at a time and stops early once no timer is left.
  */
 export async function advanceTimersByTimeAsync(ms: number) {
-  for (let elapsed = 0; elapsed < ms; elapsed++) {
+  let elapsed = 0;
+  for (; elapsed < ms; elapsed++) {
     await settle();
     if (jest.getTimerCount() === 0) break;
     jest.advanceTimersByTime(1);
+  }
+  if (elapsed < ms) {
+    jest.advanceTimersByTime(ms - elapsed);
   }
   await settle();
 }

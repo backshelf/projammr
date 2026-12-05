@@ -228,49 +228,6 @@ export function partitionTracks(
   return { added, removed };
 }
 
-/**
- * Renaming a track looks exactly like removing one and adding another. A pair
- * that sits at the same index, is the same kind and carries the same devices is
- * read as the one track it almost certainly is, and reported as a rename rather
- * than as an unrelated add and remove.
- */
-export function pairRenames(
-  added: SessionTrack[],
-  removed: SessionTrack[],
-  before: SessionTrack[],
-  after: SessionTrack[]
-): {
-  renames: { from: string; to: string }[];
-  added: SessionTrack[];
-  removed: SessionTrack[];
-} {
-  const renames: { from: string; to: string }[] = [];
-  const pairedAdds = new Set<SessionTrack>();
-  const pairedRemoves = new Set<SessionTrack>();
-
-  for (const gone of removed) {
-    const index = before.indexOf(gone);
-    const candidate = after[index];
-    if (
-      candidate &&
-      added.includes(candidate) &&
-      !pairedAdds.has(candidate) &&
-      candidate.kind === gone.kind &&
-      sameDevices(candidate, gone)
-    ) {
-      renames.push({ from: gone.name, to: candidate.name });
-      pairedAdds.add(candidate);
-      pairedRemoves.add(gone);
-    }
-  }
-
-  return {
-    renames,
-    added: added.filter((t) => !pairedAdds.has(t)),
-    removed: removed.filter((t) => !pairedRemoves.has(t)),
-  };
-}
-
 /** Both saves' tracks, paired and split into what was added, removed and renamed. */
 function trackChanges(before: SaveMeta | null, after: SaveMeta) {
   const a = before?.structure?.tracks ?? [];
@@ -441,7 +398,7 @@ export type StructureDiff = {
  * The set's tracks as rows: every track's status and its device chain, in
  * the order the set reads top to bottom. `before === null` is the plain
  * outline for a session's first known save, every row `same`. Shares
- * `partitionTracks`/`pairRenames` with the structure facet rather than
+ * `trackChanges` with the structure facet rather than
  * re-deriving rename pairing.
  */
 export function diffStructure(

@@ -81,6 +81,12 @@ describe("musical-key", () => {
     expect(spellKey("Bb", "minor", "camelot")).toBe("3A");
     expect(spellKey("Eb", "Major", "openkey")).toBe("10d");
     expect(spellKey("Bb", "minor", "flats")).toBe("B♭ minor");
+    expect(spellKey("Bb", "minor", "sharps")).toBe("A♯ minor");
+    expect(spellKey("D♭", "Major", "sharps")).toBe("C♯ Major");
+    expect(parseMusicalKey("E# minor")).toEqual({ tonic: "F", scale: "minor" });
+    expect(parseMusicalKey("B# Major")).toEqual({ tonic: "C", scale: "major" });
+    expect(spellKey("E#", "minor", "sharps")).toBe("F minor");
+    expect(spellKey("B#", "Major", "camelot")).toBe("8B");
 
     expect(parseMusicalKey("C")).toBeNull();
     expect(parseMusicalKey("C dorian")).toBeNull();

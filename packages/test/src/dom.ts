@@ -75,11 +75,14 @@ class ReachedObserver {
   readonly root = null;
   readonly rootMargin = "";
   readonly thresholds: readonly number[] = [];
+  private readonly targets = new Set<Element>();
 
   constructor(private readonly callback: IntersectionObserverCallback) {}
 
   observe(target: Element) {
+    this.targets.add(target);
     queueMicrotask(() => {
+      if (!this.targets.has(target)) return;
       this.callback(
         [{ target, isIntersecting: true } as IntersectionObserverEntry],
         this as unknown as IntersectionObserver
@@ -87,8 +90,14 @@ class ReachedObserver {
     });
   }
 
-  unobserve() {}
-  disconnect() {}
+  unobserve(target: Element) {
+    this.targets.delete(target);
+  }
+
+  disconnect() {
+    this.targets.clear();
+  }
+
   takeRecords(): IntersectionObserverEntry[] {
     return [];
   }

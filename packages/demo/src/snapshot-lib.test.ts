@@ -10,7 +10,9 @@ import {
   expandHome,
   isInside,
   migrationPlan,
+  readEnvValue,
   resolveSnapshotRef,
+  setEnvValues,
   shiftTimestampsSql,
 } from "./snapshot-lib";
 
@@ -155,5 +157,20 @@ describe("demo snapshot safety guards", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("preserves regex replacement $-sequences in setEnvValues", () => {
+    const initial =
+      'DATABASE_URL="postgres://old"\nNOTES_MASTER_KEY="old-key"\n';
+    const secret = "p@$$w0rd$&1$1$'$`";
+    const updated = setEnvValues(initial, {
+      DATABASE_URL: `postgres://user:${secret}@localhost:5432/demo`,
+      NOTES_MASTER_KEY: "abc$&def$$ghi",
+    });
+
+    expect(readEnvValue(updated, "DATABASE_URL")).toBe(
+      `postgres://user:${secret}@localhost:5432/demo`
+    );
+    expect(readEnvValue(updated, "NOTES_MASTER_KEY")).toBe("abc$&def$$ghi");
   });
 });

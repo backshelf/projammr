@@ -1,5 +1,5 @@
 import type { StructureDiff, TrackRow } from "./structure.js";
-import { lastIndexOf, type RowNode, rowTree } from "./tree.js";
+import { firstIndexOf, lastIndexOf, type RowNode, rowTree } from "./tree.js";
 
 /** The longest chain a bar measures; a longer one stands no taller. */
 export const CHAIN_CEILING = 8;
@@ -58,7 +58,7 @@ function spansOf(nodes: RowNode[], depth: number): SkylineSpan[] {
       ? []
       : [
           {
-            from: node.index,
+            from: firstIndexOf(node),
             to: lastIndexOf(node),
             depth,
             name: node.row.name,

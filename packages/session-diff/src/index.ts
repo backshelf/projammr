@@ -66,7 +66,6 @@ export type { SampleDelta } from "./samples.js";
 export {
   type DeviceRow,
   diffStructure,
-  pairRenames,
   partitionTracks,
   type StructureDiff,
   type TrackRow,
