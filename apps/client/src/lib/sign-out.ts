@@ -1,12 +1,17 @@
-import { IMAGE_CACHE } from "./sw-classify";
+import { IMAGE_CACHE, SHARE_TARGET_CACHE } from "./sw-classify";
 
 /**
- * Purges cached project/track covers from Cache Storage. Shared by explicit
- * sign-out and the signed-out app shell so expired or revoked sessions do not
- * leave private artwork behind in the service worker cache.
+ * Purges cached project/track covers and any stashed Web Share Target files
+ * from Cache Storage. Shared by explicit sign-out, self-deletion, and the
+ * signed-out app shell so expired or revoked sessions never leave private
+ * media behind on shared devices.
  */
 export async function clearImageCache() {
-  if ("caches" in window) await caches.delete(IMAGE_CACHE);
+  if (!("caches" in window)) return;
+  await Promise.all([
+    caches.delete(IMAGE_CACHE),
+    caches.delete(SHARE_TARGET_CACHE),
+  ]);
 }
 
 /**

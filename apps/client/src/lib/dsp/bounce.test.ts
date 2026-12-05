@@ -6,6 +6,7 @@ import { isActionError } from "@workspace/api/lib/action-result";
 import { DEFAULT_LAB } from "./lab-settings";
 import {
   bounce,
+  defaultBounceDeps,
   uploadBounce,
   type BounceDeps,
   type BounceInput,
@@ -288,6 +289,50 @@ describe("bounce", () => {
     await expect(running).rejects.toThrow();
     expect(encode).not.toHaveBeenCalled();
     expect(download).not.toHaveBeenCalled();
+  });
+
+  it("does not emit suspend checkpoint progress after abort", async () => {
+    const { deps, input, offline, rendered } = setup();
+    const controller = new AbortController();
+    const statuses: { phase: string; fraction?: number }[] = [];
+
+    const running = bounce(
+      input,
+      deps,
+      (status) => statuses.push(status),
+      controller.signal
+    );
+
+    await offline.started;
+    const beforeAbortCount = statuses.length;
+    controller.abort();
+    offline.suspends.forEach((checkpoint) => checkpoint.resolve());
+    offline.resolveRendering(rendered);
+
+    await expect(running).rejects.toThrow();
+    expect(statuses.length).toBe(beforeAbortCount);
+  });
+
+  it("terminates the FLAC encode worker immediately when AbortSignal aborts", async () => {
+    const terminated = mock();
+    const postMessage = mock();
+    class FakeWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      postMessage = postMessage;
+      terminate = terminated;
+    }
+    stubGlobal("Worker", FakeWorker as unknown as typeof Worker);
+
+    const controller = new AbortController();
+    const { encode } = defaultBounceDeps();
+    const encoding = encode([new Float32Array(4)], 48000, controller.signal);
+
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    controller.abort();
+
+    await expect(encoding).rejects.toThrow();
+    expect(terminated).toHaveBeenCalledTimes(1);
   });
 });
 

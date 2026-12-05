@@ -11,12 +11,13 @@ import { Disc, Music, Notebook } from "@backshelf/icons";
 import type { NewNote, TrackSummary } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { Input } from "@workspace/ui/components/input";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { LABEL, SECTION_TITLE } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   clearSharedPayload,
@@ -33,12 +34,6 @@ type ShareActionMode = "new-track" | "existing-track" | "note";
 
 function titleFromFilename(name: string): string {
   return name.replace(/\.[^/.]+$/, "").trim() || "Untitled track";
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function buildNoteBody(
@@ -76,6 +71,7 @@ export function ShareTargetClient({
   initialUrl?: string;
 }) {
   const router = useRouter();
+  const format = useFormat();
   const [loading, setLoading] = useState(true);
   const [payload, setPayload] = useState<SharedPayload | null>(null);
   const [mode, setMode] = useState<ShareActionMode>("new-track");
@@ -92,6 +88,11 @@ export function ShareTargetClient({
   const [selectedTrackId, setSelectedTrackId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const uploadedByProjectRef = useRef<{
+    projectId: number;
+    assetIds: number[];
+    createdTrackId: number | null;
+  } | null>(null);
 
   const tracks = tracksState?.projectId === projectId ? tracksState.items : [];
   const loadingTracks =
@@ -189,41 +190,72 @@ export function ShareTargetClient({
     setSubmitting(true);
     setProgress(0);
     try {
-      let targetTrackId = selectedTrackId;
-
-      if (mode === "new-track") {
-        const title =
-          trackTitle.trim() || titleFromFilename(payload.files[0]!.name);
-        const created = await createTrack({ projectId, title });
-        if (isActionError(created)) {
-          toast.error(created.error);
-          return;
-        }
-        targetTrackId = created.id;
-      } else if (targetTrackId === null) {
+      if (mode === "existing-track" && selectedTrackId === null) {
         toast.error("Choose a track first");
         return;
       }
 
-      const uploadedIds: number[] = [];
-      for (let i = 0; i < payload.files.length; i += 1) {
+      // Upload assets before creating a new track so a failed upload never
+      // leaves an orphan track behind; reuse already-uploaded assets/track on retry.
+      const prev =
+        uploadedByProjectRef.current?.projectId === projectId
+          ? uploadedByProjectRef.current
+          : null;
+      const uploadedIds = prev ? [...prev.assetIds] : [];
+      for (let i = uploadedIds.length; i < payload.files.length; i += 1) {
         const file = payload.files[i]!;
         const uploaded = await uploadAsset(file, projectId, (fraction) => {
           setProgress((i + fraction) / payload.files.length);
         });
         if (isActionError(uploaded)) {
+          uploadedByProjectRef.current = {
+            projectId,
+            assetIds: uploadedIds,
+            createdTrackId: prev?.createdTrackId ?? null,
+          };
           toast.error(uploaded.error);
           return;
         }
         uploadedIds.push(uploaded.id);
       }
 
+      let targetTrackId = selectedTrackId;
+      if (mode === "new-track") {
+        targetTrackId = prev?.createdTrackId ?? null;
+        if (targetTrackId === null) {
+          const title =
+            trackTitle.trim() || titleFromFilename(payload.files[0]!.name);
+          const created = await createTrack({ projectId, title });
+          if (isActionError(created)) {
+            uploadedByProjectRef.current = {
+              projectId,
+              assetIds: uploadedIds,
+              createdTrackId: null,
+            };
+            toast.error(created.error);
+            return;
+          }
+          targetTrackId = created.id;
+        }
+      }
+
+      if (targetTrackId === null) {
+        toast.error("Choose a track first");
+        return;
+      }
+
       const linked = await linkTrackAudios(targetTrackId, uploadedIds);
       if (isActionError(linked)) {
+        uploadedByProjectRef.current = {
+          projectId,
+          assetIds: uploadedIds,
+          createdTrackId: mode === "new-track" ? targetTrackId : null,
+        };
         toast.error(linked.error);
         return;
       }
 
+      uploadedByProjectRef.current = null;
       await clearSharedPayload();
       toast.success(
         mode === "new-track"
@@ -265,7 +297,27 @@ export function ShareTargetClient({
   }
 
   const hasAudio = payload.files.length > 0;
+  const hasNoteContent = Boolean(payload.title || payload.text || payload.url);
   const canImportAudio = hasAudio && projects.length > 0;
+
+  if (hasAudio && !canImportAudio && !hasNoteContent) {
+    return (
+      <div className="flex flex-col items-start gap-4 border-t border-rule pt-6">
+        <p className="text-body text-ink-soft">
+          You do not have an editable project to import this audio into yet.
+          Create or join a project as an editor, then share the file again.
+        </p>
+        <div className="flex items-center gap-3">
+          <Button variant="outline" asChild>
+            <AppLink href={PROJECTS_HREF}>Go to projects</AppLink>
+          </Button>
+          <Button type="button" variant="ghost" onClick={handleDiscard}>
+            Discard
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-8">
@@ -282,7 +334,7 @@ export function ShareTargetClient({
                   {file.name}
                 </span>
                 <span className="shrink-0 font-mono text-small text-ink-soft">
-                  {formatSize(file.size)}
+                  {format.bytes(file.size)}
                 </span>
               </li>
             ))}

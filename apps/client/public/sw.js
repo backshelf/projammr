@@ -304,6 +304,7 @@ async function revalidate(cache, cacheName, request, key) {
 /** `keys()` answers in insertion order, so the oldest entries are first. */
 async function trim(cache, limit) {
   const keys = await cache.keys();
+  if (keys.length <= limit) return;
   for (const key of keys.slice(0, keys.length - limit)) {
     await cache.delete(key);
   }

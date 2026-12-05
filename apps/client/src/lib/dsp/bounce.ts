@@ -90,7 +90,8 @@ export type BounceDeps = LabEngineDeps & {
   /** Encodes the rendered channels to a FLAC file's bytes, off the main thread. */
   encode: (
     channels: Float32Array[],
-    sampleRate: number
+    sampleRate: number,
+    signal?: AbortSignal
   ) => Promise<ArrayBuffer>;
   /** Saves the encoded bounce to the listener's device. */
   download: (blob: Blob, fileName: string) => void;
@@ -126,9 +127,12 @@ function overCap(size: number, maxBytes: number) {
 /** Raises the abort reason once the caller has moved on, so a render or upload
  *  already in flight stops short of downloading, uploading or attaching for a
  *  track nobody is bouncing anymore. */
+function abortReason(signal?: AbortSignal): unknown {
+  return signal?.reason ?? new DOMException("Aborted", "AbortError");
+}
+
 function assertNotAborted(signal: AbortSignal): void {
-  if (signal.aborted)
-    throw signal.reason ?? new DOMException("Aborted", "AbortError");
+  if (signal.aborted) throw abortReason(signal);
 }
 
 /** The chain's latency at `settings`, in samples at {@link BOUNCE_SAMPLE_RATE}. */
@@ -230,6 +234,7 @@ async function renderChannels(
     ) {
       const checkpoint = at;
       void ctx.suspend(checkpoint).then(() => {
+        if (signal.aborted) return;
         onProgress({
           phase: "rendering",
           fraction: Math.min(1, checkpoint / totalSeconds),
@@ -239,7 +244,7 @@ async function renderChannels(
     }
 
     const rendered = await ctx.startRendering();
-    onProgress({ phase: "rendering", fraction: 1 });
+    if (!signal.aborted) onProgress({ phase: "rendering", fraction: 1 });
     return rendered;
   } finally {
     node.disconnect();
@@ -296,7 +301,7 @@ export async function bounce(
     { length: rendered.numberOfChannels },
     (_, i) => rendered.getChannelData(i).slice()
   );
-  const flac = await deps.encode(renderedChannels, BOUNCE_SAMPLE_RATE);
+  const flac = await deps.encode(renderedChannels, BOUNCE_SAMPLE_RATE, signal);
   assertNotAborted(signal);
 
   const file = new File([flac], input.name, { type: "audio/flac" });
@@ -334,24 +339,39 @@ export async function uploadBounce(
   return deps.attach(uploaded.id, "track", input.trackId);
 }
 
-/** Encodes in a fresh worker, torn down once it answers. */
+/** Encodes in a fresh worker, torn down once it answers or `signal` aborts. */
 function encodeInWorker(
   channels: Float32Array[],
-  sampleRate: number
+  sampleRate: number,
+  signal?: AbortSignal
 ): Promise<ArrayBuffer> {
+  if (signal?.aborted) {
+    return Promise.reject(abortReason(signal));
+  }
   return new Promise((resolve, reject) => {
     const worker = new Worker(
       new URL("./flac-encode.worker.ts", import.meta.url),
       { type: "module" }
     );
-    worker.onmessage = (event: MessageEvent<FlacEncodeResponse>) => {
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+      worker.onmessage = null;
+      worker.onerror = null;
       worker.terminate();
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(abortReason(signal));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    worker.onmessage = (event: MessageEvent<FlacEncodeResponse>) => {
+      cleanup();
       const response = event.data;
       if (response.ok) resolve(response.flac);
       else reject(new Error(response.reason));
     };
     worker.onerror = (event) => {
-      worker.terminate();
+      cleanup();
       reject(new Error(event.message || "The bounce could not be encoded"));
     };
     const request: FlacEncodeRequest = { sampleRate, channels };
