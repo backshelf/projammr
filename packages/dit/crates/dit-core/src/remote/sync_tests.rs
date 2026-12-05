@@ -91,7 +91,7 @@ impl MockHubState {
             let mut seen_commits = HashSet::new();
 
             for info in repo.list_branches(&set_id).unwrap() {
-                let history = repo.history(&set_id, &info.name).unwrap();
+                let history = repo.history_dag(&set_id, &info.name).unwrap();
                 let mut tip_id = 0;
                 let mut tip_msg = String::new();
                 for entry in &history {
@@ -106,6 +106,7 @@ impl MockHubState {
                             "id": cid,
                             "hash": entry.id.to_string(),
                             "parentHash": entry.commit.parent.map(|p| p.to_string()),
+                            "mergeParentHash": entry.commit.merge_parent.map(|p| p.to_string()),
                             "saveHash": entry.commit.save.to_string(),
                             "branch": entry.commit.branch,
                             "message": entry.commit.message,
@@ -120,6 +121,7 @@ impl MockHubState {
                             "id": cid,
                             "hash": entry.id.to_string(),
                             "parentHash": entry.commit.parent.map(|p| p.to_string()),
+                            "mergeParentHash": entry.commit.merge_parent.map(|p| p.to_string()),
                             "saveHash": entry.commit.save.to_string(),
                             "message": entry.commit.message,
                             "kind": entry.commit.kind,
@@ -1056,4 +1058,380 @@ fn clone_paginates_session_commits_using_tail_row_id_when_ids_are_out_of_order()
         history.iter().map(|h| h.id).collect::<Vec<_>>(),
         vec![c3, c2, c1]
     );
+}
+
+fn make_merge_commit(
+    repo: &Repo,
+    set: &str,
+    branch: &str,
+    parent: ObjectId,
+    merge_parent: ObjectId,
+    body: &str,
+) -> ObjectId {
+    let merge_save = save_main(repo, &xml(1, 2, body));
+    let parent_commit = repo.read_commit(&parent).unwrap();
+    let merge_commit = crate::Commit {
+        set_id: set.to_string(),
+        branch: branch.to_string(),
+        save: merge_save,
+        parent: Some(parent),
+        merge_parent: Some(merge_parent),
+        message: "Merge feature into main".into(),
+        author: "Ada".into(),
+        kind: crate::CommitKind::User,
+        at: parent_commit.at + 10,
+    };
+    let merge_id = repo
+        .store()
+        .put(
+            crate::store::ObjectKind::Commit,
+            &serde_json::to_vec(&merge_commit).unwrap(),
+        )
+        .unwrap();
+    repo.write_ref(set, branch, &merge_id).unwrap();
+    merge_id
+}
+
+#[test]
+fn clone_and_restore_fetch_merge_parent_chains_when_source_branch_deleted() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "base"));
+    let set = set_id(&src);
+    let base = user_commit(&src, &set, "main", "base");
+
+    // Diverge a feature branch with two commits.
+    let feat_file = src.checkout_new_branch(&base, "feature").unwrap();
+    write_set(&feat_file, &xml(1, 2, "feat1"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat1 = user_commit(&src, &set, "feature", "feat1");
+    write_set(&feat_file, &xml(1, 2, "feat2"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat2 = user_commit(&src, &set, "feature", "feat2");
+
+    // Advance main, merge feature (2-parent commit), then delete feature branch.
+    save_main(&src, &xml(1, 2, "main1"));
+    let main1 = user_commit(&src, &set, "main", "main1");
+    let merged_id = make_merge_commit(&src, &set, "main", main1, feat2, "merged");
+    src.delete_branch(&set, "feature", true, |_| false).unwrap();
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Merge Song")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    // 1. Clone: must bring over feat1, feat2, and their saves even though feature branch is gone.
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Merge Song");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+
+    let cloned = Repo::open(&target, &registry()).unwrap();
+    let dag = cloned.history_dag(&set, "main").unwrap();
+    let dag_ids: HashSet<ObjectId> = dag.iter().map(|e| e.id).collect();
+    assert!(dag_ids.contains(&merged_id));
+    assert!(dag_ids.contains(&main1));
+    assert!(dag_ids.contains(&feat2));
+    assert!(dag_ids.contains(&feat1));
+    assert!(dag_ids.contains(&base));
+    assert_eq!(cloned.find_lca(&merged_id, &feat2).unwrap(), feat2);
+    assert_eq!(cloned.find_lca(&main1, &feat2).unwrap(), base);
+
+    // 2. Restore of the merge commit into a second fresh destination also brings both parent chains.
+    let merge_hub_id = state
+        .lock()
+        .unwrap()
+        .commit_records
+        .values()
+        .find(|rec| rec["hash"] == merged_id.to_string())
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let dst2 = tempfile::tempdir().unwrap();
+    let target2 = dst2.path().join("Restored");
+    let restored = restore_into(
+        &target2,
+        &TEST_DAW,
+        &remote,
+        merge_hub_id,
+        Some("restored"),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(restored.commit, merged_id);
+    let restored_repo = Repo::open(&target2, &registry()).unwrap();
+    let restored_dag = restored_repo.history_dag(&set, "restored").unwrap();
+    let restored_ids: HashSet<ObjectId> = restored_dag.iter().map(|e| e.id).collect();
+    assert!(restored_ids.contains(&feat1));
+    assert!(restored_ids.contains(&feat2));
+}
+
+#[test]
+fn pull_fast_forwards_when_local_head_is_ancestor_via_merge_parent() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "base"));
+    let set = set_id(&src);
+    let base = user_commit(&src, &set, "main", "base");
+
+    // Create feature commit `feat` off base.
+    let feat_file = src.checkout_new_branch(&base, "feature").unwrap();
+    write_set(&feat_file, &xml(1, 2, "feat"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat = user_commit(&src, &set, "feature", "feat");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Pull Merge")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Pull Merge");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+
+    // On local clone, fast-forward main to `feat` so local main == `feat`.
+    let local = Repo::open(&target, &registry()).unwrap();
+    match local
+        .merge(&set, "main", "feature", "me", |_| false)
+        .unwrap()
+    {
+        crate::MergeResult::FastForward { head } => assert_eq!(head, feat),
+        other => panic!("expected FastForward, got {other:?}"),
+    }
+
+    // Upstream: advance main to main1, then merge feature -> merge_commit(parent=main1, merge_parent=feat).
+    save_main(&src, &xml(1, 2, "main1"));
+    let main1 = user_commit(&src, &set, "main", "main1");
+    let merge_commit = make_merge_commit(&src, &set, "main", main1, feat, "merged");
+    state.lock().unwrap().sync_from_repo(&src);
+
+    // Local main is `feat`, which is an ancestor of `merge_commit` ONLY via `merge_parent`.
+    // Pull must recognize it as a FastForward, NOT Diverged!
+    let report = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    let main_outcome = report
+        .outcomes
+        .iter()
+        .find(|o| matches!(o, PullOutcome::FastForwarded { branch, .. } if branch == "main"));
+    assert!(
+        main_outcome.is_some(),
+        "expected FastForwarded on main, got {:?}",
+        report.outcomes
+    );
+    assert_eq!(local.read_ref(&set, "main").unwrap(), Some(merge_commit));
+    assert!(local.read_commit(&main1).is_ok());
+}
+
+#[test]
+fn clone_paginates_until_merge_parent_chain_is_resolved() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "base"));
+    let set = set_id(&src);
+    let base = user_commit(&src, &set, "main", "base");
+
+    let feat_file = src.checkout_new_branch(&base, "feature").unwrap();
+    write_set(&feat_file, &xml(1, 2, "feat1"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat1 = user_commit(&src, &set, "feature", "feat1");
+    write_set(&feat_file, &xml(1, 2, "feat2"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat2 = user_commit(&src, &set, "feature", "feat2");
+
+    save_main(&src, &xml(1, 2, "main1"));
+    let main1 = user_commit(&src, &set, "main", "main1");
+    let merged = make_merge_commit(&src, &set, "main", main1, feat2, "merged");
+
+    let s_base = src.read_commit(&base).unwrap().save;
+    let s_feat1 = src.read_commit(&feat1).unwrap().save;
+    let s_feat2 = src.read_commit(&feat2).unwrap().save;
+    let s_main1 = src.read_commit(&main1).unwrap().save;
+    let s_merged = src.read_commit(&merged).unwrap().save;
+
+    // Page 1 has 500 rows: `merged`, `main1`, `base` (so first-parent chain is fully resolved
+    // on page 1!), plus `feat2` whose parent `feat1` sits on page 2.
+    let mut page1 = vec![
+        json!({
+            "id": 1500, "hash": merged.to_string(),
+            "parentHash": main1.to_string(), "mergeParentHash": feat2.to_string(),
+            "saveHash": s_merged.to_string(), "branch": "main",
+            "message": "merge", "kind": "user", "committedAt": "2026-11-29T05:00:00.000Z"
+        }),
+        json!({
+            "id": 1499, "hash": main1.to_string(),
+            "parentHash": base.to_string(),
+            "saveHash": s_main1.to_string(), "branch": "main",
+            "message": "main1", "kind": "user", "committedAt": "2026-11-29T04:00:00.000Z"
+        }),
+        json!({
+            "id": 1498, "hash": base.to_string(),
+            "parentHash": Value::Null,
+            "saveHash": s_base.to_string(), "branch": "main",
+            "message": "base", "kind": "user", "committedAt": "2026-11-29T01:00:00.000Z"
+        }),
+        json!({
+            "id": 1497, "hash": feat2.to_string(),
+            "parentHash": feat1.to_string(),
+            "saveHash": s_feat2.to_string(), "branch": "feature",
+            "message": "feat2", "kind": "user", "committedAt": "2026-11-29T03:00:00.000Z"
+        }),
+    ];
+    for filler_id in (1001..=1496).rev() {
+        page1.push(json!({
+            "id": filler_id, "hash": format!("{filler_id:064x}"),
+            "parentHash": Value::Null, "saveHash": Value::Null, "branch": "other",
+            "message": "filler", "kind": "user", "committedAt": "2026-11-29T00:00:00.000Z"
+        }));
+    }
+    assert_eq!(page1.len(), 500);
+    let page2 = vec![json!({
+        "id": 900, "hash": feat1.to_string(),
+        "parentHash": base.to_string(),
+        "saveHash": s_feat1.to_string(), "branch": "feature",
+        "message": "feat1", "kind": "user", "committedAt": "2026-11-29T02:00:00.000Z"
+    })];
+
+    let store = src.store().clone();
+    let set_clone = set.clone();
+    let server = MockServer::route(move |req| {
+        match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/repos/7") => Reply::json(
+            200,
+            json!({
+                "id": REPO_ID, "projectId": PROJECT_ID, "name": "Paged Merge",
+                "pushSamples": false, "pushSamplesForced": false,
+                "sets": [{
+                    "ditSetId": set_clone, "sessionId": 78, "sessionName": "Song",
+                    "relativePath": "Song.tset", "currentBranch": "main",
+                    "branches": [{
+                        "name": "main", "headCommitHash": merged.to_string(),
+                        "saveHash": s_merged.to_string(),
+                        "tip": { "commitId": 1500, "message": "merge", "committedAt": "2026-11-29T05:00:00.000Z" }
+                    }]
+                }]
+            })
+            .to_string(),
+        ),
+        ("GET", "/api/sessions/78/commits") => {
+            if req.path.contains("before=1001") {
+                Reply::json(200, json!(page2).to_string())
+            } else if !req.path.contains("before=") {
+                Reply::json(200, json!(page1).to_string())
+            } else {
+                Reply::json(400, json!({"error": req.path}).to_string())
+            }
+        }
+        ("POST", "/api/repos/7/objects/fetch") => {
+            let body = req.json();
+            let mut out = Vec::new();
+            for h in body["hashes"].as_array().unwrap() {
+                let id: ObjectId = h.as_str().unwrap().parse().unwrap();
+                let (kind, _) = store.get(&id).unwrap();
+                let frame = store.raw(&id).unwrap();
+                out.extend_from_slice(id.as_bytes());
+                out.push(kind.as_byte());
+                out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                out.extend_from_slice(&frame);
+            }
+            Reply::bytes(200, out)
+        }
+        _ => Reply::json(404, json!({"error": req.path}).to_string()),
+    }
+    });
+
+    let remote = remote_to(&server);
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Paged Merge");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+
+    // Must have paginated to page 2 because feat2 -> feat1 wasn't resolved on page 1.
+    let commit_queries: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| r.path_only() == "/api/sessions/78/commits")
+        .map(|r| r.path.clone())
+        .collect();
+    assert_eq!(
+        commit_queries,
+        vec![
+            "/api/sessions/78/commits?limit=500",
+            "/api/sessions/78/commits?limit=500&before=1001",
+        ]
+    );
+    let cloned = Repo::open(&target, &registry()).unwrap();
+    let dag = cloned.history_dag(&set, "main").unwrap();
+    assert!(dag.iter().any(|e| e.id == feat1));
+}
+
+#[test]
+fn pull_and_restore_fail_while_merge_or_rebase_is_in_progress() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "v1"));
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "v1");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Guarded")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Guarded");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    let local = Repo::open(&target, &registry()).unwrap();
+    let commit_hub_id = *state.lock().unwrap().commit_records.keys().next().unwrap();
+
+    // Simulate paused MERGE_STATE.
+    let merge_state = local.root().join(".dit/MERGE_STATE");
+    fs::write(&merge_state, "{}").unwrap();
+    assert!(matches!(
+        pull(
+            &local,
+            &remote,
+            &PullOptions::default(),
+            |_| false,
+            &mut |_| {}
+        )
+        .unwrap_err(),
+        SyncError::Repo(crate::RepoError::MergeInProgress)
+    ));
+    assert!(matches!(
+        super::restore::restore(
+            &[local.root().to_path_buf()],
+            &registry(),
+            &remote,
+            commit_hub_id,
+            Some("r1"),
+            &mut |_| {},
+        )
+        .unwrap_err(),
+        RestoreError::Repo(crate::RepoError::MergeInProgress)
+    ));
+    fs::remove_file(&merge_state).unwrap();
+
+    // Simulate paused REBASE_STATE.
+    let rebase_state = local.root().join(".dit/REBASE_STATE");
+    fs::write(&rebase_state, "{}").unwrap();
+    assert!(matches!(
+        pull(
+            &local,
+            &remote,
+            &PullOptions::default(),
+            |_| false,
+            &mut |_| {}
+        )
+        .unwrap_err(),
+        SyncError::Repo(crate::RepoError::RebaseInProgress)
+    ));
+    assert!(matches!(
+        super::restore::restore(
+            &[local.root().to_path_buf()],
+            &registry(),
+            &remote,
+            commit_hub_id,
+            Some("r2"),
+            &mut |_| {},
+        )
+        .unwrap_err(),
+        RestoreError::Repo(crate::RepoError::RebaseInProgress)
+    ));
 }

@@ -167,6 +167,7 @@ impl Repo {
     /// batch is durable does the save's id join the log.
     pub fn record_save(&self, set_path: &Path) -> Result<Option<ObjectId>, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         let (file, rel) = self.locate_set(set_path)?;
         let (bytes, modified) = read_whole(&file)?;
         let mut file_updated_at = epoch_millis(modified);

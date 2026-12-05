@@ -68,6 +68,7 @@ impl Repo {
     /// the log is an error and leaves the log as it was.
     pub fn import_backups(&self, set_id: &str, branch: &str) -> Result<ImportReport, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         let log = self.log(set_id, branch)?;
         let rel = self
             .branch_file(set_id, branch)?

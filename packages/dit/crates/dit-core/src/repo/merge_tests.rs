@@ -1152,3 +1152,313 @@ fn merge_and_rebase_refuse_uncommitted_changes() {
         }
     );
 }
+
+#[test]
+fn mutators_fail_while_merge_or_rebase_is_in_progress() {
+    let (_dir, repo) = mock_repo();
+    let main_path = main_file(&repo);
+    let (set, base) = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "base")]),
+        "base",
+        CommitKind::User,
+    );
+    let feat_file = repo.checkout_new_branch(&base, "feat").unwrap();
+    commit_file(
+        &repo,
+        &feat_file,
+        "feat",
+        &doc(&[("drums", "theirs")]),
+        "feat",
+        CommitKind::User,
+    );
+    let ours = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "ours")]),
+        "main",
+        CommitKind::User,
+    )
+    .1;
+
+    // 1. Pause a merge on conflicts.
+    assert!(matches!(
+        repo.merge(&set, "main", "feat", "Ada", not_open).unwrap(),
+        MergeResult::Conflicts { .. }
+    ));
+
+    assert_eq!(
+        repo.record_save(&main_path).unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.commit(&set, "main", "blocked", "Ada", CommitKind::User)
+            .unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.checkout_new_branch(&ours, "other").unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.create_branch(&set, "other2", Some(&ours)).unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.delete_branch(&set, "feat", false, not_open)
+            .unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.rename_branch(&set, "feat", "feat2", not_open)
+            .unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.rename_set(&set, &repo.root().join("Renamed.mset"), false)
+            .unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.import_backups(&set, "main").unwrap_err(),
+        RepoError::MergeInProgress
+    );
+    assert_eq!(
+        repo.write_ref(&set, "main", &ours).unwrap_err(),
+        RepoError::MergeInProgress
+    );
+
+    repo.merge_abort(not_open).unwrap();
+
+    // 2. Pause a rebase on conflicts.
+    assert!(matches!(
+        repo.rebase(&set, "feat", "main", "Ada", not_open).unwrap(),
+        RebaseResult::Conflicts { .. }
+    ));
+
+    assert_eq!(
+        repo.record_save(&feat_file).unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.commit(&set, "feat", "blocked", "Ada", CommitKind::User)
+            .unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.checkout_new_branch(&ours, "other").unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.create_branch(&set, "other2", Some(&ours)).unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.delete_branch(&set, "feat", false, not_open)
+            .unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.rename_branch(&set, "feat", "feat2", not_open)
+            .unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.rename_set(&set, &repo.root().join("Renamed.mset"), false)
+            .unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.import_backups(&set, "feat").unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+    assert_eq!(
+        repo.write_ref(&set, "feat", &ours).unwrap_err(),
+        RepoError::RebaseInProgress
+    );
+}
+
+#[test]
+fn merge_continue_refuses_to_clobber_intervening_disk_edit_or_moved_ref() {
+    let (_dir, repo) = mock_repo();
+    let main_path = main_file(&repo);
+    let (set, base) = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "base")]),
+        "base",
+        CommitKind::User,
+    );
+    let feat_file = repo.checkout_new_branch(&base, "feat").unwrap();
+    let feat_head = commit_file(
+        &repo,
+        &feat_file,
+        "feat",
+        &doc(&[("drums", "theirs")]),
+        "feat",
+        CommitKind::User,
+    )
+    .1;
+    let ours_head = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "ours")]),
+        "main",
+        CommitKind::User,
+    )
+    .1;
+    let original_bytes = fs::read(&main_path).unwrap();
+
+    assert!(matches!(
+        repo.merge(&set, "main", "feat", "Ada", not_open).unwrap(),
+        MergeResult::Conflicts { .. }
+    ));
+    repo.merge_pick("drums", TrackPick::Theirs).unwrap();
+
+    // Case 1: intervening disk edit while merge is paused must NOT be clobbered.
+    let edited_bytes = [
+        MOCK_MARKER,
+        doc(&[("drums", "user-unsaved-edit")]).as_bytes(),
+    ]
+    .concat();
+    fs::write(&main_path, &edited_bytes).unwrap();
+    let err = repo.merge_continue(None, not_open).unwrap_err();
+    assert!(
+        matches!(err, RepoError::OperationStateStale { .. }),
+        "expected OperationStateStale on dirty working file, got {err:?}"
+    );
+    assert_eq!(fs::read(&main_path).unwrap(), edited_bytes);
+    assert_eq!(repo.read_ref(&set, "main").unwrap(), Some(ours_head));
+    assert!(repo.merge_state().unwrap().is_some());
+
+    // Restore disk bytes, then simulate an intervening ref move.
+    fs::write(&main_path, &original_bytes).unwrap();
+    let ref_path = repo.root().join(".dit/refs/sets").join(&set).join("main");
+    fs::write(&ref_path, format!("{feat_head}\n")).unwrap();
+    let err = repo.merge_continue(None, not_open).unwrap_err();
+    assert!(
+        matches!(err, RepoError::OperationStateStale { .. }),
+        "expected OperationStateStale on moved branch head, got {err:?}"
+    );
+    assert_eq!(repo.read_ref(&set, "main").unwrap(), Some(feat_head));
+    assert!(repo.merge_state().unwrap().is_some());
+}
+
+#[test]
+fn rebase_continue_and_abort_refuse_to_clobber_intervening_edits_or_commits() {
+    let (_dir, repo) = mock_repo();
+    let main_path = main_file(&repo);
+    let (set, base) = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "base")]),
+        "base",
+        CommitKind::User,
+    );
+    let feat_file = repo.checkout_new_branch(&base, "feat").unwrap();
+    let feat_head = commit_file(
+        &repo,
+        &feat_file,
+        "feat",
+        &doc(&[("drums", "feat")]),
+        "feat",
+        CommitKind::User,
+    )
+    .1;
+    let main_head = commit_file(
+        &repo,
+        &main_path,
+        "main",
+        &doc(&[("drums", "main")]),
+        "main",
+        CommitKind::User,
+    )
+    .1;
+    let original_bytes = fs::read(&feat_file).unwrap();
+
+    assert!(matches!(
+        repo.rebase(&set, "feat", "main", "Ada", not_open).unwrap(),
+        RebaseResult::Conflicts { .. }
+    ));
+    repo.rebase_pick("drums", TrackPick::Theirs).unwrap();
+
+    // Case 1: intervening disk edit while rebase is paused.
+    let edited_bytes = [
+        MOCK_MARKER,
+        doc(&[("drums", "intervening-work")]).as_bytes(),
+    ]
+    .concat();
+    fs::write(&feat_file, &edited_bytes).unwrap();
+
+    let err = repo.rebase_continue(None, not_open).unwrap_err();
+    assert!(
+        matches!(err, RepoError::OperationStateStale { .. }),
+        "expected OperationStateStale from rebase_continue, got {err:?}"
+    );
+    assert_eq!(fs::read(&feat_file).unwrap(), edited_bytes);
+    assert!(repo.rebase_state().unwrap().is_some());
+
+    let err = repo.rebase_abort(not_open).unwrap_err();
+    assert!(
+        matches!(err, RepoError::OperationStateStale { .. }),
+        "expected OperationStateStale from rebase_abort, got {err:?}"
+    );
+    assert_eq!(fs::read(&feat_file).unwrap(), edited_bytes);
+    assert!(repo.rebase_state().unwrap().is_some());
+
+    // Case 2: intervening ref move (and extra log line) must not be overwritten or truncated.
+    fs::write(&feat_file, &original_bytes).unwrap();
+    let ref_path = repo.root().join(".dit/refs/sets").join(&set).join("feat");
+    fs::write(&ref_path, format!("{main_head}\n")).unwrap();
+    let log_path = repo.root().join(".dit/logs").join(&set).join("feat");
+    let orig_log = fs::read_to_string(&log_path).unwrap();
+    let first_line = orig_log.lines().next().unwrap();
+    let extended_log = format!("{orig_log}{first_line}\n");
+    fs::write(&log_path, &extended_log).unwrap();
+
+    assert!(matches!(
+        repo.rebase_continue(None, not_open).unwrap_err(),
+        RepoError::OperationStateStale { .. }
+    ));
+    assert!(matches!(
+        repo.rebase_abort(not_open).unwrap_err(),
+        RepoError::OperationStateStale { .. }
+    ));
+    assert_eq!(repo.read_ref(&set, "feat").unwrap(), Some(main_head));
+    assert_eq!(fs::read_to_string(&log_path).unwrap(), extended_log);
+
+    // Restoring ref/log/file lets normal abort succeed cleanly back to feat_head.
+    fs::write(&ref_path, format!("{feat_head}\n")).unwrap();
+    fs::write(&log_path, &orig_log).unwrap();
+    assert_eq!(repo.rebase_abort(not_open).unwrap(), feat_head);
+    assert!(repo.rebase_state().unwrap().is_none());
+
+    // Force-abort overrides stale working-file state while still respecting is_open.
+    assert!(matches!(
+        repo.rebase(&set, "feat", "main", "Ada", not_open).unwrap(),
+        RebaseResult::Conflicts { .. }
+    ));
+    assert!(
+        repo.rebase_state()
+            .unwrap()
+            .unwrap()
+            .working_file_fingerprint
+            .is_some()
+    );
+    fs::write(&feat_file, &edited_bytes).unwrap();
+    assert_eq!(
+        repo.rebase_abort_force(|_| true).unwrap_err(),
+        RepoError::FileOpenInDaw {
+            path: feat_file.clone(),
+        }
+    );
+    assert_eq!(repo.rebase_abort_force(not_open).unwrap(), feat_head);
+    assert!(repo.rebase_state().unwrap().is_none());
+    assert_eq!(fs::read(&feat_file).unwrap(), original_bytes);
+}

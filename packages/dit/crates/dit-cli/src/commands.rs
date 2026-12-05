@@ -255,15 +255,20 @@ pub fn init(cx: &mut Context, cwd: &Path, project: Option<&str>) -> Result<InitR
 /// since the last command is recorded too, so it joins the list as a new set.
 pub fn status(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<StatusResult, CliError> {
     let repo = open(cx, cwd)?;
+    let can_record = repo.check_no_operation_in_progress().is_ok();
     let files = match set {
         Some(name) => {
             let file = resolve(&working_files(&repo)?, name)?;
-            record_working(cx, &repo, &file)?;
+            if can_record {
+                record_working(cx, &repo, &file)?;
+            }
             vec![file]
         }
         None => {
-            for path in repo.daw().find_sets(repo.root())? {
-                record(cx, &repo, &path)?;
+            if can_record {
+                for path in repo.daw().find_sets(repo.root())? {
+                    record(cx, &repo, &path)?;
+                }
             }
             working_files(&repo)?
         }

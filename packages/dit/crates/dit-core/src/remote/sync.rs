@@ -583,6 +583,7 @@ pub fn pull(
     is_open: impl Fn(&Path) -> bool,
     progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<PullReport, SyncError> {
+    repo.check_no_operation_in_progress()?;
     let (fetch_report, hub_repo) = fetch_inner(repo, remote, options.set.as_deref(), progress)?;
     let binding = repo.remote_binding()?.ok_or(SyncError::NotBound)?;
     let default_ext = repo
@@ -900,20 +901,10 @@ fn is_safe_set_rel(rel: &str, daw: &dyn Daw) -> bool {
     count > 0
 }
 
-/// Returns `true` when `ancestor` appears in `descendant`'s parent chain.
+/// Returns `true` when `ancestor` is reachable from `descendant` along `parent`
+/// and `merge_parent` links.
 fn is_ancestor(repo: &Repo, ancestor: &ObjectId, descendant: &ObjectId) -> bool {
-    let mut current = Some(*descendant);
-    let mut seen = HashSet::new();
-    while let Some(id) = current {
-        if id == *ancestor {
-            return true;
-        }
-        if !seen.insert(id) {
-            return false;
-        }
-        current = repo.read_commit(&id).ok().and_then(|c| c.parent);
-    }
-    false
+    repo.is_ancestor(ancestor, descendant)
 }
 
 /// Returns `true` when `(set_id, branch)` has no recorded uncommitted edits

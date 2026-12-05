@@ -127,6 +127,12 @@ pub enum RepoError {
     CannotRebaseMergeCommit(ObjectId),
     #[error("cannot merge or rebase branch `{0}` onto itself")]
     SameBranch(String),
+    #[error("cannot {operation} on branch `{branch}`: {reason}")]
+    OperationStateStale {
+        operation: String,
+        branch: String,
+        reason: String,
+    },
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]

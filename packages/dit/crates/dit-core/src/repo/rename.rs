@@ -45,6 +45,7 @@ impl Repo {
         rename_branch_files: bool,
     ) -> Result<RenamedSet, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         check_set_id(set_id)?;
         let new_rel = self.resolve_set_rel(new_main_path)?;
 

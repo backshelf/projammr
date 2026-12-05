@@ -98,6 +98,7 @@ impl Repo {
         name: &str,
     ) -> Result<PathBuf, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         check_branch_name(name)?;
         // Refs and logs are files named after the branch, and macOS and
         // Windows compare file names without case: `Main` would be `main`.

@@ -63,6 +63,7 @@ impl Repo {
         kind: CommitKind,
     ) -> Result<ObjectId, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         let latest_id = self
             .log(set_id, branch)?
             .pop()
@@ -214,5 +215,25 @@ impl Repo {
             entries.push(self.history_entry_for(id, commit)?);
         }
         Ok(entries)
+    }
+
+    /// Returns `true` when `ancestor` is reachable from `descendant` along
+    /// `parent` and `merge_parent` links (including when `ancestor == descendant`).
+    pub(crate) fn is_ancestor(&self, ancestor: &ObjectId, descendant: &ObjectId) -> bool {
+        let mut queue = VecDeque::from([*descendant]);
+        let mut seen = HashSet::from([*descendant]);
+        while let Some(id) = queue.pop_front() {
+            if id == *ancestor {
+                return true;
+            }
+            if let Ok(commit) = self.read_commit(&id) {
+                for parent in commit.parent.into_iter().chain(commit.merge_parent) {
+                    if seen.insert(parent) {
+                        queue.push_back(parent);
+                    }
+                }
+            }
+        }
+        false
     }
 }

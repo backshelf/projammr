@@ -34,6 +34,12 @@ pub struct MergeState {
     pub base_commit: ObjectId,
     pub ours_commit: ObjectId,
     pub theirs_commit: ObjectId,
+    /// Save log length of `target_branch` when the merge paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_log_len: Option<usize>,
+    /// SHA-256 hex digest of the target working file when the merge paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_file_fingerprint: Option<String>,
     pub conflicts: Vec<TrackConflict>,
     pub picks: BTreeMap<String, TrackPick>,
     pub author: String,
@@ -285,6 +291,8 @@ impl Repo {
                 })
             }
             MergeOutcome::Conflicts { conflicts, report } => {
+                let original_log_len = Some(self.log(set_id, &target_branch)?.len());
+                let working_file_fingerprint = working_file_fingerprint(&target_file)?;
                 let state = MergeState {
                     set_id: set_id.to_string(),
                     target_branch,
@@ -292,6 +300,8 @@ impl Repo {
                     base_commit: lca,
                     ours_commit: ours_head,
                     theirs_commit: theirs_head,
+                    original_log_len,
+                    working_file_fingerprint,
                     conflicts,
                     picks: BTreeMap::new(),
                     author: author.to_string(),
@@ -333,6 +343,15 @@ impl Repo {
         if is_open(&target_file) {
             return Err(RepoError::FileOpenInDaw { path: target_file });
         }
+        self.check_paused_state_fresh(
+            "continue merge",
+            &state.set_id,
+            &target_branch,
+            state.ours_commit,
+            state.original_log_len,
+            state.working_file_fingerprint.as_deref(),
+            &target_file,
+        )?;
 
         let picks = merge_picks_with_override(&state.conflicts, &state.picks, picks_override)?;
         let base_xml = self.materialise_commit_xml(&state.base_commit)?;
@@ -428,7 +447,7 @@ impl Repo {
 
     /// Fails with [`RepoError::MergeInProgress`] or [`RepoError::RebaseInProgress`]
     /// if a merge or rebase state file already exists in `.dit/`.
-    pub(super) fn check_no_operation_in_progress(&self) -> Result<(), RepoError> {
+    pub fn check_no_operation_in_progress(&self) -> Result<(), RepoError> {
         let dit = self.dit_dir();
         if dit.join(MERGE_STATE_FILE).exists() {
             return Err(RepoError::MergeInProgress);
@@ -436,6 +455,63 @@ impl Repo {
         if dit.join(REBASE_STATE_FILE).exists() {
             return Err(RepoError::RebaseInProgress);
         }
+        Ok(())
+    }
+
+    /// Verifies that the target branch head, save log length, and working file
+    /// on disk still match the state recorded when a merge or rebase paused so
+    /// continuing or aborting never clobbers intervening edits or commits.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn check_paused_state_fresh(
+        &self,
+        operation: &str,
+        set_id: &str,
+        target_branch: &str,
+        expected_head: ObjectId,
+        expected_log_len: Option<usize>,
+        expected_fingerprint: Option<&str>,
+        target_file: &Path,
+    ) -> Result<(), RepoError> {
+        let current_head = self.read_ref(set_id, target_branch)?;
+        if current_head != Some(expected_head) {
+            return Err(RepoError::OperationStateStale {
+                operation: operation.to_string(),
+                branch: target_branch.to_string(),
+                reason: "branch head changed since the operation paused".to_string(),
+            });
+        }
+        if let Some(expected_len) = expected_log_len {
+            let current_len = self.log(set_id, target_branch)?.len();
+            if current_len != expected_len {
+                return Err(RepoError::OperationStateStale {
+                    operation: operation.to_string(),
+                    branch: target_branch.to_string(),
+                    reason: "saves were recorded on the branch since the operation paused"
+                        .to_string(),
+                });
+            }
+        }
+        if let Some(expected_fp) = expected_fingerprint {
+            let current_fp = working_file_fingerprint(target_file)?;
+            if current_fp.as_deref() != Some(expected_fp) {
+                return Err(RepoError::OperationStateStale {
+                    operation: operation.to_string(),
+                    branch: target_branch.to_string(),
+                    reason: "working file changed on disk since the operation paused".to_string(),
+                });
+            }
+        }
+        let expected_commit = self.read_commit(&expected_head)?;
+        self.check_working_clean(set_id, target_branch, &expected_commit, target_file)
+            .map_err(|err| match err {
+                RepoError::UncommittedChanges { branch } => RepoError::OperationStateStale {
+                    operation: operation.to_string(),
+                    branch,
+                    reason: "working file has uncommitted changes since the operation paused"
+                        .to_string(),
+                },
+                other => other,
+            })?;
         Ok(())
     }
 
@@ -619,6 +695,17 @@ impl Repo {
             Some(max_ts) if requested_at <= max_ts => max_ts + 1,
             _ => requested_at,
         })
+    }
+}
+
+/// Returns the SHA-256 hex digest of `path`'s raw bytes, or `None` when the file
+/// does not exist. Persisted in `MERGE_STATE` / `REBASE_STATE` so `continue` and
+/// `abort` can detect intervening disk edits before writing.
+pub(super) fn working_file_fingerprint(path: &Path) -> Result<Option<String>, RepoError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(hex::encode(Sha256::digest(&bytes)))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(io_error(error)),
     }
 }
 

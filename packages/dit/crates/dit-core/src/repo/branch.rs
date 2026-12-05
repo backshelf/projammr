@@ -100,6 +100,7 @@ impl Repo {
         from_commit: Option<&ObjectId>,
     ) -> Result<PathBuf, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         check_set_id(set_id)?;
         check_branch_name(name)?;
         let folded = name.to_lowercase();
@@ -176,6 +177,7 @@ impl Repo {
         is_open: impl FnOnce(&Path) -> bool,
     ) -> Result<DeletedBranch, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         check_set_id(set_id)?;
         check_branch_name(branch)?;
         if branch.eq_ignore_ascii_case(MAIN_BRANCH) {
@@ -243,6 +245,7 @@ impl Repo {
         is_open: impl FnOnce(&Path) -> bool,
     ) -> Result<RenamedBranch, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         check_set_id(set_id)?;
         check_branch_name(old_name)?;
         check_branch_name(new_name)?;
