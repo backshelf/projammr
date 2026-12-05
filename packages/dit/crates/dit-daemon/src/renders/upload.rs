@@ -6,8 +6,9 @@
 //! step is safe to repeat: a lookup hit skips the upload, and the hub converges a repeated accept on the same rows.
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
-use dit_core::remote::multipart::{MultipartError, upload_file};
+use dit_core::remote::multipart::{MultipartError, upload_file, upload_file_cancellable};
 use dit_core::remote::{Remote, RemoteError};
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +137,32 @@ pub fn upload(
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<i64, UploadError> {
     upload_with_meta(remote, project_id, fingerprint, path, None, progress)
+}
+
+/// Like [`upload`], aborting the streaming upload promptly when `cancel` becomes `true`.
+pub fn upload_cancellable(
+    remote: &Remote,
+    project_id: i64,
+    fingerprint: &str,
+    path: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<i64, UploadError> {
+    let fields = vec![
+        ("projectId", project_id.to_string()),
+        ("fingerprint", fingerprint.to_string()),
+    ];
+    let uploaded: Uploaded = upload_file_cancellable(
+        remote,
+        "/assets/upload",
+        &fields,
+        path,
+        "render",
+        content_type(path),
+        cancel,
+        progress,
+    )?;
+    Ok(uploaded.id)
 }
 
 /// Like [`upload`], additionally sending local provenance fields when provided.

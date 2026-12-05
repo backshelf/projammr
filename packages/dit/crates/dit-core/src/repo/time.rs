@@ -161,8 +161,10 @@ impl Repo {
         branch: &str,
     ) -> Result<Vec<(ObjectId, i64)>, RepoError> {
         let entries = self.history(set_id, branch)?;
-        let saved_at =
-            |entry: &super::HistoryEntry| entry.saves.last().map(|(_, save)| save.file_updated_at);
+        let mut saved_at = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            saved_at.push(self.read_save(&entry.commit.save)?.file_updated_at);
+        }
         let mut spans: HashMap<(String, String), Vec<Segment>> = HashMap::new();
         let mut times = Vec::with_capacity(entries.len());
         for (at, entry) in entries.iter().enumerate() {
@@ -170,11 +172,16 @@ impl Repo {
             if !spans.contains_key(&key) {
                 spans.insert(key.clone(), self.segments(&key.0, &key.1)?);
             }
-            let to = saved_at(entry).unwrap_or(i64::MAX);
-            let from = entries.get(at + 1).and_then(saved_at).unwrap_or(i64::MIN);
+            let to = saved_at[at];
+            let from = saved_at.get(at + 1).copied().unwrap_or(i64::MIN);
             times.push((entry.id, covered_ms(&spans[&key], from, to)));
         }
         Ok(times)
+    }
+
+    /// Removes a branch's time-span file if present. Caller holds the repo's lock.
+    pub(super) fn remove_time_unlocked(&self, set_id: &str, branch: &str) -> Result<(), RepoError> {
+        super::refs::remove_if_exists(&self.time_path(set_id, branch)?)
     }
 
     /// Moves a branch's time-span file to `new_branch`, if present. Caller holds the repo's lock.

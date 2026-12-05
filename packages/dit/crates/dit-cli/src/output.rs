@@ -194,6 +194,11 @@ pub fn commit(result: &CommitResult) -> String {
         };
         lines.push(format!("{error}{note}"));
     }
+    if let Some(error) = &result.track_error
+        && result.push_error.as_deref() != Some(error.as_str())
+    {
+        lines.push(format!("Could not link track: {error}"));
+    }
     lines.join("\n")
 }
 

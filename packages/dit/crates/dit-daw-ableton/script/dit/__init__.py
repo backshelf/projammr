@@ -21,7 +21,17 @@ from . import protocol
 # Live's scheduler counts in ticks of about 100 ms.
 TICK = 1
 TRACK_EVERY = 10
+CONNECT_TIMEOUT_SECS = 5.0
 PORT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "port")
+
+_IN_PROGRESS_ERRNOS = (
+    0,
+    errno.EINPROGRESS,
+    errno.EWOULDBLOCK,
+    errno.EAGAIN,
+    getattr(errno, "WSAEWOULDBLOCK", 10035),
+    getattr(errno, "WSAEINPROGRESS", 10036),
+)
 
 
 def create_instance(c_instance):
@@ -44,6 +54,7 @@ class DitSurface(ControlSurface):
         self._log_message = getattr(c_instance, "log_message", None) or getattr(self, "log_message", None)
         self._sock = None
         self._connected = False
+        self._connect_started_at = 0.0
         self._backoff = protocol.Backoff()
         self._retry_at = 0.0
         self._outbox = protocol.Outbox()
@@ -122,19 +133,24 @@ class DitSurface(ControlSurface):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setblocking(False)
         code = sock.connect_ex(("127.0.0.1", port))
-        if code not in (0, errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EAGAIN):
+        if code not in _IN_PROGRESS_ERRNOS:
             sock.close()
             self._retry_at = now + self._backoff.next()
             return
         self._sock = sock
+        self._connect_started_at = now
 
     def _finish_connect(self, now):
-        _, writable, _ = select.select([], [self._sock], [], 0)
+        _, writable, exceptional = select.select([], [self._sock], [self._sock], 0)
+        if exceptional:
+            self._drop(now)
+            return
         if not writable:
+            if now - self._connect_started_at >= CONNECT_TIMEOUT_SECS:
+                self._drop(now)
             return
         if self._sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) != 0:
-            self._drop()
-            self._retry_at = now + self._backoff.next()
+            self._drop(now)
             return
         self._connected = True
         self._backoff.reset()
@@ -157,7 +173,7 @@ class DitSurface(ControlSurface):
     def _send_pending(self):
         self._outbox.flush(self._sock.send)
 
-    def _drop(self):
+    def _drop(self, now=None):
         if self._sock is not None:
             try:
                 self._sock.close()
@@ -165,6 +181,7 @@ class DitSurface(ControlSurface):
                 pass
         self._sock = None
         self._connected = False
+        self._connect_started_at = 0.0
         self._inbox = protocol.Inbox()
         self._outbox = protocol.Outbox()
-        self._retry_at = time.time() + self._backoff.next()
+        self._retry_at = (time.time() if now is None else now) + self._backoff.next()

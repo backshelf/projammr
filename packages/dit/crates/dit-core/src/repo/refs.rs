@@ -246,6 +246,7 @@ impl Repo {
         commit: &ObjectId,
     ) -> Result<(), RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         self.write_ref_unlocked(set_id, branch, commit)
     }
 

@@ -57,6 +57,36 @@ pub trait Daw: Send + Sync {
     /// The module's stable lowercase id, e.g. `"ableton"`.
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;
+    /// Short label for the DAW's version field in diff summaries (e.g. `"Live"` for Ableton Live).
+    /// Defaults to [`Daw::display_name`].
+    fn version_label(&self) -> &'static str {
+        self.display_name()
+    }
+    /// Infers a [`crate::meta::TrackKind`] from a DAW-specific part XML/container tag when track
+    /// metadata is unavailable. Defaults to [`crate::meta::TrackKind::Other`].
+    fn infer_track_kind(&self, _tag: Option<&str>) -> crate::meta::TrackKind {
+        crate::meta::TrackKind::Other
+    }
+    /// Whether two paired track names differ solely because the track shifted position and the
+    /// DAW updated its auto-numbered/lettered prefix. Defaults to `false`.
+    fn is_track_renumber(
+        &self,
+        _earlier: &crate::meta::StructureTrack,
+        _earlier_pos: usize,
+        _current: &crate::meta::StructureTrack,
+        _current_pos: usize,
+    ) -> bool {
+        false
+    }
+    /// Strips a DAW-generated track/return prefix (e.g. Ableton's `1-`, `61 `, `a-`) when deriving
+    /// a commit scope slug. Defaults to returning `name` unchanged.
+    fn strip_track_prefix<'a>(&self, name: &'a str) -> &'a str {
+        name
+    }
+    /// Optional DAW-specific guidance appended to the LLM commit-message system prompt.
+    fn llm_prompt_hint(&self) -> Option<&'static str> {
+        None
+    }
     /// Set file extensions without the dot, e.g. `["als"]`.
     fn set_extensions(&self) -> &'static [&'static str];
     /// Folders inside a project the DAW owns and dit leaves alone.

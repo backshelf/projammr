@@ -702,8 +702,8 @@ pub fn run(
     let project = choose_project(&remote, options.project, &state_file)?;
 
     // Acquire the backfill run lock before `check_all` creates `.dit/` in any folder,
-    // so a concurrent backfill run fails fast without mutating disk state. Release it
-    // immediately before `control.start` hands ownership to the driver.
+    // so a concurrent backfill run fails fast without mutating disk state, and hand
+    // ownership directly into `control.start_with_concurrency_and_lock` (no TOCTOU gap).
     let pre_lock = RunLock::take(&state_file)
         .map_err(error)?
         .ok_or_else(|| error(BackfillError::Busy))?;
@@ -723,7 +723,6 @@ pub fn run(
     )
     .and_then(|(plan, hub)| check_room(cx, &remote, project, &checked).map(|()| (plan, hub)))
     .inspect_err(|_| undo(&checked))?;
-    drop(pre_lock);
 
     let planned_folders = plan.folders.clone();
     let mut narrator = Narrator::default();
@@ -737,18 +736,31 @@ pub fn run(
         if catch_sigint {
             scope.spawn(|| interrupt::watch(control, &finished));
         }
-        let ended = control.start_with_concurrency(plan, options.concurrency, &mut |event| {
-            if hung_up {
-                return;
-            }
-            for line in narrator.lines(&event) {
-                if !cx.tell(line) {
-                    hung_up = true;
-                    control.pause();
+        let ended = control.start_with_concurrency_and_lock(
+            plan,
+            options.concurrency,
+            pre_lock,
+            &mut |event| {
+                if hung_up {
                     return;
                 }
-            }
-        });
+                let lines = narrator.lines(&event);
+                if lines.is_empty() {
+                    if !cx.err_alive() {
+                        hung_up = true;
+                        control.pause();
+                    }
+                    return;
+                }
+                for line in lines {
+                    if !cx.tell(line) {
+                        hung_up = true;
+                        control.pause();
+                        return;
+                    }
+                }
+            },
+        );
         finished.store(true, Ordering::SeqCst);
         ended
     });
@@ -760,11 +772,17 @@ pub fn run(
             (true, Some(stop.to_string()))
         }
         Err(other) => {
-            if matches!(
-                other,
-                BackfillError::Busy | BackfillError::Remote(_) | BackfillError::Nothing
-            ) {
-                undo(&checked);
+            match &other {
+                BackfillError::Remote(_) | BackfillError::Nothing => undo(&checked),
+                BackfillError::Busy => {
+                    // Only remove `.dit/` folders created during check if no other process
+                    // holds the run lock; if another process holds it, never delete `.dit/`
+                    // out from under it.
+                    if let Ok(Some(_guard)) = RunLock::take(&state_file) {
+                        undo(&checked);
+                    }
+                }
+                _ => {}
             }
             return Err(error(other));
         }

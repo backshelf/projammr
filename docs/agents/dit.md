@@ -41,7 +41,7 @@ feature pulls in C code the wasm build must not reach.
   `Registry::new` takes `&'static dyn Daw` values and refuses a duplicate id or a duplicate extension (compared
   lowercase); `by_id`, `for_file` (extension, case-insensitive) and `for_project_folder` (asks each DAW's
   `is_project_folder`) answer lookups.
-- `deep_diff.rs`: `DeepDiff`, `DeepTrackDiff`, `DeepMixerDiff`, `DeepSendDiff`, `DeepRoutingDiff`, `DeepDeviceDiff`,
+- `deep_diff/`: `DeepDiff`, `DeepTrackDiff`, `DeepMixerDiff`, `DeepSendDiff`, `DeepRoutingDiff`, `DeepDeviceDiff`,
   `DeepDeviceParamDiff`, `DeepClipDiff`, `DeepMidiSummary`, `DeepAutomationDiff`, `DeepSectionDiff`,
   `DeepChangeStatus`, and ungated `deep_diff()` (compiles without `store` for `dit.wasm`; reads only `Tree` +
   `LeafKind::Text` leaves and substitutes `LeafKind::Blob` with `blob:<object-id>`).
@@ -181,7 +181,9 @@ dependencies; the wasm build never sees it. `dit-core` cannot depend on a DAW cr
   samples.json                  the sample read cache: {files: {<project-relative path>: {size, mtime (ns), object}}}
   logs/<set id>/<branch>        save ids, one hex id per line, in recording order
   refs/sets/<set id>/<branch>   a commit id (read_ref / write_ref)
-  refs/remotes/hub/<set id>/<branch>  remote tracking commit id written by `fetch`/`pull`/`clone`
+  refs/remote/<set id>.json     pushed watermark state (`PushedSet`: hub repo/session id and per-branch cursors)
+  refs/remotes/<set id>/<branch>  remote tracking commit id written by `fetch`/`pull`/`clone`
+  pending-hub.json              offline hub mutations (`PendingHubOp`: set/branch renames & deletions) replayed on next push
   MERGE_STATE                   JSON `MergeState` while a 3-way merge is paused on track conflicts
   REBASE_STATE                  JSON `RebaseState` while a rebase is paused on track conflicts
 ```
@@ -445,10 +447,10 @@ came from; the hub stores the string and never reads it. It is not `Save.xmlHash
 
 ## Diffs
 
-`dit-core/src/diff.rs` says what changed between two saves from their trees and parsed meta alone: it never reads a
+`dit-core/src/diff/` (`mod.rs`, `clauses.rs`, `detailed.rs`, `repo_diff.rs`, `tests.rs`) says what changed between two saves from their trees and parsed meta alone: it never reads a
 leaf and never decodes XML. The core is pure and needs no feature:
 `diff_trees(a: &TreeObject, a_meta: Option<&SetMeta>, b: &TreeObject, b_meta: Option<&SetMeta>) -> DiffSummary`.
-`Repo::diff(&Save, &Save)` (behind `store`, an impl block in `diff.rs`) reads each save's tree with `Store::get` and
+`Repo::diff(&Save, &Save)` (behind `store`, in `diff/repo_diff.rs`) reads each save's tree with `Store::get` and
 `decode_tree` and calls it with each save's `meta`. `DiffSummary` is camelCase JSON (the cli's `--json` prints it):
 `tracksAdded`, `tracksRemoved`, `tracksChanged` and `sectionsChanged` (lists of names), `scalars`
 (`ScalarChange { field, from, to }`) and `samplesReplaced` (see "Clauses and the summary line").
@@ -496,7 +498,7 @@ fill the commit box with track names. The order is tracks, renames, devices, `~`
 scenes, DAW version, clips, sample files, replaced samples. Past five clauses the first five stay and the rest are one
 `and N more` (kind `more`).
 
-**Structured deep diffs (`dit-core/src/deep_diff.rs`).** `deep_diff(objects, daw, from_tree, from_meta, to_tree,
+**Structured deep diffs (`dit-core/src/deep_diff/`).** `deep_diff(objects, daw, from_tree, from_meta, to_tree,
 to_meta, samples_replaced) -> Result<DeepDiff, StoreError>` (ungated on `store`, so `dit.wasm` and server packs run
 with zero blob reads) reads **only** `Tree` objects and `LeafKind::Text` leaves; `LeafKind::Blob` leaves are
 substituted with `blob:<object-id>` markers and are never fetched from the store. Offline `Repo::deep_diff` uses
@@ -523,7 +525,7 @@ parameter blocks while skipping volatile `soundtoys-data`).
 **Detailed diffs and AI commit messages.** `Repo::describe_diff(&Save, &Save) -> DetailedDiff` combines set metadata
 (full nested group ancestry, existing track chains, added/removed/renamed tracks, device deltas, scalars, clip deltas,
 samples) with per-part DAW inspection via `Daw::describe_part_diff(tag, before, after, &PartDiffContext) -> PartDiff`
-and `Daw::extract_locators` (`dit-daw-ableton/src/diff_detail.rs` separates confirmed XML edits into `details` and
+and `Daw::extract_locators` (`dit-daw-ableton/src/diff_detail/` — `snapshot.rs`, `compare.rs`, `format.rs` — separates confirmed XML edits into `details` and
 opaque blob-only plugin diffs into `blob_only_plugins`, substituting normalized `blob:<digest>` markers only on
 differing blobs). In `DetailedDiff::to_prompt_text`, blob-only tracks are omitted whenever any concrete change exists
 and rendered under a dedicated low-confidence `Plugin state blobs changed (...)` section when a diff contains only
@@ -817,7 +819,7 @@ it must split into and asserts every part's kind, tag and id and every leaf's by
 section-level 3-way XML merging over decoded `.als` documents:
 
 - **Digest comparison (`merge/mod.rs`):** splits and masks `(base, ours, theirs)` using the same `mask_tree` rules as
-  `dit-core/src/diff.rs` so volatile Live view/ID noise never causes false conflicts. Parts unchanged on `theirs` stay
+  `dit-core/src/diff/` so volatile Live view/ID noise never causes false conflicts. Parts unchanged on `theirs` stay
   verbatim from `ours`; single-sided additions, edits, and deletions from `theirs` apply automatically; `LeafKind::Blob`
   leaves (`ProcessorState`, `ControllerState`, `Buffer`) pass through byte-for-byte verbatim. Dual edits (or edit vs
   delete) become `TrackConflict` entries keyed `track:<tag>:<id>` or `section:<tag>`, each carrying `ours`/`theirs`
@@ -909,7 +911,7 @@ project folder dit does not track and the producer has not declined; once per fo
 `RepoUnreachable { repo, message }`, `RepoBusy` (locked for over a minute), `GaveUp { repo, file }` (torn for ten
 minutes), `RepoError { repo, message }` and `Render(RenderEvent)` (a render's card changed, see "Renders").
 
-**The watcher** (`fswatch.rs`). One notify 8.2.0 `RecommendedWatcher` (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows) fans events out by path
+**The watcher** (`fswatch.rs`). One notify 9.0.0 `RecommendedWatcher` (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows) fans events out by path
 prefix: `Fswatch::subscribe(prefix, filter, Sender<FsEvent>) -> Subscription` (dropping it ends it). `FsEvent { path,
 removed }` is one per path (a rename's two paths are two events, the `from` side `removed`); reads are not events. It
 watches the smallest set of roots covering the subscribers: a subscriber under a watched root adds nothing, one above
@@ -1593,7 +1595,7 @@ minutes, so a body that stalls part way is given up on as `RemoteError::TimedOut
 **Clone, fetch and pull (`remote/sync.rs`, `remote/fetch_objects.rs`).** Shared verified object fetching lives in
 `remote/fetch_objects.rs` (`ObjectFetcher`, `write_objects_to_store`). `remote::clone(remote, repo_id, destination, daw,
 progress) -> Result<CloneReport, SyncError>` fetches the hub repo metadata (`GET /repos/:id`), downloads every branch's
-commit/save/tree/leaf/sample objects, writes `.dit/` with binding and remote refs (`.dit/refs/remotes/hub/<set>/<branch>`),
+commit/save/tree/leaf/sample objects, writes `.dit/` with binding and remote refs (`.dit/refs/remotes/<set>/<branch>`),
 and materialises every set's branches and held `Samples/` into `destination` (`default_clone_dir` builds
 `<Repo Name> Project`). `remote::fetch` updates remote tracking refs and pulls missing objects without touching working
 files. `remote::pull(repo, remote, options, is_open, progress) -> Result<PullReport, SyncError>` fast-forwards clean,
@@ -1933,7 +1935,7 @@ It is not a member of `packages/dit`: a Tauri member would compile webkit under 
 ubuntu jobs and in the Docker image.
 
 ```
-package.json              scripts below; @tauri-apps/api and cli pinned to the crate's minor (~2.12)
+package.json              scripts below; @tauri-apps/api and cli pinned to the crate's minor (~2.13)
 vite.config.ts            port 1420, strictPort (src-tauri/tauri.conf.json's devUrl); ignores src-tauri
 index.html, public/       the theme script, loaded before React, as the client's is
 src/app.css               @workspace/ui fonts + {foundation,atmosphere,motion}.css, explicit @source, thin scrollbars, skyline overflow clip
@@ -1983,7 +1985,7 @@ repo list (sticky head + filter, `"Track a folder…"` empty CTA, `IconArrowUpRi
 reaches the app. The keys are `createKeymap` bindings, `⌘↩` / `Ctrl+Enter` commit (claimed by the set screen's commit box), Esc
 (backs out of repos and settings, else `hide_panel`) and `⌘,` / `Ctrl+,`, all firing inside a field; a field that takes Esc itself
 (the shortcut recorder, an open menu) stops it first. A screen claims the field to focus when the panel is shown with
-`useFocusTarget`, `Panel` focuses `mainRef` on `screenKind` changes, and `usePanelHeight` coalesces `ResizeObserver` via `requestAnimationFrame` + rounded `offsetHeight` deduping before calling `resize_panel`, where `src-tauri/src/panel.rs` clamps to `monitor_max.min(MAX_HEIGHT).max(MIN_HEIGHT)` (`MAX_HEIGHT = 600.0`) and skips `< 1.0` px resizes. The
+`useFocusTarget`, `Panel` focuses `mainRef` on `screenKind` changes, and `usePanelHeight` coalesces `ResizeObserver` via `requestAnimationFrame` + rounded `offsetHeight` deduping before calling `resize_panel`, where `src-tauri/src/panel/{mod,macos,desktop}.rs` clamps to `monitor_max.min(MAX_HEIGHT).max(MIN_HEIGHT)` (`MAX_HEIGHT = 600.0`) and skips `< 1.0` px resizes. The
 recorder sends the global shortcut as `Ctrl+Alt+Shift+Super` modifiers in that order then the key named from
 `KeyboardEvent.code` (`Alt+Shift+D`), and refuses a press without Ctrl, Alt or Super. A refused command's reason
 (the string the app rejected with) shows as a line under the control that sent it.
@@ -2006,7 +2008,7 @@ lit ones. With nothing lit it is in `data-mode="whole"` so no bar is ghosted. Un
 `data-reduced-motion`, a rule in `app.css`) the fade goes and `data-mark` stays. The commit box (`CommitBox`) is a `Composer`
 (`suggestion.ts`): until the person types, the text is the snapshot's `clauses` joined with `, ` less the ones switched
 off; once they type it is theirs and a `TogglePill` chip carries `IconCheck` + `data-pressed:bg-art/12 data-pressed:text-art` while its words are in the text, a click taking them out or
-appending them. Helper text is gated to `firstCommit`, `"Committing…"` renders while `pending`, and state is kept in `localStorage` under `dit-app:commit-drafts:v1` (`draft.ts`; fallback `Snapshot.draft`) mirrored to `set_draft`. `⌘↩` is
+appending them. Helper text is gated to `firstCommit`, `"Committing…"` renders while `pending`, and drafts are Rust-owned in `Reducer.drafts` (`Snapshot.draft`, updated via `set_draft`). `⌘↩` is
 claimed through `commit-shortcut.ts`: the panel's one keymap runs the claim, because a key one keymap matched is
 handled and a second listener never sees it. A blank message commits the cli's default; the refusal is the cli's
 line, shown in the danger ink. The saves are `SaveRowBody` rows (no `source`, its own `empty` copy) with
@@ -2017,7 +2019,7 @@ from `set/status-model.ts` and are the snapshot's words in the spec's copy. "Tra
 folder picker, then `track_folder`, then home (the app has raised the adopt offer); a refusal shows at the top of the
 panel through `PanelActions.report`.
 
-**The render cards** (`src/renders/`). Above `SavesList` on the set screen, or on the repo list when nothing is open, `RenderBand` ("New bounce", `render-list.tsx`) lists `Snapshot.renders` less the `waiting` ones, which are the app's minute of holding a file back and have no card. `RenderList` uses `role="list"` with each `RenderCardView` (`render-card.tsx`) as `role="listitem"` and draws every state from `card.state`: `proposed` (the file name wrapped, never cut, its folder via `shortenHome` in faint ink, then a 2px clickable `role="slider"` scrub bar when previewing, one line of facts: its length, "bounced 4 min after your last save" from `bouncedAfterMs`, its size; the matched set and non-distance reasons from `reasonKinds` — save-distance stays in `factsOf` and is dropped from `reasonsOf` in `render-model.ts` — and compact `Decisions`: `Add as version`, `Not a bounce`, and `Other ▾` holding `Wrong set…` / `Never watch <folder>/`), `over-limit` (same layout, `"Over your size limit"`, an inline `"Raise limit"` link navigating straight to Settings → `"bounces"` tab, and `"Add anyway"` in place of `"Add as version"` — `dit-daemon`'s `renders/driver.rs` refuses `OverLimit` until the size limit is raised), `uploading` (a `Progress` line from `progress.sent` over `total` in place of decisions), `queued-offline` ("Queued", uploads when the hub is back), and `added` (muted `text-ink-soft` `"Added as version"`). A pair of formats is one card: `namesOf` writes "science123 v4.wav and .mp3", `uploadsLine` says "uploads the .wav (48 MB)" from `uploadedFile`, and a proposed pair adds "Only the largest file under your size limit is uploaded." `NotThisSet` ("Wrong set…", `not-this-set.tsx`) is a `Popover` over `otherSets`; the app has no per-set rejection, so choosing a set is `accept_render {id, session}` and the picker says so when the folder has no other set on the hub. "Not a bounce" and "Never watch …" are `reject_render` with `not-a-bounce` / `never-here`. The list uses roving `tabIndex` (the cursor kept as an id and an index so a decided card hands focus to its neighbour): `↑/↓`, `Home`/`End` move, `Y` adds, `N` is "Not a bounce", `Space` plays or pauses, and `←/→` seek ten seconds anywhere inside the active card (`inCard`). Every decision stays reachable by `Tab`.
+**The render cards** (`src/renders/`). Above `SavesList` on the set screen, or on the repo list when nothing is open, `RenderBand` ("New bounce", `render-list.tsx`) lists `Snapshot.renders` less the `waiting` ones, which are the app's minute of holding a file back and have no card. `RenderList` uses `role="list"` with each `RenderCardView` (`render-card.tsx`) as `role="listitem"` and draws every state from `card.state`: `proposed` (the file name wrapped, never cut, its folder via `folderOf(path)` / `shortenHome` in faint ink, then a 2px clickable `role="slider"` scrub bar when previewing, one line of facts: its length, "bounced 4 min after your last save" from `bouncedAfterMs`, its size; the matched set and non-distance reasons from `reasonKinds` — save-distance stays in `factsOf` and is dropped from `reasonsOf` in `render-model.ts` — and compact `Decisions`: `Add as version`, `Not a bounce`, and `Other ▾` holding `Wrong set…` / `Never watch <folder>/`), `over-limit` (same layout, `"Over your size limit"`, an inline `"Raise limit"` link navigating straight to Settings → `"bounces"` tab, and `"Add anyway"` in place of `"Add as version"` — `dit-daemon`'s `renders/driver.rs` refuses `OverLimit` until the size limit is raised), `uploading` (a `Progress` line from `progress.sent` over `total` in place of decisions), `queued-offline` ("Queued", uploads when the hub is back), and `added` (muted `text-ink-soft` `"Added as version"`). A pair of formats is one card: `namesOf` writes "science123 v4.wav and .mp3", `uploadsLine` says "uploads the .wav (48 MB)" from `uploadedFile`, and a proposed pair adds "Only the largest file under your size limit is uploaded." `NotThisSet` ("Wrong set…", `not-this-set.tsx`) is a `Popover` over `otherSets`; the app has no per-set rejection, so choosing a set is `accept_render {id, session}` and the picker says so when the folder has no other set on the hub. "Not a bounce" and "Never watch …" are `reject_render` with `not-a-bounce` / `never-here`. The list uses roving `tabIndex` (the cursor kept as an id and an index so a decided card hands focus to its neighbour): `↑/↓`, `Home`/`End` move, `Y` adds, `N` is "Not a bounce", `Space` plays or pauses, and `←/→` seek ten seconds anywhere inside the active card (`inCard`). Every decision stays reachable by `Tab`.
 
 The player (`preview-player.ts`) is the retired scanner's render preview player, ported: one
 `<audio>` for the panel, `playFrom(path, 1/3)`, `seekBy`, `release`. Its source is asynchronous: `allow_media(path)`
@@ -2252,7 +2254,7 @@ and `core/machine.rs` joins them to the snapshot. The settings the config does n
   would keep it, so `adopt` also sends the daemon an `Input::AddRepo` for a path no repo is at (`ADOPT_PROBE` and the
   folder's path, the launch probe's trick): its `RepoUnreachable` answer comes after everything adopting records and
   ends the list whatever has not landed (the watcher records such a set when it settles).
-- _The set's facts_ (`readout.rs`, `reducer.rs`). The reducer reads the open set's branch through `Readout::read`
+- _The set's facts_ (`readout.rs`, `reducer/{mod,renders,adopt,push}.rs`). The reducer reads the open set's branch through `Readout::read`
   into one `SetReadout`, and `derive` turns it into the snapshot's saves (each with its `SetMeta`), the head
   commit with the hub's word on it (`HeadCommit.push`), `firstCommit` (no commit of the user's: a checkpoint is the
   app's own), `headMeta` and `latestMeta`, and `clauses` and `tracksChanged` from `Repo::diff` and `summary_clauses`,
@@ -2341,9 +2343,10 @@ before `dit_parse` and gzips after `dit_materialise`: the module has no zlib.
 
 | Export                                                                                                      | Does                                                                                              |
 | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `dit_abi_version() -> u32`                                                                                  | `ABI_VERSION` (2); changes with any export's name, signature or meaning                           |
+| `dit_abi_version() -> u32`                                                                                  | `ABI_VERSION` (3); changes with any export's name, signature or meaning                           |
+| `dit_daw_index(name, len) -> i32`                                                                           | registry index for a UTF-8 DAW id (e.g. `"ableton"`), or -1 and error 4 when unknown              |
 | `dit_last_error() -> u32`                                                                                   | the code the most recent export recorded                                                          |
-| `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)`                                                       | host-filled memory; `dit_alloc(0)` or an impossible size is null and error 4                      |
+| `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)`                                                       | host-filled memory (`dit_free` preserves `LAST_ERROR`); `dit_alloc(0)` is null and error 4        |
 | `dit_parse(daw, xml, len) -> u32`                                                                           | the `SetMeta` JSON (`serde_json::to_vec`) of a decoded document, as a handle                      |
 | `dit_materialise(daw, pack, len, tree, side) -> u32`                                                        | the document bytes of a stored save, as a handle                                                  |
 | `dit_deep_diff(daw, pack, pack_len, from_tree, to_tree, from_meta, ..., to_meta, ..., samples, ...) -> u32` | structured `DeepDiff` JSON from a Text-leaf-only pack (Tree + Text leaves; no Blobs), as a handle |

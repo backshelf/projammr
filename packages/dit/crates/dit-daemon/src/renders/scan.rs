@@ -324,11 +324,10 @@ pub fn scan_dir(
             options.dir.display()
         ));
     }
-    let ledger = options
-        .ledger_path
-        .as_deref()
-        .and_then(|path| Ledger::load(path).ok())
-        .unwrap_or_default();
+    let ledger = match options.ledger_path.as_deref() {
+        Some(path) => Ledger::load(path).map_err(|error| error.to_string())?,
+        None => Ledger::default(),
+    };
     let managed: Vec<&str> = options
         .managed_subfolders
         .iter()
@@ -378,7 +377,21 @@ pub fn scan_dir(
             unmatched_renders += 1;
             continue;
         };
-        if ledger.is_rejected(&fp) {
+        let mut rejected = ledger.is_rejected(&fp);
+        if !rejected {
+            for (file_index, file) in render.files.iter().enumerate() {
+                if file_index == chosen_index {
+                    continue;
+                }
+                if let Ok(other_fp) = fingerprint(&file.path)
+                    && ledger.is_rejected(&other_fp)
+                {
+                    rejected = true;
+                    break;
+                }
+            }
+        }
+        if rejected {
             unmatched_renders += 1;
             continue;
         }
@@ -701,5 +714,92 @@ mod tests {
         assert_eq!(applied.matches[0].status, ScanMatchStatus::Uploaded);
         assert_eq!(applied.matches[0].asset_id, Some(88));
         assert_eq!(applied.matches[0].track_audio_id, Some(601));
+    }
+
+    #[test]
+    fn scan_dir_fails_on_corrupt_ledger_and_skips_pair_when_non_chosen_file_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let bounces = dir.path().join("Bounces");
+        let project = dir.path().join("Canopy Project");
+        fs::create_dir_all(&project).unwrap();
+
+        let wav = bounces.join("Canopy v2.wav");
+        let mp3 = bounces.join("Canopy v2.mp3");
+        write_wav(&wav, 120, 1_700_000_100);
+        fs::write(&mp3, vec![0xFFu8; 40]).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&mp3)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_105))
+            .unwrap();
+
+        let sets = vec![SetRef {
+            session_id: 5,
+            set_path: project.join("Canopy.als"),
+            project_folder: Some(project.clone()),
+            save_times_ms: vec![1_700_000_000_000],
+        }];
+        let server = MockServer::route(|req| match (req.method.as_str(), req.path_only()) {
+            ("GET", "/api/sessions/5") => Reply::json(
+                200,
+                r#"{"id":5,"projectId":3,"track":{"id":9,"title":"Canopy"}}"#,
+            ),
+            other => panic!("unexpected request {other:?}"),
+        });
+        let remote = remote_to(&server);
+
+        // 1. Corrupt existing renders.json must return Err instead of silently resetting rejections.
+        let corrupt_ledger = dir.path().join("corrupt-renders.json");
+        fs::write(&corrupt_ledger, b"{not valid json").unwrap();
+        let err = scan_dir(
+            &remote,
+            &sets,
+            &ScanOptions {
+                dir: bounces.clone(),
+                apply: false,
+                min_confidence: super::super::score::ASK_CONFIDENCE,
+                max_upload_mb: 0,
+                export_dirs: vec![bounces.clone()],
+                excluded: Vec::new(),
+                managed_subfolders: Vec::new(),
+                ledger_path: Some(corrupt_ledger),
+                machine_name: None,
+            },
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(!err.is_empty());
+
+        // 2. Rejecting the non-chosen `.mp3` of a `.wav + .mp3` pair must skip the whole pair.
+        let mp3_fp = fingerprint(&mp3).unwrap();
+        let ledger_path = dir.path().join("renders.json");
+        Ledger::update(&ledger_path, |ledger| {
+            ledger.rejected.push(mp3_fp);
+        })
+        .unwrap();
+        let res = scan_dir(
+            &remote,
+            &sets,
+            &ScanOptions {
+                dir: bounces.clone(),
+                apply: false,
+                min_confidence: super::super::score::ASK_CONFIDENCE,
+                max_upload_mb: 0,
+                export_dirs: vec![bounces],
+                excluded: Vec::new(),
+                managed_subfolders: Vec::new(),
+                ledger_path: Some(ledger_path),
+                machine_name: None,
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(
+            res.matches.is_empty(),
+            "pair whose non-chosen file is rejected must be skipped: {:?}",
+            res.matches
+        );
+        assert_eq!(res.unmatched_renders, 1);
     }
 }

@@ -9,16 +9,21 @@
 //! The dit app's uploader and `dit renders accept` (when the app is not running) both call [`run_upload`]; the
 //! ledger's lock is what lets them share the file.
 
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use dit_core::remote::{Remote, RemoteError};
 use serde::Deserialize;
 
+use crate::fswatch::path_components;
+
 use super::ledger::{Ledger, Proposal, ProposalState};
 use super::probe::fingerprint;
 use super::rules::{Candidate, Choice, Render, upload_choice};
-use super::upload::{AcceptOutcome, accept, lookup, upload};
+use super::upload::{AcceptOutcome, accept, lookup, upload_cancellable};
 
 /// The sentence a proposal carries when its session has no track to become a version of.
 pub const NO_TRACK_MESSAGE: &str = "This session has no track yet";
@@ -237,19 +242,79 @@ fn chosen_index(proposal: &Proposal) -> Option<usize> {
 /// [`ProposalState::Added`], [`ProposalState::Proposed`] (the session has no track, or the hub refused the file),
 /// [`ProposalState::OverLimit`] (the hub's own size limit) or [`ProposalState::QueuedOffline`] (the hub could not
 /// be reached, or the sign-in is gone).
+/// In-process guard preventing two threads (for example a detached uploader from a prior
+/// hub attachment and a newly attached `Service`) from concurrently uploading the same proposal.
+struct UploadClaim {
+    key: (Vec<String>, u64),
+}
+
+type UploadClaimKey = (Vec<String>, u64);
+
+fn active_uploads() -> &'static Mutex<HashSet<UploadClaimKey>> {
+    static ACTIVE: OnceLock<Mutex<HashSet<UploadClaimKey>>> = OnceLock::new();
+    ACTIVE.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+impl UploadClaim {
+    fn try_acquire(ledger_path: &Path, id: u64) -> Option<Self> {
+        let key = (path_components(ledger_path), id);
+        let inserted = active_uploads()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key.clone());
+        if inserted {
+            Some(UploadClaim { key })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for UploadClaim {
+    fn drop(&mut self) {
+        active_uploads()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&self.key);
+    }
+}
+
 pub fn run_upload(
     remote: &Remote,
     ledger_path: &Path,
     id: u64,
     on_change: &mut dyn FnMut(&Proposal),
 ) -> UploadEnd {
+    let never = AtomicBool::new(false);
+    run_upload_cancellable(remote, ledger_path, id, &never, on_change).unwrap_or_else(|| {
+        UploadEnd::Failed {
+            message: format!("Render {id} is already being uploaded."),
+        }
+    })
+}
+
+/// Like [`run_upload`], cooperating with `cancel` and guarding against duplicate concurrent
+/// in-process uploads of the same `(ledger_path, id)`. Returns `None` when cancelled or when
+/// another in-process thread already holds the upload claim for this proposal.
+pub fn run_upload_cancellable(
+    remote: &Remote,
+    ledger_path: &Path,
+    id: u64,
+    cancel: &AtomicBool,
+    on_change: &mut dyn FnMut(&Proposal),
+) -> Option<UploadEnd> {
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let _claim = UploadClaim::try_acquire(ledger_path, id)?;
     let begun = match begin(ledger_path, id) {
         Ok(Ok(proposal)) => proposal,
-        Ok(Err(end)) | Err(end) => return end,
+        Ok(Err(end)) | Err(end) => return Some(end),
     };
     on_change(&begun);
-    match steps(remote, ledger_path, id, begun, on_change) {
-        Ok(end) => end,
+    match steps(remote, ledger_path, id, begun, cancel, on_change) {
+        Ok(end) => Some(end),
+        Err(_) if cancel.load(Ordering::SeqCst) => None,
         Err(Stop::Local(message)) => {
             if let Ok(left) = update(ledger_path, id, |proposal| {
                 proposal.state = ProposalState::Proposed;
@@ -257,7 +322,7 @@ pub fn run_upload(
             }) {
                 on_change(&left);
             }
-            UploadEnd::Failed { message }
+            Some(UploadEnd::Failed { message })
         }
         Err(Stop::Hub(error)) => {
             let (state, message, end) = classify(error);
@@ -267,7 +332,7 @@ pub fn run_upload(
             }) {
                 on_change(&left);
             }
-            end
+            Some(end)
         }
     }
 }
@@ -311,8 +376,12 @@ fn steps(
     path: &Path,
     id: u64,
     mut current: Proposal,
+    cancel: &AtomicBool,
     on_change: &mut dyn FnMut(&Proposal),
 ) -> Result<UploadEnd, Stop> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(Stop::Local("upload cancelled".to_string()));
+    }
     let session_id = current.session_id.expect("begin checked the session");
     if current.upload.asset_id.is_none() {
         let index = chosen_index(&current)
@@ -323,6 +392,9 @@ fn steps(
         let size = std::fs::metadata(&file_path).map_err(unreadable)?.len();
         let print = fingerprint(&file_path).map_err(unreadable)?;
         let facts = session_facts(remote, session_id)?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(Stop::Local("upload cancelled".to_string()));
+        }
         current = update(path, id, |proposal| {
             proposal.upload.chosen = Some(index);
             proposal.upload.total_bytes = size;
@@ -338,11 +410,12 @@ fn steps(
             Some(asset_id) => asset_id,
             None => {
                 let mut last: Option<Instant> = None;
-                upload(
+                upload_cancellable(
                     remote,
                     facts.project_id,
                     &print,
                     &file_path,
+                    cancel,
                     &mut |sent, total| {
                         let now = Instant::now();
                         let due = sent >= total
@@ -364,12 +437,18 @@ fn steps(
                 })?
             }
         };
+        if cancel.load(Ordering::SeqCst) {
+            return Err(Stop::Local("upload cancelled".to_string()));
+        }
         current = update(path, id, |proposal| {
             proposal.upload.asset_id = Some(asset_id);
             proposal.upload.sent_bytes = size;
         })
         .map_err(Stop::Local)?;
         on_change(&current);
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return Err(Stop::Local("upload cancelled".to_string()));
     }
     let asset_id = current
         .upload
@@ -896,5 +975,38 @@ mod tests {
         assert_eq!(bounced_from(&remote, 5, 500), None);
         assert_eq!(bounced_from(&remote, 5, 9_000), Some(32));
         assert_eq!(bounced_from(&remote, 5, 4_000), Some(31));
+    }
+
+    #[test]
+    fn run_upload_cancellable_aborts_on_cancel_and_blocks_duplicate_concurrent_upload() {
+        let setup = setup();
+        let (_server, hub_state, remote) = hub();
+
+        // 1. Pre-cancelled flag skips the upload cleanly without mutating state or calling hub.
+        let cancelled = AtomicBool::new(true);
+        assert_eq!(
+            run_upload_cancellable(&remote, &setup.ledger, setup.id, &cancelled, &mut |_| {}),
+            None
+        );
+        assert_eq!(setup.proposal().state, ProposalState::Proposed);
+        assert_eq!(hub_state.lock().unwrap().uploads, 0);
+
+        // 2. While one upload claim is held for `(ledger, id)`, a concurrent attempt returns None
+        //    instead of double-uploading the proposal.
+        let claim = UploadClaim::try_acquire(&setup.ledger, setup.id).expect("first claim");
+        let active = AtomicBool::new(false);
+        assert_eq!(
+            run_upload_cancellable(&remote, &setup.ledger, setup.id, &active, &mut |_| {}),
+            None
+        );
+        assert_eq!(hub_state.lock().unwrap().uploads, 0);
+        drop(claim);
+
+        // Once the claim drops, the upload completes normally.
+        assert_eq!(
+            run_upload_cancellable(&remote, &setup.ledger, setup.id, &active, &mut |_| {}),
+            Some(UploadEnd::Added)
+        );
+        assert_eq!(hub_state.lock().unwrap().uploads, 1);
     }
 }

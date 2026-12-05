@@ -182,6 +182,7 @@ fn restore_into_open_repo(
     prior_requests: usize,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Restored, RestoreError> {
+    repo.check_no_operation_in_progress()?;
     let branch = resolve_branch_name(repo, set_id, &view.hash, name)?;
 
     let mut extra_fetched = 0;

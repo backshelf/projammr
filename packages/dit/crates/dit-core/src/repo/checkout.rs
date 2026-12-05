@@ -98,6 +98,7 @@ impl Repo {
         name: &str,
     ) -> Result<PathBuf, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         check_branch_name(name)?;
         // Refs and logs are files named after the branch, and macOS and
         // Windows compare file names without case: `Main` would be `main`.
@@ -138,6 +139,16 @@ impl Repo {
 /// Writes `bytes` to a file that must not exist yet, creating any missing
 /// parent directories. A half-written file is removed again.
 pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), RepoError> {
+    write_new_file_with(path, |file| file.write_all(bytes).map_err(io_error))
+}
+
+/// Streams content into a file that must not exist yet, creating any missing
+/// parent directories, syncing the file and its parent directory, and removing
+/// any half-written file on error.
+pub(crate) fn write_new_file_with(
+    path: &Path,
+    write_fn: impl FnOnce(&mut fs::File) -> Result<(), RepoError>,
+) -> Result<(), RepoError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -151,10 +162,15 @@ pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), RepoError>
             io::ErrorKind::AlreadyExists => RepoError::BranchFileExists(path.to_path_buf()),
             _ => io_error(error),
         })?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    let written = write_fn(&mut file).and_then(|()| file.sync_all().map_err(io_error));
     if let Err(error) = written {
         let _ = fs::remove_file(path);
-        return Err(io_error(error));
+        return Err(error);
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        crate::atomic::sync_dir(parent).map_err(io_error)?;
     }
     Ok(())
 }

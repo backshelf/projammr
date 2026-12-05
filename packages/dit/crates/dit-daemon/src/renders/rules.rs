@@ -320,24 +320,42 @@ pub fn upload_choice(render: &Render, max_upload_mb: u64) -> Choice {
 /// they chain however long the export takes. Each batch lists indices into `renders` in ascending order; batches
 /// come ordered by their earliest render. A render is in at most one batch.
 pub fn batches(renders: &[Render]) -> Vec<Vec<usize>> {
-    let mut by_time: Vec<(i64, usize)> = renders
-        .iter()
-        .enumerate()
-        .map(|(index, render)| (render.mtime_ms(), index))
-        .collect();
-    by_time.sort();
+    let mut by_folder: BTreeMap<Vec<String>, Vec<(i64, usize)>> = BTreeMap::new();
+    for (index, render) in renders.iter().enumerate() {
+        let folder = render
+            .files
+            .first()
+            .and_then(|file| file.path.parent())
+            .map(folded)
+            .unwrap_or_default();
+        by_folder
+            .entry(folder)
+            .or_default()
+            .push((render.mtime_ms(), index));
+    }
 
     let mut found = Vec::new();
-    let mut run: Vec<(i64, usize)> = Vec::new();
-    for entry in by_time {
-        if let Some((last, _)) = run.last()
-            && entry.0 - last > BATCH_WINDOW_MS
-        {
-            close_run(&mut run, &mut found);
+    for mut by_time in by_folder.into_values() {
+        by_time.sort();
+        let mut run: Vec<(i64, usize)> = Vec::new();
+        for entry in by_time {
+            if let Some((last, _)) = run.last()
+                && entry.0 - last > BATCH_WINDOW_MS
+            {
+                close_run(&mut run, &mut found);
+            }
+            run.push(entry);
         }
-        run.push(entry);
+        close_run(&mut run, &mut found);
     }
-    close_run(&mut run, &mut found);
+    found.sort_by_key(|batch| {
+        let earliest = batch
+            .iter()
+            .map(|&index| renders[index].mtime_ms())
+            .min()
+            .unwrap_or(i64::MAX);
+        (earliest, batch.first().copied().unwrap_or(usize::MAX))
+    });
     found
 }
 
@@ -892,5 +910,40 @@ mod tests {
                 Path::new(r"C:\Users\me\AppData\Local\Temp\work\AppData\Mix.wav")
             ));
         }
+    }
+
+    #[test]
+    fn batches_are_partitioned_by_parent_folder() {
+        let mk = |path: &str, mtime_ms: i64| Render {
+            name: Path::new(path)
+                .file_stem()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            files: vec![Candidate {
+                path: PathBuf::from(path),
+                size: 1000,
+                mtime_ms,
+            }],
+        };
+        // Three unrelated projects synced within 10s must NOT be grouped into one stem batch.
+        let cross_folder = vec![
+            mk("/music/Project A/Mix.wav", 10_000),
+            mk("/music/Project B/Mix.wav", 15_000),
+            mk("/music/Project C/Mix.wav", 20_000),
+        ];
+        assert!(
+            batches(&cross_folder).is_empty(),
+            "renders in different folders must not form a stem batch"
+        );
+
+        // Three stems in the same folder within 10s DO form a stem batch.
+        let same_folder = vec![
+            mk("/music/Project A/Drums.wav", 10_000),
+            mk("/music/Project B/Other.wav", 12_000),
+            mk("/music/Project A/Bass.wav", 15_000),
+            mk("/music/Project A/Synth.wav", 20_000),
+        ];
+        assert_eq!(batches(&same_folder), vec![vec![0, 2, 3]]);
     }
 }

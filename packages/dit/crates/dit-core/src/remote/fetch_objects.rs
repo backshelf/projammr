@@ -6,7 +6,7 @@
 //! SHA-256 content address before anything is persisted, and walks commit
 //! lineages and save trees in minimal layered rounds.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 
 use serde::Serialize;
@@ -280,6 +280,7 @@ impl<'a> ObjectFetcher<'a> {
         let mut pending_docs: Vec<ObjectId> = Vec::new();
         let mut pending_leaves: Vec<ObjectId> = Vec::new();
         let mut pending_chunks: Vec<ObjectId> = Vec::new();
+        let mut visited_commits: HashSet<ObjectId> = HashSet::new();
 
         loop {
             let mut wanted = Vec::new();
@@ -292,15 +293,18 @@ impl<'a> ObjectFetcher<'a> {
                 self.fetch_required(&wanted)?;
             }
 
-            // Follow any commit parents or saves not yet fetched.
+            // Follow both `parent` and `merge_parent` edges plus any unfetched saves.
             let mut next_commits = Vec::new();
             let mut next_saves = Vec::new();
             for id in &commits {
+                if !visited_commits.insert(*id) {
+                    continue;
+                }
                 let commit = self.read_commit(id)?;
-                if let Some(parent) = commit.parent
-                    && !self.contains(&parent)
-                {
-                    next_commits.push(parent);
+                for parent in commit.parent.into_iter().chain(commit.merge_parent) {
+                    if !visited_commits.contains(&parent) && !self.contains(&parent) {
+                        next_commits.push(parent);
+                    }
                 }
                 if !self.contains(&commit.save) {
                     next_saves.push(commit.save);
@@ -408,14 +412,14 @@ impl<'a> ObjectFetcher<'a> {
     }
 
     /// Queries `GET /sessions/:id/commits` (paginating via `before` when full
-    /// pages come back) and walks ancestor links from `tips` back to commits
-    /// already present locally.
+    /// pages come back) and walks ancestor links (both `parent` and
+    /// `merge_parent`) from `tips` back to commits already present locally.
     fn learn_ancestors(
         &self,
         session_id: i64,
         tips: &[ObjectId],
     ) -> Result<Vec<(ObjectId, Option<ObjectId>)>, FetchError> {
-        let mut by_hash: HashMap<ObjectId, (Option<ObjectId>, Option<ObjectId>)> = HashMap::new();
+        let mut by_hash: HashMap<ObjectId, CommitAncestry> = HashMap::new();
         let mut before: Option<i64> = None;
         for _ in 0..MAX_HISTORY_PAGES {
             let rows = hub::list_session_commits(
@@ -430,8 +434,19 @@ impl<'a> ObjectFetcher<'a> {
             for row in rows {
                 if let Ok(id) = row.hash.parse() {
                     let parent = row.parent_hash.as_deref().and_then(|p| p.parse().ok());
+                    let merge_parent = row
+                        .merge_parent_hash
+                        .as_deref()
+                        .and_then(|p| p.parse().ok());
                     let save = row.save_hash.as_deref().and_then(|s| s.parse().ok());
-                    by_hash.insert(id, (parent, save));
+                    by_hash.insert(
+                        id,
+                        CommitAncestry {
+                            parent,
+                            merge_parent,
+                            save,
+                        },
+                    );
                 }
             }
             if count < HISTORY_PAGE {
@@ -444,44 +459,61 @@ impl<'a> ObjectFetcher<'a> {
                 break;
             }
             before = Some(next_before);
-            // Stop paginating once every tip's chain already reaches root or a stored commit.
+            // Stop paginating once every tip's DAG reaches root or stored commits.
             if all_tips_resolved(tips, &by_hash, self.store) {
                 break;
             }
         }
 
+        // Iterative 3-color DFS over the DAG so merge diamonds are visited once
+        // without false-positive cycle errors while true cycles are rejected.
         let mut out = Vec::new();
         let mut emitted = HashSet::new();
+        let mut in_stack = HashSet::new();
+        let mut done = HashSet::new();
+        let mut stack: Vec<(ObjectId, bool)> = Vec::new();
         for &tip in tips {
-            let mut visited = HashSet::new();
-            visited.insert(tip);
-            let mut at = tip;
-            if let Some((_, save)) = by_hash.get(&at)
-                && emitted.insert(at)
-            {
-                out.push((at, *save));
+            if done.contains(&tip) || self.store.is_some_and(|s| s.contains(&tip)) {
+                continue;
             }
-            while let Some((Some(parent), _)) = by_hash.get(&at) {
-                if !visited.insert(*parent) {
+            stack.push((tip, false));
+            while let Some((node, exiting)) = stack.pop() {
+                if exiting {
+                    in_stack.remove(&node);
+                    done.insert(node);
+                    continue;
+                }
+                if done.contains(&node) {
+                    continue;
+                }
+                if !in_stack.insert(node) {
                     return Err(FetchError::BadAnswer(
                         "commit history contains a cycle".to_string(),
                     ));
                 }
-                if self.store.is_some_and(|s| s.contains(parent)) {
-                    break;
+                stack.push((node, true));
+                let Some(info) = by_hash.get(&node) else {
+                    continue;
+                };
+                if emitted.insert(node) {
+                    out.push((node, info.save));
                 }
-                match by_hash.get(parent) {
-                    Some((_, save)) => {
-                        if emitted.insert(*parent) {
-                            out.push((*parent, *save));
-                        }
-                        at = *parent;
+                for parent in info.parent.into_iter().chain(info.merge_parent) {
+                    if in_stack.contains(&parent) {
+                        return Err(FetchError::BadAnswer(
+                            "commit history contains a cycle".to_string(),
+                        ));
                     }
-                    None => {
-                        if emitted.insert(*parent) {
-                            out.push((*parent, None));
+                    if done.contains(&parent) || self.store.is_some_and(|s| s.contains(&parent)) {
+                        continue;
+                    }
+                    if by_hash.contains_key(&parent) {
+                        stack.push((parent, false));
+                    } else {
+                        if emitted.insert(parent) {
+                            out.push((parent, None));
                         }
-                        break;
+                        done.insert(parent);
                     }
                 }
             }
@@ -498,26 +530,36 @@ impl<'a> ObjectFetcher<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct CommitAncestry {
+    parent: Option<ObjectId>,
+    merge_parent: Option<ObjectId>,
+    save: Option<ObjectId>,
+}
+
 fn all_tips_resolved(
     tips: &[ObjectId],
-    by_hash: &HashMap<ObjectId, (Option<ObjectId>, Option<ObjectId>)>,
+    by_hash: &HashMap<ObjectId, CommitAncestry>,
     store: Option<&Store>,
 ) -> bool {
-    for &tip in tips {
-        let mut at = tip;
-        let mut seen = HashSet::new();
-        loop {
-            if !seen.insert(at) {
-                return true;
+    let mut visited = HashSet::new();
+    let mut queue: VecDeque<ObjectId> = tips.iter().copied().collect();
+    while let Some(at) = queue.pop_front() {
+        if !visited.insert(at) {
+            continue;
+        }
+        if store.is_some_and(|s| s.contains(&at)) {
+            continue;
+        }
+        match by_hash.get(&at) {
+            Some(info) => {
+                for parent in info.parent.into_iter().chain(info.merge_parent) {
+                    if !visited.contains(&parent) {
+                        queue.push_back(parent);
+                    }
+                }
             }
-            if store.is_some_and(|s| s.contains(&at)) {
-                break;
-            }
-            match by_hash.get(&at) {
-                Some((Some(parent), _)) => at = *parent,
-                Some((None, _)) => break,
-                None => return false,
-            }
+            None => return false,
         }
     }
     true
@@ -561,10 +603,13 @@ pub(super) fn read_records(
         let id = ObjectId::from_bytes(header[..32].try_into().expect("32 bytes"));
         let kind_byte = header[32];
         let length = u32::from_le_bytes(header[33..37].try_into().expect("4 bytes")) as usize;
+        let end = RECORD_HEADER
+            .checked_add(length)
+            .ok_or_else(|| bad("an answer with an overflowing record length"))?;
         let frame = rest
-            .get(RECORD_HEADER..RECORD_HEADER + length)
+            .get(RECORD_HEADER..end)
             .ok_or_else(|| bad("an answer that stops short of a frame"))?;
-        rest = &rest[RECORD_HEADER + length..];
+        rest = &rest[end..];
         if !wanted.remove(&id) {
             return Err(FetchError::BadAnswer(format!(
                 "object {id}, which was not asked for or came twice"
@@ -602,4 +647,22 @@ fn open_frame(id: &ObjectId, kind_byte: u8, frame: &[u8]) -> Result<Object, Fetc
         return Err(FetchError::Store(StoreError::Corrupt(*id)));
     }
     Ok((kind, content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_records_rejects_u32_max_record_length_without_overflow() {
+        let id = ObjectId::of(ObjectKind::Blob, b"x");
+        let mut raw = Vec::with_capacity(RECORD_HEADER);
+        raw.extend_from_slice(id.as_bytes());
+        raw.push(ObjectKind::Blob.as_byte());
+        raw.extend_from_slice(&u32::MAX.to_le_bytes());
+
+        let mut objects = HashMap::new();
+        let err = read_records(&raw, &[id], &mut objects).unwrap_err();
+        assert!(matches!(err, FetchError::BadAnswer(_)), "{err:?}");
+    }
 }

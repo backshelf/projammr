@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use dit_core::remote::{self, NOT_REGISTERED_CODE, Remote, RemoteError, SetAdoption, SetTarget};
-use dit_core::repo::{PushedSet, RemoteBinding};
+use dit_core::remote::{self, Remote, SetAdoption, SetTarget};
+use dit_core::repo::RemoteBinding;
 use dit_core::{Repo, RepoList};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::commands::{CliError, open, record, resolve, working_files};
 use crate::context::Context;
@@ -228,53 +228,6 @@ fn adopt_standalone(
     set_id: &str,
     main_rel: &str,
 ) -> Result<SetAdoption, CliError> {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Body<'a> {
-        dit_set_id: &'a str,
-        file_name: &'a str,
-        local_path: &'a str,
-        local_filepath: &'a str,
-    }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Adopted {
-        session_id: i64,
-    }
-
-    let file_name = main_rel.rsplit('/').next().unwrap_or(main_rel);
-    let local_path = repo.root().to_string_lossy();
-    let local_filepath = repo.root().join(main_rel).to_string_lossy().into_owned();
-    let path = format!("/repos/{}/sets", binding.repo);
-    match remote.post::<Adopted>(
-        &path,
-        &Body {
-            dit_set_id: set_id,
-            file_name,
-            local_path: local_path.as_ref(),
-            local_filepath: &local_filepath,
-        },
-    ) {
-        Ok(adopted) => {
-            repo.write_pushed(
-                set_id,
-                &PushedSet {
-                    instance: binding.instance.clone(),
-                    repo_id: binding.repo,
-                    session_id: adopted.session_id,
-                    branches: Default::default(),
-                },
-            )?;
-            Ok(SetAdoption::Adopted {
-                session_id: adopted.session_id,
-            })
-        }
-        Err(RemoteError::Refused {
-            status: 409,
-            code,
-            message,
-            ..
-        }) if code.as_deref() != Some(NOT_REGISTERED_CODE) => Ok(SetAdoption::Taken { message }),
-        Err(error) => Err(CliError(error.to_string())),
-    }
+    remote::adopt_standalone_set(repo, remote, binding, set_id, main_rel)
+        .map_err(|error| CliError(error.to_string()))
 }

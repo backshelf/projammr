@@ -91,7 +91,7 @@ impl MockHubState {
             let mut seen_commits = HashSet::new();
 
             for info in repo.list_branches(&set_id).unwrap() {
-                let history = repo.history(&set_id, &info.name).unwrap();
+                let history = repo.history_dag(&set_id, &info.name).unwrap();
                 let mut tip_id = 0;
                 let mut tip_msg = String::new();
                 for entry in &history {
@@ -106,6 +106,7 @@ impl MockHubState {
                             "id": cid,
                             "hash": entry.id.to_string(),
                             "parentHash": entry.commit.parent.map(|p| p.to_string()),
+                            "mergeParentHash": entry.commit.merge_parent.map(|p| p.to_string()),
                             "saveHash": entry.commit.save.to_string(),
                             "branch": entry.commit.branch,
                             "message": entry.commit.message,
@@ -120,6 +121,7 @@ impl MockHubState {
                             "id": cid,
                             "hash": entry.id.to_string(),
                             "parentHash": entry.commit.parent.map(|p| p.to_string()),
+                            "mergeParentHash": entry.commit.merge_parent.map(|p| p.to_string()),
                             "saveHash": entry.commit.save.to_string(),
                             "message": entry.commit.message,
                             "kind": entry.commit.kind,
@@ -408,7 +410,13 @@ fn clone_materialises_sets_branches_and_pushed_samples_skips_managed_and_refuses
     assert_eq!(cloned.read_remote_ref(&set, "alt").unwrap(), Some(c_alt));
     assert!(!cloned.working_changed(&set, "main").unwrap());
     assert!(!cloned.working_changed(&set, "alt").unwrap());
-    assert!(pending(&cloned, None).unwrap().is_empty());
+    let pushed = cloned.pushed(&set).unwrap().unwrap();
+    // `alt` has no missing samples, so its samples cursor advances; `main` is
+    // missing `unpushed.wav` on the hub, so its samples cursor stays unset.
+    assert_eq!(pushed.branches["alt"].samples, Some(c_alt));
+    assert_eq!(pushed.branches["main"].samples, None);
+    let pending_items = pending(&cloned, None).unwrap();
+    assert!(pending_items.iter().all(|p| p.saves == 0 && p.commits == 0));
 
     // Pushed sample materialised; unpushed sample skipped gracefully.
     assert_eq!(
@@ -1056,4 +1064,584 @@ fn clone_paginates_session_commits_using_tail_row_id_when_ids_are_out_of_order()
         history.iter().map(|h| h.id).collect::<Vec<_>>(),
         vec![c3, c2, c1]
     );
+}
+
+fn make_merge_commit(
+    repo: &Repo,
+    set: &str,
+    branch: &str,
+    parent: ObjectId,
+    merge_parent: ObjectId,
+    body: &str,
+) -> ObjectId {
+    let merge_save = save_main(repo, &xml(1, 2, body));
+    let parent_commit = repo.read_commit(&parent).unwrap();
+    let merge_commit = crate::Commit {
+        set_id: set.to_string(),
+        branch: branch.to_string(),
+        save: merge_save,
+        parent: Some(parent),
+        merge_parent: Some(merge_parent),
+        message: "Merge feature into main".into(),
+        author: "Ada".into(),
+        kind: crate::CommitKind::User,
+        at: parent_commit.at + 10,
+    };
+    let merge_id = repo
+        .store()
+        .put(
+            crate::store::ObjectKind::Commit,
+            &serde_json::to_vec(&merge_commit).unwrap(),
+        )
+        .unwrap();
+    repo.write_ref(set, branch, &merge_id).unwrap();
+    merge_id
+}
+
+#[test]
+fn clone_and_restore_fetch_merge_parent_chains_when_source_branch_deleted() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "base"));
+    let set = set_id(&src);
+    let base = user_commit(&src, &set, "main", "base");
+
+    // Diverge a feature branch with two commits.
+    let feat_file = src.checkout_new_branch(&base, "feature").unwrap();
+    write_set(&feat_file, &xml(1, 2, "feat1"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat1 = user_commit(&src, &set, "feature", "feat1");
+    write_set(&feat_file, &xml(1, 2, "feat2"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat2 = user_commit(&src, &set, "feature", "feat2");
+
+    // Advance main, merge feature (2-parent commit), then delete feature branch.
+    save_main(&src, &xml(1, 2, "main1"));
+    let main1 = user_commit(&src, &set, "main", "main1");
+    let merged_id = make_merge_commit(&src, &set, "main", main1, feat2, "merged");
+    src.delete_branch(&set, "feature", true, |_| false).unwrap();
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Merge Song")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    // 1. Clone: must bring over feat1, feat2, and their saves even though feature branch is gone.
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Merge Song");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+
+    let cloned = Repo::open(&target, &registry()).unwrap();
+    let dag = cloned.history_dag(&set, "main").unwrap();
+    let dag_ids: HashSet<ObjectId> = dag.iter().map(|e| e.id).collect();
+    assert!(dag_ids.contains(&merged_id));
+    assert!(dag_ids.contains(&main1));
+    assert!(dag_ids.contains(&feat2));
+    assert!(dag_ids.contains(&feat1));
+    assert!(dag_ids.contains(&base));
+    assert_eq!(cloned.find_lca(&merged_id, &feat2).unwrap(), feat2);
+    assert_eq!(cloned.find_lca(&main1, &feat2).unwrap(), base);
+
+    // 2. Restore of the merge commit into a second fresh destination also brings both parent chains.
+    let merge_hub_id = state
+        .lock()
+        .unwrap()
+        .commit_records
+        .values()
+        .find(|rec| rec["hash"] == merged_id.to_string())
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let dst2 = tempfile::tempdir().unwrap();
+    let target2 = dst2.path().join("Restored");
+    let restored = restore_into(
+        &target2,
+        &TEST_DAW,
+        &remote,
+        merge_hub_id,
+        Some("restored"),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(restored.commit, merged_id);
+    let restored_repo = Repo::open(&target2, &registry()).unwrap();
+    let restored_dag = restored_repo.history_dag(&set, "restored").unwrap();
+    let restored_ids: HashSet<ObjectId> = restored_dag.iter().map(|e| e.id).collect();
+    assert!(restored_ids.contains(&feat1));
+    assert!(restored_ids.contains(&feat2));
+}
+
+#[test]
+fn pull_fast_forwards_when_local_head_is_ancestor_via_merge_parent() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "base"));
+    let set = set_id(&src);
+    let base = user_commit(&src, &set, "main", "base");
+
+    // Create feature commit `feat` off base.
+    let feat_file = src.checkout_new_branch(&base, "feature").unwrap();
+    write_set(&feat_file, &xml(1, 2, "feat"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat = user_commit(&src, &set, "feature", "feat");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Pull Merge")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Pull Merge");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+
+    // On local clone, fast-forward main to `feat` so local main == `feat`.
+    let local = Repo::open(&target, &registry()).unwrap();
+    match local
+        .merge(&set, "main", "feature", "me", |_| false)
+        .unwrap()
+    {
+        crate::MergeResult::FastForward { head } => assert_eq!(head, feat),
+        other => panic!("expected FastForward, got {other:?}"),
+    }
+
+    // Upstream: advance main to main1, then merge feature -> merge_commit(parent=main1, merge_parent=feat).
+    save_main(&src, &xml(1, 2, "main1"));
+    let main1 = user_commit(&src, &set, "main", "main1");
+    let merge_commit = make_merge_commit(&src, &set, "main", main1, feat, "merged");
+    state.lock().unwrap().sync_from_repo(&src);
+
+    // Local main is `feat`, which is an ancestor of `merge_commit` ONLY via `merge_parent`.
+    // Pull must recognize it as a FastForward, NOT Diverged!
+    let report = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    let main_outcome = report
+        .outcomes
+        .iter()
+        .find(|o| matches!(o, PullOutcome::FastForwarded { branch, .. } if branch == "main"));
+    assert!(
+        main_outcome.is_some(),
+        "expected FastForwarded on main, got {:?}",
+        report.outcomes
+    );
+    assert_eq!(local.read_ref(&set, "main").unwrap(), Some(merge_commit));
+    assert!(local.read_commit(&main1).is_ok());
+}
+
+#[test]
+fn clone_paginates_until_merge_parent_chain_is_resolved() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "base"));
+    let set = set_id(&src);
+    let base = user_commit(&src, &set, "main", "base");
+
+    let feat_file = src.checkout_new_branch(&base, "feature").unwrap();
+    write_set(&feat_file, &xml(1, 2, "feat1"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat1 = user_commit(&src, &set, "feature", "feat1");
+    write_set(&feat_file, &xml(1, 2, "feat2"));
+    src.record_save(&feat_file).unwrap().unwrap();
+    let feat2 = user_commit(&src, &set, "feature", "feat2");
+
+    save_main(&src, &xml(1, 2, "main1"));
+    let main1 = user_commit(&src, &set, "main", "main1");
+    let merged = make_merge_commit(&src, &set, "main", main1, feat2, "merged");
+
+    let s_base = src.read_commit(&base).unwrap().save;
+    let s_feat1 = src.read_commit(&feat1).unwrap().save;
+    let s_feat2 = src.read_commit(&feat2).unwrap().save;
+    let s_main1 = src.read_commit(&main1).unwrap().save;
+    let s_merged = src.read_commit(&merged).unwrap().save;
+
+    // Page 1 has 500 rows: `merged`, `main1`, `base` (so first-parent chain is fully resolved
+    // on page 1!), plus `feat2` whose parent `feat1` sits on page 2.
+    let mut page1 = vec![
+        json!({
+            "id": 1500, "hash": merged.to_string(),
+            "parentHash": main1.to_string(), "mergeParentHash": feat2.to_string(),
+            "saveHash": s_merged.to_string(), "branch": "main",
+            "message": "merge", "kind": "user", "committedAt": "2026-11-29T05:00:00.000Z"
+        }),
+        json!({
+            "id": 1499, "hash": main1.to_string(),
+            "parentHash": base.to_string(),
+            "saveHash": s_main1.to_string(), "branch": "main",
+            "message": "main1", "kind": "user", "committedAt": "2026-11-29T04:00:00.000Z"
+        }),
+        json!({
+            "id": 1498, "hash": base.to_string(),
+            "parentHash": Value::Null,
+            "saveHash": s_base.to_string(), "branch": "main",
+            "message": "base", "kind": "user", "committedAt": "2026-11-29T01:00:00.000Z"
+        }),
+        json!({
+            "id": 1497, "hash": feat2.to_string(),
+            "parentHash": feat1.to_string(),
+            "saveHash": s_feat2.to_string(), "branch": "feature",
+            "message": "feat2", "kind": "user", "committedAt": "2026-11-29T03:00:00.000Z"
+        }),
+    ];
+    for filler_id in (1001..=1496).rev() {
+        page1.push(json!({
+            "id": filler_id, "hash": format!("{filler_id:064x}"),
+            "parentHash": Value::Null, "saveHash": Value::Null, "branch": "other",
+            "message": "filler", "kind": "user", "committedAt": "2026-11-29T00:00:00.000Z"
+        }));
+    }
+    assert_eq!(page1.len(), 500);
+    let page2 = vec![json!({
+        "id": 900, "hash": feat1.to_string(),
+        "parentHash": base.to_string(),
+        "saveHash": s_feat1.to_string(), "branch": "feature",
+        "message": "feat1", "kind": "user", "committedAt": "2026-11-29T02:00:00.000Z"
+    })];
+
+    let store = src.store().clone();
+    let set_clone = set.clone();
+    let server = MockServer::route(move |req| {
+        match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/repos/7") => Reply::json(
+            200,
+            json!({
+                "id": REPO_ID, "projectId": PROJECT_ID, "name": "Paged Merge",
+                "pushSamples": false, "pushSamplesForced": false,
+                "sets": [{
+                    "ditSetId": set_clone, "sessionId": 78, "sessionName": "Song",
+                    "relativePath": "Song.tset", "currentBranch": "main",
+                    "branches": [{
+                        "name": "main", "headCommitHash": merged.to_string(),
+                        "saveHash": s_merged.to_string(),
+                        "tip": { "commitId": 1500, "message": "merge", "committedAt": "2026-11-29T05:00:00.000Z" }
+                    }]
+                }]
+            })
+            .to_string(),
+        ),
+        ("GET", "/api/sessions/78/commits") => {
+            if req.path.contains("before=1001") {
+                Reply::json(200, json!(page2).to_string())
+            } else if !req.path.contains("before=") {
+                Reply::json(200, json!(page1).to_string())
+            } else {
+                Reply::json(400, json!({"error": req.path}).to_string())
+            }
+        }
+        ("POST", "/api/repos/7/objects/fetch") => {
+            let body = req.json();
+            let mut out = Vec::new();
+            for h in body["hashes"].as_array().unwrap() {
+                let id: ObjectId = h.as_str().unwrap().parse().unwrap();
+                let (kind, _) = store.get(&id).unwrap();
+                let frame = store.raw(&id).unwrap();
+                out.extend_from_slice(id.as_bytes());
+                out.push(kind.as_byte());
+                out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                out.extend_from_slice(&frame);
+            }
+            Reply::bytes(200, out)
+        }
+        _ => Reply::json(404, json!({"error": req.path}).to_string()),
+    }
+    });
+
+    let remote = remote_to(&server);
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Paged Merge");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+
+    // Must have paginated to page 2 because feat2 -> feat1 wasn't resolved on page 1.
+    let commit_queries: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| r.path_only() == "/api/sessions/78/commits")
+        .map(|r| r.path.clone())
+        .collect();
+    assert_eq!(
+        commit_queries,
+        vec![
+            "/api/sessions/78/commits?limit=500",
+            "/api/sessions/78/commits?limit=500&before=1001",
+        ]
+    );
+    let cloned = Repo::open(&target, &registry()).unwrap();
+    let dag = cloned.history_dag(&set, "main").unwrap();
+    assert!(dag.iter().any(|e| e.id == feat1));
+}
+
+#[test]
+fn pull_and_restore_fail_while_merge_or_rebase_is_in_progress() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "v1"));
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "v1");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Guarded")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Guarded");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    let local = Repo::open(&target, &registry()).unwrap();
+    let commit_hub_id = *state.lock().unwrap().commit_records.keys().next().unwrap();
+
+    // Simulate paused MERGE_STATE.
+    let merge_state = local.root().join(".dit/MERGE_STATE");
+    fs::write(&merge_state, "{}").unwrap();
+    assert!(matches!(
+        pull(
+            &local,
+            &remote,
+            &PullOptions::default(),
+            |_| false,
+            &mut |_| {}
+        )
+        .unwrap_err(),
+        SyncError::Repo(crate::RepoError::MergeInProgress)
+    ));
+    assert!(matches!(
+        super::restore::restore(
+            &[local.root().to_path_buf()],
+            &registry(),
+            &remote,
+            commit_hub_id,
+            Some("r1"),
+            &mut |_| {},
+        )
+        .unwrap_err(),
+        RestoreError::Repo(crate::RepoError::MergeInProgress)
+    ));
+    fs::remove_file(&merge_state).unwrap();
+
+    // Simulate paused REBASE_STATE.
+    let rebase_state = local.root().join(".dit/REBASE_STATE");
+    fs::write(&rebase_state, "{}").unwrap();
+    assert!(matches!(
+        pull(
+            &local,
+            &remote,
+            &PullOptions::default(),
+            |_| false,
+            &mut |_| {}
+        )
+        .unwrap_err(),
+        SyncError::Repo(crate::RepoError::RebaseInProgress)
+    ));
+    assert!(matches!(
+        super::restore::restore(
+            &[local.root().to_path_buf()],
+            &registry(),
+            &remote,
+            commit_hub_id,
+            Some("r2"),
+            &mut |_| {},
+        )
+        .unwrap_err(),
+        RestoreError::Repo(crate::RepoError::RebaseInProgress)
+    ));
+}
+
+#[test]
+fn pull_streams_chunked_samples_and_refuses_symlinked_samples_escape() {
+    let (_src_root, src) = repo();
+    let samples_dir = src.root().join("Samples/Imported");
+    fs::create_dir_all(&samples_dir).unwrap();
+    // > 300 KiB payload so Store::put_leaf splits it into multiple CDC chunks.
+    let big_sample: Vec<u8> = (0usize..(320 * 1024))
+        .map(|i| ((i.wrapping_mul(31) ^ (i >> 5)) & 0xff) as u8)
+        .collect();
+    fs::write(samples_dir.join("stem.wav"), &big_sample).unwrap();
+
+    let doc = format!(
+        "{}\n<sample kind=\"project\" path=\"stem.wav\" rel=\"Samples/Imported/stem.wav\"/>",
+        xml(1, 2, "v1")
+    );
+    save_main(&src, &doc);
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "with big stem");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "Big Stems")));
+    let server = start_hub(state);
+    let remote = remote_to(&server);
+
+    // 1. Clone streams the multi-chunk sample byte-for-byte.
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "Big Stems");
+    let cloned = clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    assert_eq!(cloned.samples_materialized, 1);
+    assert_eq!(
+        fs::read(target.join("Samples/Imported/stem.wav")).unwrap(),
+        big_sample
+    );
+
+    // 2. If `Samples/` is replaced by a symlink/junction pointing outside the repo,
+    // pull must NOT write sample bytes through it into the outside folder.
+    let outside = dst.path().join("Outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::remove_dir_all(target.join("Samples")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, target.join("Samples")).unwrap();
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(target.join("Samples"))
+            .arg(&outside)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    let local = Repo::open(&target, &registry()).unwrap();
+    let pulled = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(pulled.samples_materialized, 0);
+    assert!(
+        !outside.join("Imported/stem.wav").exists(),
+        "materialize_samples must never write outside repo root via symlinked Samples/"
+    );
+}
+
+#[test]
+fn clone_and_pull_preserve_samples_watermark_when_push_samples_is_off() {
+    let (_src_root, src) = repo();
+    let samples_dir = src.root().join("Samples/Imported");
+    fs::create_dir_all(&samples_dir).unwrap();
+    fs::write(samples_dir.join("kick.wav"), b"RIFF-KICK").unwrap();
+
+    let doc_v1 = format!(
+        "{}\n<sample kind=\"project\" path=\"kick.wav\" rel=\"Samples/Imported/kick.wav\"/>",
+        xml(1, 2, "v1")
+    );
+    save_main(&src, &doc_v1);
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "v1");
+
+    let mut hub_state = MockHubState::from_repo(&src, "No Samples Yet");
+    hub_state.push_samples = false;
+    let state = Arc::new(Mutex::new(hub_state));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    // 1. Clone with push_samples=false leaves PushedBranch.samples as None.
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "No Samples Yet");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    let local = Repo::open(&target, &registry()).unwrap();
+    assert_eq!(
+        local.pushed(&set).unwrap().unwrap().branches["main"].samples,
+        None
+    );
+
+    // 2. Pull with push_samples=false still keeps PushedBranch.samples as None.
+    let doc_v2 = format!(
+        "{}\n<sample kind=\"project\" path=\"kick.wav\" rel=\"Samples/Imported/kick.wav\"/>",
+        xml(1, 2, "v2")
+    );
+    save_main(&src, &doc_v2);
+    let c2 = user_commit(&src, &set, "main", "v2");
+    {
+        let mut s = state.lock().unwrap();
+        let mut updated = MockHubState::from_repo(&src, "No Samples Yet");
+        updated.push_samples = false;
+        *s = updated;
+    }
+    let pulled = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(matches!(
+        pulled.outcomes.as_slice(),
+        [PullOutcome::FastForwarded { to, .. }] if *to == c2
+    ));
+    assert_eq!(
+        local.pushed(&set).unwrap().unwrap().branches["main"].samples,
+        None
+    );
+
+    // 3. Once hub enables push_samples=true and has the sample, a subsequent pull
+    //    advances PushedBranch.samples to the new head.
+    let doc_v3 = format!(
+        "{}\n<sample kind=\"project\" path=\"kick.wav\" rel=\"Samples/Imported/kick.wav\"/>",
+        xml(1, 2, "v3")
+    );
+    save_main(&src, &doc_v3);
+    let c3 = user_commit(&src, &set, "main", "v3");
+    {
+        let mut s = state.lock().unwrap();
+        let mut updated = MockHubState::from_repo(&src, "No Samples Yet");
+        updated.push_samples = true;
+        *s = updated;
+    }
+    let pulled = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(matches!(
+        pulled.outcomes.as_slice(),
+        [PullOutcome::FastForwarded { to, .. }] if *to == c3
+    ));
+    assert_eq!(
+        local.pushed(&set).unwrap().unwrap().branches["main"].samples,
+        Some(c3)
+    );
+    assert!(pending(&local, None).unwrap().is_empty());
+}
+
+#[test]
+fn pull_fast_forwards_cleanly_over_view_only_working_save() {
+    let (_src_root, src) = repo();
+    save_main(&src, &xml(1, 2, "v1"));
+    let set = set_id(&src);
+    let _c1 = user_commit(&src, &set, "main", "v1");
+
+    let state = Arc::new(Mutex::new(MockHubState::from_repo(&src, "View Only")));
+    let server = start_hub(state.clone());
+    let remote = remote_to(&server);
+
+    let dst = tempfile::tempdir().unwrap();
+    let target = default_clone_dir(dst.path(), "View Only");
+    clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
+    let local = Repo::open(&target, &registry()).unwrap();
+
+    // Write a view-only change (different masked ids -> different xml_hash, identical masked tree)
+    // and record it as a save so working_changed is false.
+    let main_file = target.join("Song.tset");
+    write_set(&main_file, &xml(99, 88, "v1"));
+    local.record_save(&main_file).unwrap().unwrap();
+    assert!(!local.working_changed(&set, "main").unwrap());
+
+    // Advance upstream and pull: must fast-forward cleanly instead of writing a @hub-<date> sibling.
+    save_main(&src, &xml(1, 2, "v2"));
+    let c2 = user_commit(&src, &set, "main", "v2");
+    *state.lock().unwrap() = MockHubState::from_repo(&src, "View Only");
+
+    let report = pull(
+        &local,
+        &remote,
+        &PullOptions::default(),
+        |_| false,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(matches!(
+        report.outcomes.as_slice(),
+        [PullOutcome::FastForwarded { to, .. }] if *to == c2
+    ));
+    assert_eq!(local.read_ref(&set, "main").unwrap(), Some(c2));
 }

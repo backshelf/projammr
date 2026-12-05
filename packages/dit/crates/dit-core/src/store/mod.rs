@@ -66,8 +66,12 @@ mod fs {
             if path.exists() {
                 return Ok(id);
             }
-            let written =
-                write_temp(&path, kind, body, File::sync_all).and_then(|temp| place(&temp, &path));
+            let written = write_temp(&path, kind, body, File::sync_all)
+                .and_then(|temp| place(&temp, &path))
+                .and_then(|()| match path.parent() {
+                    Some(shard) => sync_dir(shard),
+                    None => Ok(()),
+                });
             match written {
                 // A concurrent writer of the same object got there first.
                 Err(error) if !path.exists() => Err(io_error(error)),
@@ -93,6 +97,39 @@ mod fs {
 
         pub fn read_leaf(&self, id: &ObjectId) -> Result<Vec<u8>, StoreError> {
             read_leaf(self, id)
+        }
+
+        /// Streams a leaf's bytes directly to `writer` one chunk at a time without buffering
+        /// the full file in RAM. Returns total bytes written.
+        pub fn copy_leaf_to_writer(
+            &self,
+            id: &ObjectId,
+            writer: &mut impl Write,
+        ) -> Result<u64, StoreError> {
+            let (kind, body) = self.get(id)?;
+            match kind {
+                ObjectKind::Blob => {
+                    writer.write_all(&body).map_err(io_error)?;
+                    Ok(body.len() as u64)
+                }
+                ObjectKind::Chunked => {
+                    let mut total = 0u64;
+                    for chunk_id in super::decode_chunked(&body)? {
+                        let (chunk_kind, chunk_body) = self.get(&chunk_id)?;
+                        if chunk_kind != ObjectKind::Blob {
+                            return Err(StoreError::Malformed(format!(
+                                "chunk {chunk_id} of leaf {id} is {chunk_kind:?}, not Blob"
+                            )));
+                        }
+                        writer.write_all(&chunk_body).map_err(io_error)?;
+                        total += chunk_body.len() as u64;
+                    }
+                    Ok(total)
+                }
+                other => Err(StoreError::Malformed(format!(
+                    "object {id} is {other:?}, not a leaf"
+                ))),
+            }
         }
 
         /// An object's file as stored, unchanged: the zstd frame of `kind byte ‖ body`. It is not checked against

@@ -1,6 +1,5 @@
 //! The DAW-agnostic core of dit: the object model, the repository, diffs and signing in to an instance.
 
-#[cfg(any(feature = "store", feature = "remote"))]
 mod atomic;
 pub mod daw;
 pub mod deep_diff;
@@ -37,7 +36,8 @@ pub use deep_diff::{
 };
 pub use diff::{
     Clause, ClauseKind, DetailedDiff, DiffSummary, INITIAL_COMMIT, ScalarChange, SectionChange,
-    TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses, summary_line,
+    TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses,
+    summary_clauses_for_daw, summary_line, summary_line_for_daw,
 };
 pub use materialise::{MaterialiseError, materialise_xml};
 pub use merge::{MergeOutcome, MergeReport, TrackConflict, TrackPick, TrackSideSummary};
@@ -48,8 +48,8 @@ pub use openset::{KitStatus, LogState, OpenSet, ScriptKit, Signal, TitleHint};
 #[cfg(feature = "store")]
 pub use repo::{
     BRANCH_NAME_MAX, BROUGHT_IN, BranchInfo, Commit, CommitKind, DeletedBranch, HistoryEntry,
-    ImportReport, MergeResult, MergeState, PushSamples, RebaseResult, RebaseState, RemoteBinding,
-    RenamedBranch, RenamedSet, Repo, RepoError, Save, Segment, SetOutcome, Source,
+    ImportReport, MergeResult, MergeState, PendingHubOp, PushSamples, RebaseResult, RebaseState,
+    RemoteBinding, RenamedBranch, RenamedSet, Repo, RepoError, Save, Segment, SetOutcome, Source,
     branch_file_name, check_branch_name, format_span, set_similarity,
 };
 #[cfg(feature = "remote")]

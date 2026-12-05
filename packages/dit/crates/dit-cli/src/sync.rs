@@ -92,21 +92,34 @@ pub fn clone(
         )));
     }
 
+    let hub_repo =
+        remote::get_repo(&remote, target.repo_id).map_err(|e| CliError(e.to_string()))?;
     let destination: PathBuf = match dir {
         Some(path) if path.is_absolute() => path.to_path_buf(),
         Some(path) => cwd.join(path),
-        None => {
-            let hub_repo =
-                remote::get_repo(&remote, target.repo_id).map_err(|e| CliError(e.to_string()))?;
-            remote::default_clone_dir(cwd, &hub_repo.name)
-        }
+        None => remote::default_clone_dir(cwd, &hub_repo.name),
     };
 
     let registry = registry();
-    let daw = registry
-        .by_id("ableton")
-        .or_else(|| registry.all().first().copied())
-        .ok_or_else(|| CliError("No DAW modules registered.".to_string()))?;
+    let daw = match hub_repo.daw.as_deref() {
+        Some(id) => registry
+            .by_id(id)
+            .ok_or_else(|| CliError(format!("Unsupported DAW '{id}' for this repository.")))?,
+        None => hub_repo
+            .sets
+            .iter()
+            .filter_map(|s| s.relative_path.as_deref())
+            .find_map(|rel| {
+                let ext = Path::new(rel).extension()?.to_str()?;
+                registry.all().iter().copied().find(|d| {
+                    d.set_extensions()
+                        .iter()
+                        .any(|e| e.eq_ignore_ascii_case(ext))
+                })
+            })
+            .or_else(|| registry.all().first().copied())
+            .ok_or_else(|| CliError("No DAW modules registered.".to_string()))?,
+    };
 
     let mut last = None;
     let report = remote::clone(&remote, target.repo_id, &destination, daw, &mut |step| {
@@ -179,14 +192,18 @@ pub fn pull(
         date_override: None,
     };
 
-    // Read the DAW's open-set state once up front (or copy the injected test callback) so
-    // the progress callback can borrow `cx` mutably without aliasing.
+    // Snapshot open-set detection once up front (honoring `cx.is_open`, `cx.open_set_path`, and
+    // `daw.log_open_set`) so the progress callback can borrow `cx` mutably without aliasing.
     let is_open_override = cx.is_open;
-    let log_open_path = if is_open_override.is_none() {
-        crate::context::home_dir()
-            .and_then(|home| repo.daw().log_open_set(&home).ok())
-            .filter(|state| state.running)
-            .and_then(|state| state.set)
+    let open_path = if is_open_override.is_none() {
+        cx.open_set_path
+            .and_then(|get_open| get_open())
+            .or_else(|| {
+                crate::context::home_dir()
+                    .and_then(|home| repo.daw().log_open_set(&home).ok())
+                    .filter(|state| state.running)
+                    .and_then(|state| state.set)
+            })
     } else {
         None
     };
@@ -200,7 +217,7 @@ pub fn pull(
             if let Some(check) = is_open_override {
                 check(path)
             } else {
-                log_open_path
+                open_path
                     .as_deref()
                     .is_some_and(|open| crate::context::paths_match(open, path))
             }

@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -79,14 +79,6 @@ pub struct KitStatus {
 
 const VERSION_FILE: &str = "VERSION";
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temp = path.with_extension("dit-tmp");
-    fs::write(&temp, bytes)?;
-    fs::rename(&temp, path).inspect_err(|_| {
-        let _ = fs::remove_file(&temp);
-    })
-}
-
 impl ScriptKit {
     /// Writes every file and the `VERSION` marker into the folder, each through a temp file and a rename, creating
     /// the folder. A file already as shipped is left alone, so running it twice changes nothing. The port file the
@@ -104,7 +96,7 @@ impl ScriptKit {
             if fs::read_to_string(&path).is_ok_and(|held| held == content) {
                 continue;
             }
-            write_atomic(&path, content.as_bytes())?;
+            crate::atomic::write(&path, content.as_bytes())?;
             written += 1;
         }
         Ok(written)
@@ -128,6 +120,8 @@ impl ScriptKit {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     const FILES: &[(&str, &str)] = &[("__init__.py", "a = 1\n"), ("protocol.py", "b = 2\n")];

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { BLOB, TREE, buildPack, concat, idOf, packRecord } from "./test-pack";
 import {
   ABI_VERSION,
+  DAWS,
   DitError,
   DitErrorCode,
   type SetMeta,
@@ -33,6 +34,37 @@ describe("loadDit", () => {
     const match = /pub const ABI_VERSION: u32 = (\d+);/.exec(source);
     expect(Number(match?.[1])).toBe(ABI_VERSION);
     expect(loadDit().exports.dit_abi_version()).toBe(ABI_VERSION);
+  });
+
+  test("matches the Rust registry DAWS list and resolves indices dynamically via dit_daw_index", () => {
+    const dit = loadDit();
+    for (let i = 0; i < DAWS.length; i++) {
+      expect(dit.dawIndex(DAWS[i]!)).toBe(i);
+    }
+    const dawsLib = readFileSync(
+      new URL("../crates/dit-daws/src/lib.rs", import.meta.url),
+      "utf8"
+    );
+    const vecMatch = /Registry::new\(vec!\[([^\]]*)\]\)/.exec(dawsLib);
+    expect(vecMatch).not.toBeNull();
+    const entries = (vecMatch?.[1] ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    expect(entries.length).toBe(DAWS.length);
+  });
+
+  test("docs/agents/dit.md matches actual remote ref paths, notify version, and ABI_VERSION", () => {
+    const doc = readFileSync(
+      new URL("../../../docs/agents/dit.md", import.meta.url),
+      "utf8"
+    );
+    expect(doc).not.toContain("refs/remotes/hub/");
+    expect(doc).toContain("refs/remotes/<set id>/<branch>");
+    expect(doc).toContain("refs/remote/<set id>.json");
+    expect(doc).not.toContain("notify 8.");
+    expect(doc).toContain("notify 9.0.0");
+    expect(doc).toContain(`ABI_VERSION\` (${ABI_VERSION})`);
   });
 });
 

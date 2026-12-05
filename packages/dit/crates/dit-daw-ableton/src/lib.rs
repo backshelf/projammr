@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use dit_core::{
     Backup, Daw, DawError, DeepPartDiff, LogState, MergeOutcome, PartDiff, PartDiffContext,
-    SampleRef, ScriptKit, SetMeta, TitleHint, TrackPick, Tree,
+    SampleRef, ScriptKit, SetMeta, StructureTrack, TitleHint, TrackKind, TrackPick, Tree,
 };
 
 mod backups;
@@ -30,6 +30,92 @@ impl Daw for Ableton {
 
     fn display_name(&self) -> &'static str {
         "Ableton Live"
+    }
+
+    fn version_label(&self) -> &'static str {
+        "Live"
+    }
+
+    fn infer_track_kind(&self, tag: Option<&str>) -> TrackKind {
+        match tag {
+            Some("AudioTrack") => TrackKind::Audio,
+            Some("MidiTrack") => TrackKind::Midi,
+            Some("ReturnTrack") => TrackKind::Return,
+            Some("GroupTrack") => TrackKind::Group,
+            Some("MasterTrack" | "MainTrack") => TrackKind::Master,
+            _ => TrackKind::Other,
+        }
+    }
+
+    fn is_track_renumber(
+        &self,
+        earlier: &StructureTrack,
+        earlier_pos: usize,
+        current: &StructureTrack,
+        current_pos: usize,
+    ) -> bool {
+        enum Key<'a> {
+            Literal,
+            Numbered(&'a str),
+            ReturnLettered(&'a str),
+        }
+        fn key(track: &StructureTrack, pos: usize) -> Key<'_> {
+            let name = track.name.as_str();
+            match track.kind {
+                TrackKind::Return => {
+                    if (1..=26).contains(&pos) {
+                        let letter = (b'A' + (pos - 1) as u8) as char;
+                        if let Some(rest) = name.strip_prefix(letter)
+                            && (rest.is_empty() || rest.starts_with([' ', '-']))
+                        {
+                            return Key::ReturnLettered(rest);
+                        }
+                    }
+                    Key::Literal
+                }
+                TrackKind::Master => Key::Literal,
+                _ => {
+                    let digits_end = name.bytes().take_while(|b| b.is_ascii_digit()).count();
+                    if digits_end > 0 && name[..digits_end].parse::<usize>().ok() == Some(pos) {
+                        Key::Numbered(&name[digits_end..])
+                    } else {
+                        Key::Literal
+                    }
+                }
+            }
+        }
+        earlier.name != current.name
+            && earlier_pos != current_pos
+            && match (key(earlier, earlier_pos), key(current, current_pos)) {
+                (Key::Numbered(a), Key::Numbered(b)) => a == b,
+                (Key::ReturnLettered(a), Key::ReturnLettered(b)) => a == b,
+                _ => false,
+            }
+    }
+
+    fn strip_track_prefix<'a>(&self, name: &'a str) -> &'a str {
+        let digits = name.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digits > 0 {
+            let rest = name[digits..].trim_start_matches(['-', ' ', '_']);
+            if !rest.is_empty() {
+                return rest;
+            }
+        }
+        let bytes = name.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_lowercase()
+            && matches!(bytes[1], b'-' | b' ')
+            && bytes[2].is_ascii_alphabetic()
+        {
+            return name[2..].trim_start();
+        }
+        name
+    }
+
+    fn llm_prompt_hint(&self) -> Option<&'static str> {
+        Some(
+            "DAW context (Ableton Live): strip leading track numbers (e.g. 61 DRUMS -> drums, 8-SYNTHS -> synths) and return letters (A Reverb) when deriving scopes; ignore generic names like 8-GROUP, 1-Audio, 2 MIDI.",
+        )
     }
 
     fn set_extensions(&self) -> &'static [&'static str] {

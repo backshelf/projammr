@@ -25,9 +25,12 @@ unsafe extern "system" fn console_handler(ctrl_type: u32) -> windows_sys::core::
     }
 }
 
-/// While it lives, Ctrl-C is noted for [`watch`] and does not end the process. Dropping it gives Ctrl-C back its
-/// default meaning.
-pub struct Catching;
+/// While it lives, Ctrl-C is noted for [`watch`] and does not end the process. Dropping it restores
+/// the previous signal disposition instead of clobbering a host handler.
+pub struct Catching {
+    #[cfg(unix)]
+    previous: libc::sighandler_t,
+}
 
 impl Catching {
     pub fn start() -> Self {
@@ -38,9 +41,9 @@ impl Catching {
                 INTERRUPTED.store(true, Ordering::SeqCst);
             }
             // SAFETY: `note` only stores to an atomic, which a signal handler may do.
-            unsafe {
-                libc::signal(libc::SIGINT, note as *const () as libc::sighandler_t);
-            }
+            let previous =
+                unsafe { libc::signal(libc::SIGINT, note as *const () as libc::sighandler_t) };
+            Catching { previous }
         }
         #[cfg(windows)]
         {
@@ -51,17 +54,17 @@ impl Catching {
                     1,
                 );
             }
+            Catching {}
         }
-        Catching
     }
 }
 
 impl Drop for Catching {
     fn drop(&mut self) {
         #[cfg(unix)]
-        // SAFETY: restoring the default disposition.
+        // SAFETY: restoring the prior disposition saved by `Catching::start`.
         unsafe {
-            libc::signal(libc::SIGINT, libc::SIG_DFL);
+            libc::signal(libc::SIGINT, self.previous);
         }
         #[cfg(windows)]
         // SAFETY: unregisters the handler installed by `Catching::start`.

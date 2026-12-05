@@ -59,7 +59,8 @@ fn a_file_created_under_a_subscribed_folder_is_reported_with_its_real_path() {
         eprintln!("skipped: this platform cannot start a watcher here");
         return;
     };
-    let dir = canonical_plain(&tempfile::tempdir().unwrap().keep());
+    let _temp = tempfile::tempdir().unwrap();
+    let dir = canonical_plain(_temp.path());
     let (sender, events) = mpsc::channel::<FsEvent>();
     let Ok(_subscription) = fswatch.subscribe(&dir, |_| true, sender) else {
         eprintln!("skipped: the folder could not be watched");
@@ -94,8 +95,9 @@ fn set_tempo(path: &Path, bpm: &str) {
     fs::write(path, Ableton.encode(edited.as_bytes()).unwrap()).unwrap();
 }
 
-fn fixture() -> (PathBuf, Repo, Config, PathBuf) {
-    let root = tempfile::tempdir().unwrap().keep().canonicalize().unwrap();
+fn fixture() -> (tempfile::TempDir, PathBuf, Repo, Config, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = canonical_plain(temp.path());
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -119,7 +121,7 @@ fn fixture() -> (PathBuf, Repo, Config, PathBuf) {
         clock: std::sync::Arc::new(SystemClock),
         lock_wait: Duration::from_secs(2),
     };
-    (dir, repo, config, root)
+    (temp, dir, repo, config, root)
 }
 
 #[test]
@@ -127,7 +129,7 @@ fn a_save_live_makes_is_recorded_by_the_running_daemon() {
     if skip() {
         return;
     }
-    let (dir, repo, config, _root) = fixture();
+    let (_temp, dir, repo, config, _root) = fixture();
     let set = dir.join(SET);
     let options = Options {
         tick: Duration::from_millis(250),
@@ -195,7 +197,7 @@ fn a_save_live_makes_reaches_the_hub_and_the_beat_names_the_repo() {
     if skip() {
         return;
     }
-    let (dir, repo, config, _root) = fixture();
+    let (_temp, dir, repo, config, _root) = fixture();
     let server = hub();
     repo.bind_remote(&RemoteBinding {
         instance: server.url.clone(),

@@ -7,10 +7,45 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use super::layout::{PUSHED_DIR, RemoteBinding};
-use super::refs::{atomic_write, check_set_id, read_optional};
+use super::refs::{atomic_write, check_set_id, read_optional, remove_if_exists};
 use super::save::json_error;
 use super::{Repo, RepoError, io_error};
 use crate::store::ObjectId;
+
+const PENDING_HUB_OPS_FILE: &str = "pending-hub.json";
+
+/// A set rename or branch mutation made locally while offline (or under `--no-push`) that
+/// must be replayed on the hub during the next push.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum PendingHubOp {
+    RenameSet {
+        set_id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        local_filepath: Option<String>,
+    },
+    RenameBranch {
+        set_id: String,
+        old_name: String,
+        new_name: String,
+    },
+    DeleteBranch {
+        set_id: String,
+        branch: String,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingHubFile {
+    #[serde(default)]
+    instance: String,
+    #[serde(default)]
+    repo_id: i64,
+    #[serde(default)]
+    ops: Vec<PendingHubOp>,
+}
 
 /// One set's state on the hub, as far as this repo's pushes have heard it confirmed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -174,5 +209,133 @@ impl Repo {
             self.write_pushed_unlocked(set_id, &pushed)?;
         }
         Ok(())
+    }
+
+    fn pending_hub_path(&self) -> std::path::PathBuf {
+        self.dit_dir().join(PENDING_HUB_OPS_FILE)
+    }
+
+    /// Pending offline hub mutations recorded for `binding`. Operations recorded for another
+    /// hub repo or instance are ignored.
+    pub fn pending_hub_ops(&self, binding: &RemoteBinding) -> Result<Vec<PendingHubOp>, RepoError> {
+        let Some(text) = read_optional(&self.pending_hub_path())? else {
+            return Ok(Vec::new());
+        };
+        let file: PendingHubFile = serde_json::from_str(&text).map_err(json_error)?;
+        if file.repo_id == binding.repo && file.instance == binding.instance {
+            Ok(file.ops)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Replaces the pending offline hub mutations for `binding` (removing the file when empty).
+    pub fn write_pending_hub_ops(
+        &self,
+        binding: &RemoteBinding,
+        ops: &[PendingHubOp],
+    ) -> Result<(), RepoError> {
+        let _lock = self.lock()?;
+        self.write_pending_hub_ops_unlocked(binding, ops)
+    }
+
+    fn write_pending_hub_ops_unlocked(
+        &self,
+        binding: &RemoteBinding,
+        ops: &[PendingHubOp],
+    ) -> Result<(), RepoError> {
+        let path = self.pending_hub_path();
+        if ops.is_empty() {
+            return remove_if_exists(&path);
+        }
+        let file = PendingHubFile {
+            instance: binding.instance.clone(),
+            repo_id: binding.repo,
+            ops: ops.to_vec(),
+        };
+        let text = serde_json::to_vec_pretty(&file).map_err(json_error)?;
+        atomic_write(&path, &text)
+    }
+
+    /// Appends (and coalesces) an offline hub mutation for `binding` so the next push replays it.
+    pub fn queue_pending_hub_op(
+        &self,
+        binding: &RemoteBinding,
+        op: PendingHubOp,
+    ) -> Result<(), RepoError> {
+        let _lock = self.lock()?;
+        let mut ops = self.pending_hub_ops(binding)?;
+        match op {
+            PendingHubOp::RenameSet {
+                set_id,
+                name,
+                local_filepath,
+            } => {
+                ops.retain(|existing| {
+                    !matches!(existing, PendingHubOp::RenameSet { set_id: id, .. } if id == &set_id)
+                });
+                ops.push(PendingHubOp::RenameSet {
+                    set_id,
+                    name,
+                    local_filepath,
+                });
+            }
+            PendingHubOp::RenameBranch {
+                set_id,
+                old_name,
+                new_name,
+            } => {
+                if let Some(PendingHubOp::RenameBranch {
+                    new_name: chained, ..
+                }) = ops.iter_mut().rev().find(|existing| {
+                    matches!(
+                        existing,
+                        PendingHubOp::RenameBranch {
+                            set_id: id,
+                            new_name: prev_new,
+                            ..
+                        } if id == &set_id && prev_new == &old_name
+                    )
+                }) {
+                    *chained = new_name;
+                } else {
+                    ops.push(PendingHubOp::RenameBranch {
+                        set_id,
+                        old_name,
+                        new_name,
+                    });
+                }
+            }
+            PendingHubOp::DeleteBranch { set_id, branch } => {
+                if let Some(pos) = ops.iter().rposition(|existing| {
+                    matches!(
+                        existing,
+                        PendingHubOp::RenameBranch {
+                            set_id: id,
+                            new_name,
+                            ..
+                        } if id == &set_id && new_name == &branch
+                    )
+                }) {
+                    if let PendingHubOp::RenameBranch { old_name, .. } = ops.remove(pos) {
+                        ops.push(PendingHubOp::DeleteBranch {
+                            set_id,
+                            branch: old_name,
+                        });
+                    }
+                } else if !ops.iter().any(|existing| {
+                    matches!(
+                        existing,
+                        PendingHubOp::DeleteBranch {
+                            set_id: id,
+                            branch: prev,
+                        } if id == &set_id && prev == &branch
+                    )
+                }) {
+                    ops.push(PendingHubOp::DeleteBranch { set_id, branch });
+                }
+            }
+        }
+        self.write_pending_hub_ops_unlocked(binding, &ops)
     }
 }

@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use dit_core::remote::{self, AssignedTrack, Bound, Pending, PushOptions};
 use dit_core::{
-    Commit, CommitKind, DiffSummary, ObjectId, Repo, RepoError, RepoList, Save, summary_line,
+    Commit, CommitKind, DiffSummary, ObjectId, PendingHubOp, Repo, RepoError, RepoList, Save,
+    summary_line_for_daw,
 };
 use dit_daws::registry;
 use serde::Serialize;
@@ -255,15 +256,20 @@ pub fn init(cx: &mut Context, cwd: &Path, project: Option<&str>) -> Result<InitR
 /// since the last command is recorded too, so it joins the list as a new set.
 pub fn status(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<StatusResult, CliError> {
     let repo = open(cx, cwd)?;
+    let can_record = repo.check_no_operation_in_progress().is_ok();
     let files = match set {
         Some(name) => {
             let file = resolve(&working_files(&repo)?, name)?;
-            record_working(cx, &repo, &file)?;
+            if can_record {
+                record_working(cx, &repo, &file)?;
+            }
             vec![file]
         }
         None => {
-            for path in repo.daw().find_sets(repo.root())? {
-                record(cx, &repo, &path)?;
+            if can_record {
+                for path in repo.daw().find_sets(repo.root())? {
+                    record(cx, &repo, &path)?;
+                }
             }
             working_files(&repo)?
         }
@@ -337,58 +343,92 @@ pub fn commit(
         Some(old_file) => {
             let (old_set_id, _) = resolve_main_set(&repo, old_file)?;
             let new_path = resolve_rename_target(&repo, options.set, old_file)?;
-            let renamed = repo.rename_set(&old_set_id, &new_path, false)?;
-            record(cx, &repo, &repo.root().join(&renamed.new_rel))?;
+            let existed_before = new_path.exists();
+            let renamed = repo.rename_set_guarded(&old_set_id, &new_path, false, |path| {
+                cx.is_file_open(repo.daw(), path)
+            })?;
             (
                 WorkingFile {
                     set_id: renamed.set_id,
                     file: renamed.new_rel,
                     branch: "main".to_string(),
                 },
-                Some(renamed.old_rel),
+                Some((renamed.old_rel, existed_before)),
             )
         }
         None => (target(cx, &repo, options.set, true)?, None),
     };
-    let latest = latest_save(&repo, &file)?;
-    let head_commit = head(&repo, &file)?;
-    let compared = match (&head_commit, &latest) {
-        (Some((_, head_save)), Some((_, latest_save))) => compare(&repo, head_save, latest_save)?,
-        _ => None,
-    };
-    let message = if options.ai {
-        generate_ai_message(cx, &repo, &file, head_commit.as_ref(), latest.as_ref())?
-    } else {
-        match (options.message, &compared, &head_commit) {
-            (Some(message), _, _) => message.to_string(),
-            (None, Some((_, line)), _) => line.clone(),
-            (None, None, Some(_)) => "Unreadable save".to_string(),
-            (None, None, None) => dit_core::INITIAL_COMMIT.to_string(),
+    let commit_step = (|| -> Result<(ObjectId, String, Option<DiffSummary>), CliError> {
+        if renamed_from.is_some() {
+            record(cx, &repo, &repo.root().join(&file.file))?;
+        }
+        let latest = latest_save(&repo, &file)?;
+        let head_commit = head(&repo, &file)?;
+        let compared = match (&head_commit, &latest) {
+            (Some((_, head_save)), Some((_, latest_save))) => {
+                compare(&repo, head_save, latest_save)?
+            }
+            _ => None,
+        };
+        let message = if options.ai {
+            generate_ai_message(cx, &repo, &file, head_commit.as_ref(), latest.as_ref())?
+        } else {
+            match (options.message, &compared, &head_commit) {
+                (Some(message), _, _) => message.to_string(),
+                (None, Some((_, line)), _) => line.clone(),
+                (None, None, Some(_)) => "Unreadable save".to_string(),
+                (None, None, None) => dit_core::INITIAL_COMMIT.to_string(),
+            }
+        };
+        let diff = compared.map(|(diff, _)| diff);
+        let id = repo.commit(
+            &file.set_id,
+            &file.branch,
+            &message,
+            &cx.author(),
+            CommitKind::User,
+        )?;
+        Ok((id, message, diff))
+    })();
+    let (id, message, diff) = match commit_step {
+        Ok(done) => done,
+        Err(error) => {
+            // Roll back the sets.toml rename when recording or committing fails so local
+            // metadata never diverges from the hub on an aborted `dit commit --rename-of`.
+            if let Some((old_rel, existed_before)) = &renamed_from {
+                if *existed_before {
+                    let _ = repo.restore_set_path(&file.set_id, old_rel);
+                } else {
+                    let _ = repo.rename_set_guarded(
+                        &file.set_id,
+                        &repo.root().join(old_rel),
+                        false,
+                        |_| false,
+                    );
+                }
+            }
+            return Err(error);
         }
     };
-    let diff = compared.map(|(diff, _)| diff);
-    let id = repo.commit(
-        &file.set_id,
-        &file.branch,
-        &message,
-        &cx.author(),
-        CommitKind::User,
-    )?;
 
     let (mut pushed, mut push_error, mut push_error_needs_note) = (None, None, false);
     let mut samples_pending = false;
-    if !options.no_push {
-        // When renaming an already-pushed set, notify the hub before pushing the new commit
-        // so the session name and local path stay updated under the same `ditSetId`.
-        if renamed_from.is_some()
-            && let Some(binding) = repo.remote_binding()?
-            && repo.pushed_to(&file.set_id, &binding)?.is_some()
-        {
+    if renamed_from.is_some()
+        && let Some(binding) = repo.remote_binding()?
+        && repo.pushed_to(&file.set_id, &binding)?.is_some()
+    {
+        let file_name = file.file.rsplit('/').next().unwrap_or(&file.file);
+        let local_filepath = repo.root().join(&file.file).to_string_lossy().into_owned();
+        let pending_op = PendingHubOp::RenameSet {
+            set_id: file.set_id.clone(),
+            name: file_name.to_string(),
+            local_filepath: Some(local_filepath.clone()),
+        };
+        if options.no_push {
+            let _ = repo.queue_pending_hub_op(&binding, pending_op);
+        } else {
             match cx.remote.open() {
                 Ok(remote) => {
-                    let file_name = file.file.rsplit('/').next().unwrap_or(&file.file);
-                    let local_filepath =
-                        repo.root().join(&file.file).to_string_lossy().into_owned();
                     if let Err(error) = remote::rename_set(
                         &remote,
                         binding.repo,
@@ -396,19 +436,22 @@ pub fn commit(
                         file_name,
                         Some(&local_filepath),
                     ) {
+                        let _ = repo.queue_pending_hub_op(&binding, pending_op);
                         cx.say(format_args!(
-                            "warning: renamed locally, but could not sync rename to hub: {error}"
+                            "warning: renamed locally, but could not sync rename to hub (queued for next dit push): {error}"
                         ));
                     }
                 }
                 Err(error) => {
+                    let _ = repo.queue_pending_hub_op(&binding, pending_op);
                     cx.say(format_args!(
-                        "warning: renamed locally, but could not sync rename to hub: {error}"
+                        "warning: renamed locally, but could not sync rename to hub (queued for next dit push): {error}"
                     ));
                 }
             }
         }
-
+    }
+    if !options.no_push {
         let push_opts = PushOptions {
             set: Some(file.set_id.clone()),
             project: None,
@@ -432,7 +475,14 @@ pub fn commit(
 
     let (mut track, mut track_error, mut refusal) = (None, None, None);
     if let Some(title) = options.track {
-        if let Some(err) = &push_error {
+        if options.no_push {
+            let err =
+                "Cannot link --track with --no-push (omit --no-push to sync and link on the hub)."
+                    .to_string();
+            refusal = Some(err.clone());
+            track_error = Some(err);
+        } else if let Some(err) = &push_error {
+            refusal = Some(err.clone());
             track_error = Some(err.clone());
         } else {
             let linked = cx
@@ -458,7 +508,7 @@ pub fn commit(
         message,
         diff,
         branch: file.branch,
-        renamed_from,
+        renamed_from: renamed_from.map(|(old, _)| old),
         track,
         track_error,
         pushed,
@@ -960,8 +1010,15 @@ fn generate_ai_message(
     let detailed = repo.describe_diff(head_save, latest_save)?;
     let recent = repo.recent_commit_messages(&file.set_id, &file.branch, 5);
     let stem = Path::new(&file.file).file_stem().and_then(|s| s.to_str());
-    dit_core::llm::generate_commit_message(&llm_config, api_key.as_ref(), &detailed, stem, &recent)
-        .map_err(|e| CliError(e.to_string()))
+    dit_core::llm::generate_commit_message_for_daw(
+        repo.daw(),
+        &llm_config,
+        api_key.as_ref(),
+        &detailed,
+        stem,
+        &recent,
+    )
+    .map_err(|e| CliError(e.to_string()))
 }
 
 /// The difference from `from` to `to` and the line that words it. `None` when either save holds its file whole
@@ -969,7 +1026,8 @@ fn generate_ai_message(
 fn compare(repo: &Repo, from: &Save, to: &Save) -> Result<Option<(DiffSummary, String)>, CliError> {
     match repo.diff(from, to) {
         Ok(diff) => {
-            let line = summary_line(&diff, from.meta.as_ref(), to.meta.as_ref());
+            let line =
+                summary_line_for_daw(repo.daw(), &diff, from.meta.as_ref(), to.meta.as_ref());
             Ok(Some((diff, line)))
         }
         Err(RepoError::NoDocument) => Ok(None),

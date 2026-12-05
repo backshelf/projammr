@@ -71,41 +71,42 @@ fn resolve_with_home(
         });
     };
 
-    let has_dit = project_root.join(".dit").is_dir();
-    if !has_dit {
-        let set_file = set_path
-            .as_deref()
-            .and_then(|p| relative_unix(&project_root, p));
-        return Ok(ActiveSetResult {
-            found: true,
-            project_root: Some(project_root.to_string_lossy().into_owned()),
-            set_path: set_path.map(|p| p.to_string_lossy().into_owned()),
-            set_file,
-            has_dit: false,
-            instance: user_instance,
-            hub_repo_id: None,
-            dit_set_id: None,
-            session_id: None,
-            signed_in,
-        });
-    }
-
-    let Ok(repo) = Repo::open(&project_root, &reg) else {
-        let set_file = set_path
-            .as_deref()
-            .and_then(|p| relative_unix(&project_root, p));
-        return Ok(ActiveSetResult {
-            found: true,
-            project_root: Some(project_root.to_string_lossy().into_owned()),
-            set_path: set_path.map(|p| p.to_string_lossy().into_owned()),
-            set_file,
-            has_dit: true,
-            instance: user_instance,
-            hub_repo_id: None,
-            dit_set_id: None,
-            session_id: None,
-            signed_in,
-        });
+    let repo = match Repo::open(&project_root, &reg) {
+        Ok(repo) => repo,
+        Err(dit_core::RepoError::NotARepo(_)) => {
+            let set_file = set_path
+                .as_deref()
+                .and_then(|p| relative_unix(&project_root, p));
+            return Ok(ActiveSetResult {
+                found: true,
+                project_root: Some(project_root.to_string_lossy().into_owned()),
+                set_path: set_path.map(|p| p.to_string_lossy().into_owned()),
+                set_file,
+                has_dit: false,
+                instance: user_instance,
+                hub_repo_id: None,
+                dit_set_id: None,
+                session_id: None,
+                signed_in,
+            });
+        }
+        Err(_) => {
+            let set_file = set_path
+                .as_deref()
+                .and_then(|p| relative_unix(&project_root, p));
+            return Ok(ActiveSetResult {
+                found: true,
+                project_root: Some(project_root.to_string_lossy().into_owned()),
+                set_path: set_path.map(|p| p.to_string_lossy().into_owned()),
+                set_file,
+                has_dit: true,
+                instance: user_instance,
+                hub_repo_id: None,
+                dit_set_id: None,
+                session_id: None,
+                signed_in,
+            });
+        }
     };
 
     let set_file = set_path
@@ -156,6 +157,7 @@ fn resolve_open_set_location(
     if let Some(home) = home {
         for daw in reg.all() {
             if let Ok(state) = daw.log_open_set(home)
+                && state.running
                 && let Some(set) = state.set
                 && set.is_file()
                 && let Some(parent) = set.parent()
@@ -314,5 +316,107 @@ mod tests {
             result.project_root.as_deref(),
             Some(project.to_string_lossy().as_ref())
         );
+    }
+
+    #[test]
+    fn discovers_ancestor_dit_root_for_nested_set_and_ignores_closed_log_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("Nested Project");
+        let nested_dir = project.join("Subfolder");
+        fs::create_dir_all(&nested_dir).unwrap();
+        fs::create_dir_all(project.join("Ableton Project Info")).unwrap();
+        let nested_set = nested_dir.join("Nested.als");
+        fs::write(&nested_set, minimal_als_bytes()).unwrap();
+
+        let _repo = Repo::init(&project, &Ableton).unwrap();
+
+        let remote = TestRemote {
+            config: tmp.path().join("config.toml"),
+        };
+        let mut sink = std::io::sink();
+        let open_fn = || Some(nested_set.clone());
+        let mut cx = Context::new(Env::default(), &mut sink, &remote);
+        cx.open_set_path = Some(&open_fn);
+
+        let result = resolve_with_home(&cx, Some(tmp.path()), &[]).unwrap();
+        assert!(result.found);
+        assert!(
+            result.has_dit,
+            "nested set under a tracked .dit root must report has_dit = true"
+        );
+        assert_eq!(result.set_file.as_deref(), Some("Subfolder/Nested.als"));
+
+        // Verify `resolve_open_set_location` ignores a DAW log reporting `running: false`
+        // and falls back to `--sample` hints instead.
+        struct ClosedLogDaw(PathBuf);
+        impl dit_core::Daw for ClosedLogDaw {
+            fn id(&self) -> &'static str {
+                "closed-log"
+            }
+            fn display_name(&self) -> &'static str {
+                "ClosedLog"
+            }
+            fn set_extensions(&self) -> &'static [&'static str] {
+                Ableton.set_extensions()
+            }
+            fn managed_subfolders(&self) -> &'static [&'static str] {
+                Ableton.managed_subfolders()
+            }
+            fn is_project_folder(&self, dir: &Path) -> bool {
+                Ableton.is_project_folder(dir)
+            }
+            fn find_sets(&self, project: &Path) -> std::io::Result<Vec<PathBuf>> {
+                Ableton.find_sets(project)
+            }
+            fn decode(&self, bytes: &[u8]) -> Result<Vec<u8>, dit_core::DawError> {
+                Ableton.decode(bytes)
+            }
+            fn encode(&self, doc: &[u8]) -> Result<Vec<u8>, dit_core::DawError> {
+                Ableton.encode(doc)
+            }
+            fn split(&self, doc: &[u8]) -> Result<dit_core::Tree, dit_core::DawError> {
+                Ableton.split(doc)
+            }
+            fn mask(&self, text: &[u8], side: &mut Vec<String>) -> Vec<u8> {
+                Ableton.mask(text, side)
+            }
+            fn unmask(
+                &self,
+                text: &[u8],
+                side: &[String],
+            ) -> Result<(Vec<u8>, usize), dit_core::DawError> {
+                Ableton.unmask(text, side)
+            }
+            fn parse(&self, doc: &[u8]) -> Result<dit_core::SetMeta, dit_core::DawError> {
+                Ableton.parse(doc)
+            }
+            fn list_backups(&self, set: &Path) -> std::io::Result<Vec<dit_core::Backup>> {
+                Ableton.list_backups(set)
+            }
+            fn log_open_set(&self, _home: &Path) -> std::io::Result<dit_core::LogState> {
+                Ok(dit_core::LogState {
+                    running: false,
+                    set: Some(self.0.clone()),
+                })
+            }
+        }
+
+        let stale_set = project.join("Stale.als");
+        fs::write(&stale_set, minimal_als_bytes()).unwrap();
+        let leaked: &'static ClosedLogDaw = Box::leak(Box::new(ClosedLogDaw(stale_set)));
+        let custom_reg =
+            dit_core::Registry::new(vec![leaked as &'static dyn dit_core::Daw]).unwrap();
+
+        let sample_proj = tmp.path().join("SampleFallback Project");
+        let sample_dir = sample_proj.join("Samples");
+        fs::create_dir_all(&sample_dir).unwrap();
+        fs::create_dir_all(sample_proj.join("Ableton Project Info")).unwrap();
+        let sample = sample_dir.join("snare.wav");
+        fs::write(&sample, b"RIFF").unwrap();
+
+        let mut sink2 = std::io::sink();
+        let cx2 = Context::new(Env::default(), &mut sink2, &remote);
+        let located = resolve_open_set_location(&cx2, Some(tmp.path()), &custom_reg, &[sample]);
+        assert_eq!(located, Some((sample_proj, None)));
     }
 }

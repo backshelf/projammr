@@ -143,3 +143,47 @@ pub fn adopt_sets(
     }
     Ok(adoption)
 }
+
+/// Adopts a single set into `binding`'s hub repo as a standalone session (not targeting a
+/// specific existing session or track), recording `PushedSet` locally on success.
+pub fn adopt_standalone_set(
+    repo: &Repo,
+    remote: &Remote,
+    binding: &crate::repo::RemoteBinding,
+    set_id: &str,
+    main_rel: &str,
+) -> Result<SetAdoption, PushError> {
+    let hub = HubRepo {
+        remote,
+        id: binding.repo,
+    };
+    let file_name = main_rel.rsplit('/').next().unwrap_or(main_rel);
+    let local_path = repo.root().to_string_lossy();
+    let local_filepath = repo.root().join(main_rel).to_string_lossy().into_owned();
+    match hub.adopt_set(
+        set_id,
+        file_name,
+        Some(local_path.as_ref()),
+        Some(local_filepath.as_str()),
+    ) {
+        Ok(session_id) => {
+            repo.write_pushed(
+                set_id,
+                &PushedSet {
+                    instance: binding.instance.clone(),
+                    repo_id: binding.repo,
+                    session_id,
+                    branches: Default::default(),
+                },
+            )?;
+            Ok(SetAdoption::Adopted { session_id })
+        }
+        Err(RemoteError::Refused {
+            status: 409,
+            code,
+            message,
+            ..
+        }) if code.as_deref() != Some(NOT_REGISTERED_CODE) => Ok(SetAdoption::Taken { message }),
+        Err(error) => Err(error.into()),
+    }
+}

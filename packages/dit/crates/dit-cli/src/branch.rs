@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use dit_core::remote::{self, Instance, RemoteError};
-use dit_core::{Repo, RepoError};
+use dit_core::{PendingHubOp, Repo, RepoError};
 use serde::Serialize;
 
 use crate::commands::{
@@ -174,9 +174,15 @@ pub fn delete(
         cx.is_file_open(repo.daw(), path)
     })?;
 
-    let (hub_synced, hub_error) = sync_hub_mutation(cx, &repo, |remote, repo_id| {
-        remote::delete_branch(remote, repo_id, &deleted.set_id, &deleted.branch)
-    });
+    let (hub_synced, hub_error) = sync_hub_mutation(
+        cx,
+        &repo,
+        PendingHubOp::DeleteBranch {
+            set_id: deleted.set_id.clone(),
+            branch: deleted.branch.clone(),
+        },
+        |remote, repo_id| remote::delete_branch(remote, repo_id, &deleted.set_id, &deleted.branch),
+    );
 
     Ok(BranchDeletedResult {
         action: "deleted",
@@ -205,16 +211,25 @@ pub fn rename(
         cx.is_file_open(repo.daw(), path)
     })?;
 
-    let (hub_synced, hub_error) = sync_hub_mutation(cx, &repo, |remote, repo_id| {
-        remote::rename_branch(
-            remote,
-            repo_id,
-            &renamed.set_id,
-            &renamed.old_name,
-            &renamed.new_name,
-        )
-        .map(|_| ())
-    });
+    let (hub_synced, hub_error) = sync_hub_mutation(
+        cx,
+        &repo,
+        PendingHubOp::RenameBranch {
+            set_id: renamed.set_id.clone(),
+            old_name: renamed.old_name.clone(),
+            new_name: renamed.new_name.clone(),
+        },
+        |remote, repo_id| {
+            remote::rename_branch(
+                remote,
+                repo_id,
+                &renamed.set_id,
+                &renamed.old_name,
+                &renamed.new_name,
+            )
+            .map(|_| ())
+        },
+    );
 
     Ok(BranchRenamedResult {
         action: "renamed",
@@ -241,10 +256,12 @@ fn resolve_branch_for_mutation(
 }
 
 /// Runs a hub branch mutation when `repo` is bound. A 404 (branch never pushed) is treated as
-/// cleanly unneeded (`(false, None)`); any other error warns on stderr without undoing local work.
+/// cleanly unneeded (`(false, None)`); any other failure queues `pending_op` in local repo state so
+/// the next `dit push` or daemon queue run replays it to the hub without permanent desync.
 fn sync_hub_mutation(
     cx: &mut Context,
     repo: &Repo,
+    pending_op: PendingHubOp,
     op: impl FnOnce(&remote::Remote, i64) -> Result<(), RemoteError>,
 ) -> (bool, Option<String>) {
     let binding = match repo.remote_binding() {
@@ -261,9 +278,10 @@ fn sync_hub_mutation(
     let remote = match cx.remote.open() {
         Ok(remote) => remote,
         Err(error) => {
+            let _ = repo.queue_pending_hub_op(&binding, pending_op);
             let msg = error.to_string();
             cx.say(format_args!(
-                "warning: updated locally, but could not sync to hub: {msg}"
+                "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
             ));
             return (false, Some(msg));
         }
@@ -271,13 +289,14 @@ fn sync_hub_mutation(
     if let Ok(bound) = Instance::parse(&binding.instance)
         && bound != *remote.client().instance()
     {
+        let _ = repo.queue_pending_hub_op(&binding, pending_op);
         let msg = format!(
             "This repo pushes to {}; dit is signed in to {}.",
             bound.url(),
             remote.client().instance().url()
         );
         cx.say(format_args!(
-            "warning: updated locally, but could not sync to hub: {msg}"
+            "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
         ));
         return (false, Some(msg));
     }
@@ -285,9 +304,10 @@ fn sync_hub_mutation(
         Ok(()) => (true, None),
         Err(RemoteError::Refused { status: 404, .. }) => (false, None),
         Err(error) => {
+            let _ = repo.queue_pending_hub_op(&binding, pending_op);
             let msg = error.to_string();
             cx.say(format_args!(
-                "warning: updated locally, but could not sync to hub: {msg}"
+                "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
             ));
             (false, Some(msg))
         }

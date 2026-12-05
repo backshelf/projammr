@@ -9,12 +9,16 @@
 //! [`Beater`] is that rule as a state machine over a clock it is given, so a test steps it by hand; [`Beat`] runs it
 //! on a thread and makes the requests.
 
+use std::collections::HashSet;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use dit_core::remote::{Machine, Presence, Remote, RemoteError, beat};
+use dit_core::remote::{
+    MAX_REPOS_PER_BEAT, Machine, Presence, Remote, RemoteError, beat, beat_without_repos,
+    sync_repos,
+};
 
 use crate::Clock;
 use crate::event::DaemonEvent;
@@ -181,10 +185,14 @@ pub trait Pulse: Send + Sync {
     fn beat(&self, presence: &Presence) -> Result<(), PulseError>;
 }
 
-/// A [`Pulse`] over the hub: `PUT /machines/:id`. The remote can be replaced after a new sign-in.
+/// A [`Pulse`] over the hub: `PUT /machines/:id` (and chunked `PUT /machines/:id/repos` when
+/// tracking more than [`MAX_REPOS_PER_BEAT`] repos). The remote can be replaced after a new sign-in.
 pub struct HubPulse {
     remote: Mutex<Arc<Remote>>,
     machine: Machine,
+    /// Last `> MAX_REPOS_PER_BEAT` repo list successfully synced via `/machines/:id/repos`, so
+    /// steady-state beats omit `repoIds` without re-uploading every chunk when nothing changed.
+    synced_repos: Mutex<Option<Vec<i64>>>,
 }
 
 impl HubPulse {
@@ -192,12 +200,30 @@ impl HubPulse {
         HubPulse {
             remote: Mutex::new(remote),
             machine,
+            synced_repos: Mutex::new(None),
         }
     }
 
-    /// Beats with `remote` from now on.
+    /// Beats with `remote` from now on, clearing cached repo sync state so the next beat re-syncs.
     pub fn replace(&self, remote: Arc<Remote>) {
         *self.remote.lock().unwrap_or_else(|p| p.into_inner()) = remote;
+        *self.synced_repos.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    fn clear_synced_repos(&self) {
+        *self.synced_repos.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
+fn map_remote_error(error: RemoteError) -> PulseError {
+    match error {
+        RemoteError::SignedOut { host } => PulseError::SignedOut { host },
+        RemoteError::Refused {
+            status: 400 | 403 | 409,
+            message,
+            ..
+        } => PulseError::Refused(message),
+        other => PulseError::Failed(other.to_string()),
     }
 }
 
@@ -208,15 +234,44 @@ impl Pulse for HubPulse {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
-        match beat(&remote, &self.machine, presence) {
-            Ok(_) => Ok(()),
-            Err(RemoteError::SignedOut { host }) => Err(PulseError::SignedOut { host }),
-            Err(RemoteError::Refused {
-                status: 400 | 403 | 409,
-                message,
-                ..
-            }) => Err(PulseError::Refused(message)),
-            Err(other) => Err(PulseError::Failed(other.to_string())),
+        let mut seen = HashSet::with_capacity(presence.repo_ids.len());
+        let unique: Vec<i64> = presence
+            .repo_ids
+            .iter()
+            .copied()
+            .filter(|id| seen.insert(*id))
+            .collect();
+        if unique.len() <= MAX_REPOS_PER_BEAT {
+            self.clear_synced_repos();
+            return beat(&remote, &self.machine, presence)
+                .map(|_| ())
+                .map_err(map_remote_error);
+        }
+
+        if let Err(error) = beat_without_repos(&remote, &self.machine, presence.open_session_id) {
+            self.clear_synced_repos();
+            return Err(map_remote_error(error));
+        }
+
+        let already_synced = self
+            .synced_repos
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .is_some_and(|cached| *cached == unique);
+        if already_synced {
+            return Ok(());
+        }
+
+        match sync_repos(&remote, &self.machine.id, &unique) {
+            Ok(()) => {
+                *self.synced_repos.lock().unwrap_or_else(|p| p.into_inner()) = Some(unique);
+                Ok(())
+            }
+            Err(error) => {
+                self.clear_synced_repos();
+                Err(map_remote_error(error))
+            }
         }
     }
 }
@@ -224,15 +279,19 @@ impl Pulse for HubPulse {
 /// What a beat reports, read as it goes out.
 pub type Report = Arc<dyn Fn() -> Presence + Send + Sync>;
 
+struct BeatState {
+    beater: Beater,
+    stop: bool,
+}
+
 struct Shared {
-    beater: Mutex<Beater>,
+    state: Mutex<BeatState>,
     changed: Condvar,
-    stop: Mutex<bool>,
 }
 
 impl Shared {
-    fn beater(&self) -> MutexGuard<'_, Beater> {
-        self.beater
+    fn lock(&self) -> MutexGuard<'_, BeatState> {
+        self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -267,26 +326,29 @@ fn work(
     let mut looked = (Instant::now(), wall_ms());
     let mut told_refusal: Option<String> = None;
     loop {
-        if *shared.stop.lock().unwrap_or_else(|p| p.into_inner()) {
-            return;
-        }
         let (mono, wall) = (Instant::now(), wall_ms());
         let (last_mono, last_wall) = looked;
         looked = (mono, wall);
         let ticket = {
-            let mut beater = shared.beater();
+            let mut state = shared.lock();
+            if state.stop {
+                return;
+            }
             if slept(
                 wall - last_wall,
                 mono.duration_since(last_mono).as_millis() as i64,
             ) {
-                beater.wake(clock.now_ms());
+                state.beater.wake(clock.now_ms());
             }
-            beater.poll(clock.now_ms())
-        };
-        let Some(ticket) = ticket else {
-            let stop = shared.stop.lock().unwrap_or_else(|p| p.into_inner());
-            let _ = shared.changed.wait_timeout(stop, LOOK);
-            continue;
+            match state.beater.poll(clock.now_ms()) {
+                Some(ticket) => ticket,
+                None => {
+                    // Wait while holding the same mutex guarding `stop` and `beater` so
+                    // no `beat_now`/`wake`/`resume`/`shutdown` notification can be lost.
+                    let _ = shared.changed.wait_timeout(state, LOOK);
+                    continue;
+                }
+            }
         };
         let result = pulse.beat(&report());
         let outcome = match &result {
@@ -294,12 +356,15 @@ fn work(
             Err(_) => Outcome::Failed,
         };
         let finished = {
-            let mut beater = shared.beater();
-            let finished = beater.finish(ticket, clock.now_ms(), outcome);
+            let mut state = shared.lock();
+            let finished = state.beater.finish(ticket, clock.now_ms(), outcome);
             if finished == Finished::Counted
-                && let Err(PulseError::SignedOut { .. }) = &result
+                && matches!(
+                    &result,
+                    Err(PulseError::SignedOut { .. } | PulseError::Refused(_))
+                )
             {
-                beater.stop();
+                state.beater.stop();
             }
             finished
         };
@@ -341,9 +406,11 @@ impl Beat {
         let mut beater = Beater::new();
         beater.start(clock.now_ms());
         let shared = Arc::new(Shared {
-            beater: Mutex::new(beater),
+            state: Mutex::new(BeatState {
+                beater,
+                stop: false,
+            }),
             changed: Condvar::new(),
-            stop: Mutex::new(false),
         });
         let thread = {
             let shared = shared.clone();
@@ -359,25 +426,25 @@ impl Beat {
 
     /// A beat now, outside the interval: the open set changed.
     pub fn beat_now(&self) {
-        self.shared.beater().beat_now(self.clock.now_ms());
+        self.shared.lock().beater.beat_now(self.clock.now_ms());
         self.shared.changed.notify_one();
     }
 
     /// The machine woke from sleep: beat now and forget any backoff.
     pub fn wake(&self) {
-        self.shared.beater().wake(self.clock.now_ms());
+        self.shared.lock().beater.wake(self.clock.now_ms());
         self.shared.changed.notify_one();
     }
 
-    /// Beats again after [`DaemonEvent::SignedOut`] stopped it, once the app has signed in again.
+    /// Beats again after [`DaemonEvent::SignedOut`] or [`DaemonEvent::MachineRefused`] stopped it.
     pub fn resume(&self) {
-        self.shared.beater().start(self.clock.now_ms());
+        self.shared.lock().beater.start(self.clock.now_ms());
         self.shared.changed.notify_one();
     }
 
-    /// Whether the beat is running (it stops when the hub refuses the sign-in).
+    /// Whether the beat is running (it stops when the hub refuses the sign-in or machine).
     pub fn is_running(&self) -> bool {
-        self.shared.beater().is_running()
+        self.shared.lock().beater.is_running()
     }
 
     /// Stops the thread, waiting for the beat it is in.
@@ -386,7 +453,7 @@ impl Beat {
     }
 
     fn shutdown(&mut self) {
-        *self.shared.stop.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        self.shared.lock().stop = true;
         self.shared.changed.notify_one();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -659,8 +726,16 @@ mod tests {
         );
 
         wait_for("the first beat", || pulse.seen.lock().unwrap().len() == 1);
-        clock.set(5_000);
-        wait_for("the second beat", || pulse.seen.lock().unwrap().len() == 2);
+        wait_for("the stop after refusal", || !beat.is_running());
+        clock.set(10_000_000);
+        // Permanent refusal pauses beating until `resume()` (no infinite 60s retries).
+        assert_eq!(pulse.seen.lock().unwrap().len(), 1);
+
+        beat.resume();
+        wait_for("the second beat after resume", || {
+            pulse.seen.lock().unwrap().len() == 2
+        });
+        wait_for("stopped again", || !beat.is_running());
         beat.stop();
 
         let told: Vec<_> = heard.try_iter().collect();
@@ -749,5 +824,84 @@ mod tests {
         assert!(matches!(pulse.beat(&presence), Err(PulseError::Failed(_))));
         *status.lock().unwrap() = 503;
         assert!(matches!(pulse.beat(&presence), Err(PulseError::Failed(_))));
+    }
+
+    #[test]
+    fn hub_pulse_chunks_over_500_repos_and_skips_unchanged_steady_state_syncs() {
+        let server = MockServer::route(|req: &Recorded| {
+            let body = req.json();
+            if let Some(ids) = body.get("repoIds")
+                && ids.as_array().unwrap().len() > 500
+            {
+                return Reply::json(400, json!({"error": "repoIds max 500"}).to_string());
+            }
+            if req.path_only().ends_with("/repos") {
+                Reply::json(200, json!({"count": 501}).to_string())
+            } else {
+                Reply::json(
+                    200,
+                    json!({"id": "m-1", "name": "Studio", "online": true, "openSessionId": null})
+                        .to_string(),
+                )
+            }
+        });
+        let machine = Machine {
+            id: "mach-1234567890abcdef".into(),
+            name: "Studio".into(),
+            platform: "macOS".into(),
+            app_version: "1.0.0".into(),
+        };
+        let pulse = HubPulse::new(Arc::new(remote_to(&server)), machine);
+        let ids_501: Vec<i64> = (1..=501).collect();
+
+        // Beat 1: PUT /machines/:id (without repoIds) + 2 chunks to /repos.
+        pulse
+            .beat(&Presence {
+                open_session_id: None,
+                repo_ids: ids_501.clone(),
+            })
+            .unwrap();
+        assert_eq!(server.requests().len(), 3);
+        assert!(server.requests()[0].json().get("repoIds").is_none());
+        assert_eq!(server.requests()[1].json()["replace"], json!(true));
+        assert_eq!(server.requests()[2].json()["replace"], json!(false));
+
+        // Beat 2 with identical >500 repos: only PUT /machines/:id (omitting repoIds), 0 /repos calls.
+        pulse
+            .beat(&Presence {
+                open_session_id: None,
+                repo_ids: ids_501,
+            })
+            .unwrap();
+        assert_eq!(server.requests().len(), 4);
+        assert_eq!(
+            server.requests()[3].path_only(),
+            "/api/machines/mach-1234567890abcdef"
+        );
+        assert!(server.requests()[3].json().get("repoIds").is_none());
+
+        // Beat 3 with a new repo added (502 repos): re-syncs /repos in 2 chunks.
+        let ids_502: Vec<i64> = (1..=502).collect();
+        pulse
+            .beat(&Presence {
+                open_session_id: None,
+                repo_ids: ids_502,
+            })
+            .unwrap();
+        assert_eq!(server.requests().len(), 7);
+
+        // Beat 4 shrinks back <= 500: single PUT /machines/:id carrying repoIds inline.
+        pulse
+            .beat(&Presence {
+                open_session_id: None,
+                repo_ids: vec![1, 2],
+            })
+            .unwrap();
+        assert_eq!(server.requests().len(), 8);
+        assert_eq!(
+            server.requests()[7].path_only(),
+            "/api/machines/mach-1234567890abcdef"
+        );
+        assert_eq!(server.requests()[7].json()["repoIds"], json!([1, 2]));
     }
 }

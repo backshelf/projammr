@@ -167,6 +167,7 @@ impl Repo {
     /// batch is durable does the save's id join the log.
     pub fn record_save(&self, set_path: &Path) -> Result<Option<ObjectId>, RepoError> {
         let _lock = self.lock()?;
+        self.check_no_operation_in_progress()?;
         let (file, rel) = self.locate_set(set_path)?;
         let (bytes, modified) = read_whole(&file)?;
         let mut file_updated_at = epoch_millis(modified);
@@ -342,13 +343,23 @@ impl Repo {
         } = state;
         let (tree, side) = mask_tree(self.daw, &self.daw.split(xml)?);
         let mut parts = Vec::with_capacity(tree.parts.len());
+        let mut blob_digests = std::collections::BTreeMap::new();
         for part in &tree.parts {
             let mut leaves = Vec::with_capacity(part.leaves.len());
             for leaf in &part.leaves {
+                let object = batch.put_leaf(&leaf.bytes)?;
+                if leaf.kind == LeafKind::Blob {
+                    let digest = self.daw.blob_diff_digest(leaf.tag.as_deref(), &leaf.bytes);
+                    let raw_digest: [u8; 32] = Sha256::digest(&leaf.bytes).into();
+                    if digest != raw_digest {
+                        blob_digests
+                            .insert(object.to_string(), ObjectId::from_bytes(digest).to_string());
+                    }
+                }
                 leaves.push(LeafEntry {
                     kind: leaf.kind,
                     tag: leaf.tag.clone(),
-                    object: batch.put_leaf(&leaf.bytes)?,
+                    object,
                 });
             }
             parts.push(PartEntry {
@@ -366,7 +377,12 @@ impl Repo {
         )?;
 
         let (meta, unreadable) = match self.daw.parse(xml) {
-            Ok(meta) => (Some(meta), false),
+            Ok(mut meta) => {
+                if !blob_digests.is_empty() {
+                    meta.blob_digests = Some(blob_digests);
+                }
+                (Some(meta), false)
+            }
             Err(_) => (None, true),
         };
         let samples = self.tracked_samples(batch, cache, xml);
@@ -491,7 +507,6 @@ impl Repo {
     /// relative path; one that stays in the project but not under `Samples/`
     /// is kept as `Project` without a relative path.
     fn contain_samples(&self, refs: Vec<SampleRef>) -> Vec<SampleRef> {
-        let samples = self.root.join(SAMPLES_DIR);
         refs.into_iter()
             .map(|mut sample| {
                 if sample.kind != SampleKind::Project {
@@ -501,14 +516,16 @@ impl Repo {
                 match sample
                     .relative
                     .as_deref()
-                    .map(|rel| contained(&samples, rel))
+                    .map(|rel| check_sample_containment(&self.root, rel))
                 {
-                    Some(Containment::Inside) => {}
-                    Some(Containment::Escapes) => {
+                    Some(SampleContainment::Inside(normalized)) => {
+                        sample.relative = Some(normalized);
+                    }
+                    Some(SampleContainment::Escapes) => {
                         sample.kind = SampleKind::Outside;
                         sample.relative = None;
                     }
-                    Some(Containment::NotSamples) | None => sample.relative = None,
+                    Some(SampleContainment::NotSamples) | None => sample.relative = None,
                 }
                 sample
             })
@@ -583,36 +600,126 @@ impl Repo {
 pub(super) const SAMPLES_DIR: &str = "Samples";
 
 #[derive(Debug, PartialEq, Eq)]
-enum Containment {
-    /// Under `Samples/`.
-    Inside,
-    /// Absolute, climbs with `..`, or resolves outside the project.
+pub(crate) enum SampleContainment {
+    /// Under `Samples/` (carrying the normalized `/`-separated relative path).
+    Inside(String),
+    /// Absolute, climbs with `..`, or resolves via symlink/junction outside the project root.
     Escapes,
     /// Within the project but not under `Samples/`.
     NotSamples,
 }
 
-/// Where the relative path `rel` a set spells falls, against the project's
-/// `samples` folder. Lexical first; then, when the file exists, canonical, so a
-/// symlink out of the project is caught.
-fn contained(samples: &Path, rel: &str) -> Containment {
-    let rel = rel.replace('\\', "/");
-    let path = Path::new(&rel);
-    let climbs = path
-        .components()
-        .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir));
-    if path.is_absolute() || rel.starts_with('/') || climbs {
-        return Containment::Escapes;
+/// Checks whether `rel` falls inside `<root>/Samples/` (case-insensitive on the
+/// leading `Samples` component), normalizing path separators and verifying that
+/// every existing path prefix (including `Samples/` itself) canonicalizes inside
+/// `root` and inside `<root>/Samples/` so symlinks/junctions cannot escape.
+pub(crate) fn check_sample_containment(root: &Path, rel: &str) -> SampleContainment {
+    let normalized_raw = rel.replace('\\', "/");
+    let path = Path::new(&normalized_raw);
+    if path.is_absolute() || normalized_raw.starts_with('/') {
+        return SampleContainment::Escapes;
     }
-    let Some(root) = samples.parent() else {
-        return Containment::Escapes;
+    let mut parts: Vec<&str> = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(seg) => {
+                let Some(text) = seg.to_str() else {
+                    return SampleContainment::Escapes;
+                };
+                parts.push(text);
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return SampleContainment::Escapes;
+            }
+        }
+    }
+    let Some(first) = parts.first() else {
+        return SampleContainment::NotSamples;
     };
-    let full = root.join(path);
-    if !full.starts_with(samples) {
-        return Containment::NotSamples;
+    if !first.eq_ignore_ascii_case(SAMPLES_DIR) || parts.len() < 2 {
+        return SampleContainment::NotSamples;
     }
-    match (fs::canonicalize(&full), fs::canonicalize(samples)) {
-        (Ok(file), Ok(folder)) if !file.starts_with(&folder) => Containment::Escapes,
-        _ => Containment::Inside,
+    let normalized = parts.join("/");
+    let Ok(canonical_root) = fs::canonicalize(root) else {
+        return SampleContainment::Escapes;
+    };
+
+    let mut probe = root.to_path_buf();
+    let mut canonical_samples: Option<PathBuf> = None;
+    for (idx, part) in parts.iter().enumerate() {
+        probe.push(part);
+        match fs::canonicalize(&probe) {
+            Ok(canon) => {
+                if !canon.starts_with(&canonical_root) {
+                    return SampleContainment::Escapes;
+                }
+                if idx == 0 {
+                    canonical_samples = Some(canon);
+                } else if let Some(samples_canon) = &canonical_samples
+                    && !canon.starts_with(samples_canon)
+                {
+                    return SampleContainment::Escapes;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+            Err(_) => return SampleContainment::Escapes,
+        }
+    }
+    SampleContainment::Inside(normalized)
+}
+
+#[cfg(test)]
+mod containment_tests {
+    use super::*;
+
+    fn link_dir(link: &Path, target: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            // Directory junctions work on Windows without Administrator or Developer Mode.
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .status()
+                .unwrap();
+            assert!(status.success(), "mklink /J failed");
+        }
+    }
+
+    #[test]
+    fn contained_handles_lowercase_samples_backslashes_and_rejects_symlinked_samples_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Song Project");
+        let outside = dir.path().join("Outside");
+        fs::create_dir_all(project.join("Samples/Imported")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(project.join("Samples/Imported/kick.wav"), b"kick").unwrap();
+        fs::write(outside.join("secret.wav"), b"secret").unwrap();
+
+        // Lowercase `samples` with backslashes normalizes to forward slashes inside Samples/.
+        assert_eq!(
+            check_sample_containment(&project, r"samples\Imported\kick.wav"),
+            SampleContainment::Inside("samples/Imported/kick.wav".to_string())
+        );
+
+        // If `Samples/` itself is a symlink/junction pointing outside the project root,
+        // containment MUST classify files inside it as Escapes.
+        let project2 = dir.path().join("Symlinked Project");
+        fs::create_dir_all(&project2).unwrap();
+        link_dir(&project2.join(SAMPLES_DIR), &outside);
+        assert_eq!(
+            check_sample_containment(&project2, "Samples/secret.wav"),
+            SampleContainment::Escapes
+        );
+
+        // Even for a file that does not exist yet (e.g. during pull materialization),
+        // an escaped `Samples/` symlink must be rejected before creating directories/files.
+        assert_eq!(
+            check_sample_containment(&project2, "Samples/Imported/new.wav"),
+            SampleContainment::Escapes
+        );
     }
 }

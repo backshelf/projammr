@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use dit_core::remote::{RemoteError, UserConfig};
 use serde::{Deserialize, Serialize};
 
+use crate::fswatch::{same_path, strip_verbatim};
 use crate::jsonfile;
 
 use super::rules::is_under;
@@ -140,10 +141,16 @@ impl Remembered {
                 Remembered::NotABounce { fingerprint: a, .. },
                 Remembered::NotABounce { fingerprint: b, .. },
             ) => a == b,
-            (Remembered::NeverHere { folder: a }, Remembered::NeverHere { folder: b }) => a == b,
+            (Remembered::NeverHere { folder: a }, Remembered::NeverHere { folder: b }) => {
+                same_path(a, b)
+            }
             _ => false,
         }
     }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// A change to what is remembered that the hub has not been told of: the turn-down was made, or taken back, while
@@ -154,6 +161,10 @@ pub struct Unsynced {
     pub remembered: Remembered,
     /// The turn-down was taken back.
     pub removed: bool,
+    /// Currently dispatched over the network by an active `rejections::flush`: local toggles must not
+    /// cancel an in-flight entry and instead append the opposite change so the hub converges.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_flight: bool,
 }
 
 /// Every render dit knows, what was rejected and where it is never to look.
@@ -319,12 +330,12 @@ impl Ledger {
     /// Takes "Never here" back from `folder`. False when it was not one.
     pub fn forget_never_here(&mut self, folder: &Path) -> bool {
         let before = self.never_here.len();
-        self.never_here.retain(|held| held != folder);
+        self.never_here.retain(|held| !same_path(held, folder));
         let removed = self.never_here.len() != before;
         if removed {
             self.note(
                 Remembered::NeverHere {
-                    folder: folder.to_path_buf(),
+                    folder: strip_verbatim(folder),
                 },
                 true,
             );
@@ -333,29 +344,71 @@ impl Ledger {
     }
 
     /// Records that `remembered` was made (or taken back, with `removed`) and the hub has not heard. A change that
-    /// undoes one still waiting cancels it: the hub never needs to hear of either.
+    /// undoes one still waiting (and not yet in flight over the network) cancels it: the hub never needs to hear of
+    /// either. When an opposite change is already in flight, the new change is appended so the hub converges.
     fn note(&mut self, remembered: Remembered, removed: bool) {
-        if let Some(at) = self
-            .unsynced
-            .iter()
-            .position(|held| held.remembered.is(&remembered) && held.removed != removed)
-        {
+        if let Some(at) = self.unsynced.iter().position(|held| {
+            !held.in_flight && held.remembered.is(&remembered) && held.removed != removed
+        }) {
             self.unsynced.remove(at);
-        } else if !self
-            .unsynced
-            .iter()
-            .any(|held| held.remembered.is(&remembered))
-        {
+        } else if !self.unsynced.iter().any(|held| {
+            !held.in_flight && held.remembered.is(&remembered) && held.removed == removed
+        }) {
             self.unsynced.push(Unsynced {
                 remembered,
                 removed,
+                in_flight: false,
             });
         }
     }
 
-    /// Drops the changes in `told` from the ones waiting: the hub has them. A change made since stays.
+    /// Marks every currently queued unsynced entry as in-flight and returns a snapshot of the batch
+    /// to send over the network. Any stale `in_flight` flags from a prior crash are cleared first
+    /// (callers serialize `flush` per ledger).
+    pub(crate) fn begin_flush(&mut self) -> Vec<Unsynced> {
+        for entry in &mut self.unsynced {
+            entry.in_flight = true;
+        }
+        self.unsynced.clone()
+    }
+
+    /// Clears `in_flight` on entries from `batch` that were not confirmed by the hub (for example on
+    /// error), dropping any superseded earlier entry if a newer non-in-flight toggle was recorded for
+    /// the same item while `batch` was in flight.
+    pub(crate) fn end_flush(&mut self, batch: &[Unsynced]) {
+        let mut kept = Vec::with_capacity(self.unsynced.len());
+        let newer: Vec<Unsynced> = self
+            .unsynced
+            .iter()
+            .filter(|entry| !entry.in_flight)
+            .cloned()
+            .collect();
+        for mut entry in self.unsynced.drain(..) {
+            if entry.in_flight
+                && batch
+                    .iter()
+                    .any(|b| b.removed == entry.removed && b.remembered.is(&entry.remembered))
+            {
+                entry.in_flight = false;
+                if newer.iter().any(|n| n.remembered.is(&entry.remembered)) {
+                    continue;
+                }
+            }
+            kept.push(entry);
+        }
+        self.unsynced = kept;
+    }
+
+    /// Drops the changes in `told` from the ones waiting: the hub has them. A change made since
+    /// (not marked `in_flight`, or with a different direction) stays.
     pub fn told(&mut self, told: &[Unsynced]) {
-        self.unsynced.retain(|waiting| !told.contains(waiting));
+        self.unsynced.retain(|waiting| {
+            !told.iter().any(|done| {
+                done.removed == waiting.removed
+                    && done.in_flight == waiting.in_flight
+                    && done.remembered.is(&waiting.remembered)
+            })
+        });
     }
 
     /// Makes the lists the engine reads what the hub lists: the files turned down on any of the user's machines
@@ -363,7 +416,7 @@ impl Ledger {
     /// heard, which are still waiting to be sent.
     pub fn adopt_hub(&mut self, rejected: Vec<String>, never_here: Vec<PathBuf>) {
         let mut files = Vec::with_capacity(rejected.len());
-        let mut folders = Vec::with_capacity(never_here.len());
+        let mut folders: Vec<PathBuf> = Vec::with_capacity(never_here.len());
         for fingerprint in rejected {
             let taken_back = self.unsynced.iter().any(|waiting| {
                 waiting.removed
@@ -376,9 +429,9 @@ impl Ledger {
         for folder in never_here {
             let taken_back = self.unsynced.iter().any(|waiting| {
                 waiting.removed
-                    && matches!(&waiting.remembered, Remembered::NeverHere { folder: held } if *held == folder)
+                    && matches!(&waiting.remembered, Remembered::NeverHere { folder: held } if same_path(held, &folder))
             });
-            if !taken_back && !folders.contains(&folder) {
+            if !taken_back && !folders.iter().any(|existing| same_path(existing, &folder)) {
                 folders.push(folder);
             }
         }
@@ -387,7 +440,9 @@ impl Ledger {
                 Remembered::NotABounce { fingerprint, .. } if !files.contains(fingerprint) => {
                     files.push(fingerprint.clone());
                 }
-                Remembered::NeverHere { folder } if !folders.contains(folder) => {
+                Remembered::NeverHere { folder }
+                    if !folders.iter().any(|existing| same_path(existing, folder)) =>
+                {
                     folders.push(folder.clone());
                 }
                 _ => {}
@@ -829,6 +884,24 @@ mod tests {
         if let Ok(path) = Ledger::default_path() {
             assert_eq!(path.file_name().unwrap(), "renders.json");
             assert_eq!(path.parent(), UserConfig::default_path().unwrap().parent());
+        }
+    }
+
+    #[test]
+    fn forget_never_here_matches_verbatim_and_case_on_windows_macos() {
+        let mut ledger = Ledger::default();
+        ledger
+            .never_here
+            .push(PathBuf::from(r"\\?\C:\Music\Bounces"));
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            assert!(ledger.forget_never_here(Path::new(r"c:\music\bounces")));
+            assert!(ledger.never_here.is_empty());
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            assert!(ledger.forget_never_here(Path::new(r"C:\Music\Bounces")));
+            assert!(ledger.never_here.is_empty());
         }
     }
 }

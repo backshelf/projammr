@@ -124,8 +124,11 @@ impl Drop for AcceptLoop {
 /// Binds the socket with no moment at which another user could connect: it is made inside a directory only this
 /// user can enter, given its mode there, and renamed into place, which also replaces a stale socket in one step.
 fn bind_private(path: &Path) -> io::Result<UnixListener> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let parent = path.parent().unwrap_or(Path::new("."));
-    let staging = parent.join(format!(".{}", std::process::id()));
+    let staging = parent.join(format!(".{}-{seq}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
     DirBuilder::new().mode(0o700).create(&staging)?;
     let bound = (|| {

@@ -7,7 +7,6 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use super::fetch_objects::{FetchError, ObjectFetcher, write_objects_to_store};
@@ -16,20 +15,11 @@ use super::{Instance, Remote, RemoteError};
 use crate::daw::Daw;
 use crate::meta::SampleKind;
 use crate::repo::{
-    MAIN_BRANCH, PushedBranch, PushedSet, RemoteBinding, Repo, RepoError, Save, branch_file_name,
-    check_branch_name, check_set_id, write_new_file,
+    MAIN_BRANCH, PushedBranch, PushedSet, RemoteBinding, Repo, RepoError, SampleContainment, Save,
+    branch_file_name, check_branch_name, check_sample_containment, check_set_id, write_new_file,
+    write_new_file_with,
 };
-use crate::store::{ObjectId, StoreError, read_leaf};
-
-/// DAW-managed subfolder names (lowercased) whose paths are never materialised
-/// as working sets during `clone` or `pull`.
-const SKIPPED_SUBFOLDERS: &[&str] = &[
-    "backup",
-    "freeze",
-    "recorded",
-    "ableton project info",
-    "samples",
-];
+use crate::store::{ObjectId, StoreError};
 
 /// Progress updates emitted during `clone`, `fetch` and `pull`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -403,12 +393,14 @@ pub fn clone(
                 &log_saves,
             )?;
 
+            let samples_synced = (hub_repo.push_samples || hub_repo.push_samples_forced)
+                && tip_save_samples_available(&repo, tip_save_id, &available_samples)?;
             pushed_branches.insert(
                 branch.name.clone(),
                 PushedBranch {
                     commit: branch.head,
                     saves: log_saves,
-                    samples: branch.head,
+                    samples: if samples_synced { branch.head } else { None },
                     lineage: branch.head,
                     segments_through: None,
                 },
@@ -583,6 +575,7 @@ pub fn pull(
     is_open: impl Fn(&Path) -> bool,
     progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<PullReport, SyncError> {
+    repo.check_no_operation_in_progress()?;
     let (fetch_report, hub_repo) = fetch_inner(repo, remote, options.set.as_deref(), progress)?;
     let binding = repo.remote_binding()?.ok_or(SyncError::NotBound)?;
     let default_ext = repo
@@ -598,6 +591,7 @@ pub fn pull(
 
     let mut outcomes = Vec::new();
     let mut sample_refs = Vec::new();
+    let mut ff_branches: Vec<(String, i64, String, ObjectId, ObjectId)> = Vec::new();
 
     for set in &hub_repo.sets {
         if let Some(filter) = options.set.as_deref()
@@ -688,7 +682,15 @@ pub fn pull(
                             &branch.name,
                             remote_head,
                             &log_saves,
+                            false,
                         )?;
+                        ff_branches.push((
+                            set.dit_set_id.clone(),
+                            set.session_id,
+                            branch.name.clone(),
+                            remote_head,
+                            remote_commit.save,
+                        ));
                         collect_sample_refs(&remote_save, &mut sample_refs);
                         outcomes.push(PullOutcome::Created {
                             set_id: set.dit_set_id.clone(),
@@ -772,7 +774,15 @@ pub fn pull(
                             &branch.name,
                             remote_head,
                             &added_saves,
+                            false,
                         )?;
+                        ff_branches.push((
+                            set.dit_set_id.clone(),
+                            set.session_id,
+                            branch.name.clone(),
+                            remote_head,
+                            remote_commit.save,
+                        ));
                         collect_sample_refs(&remote_save, &mut sample_refs);
                         outcomes.push(PullOutcome::FastForwarded {
                             set_id: set.dit_set_id.clone(),
@@ -809,16 +819,34 @@ pub fn pull(
         }
     }
 
-    let samples_materialized = if !sample_refs.is_empty() {
+    let (available_samples, samples_materialized) = if !sample_refs.is_empty() {
         let mut cb = |_| {};
         let mut fetcher = ObjectFetcher::new(remote, binding.repo, Some(repo.store()), &mut cb);
         let ids: Vec<ObjectId> = sample_refs.iter().map(|(_, id)| *id).collect();
         let available = fetcher.fetch_sample_leaves(&ids)?;
         fetcher.write_to_store(repo.store())?;
-        materialize_samples(repo, &sample_refs, &available)?
+        let materialized = materialize_samples(repo, &sample_refs, &available)?;
+        (available, materialized)
     } else {
-        0
+        (HashSet::new(), 0)
     };
+
+    if hub_repo.push_samples || hub_repo.push_samples_forced {
+        for (set_id, session_id, branch_name, commit, save_id) in ff_branches {
+            if tip_save_samples_available(repo, Some(save_id), &available_samples)? {
+                record_pushed_branch(
+                    repo,
+                    &binding,
+                    &set_id,
+                    session_id,
+                    &branch_name,
+                    commit,
+                    &[],
+                    true,
+                )?;
+            }
+        }
+    }
 
     Ok(PullReport {
         fetch: fetch_report,
@@ -885,10 +913,7 @@ fn is_safe_set_rel(rel: &str, daw: &dyn Daw) -> bool {
                     return false;
                 };
                 let lower = name.to_lowercase();
-                if lower == ".dit"
-                    || SKIPPED_SUBFOLDERS.contains(&lower.as_str())
-                    || managed.contains(&lower)
-                {
+                if lower == ".dit" || lower == "samples" || managed.contains(&lower) {
                     return false;
                 }
                 count += 1;
@@ -900,24 +925,15 @@ fn is_safe_set_rel(rel: &str, daw: &dyn Daw) -> bool {
     count > 0
 }
 
-/// Returns `true` when `ancestor` appears in `descendant`'s parent chain.
+/// Returns `true` when `ancestor` is reachable from `descendant` along `parent`
+/// and `merge_parent` links.
 fn is_ancestor(repo: &Repo, ancestor: &ObjectId, descendant: &ObjectId) -> bool {
-    let mut current = Some(*descendant);
-    let mut seen = HashSet::new();
-    while let Some(id) = current {
-        if id == *ancestor {
-            return true;
-        }
-        if !seen.insert(id) {
-            return false;
-        }
-        current = repo.read_commit(&id).ok().and_then(|c| c.parent);
-    }
-    false
+    repo.is_ancestor(ancestor, descendant)
 }
 
 /// Returns `true` when `(set_id, branch)` has no recorded uncommitted edits
-/// AND its working file on disk matches `local_head`'s save byte/XML state.
+/// AND its working file on disk matches `local_head` (including view-only saves
+/// whose effective state matches `local_head`, delegating to `Repo::check_working_clean`).
 fn working_file_is_clean(
     repo: &Repo,
     set_id: &str,
@@ -935,22 +951,11 @@ fn working_file_is_clean(
         return Ok(false);
     };
     let head_commit = repo.read_commit(head_id)?;
-    let head_save = repo.read_save(&head_commit.save)?;
-    let disk_bytes =
-        fs::read(working_file).map_err(|e| SyncError::Repo(RepoError::Io(e.to_string())))?;
-
-    if let Some(raw_id) = &head_save.raw {
-        let expected = read_leaf(repo.store(), raw_id)?;
-        return Ok(disk_bytes == expected);
+    match repo.check_working_clean(set_id, branch, &head_commit, working_file) {
+        Ok(()) => Ok(true),
+        Err(RepoError::UncommittedChanges { .. }) => Ok(false),
+        Err(other) => Err(other.into()),
     }
-    let Some(expected_hash) = head_save.xml_hash.as_deref() else {
-        return Ok(false);
-    };
-    let Ok(xml) = repo.daw().decode(&disk_bytes) else {
-        return Ok(false);
-    };
-    let actual_hash = hex::encode(Sha256::digest(&xml));
-    Ok(actual_hash == expected_hash)
 }
 
 /// Collects the save ids of commits on `branch` ending at `head`, oldest first.
@@ -1016,6 +1021,7 @@ fn write_hub_sibling(
     unreachable!("unbounded range finds a free sibling file name")
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_pushed_branch(
     repo: &Repo,
     binding: &RemoteBinding,
@@ -1024,6 +1030,7 @@ fn record_pushed_branch(
     branch: &str,
     commit: ObjectId,
     saves: &[ObjectId],
+    mark_samples: bool,
 ) -> Result<(), RepoError> {
     let mut pushed = repo
         .pushed_to(set_id, binding)?
@@ -1035,7 +1042,9 @@ fn record_pushed_branch(
         });
     let entry = pushed.branches.entry(branch.to_string()).or_default();
     entry.commit = Some(commit);
-    entry.samples = Some(commit);
+    if mark_samples {
+        entry.samples = Some(commit);
+    }
     entry.lineage = Some(commit);
     for save in saves {
         if !entry.saves.contains(save) {
@@ -1043,6 +1052,25 @@ fn record_pushed_branch(
         }
     }
     repo.write_pushed(set_id, &pushed)
+}
+
+/// Returns `true` when every tracked project sample leaf referenced by `tip_save_id`
+/// was present on the hub (present in `available_samples`).
+fn tip_save_samples_available(
+    repo: &Repo,
+    tip_save_id: Option<ObjectId>,
+    available_samples: &HashSet<ObjectId>,
+) -> Result<bool, RepoError> {
+    let Some(save_id) = tip_save_id else {
+        return Ok(false);
+    };
+    let save = repo.read_save(&save_id)?;
+    Ok(save
+        .samples
+        .iter()
+        .filter(|s| s.kind == SampleKind::Project)
+        .filter_map(|s| s.object)
+        .all(|obj| available_samples.contains(&obj)))
 }
 
 fn collect_sample_refs(save: &Save, out: &mut Vec<(String, ObjectId)>) {
@@ -1056,8 +1084,9 @@ fn collect_sample_refs(save: &Save, out: &mut Vec<(String, ObjectId)>) {
 }
 
 /// Materialises available pushed samples into `<repo_root>/<relative>`,
-/// strictly contained inside `<repo_root>/Samples/` and never overwriting
-/// existing files.
+/// strictly contained inside `<repo_root>/Samples/` (rejecting symlink/junction
+/// escapes), streaming chunks directly to disk without buffering multi-GB files
+/// in RAM, and never overwriting existing files.
 fn materialize_samples(
     repo: &Repo,
     sample_refs: &[(String, ObjectId)],
@@ -1069,46 +1098,29 @@ fn materialize_samples(
         if !available.contains(obj_id) {
             continue;
         }
-        let normalized = rel.replace('\\', "/");
-        if !is_safe_sample_rel(&normalized) || !written_paths.insert(normalized.clone()) {
+        let SampleContainment::Inside(normalized) = check_sample_containment(repo.root(), rel)
+        else {
+            continue;
+        };
+        if !written_paths.insert(normalized.clone()) {
             continue;
         }
         let target = repo.root().join(&normalized);
         if target.exists() {
             continue;
         }
-        let bytes = read_leaf(repo.store(), obj_id)?;
-        match write_new_file(&target, &bytes) {
+        match write_new_file_with(&target, |file| {
+            repo.store()
+                .copy_leaf_to_writer(obj_id, file)
+                .map(|_| ())
+                .map_err(RepoError::from)
+        }) {
             Ok(()) => count += 1,
             Err(RepoError::BranchFileExists(_)) => {}
             Err(error) => return Err(error.into()),
         }
     }
     Ok(count)
-}
-
-fn is_safe_sample_rel(rel: &str) -> bool {
-    let path = Path::new(rel);
-    if path.is_absolute() || rel.starts_with('/') {
-        return false;
-    }
-    let mut parts = path.components();
-    let first_is_samples = matches!(
-        parts.next(),
-        Some(Component::Normal(p)) if p.to_str().is_some_and(|s| s.eq_ignore_ascii_case("samples"))
-    );
-    if !first_is_samples {
-        return false;
-    }
-    let mut has_file = false;
-    for component in parts {
-        match component {
-            Component::Normal(_) => has_file = true,
-            Component::CurDir => {}
-            _ => return false,
-        }
-    }
-    has_file
 }
 
 fn today_utc_yyyy_mm_dd() -> String {

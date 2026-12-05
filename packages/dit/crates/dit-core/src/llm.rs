@@ -159,7 +159,7 @@ pub const CONVENTIONAL_TYPES: [&str; 8] = [
 ];
 
 const SYSTEM_PROMPT: &str = "\
-You write single-line Conventional Commit messages for Ableton Live / DAW music project diffs.
+You write single-line Conventional Commit messages for DAW music project diffs.
 
 Format:
 <type>(<scope>): <description>
@@ -170,9 +170,9 @@ Types (pick the SINGLE most dominant type; no catch-alls like wip/session/update
 1. harmony   - chords, progressions, voicings, pads, polyphonic harmonic edits, key/scale changes
 2. rhythm    - drums, percussion, groove, rhythmic bass patterns, timing/swing
 3. write     - melodies, vocals, songwriting, leads, general MIDI/audio parts or takes
-4. sound     - sound design, synth/instrument patches (Serum, Pigments, Kontakt, Simpler), sample swaps
+4. sound     - sound design, synth/instrument patches, sample swaps
 5. mix       - volume/pan/sends/mute, EQ, compression, reverb/delay, FX chains, mix automation
-6. master    - master/main bus processing and loudness (MainTrack/MasterTrack)
+6. master    - master/main bus processing and loudness
 7. structure - arrangement, song sections/locators, clip placement/length, tempo, time sig, scenes, track adds/removes
 8. chore     - housekeeping: track renames, grouping, freezing, routing, DAW version updates, cleanup
 
@@ -180,12 +180,12 @@ Tie-break: if a diff spans multiple types, pick the highest-priority dominant ch
 
 Scope rules:
 - One lowercase slug only (letters, digits, hyphens — e.g. drums, synths, bass, vox, chords, chorus). Never comma-separate scopes.
-- Derive scope from the Ableton group name with track numbers stripped (61 DRUMS -> drums, 8-SYNTHS -> synths, Main Chords -> chords).
+- Derive scope from the track group name with DAW-generated track numbers stripped (e.g. drums, synths, chords).
 - If ungrouped and a single track has a clear musical name (Lead Vox, Sub Bass, Kick), use a short slug from it (vox, bass, kick).
 - For `structure`, you may use a song section locator name as scope (structure(chorus): ...).
 - OMIT scope completely (`type: description`) when:
   * type is `master`
-  * the only names are generic/default (8-GROUP, 1-Audio, 2 MIDI, 15-Serum 2 with no meaningful group)
+  * the only names are generic/default track names with no meaningful group
   * two or more unrelated groups changed (mention them in the description instead)
 - Never write placeholder scopes like (none), (n/a), (general), (all), or (track).
 
@@ -235,6 +235,14 @@ Section MainTrack changed: +Limiter; tweaked Limiter (Ceiling: 0 -> -0.3)
 Message:
 master: added limiter and trimmed ceiling to -0.3 dB";
 
+/// Builds the system prompt for `daw`, appending any DAW-specific guidance from [`crate::Daw::llm_prompt_hint`].
+pub fn build_system_prompt(daw: Option<&dyn crate::Daw>) -> String {
+    match daw.and_then(|d| d.llm_prompt_hint()) {
+        Some(hint) => format!("{SYSTEM_PROMPT}\n\n{hint}"),
+        None => SYSTEM_PROMPT.to_string(),
+    }
+}
+
 /// Builds the user prompt sent alongside [`SYSTEM_PROMPT`].
 pub fn build_user_prompt(
     diff: &DetailedDiff,
@@ -263,9 +271,33 @@ pub fn generate_commit_message(
     set_name: Option<&str>,
     recent_commits: &[String],
 ) -> Result<String, LlmError> {
+    generate_commit_message_inner(None, config, api_key, diff, set_name, recent_commits)
+}
+
+/// Like [`generate_commit_message`], incorporating DAW-owned prompt hints and track-prefix rules.
+pub fn generate_commit_message_for_daw(
+    daw: &dyn crate::Daw,
+    config: &LlmConfig,
+    api_key: Option<&Token>,
+    diff: &DetailedDiff,
+    set_name: Option<&str>,
+    recent_commits: &[String],
+) -> Result<String, LlmError> {
+    generate_commit_message_inner(Some(daw), config, api_key, diff, set_name, recent_commits)
+}
+
+fn generate_commit_message_inner(
+    daw: Option<&dyn crate::Daw>,
+    config: &LlmConfig,
+    api_key: Option<&Token>,
+    diff: &DetailedDiff,
+    set_name: Option<&str>,
+    recent_commits: &[String],
+) -> Result<String, LlmError> {
+    let system = build_system_prompt(daw);
     let prompt = build_user_prompt(diff, set_name, recent_commits);
-    let completion = complete(config, api_key, SYSTEM_PROMPT, &prompt)?;
-    clean_response(&completion.content).ok_or_else(|| completion.empty_error())
+    let completion = complete(config, api_key, &system, &prompt)?;
+    clean_response_with(&completion.content, daw).ok_or_else(|| completion.empty_error())
 }
 
 /// Sends a minimal prompt to verify the configured endpoint, model, and API key work.
@@ -522,7 +554,7 @@ fn send_chat(
 
 /// Strips `<think>...</think>` reasoning blocks, code fences, chatty prefixes, quotes, and extra lines from a
 /// model's reply so small or reasoning models still yield a single clean commit message line.
-pub fn clean_response(raw: &str) -> Option<String> {
+pub fn clean_response_with(raw: &str, daw: Option<&dyn crate::Daw>) -> Option<String> {
     let without_think = strip_think_blocks(raw);
     let mut text = without_think.trim();
 
@@ -576,7 +608,13 @@ pub fn clean_response(raw: &str) -> Option<String> {
     if without_period.is_empty() {
         return None;
     }
-    Some(normalize_conventional(without_period))
+    Some(normalize_conventional(without_period, daw))
+}
+
+/// Cleans an LLM commit message reply without DAW-specific prefix rules.
+#[cfg(test)]
+fn clean_response(raw: &str) -> Option<String> {
+    clean_response_with(raw, None)
 }
 
 const PLACEHOLDER_SCOPES: [&str; 15] = [
@@ -587,7 +625,7 @@ const PLACEHOLDER_SCOPES: [&str; 15] = [
 /// Normalizes a `type(scope): desc` or `type: desc` line when `type` is one of [`CONVENTIONAL_TYPES`]:
 /// lowercases type & scope, strips DAW numbering prefixes or placeholder scopes (like `none`, `general`,
 /// `8-group`, or `master(master)`), and lowercases a capitalized first word while preserving acronyms (`EQ`).
-fn normalize_conventional(line: &str) -> String {
+fn normalize_conventional(line: &str, daw: Option<&dyn crate::Daw>) -> String {
     let Some((prefix, raw_desc)) = line.split_once(':') else {
         return line.to_string();
     };
@@ -607,20 +645,22 @@ fn normalize_conventional(line: &str) -> String {
     if !CONVENTIONAL_TYPES.contains(&kind.as_str()) {
         return line.to_string();
     }
-    let cleaned_scope = raw_scope.and_then(|s| clean_scope(&kind, s));
+    let cleaned_scope = raw_scope.and_then(|s| clean_scope(&kind, s, daw));
     match cleaned_scope {
         Some(scope) => format!("{kind}({scope}): {desc}"),
         None => format!("{kind}: {desc}"),
     }
 }
 
-fn clean_scope(kind: &str, raw: &str) -> Option<String> {
+fn clean_scope(kind: &str, raw: &str, daw: Option<&dyn crate::Daw>) -> Option<String> {
     if kind == "master" || raw.contains(',') || raw.contains('/') {
         return None;
     }
     let lowered = raw.trim().to_ascii_lowercase();
-    // Strip leading Ableton track numbers (e.g. "61 drums", "8-synths") or return letters ("a-reverb").
-    let stripped = strip_daw_prefix(&lowered);
+    let stripped = match daw {
+        Some(daw) => daw.strip_track_prefix(&lowered),
+        None => strip_daw_prefix(&lowered),
+    };
     let slug: String = stripped
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|part| !part.is_empty())

@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 
 /** Changes with any export's name, signature or meaning. */
-export const ABI_VERSION = 2;
+export const ABI_VERSION = 3;
 
 /** The DAW registry in registration order; a DAW's index is its position. */
 export const DAWS = ["ableton"] as const;
@@ -32,6 +32,7 @@ export interface SetMeta {
   dawVersion: string | null;
   samplePaths: string[] | null;
   structure: SetStructure | null;
+  blobDigests?: Record<string, string>;
 }
 
 export interface SetStructure {
@@ -154,6 +155,7 @@ export interface DeepDiffOptions {
 interface DitExports {
   memory: WebAssembly.Memory;
   dit_abi_version(): number;
+  dit_daw_index(name: number, len: number): number;
   dit_last_error(): number;
   dit_alloc(bytes: number): number;
   dit_free(ptr: number, bytes: number): void;
@@ -202,6 +204,7 @@ export class DitError extends Error {
 /** A typed handle on one instantiated module. */
 export class Dit {
   readonly exports: DitExports;
+  private readonly dawIndices = new Map<string, number>();
 
   constructor(exports: DitExports) {
     const version = exports.dit_abi_version() >>> 0;
@@ -213,13 +216,28 @@ export class Dit {
     this.exports = exports;
   }
 
+  /** Resolves a DAW id to its module registry index via `dit_daw_index`, cached per instance. */
+  dawIndex(daw: Daw): number {
+    const cached = this.dawIndices.get(daw);
+    if (cached !== undefined) return cached;
+    const encoded = textEncoder.encode(daw);
+    const index = this.withBytes(encoded, (ptr) =>
+      this.exports.dit_daw_index(ptr, encoded.byteLength)
+    );
+    if (index < 0) {
+      throw new DitError(this.exports.dit_last_error(), `dawIndex(${daw})`);
+    }
+    this.dawIndices.set(daw, index);
+    return index;
+  }
+
   /** Parses the gunzipped XML of a set into its `SetMeta`. */
   parse(daw: Daw, xml: Uint8Array): SetMeta {
-    const index = dawIndex(daw);
+    const index = this.dawIndex(daw);
     const bytes = this.withBytes(xml, (ptr) =>
       this.result(this.exports.dit_parse(index, ptr, xml.byteLength), "parse")
     );
-    return JSON.parse(new TextDecoder().decode(bytes)) as SetMeta;
+    return JSON.parse(textDecoder.decode(bytes)) as SetMeta;
   }
 
   /**
@@ -233,7 +251,7 @@ export class Dit {
     treeId: Uint8Array,
     sideId: Uint8Array
   ): Uint8Array {
-    const index = dawIndex(daw);
+    const index = this.dawIndex(daw);
     if (treeId.byteLength !== ID_LEN || sideId.byteLength !== ID_LEN) {
       throw new RangeError(`object ids are ${ID_LEN} bytes`);
     }
@@ -268,7 +286,7 @@ export class Dit {
     toTreeId: Uint8Array,
     options?: DeepDiffOptions
   ): DeepDiff {
-    const index = dawIndex(daw);
+    const index = this.dawIndex(daw);
     if (fromTreeId.byteLength !== ID_LEN || toTreeId.byteLength !== ID_LEN) {
       throw new RangeError(`object ids are ${ID_LEN} bytes`);
     }
@@ -342,10 +360,6 @@ export class Dit {
       this.exports.dit_result_free(handle);
     }
   }
-}
-
-function dawIndex(daw: Daw): number {
-  return DAWS.indexOf(daw);
 }
 
 /**

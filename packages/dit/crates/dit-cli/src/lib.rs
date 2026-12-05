@@ -477,6 +477,9 @@ pub enum RendersCommand {
         /// Maximum file size to upload in MiB (0 for no limit; defaults to user config).
         #[arg(long, value_name = "MB")]
         max_upload_mb: Option<u64>,
+        /// Treat this directory as an authoritative DAW export folder for locality scoring (repeatable).
+        #[arg(long = "export-dir", value_name = "DIR")]
+        export_dirs: Vec<PathBuf>,
     },
 }
 
@@ -787,8 +790,17 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
                 apply,
                 min_confidence,
                 max_upload_mb,
+                export_dirs,
             }) => {
-                let scanned = renders::scan(cx, cwd, &dir, apply, min_confidence, max_upload_mb)?;
+                let scanned = renders::scan(
+                    cx,
+                    cwd,
+                    &dir,
+                    apply,
+                    min_confidence,
+                    max_upload_mb,
+                    &export_dirs,
+                )?;
                 refusal = output::render_scan_refusal(&scanned);
                 render(cli.json, &scanned, output::render_scan)
             }

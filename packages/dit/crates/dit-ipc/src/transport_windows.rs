@@ -33,7 +33,8 @@ use windows_sys::Win32::Security::{
     TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{
@@ -213,17 +214,25 @@ fn current_user_security_descriptor() -> io::Result<SecurityDescriptor> {
     Ok(SecurityDescriptor(sd))
 }
 
-fn create_pipe_instance(pipe_wide: &[u16], sd: &SecurityDescriptor) -> io::Result<OwnedHandle> {
+fn create_pipe_instance(
+    pipe_wide: &[u16],
+    sd: &SecurityDescriptor,
+    first: bool,
+) -> io::Result<OwnedHandle> {
     let sa = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: sd.0,
         bInheritHandle: 0,
     };
+    let mut open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
+    if first {
+        open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+    }
     // SAFETY: `pipe_wide` is NUL-terminated UTF-16; `sa` borrows `sd` for the duration of the call.
     let handle = unsafe {
         CreateNamedPipeW(
             pipe_wide.as_ptr(),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+            open_mode,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_UNLIMITED_INSTANCES,
             PIPE_BUFFER_BYTES,
@@ -508,7 +517,7 @@ impl Listener {
         let pipe_wide = encode_wide(&pipe);
         let sd = current_user_security_descriptor()
             .map_err(|e| IpcError::io(format!("secure pipe for {}", path.display()), e))?;
-        let first_pipe = create_pipe_instance(&pipe_wide, &sd)
+        let first_pipe = create_pipe_instance(&pipe_wide, &sd, true)
             .map_err(|e| IpcError::io(format!("bind {pipe}"), e))?;
         Ok(Listener {
             first_pipe,
@@ -576,7 +585,7 @@ fn accept(
     loop {
         let pipe = match current.take() {
             Some(pipe) => pipe,
-            None => match create_pipe_instance(pipe_wide, sd) {
+            None => match create_pipe_instance(pipe_wide, sd, false) {
                 Ok(pipe) => pipe,
                 Err(_) => {
                     // Check stop before retrying a transient creation failure.
@@ -646,11 +655,28 @@ fn accept(
         if connected {
             // Create the next listening instance immediately so another client never sees
             // ERROR_FILE_NOT_FOUND while this connection runs.
-            current = create_pipe_instance(pipe_wide, sd).ok();
+            current = create_pipe_instance(pipe_wide, sd, false).ok();
             if let Ok(stream) = Stream::from_handle(pipe) {
                 let handler = handler.clone();
                 thread::spawn(move || on_connection(&*handler, stream));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bind_rejects_second_listener_on_existing_pipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("dit.sock");
+        let _first = Listener::bind(&sock).expect("initial bind should succeed");
+        let second = Listener::bind(&sock);
+        assert!(
+            second.is_err(),
+            "second Listener::bind on an existing pipe must fail with FILE_FLAG_FIRST_PIPE_INSTANCE"
+        );
     }
 }

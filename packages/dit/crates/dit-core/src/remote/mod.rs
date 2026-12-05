@@ -58,7 +58,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[cfg(feature = "store")]
-pub use adopt::{Adoption, SetAdoption, SetTarget, adopt_sets};
+pub use adopt::{Adoption, SetAdoption, SetTarget, adopt_sets, adopt_standalone_set};
 pub use auth::{
     Clock, DeviceCode, Logout, SessionUser, SignedIn, SystemClock, TokenStore, login, logout,
     system_tokens, system_tokens_for, whoami,
@@ -84,8 +84,8 @@ pub use hub::{
     project_tracks, projects, rename_branch, rename_set, repo as get_repo,
 };
 pub use machines::{
-    Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat, platform, register,
-    remove as remove_machine,
+    MAX_REPOS_PER_BEAT, Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat,
+    beat_without_repos, platform, register, remove as remove_machine, sync_repos,
 };
 pub use multipart::MultipartError;
 #[cfg(feature = "store")]
@@ -160,10 +160,42 @@ impl UserConfig {
         }
     }
 
-    /// Writes the config to `path`, creating its folder.
+    /// Writes the config to `path`, creating its folder and holding the config's
+    /// sibling lockfile so concurrent writers never clobber one another.
     pub fn save(&self, path: &Path) -> Result<(), RemoteError> {
+        let _lock = lock_config(path)?;
+        self.save_unlocked(path)
+    }
+
+    fn save_unlocked(&self, path: &Path) -> Result<(), RemoteError> {
         let text = toml::to_string(self).map_err(|e| config_error(path, e))?;
         crate::atomic::write(path, text.as_bytes()).map_err(|e| config_error(path, e))
+    }
+
+    /// Reads the config, lets `change` edit it, and writes it back atomically under
+    /// the config's sibling lockfile so concurrent CLI and daemon updates never lose
+    /// each other's fields.
+    pub fn update<T>(
+        path: &Path,
+        change: impl FnOnce(&mut UserConfig) -> T,
+    ) -> Result<T, RemoteError> {
+        Self::try_update(path, |config| Ok(change(config)))
+    }
+
+    /// Fallible variant of [`UserConfig::update`], writing the config back only when
+    /// `change` succeeds and actually modified it.
+    pub fn try_update<T>(
+        path: &Path,
+        change: impl FnOnce(&mut UserConfig) -> Result<T, RemoteError>,
+    ) -> Result<T, RemoteError> {
+        let _lock = lock_config(path)?;
+        let mut config = Self::load(path)?;
+        let before = config.clone();
+        let out = change(&mut config)?;
+        if config != before {
+            config.save_unlocked(path)?;
+        }
+        Ok(out)
     }
 
     /// The name this machine signs in as: see [`crate::machine::name`] for the order.
@@ -195,17 +227,26 @@ fn is_machine_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
+fn lock_config(path: &Path) -> Result<fs::File, RemoteError> {
+    let folder = path
+        .parent()
+        .ok_or_else(|| config_error(path, "no folder"))?;
+    fs::create_dir_all(folder).map_err(|e| config_error(path, e))?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))
+        .map_err(|e| config_error(path, e))?;
+    lock.lock().map_err(|e| config_error(path, e))?;
+    Ok(lock)
+}
+
 /// The id this machine goes by on the instance, kept in the config at `path`. It is made once, from the system's
 /// random source, and stays the same however the machine is renamed or signed in again. A missing or malformed id is
 /// replaced; the rest of the config is kept.
 pub fn machine_id_at(path: &Path) -> Result<String, RemoteError> {
-    let mut config = UserConfig::load(path)?;
-    let had = config.machine_id.clone();
-    let id = config.ensure_machine_id(path)?;
-    if had.as_deref() != Some(id.as_str()) {
-        config.save(path)?;
-    }
-    Ok(id)
+    UserConfig::try_update(path, |config| config.ensure_machine_id(path))
 }
 
 impl UserConfig {
@@ -227,11 +268,9 @@ impl UserConfig {
 /// Drops the machine id from the config at `path`, so the next [`machine_id_at`] makes a new one: a machine signed out
 /// or removed on the instance is a new registration when it signs in again.
 pub fn forget_machine_id(path: &Path) -> Result<(), RemoteError> {
-    let mut config = UserConfig::load(path)?;
-    if config.machine_id.take().is_some() {
-        config.save(path)?;
-    }
-    Ok(())
+    UserConfig::update(path, |config| {
+        config.machine_id = None;
+    })
 }
 
 /// A failure talking to an instance or keeping a sign-in. Each message is the one line the cli prints.

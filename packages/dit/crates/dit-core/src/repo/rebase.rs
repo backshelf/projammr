@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use super::commit::Commit;
-use super::merge::{file_modified_millis, merge_picks_with_override, monotonic_timestamp};
+use super::merge::{merge_picks_with_override, monotonic_timestamp, working_file_fingerprint};
 use super::refs::{atomic_write, check_branch_name, check_set_id, read_optional, remove_if_exists};
 use super::save::{epoch_millis, json_error};
 use super::{Repo, RepoError};
@@ -30,6 +30,9 @@ pub struct RebaseState {
     pub original_head: ObjectId,
     #[serde(default)]
     pub original_log_len: usize,
+    /// SHA-256 hex digest of the target working file when the rebase paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_file_fingerprint: Option<String>,
     pub onto_commit: ObjectId,
     pub current_head: ObjectId,
     pub current_commit: ObjectId,
@@ -69,6 +72,7 @@ struct ReplayContext {
     onto_branch: String,
     original_head: ObjectId,
     original_log_len: usize,
+    working_file_fingerprint: Option<String>,
     onto_commit: ObjectId,
     current_head: ObjectId,
     replayed_commits: Vec<ObjectId>,
@@ -133,29 +137,20 @@ impl Repo {
             return Ok(RebaseResult::UpToDate { head: target_head });
         }
         if lca == target_head {
-            let onto_commit = self.read_commit(&onto_head)?;
-            let onto_save = self.read_save(&onto_commit.save)?;
-            let bytes = self.materialise(&onto_save)?;
-            atomic_write(&target_file, &bytes)?;
-            let modified = file_modified_millis(&target_file);
-            if onto_save.raw.is_some() {
-                self.record_raw_save_unlocked(set_id, &target_branch, &bytes, modified)?;
-            } else {
-                let xml = self.materialise_xml(&onto_save)?;
-                self.record_document_save_unlocked(set_id, &target_branch, &xml, modified)?;
-            }
-            self.write_ref_unlocked(set_id, &target_branch, &onto_head)?;
+            self.fast_forward_branch_unlocked(set_id, &target_branch, &target_file, &onto_head)?;
             return Ok(RebaseResult::FastForward { head: onto_head });
         }
 
         let queue = self.commits_since_lca(target_head, lca)?;
         let original_log_len = self.log(set_id, &target_branch)?.len();
+        let working_file_fingerprint = working_file_fingerprint(&target_file)?;
         let ctx = ReplayContext {
             set_id: set_id.to_string(),
             target_branch,
             onto_branch,
             original_head: target_head,
             original_log_len,
+            working_file_fingerprint,
             onto_commit: onto_head,
             current_head: onto_head,
             replayed_commits: Vec::new(),
@@ -196,6 +191,15 @@ impl Repo {
         if is_open(&target_file) {
             return Err(RepoError::FileOpenInDaw { path: target_file });
         }
+        self.check_paused_state_fresh(
+            "continue rebase",
+            &state.set_id,
+            &target_branch,
+            state.original_head,
+            Some(state.original_log_len),
+            state.working_file_fingerprint.as_deref(),
+            &target_file,
+        )?;
 
         let first_picks =
             merge_picks_with_override(&state.conflicts, &state.picks, picks_override)?;
@@ -209,6 +213,7 @@ impl Repo {
             onto_branch: state.onto_branch,
             original_head: state.original_head,
             original_log_len: state.original_log_len,
+            working_file_fingerprint: state.working_file_fingerprint,
             onto_commit: state.onto_commit,
             current_head: state.current_head,
             replayed_commits: state.replayed_commits,
@@ -218,17 +223,50 @@ impl Repo {
         self.replay_queue_unlocked(ctx, queue, Some(first_picks), &target_file)
     }
 
-    /// Aborts an in-progress rebase: restores `target_branch`'s ref, save log,
-    /// and working file back to `original_head`, then removes `.dit/REBASE_STATE`.
-    /// Refuses immediately with [`RepoError::FileOpenInDaw`] when `is_open`
-    /// reports the target file is open in the DAW.
+    /// Aborts an in-progress rebase: verifies that the branch head, save log,
+    /// and working file have not been modified since the rebase paused, restores
+    /// `target_branch`'s ref, save log, and working file back to `original_head`,
+    /// then removes `.dit/REBASE_STATE`. Refuses immediately with
+    /// [`RepoError::FileOpenInDaw`] when `is_open` reports the target file is
+    /// open in the DAW, and [`RepoError::OperationStateStale`] when intervening
+    /// edits or commits would be clobbered.
     pub fn rebase_abort(&self, is_open: impl Fn(&Path) -> bool) -> Result<ObjectId, RepoError> {
+        self.rebase_abort_inner(is_open, false)
+    }
+
+    /// Force-aborts an in-progress rebase even if the branch head, save log, or
+    /// working file changed since the rebase paused, restoring `original_head`
+    /// and removing `.dit/REBASE_STATE`. Still refuses when `is_open` reports
+    /// the target file is open in the DAW.
+    pub fn rebase_abort_force(
+        &self,
+        is_open: impl Fn(&Path) -> bool,
+    ) -> Result<ObjectId, RepoError> {
+        self.rebase_abort_inner(is_open, true)
+    }
+
+    fn rebase_abort_inner(
+        &self,
+        is_open: impl Fn(&Path) -> bool,
+        force: bool,
+    ) -> Result<ObjectId, RepoError> {
         let _lock = self.lock()?;
         let state = self.rebase_state()?.ok_or(RepoError::NoRebaseInProgress)?;
         let (target_branch, target_file) =
             self.resolve_branch_unlocked(&state.set_id, &state.target_branch)?;
         if is_open(&target_file) {
             return Err(RepoError::FileOpenInDaw { path: target_file });
+        }
+        if !force {
+            self.check_paused_state_fresh(
+                "abort rebase",
+                &state.set_id,
+                &target_branch,
+                state.original_head,
+                Some(state.original_log_len),
+                state.working_file_fingerprint.as_deref(),
+                &target_file,
+            )?;
         }
 
         let original_commit = self.read_commit(&state.original_head)?;
@@ -357,6 +395,7 @@ impl Repo {
                         onto_branch: ctx.onto_branch,
                         original_head: ctx.original_head,
                         original_log_len: ctx.original_log_len,
+                        working_file_fingerprint: ctx.working_file_fingerprint,
                         onto_commit: ctx.onto_commit,
                         current_head: ctx.current_head,
                         current_commit: commit_id,

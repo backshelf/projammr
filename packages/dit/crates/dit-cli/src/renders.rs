@@ -200,6 +200,7 @@ pub fn scan(
     apply: bool,
     min_confidence: Option<f64>,
     max_upload_mb: Option<u64>,
+    explicit_export_dirs: &[PathBuf],
 ) -> Result<ScanResult, CliError> {
     let min_confidence = match min_confidence {
         Some(value) if !value.is_finite() || !(0.0..=1.0).contains(&value) => {
@@ -225,7 +226,16 @@ pub fn scan(
         .collect();
     let target_dir = cwd.join(dir);
     let canonical_dir = target_dir.canonicalize().unwrap_or(target_dir);
-    let export_dirs = vec![canonical_dir.clone()];
+    // Only directories explicitly identified as DAW export folders receive
+    // ExportFolder locality; arbitrary scan roots (e.g. Downloads/Desktop) must
+    // not cause generic filenames like mix.wav to match unrelated sessions.
+    let export_dirs: Vec<PathBuf> = explicit_export_dirs
+        .iter()
+        .map(|d| {
+            let joined = cwd.join(d);
+            joined.canonicalize().unwrap_or(joined)
+        })
+        .collect();
 
     let machine_name = Some((cx.saving_machine())());
     let result = scan_dir(

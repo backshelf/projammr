@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use dit_core::{CommitKind, LogState, ObjectId, Signal};
 
-use crate::fswatch::FsEvent;
+use crate::fswatch::{FsError, FsEvent};
 use crate::queue::PushEvent;
 use crate::renders::RenderEvent;
 use crate::script::ScriptEvent;
@@ -15,10 +15,17 @@ use crate::title::Window;
 pub enum Input {
     /// A path changed under a watched repo.
     Fs(FsEvent),
+    /// The OS filesystem watcher reported an error (overflow or watch failure).
+    FsError(FsError),
     /// The Live script said something, or connected, or went away.
     Script(ScriptEvent),
+    /// A tagged Live script event carrying the connection id that emitted it.
+    ScriptConn { conn_id: u64, event: ScriptEvent },
     /// The DAW's log was read (`Daw::log_open_set`).
     LogPolled(LogState),
+    /// Like [`Input::LogPolled`], tagged by DAW id so polling multiple DAWs never lets an idle DAW
+    /// clobber an active DAW's running state or open set.
+    DawLogPolled { daw_id: String, state: LogState },
     /// The window list was read; an empty list is "cannot tell", not "nothing is open".
     WindowsPolled(Vec<Window>),
     /// Time passed: look at what is due. Sent about once a second.

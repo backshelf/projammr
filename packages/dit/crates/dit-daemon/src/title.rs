@@ -266,6 +266,18 @@ mod linux_parse {
 
     /// Parses `xprop -root _NET_CLIENT_LIST` into hex window IDs (`0x...`).
     pub(super) fn parse_xprop_client_list(output: &str) -> Vec<String> {
+        for line in output.lines() {
+            if line.starts_with("_NET_CLIENT_LIST")
+                && let Some((_, ids)) = line.split_once('#')
+            {
+                return ids
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|id| id.starts_with("0x"))
+                    .map(str::to_string)
+                    .collect();
+            }
+        }
         let Some((_, ids)) = output.split_once('#') else {
             return Vec::new();
         };
@@ -274,6 +286,50 @@ mod linux_parse {
             .filter(|id| id.starts_with("0x"))
             .map(str::to_string)
             .collect()
+    }
+
+    /// Parses `_NET_ACTIVE_WINDOW` from `xprop -root _NET_CLIENT_LIST _NET_ACTIVE_WINDOW`.
+    pub(super) fn parse_xprop_active_window(output: &str) -> Option<String> {
+        for line in output.lines() {
+            if line.starts_with("_NET_ACTIVE_WINDOW")
+                && let Some((_, rest)) = line.split_once('#')
+            {
+                let id = rest.split(',').next().map(str::trim).unwrap_or_default();
+                if id.starts_with("0x") && id != "0x0" {
+                    return Some(id.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    /// Caches X11 window metadata across poll ticks so steady-state polls only fork `xprop -id` for
+    /// newly opened windows and the currently active window instead of every open X11 window.
+    #[derive(Default)]
+    pub(super) struct X11WindowCache {
+        windows: std::collections::HashMap<String, Option<Window>>,
+    }
+
+    impl X11WindowCache {
+        pub(super) fn poll(
+            &mut self,
+            ids: &[String],
+            active: Option<&str>,
+            mut query: impl FnMut(&str) -> Option<Window>,
+        ) -> Vec<Window> {
+            let live: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+            self.windows.retain(|id, _| live.contains(id.as_str()));
+            for id in ids {
+                let needs_refresh = !self.windows.contains_key(id) || active == Some(id.as_str());
+                if needs_refresh {
+                    let window = query(id);
+                    self.windows.insert(id.clone(), window);
+                }
+            }
+            ids.iter()
+                .filter_map(|id| self.windows.get(id).and_then(|w| w.clone()))
+                .collect()
+        }
     }
 
     fn quoted_values(raw: &str) -> Vec<String> {
@@ -479,30 +535,34 @@ mod linux {
                 return found;
             }
         }
-        let Some(root_out) = run_stdout("xprop", &["-root", "_NET_CLIENT_LIST"]) else {
+        let Some(root_out) = run_stdout(
+            "xprop",
+            &["-root", "_NET_CLIENT_LIST", "_NET_ACTIVE_WINDOW"],
+        ) else {
             return Vec::new();
         };
         let ids = parse_xprop_client_list(&root_out);
-        let mut windows = Vec::new();
-        for id in ids {
-            let Some(out) = run_stdout(
+        let active = parse_xprop_active_window(&root_out);
+        static X11_CACHE: std::sync::OnceLock<std::sync::Mutex<X11WindowCache>> =
+            std::sync::OnceLock::new();
+        let mut x11_cache = X11_CACHE
+            .get_or_init(|| std::sync::Mutex::new(X11WindowCache::default()))
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        x11_cache.poll(&ids, active.as_deref(), |id| {
+            let out = run_stdout(
                 "xprop",
                 &[
                     "-id",
-                    &id,
+                    id,
                     "_NET_WM_NAME",
                     "WM_NAME",
                     "WM_CLASS",
                     "_NET_WM_PID",
                 ],
-            ) else {
-                continue;
-            };
-            if let Some(window) = parse_xprop_window(&out, &mut resolve) {
-                windows.push(window);
-            }
-        }
-        windows
+            )?;
+            parse_xprop_window(&out, &mut resolve)
+        })
     }
 
     fn wayland_windows(cache: &mut HashMap<u32, Option<String>>) -> Vec<Window> {
@@ -936,5 +996,45 @@ _NET_WM_PID(CARDINAL) = 4242\n";
                 .as_deref(),
             Some("日本語")
         );
+    }
+
+    #[test]
+    fn x11_window_cache_avoids_requerying_inactive_windows_every_tick() {
+        let root_out = "_NET_CLIENT_LIST(WINDOW): window id # 0x100, 0x200, 0x300\n\
+                        _NET_ACTIVE_WINDOW(WINDOW): window id # 0x200\n";
+        let ids = linux_parse::parse_xprop_client_list(root_out);
+        let active = linux_parse::parse_xprop_active_window(root_out);
+        assert_eq!(ids, vec!["0x100", "0x200", "0x300"]);
+        assert_eq!(active.as_deref(), Some("0x200"));
+
+        let mut cache = linux_parse::X11WindowCache::default();
+        let mut queries = Vec::new();
+        let first = cache.poll(&ids, active.as_deref(), |id| {
+            queries.push(id.to_string());
+            Some(window("App", &format!("Title {id}")))
+        });
+        assert_eq!(queries, vec!["0x100", "0x200", "0x300"]);
+        assert_eq!(first.len(), 3);
+
+        // Second poll with same windows: ONLY active window `0x200` is re-queried!
+        queries.clear();
+        let second = cache.poll(&ids, active.as_deref(), |id| {
+            queries.push(id.to_string());
+            Some(window("App", "Updated Active"))
+        });
+        assert_eq!(queries, vec!["0x200"]);
+        assert_eq!(second[0].title, "Title 0x100");
+        assert_eq!(second[1].title, "Updated Active");
+        assert_eq!(second[2].title, "Title 0x300");
+
+        // Closed window `0x300` is pruned cleanly.
+        queries.clear();
+        let remaining = vec!["0x100".to_string(), "0x200".to_string()];
+        let third = cache.poll(&remaining, Some("0x200"), |id| {
+            queries.push(id.to_string());
+            Some(window("App", "Updated Active 2"))
+        });
+        assert_eq!(queries, vec!["0x200"]);
+        assert_eq!(third.len(), 2);
     }
 }

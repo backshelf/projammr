@@ -152,7 +152,10 @@ impl Shared {
 /// What a push came to, before the queue decides what to do about it.
 #[derive(Debug)]
 enum Outcome {
-    Done(PushReport),
+    Done {
+        report: PushReport,
+        samples_pending: bool,
+    },
     /// The hub refused a sample pack for its storage cap after the push sent `report`.
     Capped {
         message: String,
@@ -234,7 +237,16 @@ fn run(registry: &Registry, remote: &Remote, repo: &Path, phase: Phase, failures
         Err(error) => return Outcome::Failed(error.to_string()),
     }
     match push(&repo, remote, &options_of(phase)) {
-        Ok(report) => Outcome::Done(report),
+        Ok(report) => {
+            let samples_pending = phase == Phase::Commits
+                && dit_core::remote::pending(&repo, None)
+                    .map(|rows| rows.iter().any(|row| row.samples > 0))
+                    .unwrap_or(false);
+            Outcome::Done {
+                report,
+                samples_pending,
+            }
+        }
         Err(error) => classify(error, failures),
     }
 }
@@ -254,9 +266,12 @@ fn finish(
     let mut state = shared.lock();
     state.running = None;
     match outcome {
-        Outcome::Done(report) => {
+        Outcome::Done {
+            report,
+            samples_pending,
+        } => {
             state.failures.remove(&repo);
-            if phase == Phase::Commits {
+            if phase == Phase::Commits && samples_pending {
                 state.want(&repo, Phase::Everything, now);
             }
             drop(state);
@@ -656,7 +671,7 @@ mod tests {
     }
 
     #[test]
-    fn commits_are_followed_by_everything() {
+    fn commits_skip_redundant_everything_when_no_samples_pending() {
         let server = hub();
         let (_root, dir, repo) = repo_on(&server, true);
         let set = repo.sets().unwrap().into_keys().next().unwrap();
@@ -667,25 +682,47 @@ mod tests {
 
         queue.want(&dir, Phase::Commits);
         next(&events, pushed);
-        next(&events, pushed);
+        assert!(queue.is_idle());
 
         let requests = paths(&server);
         assert_eq!(
             requests
                 .iter()
-                .filter(|path| *path == "POST /api/repos/3/commits")
-                .count(),
-            2,
-            "the commit and its lineage: {requests:?}"
-        );
-        assert_eq!(
-            requests
-                .iter()
                 .filter(|path| *path == "GET /api/repos/3")
                 .count(),
-            2,
-            "a commits push, then everything: {requests:?}"
+            1,
+            "without pending samples, Phase::Commits must not trigger a redundant Phase::Everything: {requests:?}"
         );
+    }
+
+    #[test]
+    fn commits_schedule_everything_when_samples_are_pending() {
+        let server = hub();
+        let shared = Shared {
+            state: Mutex::new(state(Arc::new(remote_to(&server)))),
+            changed: Condvar::new(),
+        };
+        let (tx, _rx) = mpsc::channel();
+        let repo = PathBuf::from("/tmp/Samples Project");
+
+        finish(
+            &shared,
+            &tx,
+            0,
+            repo.clone(),
+            Phase::Commits,
+            Outcome::Done {
+                report: PushReport::default(),
+                samples_pending: true,
+            },
+        );
+        let wanted: Vec<(PathBuf, Phase)> = shared
+            .lock()
+            .entries
+            .iter()
+            .map(|(p, entry)| (p.clone(), entry.phase))
+            .collect();
+        assert_eq!(wanted, vec![(repo, Phase::Everything)]);
     }
 
     #[test]
