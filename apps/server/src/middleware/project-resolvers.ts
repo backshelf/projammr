@@ -25,6 +25,8 @@ import { projectIdForTrackAudio } from "../db/queries/track-audios.js";
 import { rawCommentTargetEnum } from "../db/schema/enums.js";
 import { ENTITIES, isEntityKind, type EntityKind } from "../entities/index.js";
 import type { EntityModule } from "../entities/types.js";
+import { invalidRequest } from "../lib/http.js";
+import { isMultipartFormRequest } from "../lib/multipart-stream.js";
 import { isReadMethod, type ProjectIdResolver } from "./authorize-project.js";
 import {
   numberOf,
@@ -387,14 +389,28 @@ export const resolveImageRoute: ProjectIdResolver = async (c, userId) => {
     IMAGE_BODY_SCOPED_POSTS.has(seg[2])
   ) {
     const body = await readBody(c);
-    const projectId = numberOf(
+    const rawProjectId =
       typeof body === "object" && body !== null
         ? (body as Record<string, unknown>).projectId
+        : undefined;
+    if (rawProjectId === undefined || rawProjectId === null) {
+      return { kind: "user", id: userId };
+    }
+    const projectId = isMultipartFormRequest(c)
+      ? typeof rawProjectId === "string"
+        ? positiveInt(rawProjectId)
         : null
-    );
-    return projectId == null
-      ? { kind: "user", id: userId }
-      : { kind: "project", id: projectId };
+      : typeof rawProjectId === "number" &&
+          Number.isSafeInteger(rawProjectId) &&
+          rawProjectId > 0
+        ? rawProjectId
+        : null;
+    if (projectId == null || projectId > 2_147_483_647) {
+      throw invalidRequest([
+        { path: ["projectId"], message: "Invalid projectId" },
+      ]);
+    }
+    return { kind: "project", id: projectId };
   }
 
   if (seg[2] === undefined && isReadMethod(c.req.method)) {

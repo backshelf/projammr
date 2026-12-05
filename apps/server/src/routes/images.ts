@@ -45,15 +45,20 @@ const imagesPageQuerySchema = paginationQuerySchema.pick({
   pageSize: true,
 });
 
+const PG_INT4_MAX = 2_147_483_647;
+const positiveProjectIdSchema = z.number().int().positive().max(PG_INT4_MAX);
+
 const imageUploadFormSchema = z.object({
   file: z.file(),
-  projectId: z.optional(z.coerce.number()),
+  projectId: positiveProjectIdSchema.optional(),
 });
-const imageUploadFieldsSchema = imageUploadFormSchema.omit({ file: true });
+const imageUploadFieldsSchema = z.object({
+  projectId: idValue.pipe(positiveProjectIdSchema).optional(),
+});
 const instanceImageUploadFormSchema = z.object({ file: z.file() });
 const imageImportBodySchema = z.object({
   url: z.url(),
-  projectId: z.number().int().optional(),
+  projectId: positiveProjectIdSchema.optional(),
 });
 
 app.post(
@@ -73,11 +78,10 @@ app.post(
     });
     try {
       const file = requireUploadedFile(upload);
-      const { projectId } = parseRequest(
-        imageUploadFieldsSchema,
-        upload.fields
-      );
-      // An upload with no project is an avatar, readable by any signed-in user.
+      parseRequest(imageUploadFieldsSchema, upload.fields);
+      // Owner scope is derived strictly from the project authorized by
+      // `authorizeProject` rather than re-parsed from the form body.
+      const projectId = c.get("projectId");
       const owner =
         projectId == null
           ? ({ scope: "user", projectId: null } as const)
@@ -112,8 +116,9 @@ app.post(
   ),
   validator("json", imageImportBodySchema),
   async (c) => {
-    const { url, projectId } = c.req.valid("json");
+    const { url } = c.req.valid("json");
     const remote = await fetchRemoteImage(url);
+    const projectId = c.get("projectId");
     const owner =
       projectId == null
         ? ({ scope: "user", projectId: null } as const)

@@ -151,6 +151,80 @@ describe("images", () => {
     });
   });
 
+  it("rejects non-canonical and non-positive projectId values on upload and import without bypassing project auth", async () => {
+    requireProject();
+    const id = suite.projectId;
+    const beforeList = (await (
+      await request("viewer", `/images/project/${id}`)
+    ).json()) as { rows: { id: number }[] };
+    const beforeCount = beforeList.rows.length;
+
+    const malformedUploadValues = [
+      `+${id}`,
+      `${id}.0`,
+      `0x${id.toString(16)}`,
+      "1e0",
+      "0",
+      "-1",
+      "",
+    ];
+
+    for (const actor of [outsider, viewer]) {
+      for (const badProjectId of malformedUploadValues) {
+        const form = new FormData();
+        form.append(
+          "file",
+          new File([await testImage()], "bypass.jpeg", { type: "image/jpeg" })
+        );
+        form.append("projectId", badProjectId);
+        const res = await app.request(`${baseUrl}/images/upload`, {
+          method: "POST",
+          headers: { Cookie: actor.cookie, Origin: trustedOrigin },
+          body: form,
+        });
+        expect(res.status).toBe(400);
+      }
+    }
+
+    let outboundFetches = 0;
+    const httpsSpy = spyOn(https, "request").mockImplementation((() => {
+      outboundFetches += 1;
+      throw new Error("should not fetch remote URL for invalid projectId");
+    }) as unknown as typeof https.request);
+
+    try {
+      const malformedImportValues: unknown[] = [
+        0,
+        -1,
+        1.5,
+        `+${id}`,
+        `${id}.0`,
+        `0x${id.toString(16)}`,
+        "",
+      ];
+      for (const actorName of ["outsider", "viewer"] as const) {
+        for (const badProjectId of malformedImportValues) {
+          const res = await request(actorName, "/images/import", {
+            method: "POST",
+            body: JSON.stringify({
+              url: "https://1.1.1.1/should-never-fetch.jpg",
+              projectId: badProjectId,
+            }),
+          });
+          expect(res.status).toBe(400);
+        }
+      }
+      expect(outboundFetches).toBe(0);
+    } finally {
+      httpsSpy.mockRestore();
+    }
+
+    const afterList = (await (
+      await request("viewer", `/images/project/${id}`)
+    ).json()) as { rows: { id: number }[] };
+    expect(afterList.rows.length).toBe(beforeCount);
+  });
+
   it("imports an image from a public URL into storage with palette and variants, gated by role", async () => {
     requireProject();
     const imgBytes = new Uint8Array(
