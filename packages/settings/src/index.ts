@@ -31,4 +31,12 @@ export {
   type Combo,
   type KeyEventLike,
 } from "./keymap.js";
+export {
+  DAW_ID_PATTERN,
+  MACHINE_NAME_MAX_LENGTH,
+  cutMachineName,
+  dawIdSchema,
+  isDawId,
+  roleSatisfies,
+} from "./domain.js";
 export { documentAttributes, documentProperties } from "./document.js";

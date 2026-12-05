@@ -1,3 +1,4 @@
+import { cutMachineName, MACHINE_NAME_MAX_LENGTH } from "@workspace/settings";
 import { sql } from "drizzle-orm";
 import {
   index,
@@ -12,8 +13,6 @@ import { z } from "zod";
 import { authSessions, publicUserSchema, users } from "./auth.js";
 import { baseTimestamps } from "./base.js";
 import { sessions } from "./sessions.js";
-
-const MACHINE_NAME_MAX_LENGTH = 64;
 
 /**
  * How long a machine's last beat stays fresh. Past it the machine reads as
@@ -131,22 +130,6 @@ export const adminMachinesSchema = z.object({
   items: z.array(adminMachineSchema),
   total: z.number().int(),
 });
-
-/**
- * A machine's name as the hub keeps it: trimmed, then cut to the longest
- * prefix of whole characters that is at most 64 UTF-16 code units, so a pair
- * of surrogates (an emoji) is never split. A longer name is cut rather than
- * refused, as a device name is. dit cuts a name the same way before sending.
- */
-function cutMachineName(name: string): string {
-  const trimmed = name.trim();
-  if (trimmed.length <= MACHINE_NAME_MAX_LENGTH) return trimmed;
-  const last = trimmed.charCodeAt(MACHINE_NAME_MAX_LENGTH - 1);
-  const next = trimmed.charCodeAt(MACHINE_NAME_MAX_LENGTH);
-  const splitsPair =
-    last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
-  return trimmed.slice(0, MACHINE_NAME_MAX_LENGTH - (splitsPair ? 1 : 0));
-}
 
 /** A machine name in a request body: non-empty once trimmed, cut by {@link cutMachineName}. */
 export const machineNameSchema = z

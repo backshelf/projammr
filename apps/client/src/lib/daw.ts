@@ -1,4 +1,5 @@
 import type { DawCapability } from "@workspace/api/lib/enums";
+export { isDawId } from "@workspace/settings";
 
 /** The DAW fields every capability check reads: a session's module id, its
  *  display name, and what it claims it can report. */
@@ -16,21 +17,6 @@ export function dawCanReport(
   capability: DawCapability
 ): boolean {
   return session.dawCapabilities.includes(capability);
-}
-
-/** A DAW module's id shape, matching the server's own
- *  `dawIdSchema` (lowercase, hyphenated, 1 to 32 characters). */
-const DAW_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
-
-/**
- * Whether `value` could be a real DAW module id, rather than noise from a
- * hand-edited URL. The `daw` filter is open-ended (any module dit
- * registers, or "manual"), so this is a format check, not a lookup — the
- * server answers 400 for anything it doesn't recognise, which would
- * otherwise read as a project with no saves rather than a bad link.
- */
-export function isDawId(value: string): boolean {
-  return DAW_ID_PATTERN.test(value);
 }
 
 /**

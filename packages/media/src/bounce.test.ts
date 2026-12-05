@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   type BounceFile,
   bounceNameOf,
@@ -170,5 +172,23 @@ describe("preferredFirst", () => {
         file("/m/a.aif", 0, 5),
       ])
     ).toEqual(["/m/b.flac", "/m/c.wav", "/m/a.aif", "/m/a.mp3"]);
+  });
+
+  test("stays in parity with dit-daemon LOSSLESS_EXTENSIONS", () => {
+    const rustRules = readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../../dit/crates/dit-daemon/src/renders/rules.rs"
+      ),
+      "utf8"
+    );
+    const match = /const LOSSLESS_EXTENSIONS:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\];/.exec(
+      rustRules
+    );
+    expect(match).not.toBeNull();
+    const rustExts = [...match![1]!.matchAll(/"([^"]+)"/g)].map(
+      (m) => `.${m[1]}`
+    );
+    expect([...rustExts].sort()).toEqual([...LOSSLESS_EXTENSIONS].sort());
   });
 });

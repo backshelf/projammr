@@ -1,3 +1,4 @@
+import { dawIdSchema } from "@workspace/settings";
 import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -51,17 +52,7 @@ export const pluginHostSchema = z
 
 export type PluginHost = z.infer<typeof pluginHostSchema>;
 
-/**
- * A DAW module's own id, as the scanner registry keys it: lowercase, stable,
- * and stored on every session that module finds — `"ableton"`, `"reaper"`.
- * `"manual"` names a session no module found: one added by hand.
- */
-export const dawIdSchema = z
-  .string()
-  .regex(
-    /^[a-z0-9][a-z0-9-]{0,31}$/,
-    'Must be a lowercase id like "ableton" or "reaper".'
-  );
+export { dawIdSchema };
 
 /** The DAW's display name, shown in the UI beside its id: `"Ableton Live"`. */
 const dawNameSchema = z.string().min(1).max(64);

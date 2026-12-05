@@ -1,3 +1,4 @@
+import { roleSatisfies } from "@workspace/settings";
 import {
   INVITE_ROLES,
   type InviteRole,
@@ -79,20 +80,7 @@ export async function isInstanceAdmin(userId: string): Promise<boolean> {
   return row?.instanceRole === "admin";
 }
 
-/**
- * Roles ranked low to high. A member satisfies a required role when their own
- * role's rank is at least the requirement's.
- */
-const roleRank: Record<MemberRole, number> = {
-  viewer: 0,
-  editor: 1,
-  admin: 2,
-  owner: 3,
-};
-
-export function roleSatisfies(role: MemberRole, minRole: MemberRole) {
-  return roleRank[role] >= roleRank[minRole];
-}
+export { roleSatisfies };
 
 /** How long a cached `(userId, projectId)` membership role stays fresh. */
 export const MEMBERSHIP_CACHE_TTL_MS = 15_000;
@@ -428,7 +416,7 @@ export type MemberChange =
  * their own. Membership changes and invitations both answer to it.
  */
 export function assertMayGrant(actorRole: MemberRole, granted: MemberRole) {
-  if (roleRank[actorRole] < roleRank[granted]) {
+  if (!roleSatisfies(actorRole, granted)) {
     throw new HTTPException(403, {
       message: "Cannot grant a role above your own",
     });
@@ -461,7 +449,7 @@ export async function changeMembership(
       if (!actor) throw new HTTPException(403);
       if (!target) throw new HTTPException(404);
 
-      if (roleRank[actor.role] < roleRank[target.role]) {
+      if (!roleSatisfies(actor.role, target.role)) {
         throw new HTTPException(403, {
           message: "Cannot change a member who outranks you",
         });
