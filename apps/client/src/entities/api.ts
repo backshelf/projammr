@@ -139,7 +139,7 @@ export type TableEntityApi<
   page: (
     api: ApiClient,
     projectId: number,
-    query: Query & { page: number }
+    query: Query & { page: number; pageSize?: number }
   ) => Promise<PageResult<PageRow> | ActionError>;
 };
 

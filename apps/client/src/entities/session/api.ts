@@ -1,16 +1,12 @@
-import type { BulkSelection, TableEntityApi } from "@/entities/api";
+import { createTableEntityApi } from "@/entities/table-api";
 import type { EntityTableScope } from "@/entities/table-types";
 import { isDawId } from "@/lib/daw";
 import { declaredFilters, type TableSearchParams } from "@/lib/table-params";
 import type { ApiClient } from "@workspace/api/lib/authed-client";
 import { SESSION_FILTER_PARAMS } from "@workspace/api/lib/enums";
-import {
-  toActionOutcome,
-  toActionResult,
-} from "@workspace/api/lib/action-result";
+import { toActionResult } from "@workspace/api/lib/action-result";
 import type {
   ListSession,
-  MoveReport,
   NewSession,
   Session,
   SessionsPageQuery,
@@ -43,159 +39,15 @@ export function pageQueryOf(
   };
 }
 
-export const sessionApi: TableEntityApi<
+export const sessionApi = createTableEntityApi<
   Session,
   NewSession,
   SessionsPageQuery,
   ListSession
-> = {
-  async patch(api: ApiClient, id: number, body: Record<string, unknown>) {
-    const res = await api.PATCH("/api/sessions/{id}", {
-      params: { path: { id: String(id) } },
-      body: body as never,
-    });
-
-    return toActionResult(res, "Failed to save");
-  },
-
-  async remove(api: ApiClient, id: number) {
-    const res = await api.DELETE("/api/sessions/{id}", {
-      params: { path: { id: String(id) } },
-    });
-
-    return toActionOutcome(res, "Failed to delete session", {
-      ok: true,
-    } as const);
-  },
-
-  async create(api: ApiClient, payload: NewSession) {
-    const res = await api.POST("/api/sessions", {
-      body: payload,
-    });
-
-    return toActionResult(res, "Failed to create session");
-  },
-
-  async bulkPatch(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    patch: Record<string, unknown>
-  ) {
-    const res = await api.PATCH("/api/sessions/bulk", {
-      body: { projectId: Number(projectId), selection, patch } as never,
-    });
-
-    return toActionResult(res, "Failed to update rows");
-  },
-
-  async bulkRemove(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection
-  ) {
-    const res = await api.DELETE("/api/sessions/bulk", {
-      body: { projectId: Number(projectId), selection } as never,
-    });
-
-    return toActionResult(res, "Failed to delete rows");
-  },
-
-  async bulkSetLabels(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    { add, remove }: { add: number[]; remove: number[] }
-  ) {
-    const res = await api.PATCH("/api/sessions/bulk/labels", {
-      body: { projectId: Number(projectId), selection, add, remove } as never,
-    });
-
-    return toActionResult(res, "Failed to update labels");
-  },
-
-  async bulkMove(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    targetProjectId: number
-  ) {
-    const res = await api.POST("/api/sessions/bulk/move", {
-      body: {
-        projectId: Number(projectId),
-        selection,
-        targetProjectId,
-      } as never,
-    });
-
-    return toActionResult(res, "Failed to move rows");
-  },
-
-  async move(api: ApiClient, id: number, projectId: number) {
-    const res = await api.POST("/api/sessions/{id}/move", {
-      params: { path: { id: String(id) } },
-      body: { projectId },
-    });
-
-    return toActionResult<MoveReport>(res, "Failed to move", {
-      messages: { 403: "You need edit access in both projects to move this" },
-    });
-  },
-
-  async movePreview(api: ApiClient, id: number, projectId: number) {
-    const res = await api.POST("/api/sessions/{id}/move/preview", {
-      params: { path: { id: String(id) } },
-      body: { projectId },
-    });
-
-    return toActionResult(res, "Failed to check the move");
-  },
-
-  async bulkMovePreview(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    targetProjectId: number
-  ) {
-    const res = await api.POST("/api/sessions/bulk/move/preview", {
-      body: {
-        projectId: Number(projectId),
-        selection,
-        targetProjectId,
-      } as never,
-    });
-
-    return toActionResult(res, "Failed to check the move");
-  },
-
-  async setLabels(
-    api: ApiClient,
-    id: number,
-    input: { labelIds?: number[]; names?: string[] }
-  ) {
-    const res = await api.PUT("/api/sessions/{id}/labels", {
-      params: { path: { id: String(id) } },
-      body: input as never,
-    });
-
-    return toActionResult(res, "Failed to set labels");
-  },
-
-  async page(
-    api: ApiClient,
-    projectId: number,
-    query: SessionsPageQuery & { page: number }
-  ) {
-    const res = await api.GET("/api/projects/{id}/sessions/paginated", {
-      params: {
-        path: { id: String(projectId) },
-        query,
-      },
-    });
-
-    return toActionResult(res, "Failed to fetch sessions");
-  },
-};
+>({
+  resource: "sessions",
+  singular: "session",
+});
 
 /** Request body for atomically assigning a session to an existing or newly created track. */
 export type AssignSessionBody =

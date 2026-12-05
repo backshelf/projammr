@@ -1,6 +1,5 @@
 "use client";
 
-import { getCollectionsPageForProject } from "@/actions/projects";
 import { PlayAffordance } from "@/components/music-player/PlayAffordance";
 import { TABLE_THUMB_WIDTH, TitleCell } from "@/components/tables/columns";
 import {
@@ -28,7 +27,7 @@ import {
   collectionColumns,
   collectionHref,
 } from "@/entities/collection/columns";
-import { pageQueryOf } from "@/entities/collection/api";
+import { collectionApi, pageQueryOf } from "@/entities/collection/api";
 import { createEntity } from "@/entities/mutations";
 import type {
   EntityTableChild,
@@ -36,11 +35,12 @@ import type {
 } from "@/entities/table-types";
 import { defaultStatusRaw } from "@/components/forms/components/default-status";
 import { useMutate } from "@/hooks/use-mutate";
-import { customFieldFilters } from "@/lib/table-params";
+import { browserApi } from "@/lib/browser-api";
 import { useSetting } from "@/lib/settings/provider";
 import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
 import type { ListCollection } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { pluralizeCount } from "@workspace/session-diff/format";
 import { Formatted } from "@workspace/ui/components/format-provider";
 import { rowPlay, rowPlayAlways } from "@workspace/ui/components/table";
 import { useCallback, useMemo } from "react";
@@ -112,13 +112,11 @@ export const collectionTable = {
   pageQuery: pageQueryOf,
   board: {
     fetchPage: async (projectId, { page, pageSize, status, filters }) => {
-      const result = await getCollectionsPageForProject(projectId, {
+      const result = await collectionApi.page(browserApi, projectId, {
+        ...pageQueryOf(filters),
         page,
         pageSize,
         status,
-        q: filters.q,
-        priority: filters.priority?.toString(),
-        ...customFieldFilters(filters),
       });
       if (isActionError(result)) return result;
       return { rows: result.rows, rowCount: result.rowCount };
@@ -126,7 +124,7 @@ export const collectionTable = {
     toCard: (row) => ({
       id: row.id,
       title: row.title,
-      subtitle: `${row.tracks?.length ?? 0} tracks`,
+      subtitle: pluralizeCount(row.tracks?.length ?? 0, "track"),
       image: row.image,
       priority: row.priority,
     }),
@@ -203,7 +201,13 @@ export const collectionTable = {
         defaults: { status: defaultStatusRaw(defaultStatusId, statuses) },
         fields: draftFieldsFrom(
           editableCells,
-          ["title", "status", "releaseDate", ...customFieldKeys(customFields)],
+          [
+            "title",
+            "status",
+            "priority",
+            "releaseDate",
+            ...customFieldKeys(customFields),
+          ],
           // The identity column is a link, not an editable cell, so its draft
           // input is declared here.
           {
@@ -214,12 +218,21 @@ export const collectionTable = {
             },
           }
         ),
-        groupSeed: (groupParam, groupKey) =>
-          customFieldSeed(customFields, groupParam, groupKey),
+        groupSeed: (groupParam, groupKey) => {
+          const seed = customFieldSeed(customFields, groupParam, groupKey);
+          if (seed) return seed;
+          if (groupParam === "status")
+            return { field: "status", value: Number(groupKey) };
+          if (groupParam === "priority")
+            return { field: "priority", value: Number(groupKey) };
+          return null;
+        },
         onCreate: async (draft) => {
           // With none, the server fills the collection's status.
           const statusId =
             draft.status == null ? undefined : Number(draft.status);
+          const priorityId =
+            draft.priority == null ? undefined : Number(draft.priority);
           const releaseDate =
             typeof draft.releaseDate === "string" ? draft.releaseDate : null;
 
@@ -228,6 +241,7 @@ export const collectionTable = {
               title: String(draft.title),
               projectId,
               statusId,
+              priorityId,
               releaseDate,
               fields: customFieldWrites(draft),
             })

@@ -1,4 +1,4 @@
-import type { BulkSelection, TableEntityApi } from "@/entities/api";
+import { createTableEntityApi } from "@/entities/table-api";
 import {
   customFieldFilters,
   declaredFilters,
@@ -6,16 +6,12 @@ import {
 } from "@/lib/table-params";
 import type { ApiClient } from "@workspace/api/lib/authed-client";
 import { COLLECTION_FILTER_PARAMS } from "@workspace/api/lib/enums";
-import {
-  toActionOutcome,
-  toActionResult,
-} from "@workspace/api/lib/action-result";
+import { toActionResult } from "@workspace/api/lib/action-result";
 import type {
   ActionError,
   Collection,
   CollectionsPageQuery,
   ListCollection,
-  MoveReport,
   NewCollection,
 } from "@workspace/api/api";
 
@@ -37,159 +33,15 @@ export function pageQueryOf(
   };
 }
 
-export const collectionApi: TableEntityApi<
+export const collectionApi = createTableEntityApi<
   Collection,
   NewCollection,
   CollectionsPageQuery,
   ListCollection
-> = {
-  async patch(api: ApiClient, id: number, body: Record<string, unknown>) {
-    const res = await api.PATCH("/api/collections/{id}", {
-      params: { path: { id: String(id) } },
-      body: body as never,
-    });
-
-    return toActionResult(res, "Failed to save");
-  },
-
-  async remove(api: ApiClient, id: number) {
-    const res = await api.DELETE("/api/collections/{id}", {
-      params: { path: { id: String(id) } },
-    });
-
-    return toActionOutcome(res, "Failed to delete collection", {
-      ok: true,
-    } as const);
-  },
-
-  async create(api: ApiClient, payload: NewCollection) {
-    const res = await api.POST("/api/collections", {
-      body: payload,
-    });
-
-    return toActionResult(res, "Failed to create collection");
-  },
-
-  async bulkPatch(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    patch: Record<string, unknown>
-  ) {
-    const res = await api.PATCH("/api/collections/bulk", {
-      body: { projectId: Number(projectId), selection, patch } as never,
-    });
-
-    return toActionResult(res, "Failed to update rows");
-  },
-
-  async bulkRemove(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection
-  ) {
-    const res = await api.DELETE("/api/collections/bulk", {
-      body: { projectId: Number(projectId), selection } as never,
-    });
-
-    return toActionResult(res, "Failed to delete rows");
-  },
-
-  async bulkSetLabels(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    { add, remove }: { add: number[]; remove: number[] }
-  ) {
-    const res = await api.PATCH("/api/collections/bulk/labels", {
-      body: { projectId: Number(projectId), selection, add, remove } as never,
-    });
-
-    return toActionResult(res, "Failed to update labels");
-  },
-
-  async bulkMove(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    targetProjectId: number
-  ) {
-    const res = await api.POST("/api/collections/bulk/move", {
-      body: {
-        projectId: Number(projectId),
-        selection,
-        targetProjectId,
-      } as never,
-    });
-
-    return toActionResult(res, "Failed to move rows");
-  },
-
-  async move(api: ApiClient, id: number, projectId: number) {
-    const res = await api.POST("/api/collections/{id}/move", {
-      params: { path: { id: String(id) } },
-      body: { projectId },
-    });
-
-    return toActionResult<MoveReport>(res, "Failed to move", {
-      messages: { 403: "You need edit access in both projects to move this" },
-    });
-  },
-
-  async movePreview(api: ApiClient, id: number, projectId: number) {
-    const res = await api.POST("/api/collections/{id}/move/preview", {
-      params: { path: { id: String(id) } },
-      body: { projectId },
-    });
-
-    return toActionResult(res, "Failed to check the move");
-  },
-
-  async bulkMovePreview(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    targetProjectId: number
-  ) {
-    const res = await api.POST("/api/collections/bulk/move/preview", {
-      body: {
-        projectId: Number(projectId),
-        selection,
-        targetProjectId,
-      } as never,
-    });
-
-    return toActionResult(res, "Failed to check the move");
-  },
-
-  async setLabels(
-    api: ApiClient,
-    id: number,
-    input: { labelIds?: number[]; names?: string[] }
-  ) {
-    const res = await api.PUT("/api/collections/{id}/labels", {
-      params: { path: { id: String(id) } },
-      body: input as never,
-    });
-
-    return toActionResult(res, "Failed to set labels");
-  },
-
-  async page(
-    api: ApiClient,
-    projectId: number,
-    query: CollectionsPageQuery & { page: number }
-  ) {
-    const res = await api.GET("/api/projects/{id}/collections/paginated", {
-      params: {
-        path: { id: String(projectId) },
-        query,
-      },
-    });
-
-    return toActionResult(res, "Failed to fetch collections");
-  },
-};
+>({
+  resource: "collections",
+  singular: "collection",
+});
 
 /**
  * Adds tracks to a collection. The bulk endpoint covers the single case, so

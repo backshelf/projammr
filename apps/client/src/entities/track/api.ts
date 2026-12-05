@@ -1,4 +1,5 @@
-import type { BulkSelection, TableEntityApi } from "@/entities/api";
+import type { BulkSelection } from "@/entities/api";
+import { createTableEntityApi } from "@/entities/table-api";
 import type { EntityTableScope } from "@/entities/table-types";
 import {
   customFieldFilters,
@@ -14,7 +15,6 @@ import {
 import type {
   ActionError,
   ListTrack,
-  MoveReport,
   NewTrack,
   Track,
   TracksPageQuery,
@@ -38,8 +38,7 @@ export function archivedScopeOf(
  * The `/tracks/paginated` query for one view: every filter the route declares
  * and every custom field filter, dropped of `page` (which {@link trackApi.page}
  * adds beside it). A scoped table's own `collectionId` wins over the view's
- * `collection` filter, the same precedence the board's `fetchPage` already
- * applies.
+ * `collection` filter, the same precedence the board's `fetchPage` applies.
  */
 export function pageQueryOf(
   view: TableSearchParams,
@@ -56,159 +55,19 @@ export function pageQueryOf(
   };
 }
 
-export const trackApi: TableEntityApi<
+export const trackApi = createTableEntityApi<
   Track,
   NewTrack,
   TracksPageQuery,
   ListTrack
-> = {
-  async patch(api: ApiClient, id: number, body: Record<string, unknown>) {
-    const res = await api.PATCH("/api/tracks/{id}", {
-      params: { path: { id: String(id) } },
-      body: body as never,
-    });
-
-    return toActionResult(res, "Failed to save");
-  },
-
-  async remove(api: ApiClient, id: number) {
-    const res = await api.DELETE("/api/tracks/{id}", {
-      params: { path: { id: String(id) } },
-    });
-
-    return toActionOutcome(res, "Failed to delete track", {
-      ok: true,
-    } as const);
-  },
-
-  async create(api: ApiClient, payload: NewTrack) {
-    const res = await api.POST("/api/tracks", {
-      body: { ...payload, projectId: Number(payload.projectId) },
-    });
-
-    return toActionResult(res, "Failed to create track");
-  },
-
-  async bulkPatch(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    patch: Record<string, unknown>
-  ) {
-    const res = await api.PATCH("/api/tracks/bulk", {
-      body: { projectId: Number(projectId), selection, patch } as never,
-    });
-
-    return toActionResult(res, "Failed to update rows");
-  },
-
-  async bulkRemove(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection
-  ) {
-    const res = await api.DELETE("/api/tracks/bulk", {
-      body: { projectId: Number(projectId), selection } as never,
-    });
-
-    return toActionResult(res, "Failed to delete rows");
-  },
-
-  async bulkSetLabels(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    { add, remove }: { add: number[]; remove: number[] }
-  ) {
-    const res = await api.PATCH("/api/tracks/bulk/labels", {
-      body: { projectId: Number(projectId), selection, add, remove } as never,
-    });
-
-    return toActionResult(res, "Failed to update labels");
-  },
-
-  async bulkMove(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    targetProjectId: number
-  ) {
-    const res = await api.POST("/api/tracks/bulk/move", {
-      body: {
-        projectId: Number(projectId),
-        selection,
-        targetProjectId,
-      } as never,
-    });
-
-    return toActionResult(res, "Failed to move rows");
-  },
-
-  async move(api: ApiClient, id: number, projectId: number) {
-    const res = await api.POST("/api/tracks/{id}/move", {
-      params: { path: { id: String(id) } },
-      body: { projectId },
-    });
-
-    return toActionResult<MoveReport>(res, "Failed to move", {
-      messages: { 403: "You need edit access in both projects to move this" },
-    });
-  },
-
-  async movePreview(api: ApiClient, id: number, projectId: number) {
-    const res = await api.POST("/api/tracks/{id}/move/preview", {
-      params: { path: { id: String(id) } },
-      body: { projectId },
-    });
-
-    return toActionResult(res, "Failed to check the move");
-  },
-
-  async bulkMovePreview(
-    api: ApiClient,
-    projectId: number,
-    selection: BulkSelection,
-    targetProjectId: number
-  ) {
-    const res = await api.POST("/api/tracks/bulk/move/preview", {
-      body: {
-        projectId: Number(projectId),
-        selection,
-        targetProjectId,
-      } as never,
-    });
-
-    return toActionResult(res, "Failed to check the move");
-  },
-
-  async setLabels(
-    api: ApiClient,
-    id: number,
-    input: { labelIds?: number[]; names?: string[] }
-  ) {
-    const res = await api.PUT("/api/tracks/{id}/labels", {
-      params: { path: { id: String(id) } },
-      body: input as never,
-    });
-
-    return toActionResult(res, "Failed to set labels");
-  },
-
-  async page(
-    api: ApiClient,
-    projectId: number,
-    query: TracksPageQuery & { page: number }
-  ) {
-    const res = await api.GET("/api/projects/{id}/tracks/paginated", {
-      params: {
-        path: { id: String(projectId) },
-        query,
-      },
-    });
-
-    return toActionResult(res, "Failed to fetch tracks");
-  },
-};
+>({
+  resource: "tracks",
+  singular: "track",
+  prepareCreate: (payload) => ({
+    ...payload,
+    projectId: Number(payload.projectId),
+  }),
+});
 
 /**
  * Archives (or unarchives) a selection of tracks. Answers only the tracks that
