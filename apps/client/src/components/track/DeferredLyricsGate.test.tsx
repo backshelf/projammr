@@ -12,7 +12,7 @@ import {
   LyricsContext,
   type LyricsDictionary,
 } from "@workspace/ui/components/block-editor/lyrics/context";
-import { use, useEffect } from "react";
+import { StrictMode, use, useEffect } from "react";
 import { createDeferredLyricsDictionary } from "./deferred-lyrics-dictionary";
 
 let currentSearch = "";
@@ -146,5 +146,61 @@ describe("DeferredLyricsGate", () => {
     controller.dispose();
     expect(await pending).toEqual([]);
     expect(analyze).not.toHaveBeenCalled();
+  });
+
+  it("stays live across React 19 StrictMode mount/cleanup/remount cycles", async () => {
+    const io = stubIntersectionObserver();
+    const analyze = mock(async () => []);
+    const dictionary: LyricsDictionary = {
+      analyze,
+      rhymes: mock(async () => ({ perfect: [], near: [] })),
+      synonyms: mock(async () => []),
+    };
+
+    render(
+      <StrictMode>
+        <LyricsContext
+          value={{ dictionary, prefixes: { rhyme: null, synonym: null } }}
+        >
+          <DeferredLyricsGate>
+            <EagerEditor />
+          </DeferredLyricsGate>
+        </LyricsContext>
+      </StrictMode>
+    );
+
+    await Promise.resolve();
+    expect(analyze).not.toHaveBeenCalled();
+
+    // After StrictMode's simulated unmount/remount, becoming visible must still trigger analyze.
+    act(() => io.trigger(true));
+    await waitFor(() => {
+      expect(analyze).toHaveBeenCalledWith(["nightfall", "echo"]);
+    });
+
+    // Focus activation under StrictMode must also work.
+    cleanup();
+    analyze.mockClear();
+    stubIntersectionObserver();
+
+    render(
+      <StrictMode>
+        <LyricsContext
+          value={{ dictionary, prefixes: { rhyme: null, synonym: null } }}
+        >
+          <DeferredLyricsGate>
+            <EagerEditor />
+          </DeferredLyricsGate>
+        </LyricsContext>
+      </StrictMode>
+    );
+
+    await Promise.resolve();
+    expect(analyze).not.toHaveBeenCalled();
+
+    fireEvent.focus(screen.getByLabelText("Lyrics body"));
+    await waitFor(() => {
+      expect(analyze).toHaveBeenCalledWith(["nightfall", "echo"]);
+    });
   });
 });
