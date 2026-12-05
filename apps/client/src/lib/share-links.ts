@@ -24,18 +24,35 @@ export function hasExpired(expiresAt: string, now = Date.now()): boolean {
 /** The `value` an `<input type="date">` shows for an expiry, in local time. */
 export function toDateInputValue(expiresAt: string): string {
   const date = new Date(expiresAt);
+  if (Number.isNaN(date.getTime())) return "";
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+const DATE_INPUT_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 /**
  * A picked day expires at the end of it: someone choosing "expires on the
  * 9th" means the link works through the 9th, not that it dies at its midnight.
+ * Returns `""` rather than throwing `RangeError` for empty or malformed inputs.
  */
 export function fromDateInputValue(value: string): string {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year!, month! - 1, day!, 23, 59, 59, 999).toISOString();
+  const match = DATE_INPUT_RE.exec(value);
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day, 23, 59, 59, 999);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return "";
+  }
+  return date.toISOString();
 }
 
 export const SHARE_TYPE_DESCRIPTIONS: Record<Sharelink["shareType"], string> = {

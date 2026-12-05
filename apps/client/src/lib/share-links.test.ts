@@ -42,6 +42,15 @@ describe("share link expiry", () => {
       true
     );
   });
+
+  it("guards fromDateInputValue and toDateInputValue against empty or invalid dates without throwing", () => {
+    expect(() => fromDateInputValue("")).not.toThrow();
+    expect(fromDateInputValue("")).toBe("");
+    expect(fromDateInputValue("not-a-date")).toBe("");
+    expect(fromDateInputValue("2026-02-31")).toBe("");
+    expect(fromDateInputValue("2026-13-01")).toBe("");
+    expect(toDateInputValue("not-a-date")).toBe("");
+  });
 });
 
 describe("defaultAudio", () => {

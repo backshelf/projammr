@@ -235,6 +235,19 @@ function NoteEditorSession({
     return () => void queue.settle();
   }, [queue]);
 
+  // Warn before closing or reloading the tab while edits have not been saved.
+  const hasUnsavedWork =
+    state === "unsaved" || state === "saving" || state === "error";
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedWork]);
+
   const rights = row?.can ?? DRAFT_RIGHTS;
   // Pinning and linking are the author's alone, as deleting is.
   const isAuthor = rights.delete;
@@ -306,6 +319,7 @@ function NoteEditorSession({
       toast.error(result.error);
       return;
     }
+    queue.cancel();
     notebook?.remove(noteId);
     if (surface === "notebook") router.push(NOTES_HREF);
     router.refresh();
@@ -313,7 +327,11 @@ function NoteEditorSession({
   const deletion = useDeleteGate("note", remove);
 
   const status = (
-    <SaveStateLabel state={state} onReload={() => router.refresh()} />
+    <SaveStateLabel
+      state={state}
+      onReload={() => router.refresh()}
+      onRetry={() => void queue.settle()}
+    />
   );
 
   const runSheetAction = (action: () => void) => {
@@ -524,9 +542,11 @@ const STATE_LABELS: Record<SaveState, string> = {
 function SaveStateLabel({
   state,
   onReload,
+  onRetry,
 }: {
   state: SaveState;
   onReload: () => void;
+  onRetry: () => void;
 }) {
   const failed = state === "conflict" || state === "error";
 
@@ -546,6 +566,16 @@ function SaveStateLabel({
           onClick={onReload}
         >
           Reload
+        </Button>
+      )}
+      {state === "error" && (
+        <Button
+          variant={"ghost"}
+          size={"xs"}
+          className={"coarse:min-h-11"}
+          onClick={onRetry}
+        >
+          Retry
         </Button>
       )}
     </span>

@@ -48,6 +48,7 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
   let dirty: NoteEdit | null = null;
   let inFlight: Promise<void> | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelled = false;
   let state: SaveState = initial ? "saved" : "draft";
 
   const set = (next: SaveState) => {
@@ -56,6 +57,7 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
   };
 
   const flush = (): Promise<void> => {
+    if (cancelled) return Promise.resolve();
     if (inFlight) return inFlight;
     const patch = dirty;
     if (!patch) return Promise.resolve();
@@ -75,6 +77,7 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
               lyricsMode: patch.lyricsMode ?? draft.lyricsMode,
             });
       } catch {
+        if (cancelled) return;
         dirty = merge(patch, dirty); // keep the edit; retry on the next change
         set("error");
         return;
@@ -82,6 +85,7 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
         finished = true;
         inFlight = null;
       }
+      if (cancelled) return;
       const created = !identity;
       if (res.data) {
         identity = { id: res.data.id, version: res.data.version };
@@ -103,7 +107,10 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
   };
 
   const queue = (patch: NoteEdit, delayMs: number) => {
+    if (cancelled) return;
     dirty = merge(dirty, patch);
+    // Keep a blank draft in `"draft"` state until content exists to save.
+    if (!identity && !dirty.body) return;
     if (state !== "saving") set("unsaved");
     clearTimeout(timer);
     timer = setTimeout(() => void flush(), delayMs);
@@ -115,10 +122,18 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
     return flush();
   };
 
+  /** Drops any pending debounce or queued edit (e.g. after deleting the note). */
+  const cancel = () => {
+    cancelled = true;
+    clearTimeout(timer);
+    dirty = null;
+  };
+
   return {
     queue,
     flush,
     settle,
+    cancel,
     get identity() {
       return identity;
     },
