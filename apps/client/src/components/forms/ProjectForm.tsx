@@ -19,6 +19,7 @@ import {
 import { FormController } from "@workspace/ui/components/forms/form-controller";
 import { InputGroupButton } from "@workspace/ui/components/input-group";
 import { richTextDocument } from "@/lib/rich-text";
+import { useRouter } from "next/navigation";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 
@@ -108,6 +109,7 @@ function validateLinks(value: unknown): Record<string, string> {
 }
 
 export const ProjectForm = () => {
+  const router = useRouter();
   const fields: FieldSpec<ProjectFormDraft>[] = [
     {
       name: "name",
@@ -141,6 +143,7 @@ export const ProjectForm = () => {
     created: (project) => `Created project ${project.name}`,
     createdHref: (project) =>
       hrefFromParsedRoute({ kind: "project" }, project.id),
+    onCreated: () => router.refresh(),
   });
 
   return (

@@ -7,6 +7,55 @@ import { serverApiBaseUrl } from "@workspace/api/lib/api-base-url";
 import { requestProtocol } from "@/lib/request-origin";
 
 const BETTER_AUTH_COOKIE_PREFIX = "better-auth";
+const SESSION_DATA_COOKIES = [
+  `${BETTER_AUTH_COOKIE_PREFIX}.session_data`,
+  `__Secure-${BETTER_AUTH_COOKIE_PREFIX}.session_data`,
+] as const;
+
+function cookieNamesIn(cookieHeader: string | null): Set<string> {
+  const names = new Set<string>();
+  if (!cookieHeader) return names;
+  for (const part of cookieHeader.split(";")) {
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf("=");
+    if (eq > 0) names.add(trimmed.slice(0, eq));
+  }
+  return names;
+}
+
+function setCookieName(header: string): string | null {
+  const pair = header.split(";", 1)[0]?.trim();
+  if (!pair) return null;
+  const eq = pair.indexOf("=");
+  return eq > 0 ? pair.slice(0, eq) : null;
+}
+
+/**
+ * Produces `Max-Age=0` `Set-Cookie` headers for any Better Auth `session_data`
+ * cookie present on `requestHeaders` that is not already being overwritten by
+ * `existingSetCookies`. Used when the API reports a revoked/missing session so
+ * the browser drops the stale versionless cache cookie instead of looping.
+ */
+export function clearStaleSessionCookieHeaders(
+  requestHeaders: Headers,
+  existingSetCookies: readonly string[] = []
+): string[] {
+  const present = cookieNamesIn(requestHeaders.get("Cookie"));
+  const alreadySet = new Set(
+    existingSetCookies
+      .map(setCookieName)
+      .filter((name): name is string => name !== null)
+  );
+  const clearing: string[] = [];
+  for (const name of SESSION_DATA_COOKIES) {
+    if (!present.has(name) || alreadySet.has(name)) continue;
+    const secure = name.startsWith("__Secure-") ? "; Secure" : "";
+    clearing.push(
+      `${name}=; Path=/; Max-Age=0; HttpOnly${secure}; SameSite=Lax`
+    );
+  }
+  return clearing;
+}
 
 function filterAuthCookies(cookieHeader: string | null): string | null {
   if (!cookieHeader) return null;
@@ -60,15 +109,27 @@ export async function fetchSessionWithCookies(
     });
     const setCookies = res.headers.getSetCookie();
     if (!res.ok) {
+      const clearing =
+        res.status === 401
+          ? [
+              ...setCookies,
+              ...clearStaleSessionCookieHeaders(requestHeaders, setCookies),
+            ]
+          : [];
       return {
         fetched: { data: null, error: { status: res.status } },
-        setCookies: [],
+        setCookies: clearing,
       };
     }
     const data = (await res.json().catch(() => null)) as SessionData | null;
     return {
       fetched: { data, error: null },
-      setCookies: data ? setCookies : [],
+      setCookies: data
+        ? setCookies
+        : [
+            ...setCookies,
+            ...clearStaleSessionCookieHeaders(requestHeaders, setCookies),
+          ],
     };
   } catch {
     return { fetched: null, setCookies: [] };

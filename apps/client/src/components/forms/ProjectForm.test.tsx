@@ -11,8 +11,9 @@ const createProject = mock(async () => ({ id: 1, name: "Project" }));
 mock.module("@/actions/projects", () => ({ createProject }));
 
 const push = mock();
+const refresh = mock();
 mock.module("next/navigation", () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, refresh }),
 }));
 
 const toastSuccess = mock();
@@ -33,6 +34,7 @@ afterEach(() => {
   cleanup();
   createProject.mockClear();
   push.mockClear();
+  refresh.mockClear();
   toastSuccess.mockClear();
   toastError.mockClear();
 });
@@ -98,5 +100,6 @@ describe("ProjectForm", () => {
         links: [{ name: "Website", url: "https://example.com" }],
       })
     );
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

@@ -31,6 +31,9 @@ export default async function Page() {
     getInstance(),
   ]);
   if (isActionError(me)) {
+    if (me.status === 401) {
+      redirect("/auth/recover?next=%2Fprofile");
+    }
     redirect("/");
   }
 

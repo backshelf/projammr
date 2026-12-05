@@ -7,6 +7,7 @@ import { cn } from "@workspace/ui/lib/utils";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { uploadImage } from "@/components/uploads/upload-client";
+import { clearImageCache } from "@/lib/sign-out";
 import { settingsHref } from "@/lib/settings/href";
 import { mediaProxyUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -595,17 +596,36 @@ function BlockingProjectsList({
 
 function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
   const [plan, setPlan] = useState<DeletionPlan | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planAttempt, setPlanAttempt] = useState(0);
   const [password, setPassword] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    browserApi.GET("/api/me/deletion-plan").then(({ data }) => {
-      if (!cancelled && data) setPlan(data);
-    });
+    browserApi
+      .GET("/api/me/deletion-plan")
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (data) {
+          setPlan(data);
+          setPlanError(null);
+        } else {
+          setPlan(null);
+          setPlanError(
+            (error as { message?: string } | undefined)?.message ??
+              "Could not check your project memberships. Try again."
+          );
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPlan(null);
+        setPlanError("Could not check your project memberships. Try again.");
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [planAttempt]);
 
   const blocked = (plan?.blocking.length ?? 0) > 0;
 
@@ -620,11 +640,14 @@ function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
       return;
     }
 
-    toast.success(
-      emailEnabled
-        ? "Check your email to confirm deleting your account."
-        : "Your account has been deleted."
-    );
+    if (emailEnabled) {
+      toast.success("Check your email to confirm deleting your account.");
+      return;
+    }
+
+    toast.success("Your account has been deleted.");
+    await clearImageCache();
+    window.location.assign("/");
   };
   const deletion = useDeleteGate("account", confirmDelete);
 
@@ -637,6 +660,25 @@ function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
             ? `Deletes ${plan.deleted.length} project${plan.deleted.length === 1 ? "" : "s"} only you are in, along with your comments, activity and notes. Projects you share stay, with your comments and activity attributed to "Deleted user".`
             : `Deletes your comments, activity and notes. Your comments and activity on projects you share stay, attributed to "Deleted user".`}
         </FieldDescriptionText>
+
+        {planError && (
+          <div className="flex items-center justify-between gap-3">
+            <p role="alert" className="text-small text-danger">
+              {planError}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setPlanError(null);
+                setPlanAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
 
         {blocked && plan && (
           <div className="flex flex-col gap-2">
@@ -674,7 +716,9 @@ function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
           type="button"
           variant="destructive"
           size="sm"
-          disabled={blocked || (!emailEnabled && password.length === 0)}
+          disabled={
+            plan === null || blocked || (!emailEnabled && password.length === 0)
+          }
           onClick={() => deletion.request()}
         >
           Delete account

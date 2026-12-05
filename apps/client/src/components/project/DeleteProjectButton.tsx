@@ -34,6 +34,7 @@ export function DeleteProjectButton({
 
     toast.success("Project deleted");
     router.push("/");
+    router.refresh();
   };
   const deletion = useDeleteGate("project", handleDelete);
 

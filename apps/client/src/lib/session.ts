@@ -30,16 +30,21 @@ export const getCachedSession = cache(async (): Promise<SessionState> => {
 
 /**
  * Session resolution for `src/proxy.ts`: fast-paths through the signed
- * `session_data` cookie when fresh, and on a cache miss returns any refreshed
- * `Set-Cookie` headers alongside the session so the proxy can propagate them
- * into both the RSC render and the browser response.
+ * `session_data` cookie when fresh (unless `bypassCookieCache` is requested
+ * for sensitive routes that must check the server's live `cookieCache.version`),
+ * and on a live fetch returns any refreshed or clearing `Set-Cookie` headers
+ * alongside the session so the proxy can propagate them to the RSC render and
+ * browser response.
  */
 export async function getProxySession(
-  requestHeaders: Headers
+  requestHeaders: Headers,
+  options?: { bypassCookieCache?: boolean }
 ): Promise<{ session: SessionState; setCookies: string[] }> {
-  const cached = await readCachedSessionCookie();
-  if (cached) {
-    return { session: resolveSessionState(cached, null), setCookies: [] };
+  if (!options?.bypassCookieCache) {
+    const cached = await readCachedSessionCookie();
+    if (cached) {
+      return { session: resolveSessionState(cached, null), setCookies: [] };
+    }
   }
   const { fetched, setCookies } = await fetchSessionWithCookies(requestHeaders);
   return { session: resolveSessionState(null, fetched), setCookies };

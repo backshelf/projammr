@@ -71,19 +71,26 @@ export function ConsentForm({
   const respond = async (accept: boolean) => {
     setBusy(accept ? "allow" : "deny");
     setError(null);
-    const { data, error: consentError } = await authClient.oauth2.consent({
-      accept,
-      scope: accept ? grantedScope(scope, ticked) : undefined,
-      claims,
-    });
-    if (data?.url) {
-      window.location.href = data.url;
-      return;
+    let redirecting = false;
+    try {
+      const { data, error: consentError } = await authClient.oauth2.consent({
+        accept,
+        scope: accept ? grantedScope(scope, ticked) : undefined,
+        claims,
+      });
+      if (data?.url) {
+        redirecting = true;
+        window.location.href = data.url;
+        return;
+      }
+      setError(
+        consentError?.message ?? `Could not reach ${brand.name}. Try again.`
+      );
+    } catch {
+      setError(`Could not reach ${brand.name}. Try again.`);
+    } finally {
+      if (!redirecting) setBusy(null);
     }
-    setBusy(null);
-    setError(
-      consentError?.message ?? `Could not reach ${brand.name}. Try again.`
-    );
   };
 
   return (

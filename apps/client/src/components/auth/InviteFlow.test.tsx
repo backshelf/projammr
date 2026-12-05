@@ -37,8 +37,10 @@ mock.module("@/lib/session", () => ({
   sessionUser,
 }));
 
+const routerRefresh = mock();
+const routerReplace = mock();
 mock.module("next/navigation", () => ({
-  useRouter: () => ({ refresh: mock(), replace: mock() }),
+  useRouter: () => ({ refresh: routerRefresh, replace: routerReplace }),
 }));
 mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
 
@@ -50,6 +52,9 @@ const { default: InvitePage } =
 afterEach(() => {
   cleanup();
   currentSession = { kind: "signed-out" };
+  acceptInvite.mockClear();
+  routerRefresh.mockClear();
+  routerReplace.mockClear();
 });
 
 const renderFlow = (signedIn: boolean) =>
@@ -89,6 +94,19 @@ describe("InviteFlow signed in", () => {
       screen.getByRole("button", { name: "Accept invite" })
     ).not.toBeNull();
     expect(screen.queryAllByRole("tab")).toEqual([]);
+  });
+
+  it("refreshes the shell router after accepting an invite so AppSidebar and Dock include the new project", async () => {
+    renderFlow(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept invite" }));
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(acceptInvite).toHaveBeenCalledWith("tok");
+    expect(routerReplace).toHaveBeenCalledWith("/project/1");
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
   });
 });
 

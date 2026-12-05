@@ -55,6 +55,7 @@ export default function InviteFlow({
     }
     toast.success("You've joined the project");
     router.replace(hrefFromParsedRoute({ kind: "project" }, result.projectId));
+    router.refresh();
   };
 
   return (
