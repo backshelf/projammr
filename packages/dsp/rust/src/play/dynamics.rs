@@ -4,7 +4,7 @@
 //! analysis", JAES 60(6), 2012 (<https://www.eecs.qmul.ac.uk/~josh/documents/2012/GiannoulisMassbergReiss-dynamicrangecompression-JAES2012.pdf>).
 
 use super::params::{MeterId, ParamId};
-use super::{Block, CHANNELS, db_to_gain};
+use super::{Block, CHANNELS, db_to_gain, ramp_step};
 
 /// A compressor's settings, in the units the parameters use.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +26,8 @@ pub struct Compressor {
     attack_coef: f32,
     release_coef: f32,
     makeup_gain: f32,
+    applied_makeup_gain: f32,
+    primed: bool,
     /// Linear peak level at or below the bottom of the knee where static gain
     /// reduction is zero, letting quiet frames skip `ln`/`exp` when settled.
     knee_low_lin: f32,
@@ -41,10 +43,13 @@ impl Compressor {
             attack_coef: 0.0,
             release_coef: 0.0,
             makeup_gain: 1.0,
+            applied_makeup_gain: 1.0,
+            primed: false,
             knee_low_lin: 0.0,
             state_db: 0.0,
         };
         compressor.apply(settings);
+        compressor.applied_makeup_gain = compressor.makeup_gain;
         compressor
     }
 
@@ -117,11 +122,17 @@ impl Block for Compressor {
     }
 
     fn process(&mut self, samples: &mut [f32]) {
-        let makeup = self.makeup_gain;
+        let frames = samples.len() / CHANNELS;
+        if !self.primed {
+            self.applied_makeup_gain = self.makeup_gain;
+            self.primed = true;
+        }
+        let makeup_step = ramp_step(self.applied_makeup_gain, self.makeup_gain, frames);
         let knee_low = self.knee_low_lin;
         let attack = self.attack_coef;
         let release = self.release_coef;
-        for frame in samples.chunks_exact_mut(CHANNELS) {
+        for (i, frame) in samples.chunks_exact_mut(CHANNELS).enumerate() {
+            let makeup = self.applied_makeup_gain + makeup_step * (i + 1) as f32;
             let peak = frame[0].abs().max(frame[1].abs());
             if peak <= knee_low {
                 if self.state_db <= 1e-6 {
@@ -152,10 +163,13 @@ impl Block for Compressor {
             frame[0] *= gain;
             frame[1] *= gain;
         }
+        self.applied_makeup_gain = self.makeup_gain;
     }
 
     fn reset(&mut self) {
         self.state_db = 0.0;
+        self.applied_makeup_gain = self.makeup_gain;
+        self.primed = false;
     }
 
     fn meter(&self, meter: MeterId) -> Option<f32> {
@@ -261,5 +275,25 @@ mod tests {
         let mut frame = [0.1f32, -0.1];
         comp.process(&mut frame);
         assert!((frame[0] - 0.1 * db_to_gain(6.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn changing_makeup_gain_mid_stream_ramps_without_clicking() {
+        let mut comp = compressor(0.0, 1.0, 10.0, 100.0);
+        let mut prev = 0.2f32;
+        let mut max_step = 0.0f32;
+        for q in 0..4 {
+            let mut chunk = [0.2f32; 128 * CHANNELS];
+            if q == 2 {
+                comp.set(ParamId::CompMakeupDb, 12.0);
+            }
+            comp.process(&mut chunk);
+            for frame in chunk.chunks_exact(CHANNELS) {
+                max_step = max_step.max((frame[0] - prev).abs());
+                prev = frame[0];
+            }
+        }
+        // 12 dB makeup jumps 0.2 -> ~0.8 (~0.6 step) if unsmoothed.
+        assert!(max_step < 0.05, "click detected: max step {max_step}");
     }
 }

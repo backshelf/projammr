@@ -5,7 +5,7 @@
 
 use super::biquad::{BUTTERWORTH_Q, Biquad, Coefs};
 use super::params::{BAND_SOLOS, ParamId};
-use super::{Block, CHANNELS};
+use super::{Block, CHANNELS, ramp_step};
 
 /// The five bands, low to high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +76,8 @@ pub struct BandSolo {
     /// below it.
     all_passes: [[Biquad; SPLITS]; SPLITS],
     solo: [bool; Band::COUNT],
+    applied_gains: [f32; Band::COUNT],
+    primed: bool,
     splits_hz: [f32; SPLITS],
     /// One stereo buffer per band, sized for the chain's largest call.
     bands: [Vec<f32>; Band::COUNT],
@@ -98,12 +100,22 @@ impl BandSolo {
                 std::array::from_fn(|_| Biquad::new(Coefs::IDENTITY))
             }),
             solo: [false; Band::COUNT],
+            applied_gains: [1.0; Band::COUNT],
+            primed: false,
             splits_hz,
             bands: std::array::from_fn(|_| vec![0.0; max_frames * CHANNELS]),
         };
         block.retarget();
         block.reset();
         block
+    }
+
+    fn target_gains(&self) -> [f32; Band::COUNT] {
+        if self.solo.contains(&true) {
+            self.solo.map(|on| if on { 1.0 } else { 0.0 })
+        } else {
+            [1.0; Band::COUNT]
+        }
     }
 
     fn retarget(&mut self) {
@@ -128,14 +140,10 @@ impl Block for BandSolo {
     }
 
     fn process(&mut self, samples: &mut [f32]) {
-        if !self.solo.contains(&true) {
-            // The five bands would sum back to the input through four all-passes.
-            for split in 0..SPLITS {
-                self.all_passes[split][0].process(samples);
-            }
-            return;
-        }
         let len = samples.len();
+        let frames = len / CHANNELS;
+        // Keep crossovers and all-passes warm continuously so engaging or
+        // releasing a solo never swaps in cold filter states.
         let (lowest, rest) = self.bands.split_at_mut(1);
         lowest[0][..len].copy_from_slice(samples);
         for split in 0..SPLITS {
@@ -157,14 +165,38 @@ impl Block for BandSolo {
             }
         }
 
+        let targets = self.target_gains();
+        if !self.primed {
+            self.applied_gains = targets;
+            self.primed = true;
+        }
+        let steps: [f32; Band::COUNT] =
+            std::array::from_fn(|b| ramp_step(self.applied_gains[b], targets[b], frames));
+
         samples.fill(0.0);
         for (band, buffer) in self.bands.iter().enumerate() {
-            if self.solo[band] {
+            let from = self.applied_gains[band];
+            let step = steps[band];
+            if from == 0.0 && step == 0.0 {
+                continue;
+            }
+            if step == 0.0 && from == 1.0 {
                 for (out, v) in samples.iter_mut().zip(&buffer[..len]) {
                     *out += v;
                 }
+            } else {
+                for (i, (out, src)) in samples
+                    .chunks_exact_mut(CHANNELS)
+                    .zip(buffer[..len].chunks_exact(CHANNELS))
+                    .enumerate()
+                {
+                    let gain = from + step * (i + 1) as f32;
+                    out[0] += src[0] * gain;
+                    out[1] += src[1] * gain;
+                }
             }
         }
+        self.applied_gains = targets;
     }
 
     fn reset(&mut self) {
@@ -174,6 +206,8 @@ impl Block for BandSolo {
         for filter in self.all_passes.iter_mut().flatten() {
             filter.reset();
         }
+        self.applied_gains = self.target_gains();
+        self.primed = false;
     }
 }
 
@@ -244,5 +278,36 @@ mod tests {
             1000.0,
         );
         assert!(gain.abs() < 0.01, "{gain}");
+    }
+
+    #[test]
+    fn toggling_solo_mid_stream_cross_fades_without_clicking() {
+        let mut block = BandSolo::new(RATE, 128);
+        let mut samples: Vec<f32> = (0..4096)
+            .flat_map(|i| {
+                let v = 0.5 * (std::f32::consts::TAU * 120.0 * i as f32 / RATE).sin();
+                [v, v]
+            })
+            .collect();
+        let mut max_step = 0.0f32;
+        let mut prev = 0.0f32;
+        for (q, chunk) in samples.chunks_mut(128 * CHANNELS).enumerate() {
+            if q == 16 {
+                // Solo Air only: drops the 120 Hz sine cleanly across the quantum.
+                block.set(ParamId::BandAirSolo, 1.0);
+            }
+            block.process(chunk);
+            if q >= 15 {
+                for frame in chunk.chunks_exact(CHANNELS) {
+                    max_step = max_step.max((frame[0] - prev).abs());
+                    prev = frame[0];
+                }
+            } else {
+                prev = chunk[chunk.len() - CHANNELS];
+            }
+        }
+        // A 120 Hz sine of amplitude 0.5 moves at most ~0.008/sample; a 128-frame
+        // cross-fade adds at most ~0.004/sample. An unsmoothed step jumps ~0.5.
+        assert!(max_step < 0.05, "click detected: max step {max_step}");
     }
 }

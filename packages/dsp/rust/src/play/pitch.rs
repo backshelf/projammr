@@ -92,6 +92,9 @@ pub struct TimePitch {
     stretcher: Stretcher,
     resampler: Async<f32>,
     resampling: bool,
+    applied_resampling: bool,
+    resample_ratio: f64,
+    primed: bool,
     mode: TimeMode,
     speed: f32,
     semitones: f32,
@@ -100,6 +103,9 @@ pub struct TimePitch {
     stretched: Frames,
     /// Finished output waiting for the caller.
     ready: Frames,
+    /// Pre-allocated scratch holding the outgoing stream during a resampler
+    /// engage/disengage cross-fade.
+    fade_from: Vec<f32>,
 }
 
 impl TimePitch {
@@ -119,12 +125,16 @@ impl TimePitch {
             stretcher: Stretcher::new(),
             resampler,
             resampling: false,
+            applied_resampling: false,
+            resample_ratio: 1.0,
+            primed: false,
             mode: TimeMode::from_value(default(ParamId::TimeMode)),
             speed: default(ParamId::TimeSpeed),
             semitones: default(ParamId::TimePitchSemitones),
             bypassed: false,
             ready: Frames::with_capacity(CHUNK.max(HOP) + stretched_capacity),
             stretched: Frames::with_capacity(stretched_capacity),
+            fade_from: vec![0.0; CHUNK * CHANNELS],
         };
         stage.retune();
         stage
@@ -153,11 +163,17 @@ impl TimePitch {
                 .ratios(f64::from(self.speed), f64::from(self.semitones))
         };
         self.stretcher.set_ratio(stretch);
+        self.resample_ratio = resample;
         let resampling = resample != 1.0;
-        if resampling && !self.resampling {
-            self.resampler.reset();
-            self.set_resample_ratio(resample, false);
-        } else if resampling {
+        if !self.primed {
+            if resampling {
+                if !self.applied_resampling {
+                    self.resampler.reset();
+                }
+                self.set_resample_ratio(resample, false);
+            }
+            self.applied_resampling = resampling;
+        } else if resampling && self.applied_resampling {
             self.set_resample_ratio(resample, true);
         }
         self.resampling = resampling;
@@ -172,8 +188,7 @@ impl TimePitch {
     pub fn latency(&self) -> usize {
         let stretched = self.stretcher.latency();
         if self.resampling {
-            (stretched * self.resampler.resample_ratio()).round() as usize
-                + self.resampler.output_delay()
+            (stretched * self.resample_ratio).round() as usize + self.resampler.output_delay()
         } else {
             stretched.round() as usize
         }
@@ -185,39 +200,106 @@ impl TimePitch {
         self.stretched.len = 0;
         self.ready.len = 0;
         self.resampling = false;
+        self.applied_resampling = false;
+        self.primed = false;
         self.retune();
+    }
+
+    fn pull_resampled_chunk(&mut self, source: &[f32], consumed: &mut usize) {
+        let needed = self.resampler.input_frames_next();
+        while self.stretched.len < needed {
+            self.stretcher
+                .step(source, consumed, self.stretched.spare(HOP));
+            self.stretched.commit(HOP);
+        }
+        let input = InterleavedSlice::new(self.stretched.filled(), CHANNELS, self.stretched.len)
+            .expect("the queue holds whole frames");
+        let mut output = InterleavedSlice::new_mut(self.ready.spare(CHUNK), CHANNELS, CHUNK)
+            .expect("the spare room holds whole frames");
+        let (read, written) = self
+            .resampler
+            .process_into_buffer(&input, &mut output, None)
+            .expect("the buffers hold what the resampler asked for");
+        self.stretched.drop_front(read);
+        self.ready.commit(written);
+    }
+
+    fn transition_resampling(&mut self, source: &[f32], consumed: &mut usize) {
+        if self.resampling {
+            // Capture CHUNK outgoing unresampled frames, then cross-fade into the
+            // newly primed resampler (with its initial output delay trimmed).
+            while self.ready.len < CHUNK {
+                self.stretcher.step(source, consumed, self.ready.spare(HOP));
+                self.ready.commit(HOP);
+            }
+            self.ready.take_into(&mut self.fade_from);
+            let rem = self.ready.len;
+            if rem > 0 {
+                self.stretched
+                    .spare(rem)
+                    .copy_from_slice(self.ready.filled());
+                self.stretched.commit(rem);
+                self.ready.len = 0;
+            }
+            self.resampler.reset();
+            self.set_resample_ratio(self.resample_ratio, false);
+            self.applied_resampling = true;
+            let delay = self.resampler.output_delay();
+            while self.ready.len < CHUNK + delay {
+                self.pull_resampled_chunk(source, consumed);
+            }
+            if delay > 0 {
+                self.ready.drop_front(delay);
+            }
+        } else {
+            // Capture CHUNK outgoing resampled frames, then cross-fade into the
+            // unresampled stretched stream.
+            while self.ready.len < CHUNK {
+                self.pull_resampled_chunk(source, consumed);
+            }
+            self.ready.take_into(&mut self.fade_from);
+            self.ready.len = 0;
+            let n = self.stretched.len;
+            if n > 0 {
+                self.ready.spare(n).copy_from_slice(self.stretched.filled());
+                self.ready.commit(n);
+                self.stretched.len = 0;
+            }
+            self.applied_resampling = false;
+            while self.ready.len < CHUNK {
+                self.stretcher.step(source, consumed, self.ready.spare(HOP));
+                self.ready.commit(HOP);
+            }
+        }
+
+        for i in 0..CHUNK {
+            let t = (i + 1) as f32 / CHUNK as f32;
+            let base = i * CHANNELS;
+            for c in 0..CHANNELS {
+                let old = self.fade_from[base + c];
+                let new = self.ready.samples[base + c];
+                self.ready.samples[base + c] = old + (new - old) * t;
+            }
+        }
     }
 
     /// Fills `out` with interleaved output, reading interleaved source frames
     /// from `source` at frame `*consumed` and advancing it. Source past the
     /// end of `source` reads as silence.
     pub fn pull(&mut self, source: &[f32], consumed: &mut usize, out: &mut [f32]) {
+        if self.primed && self.resampling != self.applied_resampling {
+            self.transition_resampling(source, consumed);
+        }
+        self.primed = true;
         let frames = out.len() / CHANNELS;
         while self.ready.len < frames {
-            if !self.resampling && self.stretched.len > 0 {
+            if !self.applied_resampling && self.stretched.len > 0 {
                 let n = self.stretched.len;
                 self.ready.spare(n).copy_from_slice(self.stretched.filled());
                 self.ready.commit(n);
                 self.stretched.len = 0;
-            } else if self.resampling {
-                let needed = self.resampler.input_frames_next();
-                while self.stretched.len < needed {
-                    self.stretcher
-                        .step(source, consumed, self.stretched.spare(HOP));
-                    self.stretched.commit(HOP);
-                }
-                let input =
-                    InterleavedSlice::new(self.stretched.filled(), CHANNELS, self.stretched.len)
-                        .expect("the queue holds whole frames");
-                let mut output =
-                    InterleavedSlice::new_mut(self.ready.spare(CHUNK), CHANNELS, CHUNK)
-                        .expect("the spare room holds whole frames");
-                let (read, written) = self
-                    .resampler
-                    .process_into_buffer(&input, &mut output, None)
-                    .expect("the buffers hold what the resampler asked for");
-                self.stretched.drop_front(read);
-                self.ready.commit(written);
+            } else if self.applied_resampling {
+                self.pull_resampled_chunk(source, consumed);
             } else {
                 self.stretcher.step(source, consumed, self.ready.spare(HOP));
                 self.ready.commit(HOP);
@@ -314,11 +396,81 @@ mod tests {
     }
 
     #[test]
+    fn independent_mode_holds_speed_and_pitch_at_all_four_parameter_corners() {
+        for (speed, semitones) in [(0.5, -12.0), (0.5, 12.0), (2.0, -12.0), (2.0, 12.0)] {
+            let mut s = stage(TimeMode::Independent, speed, semitones);
+            let (out, _) = play(&mut s, 440.0, 10.0, 2.0);
+            let expected_hz = 440.0 * 2f32.powf(semitones / 12.0);
+            let hz = loudest_hz(&out, RATE / 2);
+            assert!(
+                (hz - expected_hz).abs() <= BIN_HZ * 2.0,
+                "speed={speed} semitones={semitones}: got {hz} Hz, expected {expected_hz} Hz"
+            );
+
+            let mut s = stage(TimeMode::Independent, speed, semitones);
+            let rate = source_rate(&mut s);
+            assert!(
+                (rate - f64::from(speed)).abs() < 0.02,
+                "speed={speed} semitones={semitones}: got source_rate={rate}, expected {speed}"
+            );
+        }
+    }
+
+    #[test]
     fn bypassed_the_stage_passes_the_source_through_after_its_latency() {
         let mut stage = stage(TimeMode::Linked, 1.5, 0.0);
         stage.set_bypass(true);
         let source = sine(440.0, RATE);
         let (out, _) = play(&mut stage, 440.0, 1.0, 1.0);
         assert_eq!(&out[..8000], &source[..8000]);
+    }
+
+    #[test]
+    fn engaging_and_disengaging_resampler_mid_stream_cross_fades_without_clicking() {
+        let source = sine(220.0, 4 * RATE);
+        let mut stage = stage(TimeMode::Speed, 1.0, 0.0);
+        let mut consumed = 0;
+        let mut out = vec![0.0f32; CHUNK * CHANNELS];
+        let mut max_step_engage = 0.0f32;
+        let mut max_step_disengage = 0.0f32;
+
+        // Run past initial latency at 1x pass-through.
+        for _ in 0..40 {
+            stage.pull(&source, &mut consumed, &mut out);
+        }
+        let mut prev = out[out.len() - CHANNELS];
+
+        // Engage resampler mid-stream.
+        stage.set(ParamId::TimeMode, TimeMode::Pitch as usize as f32);
+        stage.set(ParamId::TimePitchSemitones, 7.0);
+        for _ in 0..4 {
+            stage.pull(&source, &mut consumed, &mut out);
+            for frame in out.chunks_exact(CHANNELS) {
+                max_step_engage = max_step_engage.max((frame[0] - prev).abs());
+                prev = frame[0];
+            }
+        }
+        // Let pitch shift run, then disengage back to Speed 1.0x.
+        for _ in 0..20 {
+            stage.pull(&source, &mut consumed, &mut out);
+        }
+        prev = out[out.len() - CHANNELS];
+        stage.set(ParamId::TimeMode, TimeMode::Speed as usize as f32);
+        for _ in 0..4 {
+            stage.pull(&source, &mut consumed, &mut out);
+            for frame in out.chunks_exact(CHANNELS) {
+                max_step_disengage = max_step_disengage.max((frame[0] - prev).abs());
+                prev = frame[0];
+            }
+        }
+
+        assert!(
+            max_step_engage < 0.08,
+            "engage click detected: max step {max_step_engage}"
+        );
+        assert!(
+            max_step_disengage < 0.08,
+            "disengage click detected: max step {max_step_disengage}"
+        );
     }
 }

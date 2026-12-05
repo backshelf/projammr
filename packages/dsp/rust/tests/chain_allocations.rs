@@ -68,9 +68,15 @@ fn processing_never_allocates_whatever_the_settings() {
                         TimeMode::Independent as usize as f32,
                     )
                     .unwrap();
-                chain.set(ParamId::TimeSpeed as u32, 0.8).unwrap();
-                chain.set(ParamId::TimePitchSemitones as u32, 3.0).unwrap();
+                chain.set(ParamId::TimeSpeed as u32, 2.0).unwrap();
+                chain
+                    .set(ParamId::TimePitchSemitones as u32, -12.0)
+                    .unwrap();
                 chain.set(ParamId::BandMidSolo as u32, 1.0).unwrap();
+            }
+            125 => {
+                chain.set(ParamId::TimeSpeed as u32, 0.5).unwrap();
+                chain.set(ParamId::TimePitchSemitones as u32, 12.0).unwrap();
             }
             250 => {
                 chain

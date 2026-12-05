@@ -27,7 +27,7 @@ pub const FRAME: usize = 2048;
 pub const HOP: usize = 512;
 /// Output frames between an input frame entering and leaving the stretcher.
 pub const LATENCY: usize = FRAME - HOP;
-pub const MIN_RATIO: f64 = 0.5;
+pub const MIN_RATIO: f64 = 0.25;
 pub const MAX_RATIO: f64 = 4.0;
 
 const BINS: usize = FRAME / 2 + 1;
@@ -476,6 +476,28 @@ pub(crate) mod tests {
         let length = sounding_frames(&out, 0.25);
         assert!(length.abs_diff(RATE / 2) <= HOP, "{length}");
         assert!((loudest_hz(&out, RATE / 4 + 2000) - 440.0).abs() <= RATE as f32 / 8192.0);
+    }
+
+    #[test]
+    fn a_ratio_of_quarter_quarters_the_length_and_transitions_cleanly_to_pass_through() {
+        let source = delayed_sine(440.0, 2.0);
+        let out = stretch(&source, 0.25);
+        let length = sounding_frames(&out, 0.25);
+        assert!(length.abs_diff(RATE / 2) <= HOP, "{length}");
+        assert!((loudest_hz(&out, RATE / 4) - 440.0).abs() <= RATE as f32 / 8192.0 * 2.0);
+
+        let mut stretcher = Stretcher::new();
+        let mut consumed = 0;
+        let mut hop_out = vec![0.0; HOP * CHANNELS];
+        stretcher.set_ratio(0.25);
+        for _ in 0..8 {
+            stretcher.step(&source, &mut consumed, &mut hop_out);
+        }
+        stretcher.set_ratio(1.0);
+        for _ in 0..8 {
+            stretcher.step(&source, &mut consumed, &mut hop_out);
+        }
+        assert!(hop_out.iter().all(|v| v.is_finite()));
     }
 
     const CLICK_SPACING: usize = RATE / 4;
