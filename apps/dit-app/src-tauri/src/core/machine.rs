@@ -45,6 +45,14 @@ impl Core {
         self.with_reducer(|reducer| reducer.set_screen_recording(granted));
     }
 
+    /// Runs [`Core::refresh_machine`] on a background thread so UI-thread handlers (such as opening the panel)
+    /// never stall on registry or filesystem checks. Overlapping calls while a refresh is already running are
+    /// coalesced.
+    pub fn refresh_machine_async(self: &Arc<Self>) {
+        let core = self.clone();
+        spawn_coalesced(&self.refreshing_machine, move || core.refresh_machine());
+    }
+
     /// Puts the settings, as the config and the machine now say them, into the snapshot.
     pub(super) fn publish_settings(&self) {
         let config = UserConfig::load(&self.paths.config).unwrap_or_default();
@@ -170,10 +178,12 @@ impl Core {
 
     /// The panel's `allow_media`: lets the webview play `path` through the asset protocol, one file at a time.
     pub fn allow_media(&self, path: &str) -> Result<(), String> {
-        let repos = RepoList::load(&self.paths.repos)
-            .map(|list| list.repos)
-            .unwrap_or_default();
-        let file = media::playable(Path::new(path), &repos, &self.home)?;
+        let file = resolve_playable_media(
+            Path::new(path),
+            &self.paths.repos,
+            &self.paths.config,
+            &self.home,
+        )?;
         self.app
             .asset_protocol_scope()
             .allow_file(&file)
@@ -242,6 +252,45 @@ impl Core {
             panel::show(&self.app, None);
         }
     }
+}
+
+/// Spawns `task` on a background thread unless `in_flight` is already set, returning `true` when spawned.
+/// Resets `in_flight` on completion or panic so subsequent refreshes are never permanently suppressed.
+pub(crate) fn spawn_coalesced(
+    in_flight: &Arc<AtomicBool>,
+    task: impl FnOnce() + Send + 'static,
+) -> bool {
+    if in_flight.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let flag = in_flight.clone();
+    thread::spawn(move || {
+        struct Reset(Arc<AtomicBool>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        let _reset = Reset(flag);
+        task();
+    });
+    true
+}
+
+/// Resolves `path` for media playback against tracked repos, configured `watch_roots`, and `home`.
+fn resolve_playable_media(
+    path: &Path,
+    repos_path: &Path,
+    config_path: &Path,
+    home: &Path,
+) -> Result<PathBuf, String> {
+    let repos = RepoList::load(repos_path)
+        .map(|list| list.repos)
+        .unwrap_or_default();
+    let watch_roots: Vec<PathBuf> = UserConfig::load(config_path)
+        .map(|config| config.watch_roots.into_iter().map(PathBuf::from).collect())
+        .unwrap_or_default();
+    media::playable(path, &repos, &watch_roots, home)
 }
 
 /// The longest machine name the settings take.
@@ -364,5 +413,36 @@ mod tests {
         );
         assert!(AppState::load(&state).script_offered);
         assert!(install_script_once(Some(&kit), true, &state).is_none());
+    }
+
+    #[test]
+    fn allow_media_permits_bounces_in_configured_watch_roots_outside_home_and_repos() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let home = root.join("home");
+        let external_bounces = root.join("external-drive").join("Bounces");
+        let elsewhere = root.join("elsewhere");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&external_bounces).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+
+        let bounce = external_bounces.join("mix-v3.wav");
+        let stray = elsewhere.join("stray.wav");
+        fs::write(&bounce, b"wav").unwrap();
+        fs::write(&stray, b"wav").unwrap();
+
+        let config_path = root.join("config.toml");
+        let repos_path = root.join("repos.toml");
+        let config = UserConfig {
+            watch_roots: vec![external_bounces.display().to_string()],
+            ..UserConfig::default()
+        };
+        config.save(&config_path).unwrap();
+
+        assert_eq!(
+            resolve_playable_media(&bounce, &repos_path, &config_path, &home).unwrap(),
+            bounce
+        );
+        assert!(resolve_playable_media(&stray, &repos_path, &config_path, &home).is_err());
     }
 }

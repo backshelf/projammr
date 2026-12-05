@@ -40,7 +40,7 @@ use crate::{art, cli_install, commit, login_item, media, panel, permissions, sho
 mod backfill;
 mod branches;
 mod hub;
-mod machine;
+pub(crate) mod machine;
 mod merge;
 mod rename;
 mod renders;
@@ -113,6 +113,8 @@ pub struct Core {
     binds: Mutex<HashMap<PathBuf, String>>,
     /// The account's projects are being read for the repo list's links.
     learning: AtomicBool,
+    /// An asynchronous machine-facts refresh (login item, CLI install, permissions) is in flight.
+    refreshing_machine: Arc<AtomicBool>,
     /// The render engine's controls while a hub is attached: what accepting and turning down a render, and `dit
     /// renders` over the socket, call.
     render_control: Mutex<Option<Arc<dyn RenderControl>>>,
@@ -357,6 +359,7 @@ impl Core {
                 links: Waiting::default(),
                 binds: Mutex::default(),
                 learning: AtomicBool::new(false),
+                refreshing_machine: Arc::new(AtomicBool::new(false)),
                 render_control: Mutex::default(),
                 announced: Mutex::default(),
                 restoring: Mutex::default(),
@@ -632,6 +635,8 @@ impl Core {
         while !stop.load(Ordering::SeqCst) {
             match running.events().recv_timeout(Duration::from_millis(250)) {
                 Ok(DaemonEvent::Adopted { folder }) => {
+                    // Clean up any unclaimed project binding if adoption ended without `RepoTracked`.
+                    lock(&self.binds).remove(&folder);
                     self.with_reducer(|reducer| reducer.finish_adopting(&folder));
                 }
                 Ok(DaemonEvent::Launched) => self.launched(),

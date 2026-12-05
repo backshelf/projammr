@@ -14,9 +14,13 @@ fn main() {
     let is_windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let exe_suffix = if is_windows { ".exe" } else { "" };
 
+    let target_root = env::var_os("CARGO_TARGET_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| manifest.join("target"));
     let built = build_cli(
         &dit,
-        &manifest.join("target/dit-cli"),
+        &target_root.join("dit-cli"),
         &target,
         release,
         exe_suffix,

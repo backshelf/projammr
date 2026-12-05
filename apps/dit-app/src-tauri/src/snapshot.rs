@@ -578,11 +578,28 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Whether nothing the app does is half done, so it may be replaced and relaunched: no push is in flight or about
-    /// to start, and no backfill runs (a paused one counts as idle: it resumes from its state file). A repo that is
+    /// to start, no backfill runs (a paused one counts as idle: it resumes from its state file), no restore is
+    /// fetching or writing, no adopt is recording first saves, and no bounce upload is in flight. A repo that is
     /// `waiting` (the hub is out of reach) or `failed` has nothing in flight, and the relaunch derives its pushes
     /// again.
     pub fn is_idle(&self) -> bool {
         if self.backfill == Some(BackfillState::Running) {
+            return false;
+        }
+        if matches!(
+            self.restore,
+            RestoreState::Fetching { .. } | RestoreState::Writing { .. }
+        ) {
+            return false;
+        }
+        if self.adopting.is_some() {
+            return false;
+        }
+        if self
+            .renders
+            .iter()
+            .any(|card| card.render.state == dit_daemon::RenderState::Uploading)
+        {
             return false;
         }
         match self.push.state {
@@ -752,6 +769,78 @@ mod tests {
         snapshot.backfill = Some(BackfillState::Paused);
         assert!(snapshot.is_idle());
         snapshot.backfill = None;
+        assert!(snapshot.is_idle());
+    }
+
+    #[test]
+    fn an_active_restore_is_not_idle_while_opened_failed_and_idle_are() {
+        let mut snapshot = pushing(PushPhase::Idle, 0);
+        snapshot.restore = RestoreState::Fetching { objects: 3 };
+        assert!(!snapshot.is_idle());
+        snapshot.restore = RestoreState::Writing {
+            file: "/music/Song @restore.als".to_string(),
+        };
+        assert!(!snapshot.is_idle());
+        snapshot.restore = RestoreState::Opened {
+            file: "/music/Song @restore.als".to_string(),
+            note: None,
+        };
+        assert!(snapshot.is_idle());
+        snapshot.restore = RestoreState::Failed {
+            message: "branch exists".to_string(),
+            suggestion: None,
+            existing: None,
+        };
+        assert!(snapshot.is_idle());
+        snapshot.restore = RestoreState::Idle;
+        assert!(snapshot.is_idle());
+    }
+
+    #[test]
+    fn an_active_adopt_or_uploading_render_is_not_idle() {
+        let mut snapshot = pushing(PushPhase::Idle, 0);
+        snapshot.adopting = Some(Adopting {
+            folder: "/music/Song Project".to_string(),
+            name: "Song Project".to_string(),
+            set_count: 1,
+            sets: vec![AdoptingSet {
+                name: "Song".to_string(),
+                state: AdoptingState::Saving,
+            }],
+        });
+        assert!(!snapshot.is_idle());
+        snapshot.adopting = None;
+        assert!(snapshot.is_idle());
+
+        let render = |state: dit_daemon::RenderState| RenderCard {
+            render: RenderEvent {
+                id: 1,
+                name: "mix.wav".to_string(),
+                state,
+                files: Vec::new(),
+                batch: None,
+                uploaded_file: None,
+                pair_note: None,
+                progress: None,
+                score: None,
+                reasons: Vec::new(),
+                bounced_after_ms: None,
+                reason_kinds: Default::default(),
+                session_id: None,
+                message: None,
+            },
+            duration_ms: None,
+            set: None,
+            other_sets: Vec::new(),
+        };
+
+        snapshot.renders = vec![render(dit_daemon::RenderState::Uploading)];
+        assert!(!snapshot.is_idle());
+        snapshot.renders = vec![
+            render(dit_daemon::RenderState::Proposed),
+            render(dit_daemon::RenderState::QueuedOffline),
+            render(dit_daemon::RenderState::Added),
+        ];
         assert!(snapshot.is_idle());
     }
 }
