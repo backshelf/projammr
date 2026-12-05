@@ -273,25 +273,78 @@ const userRepoBytes = (userId: SQL): SQL => sql`
  * avatar and the repo objects they pushed. A file counted by both a project
  * and a user is one file seen twice, which is what the two scopes are for.
  */
-const ACTUAL_USAGE = sql`
-  select 'project'::storage_scope as scope_kind,
-         p.id::text as scope_id,
-         coalesce((select sum(a.size) from assets a where a.project_id = p.id), 0)
-       + coalesce((select sum(i.size + i.variant_bytes) from images i where i.project_id = p.id), 0)
-       + coalesce((select sum(ta.spectrogram_bytes)
-                     from track_audios ta
-                     join tracks t on t.id = ta.track_id
-                    where t.project_id = p.id), 0)
-       + ${projectRepoBytes(sql`p.id`)} as bytes
-    from projects p
-  union all
-  select 'user'::storage_scope,
-         u.id,
-         coalesce((select sum(a.size) from assets a where a.created_by_user = u.id), 0)
-       + coalesce((select sum(i.size + i.variant_bytes) from images i where i.created_by_user = u.id), 0)
-       + ${userRepoBytes(sql`u.id`)}
-    from users u
-`;
+function projectUsageSql(projectIds?: readonly number[]): SQL {
+  const filter =
+    projectIds && projectIds.length > 0
+      ? sql`where p.id in (${sql.join(
+          projectIds.map((id) => sql`${id}`),
+          sql`, `
+        )})`
+      : sql``;
+  return sql`
+    select 'project'::storage_scope as scope_kind,
+           p.id::text as scope_id,
+           coalesce((select sum(a.size) from assets a where a.project_id = p.id), 0)
+         + coalesce((select sum(i.size + i.variant_bytes) from images i where i.project_id = p.id), 0)
+         + coalesce((select sum(ta.spectrogram_bytes)
+                       from track_audios ta
+                       join tracks t on t.id = ta.track_id
+                      where t.project_id = p.id), 0)
+         + ${projectRepoBytes(sql`p.id`)} as bytes
+      from projects p
+      ${filter}
+  `;
+}
+
+function userUsageSql(userIds?: readonly string[]): SQL {
+  const filter =
+    userIds && userIds.length > 0
+      ? sql`where u.id in (${sql.join(
+          userIds.map((id) => sql`${id}`),
+          sql`, `
+        )})`
+      : sql``;
+  return sql`
+    select 'user'::storage_scope as scope_kind,
+           u.id as scope_id,
+           coalesce((select sum(a.size) from assets a where a.created_by_user = u.id), 0)
+         + coalesce((select sum(i.size + i.variant_bytes) from images i where i.created_by_user = u.id), 0)
+         + ${userRepoBytes(sql`u.id`)} as bytes
+      from users u
+      ${filter}
+  `;
+}
+
+const ACTUAL_USAGE = sql`${projectUsageSql()} union all ${userUsageSql()}`;
+
+function scopedUsageSql(only?: UsageScope[]): SQL {
+  if (!only) return ACTUAL_USAGE;
+  const projectIds = [
+    ...new Set(
+      only
+        .filter(
+          (scope): scope is { kind: "project"; id: number } =>
+            scope.kind === "project"
+        )
+        .map((scope) => scope.id)
+    ),
+  ];
+  const userIds = [
+    ...new Set(
+      only
+        .filter(
+          (scope): scope is { kind: "user"; id: string } =>
+            scope.kind === "user"
+        )
+        .map((scope) => scope.id)
+    ),
+  ];
+
+  const branches: SQL[] = [];
+  if (projectIds.length > 0) branches.push(projectUsageSql(projectIds));
+  if (userIds.length > 0) branches.push(userUsageSql(userIds));
+  return sql.join(branches, sql` union all `);
+}
 
 /** The bytes of the repo objects a project holds, as `ACTUAL_USAGE` counts them. */
 export async function repoBytes(projectId: number): Promise<number> {
@@ -352,14 +405,7 @@ export type UsageDrift = {
 async function syncUsage(only?: UsageScope[]): Promise<UsageDrift[]> {
   if (only?.length === 0) return [];
 
-  const scoped = only
-    ? sql`where (actual.scope_kind, actual.scope_id) in (${sql.join(
-        only.map(
-          (scope) => sql`(${scope.kind}::storage_scope, ${String(scope.id)})`
-        ),
-        sql`, `
-      )})`
-    : sql``;
+  const actualSql = scopedUsageSql(only);
 
   const { rows } = await db.execute<{
     scope_kind: StorageScopeKind;
@@ -367,8 +413,7 @@ async function syncUsage(only?: UsageScope[]): Promise<UsageDrift[]> {
     recorded: string | number;
     actual: string | number;
   }>(sql`
-    with actual as (${ACTUAL_USAGE}),
-    scoped as (select * from actual ${scoped}),
+    with scoped as (${actualSql}),
     previous as (select scope_kind, scope_id, bytes from storage_usage),
     written as (
       insert into storage_usage (scope_kind, scope_id, bytes)
@@ -490,21 +535,28 @@ function distinctScopes(
  * scopes one of whose links now pays for an object whose earlier link was
  * just removed. Hand the result to {@link recomputeUsage}.
  */
+const HOLDERS_CHUNK_SIZE = 5_000;
+
 export async function holdersOf(hashes: string[]): Promise<UsageScope[]> {
   if (hashes.length === 0) return [];
-  const { rows } = await db.execute<{
-    user_id: string | null;
-    project_id: number;
-  }>(sql`
-    select distinct ro.pushed_by as user_id, r.project_id
-      from repo_objects ro
-      join repos r on r.id = ro.repo_id
-     where ro.object_hash in (${sql.join(
-       hashes.map((hash) => sql`${hash}`),
-       sql`, `
-     )})
-  `);
-  return distinctScopes(rows);
+  const allRows: { user_id: string | null; project_id: number }[] = [];
+  for (let i = 0; i < hashes.length; i += HOLDERS_CHUNK_SIZE) {
+    const chunk = hashes.slice(i, i + HOLDERS_CHUNK_SIZE);
+    const { rows } = await db.execute<{
+      user_id: string | null;
+      project_id: number;
+    }>(sql`
+      select distinct ro.pushed_by as user_id, r.project_id
+        from repo_objects ro
+        join repos r on r.id = ro.repo_id
+       where ro.object_hash in (${sql.join(
+         chunk.map((hash) => sql`${hash}`),
+         sql`, `
+       )})
+    `);
+    allRows.push(...rows);
+  }
+  return distinctScopes(allRows);
 }
 
 /** What a repo holds, as the repo shape's `storage` reports it. */

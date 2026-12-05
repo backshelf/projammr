@@ -2,6 +2,7 @@ import { and, asc, eq, getTableColumns, or } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../index.js";
+import { isUniqueViolation } from "../unique-violation.js";
 import { users } from "../schema/auth.js";
 import { rawSavedViewKindEnum } from "../schema/enums.js";
 import {
@@ -139,13 +140,22 @@ export async function updateSavedView(
       });
     }
 
-    const [row] = await tx
-      .update(savedViews)
-      .set({ ...data, updatedAt: new Date() })
-      .where(eq(savedViews.id, existing.id))
-      .returning();
-    if (!row) throw new HTTPException(404);
-    return withPermissions(row, actor);
+    try {
+      const [row] = await tx
+        .update(savedViews)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(savedViews.id, existing.id))
+        .returning();
+      if (!row) throw new HTTPException(404);
+      return withPermissions(row, actor);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new HTTPException(409, {
+          message: "A saved view with that name already exists",
+        });
+      }
+      throw error;
+    }
   });
 }
 

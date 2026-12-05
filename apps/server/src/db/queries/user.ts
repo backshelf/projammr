@@ -37,6 +37,8 @@ export async function getProjectsForUser(userId: string) {
         ),
     })
     .from(tracks)
+    .innerJoin(members, eq(tracks.projectId, members.projectId))
+    .where(eq(members.userId, userId))
     .groupBy(tracks.projectId)
     .as("track_counts");
 

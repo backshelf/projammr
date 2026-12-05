@@ -116,17 +116,23 @@ export const inviteWithInviterSchema = inviteSchema.extend({
   invitedByName: z.string().nullable(),
 });
 
+const INT4_MAX = 2_147_483_647;
+
 /** Resolver for `authorizeProject`: `/invites/:id` and `/invites/:token/*`. */
 export async function projectIdForInvite(
   idOrToken: string
 ): Promise<ProjectResolution> {
-  const numeric = Number(idOrToken);
+  const isPositiveInt4 =
+    /^\d+$/.test(idOrToken) &&
+    Number.isSafeInteger(Number(idOrToken)) &&
+    Number(idOrToken) >= 1 &&
+    Number(idOrToken) <= INT4_MAX;
   const [row] = await db
     .select({ projectId: invites.projectId })
     .from(invites)
     .where(
-      Number.isInteger(numeric)
-        ? eq(invites.id, numeric)
+      isPositiveInt4
+        ? eq(invites.id, Number(idOrToken))
         : eq(invites.token, idOrToken)
     );
   return row ? row.projectId : null;
@@ -175,7 +181,10 @@ export async function createInvite(
     .from(members)
     .leftJoin(users, eq(members.userId, users.id))
     .where(
-      and(eq(members.projectId, projectId), eq(users.email, normalisedEmail))
+      and(
+        eq(members.projectId, projectId),
+        eq(sql`lower(${users.email})`, normalisedEmail)
+      )
     );
   if (existingMember.length > 0) {
     throw new HTTPException(409, {

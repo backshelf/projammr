@@ -37,6 +37,7 @@ import {
   type MeasureName,
 } from "../../entities/track-audio/measures.js";
 import { analyseAudioInWorker } from "../../lib/audio-analysis.js";
+import { mapConcurrent } from "../../lib/concurrency.js";
 import { SECOND_MS } from "../../lib/duration.js";
 import { errorFields, log } from "../../lib/log.js";
 import { getDsp, isAudioName } from "../../lib/media.js";
@@ -1000,7 +1001,7 @@ export async function auditProjectAudio(
     unversionedTracks,
     sessionTracks,
   ] = await Promise.all([
-    Promise.all(versionRows.map((row) => storedFileExists(row.assetPath))),
+    mapConcurrent(versionRows, 16, (row) => storedFileExists(row.assetPath)),
     assetIds.length === 0
       ? []
       : db
@@ -1107,20 +1108,62 @@ export async function auditProjectAudio(
       .filter((trackId): trackId is number => trackId != null)
   );
 
-  // An unlinked candidate almost always arrives as a session recording, not
-  // a direct track attachment — a scanner import attaches raw takes to the
-  // session it found them in, and a track's own attachments are usually
-  // versions already. Calling `getCandidateAudios` only for tracks that have
-  // a session trades that rare miss for not fanning it out across every
-  // track in a project that has none.
-  const candidateEntries = await Promise.all(
-    [...titles.keys()]
-      .filter((trackId) => tracksWithSessions.has(trackId))
-      .map(
-        async (trackId) => [trackId, await getCandidateAudios(trackId)] as const
-      )
+  // Batch unlinked audio candidates across all session-bearing tracks in scope
+  // in two queries instead of calling `getCandidateAudios` N+1 times.
+  const candidateTrackIds = [...titles.keys()].filter((trackId) =>
+    tracksWithSessions.has(trackId)
   );
-  const candidatesByTrack = new Map(candidateEntries);
+  const candidatesByTrack = new Map<
+    number,
+    { assetId: number; name: string }[]
+  >();
+  if (candidateTrackIds.length > 0) {
+    const linkedAssetIdsByTrack = new Map<number, Set<number>>();
+    for (const [trackId, versions] of versionsByTrack) {
+      linkedAssetIdsByTrack.set(
+        trackId,
+        new Set(versions.map((version) => version.asset.id))
+      );
+    }
+
+    const [directRows, sessionAttachmentRows] = await Promise.all([
+      db
+        .select({
+          trackId: trackAttachments.trackId,
+          assetId: assets.id,
+          name: assets.name,
+        })
+        .from(trackAttachments)
+        .innerJoin(assets, eq(assets.id, trackAttachments.assetId))
+        .where(inArray(trackAttachments.trackId, candidateTrackIds)),
+      db
+        .select({
+          trackId: sessions.trackId,
+          assetId: assets.id,
+          name: assets.name,
+        })
+        .from(sessionAttachments)
+        .innerJoin(sessions, eq(sessions.id, sessionAttachments.sessionId))
+        .innerJoin(assets, eq(assets.id, sessionAttachments.assetId))
+        .where(inArray(sessions.trackId, candidateTrackIds)),
+    ]);
+
+    const seenByTrack = new Map<number, Set<number>>();
+    for (const row of [...directRows, ...sessionAttachmentRows]) {
+      if (row.trackId == null || !isAudioName(row.name)) continue;
+      if (linkedAssetIdsByTrack.get(row.trackId)?.has(row.assetId)) continue;
+      let seen = seenByTrack.get(row.trackId);
+      if (!seen) {
+        seen = new Set<number>();
+        seenByTrack.set(row.trackId, seen);
+      }
+      if (seen.has(row.assetId)) continue;
+      seen.add(row.assetId);
+      const list = candidatesByTrack.get(row.trackId) ?? [];
+      list.push({ assetId: row.assetId, name: row.name });
+      candidatesByTrack.set(row.trackId, list);
+    }
+  }
 
   const auditTracks: AuditTrack[] = [...titles.keys()]
     .sort((a, b) => a - b)
@@ -1128,9 +1171,7 @@ export async function auditProjectAudio(
       trackId,
       title: titles.get(trackId)!,
       versions: versionsByTrack.get(trackId) ?? [],
-      unlinkedCandidates: (candidatesByTrack.get(trackId) ?? [])
-        .filter((candidate) => candidate.trackAudio == null)
-        .map((candidate) => ({ assetId: candidate.id, name: candidate.name })),
+      unlinkedCandidates: candidatesByTrack.get(trackId) ?? [],
     }));
 
   const duplicateFingerprints = duplicateRows.map((row) => ({
@@ -2240,10 +2281,32 @@ async function analyseTrackAudio(
 }
 
 /**
+ * Enqueues background audio analysis only for items whose project permits
+ * automatic analysis (`projectPolicy(projectId).audio.autoAnalyse`).
+ */
+async function maybeAutoEnqueueAudioAnalysis(
+  items: readonly { id: number; projectId: number }[]
+): Promise<void> {
+  if (items.length === 0) return;
+  const projectIds = [...new Set(items.map((item) => item.projectId))];
+  const allowed = new Set<number>();
+  await Promise.all(
+    projectIds.map(async (projectId) => {
+      if ((await projectPolicy(projectId)).audio.autoAnalyse) {
+        allowed.add(projectId);
+      }
+    })
+  );
+  const ids = items
+    .filter((item) => allowed.has(item.projectId))
+    .map((item) => item.id);
+  if (ids.length > 0) await enqueueAudioAnalysis(ids);
+}
+
+/**
  * One measure's stored value, queueing analysis when the version has fallen
- * behind so a later read finds it current — the healing every lazy reader
- * does. `undefined` while the asset is not audio, or the column is still
- * unmeasured.
+ * behind and the project permits automatic analysis. `undefined` while the
+ * asset is not audio, or the column is still unmeasured.
  */
 export async function getTrackAudioMeasure(
   trackAudioId: number,
@@ -2255,15 +2318,19 @@ export async function getTrackAudioMeasure(
       value: column,
       name: assets.name,
       analysisVersion: trackAudios.analysisVersion,
+      projectId: tracks.projectId,
     })
     .from(trackAudios)
     .innerJoin(assets, eq(assets.id, trackAudios.assetId))
+    .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
     .where(eq(trackAudios.id, trackAudioId));
 
   if (!row || !isAudioName(row.name)) return undefined;
 
   if (isOutstandingAnalysis(row.analysisVersion)) {
-    await enqueueAudioAnalysis([trackAudioId]);
+    await maybeAutoEnqueueAudioAnalysis([
+      { id: trackAudioId, projectId: row.projectId },
+    ]);
   }
   return row.value ?? undefined;
 }
@@ -2353,19 +2420,21 @@ export async function getTrackAudioDurations(
       durationMs: trackAudios.durationMs,
       name: assets.name,
       analysisVersion: trackAudios.analysisVersion,
+      projectId: tracks.projectId,
     })
     .from(trackAudios)
     .innerJoin(assets, eq(assets.id, trackAudios.assetId))
+    .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
     .where(inArray(trackAudios.id, trackAudioIds));
 
-  const unanalysed: number[] = [];
+  const unanalysed: { id: number; projectId: number }[] = [];
   for (const row of rows) {
     if (row.durationMs != null) durations.set(row.id, row.durationMs);
     if (isOutstandingAnalysis(row.analysisVersion) && isAudioName(row.name)) {
-      unanalysed.push(row.id);
+      unanalysed.push({ id: row.id, projectId: row.projectId });
     }
   }
-  await enqueueAudioAnalysis(unanalysed);
+  await maybeAutoEnqueueAudioAnalysis(unanalysed);
 
   return durations;
 }
@@ -2495,6 +2564,7 @@ async function collectionPrimaryAudios(
       musicalKey: trackAudios.musicalKey,
       name: assets.name,
       trackId: tracks.id,
+      projectId: tracks.projectId,
       title: tracks.title,
       analysisVersion: trackAudios.analysisVersion,
     })
@@ -2514,13 +2584,13 @@ async function collectionPrimaryAudios(
       collectionTracks.trackId
     );
 
-  await enqueueAudioAnalysis(
+  await maybeAutoEnqueueAudioAnalysis(
     rows
       .filter(
         (row) =>
           isOutstandingAnalysis(row.analysisVersion) && isAudioName(row.name)
       )
-      .map((row) => row.id)
+      .map((row) => ({ id: row.id, projectId: row.projectId }))
   );
   return rows;
 }
@@ -2649,11 +2719,11 @@ async function findOutstandingAudioBackfills() {
     .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
     .where(outstandingAnalysis);
 
-  const measurable = await Promise.all(
-    rows.map(
-      async (row) =>
-        isAudioName(row.name) && (await storedFileExists(row.assetPath))
-    )
+  const measurable = await mapConcurrent(
+    rows,
+    16,
+    async (row) =>
+      isAudioName(row.name) && (await storedFileExists(row.assetPath))
   );
   const projectIds = [
     ...new Set(

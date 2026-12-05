@@ -7,8 +7,18 @@ import { saves } from "../schema/saves.js";
 import { sessions } from "../schema/sessions.js";
 import { isUniqueViolation } from "../unique-violation.js";
 
-/** A dit branch's name as a push states it. */
-export const branchNameSchema = z.string().trim().min(1).max(200);
+/**
+ * A dit branch's name as a push states it. Enforces the same 1-64 char,
+ * character-set, dot/space boundary, and Windows reserved-name rules as
+ * `renameBranchBodySchema`, and rejects non-lowercase variants of `"main"`.
+ */
+export const branchNameSchema = z
+  .string()
+  .refine(isValidBranchName, "Invalid branch name")
+  .refine(
+    (name) => name === "main" || !isMainBranch(name),
+    'Reserved branch name must be lowercase "main"'
+  );
 
 const BRANCH_NAME_MAX = 64;
 const ALLOWED_BRANCH_CHARS = /^[\p{L}\p{N} ._-]+$/u;
@@ -103,7 +113,7 @@ export async function branchIdOf(
     .where(
       and(
         eq(branches.sessionId, sessionId),
-        eq(branches.name, name),
+        sql`lower(${branches.name}) = lower(${name})`,
         isNull(branches.deletedAt)
       )
     );
@@ -156,6 +166,13 @@ export async function renameBranch(
 
   try {
     return await db.transaction(async (tx) => {
+      // Lock the session row so concurrent renames on sibling branches serialize.
+      await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .for("update");
+
       const [branch] = await tx
         .select({
           id: branches.id,

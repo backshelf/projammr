@@ -9,6 +9,7 @@ import { DAY_MS } from "../../lib/duration.js";
 import { ApiError } from "../../lib/http.js";
 import { nullsToUndefined } from "../../lib/utils.js";
 import { db, type Tx } from "../index.js";
+import { isUniqueViolation } from "../unique-violation.js";
 import { isForeignKeyViolation } from "../unique-violation.js";
 import { type Asset, assets } from "../schema/assets.js";
 import { collections, collectionTracks } from "../schema/collections.js";
@@ -652,6 +653,15 @@ async function writeSnapshot(
 
   // Ascending `trackAudioId` is the lock order of the pins (db.md, "Lock
   // order"); `position` carries the running order a guest sees.
+  const seenAudioIds = new Set<number>();
+  for (const row of rows) {
+    if (seenAudioIds.has(row.trackAudioId)) {
+      throw new HTTPException(409, {
+        message: `Duplicate track audio ${row.trackAudioId} in snapshot`,
+      });
+    }
+    seenAudioIds.add(row.trackAudioId);
+  }
   const pins = rows
     .toSorted((a, b) => a.trackAudioId - b.trackAudioId)
     .map((row) => ({
@@ -661,7 +671,16 @@ async function writeSnapshot(
       image: covers.get(row.trackId) ?? null,
       position: row.position,
     }));
-  await tx.insert(sharelinkSnapshotTrackAudios).values(pins);
+  try {
+    await tx.insert(sharelinkSnapshotTrackAudios).values(pins);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new HTTPException(409, {
+        message: "Duplicate track audio in snapshot",
+      });
+    }
+    throw error;
+  }
 
   await tx
     .update(sharelinks)

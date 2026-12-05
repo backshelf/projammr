@@ -5,6 +5,7 @@ import { errorFields, log } from "../../lib/log.js";
 import { startPolicyTimer } from "../../lib/policy-timer.js";
 import { db } from "../index.js";
 import { activity } from "../schema/activity.js";
+import { oauthClientAssertions } from "../schema/oauth.js";
 
 const logger = log("retention");
 
@@ -54,14 +55,43 @@ async function deleteBefore(
 }
 
 /**
+ * Prunes expired `oauth_client_assertions` rows (`expires_at < now()`) in
+ * bounded batches so replay-protection records do not grow without bound.
+ */
+export async function pruneExpiredOAuthAssertions(
+  batchSize = SWEEP_BATCH
+): Promise<number> {
+  const now = new Date();
+  let deleted = 0;
+
+  for (;;) {
+    const batch = db
+      .select({ id: oauthClientAssertions.id })
+      .from(oauthClientAssertions)
+      .where(lt(oauthClientAssertions.expiresAt, now))
+      .limit(batchSize);
+    const rows = await db
+      .delete(oauthClientAssertions)
+      .where(inArray(oauthClientAssertions.id, batch))
+      .returning({ id: oauthClientAssertions.id });
+
+    deleted += rows.length;
+    if (rows.length < batchSize) return deleted;
+  }
+}
+
+/**
  * Deletes activity rows older than the instance's
  * `jobs.activityRetentionDays`, in bounded batches; null when no retention is
- * set, which keeps them forever. Saves are not touched: their content is
- * dropped by `sweepSaveContent`, and the rows stay.
+ * set, which keeps them forever. Expired `oauth_client_assertions` are always
+ * pruned regardless of `activityRetentionDays`. Saves are not touched: their
+ * content is dropped by `sweepSaveContent`, and the rows stay.
  */
 export async function sweepRetention(
   batchSize = SWEEP_BATCH
 ): Promise<RetentionSweep | null> {
+  await pruneExpiredOAuthAssertions(batchSize);
+
   const days = instancePolicy().jobs.activityRetentionDays;
   if (days == null) return null;
 

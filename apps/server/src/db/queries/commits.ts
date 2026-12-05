@@ -51,7 +51,6 @@ import { machines, pushedMachineNameSchema } from "../schema/machines.js";
 import { withCurrentMachineNames } from "./machines.js";
 import {
   linkLineageObjects,
-  lockObjects,
   objectHashSchema as hashSchema,
 } from "./objects.js";
 import { saveMetaFields } from "./saves.js";
@@ -627,6 +626,8 @@ const listed = (hashes: string[]) => hashes.join(", ");
  * lists for it and its content is stored. Answers how many commits were
  * written.
  */
+const COMMIT_SESSION_LOCK_CLASS = 0x434d;
+
 export async function recordCommits(input: {
   repoId: number;
   sessionId: number;
@@ -646,18 +647,18 @@ export async function recordCommits(input: {
   );
 
   return db.transaction(async (tx) => {
+    // Serialize commit writes at the session level (one advisory lock) instead
+    // of taking up to 500 * 2 per-object locks in one transaction, which would
+    // exceed PostgreSQL's default max_locks_per_transaction = 64.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(${COMMIT_SESSION_LOCK_CLASS}, ${sessionId})`
+    );
     const branchId = await branchIdOf(tx, sessionId, branch);
     const [locked] = await tx
       .select({ headCommitId: branches.headCommitId })
       .from(branches)
       .where(eq(branches.id, branchId))
       .for("update");
-    // Every lineage object of the push, replayed commits' and fresh ones, is
-    // locked here in one statement; no lock is taken after it.
-    await lockObjects(
-      tx,
-      pushed.flatMap((commit) => commit.lineageObjects ?? [])
-    );
 
     let head: { id: number; hash: string } | null = null;
     if (locked?.headCommitId != null) {

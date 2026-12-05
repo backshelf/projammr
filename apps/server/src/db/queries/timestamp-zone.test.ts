@@ -18,11 +18,13 @@ import { activity } from "../schema/activity.js";
 import { authSessions } from "../schema/auth.js";
 import { sessions } from "../schema/sessions.js";
 import { saves } from "../schema/saves.js";
+import { sessionSamples } from "../schema/session-samples.js";
 import { bouncedFromOf } from "./track-audios.js";
 import { timeInSetCoveredBy } from "./segments.js";
 import { tracks } from "../schema/tracks.js";
 import { getInstanceUser } from "./instance-users.js";
 import { withDefaultLevel } from "./priority-levels.js";
+import { searchProject } from "./search.js";
 import { getProjectsForUser } from "./user.js";
 
 /*
@@ -217,5 +219,49 @@ describe("timestamps read through raw sql", () => {
 
     expect(seconds.get(byHash.get(two.hash)!)).toBe(300);
     expect(seconds.get(byHash.get(one.hash)!)).toBeUndefined();
+  });
+
+  it("scores searchSamples updated_at identically in UTC and Australia/Sydney", async () => {
+    const { id } = await throwawayProject("ZoneSampleSearch");
+    const recentUtc = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const [session] = await db
+      .insert(sessions)
+      .values(
+        await withDefaultLevel({
+          name: "Zone Sample Session",
+          daw: "ableton",
+          projectId: id,
+          updatedAt: recentUtc,
+        })
+      )
+      .returning({ id: sessions.id });
+
+    await db.insert(sessionSamples).values({
+      projectId: id,
+      sessionId: session!.id,
+      path: "Samples/ZoneKickSample.wav",
+      kind: "project",
+      status: "present",
+      position: 0,
+    });
+
+    const sydneyHits = await searchProject(
+      id,
+      "ZoneKickSample",
+      ["sample"],
+      10
+    );
+    expect(sydneyHits).toHaveLength(1);
+
+    process.env.TZ = "UTC";
+    try {
+      const utcHits = await searchProject(id, "ZoneKickSample", ["sample"], 10);
+      expect(utcHits).toHaveLength(1);
+      // Without AT TIME ZONE 'UTC', Australia/Sydney shifts updated_at by 10-11h,
+      // changing recencyBonus and therefore score.
+      expect(sydneyHits[0]!.score).toBeCloseTo(utcHits[0]!.score, 5);
+    } finally {
+      process.env.TZ = ZONE;
+    }
   });
 });

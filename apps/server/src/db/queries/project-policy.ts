@@ -158,32 +158,47 @@ const policyCache = new Map<
   number,
   { expiresAt: number; policy: ProjectPolicy }
 >();
+let globalGeneration = 0;
+const projectGeneration = new Map<number, number>();
 
 /** Drops cached project policies (one project, or all when `projectId` is omitted). */
 export function invalidateProjectPolicy(projectId?: number): void {
   if (projectId === undefined) {
+    globalGeneration += 1;
     policyCache.clear();
   } else {
+    projectGeneration.set(
+      projectId,
+      (projectGeneration.get(projectId) ?? 0) + 1
+    );
     policyCache.delete(projectId);
   }
 }
 
 /**
  * Where a project's policy comes from: its settings, resolved project row,
- * then the instance's, then the default. Cached briefly per project outside
- * tests and invalidated on project or instance settings writes; returns a
- * fresh copy so no caller can mutate the cached snapshot.
+ * then the instance's, then the default. Cached briefly per project and
+ * invalidated on project or instance settings writes; generation counters
+ * prevent an in-flight read overtaken by an invalidation from poisoning the
+ * cache with stale data. Returns a fresh copy so no caller can mutate the
+ * cached snapshot.
  */
 async function readProjectPolicy(projectId: number): Promise<ProjectPolicy> {
-  if (process.env.NODE_ENV !== "test") {
-    const cached = policyCache.get(projectId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return structuredClone(cached.policy);
-    }
+  const cached = policyCache.get(projectId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return structuredClone(cached.policy);
   }
+
+  const genBefore = globalGeneration;
+  const projGenBefore = projectGeneration.get(projectId) ?? 0;
+
   const values = await projectValues(projectId, POLICY_KEYS);
   const policy = policyOf((key) => values[key] as SettingsValues[typeof key]);
-  if (process.env.NODE_ENV !== "test") {
+
+  if (
+    globalGeneration === genBefore &&
+    (projectGeneration.get(projectId) ?? 0) === projGenBefore
+  ) {
     if (policyCache.size >= PROJECT_POLICY_CACHE_MAX) {
       const oldest = policyCache.keys().next().value;
       if (oldest !== undefined) policyCache.delete(oldest);

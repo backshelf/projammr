@@ -1,6 +1,7 @@
 import { eq, isNull, or } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { db } from "../index.js";
+import { isUniqueViolation } from "../unique-violation.js";
 import { type NewStatus, type Status, statuses } from "../schema/statuses.js";
 import { recordActivity } from "./activity.js";
 import type { ProjectResolution } from "./authorization.js";
@@ -51,7 +52,17 @@ export async function getStatusesInProject(projectId: number) {
 }
 
 export async function createStatus(data: NewStatus, actorId: string) {
-  const [result] = await db.insert(statuses).values(data).returning();
+  let result: Status | undefined;
+  try {
+    [result] = await db.insert(statuses).values(data).returning();
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new HTTPException(409, {
+        message: "A status with that name already exists",
+      });
+    }
+    throw error;
+  }
   if (!result)
     throw new Error(`Failed to create status: ${JSON.stringify(data)}`);
 
@@ -89,11 +100,21 @@ export async function updateStatus(
     throw new HTTPException(403, { message: GLOBAL_STATUS_CHANGE_REFUSAL });
   }
 
-  const [result] = await db
-    .update(statuses)
-    .set(data)
-    .where(eq(statuses.id, id))
-    .returning();
+  let result: Status | undefined;
+  try {
+    [result] = await db
+      .update(statuses)
+      .set(data)
+      .where(eq(statuses.id, id))
+      .returning();
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new HTTPException(409, {
+        message: "A status with that name already exists",
+      });
+    }
+    throw error;
+  }
 
   if (!result) throw new HTTPException(404);
 

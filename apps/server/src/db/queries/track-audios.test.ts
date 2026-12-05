@@ -83,6 +83,7 @@ const {
   getCollectionRuntimeMs,
   getRecentTrackAudios,
   getTrackAudioDiff,
+  getTrackAudioDurations,
   getTrackAudioMeasure,
   linkTrackAudios,
   settleKeyMode,
@@ -1497,5 +1498,39 @@ describe("analyseTrackAudio lock-time re-read invariants", () => {
       .from(comments)
       .where(eq(comments.targetId, v1.id));
     expect(v1Comments).toEqual([]);
+  });
+
+  it("gates read-triggered analysis enqueue on projectPolicy.audio.autoAnalyse (server-db-and-queries-12)", async () => {
+    const trackId = await makeTrack("Manual AutoAnalyse Off");
+    const assetId = await makeAudioAsset("manual-read-gate.wav", 1);
+    const [row] = await db
+      .insert(trackAudios)
+      .values({ trackId, assetId, version: 1, isPrimary: true })
+      .returning({ id: trackAudios.id });
+
+    const [col] = await db
+      .insert(collections)
+      .values(await withDefaultLevel({ title: "Manual Gate Col", projectId }))
+      .returning({ id: collections.id });
+    await db
+      .insert(collectionTracks)
+      .values({ collectionId: col!.id, trackId, trackNumber: 1 });
+
+    await withProjectPolicyForTest(
+      projectId,
+      { audio: { autoAnalyse: false } },
+      async () => {
+        expect(await getTrackAudioMeasure(row!.id, "peaks")).toBeUndefined();
+        expect(await getTrackAudioDurations([row!.id])).toEqual(new Map());
+        expect(await getCollectionRuntimeMs(col!.id)).toEqual({
+          runtimeMs: 0,
+          complete: false,
+        });
+        await getCollectionAudioSummary(col!.id);
+        await settleProjectJobs(projectId);
+      }
+    );
+
+    expect(audioAnalysis.analyseAudioInWorker).not.toHaveBeenCalled();
   });
 });

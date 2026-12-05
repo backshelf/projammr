@@ -350,7 +350,15 @@ export async function getProjectSaves(
     .orderBy(desc(previous.fileUpdatedAt))
     .limit(1);
 
-  const day = sql<string>`to_char((${saves.fileUpdatedAt} AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD')`;
+  // Express the local-day filter as an index-friendly UTC half-open range on
+  // `file_updated_at` so PostgreSQL can use `save_project_time`.
+  const dayRangePredicate =
+    dayFilter == null
+      ? undefined
+      : and(
+          sql`${saves.fileUpdatedAt} >= ((${dayFilter}::date::timestamp AT TIME ZONE ${tz}) AT TIME ZONE 'UTC')`,
+          sql`${saves.fileUpdatedAt} < (((${dayFilter}::date + 1)::timestamp AT TIME ZONE ${tz}) AT TIME ZONE 'UTC')`
+        );
 
   const rows = await db
     .select({
@@ -370,7 +378,7 @@ export async function getProjectSaves(
     .where(
       and(
         eq(saves.projectId, projectId),
-        dayFilter == null ? undefined : eq(day, dayFilter),
+        dayRangePredicate,
         since == null ? undefined : gte(saves.fileUpdatedAt, since),
         liveTracksOnly
           ? or(isNull(sessions.trackId), isNull(tracks.archivedAt))

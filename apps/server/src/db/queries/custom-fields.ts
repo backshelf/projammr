@@ -211,20 +211,6 @@ export async function listCustomFields(
   return withValueCounts(await getCustomFields(projectId, kind));
 }
 
-async function fieldInProject(
-  projectId: number,
-  fieldId: number
-): Promise<CustomField> {
-  const [field] = await db
-    .select()
-    .from(customFields)
-    .where(
-      and(eq(customFields.projectId, projectId), eq(customFields.id, fieldId))
-    );
-  if (!field) throw new HTTPException(404, { message: "Field not found" });
-  return field;
-}
-
 /**
  * A select's options as written: an option naming an `id` keeps it and must
  * be one the field already has, a new one is given an id, and two options may
@@ -321,26 +307,38 @@ export async function updateCustomField(
   fieldId: number,
   edit: z.infer<typeof editCustomFieldSchema>
 ): Promise<ListedCustomField> {
-  const field = await fieldInProject(projectId, fieldId);
-  assertOptionsFit(field, edit.options);
-
-  const set: Partial<typeof customFields.$inferInsert> = {};
-  if (edit.name !== undefined) set.name = edit.name;
-  if (edit.options !== undefined && fieldType(field).hasOptions) {
-    set.options = normaliseOptions(edit.options, field.options);
-  }
-  if (Object.keys(set).length === 0) {
-    const [listed] = await withValueCounts([field]);
-    return listed!;
-  }
-
   try {
-    const [row] = await db
-      .update(customFields)
-      .set(set)
-      .where(eq(customFields.id, field.id))
-      .returning();
-    const [listed] = await withValueCounts([row!]);
+    const updated = await db.transaction(async (tx) => {
+      const [field] = await tx
+        .select()
+        .from(customFields)
+        .where(
+          and(
+            eq(customFields.projectId, projectId),
+            eq(customFields.id, fieldId)
+          )
+        )
+        .for("update");
+      if (!field) throw new HTTPException(404, { message: "Field not found" });
+
+      assertOptionsFit(field, edit.options);
+
+      const set: Partial<typeof customFields.$inferInsert> = {};
+      if (edit.name !== undefined) set.name = edit.name;
+      if (edit.options !== undefined && fieldType(field).hasOptions) {
+        set.options = normaliseOptions(edit.options, field.options);
+      }
+      if (Object.keys(set).length === 0) return field;
+
+      const [row] = await tx
+        .update(customFields)
+        .set(set)
+        .where(eq(customFields.id, field.id))
+        .returning();
+      return row!;
+    });
+
+    const [listed] = await withValueCounts([updated]);
     return listed!;
   } catch (error) {
     if (isUniqueViolation(error)) throw nameTaken();
@@ -357,32 +355,44 @@ export async function reorderCustomFields(
   projectId: number,
   ids: number[]
 ): Promise<ListedCustomField[]> {
-  const fields = await getCustomFields(projectId);
-  const byId = new Map(fields.map((field) => [field.id, field]));
-  const named = ids.map((id) => byId.get(id));
-  if (named.some((field) => field === undefined)) {
-    throw new HTTPException(404, { message: "Field not found" });
-  }
-  const kind = named[0]!.kind;
-  const ofKind = fields.filter((field) => field.kind === kind);
-  if (
-    new Set(ids).size !== ids.length ||
-    named.some((field) => field!.kind !== kind) ||
-    ids.length !== ofKind.length
-  ) {
-    throw new HTTPException(400, {
-      message: `List every ${kind} field exactly once`,
-    });
+  if (ids.length === 0) {
+    throw new HTTPException(400, { message: "Field list cannot be empty" });
   }
 
-  await db.transaction(async (tx) => {
+  const kind = await db.transaction(async (tx) => {
+    const fields = await tx
+      .select()
+      .from(customFields)
+      .where(eq(customFields.projectId, projectId))
+      .orderBy(asc(customFields.id))
+      .for("update");
+
+    const byId = new Map(fields.map((field) => [field.id, field]));
+    const named = ids.map((id) => byId.get(id));
+    if (named.some((field) => field === undefined)) {
+      throw new HTTPException(404, { message: "Field not found" });
+    }
+    const targetKind = named[0]!.kind;
+    const ofKind = fields.filter((field) => field.kind === targetKind);
+    if (
+      new Set(ids).size !== ids.length ||
+      named.some((field) => field!.kind !== targetKind) ||
+      ids.length !== ofKind.length
+    ) {
+      throw new HTTPException(400, {
+        message: `List every ${targetKind} field exactly once`,
+      });
+    }
+
     for (const [rank, id] of ids.entries()) {
       await tx
         .update(customFields)
         .set({ rank })
         .where(eq(customFields.id, id));
     }
+    return targetKind;
   });
+
   return listCustomFields(projectId, kind);
 }
 

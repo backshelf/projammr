@@ -1,4 +1,4 @@
-import { inArray, isNotNull } from "drizzle-orm";
+import { eq, inArray, isNotNull } from "drizzle-orm";
 import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import {
   imageKeyStem,
@@ -114,13 +114,20 @@ const isStorageKey = (key: string): boolean =>
  * outstanding-work finder reads instead of stat-ing four files per image at
  * every boot.
  */
-async function reconcileVariantsReady(keys: string[]): Promise<number> {
+async function reconcileVariantsReady(
+  entries: readonly { key: string; size: number }[]
+): Promise<number> {
   const widthsByStem = new Map<string, Set<number>>();
-  for (const key of keys) {
+  const bytesByStem = new Map<string, number>();
+  for (const { key, size } of entries) {
     const variant = readVariantKey(key);
+    if (!variant) continue;
+
+    bytesByStem.set(variant.stem, (bytesByStem.get(variant.stem) ?? 0) + size);
+
     // Only the WebP set decides readiness: a JPEG is made on demand and the
     // variants job never generates one.
-    if (variant?.format !== "webp") continue;
+    if (variant.format !== "webp") continue;
 
     const widths = widthsByStem.get(variant.stem) ?? new Set<number>();
     widths.add(variant.width);
@@ -132,15 +139,23 @@ async function reconcileVariantsReady(keys: string[]): Promise<number> {
       id: images.id,
       key: images.assetPath,
       ready: images.variantsReady,
+      variantBytes: images.variantBytes,
     })
     .from(images);
 
   const ready: number[] = [];
   const notReady: number[] = [];
+  const bytesChanged: { id: number; bytes: number }[] = [];
   for (const row of rows) {
-    const widths = widthsByStem.get(imageKeyStem(row.key));
+    const stem = imageKeyStem(row.key);
+    const widths = widthsByStem.get(stem);
     const complete = VARIANT_WIDTHS.every((width) => widths?.has(width));
     if (complete !== row.ready) (complete ? ready : notReady).push(row.id);
+
+    const diskBytes = bytesByStem.get(stem) ?? 0;
+    if (diskBytes !== row.variantBytes) {
+      bytesChanged.push({ id: row.id, bytes: diskBytes });
+    }
   }
 
   for (const batch of chunk(ready, bindParamLimit())) {
@@ -154,6 +169,12 @@ async function reconcileVariantsReady(keys: string[]): Promise<number> {
       .update(images)
       .set({ variantsReady: false })
       .where(inArray(images.id, batch));
+  }
+  for (const { id, bytes } of bytesChanged) {
+    await db
+      .update(images)
+      .set({ variantBytes: bytes })
+      .where(eq(images.id, id));
   }
 
   return ready.length;
@@ -233,9 +254,7 @@ export async function auditStorage(): Promise<StorageAuditReport> {
 
   await flushObjectOrphans();
 
-  report.variantsReady = await reconcileVariantsReady(
-    entries.map((entry) => entry.key)
-  );
+  report.variantsReady = await reconcileVariantsReady(entries);
   report.drift = await recomputeAllUsage();
 
   if (report.drift.length > 0) {

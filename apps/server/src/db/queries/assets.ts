@@ -959,6 +959,9 @@ async function convertAssetToAsset(
       );
 
     const { size } = await stat(tempOutputPath);
+    // Final post-conversion quota check: fast encodes can finish before ffmpeg's
+    // `onProgress` fires or exceed the allowance on their final chunk.
+    await assertStorageAllows(scopes, size);
     await storeFileFromPath(
       assetPath,
       tempOutputPath,

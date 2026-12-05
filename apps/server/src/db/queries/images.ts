@@ -2,6 +2,7 @@ import { and, asc, count, eq, inArray, isNotNull } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { basename } from "node:path";
 import { z } from "zod";
+import { mapConcurrent } from "../../lib/concurrency.js";
 import {
   ensureVariantKey,
   removeVariants,
@@ -113,7 +114,7 @@ export async function ingestImage(
     await storeBytes(imagePath, source.bytes, source.type || undefined);
   }
 
-  const image = await createImage({
+  const values: NewImage = {
     assetPath: imagePath,
     name: basename(source.name),
     size,
@@ -124,12 +125,18 @@ export async function ingestImage(
     accentHue: palette?.accentHue ?? null,
     accentChroma: palette?.accentChroma ?? null,
     accentHex: palette?.accentHex ?? null,
-  }).catch(async (error) => {
-    await removeStoredFile(imagePath);
-    throw error;
-  });
-
-  await addUsage(db, scopes, image.size);
+  };
+  const image = await db
+    .transaction(async (tx) => {
+      const [inserted] = await tx.insert(images).values(values).returning();
+      if (!inserted) throw new Error(`Failed to create image: ${imagePath}`);
+      await addUsage(tx, scopes, inserted.size);
+      return inserted;
+    })
+    .catch(async (error) => {
+      await removeStoredFile(imagePath);
+      throw error;
+    });
 
   // The resizes are pre-generated so the first render is a cache hit, but the
   // image is already stored and readable: a queue that will not take the work
@@ -148,13 +155,6 @@ export async function ingestImage(
   return { ...image, variantsJobId: variantsJob?.id ?? null };
 }
 
-async function createImage(image: NewImage) {
-  const [result] = await db.insert(images).values(image).returning();
-  if (!result) throw new Error(`Failed to create image: ${image}`);
-
-  return result;
-}
-
 export async function getImage(imageId: number) {
   const [result] = await db.select().from(images).where(eq(images.id, imageId));
   if (!result) throw new HTTPException(404);
@@ -163,7 +163,9 @@ export async function getImage(imageId: number) {
 }
 
 /** The pool, or a transaction on it: what an image's removal reads and writes. */
-type ImageDatabase = Pick<typeof db, "select" | "delete" | "execute">;
+type ImageDatabase = Pick<typeof db, "select" | "delete" | "execute"> & {
+  transaction?: typeof db.transaction;
+};
 
 export async function deleteImage(id: number, database: ImageDatabase = db) {
   const [result] = await database
@@ -177,23 +179,28 @@ export async function deleteImage(id: number, database: ImageDatabase = db) {
 }
 
 /**
- * Deletes an image the way every owner of one must: the row, then its bytes off
- * the storage counters (the resizes go with the original), then its files. The
- * row goes first and the bytes second: a failed unlink leaves an orphan the
- * static handler already refuses to serve, whereas rolling the delete back over
- * it would resurrect the image.
+ * Deletes an image the way every owner of one must: the row and its storage
+ * counter decrement commit together in a transaction, then its files are
+ * unlinked. A failed unlink leaves an orphan the static handler already refuses
+ * to serve, whereas rolling the delete back over it would resurrect the image.
  */
 export async function removeImage(
   id: number,
   database: ImageDatabase = db
 ): Promise<void> {
-  const result = await deleteImage(id, database);
+  const deleteRowAndUsage = async (executor: ImageDatabase) => {
+    const result = await deleteImage(id, executor);
+    await subtractUsage(
+      executor,
+      scopesOf({ projectId: result.projectId, userId: result.createdByUser }),
+      result.size + result.variantBytes
+    );
+    return result;
+  };
 
-  await subtractUsage(
-    database,
-    scopesOf({ projectId: result.projectId, userId: result.createdByUser }),
-    result.size + result.variantBytes
-  );
+  const result = database.transaction
+    ? await database.transaction((tx) => deleteRowAndUsage(tx))
+    : await deleteRowAndUsage(database);
 
   await removeStoredFile(result.assetPath);
   await removeVariants(result.assetPath);
@@ -411,15 +418,14 @@ async function findOutstandingImageVariants() {
     .from(images)
     .where(and(isNotNull(images.projectId), eq(images.variantsReady, false)));
 
-  const subjects: { subjectId: number; projectId: number }[] = [];
-  await Promise.all(
-    rows.map(async (row) => {
-      if (row.projectId == null) return;
-      if (!(await storedFileExists(row.assetPath))) return;
-      subjects.push({ subjectId: row.id, projectId: row.projectId });
-    })
+  const checked = await mapConcurrent(rows, 16, async (row) => {
+    if (row.projectId == null) return null;
+    if (!(await storedFileExists(row.assetPath))) return null;
+    return { subjectId: row.id, projectId: row.projectId };
+  });
+  return checked.filter(
+    (entry): entry is { subjectId: number; projectId: number } => entry !== null
   );
-  return subjects;
 }
 
 async function imageNames(ids: number[]): Promise<Map<number, string>> {
