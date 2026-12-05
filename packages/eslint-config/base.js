@@ -11,7 +11,6 @@ import tseslint from "typescript-eslint";
  * */
 export const config = [
   js.configs.recommended,
-  eslintConfigPrettier,
   ...tseslint.configs.recommended,
   {
     plugins: {
@@ -29,4 +28,5 @@ export const config = [
   {
     ignores: ["dist/**", ".next/**", "**/.turbo/**", "**/coverage/**"],
   },
+  eslintConfigPrettier,
 ];

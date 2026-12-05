@@ -33,12 +33,11 @@ a directory needs the same treatment. Imports: `@workspace/ui/components/button`
 `radix-ui ^1.8.1` is the **unified single package** (`import { Switch as SwitchPrimitive } from "radix-ui"`)
 — not `@radix-ui/*` splits. Every overlay sits on Base UI; `radix-ui` remains behind `switch.tsx`,
 `slider.tsx`, `avatar.tsx`, `separator.tsx`, `progress.tsx` and `label.tsx`, plus `Slot` (`asChild`
-polymorphism in `button.tsx`, `badge.tsx`, `card.tsx`, `item.tsx`, `sidebar.tsx`, `breadcrumb.tsx`); `checkbox.tsx` is a from-scratch control with no primitive underneath. `dialog.tsx`,
+polymorphism in `button.tsx`, `badge.tsx`, `card.tsx`, `sidebar.tsx`, `breadcrumb.tsx`); `checkbox.tsx` is a from-scratch control with no primitive underneath. `dialog.tsx`,
 `alert-dialog.tsx`, `sheet.tsx`, `popover.tsx`, `tooltip.tsx`,
-`dropdown-menu.tsx`, `context-menu.tsx` and `select.tsx` are on Base UI through its per-component entries
+`dropdown-menu.tsx`, `context-menu.tsx`, `select.tsx` and `combobox.tsx` are on Base UI through its per-component entries
 (`import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"`, `/alert-dialog`, `/drawer`, `/popover`,
-`/tooltip`, `/menu` for both menu files, `/select`), animated through `lib/overlay-presence.ts`;
-`combobox.tsx` uses the same `POP` render. `collapsible.tsx` and
+`/tooltip`, `/menu` for both menu files, `/select`, `/combobox`), animated through `lib/overlay-presence.ts`. `collapsible.tsx` and
 `tabs.tsx` are on Base UI too (`@base-ui/react/collapsible`, `/tabs`) but are not overlays, so they skip
 `lib/overlay-presence.ts`: `Collapsible` mirrors its own resolved open value into a small local context
 (`CollapsibleContent` needs it to drive Motion's height animation and can't read Base UI's internal Root
@@ -61,8 +60,7 @@ BlockNote does not re-export them and they do not resolve transitively under pnp
 (command.tsx), `react-hook-form` + `@hookform/resolvers` + `zod` (forms/), `use-haptic` (haptics.tsx —
 the only way to reach the vibration motor from iOS Safari), `cva`, `clsx`, `tailwind-merge`,
 `motion ^14.11.1` (`lib/motion.ts`, `motion-provider.tsx`; both bundlers that consume this
-package as source — Turbopack and Vite — ship it), `next-themes` (sonner + theme-provider), `recharts`
-(chart.tsx only), `sigma ^3.0.3` + `graphology ^0.26` + `@react-sigma/core ^5.0.6` (`constellation/` only;
+package as source — Turbopack and Vite — ship it), `next-themes` (sonner + theme-provider), `sigma ^3.0.3` + `graphology ^0.26` + `@react-sigma/core ^5.0.6` (`constellation/` only;
 `graphology-types` is a dev dependency for their types), `react 19.3.1`.
 
 Motion that a server-rendered primitive can carry lives in `globals.css` as `@utility` rules on the
@@ -212,7 +210,7 @@ asOf, onReveal, onCompare, onClear })` (client, router-free) draws the session's
 - **`responsive-picker.tsx`** — `ResponsivePicker` (+ `ResponsivePickerTrigger`, `ResponsivePickerContent`, `ResponsivePickerSearch`, `ResponsivePickerList`, `ResponsivePickerItem`, `ResponsivePickerCreate`, `ResponsivePickerEmpty`, `ResponsivePickerClear`): adaptive picker rendering a swipeable bottom `Sheet` (`max-h-[85dvh]`, `min-h-11` hairline items, `text-base` search not auto-focused on mobile) below `MOBILE_BREAKPOINT` (`768px`) and a `Popover` (`w-64`, `max-h-[min(24rem,70dvh)]`) above; supports keyboard `ArrowUp`/`ArrowDown`/`Home`/`End` listbox navigation, `createLabel`/`onCreate`, and `clearLabel`/`onClear`.
 - **`block-editor/`** — see the dedicated section below.
 - **`forms/`** — `form-controller.tsx` (`FormController<T>`, `FormControllerType = "title" | "input" |
-"select" | "blocknote"`, `"title"` uses `font-heading text-title/[1.05] text-ink` + mono `text-lead` placeholder, a `trailing` prop switches the default case to an `InputGroup` for an inline remove/action button), `auth-card.tsx` (`AuthCard` — tabs
+"select"`, `"title"` uses `font-heading text-title/[1.05] text-ink` + mono `text-lead` placeholder, a `trailing` prop switches the default case to an `InputGroup` for an inline remove/action button), `auth-card.tsx` (`AuthCard` — tabs
   composed from children: `AuthCard.Guest`, `AuthCard.SignIn` (`recovery?`, `defaultEmail?`, `lockEmail?`) and
   `AuthCard.Register` (`defaultEmail?`, `lockEmail?`) are the only legal children, recognised by component
   identity; anything else, or no child at all, throws. Children order is tab order and the first is selected;
@@ -378,8 +376,8 @@ transition={SPRING.control}`, whose `reducedMotion` follows `data-motion` on `<h
   `heatmapCells(days, from, to, weekStart = 0)` pads back to the first day of `from`'s week (0 Sunday, 1
   Monday, 6 Saturday; `Heatmap`'s `weekStart` prop, the viewer's `format.weekStart`, which also rotates the
   weekday initials) and `Heatmap` lays cells 7 rows per week column, so a window of one
-  week draws as a column (two partial ones on most days), not a row; `Heatmap` is a server component unless
-  `onSelectDay` is passed, when every dated cell becomes a button. Two props: `layout="strip"` draws
+  week draws as a column (two partial ones on most days), not a row; `Heatmap` is a client component (`"use client"`)
+  where every dated cell becomes a button when `onSelectDay` is passed. Two props: `layout="strip"` draws
   `heatmapDays(days, from, to)` (the plain `[from, to)` days, no Sunday padding) in one row with no month row
   or weekday column (`compact` implied), for a window too short for the grid; `sweep` rises the dated cells
   on mount — each gets `--i` (its index among dated cells), the grid gets `--n`, and `.heatmap__cell--sweep`
@@ -490,7 +488,7 @@ InputGroupAddon align="block-end" > InputGroupButton`; `FormController`'s `trail
 mobile="sheet"|"hidden"` (default `"sheet"` swaps to a `Sheet` below the mobile breakpoint; `"hidden"`
   drops the phone sidebar entirely — the client's `ResponsiveSidebar` passes `"hidden"`).
   `SidebarMenuButton asChild isActive tooltip=...` (auto-tooltip when collapsed), sizes default h-8/sm
-  h-7/lg h-12 (lg is the only ≥44px control in the sidebar). `SidebarInset`/`SidebarRail` are unused.
+  h-7/lg h-10. `SidebarInset`/`SidebarRail` are unused.
 - **Sheet** (`"use client"`, Base UI `Drawer`: `Root` → `Portal keepMounted` → `Backdrop` → `Viewport` →
   `Popup` → `Content`): `SIDE_CLASSES: Record<SheetSide, string>` (placement only) and `EDGE_SPACER` (a
   flex-item `::after` safe-area spacer, not padding) are exported so geometry is applied as
@@ -512,14 +510,11 @@ entrance, reducedMotion)`: slide on `SPRING.drawer`, leave on `LEAVE.settle`, a 
   for a sheet beside content still in use, the peek panel), `ref` (the Popup). `SheetOverlay` and `SheetHandle` (exported drag grabber) are
   `select-none [-webkit-touch-callout:none]` (a long-press opening a sheet must not let WebKit's selection
   recognizer anchor to the page behind the scrim); `SheetContent`'s `PANEL` and `DialogContent` stay selectable.
-- **item.tsx**: shadcn primitive.
-- **chart.tsx**: `ChartConfig = Record<string, {label?, icon?} & ({color?} | {theme:{light,dark}})>`;
-  `ChartContainer` wraps Recharts `ResponsiveContainer`, injects `--color-<key>` vars.
 - **sonner.tsx**: `Toaster` themed by its `theme` prop when given one (the client passes `AppThemeProvider`'s
   `resolvedTheme`), otherwise via next-themes (the dit app); `ToastHaptics` (rings a haptic once per toast that
   carries an outcome — success/warning/error, never info/loading — tracked by id so a re-render doesn't
-  buzz twice); `offset`/`mobileOffset` clear `--dock` (`calc(var(--dock) + 2rem)` desktop, `+ 1rem`
-  mobile) so a toast sits above the tab bar / mini-player; Tabler icons per toast type.
+  buzz twice, while loading-to-outcome `toast.promise` transitions still buzz on outcome); `offset`/`mobileOffset` clear `--dock` (`calc(var(--dock) + 2rem)` desktop, `+ 1rem`
+  mobile) so a toast sits above the tab bar / mini-player; `@backshelf/icons` per toast type.
 
 ### `lib/` and `hooks/`
 
@@ -766,7 +761,7 @@ numbers.
 
 ### components.json ×2
 
-- `packages/ui`: style **radix-mira**, rsc true, baseColor neutral, cssVariables, iconLibrary tabler,
+- `packages/ui`: style **radix-mira**, rsc true, baseColor neutral, cssVariables, iconLibrary lucide,
   aliases → `@workspace/ui/*`, extras `rtl:false, menuColor:default-translucent, menuAccent:subtle`.
 - `apps/client`: same style; css path points to the ui package's globals.css; aliases
   `ui→@workspace/ui/components`, `components→@/components`; **external registries `@canvas-ui`
@@ -965,7 +960,7 @@ binary is reached by relative URL from the host modules, never through `exports`
 
 ```
 rust/Cargo.toml            crate projammr_dsp, edition 2024, crate-type [cdylib, rlib]; ebur128, rubato (no default
-                           features); release profile opt-level s, lto,
+                           features); release profile opt-level 3, lto,
                            codegen-units 1, panic abort, strip
 rust/rust-toolchain.toml   channel 1.97.1, target wasm32-unknown-unknown, clippy + rustfmt, profile minimal
 rust/Cargo.lock            committed
@@ -977,7 +972,7 @@ rust/src/util/fft.rs       forward(len)/inverse(len)/FftPair::new(len): the crat
 rust/src/util/window.rs    hann(n), sqrt_hann(n): periodic, 0.5 − 0.5·cos(2πi/n), computed in f64
 rust/src/util/mel.rs       MelBank: mel-spaced triangles over a power spectrum (a sub-bin band takes its nearest bin)
 rust/src/analysis/         Session (session.rs), Peaks, Loudness, Spectrum, LiveReadouts — see below
-rust/src/analysis/offline/ the offline analyses (flag bits 4–12) and the feature comparison — see below
+rust/src/analysis/offline/ the offline analyses (flag bits 4–13) and the feature comparison — see below
 rust/src/play/             the Lab's playback blocks and Chain (see "Playback chain" below)
 rust/examples/params.rs    prints src/params.ts from play::params::typescript()
 rust/tests/chain_allocations.rs  counting global allocator: Chain::process never allocates
@@ -1003,7 +998,7 @@ Scripts: `build` (`bun scripts/build.ts`), `params` (`bun scripts/params.ts`), `
 `bun test --parallel`), `format` (Prettier, then `cargo fmt`).
 
 **Build.** `cargo build --release --target wasm32-unknown-unknown` with `RUSTFLAGS=-C target-feature=+simd128`, then
-`wasm-opt -Oz --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext
+`wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext
 --enable-mutable-globals --enable-reference-types --enable-multivalue` (wasm-opt refuses Rust's output without
 every one of them), then a 160 KB gzipped gate that throws. The script prints the plain and gzipped sizes. A crate
 no export calls adds nothing to the module, because LTO drops it. `wasm-opt` 116 is the verified minimum; trixie's
@@ -1258,9 +1253,8 @@ offset` (a 2.5 s offset lands between seconds), `1.0` where that rounds outside 
 chroma)]`, the similarity being the mean cosine of the aligned chroma. Rows are compared by cosine unless one is
   silent (every value within one quantisation step of zero, or for log-mel at or below the −60 dBFS level
   `1e-3`): two silent rows are identical, one silent row against a sounding one is wholly different.
-- **`mod.rs`'s `dot`** — the one inner product (YIN, alignment, sections). `opt-level = "s"` turns off LLVM's loop
-  and SLP vectorisers, so on wasm with `simd128` it is written in `f32x4` intrinsics (safe calls, no `unsafe`);
-  natively it is eight scalar lanes. Measured over 10 minutes of stereo at 48 kHz under Bun: the pitch track
+- **`mod.rs`'s `dot`** — the one inner product (YIN, alignment, sections). On wasm with `simd128` it uses explicit
+  `f32x4` intrinsics (safe calls, no `unsafe`); natively it is eight scalar lanes. Measured over 10 minutes of stereo at 48 kHz under Bun: the pitch track
   0.5 s (2.5 s before the intrinsics), align + diff 46 ms, every analysis including the streaming ones 6.8 s, of
   which peaks, loudness and spectrum alone are 4.4 s. Natively at the release profile the pitch track takes
   2.5 s (`cargo test --release -- --ignored pitch_track`).
@@ -1461,8 +1455,8 @@ after, format)`s two saves into a `FacetChange` (worded `DiffChip`s and, for a s
   (a session scanned before DAWs declared them) compares whatever the saves carry, while `colors` needs the
   `trackColors` claim itself. `diffStructure(before, after)` → `StructureDiff` (`TrackRow`/`DeviceRow`
   statuses, each row's `color`, each plugin's `host`, `truncated`), `changedTrackCount(structure)`, plus
-  `keyOf`, `partitionTracks`, `pairRenames`. `src/tree.ts` nests rows by `groupId` (`rowTree`,
-  `subtreeSize`, `subtreeChanged`, `lastIndexOf`) for the outline and the skyline; `src/skyline.ts`
+  `keyOf`, `partitionTracks`. `src/tree.ts` nests rows by `groupId` (`rowTree`,
+  `subtreeSize`, `subtreeChanged`, `firstIndexOf`, `lastIndexOf`) for the outline and the skyline; `src/skyline.ts`
   `skylineOf(structure)` is the skyline's geometry (bar levels against the set's longest chain, capped at
   `CHAIN_CEILING` 8; marks; the returns' gap; group spans to `SPAN_LEVELS` 3). Pure over `SaveMeta`, so a
   static page can diff two real saves.
@@ -1666,8 +1660,8 @@ skipped by the reader, not by the schema here.
 | `project-conventions` Conventions (90) | `quietAfterDays` (duration d, 0 allowed and counts nothing quiet), `todayNewHours` (duration h)                                                                                                                                                                                                                                                                                                                                                                                                                    | the only two conventions fields                                                                                                                                            |
 | `project-audio` Audio (100)            | `auditTooShortSeconds`/`auditNearSilentLufs`/`auditHotPeakDbtp`/`auditLeadSilenceSeconds`/`auditTailSilenceSeconds`/`auditNameMismatch` (number with a unit), `tempoKeyCorrection` (toggle), `tempoKeyCorrectionPercent` (number, %), `sameBounceWindowMinutes` (duration min), `duplicateKeep` (select, `DUPLICATE_KEEPS`), `mp3Kbps` (select, string enum of the bitrates `DownloadAssetDialog.tsx`'s `MP3_BITRATES` offers), `autoAnalyse` (toggle), `storageCapGb` (number GB, nullable, placeholder "No cap") | `mp3Kbps` is a string, since `SelectControl` edits strings only — the server side `Number()`s it; `storageCapGb` is `minRole: "owner"`; `DUPLICATE_KEEPS` is declared here |
 
-`groups/project-defaults-sharing.test.ts` and `groups/project-conventions-audio.test.ts` pin the scopes, `minRole`,
-audience and each default against the policy literal, and the custom components' names.
+`packages/settings/src/registry.test.ts` and `apps/server/src/db/queries/project-policy-settings.test.ts` pin the scopes, `minRole`,
+audience, numeric bounds, and defaults against `ProjectPolicy`.
 
 ## packages/eslint-config (`@workspace/eslint-config`)
 
@@ -1681,10 +1675,10 @@ The package pins `typescript` to `~6.0.3` while every other workspace is on Type
 parses with the `typescript` its importer resolves, supports <6.1 only, and TS 7 has no JavaScript API. A
 config that needs typescript-eslint imports it from here, never from a package that would resolve TS 7.
 
-- **`base.js`** — `js.configs.recommended` + `eslint-config-prettier` + `tseslint.configs.recommended` +
+- **`base.js`** — `js.configs.recommended` + `tseslint.configs.recommended` +
   `turbo/no-undeclared-env-vars` (warn) + `eslint-plugin-only-warn` (**every rule downgraded to a
   warning — lint never fails the build**) + ignores `dist/**`, `.next/**`, `**/.turbo/**`,
-  `**/coverage/**`. `apps/server`'s `eslint.config.js` spreads this directly (adding its own
+  `**/coverage/**` + `eslint-config-prettier` last. `apps/server`'s `eslint.config.js` spreads this directly (adding its own
   `no-restricted-imports` rule scoping `node:child_process` to `src/lib/media.ts`) — **the "server has no
   eslint config" claim in older notes is stale; it has one.**
 - **`react-hooks.js`** — `reactHooksConfig`: the `eslint-plugin-react-hooks` recommended rules shared by
@@ -1712,7 +1706,7 @@ config that needs typescript-eslint imports it from here, never from a package t
 
 No exports field; consumed by path (`extends: "@workspace/typescript-config/<name>.json"`).
 
-- **`base.json`** — strict, `noUncheckedIndexedAccess`, ES2022 target, `lib: [es2022, DOM,
+- **`base.json`** — strict, `noUncheckedIndexedAccess`, ES2022 target, `lib: [es2023, DOM,
 DOM.Iterable]`, `module`/`moduleResolution: NodeNext`, `declaration`+`declarationMap`, `skipLibCheck`,
   `incremental: false`, `isolatedModules`, `moduleDetection: force`, `resolveJsonModule`.
 - **`nextjs.json`** — base + `plugins: [{name: "next"}]`, `module: ESNext`, `moduleResolution: Bundler`,
@@ -1720,8 +1714,8 @@ DOM.Iterable]`, `module`/`moduleResolution: NodeNext`, `declaration`+`declaratio
 - **`react-library.json`** — base + `jsx: react-jsx`, `module: ESNext`, `moduleResolution: Bundler` (the
   bundler-style resolution is load-bearing: `packages/ui` is consumed as source by Turbopack and Vite, and
   NodeNext's mandatory `.js` import suffixes broke `next build`). Used by `packages/ui`.
-- **`library.json`** — base + `target/lib: ES2022`+DOM, `module: ESNext`, `moduleResolution: Bundler`,
-  `verbatimModuleSyntax`. Used by `packages/api`.
+- **`library.json`** — base + `target: ES2022`, `lib: [es2023, DOM]`, `module: ESNext`, `moduleResolution: Bundler`,
+  `verbatimModuleSyntax`. Used by `packages/api` and `@workspace/dsp`.
 - **`apps/server/tsconfig.json`** extends `base.json` directly (not a packages/typescript-config preset
   built for it) with its own overrides: `declaration`/`declarationMap` off, `types: ["node"]`,
   `verbatimModuleSyntax`, `rootDir: src` → `outDir: dist`. `.js` import suffixes are mandatory

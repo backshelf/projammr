@@ -1,8 +1,6 @@
-import js from "@eslint/js";
 import pluginNext from "@next/eslint-plugin-next";
 import eslintConfigPrettier from "eslint-config-prettier";
 import globals from "globals";
-import tseslint from "typescript-eslint";
 
 import { config as baseConfig } from "./base.js";
 import { reactConfig } from "./react.js";
@@ -15,9 +13,6 @@ import { reactHooksConfig } from "./react-hooks.js";
  * */
 export const nextJsConfig = [
   ...baseConfig,
-  js.configs.recommended,
-  eslintConfigPrettier,
-  ...tseslint.configs.recommended,
   reactConfig,
   {
     languageOptions: {
@@ -46,4 +41,5 @@ export const nextJsConfig = [
     },
   },
   reactHooksConfig,
+  eslintConfigPrettier,
 ];
