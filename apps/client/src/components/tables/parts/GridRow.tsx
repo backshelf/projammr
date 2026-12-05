@@ -90,6 +90,8 @@ type GridRowProps<TData extends RowData> = {
    * ticked, else none, so a tick elsewhere leaves an unticked row alone.
    */
   selectedIds: number[];
+  /** Extra width assigned to an unresized `title`/`name` column when the container is wider than the sum of column widths. */
+  flexExtraWidth: number;
   /** A key's request to open this row's `⋯` menu with a submenu open. */
   menuRequest: RowMenuRequest | null;
 };
@@ -108,6 +110,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
   isPeeked,
   settling,
   selectedIds,
+  flexExtraWidth,
   menuRequest,
 }: GridRowProps<TData>): ReactNode {
   const config = useDataTableConfig<TData, TChild>();
@@ -259,9 +262,9 @@ function GridRowBody<TData extends RowData, TChild = never>({
             aria-colindex={cellIndex + 1}
             {...selProps}
             style={{
-              ...(flexFill
-                ? { minWidth: cell.column.getSize() }
-                : { width: cell.column.getSize() }),
+              width: flexFill
+                ? cell.column.getSize() + flexExtraWidth
+                : cell.column.getSize(),
               ...(firstDataColumn && !isTopLevel
                 ? { paddingLeft: 12 + row.depth * 20 }
                 : {}),
@@ -296,7 +299,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
           role="gridcell"
           aria-colindex={row.getVisibleCells().length + 1}
           className="sticky right-0 z-3 w-0 p-0 fine:pointer-events-none fine:opacity-0 fine:motion-reveal fine:group-hover/row:pointer-events-auto fine:group-hover/row:opacity-100 fine:focus-within:pointer-events-auto fine:focus-within:opacity-100 fine:has-aria-expanded:pointer-events-auto fine:has-aria-expanded:opacity-100"
-          style={{ width: 0 }}
+          style={{ width: 0, padding: 0 }}
         >
           {actions && (
             // Solid row-matched plate with a crisp left hairline seam so

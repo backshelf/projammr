@@ -119,7 +119,12 @@ export function TitleCell<T>({
   children: ReactNode;
 }) {
   const thumbnails = useSetting("tables.thumbnails");
-  const text = <span className="block truncate">{children}</span>;
+  const titleText = typeof children === "string" ? children : undefined;
+  const text = (
+    <span className="block truncate" title={titleText}>
+      {children}
+    </span>
+  );
   const link = (
     <AppLink href={config.href(row)} className={TITLE_LINK}>
       {config.image && thumbnails ? (
@@ -154,7 +159,7 @@ export function priorityColumn<T extends { priority: PriorityLevel }>(
   return helper.accessor((row) => row.priority.name, {
     id: "priority",
     header: "Priority",
-    size: 96,
+    size: 124,
     sortFn: (a, b) => a.original.priority.rank - b.original.priority.rank,
     cell: (info) => (
       <PriorityBadge level={info.row.original.priority} hideDefault />
