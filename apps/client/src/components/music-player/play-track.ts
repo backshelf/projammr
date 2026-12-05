@@ -53,6 +53,7 @@ export function audioToPlayable(
       id: audio.id,
       version: audio.version,
       isPrimary: audio.isPrimary,
+      lufs: audio.lufs,
     },
   };
 }

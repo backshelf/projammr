@@ -615,6 +615,12 @@ export function createAudioEngine(
    */
   const fadeable = (voice: Voice) => voice.route !== null || volumeControllable;
 
+  let pendingCompareRestore: (() => void) | null = null;
+  const cancelCompareRestore = () => {
+    pendingCompareRestore?.();
+    pendingCompareRestore = null;
+  };
+
   /** Drops the compared element without touching the playing one. */
   const dropCompareB = () => {
     if (!compareB) return;
@@ -661,17 +667,33 @@ export function createAudioEngine(
       const b = compareB;
       if (!b) return;
       if (keep === "b") {
+        const targetTime = b.currentTime;
+        const wasPlaying = !b.paused;
+        const nextSrc = b.src;
         compareB = null;
         assetId = compareBAssetId;
         compareBAssetId = null;
         compareActive = "a";
+        cancelCompareRestore();
         const { el } = primary;
-        el.src = b.src;
-        el.currentTime = b.currentTime;
-        if (!b.paused) void el.play().catch(() => {});
-        syncMuted();
         b.pause();
         b.removeAttribute("src");
+        syncMuted();
+        // Reassigning `el.src` resets readyState to HAVE_NOTHING asynchronously
+        // in browsers, dropping synchronous `currentTime` writes; re-apply once
+        // metadata arrives unless an explicit seek/load supersedes it first.
+        const applyTarget = () => {
+          pendingCompareRestore = null;
+          if (primary.el !== el || el.src !== nextSrc) return;
+          el.currentTime = targetTime;
+        };
+        el.addEventListener("loadedmetadata", applyTarget, { once: true });
+        pendingCompareRestore = () =>
+          el.removeEventListener("loadedmetadata", applyTarget);
+        el.src = nextSrc;
+        el.load();
+        el.currentTime = targetTime;
+        if (wasPlaying) void el.play().catch(() => {});
       } else {
         dropCompareB();
         syncMuted();
@@ -682,6 +704,7 @@ export function createAudioEngine(
   return {
     load: (source) => {
       endTail(true);
+      cancelCompareRestore();
       if (compareB) {
         dropCompareB();
         syncMuted();
@@ -694,6 +717,7 @@ export function createAudioEngine(
     pause,
     stop: () => {
       endTail(true);
+      cancelCompareRestore();
       assetId = null;
       primary.el.pause();
       primary.el.removeAttribute("src");
@@ -705,11 +729,13 @@ export function createAudioEngine(
     },
     seek: (seconds) => {
       endTail(true);
+      cancelCompareRestore();
       primary.el.currentTime = seconds;
       if (compareB) compareB.currentTime = seconds;
     },
     restart: () => {
       endTail(true);
+      cancelCompareRestore();
       primary.el.currentTime = 0;
       if (compareB) compareB.currentTime = 0;
       play();
@@ -752,6 +778,7 @@ export function createAudioEngine(
       // stays exactly as it is with no crossfade set.
       if (compareB || !fadeable(primary)) return false;
       endTail(true);
+      cancelCompareRestore();
       const incoming = spare ?? createVoice();
       spare = null;
       if (!fadeable(incoming)) {
@@ -796,6 +823,7 @@ export function createAudioEngine(
     destroy: () => {
       clearTimeout(fadeTimer);
       endTail(false);
+      cancelCompareRestore();
       clearInterval(fadeTicker);
       fades = [];
       primary.el.pause();

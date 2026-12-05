@@ -156,6 +156,37 @@ describe("ShareRoomProvider", () => {
     expect(playAt).toHaveBeenCalledWith(result.current.entry?.playable, 2.5);
   });
 
+  it("enqueues the full multi-track share playlist before seeking when not yet loaded, and seeks directly when loaded", () => {
+    const { result, rerender } = roomFor([
+      track(1, 11, true),
+      track(2, 12, true),
+    ]);
+
+    expect(result.current.loaded).toBe(false);
+    act(() => result.current.seek(45_000));
+
+    expect(playNow).toHaveBeenCalledTimes(1);
+    expect(playNow.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(playNow.mock.calls[0]?.[1]).toBe(0);
+    expect(playAt).toHaveBeenCalledWith(
+      result.current.entries[0]?.playable,
+      45
+    );
+
+    playNow.mockClear();
+    playAt.mockClear();
+    currentAssetId = 112;
+    rerender();
+
+    expect(result.current.loaded).toBe(true);
+    act(() => result.current.seek(12_000));
+    expect(playNow).not.toHaveBeenCalled();
+    expect(playAt).toHaveBeenCalledWith(
+      result.current.entries[1]?.playable,
+      12
+    );
+  });
+
   it("runs the thread on id 0 with no entries", () => {
     const { result } = roomFor([]);
 

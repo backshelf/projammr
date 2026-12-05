@@ -1140,6 +1140,12 @@ describe("Lab policy", () => {
       pitch: -3,
     });
 
+    store.actions.setEqBand(0, { hz: 0, q: 0, gainDb: 999 });
+    const clampedBand = store.getSnapshot().lab.settings.rack.eq.bands[0]!;
+    expect(clampedBand.hz).toBeGreaterThanOrEqual(20);
+    expect(clampedBand.q).toBeGreaterThan(0);
+    expect(clampedBand.gainDb).toBeLessThanOrEqual(24);
+
     const version = {
       ...track,
       trackAudio: { id: 1, version: 1, isPrimary: true, lufs: -9 },

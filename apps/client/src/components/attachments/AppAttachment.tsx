@@ -11,6 +11,7 @@ import { ProvenanceGlyph } from "@/components/attachments/ProvenanceGlyph";
 import { usePlayerActions } from "@/components/music-player/player-hooks";
 import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
+import { useProjectRole } from "@/hooks/use-project-role";
 import { mediaProxyUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
@@ -43,6 +44,8 @@ import Image from "next/image";
 import { type FocusEvent, useState } from "react";
 import { toast } from "sonner";
 
+const IMAGE_EXTENSION = /\.(?:png|jpe?g|webp|gif|avif)$/i;
+
 /** A file on the spine: a hairline under it rather than a card around it. */
 export const TILE =
   "group/row flex h-full items-start gap-3 border-b border-rule py-3";
@@ -70,6 +73,7 @@ export const AppAttachment = ({
   parentId: number;
   trackId?: number | null;
 }) => {
+  const canEdit = useProjectRole()?.can("editor") ?? false;
   const { playNow, playNext, enqueue } = usePlayerActions();
   const format = useFormat();
   const [deleting, setDeleting] = useState(false);
@@ -89,7 +93,7 @@ export const AppAttachment = ({
   const [noteQuiet, setNoteQuiet] = useState(false);
 
   const isAudio = isAudioFileName(asset.name);
-  const isImage = asset.name.endsWith(".png") || asset.name.endsWith(".jpg");
+  const isImage = IMAGE_EXTENSION.test(asset.name);
   const playable = [{ asset, ownerType: attachTo, ownerId: parentId }];
   const busy = deleting || addingAudio;
   const overlayOpen = menuOpen || detailsOpen || downloadOpen;
@@ -237,7 +241,7 @@ export const AppAttachment = ({
             <InfoCircle />
             Details
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
+          {(isAudio || canEdit) && <DropdownMenuSeparator />}
           {isAudio && (
             <>
               <DropdownMenuItem onSelect={() => playNow(playable)}>
@@ -249,7 +253,7 @@ export const AppAttachment = ({
               <DropdownMenuItem onSelect={() => enqueue(playable)}>
                 Add to queue
               </DropdownMenuItem>
-              {audioTrackId != null && (
+              {canEdit && audioTrackId != null && (
                 <DropdownMenuItem
                   disabled={addingAudio}
                   onSelect={handleAddAsTrackAudio}
@@ -258,17 +262,19 @@ export const AppAttachment = ({
                   Add as track audio
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator />
+              {canEdit && <DropdownMenuSeparator />}
             </>
           )}
-          <DropdownMenuItem
-            variant="destructive"
-            disabled={deleting}
-            onSelect={() => deletion.request()}
-          >
-            <Trash />
-            Delete
-          </DropdownMenuItem>
+          {canEdit && (
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={deleting}
+              onSelect={() => deletion.request()}
+            >
+              <Trash />
+              Delete
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <AssetProvenanceNote asset={asset} anchor={note} />
@@ -280,12 +286,14 @@ export const AppAttachment = ({
         open={downloadOpen}
         onOpenChange={setDownloadOpen}
       />
-      <ConfirmDeleteDialog
-        {...deletion.dialog}
-        title={`Delete ${asset.name}?`}
-        description="The file comes off everything it is attached to, and any track version made from it goes too."
-        confirmLabel="Delete file"
-      />
+      {canEdit && (
+        <ConfirmDeleteDialog
+          {...deletion.dialog}
+          title={`Delete ${asset.name}?`}
+          description="The file comes off everything it is attached to, and any track version made from it goes too."
+          confirmLabel="Delete file"
+        />
+      )}
     </div>
   );
 };

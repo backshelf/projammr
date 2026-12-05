@@ -1,3 +1,4 @@
+import { clampEqBandPatch } from "@/components/lab/eq-bands";
 import {
   type AudioEngine,
   type AudioEngineEvents,
@@ -1292,7 +1293,7 @@ export function createPlayerStore({
           eq: {
             ...settings.rack.eq,
             bands: settings.rack.eq.bands.map((band, i) =>
-              i === index ? { ...band, ...patch } : band
+              i === index ? clampEqBandPatch(band, patch) : band
             ),
           },
         },

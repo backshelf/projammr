@@ -1,25 +1,46 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
 mock.module("@/lib/browser-api", () => ({
   browserApi: { GET: mock(), PATCH: mock() },
 }));
 
+const createSharelinkMock = mock();
+const updateSharelinkMock = mock();
+const updateSharelinkTracksMock = mock();
+const toastSuccess = mock();
+const toastError = mock();
+
 mock.module("@/actions/sharelinks", () => ({
-  createSharelink: mock(),
+  createSharelink: createSharelinkMock,
   getShareOptions: mock(async () => []),
-  updateSharelink: mock(),
-  updateSharelinkTracks: mock(),
+  updateSharelink: updateSharelinkMock,
+  updateSharelinkTracks: updateSharelinkTracksMock,
 }));
 
-mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
+mock.module("sonner", () => ({
+  toast: { success: toastSuccess, error: toastError },
+}));
 
 const { ShareDialog } = await import("./ShareDialog");
 const { SettingsProvider } = await import("@/lib/settings/provider");
 const { effectiveSettings } = await import("@/lib/settings/effective");
 const { toDateInputValue } = await import("@/lib/share-links");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  createSharelinkMock.mockReset();
+  updateSharelinkMock.mockReset();
+  updateSharelinkTracksMock.mockReset();
+  toastSuccess.mockReset();
+  toastError.mockReset();
+});
 
 const mount = async (settings: Record<string, unknown>) => {
   await act(async () => {
@@ -69,5 +90,37 @@ describe("ShareDialog new link", () => {
 
     expect(isChecked("switch", "Stops working")).toBe(false);
     expect(isChecked("radio", /^Current version/)).toBe(true);
+  });
+
+  it("validates cleared expiry dates without throwing or locking Save, and unlocks Save if commit rejects", async () => {
+    await mount({ "project-sharing.shareExpiresDays": 14 });
+
+    const dateInput = screen.getByLabelText("Expiry date") as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: "" } });
+
+    const submit = screen.getByRole("button", { name: "Create link" });
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+
+    expect(createSharelinkMock).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(
+      (screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+
+    // Restoring a valid date and hitting a thrown commit error must still unlock Save.
+    fireEvent.change(dateInput, { target: { value: daysFromToday(14) } });
+    createSharelinkMock.mockRejectedValueOnce(new Error("Network error"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    });
+
+    expect(createSharelinkMock).toHaveBeenCalledTimes(1);
+    expect(
+      (screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
   });
 });

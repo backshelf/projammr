@@ -27,15 +27,25 @@ mock.module("sonner", () => ({
   toast: Object.assign(mock(), { error: toastError }),
 }));
 
-const { chooseVersion, collectionToPlayable, trackToPlayable } =
-  await import("./play-track");
+const {
+  audioToPlayable,
+  chooseVersion,
+  collectionToPlayable,
+  trackToPlayable,
+} = await import("./play-track");
 const { DEFAULT_PLAYBACK } = await import("@/lib/policies/playback");
 
-const version = (id: number, n: number, isPrimary = false) =>
+const version = (
+  id: number,
+  n: number,
+  isPrimary = false,
+  lufs: number | null = null
+) =>
   partial<PlayableTrackAudio>({
     id,
     version: n,
     isPrimary,
+    lufs,
     asset: partial<Asset>({
       id: 100 + id,
       name: `v${n}.wav`,
@@ -56,6 +66,21 @@ beforeEach(() => {
   getAttachments.mockReset();
   getCollectionAudios.mockReset();
   toastError.mockReset();
+});
+
+describe("audioToPlayable", () => {
+  it("preserves lufs on trackAudio for normalization, LUFS meter, and A/B loudness matching", () => {
+    const playable = audioToPlayable(7, version(2, 3, true, -9.4), "Kindling");
+    expect(playable.trackAudio).toEqual({
+      id: 2,
+      version: 3,
+      isPrimary: true,
+      lufs: -9.4,
+    });
+
+    const unmeasured = audioToPlayable(7, version(3, 4, false, null));
+    expect(unmeasured.trackAudio?.lufs).toBeNull();
+  });
 });
 
 describe("chooseVersion", () => {

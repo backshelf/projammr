@@ -181,6 +181,20 @@ const OVERVIEW_SAVES_LIMIT = 100;
 const EMPTY_SAVES: SessionSave[] = [];
 const EMPTY_COMMITS: SessionCommit[] = [];
 const EMPTY_BRANCHES: SessionBranch[] = [];
+const EMPTY_PRESENCE: MachinePresence[] = [];
+
+type SessionFetchState =
+  | {
+      sessionId: number;
+      status: "ok";
+      detail: GetSession;
+      presence: MachinePresence[];
+    }
+  | {
+      sessionId: number;
+      status: "error";
+      presence: MachinePresence[];
+    };
 
 function parseTab(raw: string | null): StudioTab | null {
   if (!raw) return null;
@@ -283,8 +297,10 @@ export function TrackStudioDrawer({
   const requestedBranch = searchParams.get("branch");
 
   const [sessionsList, setSessionsList] = useState<Session[] | null>(null);
-  const [sessionDetail, setSessionDetail] = useState<GetSession | null>(null);
-  const [presence, setPresence] = useState<MachinePresence[]>([]);
+  const [sessionFetch, setSessionFetch] = useState<SessionFetchState | null>(
+    null
+  );
+  const [sessionRetrySeq, setSessionRetrySeq] = useState(0);
   const [branches, setBranches] = useState<SessionBranch[]>([]);
   const [loadedBranchesFor, setLoadedBranchesFor] = useState<number | null>(
     null
@@ -340,10 +356,15 @@ export function TrackStudioDrawer({
     [write, activeSessionId]
   );
 
-  const session =
-    open && activeSessionId != null && sessionDetail?.id === activeSessionId
-      ? sessionDetail
+  const activeFetch =
+    open &&
+    activeSessionId != null &&
+    sessionFetch?.sessionId === activeSessionId
+      ? sessionFetch
       : null;
+  const session = activeFetch?.status === "ok" ? activeFetch.detail : null;
+  const sessionLoadError = activeFetch?.status === "error";
+  const presence = activeFetch?.presence ?? EMPTY_PRESENCE;
   const sessionBranches =
     open && activeSessionId != null && loadedBranchesFor === activeSessionId
       ? branches
@@ -407,18 +428,44 @@ export function TrackStudioDrawer({
       clientGetSession(activeSessionId),
       clientGetSessionPresence(activeSessionId),
       clientGetSessionBranches(activeSessionId),
-    ]).then(([detailRes, presenceRes, branchesRes]) => {
-      if (cancelled) return;
-      if (!isActionError(detailRes)) setSessionDetail(detailRes);
-      setPresence(presenceRes);
-      setBranches(isActionError(branchesRes) ? EMPTY_BRANCHES : branchesRes);
-      setLoadedBranchesFor(activeSessionId);
-      setNowIso(new Date().toISOString());
-    });
+    ])
+      .then(([detailRes, presenceRes, branchesRes]) => {
+        if (cancelled) return;
+        if (isActionError(detailRes)) {
+          setSessionFetch({
+            sessionId: activeSessionId,
+            status: "error",
+            presence: presenceRes,
+          });
+        } else {
+          setSessionFetch({
+            sessionId: activeSessionId,
+            status: "ok",
+            detail: detailRes,
+            presence: presenceRes,
+          });
+        }
+        setBranches(isActionError(branchesRes) ? EMPTY_BRANCHES : branchesRes);
+        setLoadedBranchesFor(activeSessionId);
+        setNowIso(new Date().toISOString());
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSessionFetch({
+          sessionId: activeSessionId,
+          status: "error",
+          presence: EMPTY_PRESENCE,
+        });
+      });
     return () => {
       cancelled = true;
     };
-  }, [open, activeSessionId]);
+  }, [open, activeSessionId, sessionRetrySeq]);
+
+  const retryLoadSession = useCallback(() => {
+    setSessionFetch(null);
+    setSessionRetrySeq((seq) => seq + 1);
+  }, []);
 
   const needFullHistory = activeTab === "history";
   const savesLimit = needFullHistory
@@ -571,7 +618,15 @@ export function TrackStudioDrawer({
 
         const detailRes = await clientGetSession(activeSessionId);
         if (cancelled || seq !== requestSeq || isActionError(detailRes)) return;
-        setSessionDetail(detailRes);
+        setSessionFetch((prev) => ({
+          sessionId: activeSessionId,
+          status: "ok",
+          detail: detailRes,
+          presence:
+            prev?.sessionId === activeSessionId
+              ? prev.presence
+              : EMPTY_PRESENCE,
+        }));
       })();
     });
 
@@ -626,7 +681,8 @@ export function TrackStudioDrawer({
     setEditDialogOpen(false);
   };
 
-  const loadingSession = open && activeSessionId != null && session == null;
+  const loadingSession =
+    open && activeSessionId != null && activeFetch === null;
   const savesReady =
     loadedSaves?.sessionId === activeSessionId &&
     loadedSaves.branch === activeBranchName;
@@ -1073,14 +1129,24 @@ export function TrackStudioDrawer({
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
-                {loadingSession && !session ? (
+                {loadingSession ? (
                   <div className="flex items-center justify-center py-12">
                     <Spinner />
                   </div>
-                ) : !session ? (
-                  <p className="text-small text-ink-soft">
-                    Could not load session details.
-                  </p>
+                ) : sessionLoadError || !session ? (
+                  <div className="flex flex-col items-start gap-3 py-6">
+                    <p className="text-small text-ink-soft">
+                      Could not load session details.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={retryLoadSession}
+                    >
+                      Retry
+                    </Button>
+                  </div>
                 ) : (
                   <>
                     <TabsContent value="overview" className="space-y-8">

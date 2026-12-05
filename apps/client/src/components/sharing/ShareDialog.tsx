@@ -137,6 +137,20 @@ function chosenVersions(
   });
 }
 
+const DATE_INPUT_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDateInput(value: string): boolean {
+  if (!DATE_INPUT_RE.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year!, month! - 1, day!, 23, 59, 59, 999);
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.getFullYear() === year &&
+    date.getMonth() === month! - 1 &&
+    date.getDate() === day
+  );
+}
+
 const expiresAtFrom = (draft: Draft) =>
   draft.expires ? fromDateInputValue(draft.expiresOn) : NEVER_EXPIRES;
 
@@ -233,10 +247,23 @@ export function ShareDialog({
       toast.error("This has no audio to freeze into a snapshot yet");
       return;
     }
+    if (draft.expires && !isValidDateInput(draft.expiresOn)) {
+      toast.error("Choose a valid expiry date or turn off expiry.");
+      return;
+    }
 
     setSaving(true);
-    const result = await commit();
-    setSaving(false);
+    let result: Sharelink | ActionError;
+    try {
+      result = await commit();
+    } catch {
+      toast.error(
+        link ? "Could not update share link" : "Could not create share link"
+      );
+      return;
+    } finally {
+      setSaving(false);
+    }
 
     if (isActionError(result)) {
       toast.error(result.error);
@@ -344,6 +371,7 @@ export function ShareDialog({
                 <Input
                   type="date"
                   aria-label="Expiry date"
+                  aria-invalid={!isValidDateInput(draft.expiresOn) || undefined}
                   className="w-auto"
                   value={draft.expiresOn}
                   onChange={(e) => patch({ expiresOn: e.target.value })}

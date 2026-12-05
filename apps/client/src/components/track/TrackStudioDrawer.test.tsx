@@ -322,7 +322,9 @@ const MOCK_SAMPLES: SampleUsage[] = [
 
 const getTrackSessionsMock = mock(async () => [BASE_SESSION_ROW]);
 const getTrackReposMock = mock(async () => MOCK_REPOS);
-const getSessionMock = mock(async () => SESSION_DETAIL);
+const getSessionMock = mock<() => Promise<GetSession | ActionError>>(
+  async () => SESSION_DETAIL
+);
 const getSessionBranchesMock = mock<() => Promise<SessionBranch[]>>(
   async () => []
 );
@@ -1436,6 +1438,35 @@ describe("TrackStudioDrawer", () => {
     } finally {
       window.history.replaceState = origReplaceState;
       getTrackSessionsMock.mockImplementation(async () => [BASE_SESSION_ROW]);
+    }
+  });
+
+  it("renders error UI with Retry when loading a session fails and recovers on Retry", async () => {
+    getSessionMock
+      .mockImplementationOnce(async () => ({
+        error: "Session not found",
+        status: 404,
+      }))
+      .mockImplementationOnce(async () => SESSION_DETAIL);
+
+    try {
+      renderDrawer({ search: "studio=overview&session=812" });
+
+      await waitFor(() => {
+        expect(
+          screen.getByText("Could not load session details.")
+        ).toBeTruthy();
+      });
+
+      const retryButton = screen.getByRole("button", { name: "Retry" });
+      fireEvent.click(retryButton);
+
+      await waitFor(() => {
+        expect(screen.getByText("128 BPM")).toBeTruthy();
+      });
+      expect(getSessionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      getSessionMock.mockImplementation(async () => SESSION_DETAIL);
     }
   });
 });

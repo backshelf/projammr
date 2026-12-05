@@ -62,4 +62,27 @@ describe("eq-response", () => {
     const [response] = eqResponseDb(bands, [1000]);
     expect(response).toBeCloseTo(6, 1);
   });
+
+  test("clamps zero, negative, and non-finite Hz/Q/gain so response curves never produce NaN or Infinity", () => {
+    const kinds = [
+      "peaking",
+      "lowShelf",
+      "highShelf",
+      "lowPass",
+      "highPass",
+    ] as const;
+    const degenerate = [
+      { hz: 0, q: 0, gainDb: 6 },
+      { hz: -100, q: -2, gainDb: 500 },
+      { hz: Number.NaN, q: Number.POSITIVE_INFINITY, gainDb: Number.NaN },
+    ];
+    for (const kind of kinds) {
+      for (const bad of degenerate) {
+        const db = eqResponseDb([band({ kind, ...bad })], [20, 1000, 20000]);
+        for (const value of db) {
+          expect(Number.isFinite(value)).toBe(true);
+        }
+      }
+    }
+  });
 });

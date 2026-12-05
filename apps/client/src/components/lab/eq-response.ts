@@ -6,6 +6,7 @@
  * actually shapes the sound.
  */
 
+import { clampEqGainDb, clampEqHz, clampEqQ } from "@/components/lab/eq-bands";
 import type { EqFilter } from "@/lib/dsp/lab-settings";
 
 export type EqBandResponse = {
@@ -31,16 +32,19 @@ type Coeffs = {
 const FLAT: Coeffs = { b0: 1, b1: 0, b2: 0, a0: 1, a1: 0, a2: 0 };
 
 function coeffsFor(band: EqBandResponse, sampleRate: number): Coeffs {
-  const w0 = (2 * Math.PI * band.hz) / sampleRate;
+  const hz = Math.min(clampEqHz(band.hz), sampleRate * 0.49);
+  const q = clampEqQ(band.q);
+  const gainDb = clampEqGainDb(band.gainDb);
+  const w0 = (2 * Math.PI * hz) / sampleRate;
   const cosW0 = Math.cos(w0);
   const sinW0 = Math.sin(w0);
-  const alpha = sinW0 / (2 * band.q);
+  const alpha = sinW0 / (2 * q);
 
   switch (band.kind) {
     case "off":
       return FLAT;
     case "peaking": {
-      const A = Math.pow(10, band.gainDb / 40);
+      const A = Math.pow(10, gainDb / 40);
       return {
         b0: 1 + alpha * A,
         b1: -2 * cosW0,
@@ -51,7 +55,7 @@ function coeffsFor(band: EqBandResponse, sampleRate: number): Coeffs {
       };
     }
     case "lowShelf": {
-      const A = Math.pow(10, band.gainDb / 40);
+      const A = Math.pow(10, gainDb / 40);
       const twoSqrtAAlpha = 2 * Math.sqrt(A) * alpha;
       return {
         b0: A * (A + 1 - (A - 1) * cosW0 + twoSqrtAAlpha),
@@ -63,7 +67,7 @@ function coeffsFor(band: EqBandResponse, sampleRate: number): Coeffs {
       };
     }
     case "highShelf": {
-      const A = Math.pow(10, band.gainDb / 40);
+      const A = Math.pow(10, gainDb / 40);
       const twoSqrtAAlpha = 2 * Math.sqrt(A) * alpha;
       return {
         b0: A * (A + 1 + (A - 1) * cosW0 + twoSqrtAAlpha),
@@ -116,7 +120,10 @@ export function bandMagnitudeDb(
 
   const numMag = Math.hypot(numRe, numIm);
   const denMag = Math.hypot(denRe, denIm);
-  if (denMag === 0) return 0;
+  if (!Number.isFinite(numMag) || !Number.isFinite(denMag) || denMag === 0) {
+    return 0;
+  }
+  if (numMag === 0) return -120;
   return 20 * Math.log10(numMag / denMag);
 }
 

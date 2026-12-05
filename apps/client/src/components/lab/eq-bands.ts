@@ -4,8 +4,44 @@
  * list and the curve's readout can be checked without a DOM.
  */
 
-import type { EqBand, EqFilter } from "@/lib/dsp/lab-settings";
+import { type EqBand, type EqFilter, paramRange } from "@/lib/dsp/lab-settings";
+import { Param } from "@workspace/dsp/params";
 import { formatSignedDecimal } from "@workspace/ui/lib/loudness";
+
+// Every band shares one domain, so band 1's entry stands for all eight.
+export const EQ_HZ_RANGE = paramRange(Param.Eq1Hz);
+export const EQ_GAIN_RANGE = paramRange(Param.Eq1GainDb);
+export const EQ_Q_RANGE = paramRange(Param.Eq1Q);
+
+const clampFinite = (
+  value: number,
+  range: { min: number; max: number },
+  fallback: number
+) =>
+  Number.isFinite(value)
+    ? Math.min(range.max, Math.max(range.min, value))
+    : fallback;
+
+export const clampEqHz = (hz: number, fallback = EQ_HZ_RANGE.min) =>
+  clampFinite(hz, EQ_HZ_RANGE, fallback);
+
+export const clampEqGainDb = (gainDb: number, fallback = 0) =>
+  clampFinite(gainDb, EQ_GAIN_RANGE, fallback);
+
+export const clampEqQ = (q: number, fallback = EQ_Q_RANGE.min) =>
+  clampFinite(q, EQ_Q_RANGE, fallback);
+
+export function clampEqBandPatch(band: EqBand, patch: Partial<EqBand>): EqBand {
+  return {
+    kind: patch.kind ?? band.kind,
+    hz: patch.hz !== undefined ? clampEqHz(patch.hz, band.hz) : band.hz,
+    gainDb:
+      patch.gainDb !== undefined
+        ? clampEqGainDb(patch.gainDb, band.gainDb)
+        : band.gainDb,
+    q: patch.q !== undefined ? clampEqQ(patch.q, band.q) : band.q,
+  };
+}
 
 /** A band's filter kind as a person reads it. */
 const EQ_FILTER_LABELS: Record<EqFilter, string> = {
