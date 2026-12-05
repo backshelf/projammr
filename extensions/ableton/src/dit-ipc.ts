@@ -1,7 +1,10 @@
 /**
- * Client for `dit`'s local Unix domain socket (`~/Library/Application Support/dit/dit.sock`),
+ * Client for `dit`'s local IPC endpoint (Unix domain socket on macOS/Linux,
+ * deterministic named pipe `\\.\pipe\dit-<sha256>` on Windows),
  * speaking protocol v1 as defined in `packages/dit/crates/dit-ipc/src/protocol.rs`.
  */
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -10,6 +13,8 @@ import type { Duplex } from "node:stream";
 const PROTOCOL_VERSION = 1;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_SAMPLE_HINTS = 20;
+const WINDOWS_PIPE_PREFIX = "\\\\.\\pipe\\";
+const WINDOWS_EXTENDED_PREFIX = "\\\\?\\";
 
 export type ConnectSocket = (socketPath: string) => Duplex;
 
@@ -81,19 +86,104 @@ type Frame =
   | { id: number; ok: boolean }
   | { id: number; error: string };
 
+function normalizeWindowsSocketPath(
+  socketPath: string,
+  canonicalizeParent?: (dir: string) => string
+): string {
+  const input = socketPath.startsWith(WINDOWS_EXTENDED_PREFIX)
+    ? socketPath.slice(WINDOWS_EXTENDED_PREFIX.length)
+    : socketPath;
+  const parent = path.win32.dirname(input);
+  const name = path.win32.basename(input);
+  let resolved: string | null = null;
+
+  if (parent && name && parent !== input) {
+    const canonicalize =
+      canonicalizeParent ??
+      (process.platform === "win32"
+        ? (dir: string) => fs.realpathSync.native(dir)
+        : undefined);
+    if (canonicalize) {
+      try {
+        resolved = path.win32.join(canonicalize(parent), name);
+      } catch {
+        // Parent may not exist yet; fall through to syntactic resolution.
+      }
+    }
+  }
+
+  const finalPath = resolved ?? path.win32.resolve(input);
+  const stripped = finalPath.startsWith(WINDOWS_EXTENDED_PREFIX)
+    ? finalPath.slice(WINDOWS_EXTENDED_PREFIX.length)
+    : finalPath;
+  return stripped.replaceAll("/", "\\").toLowerCase();
+}
+
+/**
+ * Maps a Windows socket file path to the deterministic named pipe address
+ * (`\\.\pipe\dit-<first 16 SHA-256 bytes as 32 hex chars>`) derived by
+ * `packages/dit/crates/dit-ipc/src/transport_windows.rs::pipe_name`.
+ */
+export function windowsPipeName(
+  socketPath: string,
+  canonicalizeParent?: (dir: string) => string
+): string {
+  if (socketPath.toLowerCase().startsWith(WINDOWS_PIPE_PREFIX)) {
+    return socketPath;
+  }
+  const normalized = normalizeWindowsSocketPath(socketPath, canonicalizeParent);
+  const hex32 = crypto
+    .createHash("sha256")
+    .update(normalized, "utf8")
+    .digest("hex")
+    .slice(0, 32);
+  return `${WINDOWS_PIPE_PREFIX}dit-${hex32}`;
+}
+
 export function defaultSocketPath(
   home = os.homedir(),
-  platform = process.platform,
-  env = process.env
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env
 ): string {
   if (env.DIT_SOCK) {
-    return env.DIT_SOCK;
+    return platform === "win32" ? windowsPipeName(env.DIT_SOCK) : env.DIT_SOCK;
+  }
+  const configDir = env.DIT_CONFIG_DIR;
+  if (platform === "win32") {
+    const socketFile = configDir
+      ? path.win32.join(configDir, "dit.sock")
+      : path.win32.join(
+          env.APPDATA || path.win32.join(home, "AppData", "Roaming"),
+          "dit",
+          "dit.sock"
+        );
+    return windowsPipeName(socketFile);
+  }
+  if (configDir) {
+    return path.posix.join(configDir, "dit.sock");
   }
   if (platform === "darwin") {
-    return path.join(home, "Library", "Application Support", "dit", "dit.sock");
+    return path.posix.join(
+      home,
+      "Library",
+      "Application Support",
+      "dit",
+      "dit.sock"
+    );
   }
-  const configBase = env.XDG_CONFIG_HOME || path.join(home, ".config");
-  return path.join(configBase, "dit", "dit.sock");
+  const configBase = env.XDG_CONFIG_HOME || path.posix.join(home, ".config");
+  return path.posix.join(configBase, "dit", "dit.sock");
+}
+
+function collectIpcEnv(
+  source: NodeJS.ProcessEnv = process.env
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  if (source.DIT_AUTHOR) env.DIT_AUTHOR = source.DIT_AUTHOR;
+  const user = source.USER || source.USERNAME;
+  if (user) env.USER = user;
+  if (source.DIT_MACHINE) env.DIT_MACHINE = source.DIT_MACHINE;
+  return env;
 }
 
 function sendRequest(
@@ -212,11 +302,7 @@ export class DitIpcClient {
     argv: string[],
     options?: { timeoutMs?: number; onStderr?: (text: string) => void }
   ): Promise<DitDone> {
-    const env: Record<string, string> = {};
-    for (const key of ["DIT_AUTHOR", "USER", "DIT_MACHINE"] as const) {
-      const value = process.env[key];
-      if (value) env[key] = value;
-    }
+    const env = collectIpcEnv(process.env);
     const frame = await sendRequest(
       this.socketPath,
       this.connect,
