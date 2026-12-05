@@ -15,6 +15,9 @@ End-to-end checks against the shipped compose stack: the proxy, `web`, `api` and
   uploaded and linked, its `audio_analysis` job done, the file served under `/media`, `/api/health` reporting a
   version (equal to `E2E_EXPECT_VERSION` when set: the release workflow's check that the tag's version reached the
   image). Bun built-ins and relative imports only, so a runner with nothing but Bun can run it against pulled images.
+- `src/dit-integration.ts` — live `dit` CLI ↔ `apps/server` integration test: OAuth 2.0 device login, `dit whoami`,
+  `dit init`, `dit commit` (pushing to Postgres), `/api/uploads/limits` contract verification, `dit clone` round-trip,
+  and `dit logout`. Run in CI's `test-build` job against a fresh `projammr_dit_e2e` database.
 - `src/wav.ts` — `toneWav(seconds = 2)`, the sine WAV the smoke (two seconds) and the upload spec (ten, so it
   is still playing when the spec checks the player) both send. No imports.
 - `playwright.config.ts`, `tests/` — the browser suite (below).
@@ -37,7 +40,7 @@ running stack.
 
 ## The Playwright suite
 
-Chromium only, specs in `tests/`, `baseURL` from `E2E_BASE_URL` (default `https://localhost`). The browser runs with
+Chromium and WebKit (`overlay-back.spec.ts`), specs in `tests/`, `baseURL` from `E2E_BASE_URL` (default `https://localhost`). The browser runs with
 `ignoreHTTPSErrors`: the proxy's certificate comes from a CA generated per stack, and the smoke already proves the TLS
 path with verification on.
 
@@ -79,7 +82,7 @@ Iterating on one spec against a stack that already has the owner: `bunx playwrig
 ```bash
 export E2E_HTTP_PORT=18080 E2E_HTTPS_PORT=18443
 bun apps/e2e/src/stack.ts down; bun apps/e2e/src/stack.ts up --build
-cd apps/e2e && E2E_BASE_URL=https://localhost:18443 bunx playwright test   # `bunx playwright install chromium` once
+cd apps/e2e && E2E_BASE_URL=https://localhost:18443 bunx playwright test   # `bunx playwright install chromium webkit` once
 ```
 
 A failure leaves `playwright-report/` and `test-results/` (traces) in `apps/e2e`, both gitignored.

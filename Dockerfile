@@ -191,7 +191,14 @@ COPY packages/settings/package.json packages/settings/
 COPY packages/test/package.json packages/test/
 COPY packages/typescript-config/package.json packages/typescript-config/
 RUN --mount=type=cache,target=/bun-cache \
-    bun install --frozen-lockfile --omit=dev --omit=peer
+    bun install --frozen-lockfile --omit=dev --omit=peer \
+  && mkdir -p /workspace-deps/packages \
+  && for dir in /app/packages/*/node_modules; do \
+       [ -d "$dir" ] || continue; \
+       pkg=$(basename "$(dirname "$dir")"); \
+       mkdir -p "/workspace-deps/packages/$pkg"; \
+       cp -a "$dir" "/workspace-deps/packages/$pkg/node_modules"; \
+     done
 
 # ---- API image --------------------------------------------------------------
 FROM mwader/static-ffmpeg:8.1@sha256:6fb848850b647688910ccf88112a96afe5ee46bcd54ee41daf875cac98b02bff AS static-ffmpeg
@@ -243,7 +250,7 @@ COPY --chown=bun:bun packages/media /app/packages/media
 COPY --chown=bun:bun packages/security-headers /app/packages/security-headers
 COPY --chown=bun:bun packages/session-diff /app/packages/session-diff
 COPY --chown=bun:bun packages/settings /app/packages/settings
-COPY --from=prod-deps --chown=bun:bun /app/packages/settings/node_modules /app/packages/settings/node_modules
+COPY --from=prod-deps --chown=bun:bun /workspace-deps/packages /app/packages
 COPY --from=build-api --chown=bun:bun /app/apps/server/package.json ./
 COPY --from=build-api --chown=bun:bun /app/apps/server/dist ./dist
 COPY --from=build-api --chown=bun:bun /app/apps/server/src/db/migrations ./src/db/migrations

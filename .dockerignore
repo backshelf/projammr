@@ -35,7 +35,7 @@ static
 # image. Bun skips a workspace the lockfile lists but the checkout lacks.
 apps/dit-app
 
-# The marketing site is a static build hosted on its own (Cloudflare Pages),
+# The marketing site is a static build hosted on its own (GitHub Pages),
 # never part of the self-hosted stack.
 apps/web
 

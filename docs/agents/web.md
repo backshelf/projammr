@@ -40,8 +40,8 @@ Marketing pages (`src/pages/`), each rendered in `src/layouts/SiteLayout.astro` 
 
 - `/`: the landing page, set as a save-to-save diff: a masthead with a diff of two saves, one hunk per pillar of the
   product (each proved by real gear or a screenshot), the plans and a close.
-- `/dit/`: the dit page, which replaced `/scanner/`: what the menu bar app records, its bounces, backfill and
-  updates, and "Download dit for Mac" (`DitDownload.astro`, from `DIT_DOWNLOAD`), lit by the `mono` cover. The
+- `/dit/`: the dit page, which replaced `/scanner/`: what the desktop app records, its bounces, backfill and
+  updates, and the three-platform download list (`DitDownload.astro`, from `DIT_DOWNLOADS`), lit by the `mono` cover. The
   download is in the header and the close, and the nav, the landing page's calls to action and the 404 page link here.
 - `/features/listening/`, `/features/writing/`, `/features/collaboration/`: one pillar each, a level deeper than its
   hunk on the landing page.
@@ -55,8 +55,9 @@ Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.
 
 - `index.mdx`: `/docs/`.
 - `guide/`, "Using Projammr": the web app.
-- Nothing under `scanner/`: that group and its pages are gone, and `/docs/scanner/*` redirects to `/docs/`
-  (`public/_redirects`, "Deploying"). The dit docs pages are not written yet.
+- `dit/`, "dit": installing and signing in, saves and commits, branches/merging/rebasing, renders and bounces,
+  backfill, the Ableton Live extension, and the CLI reference. Retired `/scanner/` and `/docs/scanner/` URLs redirect
+  via static HTML stubs in `public/scanner/index.html` and `public/docs/scanner/index.html` ("Deploying").
 - `collaboration/`, "Working together": members, roles, invites, share links, comments.
 - `admin/`, "Running an instance": the instance admin's pages in the app.
 - `api/`, "API": the guides, then the generated "Endpoint reference" (`/docs/api/reference/`) and "Auth endpoint
@@ -88,9 +89,10 @@ Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.
 
 ## Where the site's facts live
 
-- `src/site.ts`: `SITE` (`name`, `origin`, `basePath`, `url`, `repository`, `license`) and `DIT_DOWNLOAD` (`label`, `requirements`, the
-  Gatekeeper line, and `href`: `SITE.repository` + `/releases/latest/download/dit-macos-arm64.dmg`, the dmg the
-  release workflow attaches to every release, behind GitHub's `latest` redirect so the link needs no version).
+- `src/site.ts`: `SITE` (`name`, `origin`, `basePath`, `url`, `repository`, `license`) and `DIT_DOWNLOADS` (three-platform
+  release installer entries for macOS `dit-macos-arm64.dmg`, Windows `dit-windows-x64-setup.exe`, and Linux
+  `dit-linux-x64.AppImage` + `dit-linux-x64.deb`, behind GitHub's `latest` redirect so the links need no version,
+  held to `.github/workflows/release.yml` by `test/dit-downloads.test.ts`).
   `SITE.url` (`https://backshelf.github.io/projammr`) splits into `SITE.origin` (`site`) and `SITE.basePath` (`base`)
   in `astro.config.ts`, so every canonical URL, `og:url`, internal route and the sitemap carry the subpath.
 - `src/nav.ts`: `PRIMARY_NAV` (the header's links, on marketing pages and, through the `SocialIcons` override, in
@@ -132,7 +134,7 @@ themes (the spine switches with `.dark`):
   `--danger`.
 - Accent: `--sl-color-accent` is `--art`, which in the docs is always its grayscale fallback, since they carry no
   artwork; the text accent and the accent background are ink.
-- Type: `--sl-font` and `--sl-font-mono` → `--font-mono`; the `--sl-text-*` sizes → the type scale (`--t-title`,
+- Type: `--sl-font` → `--font-sans` and `--sl-font-mono` → `--font-mono`; the `--sl-text-*` sizes → the type scale (`--t-title`,
   `--t-section`, `--t-lead`, `--t-body`, `--t-small`, `--t-micro`); shadows → `--shadow-menu`/`--shadow-overlay`,
   the small one none. The page title (`.content-panel h1#_top`) is in the display face; content headings are ink
   at weight 600.
@@ -258,7 +260,7 @@ Each script's options are in its header; the package itself is `packages.md`'s *
 
 - `bun run typecheck` runs `astro sync` (writes the gitignored `.astro/types.d.ts`), then `scripts/typecheck.ts`:
   `tsc --noEmit --runExternalCode` with the TypeScript pinned in `apps/web/package.json`
-  (`7.1.0-dev.20261128.1`).
+  (`7.1.0-dev.20261202.1`).
 - `tsconfig.json` registers `@astrojs/ts-content-mapper` for `.astro` under `contentMappers`, which is what lets
   tsc read `.astro` files; `--runExternalCode` lets it run the mapper.
 - The mapper hands tsc every `.astro` file in the program, Astro's and Starlight's own under `node_modules`
@@ -270,22 +272,17 @@ Each script's options are in its header; the package itself is `packages.md`'s *
 
 ## Deploying
 
-The site is hosted on Cloudflare Pages, apart from the self-hosted stack, and is not deployed. The Pages project's
-build settings live on the project, not in the repository.
+The site is hosted on **GitHub Pages** (`https://backshelf.github.io/projammr`), apart from the self-hosted stack, and
+is built and deployed by `.github/workflows/pages.yml`.
 
-- `wrangler.toml`: the Pages project `projammr-web`, `pages_build_output_dir = "dist"`, a `compatibility_date`.
-- `public/_headers` (copied into `dist/`): `/_astro/*` is cached for a year as `immutable`, since every file name
-  there carries its content hash; every path gets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-  `Referrer-Policy: strict-origin-when-cross-origin` and a `Permissions-Policy` refusing camera, microphone and
-  geolocation.
-- `public/_redirects` (copied into `dist/`): `/scanner/` → `/dit/` and `/docs/scanner/*` → `/docs/`, both 301. The
-  site is static with no adapter, and Astro's own `redirects` config would emit meta-refresh stubs that
-  `starlightLinksValidator` crawls, so the redirects live in the file Pages reads. The link validator's exclude has
-  `/dit/`, since the marketing pages are Astro routes beside Starlight's content.
+- `public/scanner/index.html` and `public/docs/scanner/index.html` (copied into `dist/`): zero-JS static
+  `<meta http-equiv="refresh">` redirect stubs for retired `/scanner/` → `/projammr/dit/` and
+  `/docs/scanner/` → `/projammr/docs/` URLs (Astro's own `redirects` config would emit stubs that
+  `starlightLinksValidator` crawls).
 - A build is a Bun install of the workspace (the `workspace:*` dependencies resolve through the root `bun.lock`)
   and `bun run build` in `apps/web`, into `apps/web/dist/`. turbo's `web#build` depends on nothing, so it needs no
   server typegen, secret, database or Rust toolchain: the OpenAPI documents and the screenshots are committed.
-- The domain is `SITE.url` in `src/site.ts`.
+- The domain and subpath live in `SITE.origin` / `SITE.basePath` (`SITE.url`) in `src/site.ts`.
 
 ## In the monorepo
 

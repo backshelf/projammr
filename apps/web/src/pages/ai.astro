@@ -20,14 +20,14 @@ import { SITE } from "@/site";
 
 <SiteLayout
   title="How AI is used"
-  description="Most of Projammr is written by AI coding agents under one person's direction and review. The app itself calls no AI service."
+  description="Most of Projammr is written by AI coding agents under one person's direction and review. The web app and server call no AI service, and dit's commit-message generator is strictly opt-in."
   art={coverArt("mono")}
 >
   <MastheadArt slot="atmosphere" cover="mono" />
 
   <PageHead
     title="How AI is used."
-    lede="Most of Projammr is written by AI coding agents, under one person's direction and review. The app itself calls no AI service, and an AI client reaches your data only if you connect one. This page says exactly what that means, so you can decide before you rely on it."
+    lede="Most of Projammr is written by AI coding agents, under one person's direction and review. The web app and server call no AI service; dit has an optional, off-by-default commit-message generator using your own endpoint, and an AI client reaches your data only if you connect one. This page says exactly what that means, so you can decide before you rely on it."
   />
 
   <Hunk
@@ -48,7 +48,7 @@ import { SITE } from "@/site";
       },
       {
         sign: "+",
-        text: "Build and tests run on every pull request, and lint, format, typecheck, end-to-end tests and audit run on every release.",
+        text: "Build, tests, lint, format, typecheck, knip, audit and dit-app Rust checks run on every pull request, and the Docker smoke and Playwright + axe browser suite run on every release.",
       },
       {
         sign: "~",
@@ -67,7 +67,7 @@ import { SITE } from "@/site";
 
   <Hunk
     id="app"
-    title="The app itself never calls an AI service."
+    title="The web app and server never call an AI service."
     lines={[
       {
         sign: "+",
@@ -81,7 +81,11 @@ import { SITE } from "@/site";
         sign: "+",
         text: "Loudness, spectra and waveforms are measured by the app's own code, on your server and in your browser.",
       },
-      { sign: "−", text: "Calls to an AI or machine-learning service." },
+      {
+        sign: "~",
+        text: "In dit, you can optionally configure an OpenAI-compatible LLM endpoint and your own API key (kept in your OS credential store) to draft commit messages from set diffs; it is off by default and never runs unless you ask for it.",
+      },
+      { sign: "−", text: "Built-in or mandatory AI services." },
       { sign: "−", text: "Telemetry and analytics." },
     ]}
   />

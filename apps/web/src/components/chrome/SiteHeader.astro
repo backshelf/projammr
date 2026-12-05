@@ -9,7 +9,7 @@ import { LABEL } from "@workspace/ui/lib/shell";
 import Brand from "@/components/chrome/Brand.astro";
 import ThemeToggle from "@/components/theme/ThemeToggle.astro";
 import { siteHref } from "@/lib/urls";
-import { PRIMARY_NAV } from "@/nav";
+import { isNavLinkActive, PRIMARY_NAV } from "@/nav";
 import { SITE } from "@/site";
 
 const current = Astro.url.pathname;
@@ -27,10 +27,10 @@ const current = Astro.url.pathname;
         return (
           <a
             href={href}
-            aria-current={current.startsWith(href) ? "page" : undefined}
+            aria-current={isNavLinkActive(current, link) ? "page" : undefined}
             class:list={[
               LABEL,
-              "rounded-sm py-2 text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none aria-[current=page]:text-ink",
+              "inline-flex items-center rounded-sm py-2 text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none aria-[current=page]:text-ink coarse:min-h-11",
             ]}
           >
             {link.label}

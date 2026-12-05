@@ -8,8 +8,8 @@ sidebar:
 import { Aside } from "@astrojs/starlight/components";
 
 Run these checks yourself before you open a pull request; a change is ready when they are all clean. GitHub Actions
-runs the build and test suites on every pull request to `master`, and runs the remaining static, end-to-end and
-packaging checks for every release.
+runs the full static, build, unit, `dit-app` Rust and live integration CI suite on every pull request and push to
+`master`, and adds the Docker smoke, Playwright + axe browser suite and desktop packaging for every release.
 
 ## The checks
 
@@ -67,17 +67,19 @@ build also validates every link between docs pages and fails on a broken one.
 
 ## What CI runs
 
-In `.github/workflows/ci.yml`, pull requests to `master` run `test-build`. Release tags
-(`.github/workflows/release.yml`) run every job below, plus the multi-arch Docker image build and smoke check, and the
-signed macOS dit package (`dit-app-package.yml`).
+In `.github/workflows/ci.yml`, every pull request, push to `master` and release tag runs all six jobs below. Release
+tags (`.github/workflows/release.yml`) additionally run the multi-arch Docker image build, the Docker Compose boot
+smoke check (`smoke`), the full Playwright + axe browser suite on Chromium and WebKit (`e2e`), and the macOS, Windows
+and Linux dit installers (`dit-app-package.yml`).
 
-| Job          | When           | What it runs                                                                                       |
-| ------------ | -------------- | -------------------------------------------------------------------------------------------------- |
-| `test-build` | PRs & releases | `bun run build`, `bun run test:ci` (every non-server suite), and the server suite on PostgreSQL 17 |
-| `lint`       | Releases       | `bun run lint:ci` (`--max-warnings 0`) and `bun run version:check`                                 |
-| `format`     | Releases       | `bun run format`, then fails if any file changed                                                   |
-| `typecheck`  | Releases       | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                   |
-| `audit`      | Releases       | `bun run audit`                                                                                    |
+| Job            | When                        | What it runs                                                                                                                    |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `test-build`   | PRs, `master` & releases    | `bun run build`, `bun run test:ci`, Ableton Python script & extension tests, server suite on PostgreSQL 17, live `dit`↔`server` |
+| `dit-app-rust` | PRs, `master` & releases    | `apps/dit-app` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on `apps/dit-app/src-tauri`    |
+| `lint`         | PRs, `master` & releases    | `bun run lint:ci` (`--max-warnings 0`) and `bun run version:check`                                                              |
+| `format`       | PRs, `master` & releases    | `bun run format`, then fails if any file changed                                                                                |
+| `typecheck`    | PRs, `master` & releases    | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                                                |
+| `audit`        | PRs, `master` & releases    | `bun run audit`                                                                                                                 |
 
 <Aside>
   If `enums.ts` fails the `typecheck` job (or `apps/web/test/openapi.test.ts`

@@ -38,19 +38,22 @@ Never force-push a branch that is under review, or rewrite history anyone else h
 
 ## The description
 
-The pull request's body is its technical description and nothing else: no template to fill in.
+GitHub pre-fills the pull request body from `.github/PULL_REQUEST_TEMPLATE.md`:
 
-- Start with a `# Summary`: one paragraph covering every change in the branch, leading with what matters most to
-  whoever uses the code (a new endpoint, a new component, a changed behaviour).
-- Then the detail, covering the whole branch, not just its latest commit.
-- When you push more work, rewrite the description so it still describes the whole branch, rather than appending a
-  note about what changed since.
+- **What and why**: summarise every change in the branch, leading with what matters most to whoever uses the code (a
+  new endpoint, a new component, a changed behaviour), and link the issue if there is one.
+- **How it was tested**: list the tests added or changed and anything you checked by hand.
+- **Checklist**: confirm Conventional Commits title, passing local gates, error-case tests, regenerated OpenAPI/enums
+  when routes or enums changed, updated `docs/agents/` references, and before/after screenshots for UI changes.
+- When you push more work, keep the description up to date for the whole branch rather than appending incremental notes.
 
 ## Checks on the pull request
 
-GitHub Actions runs the build and test suites (`test-build`) on each push to a pull request, and the full
-[CI and release suite](/docs/contributing/checks/#what-ci-runs) on every release tag. Run the local static checks
-(`lint`, `format`, `typecheck`, `knip`) yourself before pushing so nothing fails at release time.
+GitHub Actions runs the full [CI suite](/docs/contributing/checks/#what-ci-runs) — build, tests (including live
+`dit`-to-`server` integration, Ableton extension and Python Remote Script tests), `dit-app` Rust checks, lint, format,
+typecheck, `knip` and audit — on every pull request and push to `master`. Release tags also run the multi-arch Docker
+image build, boot smoke check, Playwright + axe browser suite (Chromium and WebKit), and desktop app packaging. Run
+the local checks yourself before pushing so nothing fails in CI.
 
 ## How AI is part of this
 
@@ -62,8 +65,8 @@ Projammr is heavily AI-assisted, and you should know how before you contribute:
   agents raise, approve each plan before production code is written, and read and merge every pull request.
 - **Review has limits.** Small fixes are committed straight to `master` without a pull request, and a large pull
   request does not always get a line-by-line read. Assume any line may have been written by an AI and not read by a
-  person. The build and test checks run on every pull request, and the full static and end-to-end suite runs on every
-  release.
+  person. The full static, unit and integration CI suite runs on every pull request, and the Docker smoke and
+  Playwright + axe end-to-end browser suite runs on every release.
 
 <Aside>
   [How AI is used](/ai/) is the full statement. If you would rather not work on

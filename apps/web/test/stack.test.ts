@@ -27,6 +27,7 @@ const names = Object.keys(SERVICES) as ServiceName[];
 
 type ServeConfig = {
   Web: Record<string, { Handlers: Record<string, { Proxy: string }> }>;
+  AllowFunnel?: Record<string, boolean>;
 };
 
 describe("stack docs vs deployment configs", () => {
@@ -84,6 +85,7 @@ describe("stack docs vs deployment configs", () => {
         );
       }
     }
+    expect(caddyfile).toContain("handle /api {");
     expect(caddyfile).toContain("rewrite * /static{uri}");
     expect(caddyfile).toContain("redir https://{host}{uri} 308");
     for (const name of ["api", "web"] as const) {
@@ -116,5 +118,17 @@ describe("stack docs vs deployment configs", () => {
     expect(handlers["/media"]?.Proxy).toBe(
       `http://api:${SERVICES.api.port}/static`
     );
+    expect(config.AllowFunnel?.["${TS_CERT_DOMAIN}:443"]).toBe(false);
+    expect(
+      Object.values(config.AllowFunnel ?? {}).every(
+        (enabled) => enabled === false
+      )
+    ).toBe(true);
+
+    const tailscaleDoc = await read(
+      "apps/web/src/content/docs/docs/self-hosting/tailscale.mdx"
+    );
+    expect(tailscaleDoc).toContain("docker compose down --remove-orphans");
+    expect(tailscaleDoc).toContain("AllowFunnel");
   });
 });

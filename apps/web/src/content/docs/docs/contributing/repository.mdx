@@ -16,7 +16,7 @@ workspace that has the matching script.
 - apps/
   - client/ the web app: Next.js 16, React 19, server components first
   - server/ the REST API: Hono on Bun, PostgreSQL through Drizzle, Better Auth, the job runner
-  - dit-app/ dit's macOS menu bar app: Tauri 2 shell and React panel
+  - dit-app/ dit's desktop app: Tauri 2 shell and React panel
   - web/ this site: the marketing pages and the docs, built with Astro and Starlight
   - e2e/ Docker Compose stack driver, boot smoke check and Playwright browser suite
 - packages/
@@ -48,7 +48,7 @@ than a case added to every consumer.
 client; interactive parts are client components calling the same API. Below `/project/[projectId]` the URL is
 parsed by hand (`src/lib/route-parser.ts`) rather than by file-based routing.
 
-**`apps/dit-app`** is dit's macOS menu bar app: a Tauri 2 Rust shell (`src-tauri/`) over the crates in
+**`apps/dit-app`** is dit's desktop app: a Tauri 2 Rust shell (`src-tauri/`) over the crates in
 `packages/dit`, paired with a Vite + React panel (`src/`). The daemon watches DAW project folders, records saves as
 content-addressed revisions, detects bounces and pushes history to the server under a machine identity. Each DAW dit
 reads is a Rust crate behind `dit-daws`.

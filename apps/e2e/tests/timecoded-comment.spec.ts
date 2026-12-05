@@ -27,11 +27,14 @@ test("a comment left at the playhead shows its timecode and jumps back to it", a
     .click();
   await page.getByRole("button", { name: "Pause", exact: true }).click();
 
-  // The seek slider steps five seconds per arrow key; Home returns to the start.
+  // The seek slider steps five seconds per arrow key; Home returns to the start
+  // so any elapsed playback between Play and Pause cannot shift the target time.
   const seek = page
     .getByRole("main")
     .getByRole("slider", { name: "Seek", exact: true });
   await seek.focus();
+  await seek.press("Home");
+  await expect(seek).toHaveAttribute("aria-valuetext", "0:00 of 1:00");
   await seek.press("ArrowRight");
   await seek.press("ArrowRight");
   await expect(seek).toHaveAttribute("aria-valuetext", "0:10 of 1:00");
@@ -62,6 +65,7 @@ test("a comment left at the playhead shows its timecode and jumps back to it", a
   await seek.press("Home");
   await expect(seek).toHaveAttribute("aria-valuetext", "0:00 of 1:00");
   await pill.click();
+  await expect(comments).toHaveCSS("opacity", "1");
   await stamp.click();
   await expect(seek).toHaveAttribute("aria-valuetext", "0:10 of 1:00");
 

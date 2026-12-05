@@ -39,18 +39,21 @@ test("an invited person registers, accepts, and joins the project", async ({
   // Registration is closed, but an invited address may still sign up. The
   // invitee opens the link signed out, creates the account and accepts.
   const visitor = await newVisitorContext(browser);
-  const invitee = await visitor.newPage();
-  await invitee.goto(inviteUrl);
-  await expect(invitee.getByLabel("Email")).toHaveValue(INVITEE.email);
-  await invitee.getByLabel("Name").fill(INVITEE.name);
-  await invitee.getByLabel("Password").fill(INVITEE.password);
-  await invitee.getByRole("button", { name: "Create account" }).click();
-  await invitee.getByRole("button", { name: "Accept invite" }).click();
-  await expect(invitee).toHaveURL(new RegExp(`/project/${projectId}$`));
-  await expect(
-    invitee.getByRole("heading", { name: "Invite project" })
-  ).toBeVisible();
-  await visitor.close();
+  try {
+    const invitee = await visitor.newPage();
+    await invitee.goto(inviteUrl);
+    await expect(invitee.getByLabel("Email")).toHaveValue(INVITEE.email);
+    await invitee.getByLabel("Name").fill(INVITEE.name);
+    await invitee.getByLabel("Password").fill(INVITEE.password);
+    await invitee.getByRole("button", { name: "Create account" }).click();
+    await invitee.getByRole("button", { name: "Accept invite" }).click();
+    await expect(invitee).toHaveURL(new RegExp(`/project/${projectId}$`));
+    await expect(
+      invitee.getByRole("heading", { name: "Invite project" })
+    ).toBeVisible();
+  } finally {
+    await visitor.close();
+  }
 
   // The owner's members list now has them, with the role the invite carried.
   await page.goto(membersUrl);

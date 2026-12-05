@@ -5,6 +5,9 @@
     "lint": {
       "env": [
         "CI",
+        "DIT_API_PORT",
+        "DIT_API_URL",
+        "DIT_BIN",
         "E2E_BASE_URL",
         "E2E_EXPECT_VERSION",
         "E2E_CA_FILE",

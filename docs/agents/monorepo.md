@@ -60,8 +60,8 @@ the `projammr_dsp` entry of `Cargo.lock`, the `[workspace.package]` version of `
 listing the files that differ), and `release <x.y.z | x.y.z-rc.N>` (`packages/release/src/release.ts`) bumps the root, syncs,
 dates the changelog's `## [Unreleased]` section, commits `chore(release): x.y.z` and tags `vx.y.z` without pushing
 (see `packages/release` in `packages.md`). Every workspace that declares `format` is reached by `turbo format`; a workspace without one is skipped
-silently. Root devDeps: knip ^6.49.0, prettier ^3.10.1, prettier-plugin-astro ^1.1.2, prettier-plugin-tailwindcss
-^0.8.1, turbo ^2.11.13, typescript ^7.1.0-dev.20261128.1.
+silently. Root devDeps: knip 6.51.0, prettier ^3.10.2, prettier-plugin-astro ^1.1.2, prettier-plugin-tailwindcss
+^0.8.1, turbo ^2.11.13, typescript ^7.1.0-dev.20261202.1.
 
 ## turbo.json
 
@@ -72,18 +72,18 @@ silently. Root devDeps: knip ^6.49.0, prettier ^3.10.1, prettier-plugin-astro ^1
   `[".next/**", "!.next/cache/**", "!.next/dev/**", "dist/**", "public/dsp-processor.js"]`.
 - `lint`/`format`/`typecheck`: dependsOn same-named upstream, no outputs.
 - `typegen`: outputs `["../../packages/api/src/v1.d.ts", "../../packages/api/src/enums.ts"]` (relative to
-  `apps/server`, where the task runs). Inputs add `packages/settings`'s `package.json` and `src/**` (minus its tests)
-  to `$TURBO_DEFAULT$`: the OpenAPI document's settings schemas come from that registry, and no dependency task
-  carries it into the hash, so a new setting key would otherwise replay a cached `v1.d.ts` without it.
+  `apps/server`, where the task runs). Inputs add `packages/settings`, `packages/media`, and `packages/session-diff`'s
+  `package.json` and `src/**` (minus tests) to `$TURBO_DEFAULT$` so schema/registry changes invalidate cached typegen.
 - `@workspace/dsp#build`: inputs `package.json`, `scripts/build.ts`, `rust/**` minus `rust/target/**`; outputs
   `pkg/**`. turbo names a package task by package name, and a `pkg#task` entry inherits nothing from the generic
   task, so it carries its own inputs and no `server#typegen` edge. `client#build` and `server#build` reach it
   through `^build`.
 - `web#build`: dependsOn `[]` and outputs `dist/**`, so `apps/web` builds with no typegen, secret or wasm
   (`docs/agents/web.md`). With no dependency task in its hash, its inputs name what the build reads from outside
-  `apps/web`: `$TURBO_DEFAULT$` plus `packages/ui`'s `package.json` and `src/**` (minus its tests), and the root
-  `.env.example`, `docker-compose.yml` and `docker-compose.tailscale.yml` the environment reference imports raw. A new import from outside the
-  package needs a `$TURBO_ROOT$/…` input here, or a cache hit replays a stale `dist/`.
+  `apps/web`: `$TURBO_DEFAULT$` plus `packages/ui` and `packages/session-diff`'s `package.json` and `src/**` (minus
+  tests), and the root `.env.example`, `docker-compose.yml` and `docker-compose.tailscale.yml` the environment
+  reference imports raw. A new import from outside the package needs a `$TURBO_ROOT$/…` input here, or a cache hit
+  replays a stale `dist/`.
 - `web#typegen`: `cache: false`, outputs `openapi/**`. Root `bun run typegen`, and so root `bun run typecheck`,
   rewrites `apps/web/openapi/*.json` from the server's in-process spec on every run.
 - `test`: `cache: false`, dependsOn `^build`, so every suite that depends on `@workspace/dsp` runs after the wasm
@@ -144,9 +144,10 @@ Root `tsconfig.json` just extends `@workspace/typescript-config/base.json`:
 - Every workspace is on typescript `^7` but `apps/web`, which pins a 7.1 nightly for its `.astro` content mapper
   (`docs/agents/web.md`'s **Typecheck**).
 - `apps/server` has two configs: `tsconfig.json` (editor and `src`-only settings; `bun run build` is two
-  separate `bun build` invocations — `src/server.ts src/db/migrate.ts --outdir=dist`, giving `dist/server.js`
-  and `dist/db/migrate.js`, then `scripts/reset-link.ts scripts/make-admin.ts scripts/rotate-notes-key.ts --outdir=dist/scripts` for the
-  CLI scripts (`docs/agents/server-api.md`'s **Mail** and **Notes**) — kept separate because folding extra entry points
+  separate `bun build` invocations — `src/server.ts src/db/migrate.ts src/lib/audio-analysis-worker.ts src/lib/dit-worker.ts --outdir=dist`,
+  giving `dist/server.js`, `dist/db/migrate.js`, `dist/lib/audio-analysis-worker.js`, and `dist/lib/dit-worker.js`, then
+  `scripts/reset-link.ts scripts/make-admin.ts scripts/rotate-notes-key.ts scripts/migrate-storage.ts scripts/ingest-external-images.ts --outdir=dist/scripts`
+  for the CLI scripts (`docs/agents/server-api.md`'s **Mail**, **Notes**, and **Storage**) — kept separate because folding extra entry points
   into one `bun build` call re-roots `--outdir` at their common parent instead of `src/`; no type check
   either way) and `tsconfig.typecheck.json` (`bun run typecheck` → `bun check -p tsconfig.typecheck.json`) — it
   does not extend the shared preset.

@@ -170,9 +170,14 @@ services:
     command:
       - |
         set -eu
+        # Keep `/backups` and its files owned by `bun` (1000:1000) so running
+        # a manual backup before the first `api` startup never leaves
+        # `backups-data` root-owned and unwritable by pre-migrate dumps.
+        chown 1000:1000 /backups
         ts=$$(date -u +%Y%m%dT%H%M%SZ)
         pg_dump --format=custom --file "/backups/manual-$$ts.dump"
         tar -czf "/backups/static-$$ts.tar.gz" -C /static-data .
+        chown 1000:1000 "/backups/manual-$$ts.dump" "/backups/static-$$ts.tar.gz"
         echo "wrote /backups/manual-$$ts.dump and /backups/static-$$ts.tar.gz"
 
 volumes:

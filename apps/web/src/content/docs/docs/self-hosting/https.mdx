@@ -8,7 +8,7 @@ sidebar:
 import { Aside, TabItem, Tabs } from "@astrojs/starlight/components";
 
 Your instance is served over HTTPS only, under a certificate the proxy signs with its own local certificate authority
-(CA). Each device that opens it, including the Mac that runs [dit](/dit/), trusts that CA once. After that, your
+(CA). Each device that opens it, including the computer that runs [dit](/dit/), trusts that CA once. After that, your
 instance behaves like any other secure site.
 
 <Aside>
@@ -92,9 +92,10 @@ docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt projammr-ca.c
 
 ## dit
 
-[dit](/dit/) verifies HTTPS certificates against macOS's system trust store only (Keychain). Following the **macOS**
-tab above covers both the menu bar app and the `dit` command-line tool. dit does not offer certificate pinning: if
-the CA is not trusted in Keychain, dit refuses to connect and asks you to install the instance's certificate first.
+[dit](/dit/) verifies HTTPS certificates against your operating system's trust store only (Keychain on macOS, Trusted
+Root Certification Authorities on Windows, or your distro's CA store on Linux). Following the tab for your platform
+above covers both the desktop app and the `dit` command-line tool. dit does not offer certificate pinning: if the CA is
+not trusted in your OS trust store, dit refuses to connect and asks you to install the instance's certificate first.
 
 ## The home-screen icon on iPhone and iPad
 
