@@ -22,16 +22,6 @@ import { shortenHome } from "../settings/paths";
 import { describeFailure, useCommand } from "../use-command";
 import { fileName } from "../renders/render-model";
 
-/** Display preview of the folder `dit_core::remote::default_clone_dir` creates inside the chosen parent folder. */
-function cloneFolderName(repoName: string): string {
-  const clean = repoName
-    .trim()
-    .replace(/[/\\:*?"<>|]/g, "-")
-    .replace(/^[. ]+|[. ]+$/g, "");
-  const base = clean === "" ? "Project" : clean;
-  return base.toLowerCase().endsWith(" project") ? base : `${base} Project`;
-}
-
 /**
  * A `projammr://dit/checkout/<commit id>` link arrived: the commit's message and set, the branch name field the app
  * validates, "Restore and open" (or folder picker + "Clone and restore" when the repo isn't tracked locally yet) and
@@ -42,13 +32,10 @@ function cloneFolderName(repoName: string): string {
 export function Restore({
   pending,
   restore,
-  liveOpen,
   home,
 }: {
   pending: PendingRestore;
   restore: RestoreState;
-  /** The path of the set Live has open, null when none is. */
-  liveOpen: string | null;
   /** The user's home folder, for `~/` shortening of the chosen clone folder. */
   home?: string;
 }): JSX.Element {
@@ -90,7 +77,6 @@ export function Restore({
             <BranchForm
               pending={pending}
               failed={restore.state === "failed" ? restore : null}
-              liveOpen={liveOpen}
               home={home}
             />
           )}
@@ -131,14 +117,11 @@ type Failed = Extract<RestoreState, { state: "failed" }>;
 function BranchForm({
   pending: restoring,
   failed,
-  liveOpen,
   home,
 }: {
   pending: PendingRestore;
   /** Why the last try failed, kept above the buttons while the name is edited. */
   failed: Failed | null;
-  /** The set Live has open, whose file a restore never writes to. */
-  liveOpen: string | null;
   home?: string;
 }): JSX.Element {
   const nameId = useId();
@@ -154,8 +137,9 @@ function BranchForm({
   const name = edited ?? restoring.branch ?? "";
   const suggestion = failed?.suggestion ?? null;
   const inUse = failed?.existing ?? null;
-  const liveHasIt = inUse !== null && inUse === liveOpen;
+  const liveHasIt = inUse !== null && failed?.existingOpenInDaw === true;
   const repoLabel = restoring.repoName ?? restoring.set ?? "this project";
+  const cloneFolder = restoring.cloneFolderName ?? repoLabel;
 
   // The app owns the rules for a branch name: each edit is asked of it, and the latest answer wins.
   function edit(value: string): void {
@@ -222,7 +206,7 @@ function BranchForm({
                   {shortenHome(destination, home)}
                 </p>
                 <p className="text-micro text-pretty text-ink-soft">
-                  Clones into {cloneFolderName(repoLabel)} and tracks it in dit.
+                  Clones into {cloneFolder} and tracks it in dit.
                 </p>
               </div>
             )}

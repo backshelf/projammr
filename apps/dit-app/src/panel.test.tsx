@@ -128,6 +128,8 @@ describe("Panel", () => {
       set: "science",
       branch: "restore-a1b2c3d",
       repoName: "science Project",
+      cloneFolderName: "science Project",
+      daw: null,
       projectId: 4,
       needsClone: false,
       problem: null,

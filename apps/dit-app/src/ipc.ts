@@ -396,6 +396,8 @@ export type RenderCard = {
   set: string | null;
   /** The other sets of the same repo that are sessions on the hub, by name. */
   otherSets: RenderSet[];
+  /** Path on the hub to open an added bounce's track or session; null when unknown. */
+  webPath: string | null;
   /**
    * How long after the set's nearest save the file was written, in milliseconds; negative when it was before. Null when
    * the engine does not say.
@@ -418,6 +420,10 @@ export type PendingRestore = {
   branch: string | null;
   /** The hub repo's name, shown when cloning onto this computer first. */
   repoName: string | null;
+  /** The folder name Rust's `default_clone_dir` creates inside the chosen clone parent folder. */
+  cloneFolderName: string | null;
+  /** Optional DAW identifier from the hub commit (`"ableton"`, etc.). */
+  daw: string | null;
   /** The hub project id holding this commit's repo. */
   projectId: number | null;
   /** True when the commit's repo isn't tracked on this computer yet and must be cloned into a chosen folder first. */
@@ -434,13 +440,15 @@ export type RestoreState =
   /**
    * The restore did not happen. `message` says why, without a name to try. `suggestion` is a free branch name the
    * field can take ("Use restore-a1b2c3d-2"); `existing` is the absolute path of the file that was in the way (the
-   * restore never overwrites it), null when a branch of that name was the clash instead.
+   * restore never overwrites it), null when a branch of that name was the clash instead. `existingOpenInDaw` is
+   * derived by Rust using canonicalized path matching.
    */
   | {
       state: "failed";
       message: string;
       suggestion: string | null;
       existing: string | null;
+      existingOpenInDaw?: boolean;
     };
 
 /**

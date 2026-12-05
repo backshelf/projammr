@@ -20,6 +20,8 @@ const ready: PendingRestore = {
   set: "science",
   branch: "restore-a1b2c3d",
   repoName: "science Project",
+  cloneFolderName: "science Project",
+  daw: null,
   projectId: 4,
   needsClone: false,
   problem: null,
@@ -32,18 +34,10 @@ function show(
   pending: PendingRestore,
   restore: RestoreState,
   answer?: (command: string, args: unknown) => unknown,
-  liveOpen: string | null = null,
   home?: string
 ): Call[] {
   const calls = mockApp(signedIn(), answer);
-  renderScreen(
-    <Restore
-      pending={pending}
-      restore={restore}
-      liveOpen={liveOpen}
-      home={home}
-    />
-  );
+  renderScreen(<Restore pending={pending} restore={restore} home={home} />);
   return calls;
 }
 
@@ -173,6 +167,8 @@ describe("Restore", () => {
         set: null,
         branch: null,
         repoName: null,
+        cloneFolderName: null,
+        daw: null,
         projectId: null,
         needsClone: false,
         problem: "Not tracked by dit on this computer.",
@@ -186,20 +182,17 @@ describe("Restore", () => {
     expect(argsOf(probCalls, "cancel_restore")).toHaveLength(1);
   });
 
-  test("handles failed restore with suggested free branch name and open-in-Live conflict wording", async () => {
+  test("handles failed restore with suggested free branch name and Rust-derived open-in-DAW conflict wording", async () => {
     const inTheWay: RestoreState = {
       state: "failed",
       message:
-        "/Users/me/Music/science Project/science @restore-a1b2c3d.als already exists.",
+        "C:\\Users\\me\\Music\\science Project\\science @restore-a1b2c3d.als already exists.",
       suggestion: "restore-a1b2c3d-2",
-      existing: "/Users/me/Music/science Project/science @restore-a1b2c3d.als",
+      existing:
+        "C:\\Users\\me\\Music\\science Project\\science @restore-a1b2c3d.als",
+      existingOpenInDaw: true,
     };
-    const calls = show(
-      ready,
-      inTheWay,
-      undefined,
-      "/Users/me/Music/science Project/science @restore-a1b2c3d.als"
-    );
+    const calls = show(ready, inTheWay);
     await settle();
 
     expect(alerts()).toEqual([
@@ -221,13 +214,15 @@ describe("Restore", () => {
     ]);
   });
 
-  test("prompts for a destination folder when cloning an untracked repo and passes destination to restore", async () => {
+  test("prompts for a destination folder when cloning an untracked repo and uses Rust cloneFolderName", async () => {
     const needsClone: PendingRestore = {
       commitId: 5510,
       message: "chorus arrangement",
       set: "canopy",
       branch: "restore-deadbee",
       repoName: "Canopy",
+      cloneFolderName: "Canopy Project",
+      daw: "ableton",
       projectId: 7,
       needsClone: true,
       problem: null,
@@ -238,7 +233,6 @@ describe("Restore", () => {
       (command) => {
         if (command === "plugin:dialog|open") return "/Users/me/Music";
       },
-      null,
       "/Users/me"
     );
 

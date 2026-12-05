@@ -406,6 +406,8 @@ pub struct RenderCard {
     pub set: Option<String>,
     /// The other sets of the same repo that are sessions on the hub: the "Not this set" picker's choices.
     pub other_sets: Vec<RenderSet>,
+    /// The hub path to open when the producer clicks an added bounce ("Open on web").
+    pub web_path: Option<String>,
 }
 
 /// A `projammr://dit/checkout/<commit id>` link waiting for the restore screen, with what the hub says of the commit.
@@ -421,6 +423,10 @@ pub struct PendingRestore {
     pub branch: Option<String>,
     /// The hub repo's name, shown when the commit must be cloned onto this computer first.
     pub repo_name: Option<String>,
+    /// The folder name `dit_core::remote::default_clone_dir` creates inside the chosen clone parent folder.
+    pub clone_folder_name: Option<String>,
+    /// Optional DAW identifier from the hub commit (`"ableton"`, etc.) for multi-DAW clone dispatch.
+    pub daw: Option<String>,
     /// The hub project id holding this commit's repo.
     pub project_id: Option<i64>,
     /// True when the commit's repo isn't tracked on this computer yet and must be cloned into a chosen folder first.
@@ -439,6 +445,8 @@ impl PendingRestore {
             set: None,
             branch: None,
             repo_name: None,
+            clone_folder_name: None,
+            daw: None,
             project_id: None,
             needs_clone: false,
             problem: None,
@@ -471,6 +479,9 @@ pub enum RestoreState {
         message: String,
         suggestion: Option<String>,
         existing: Option<String>,
+        /// Whether `existing` matches the set currently open in the DAW (canonicalized in Rust).
+        #[serde(rename = "existingOpenInDaw", default)]
+        existing_open_in_daw: bool,
     },
 }
 
@@ -790,6 +801,7 @@ mod tests {
             message: "branch exists".to_string(),
             suggestion: None,
             existing: None,
+            existing_open_in_daw: false,
         };
         assert!(snapshot.is_idle());
         snapshot.restore = RestoreState::Idle;
@@ -832,6 +844,7 @@ mod tests {
             duration_ms: None,
             set: None,
             other_sets: Vec::new(),
+            web_path: None,
         };
 
         snapshot.renders = vec![render(dit_daemon::RenderState::Uploading)];

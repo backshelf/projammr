@@ -53,10 +53,16 @@ impl Core {
         spawn_coalesced(&self.refreshing_machine, move || core.refresh_machine());
     }
 
-    /// Puts the settings, as the config and the machine now say them, into the snapshot.
+    /// Puts the settings, as the config and the machine now say them, into the snapshot. Holds `self.config` while
+    /// reading so it never races [`Core::update_config`], and retains prior settings if a transient read fails.
     pub(super) fn publish_settings(&self) {
-        let config = UserConfig::load(&self.paths.config).unwrap_or_default();
-        let settings = settings_of(&config, &self.home, &lock(&self.host));
+        let config = {
+            let _held = lock(&self.config);
+            UserConfig::load(&self.paths.config)
+        };
+        let Some(settings) = settings_after_load(config, &self.home, &lock(&self.host)) else {
+            return;
+        };
         self.with_reducer(|reducer| reducer.set_settings(settings));
     }
 
@@ -277,6 +283,16 @@ pub(crate) fn spawn_coalesced(
     true
 }
 
+/// Builds updated [`Settings`] from a config load, returning `None` on read errors so transient disk failures
+/// never wipe the snapshot's settings back to defaults.
+pub(super) fn settings_after_load<E>(
+    loaded: Result<UserConfig, E>,
+    home: &Path,
+    host: &Host,
+) -> Option<Settings> {
+    loaded.ok().map(|config| settings_of(&config, home, host))
+}
+
 /// Resolves `path` for media playback against tracked repos, configured `watch_roots`, and `home`.
 fn resolve_playable_media(
     path: &Path,
@@ -444,5 +460,29 @@ mod tests {
             bounce
         );
         assert!(resolve_playable_media(&stray, &repos_path, &config_path, &home).is_err());
+    }
+
+    #[test]
+    fn transient_config_read_failure_retains_existing_settings_instead_of_resetting_to_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("config.toml");
+        fs::write(&config_path, "not valid toml = [[[").unwrap();
+
+        let loaded = UserConfig::load(&config_path);
+        assert!(loaded.is_err());
+        assert_eq!(
+            settings_after_load(loaded, dir.path(), &Host::default()),
+            None
+        );
+
+        let valid = UserConfig {
+            machine: Some("Studio".to_string()),
+            ..UserConfig::default()
+        };
+        valid.save(&config_path).unwrap();
+        let settings =
+            settings_after_load(UserConfig::load(&config_path), dir.path(), &Host::default())
+                .expect("valid config yields settings");
+        assert_eq!(settings.machine_name, "Studio");
     }
 }

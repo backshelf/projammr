@@ -401,18 +401,24 @@ impl Core {
     }
 
     /// Checks whether an LLM API key is held in the Keychain, only touching the Keychain when an LLM provider is
-    /// enabled so users who leave AI off never see an extra Keychain prompt.
+    /// enabled so users who leave AI off never see an extra Keychain prompt. When AI is disabled, clears any stale
+    /// `has_llm_api_key` state without touching the Keychain.
     pub fn refresh_llm_key(&self) {
-        let config = UserConfig::load(&self.paths.config).unwrap_or_default();
-        if !config.llm.as_ref().is_some_and(|llm| llm.is_enabled()) {
+        let Ok(config) = ({
+            let _held = lock(&self.config);
+            UserConfig::load(&self.paths.config)
+        }) else {
             return;
-        }
-        let has_key = self
-            .remote
-            .tokens()
-            .ok()
-            .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()))
-            .is_some();
+        };
+        let has_key = if config.llm.as_ref().is_some_and(|llm| llm.is_enabled()) {
+            self.remote
+                .tokens()
+                .ok()
+                .and_then(|tokens| dit_core::llm::load_api_key(tokens.as_ref()))
+                .is_some()
+        } else {
+            false
+        };
         let settings = {
             let mut host = lock(&self.host);
             if host.has_llm_api_key == has_key {
@@ -429,13 +435,18 @@ impl Core {
         let tokens = self.remote.tokens().map_err(|e| e.to_string())?;
         dit_core::llm::save_api_key(tokens.as_ref(), key)?;
         let has_key = key.map(str::trim).is_some_and(|s| !s.is_empty());
-        let config = UserConfig::load(&self.paths.config).unwrap_or_default();
+        let config = {
+            let _held = lock(&self.config);
+            UserConfig::load(&self.paths.config)
+        };
         let settings = {
             let mut host = lock(&self.host);
             host.has_llm_api_key = has_key;
-            settings_of(&config, &self.home, &host)
+            machine::settings_after_load(config, &self.home, &host)
         };
-        self.with_reducer(|reducer| reducer.set_settings(settings));
+        if let Some(settings) = settings {
+            self.with_reducer(|reducer| reducer.set_settings(settings));
+        }
         Ok(())
     }
 
@@ -684,10 +695,10 @@ impl Core {
     /// again and attach the hub to the running daemon, or detach it when there is none. A daemon that is not
     /// running is started with the sign-in.
     pub fn reconcile(self: &Arc<Self>) {
+        // Always flush cached artwork on auth reconciliation so switching accounts on the same origin never
+        // serves the previous account's private covers.
+        art::clear_cache();
         let hub = self.connect();
-        if hub.is_none() {
-            art::clear_cache();
-        }
         let instance = hub
             .as_ref()
             .map(|hub| hub.remote.client().instance().url().to_string());

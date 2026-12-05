@@ -549,6 +549,8 @@ fn objects_by_project(
 
 /// Summarises per-project storage checks for the window. Each project's own new bytes are compared against its own
 /// remaining quota; an overflowing project surfaces its own bytes and room left so the footer matches `canStart`.
+/// Remaining bytes are never summed across projects (avoiding double-counting shared quotas), and one uncapped
+/// project never hides another project's cap.
 fn summarise_storage(per_project: &[ProjectStorage]) -> view::Storage {
     let overflow = per_project
         .iter()
@@ -567,17 +569,21 @@ fn summarise_storage(per_project: &[ProjectStorage]) -> view::Storage {
     let bytes = per_project
         .iter()
         .fold(0u64, |sum, room| sum.saturating_add(room.bytes));
-    let remaining =
-        if per_project.is_empty() || per_project.iter().any(|room| room.remaining.is_none()) {
-            None
+    let min_remaining = per_project.iter().filter_map(|room| room.remaining).min();
+    let remaining = min_remaining.map(|cap| {
+        if bytes <= cap {
+            cap
         } else {
-            Some(
-                per_project
-                    .iter()
-                    .filter_map(|room| room.remaining)
-                    .fold(0u64, u64::saturating_add),
-            )
-        };
+            // Every capped project individually fits its own quota even though the combined total exceeds the
+            // smallest individual cap; preserve the tightest per-project headroom without contradicting `canStart`.
+            let min_headroom = per_project
+                .iter()
+                .filter_map(|room| room.remaining.map(|left| left.saturating_sub(room.bytes)))
+                .min()
+                .unwrap_or(0);
+            bytes.saturating_add(min_headroom)
+        }
+    });
     view::Storage { bytes, remaining }
 }
 
@@ -872,7 +878,26 @@ mod tests {
 
     #[test]
     fn multi_project_storage_compares_each_project_against_its_own_remaining_quota() {
-        // Two projects each fitting their own 600-byte cap must not fail just because 400 + 400 > min(600, 600).
+        // Two projects sharing small uploads under 600-byte caps must not sum remaining to 1200.
+        let small_both = vec![
+            ProjectStorage {
+                bytes: 100,
+                remaining: Some(600),
+            },
+            ProjectStorage {
+                bytes: 150,
+                remaining: Some(600),
+            },
+        ];
+        assert_eq!(
+            summarise_storage(&small_both),
+            view::Storage {
+                bytes: 250,
+                remaining: Some(600),
+            }
+        );
+
+        // Two projects each fitting their own 600-byte cap preserve tightest headroom (200) without summing caps.
         let both_fit = vec![
             ProjectStorage {
                 bytes: 400,
@@ -887,7 +912,45 @@ mod tests {
             summarise_storage(&both_fit),
             view::Storage {
                 bytes: 800,
-                remaining: Some(1200),
+                remaining: Some(1000),
+            }
+        );
+
+        // An uncapped project alongside a capped project preserves the capped project's limit (never drops to None).
+        let mixed_fit = vec![
+            ProjectStorage {
+                bytes: 100,
+                remaining: None,
+            },
+            ProjectStorage {
+                bytes: 300,
+                remaining: Some(600),
+            },
+        ];
+        assert_eq!(
+            summarise_storage(&mixed_fit),
+            view::Storage {
+                bytes: 400,
+                remaining: Some(600),
+            }
+        );
+
+        // An uncapped project alongside an overflowing capped project surfaces the shortfall.
+        let mixed_over = vec![
+            ProjectStorage {
+                bytes: 100,
+                remaining: None,
+            },
+            ProjectStorage {
+                bytes: 600,
+                remaining: Some(500),
+            },
+        ];
+        assert_eq!(
+            summarise_storage(&mixed_over),
+            view::Storage {
+                bytes: 600,
+                remaining: Some(500),
             }
         );
 

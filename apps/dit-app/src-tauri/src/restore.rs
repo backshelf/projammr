@@ -48,17 +48,33 @@ pub fn clone_destination(parent: &Path, repo_name: &str) -> Result<PathBuf, Stri
     Ok(dit_core::remote::default_clone_dir(parent, repo_name))
 }
 
+/// The folder name [`dit_core::remote::default_clone_dir`] creates inside any chosen parent folder.
+pub fn clone_folder_name(repo_name: &str) -> String {
+    let dir = dit_core::remote::default_clone_dir(Path::new("."), repo_name);
+    dir.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Project".to_string())
+}
+
 /// The display filename shown in `RestoreState::Writing`: uses `home` when the repo is tracked locally, else builds
-/// `<set> @<branch>.als` from the hub session name.
-pub fn writing_file(home: Option<&Home>, set_name: Option<&str>, branch: &str) -> String {
+/// `<set> @<branch>.<ext>` using `daw`'s primary file extension (defaulting to `als` when no DAW is known).
+pub fn writing_file(
+    home: Option<&Home>,
+    set_name: Option<&str>,
+    branch: &str,
+    daw: Option<&'static dyn dit_core::Daw>,
+) -> String {
     if let Some(home) = home {
         return home.file_for(branch);
     }
     if let Some(set) = set_name.filter(|s| !s.is_empty()) {
+        let ext = daw
+            .and_then(|daw| daw.set_extensions().first().copied())
+            .unwrap_or("als");
         let main_name = if set.contains('.') {
             set.to_string()
         } else {
-            format!("{set}.als")
+            format!("{set}.{ext}")
         };
         return branch_file_name(&main_name, branch);
     }
@@ -299,16 +315,18 @@ mod tests {
             main_rel: "takes/science123.als".to_string(),
         };
         assert_eq!(
-            writing_file(Some(&home), Some("ignored"), "restore-a1b2c3d"),
+            writing_file(Some(&home), Some("ignored"), "restore-a1b2c3d", None),
             "science123 @restore-a1b2c3d.als"
         );
         assert_eq!(
-            writing_file(None, Some("science123"), "restore-a1b2c3d"),
+            writing_file(None, Some("science123"), "restore-a1b2c3d", None),
             "science123 @restore-a1b2c3d.als"
         );
         assert_eq!(
-            writing_file(None, None, "restore-a1b2c3d"),
+            writing_file(None, None, "restore-a1b2c3d", None),
             "restore-a1b2c3d"
         );
+        assert_eq!(clone_folder_name("Canopy"), "Canopy Project");
+        assert_eq!(clone_folder_name("Canopy Project"), "Canopy Project");
     }
 }
