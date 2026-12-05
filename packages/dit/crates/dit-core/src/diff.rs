@@ -1243,9 +1243,8 @@ mod repo_diff {
             for part in &b_tree.parts {
                 if part.kind == PartKind::Gap {
                     for leaf in &part.leaves {
-                        if leaf.kind == LeafKind::Text
-                            && let Ok(bytes) = read_leaf(self.store(), &leaf.object)
-                        {
+                        if leaf.kind == LeafKind::Text {
+                            let bytes = read_leaf(self.store(), &leaf.object)?;
                             gap_bytes.extend_from_slice(&bytes);
                         }
                     }
@@ -1254,7 +1253,9 @@ mod repo_diff {
             let part_ctx = PartDiffContext {
                 return_names,
                 locators: self.daw().extract_locators(&gap_bytes),
-                beats_per_bar: None,
+                beats_per_bar: crate::deep_diff::beats_per_bar_from_time_sig(
+                    b_meta.or(a_meta).and_then(|m| m.time_signature.as_deref()),
+                ),
             };
             let a_positions = a_meta
                 .and_then(|m| m.structure.as_ref())

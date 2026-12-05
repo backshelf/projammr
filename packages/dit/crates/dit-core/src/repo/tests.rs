@@ -2352,4 +2352,155 @@ mod time_in_set {
         assert!(crate::check_branch_name(&next).is_ok(), "{next}");
         assert!(next.ends_with("-2"), "{next}");
     }
+
+    #[test]
+    fn time_by_commit_reads_commit_save_timestamp_when_entry_saves_is_empty() {
+        let (_root, repo) = repo();
+        let mut commits = Vec::new();
+        for n in 1u64..=3 {
+            let file = set_path(&repo);
+            write_set(&file, &xml(1, 2, &format!("version-{n}")));
+            set_mtime(&file, Duration::from_secs(n * 1000));
+            repo.record_save(&file).unwrap();
+            commits.push(user_commit(
+                &repo,
+                &set_id(&repo),
+                "main",
+                &format!("commit {n}"),
+            ));
+        }
+        let set = set_id(&repo);
+        for segment in [
+            span(500, 1500, Source::Script),
+            span(2100, 2900, Source::Script),
+            span(2950, 3500, Source::Log),
+        ] {
+            repo.upsert_segment(&set, "main", &segment).unwrap();
+        }
+
+        // Put commits[0]'s save after commits[1]'s save in the log (e.g. clock-skewed backup import),
+        // so `history()` produces an empty `entry.saves` slice for commits[1].
+        let c0_save = repo.read_commit(&commits[0]).unwrap().save.to_string();
+        let c1_save = repo.read_commit(&commits[1]).unwrap().save.to_string();
+        let c2_save = repo.read_commit(&commits[2]).unwrap().save.to_string();
+        let log_path = repo.root().join(".dit/logs").join(&set).join("main");
+        fs::write(&log_path, format!("{c1_save}\n{c0_save}\n{c2_save}\n")).unwrap();
+        assert!(repo.history(&set, "main").unwrap()[1].saves.is_empty());
+
+        let by_commit: Vec<_> = repo
+            .time_by_commit(&set, "main")
+            .unwrap()
+            .into_iter()
+            .map(|(id, ms)| (id, ms / SECOND))
+            .collect();
+
+        assert_eq!(
+            by_commit,
+            [(commits[2], 800 + 50), (commits[1], 500), (commits[0], 500)]
+        );
+    }
+
+    #[test]
+    fn describe_diff_passes_beats_per_bar_and_propagates_missing_gap_leaf() {
+        use crate::daw::{Backup, PartDiff, PartDiffContext};
+        use crate::meta::SetMeta;
+        use crate::store::read_tree_object;
+        use crate::tree::{PartKind, Tree};
+
+        struct ThreeFourDaw;
+        static THREE_FOUR_DAW: ThreeFourDaw = ThreeFourDaw;
+
+        impl Daw for ThreeFourDaw {
+            fn id(&self) -> &'static str {
+                "three-four"
+            }
+            fn display_name(&self) -> &'static str {
+                "ThreeFour"
+            }
+            fn set_extensions(&self) -> &'static [&'static str] {
+                TEST_DAW.set_extensions()
+            }
+            fn managed_subfolders(&self) -> &'static [&'static str] {
+                TEST_DAW.managed_subfolders()
+            }
+            fn is_project_folder(&self, dir: &Path) -> bool {
+                TEST_DAW.is_project_folder(dir)
+            }
+            fn find_sets(&self, project: &Path) -> std::io::Result<Vec<PathBuf>> {
+                TEST_DAW.find_sets(project)
+            }
+            fn decode(&self, bytes: &[u8]) -> Result<Vec<u8>, DawError> {
+                TEST_DAW.decode(bytes)
+            }
+            fn encode(&self, doc: &[u8]) -> Result<Vec<u8>, DawError> {
+                TEST_DAW.encode(doc)
+            }
+            fn split(&self, doc: &[u8]) -> Result<Tree, DawError> {
+                TEST_DAW.split(doc)
+            }
+            fn mask(&self, text: &[u8], side: &mut Vec<String>) -> Vec<u8> {
+                TEST_DAW.mask(text, side)
+            }
+            fn unmask(&self, text: &[u8], side: &[String]) -> Result<(Vec<u8>, usize), DawError> {
+                TEST_DAW.unmask(text, side)
+            }
+            fn parse(&self, _doc: &[u8]) -> Result<SetMeta, DawError> {
+                Ok(SetMeta {
+                    time_signature: Some("3/4".into()),
+                    ..SetMeta::default()
+                })
+            }
+            fn list_backups(&self, set: &Path) -> std::io::Result<Vec<Backup>> {
+                TEST_DAW.list_backups(set)
+            }
+            fn describe_part_diff(
+                &self,
+                _tag: Option<&str>,
+                _before: &[u8],
+                _after: &[u8],
+                ctx: &PartDiffContext,
+            ) -> PartDiff {
+                PartDiff {
+                    details: vec![format!("bpb={:?}", ctx.beats_per_bar)],
+                    blob_only_plugins: Vec::new(),
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Waltz Project");
+        fs::create_dir_all(&root).unwrap();
+        let repo = Repo::init(&root, &THREE_FOUR_DAW).unwrap();
+        let file = root.join("Song.tset");
+
+        write_set(&file, &xml(1, 2, "v1"));
+        let s1 = repo
+            .read_save(&repo.record_save(&file).unwrap().unwrap())
+            .unwrap();
+        write_set(&file, &xml(1, 2, "v2"));
+        let s2 = repo
+            .read_save(&repo.record_save(&file).unwrap().unwrap())
+            .unwrap();
+
+        let described = repo.describe_diff(&s1, &s2).unwrap();
+        assert_eq!(described.tracks_changed.len(), 1);
+        assert_eq!(described.tracks_changed[0].details, vec!["bpb=Some(3.0)"]);
+
+        // Remove the Gap leaf from the object store and assert describe_diff returns Err.
+        let tree2 = read_tree_object(repo.store(), &s2.tree.unwrap()).unwrap();
+        let gap_leaf = tree2
+            .parts
+            .iter()
+            .find(|p| p.kind == PartKind::Gap)
+            .unwrap()
+            .leaves[0]
+            .object;
+        let hex = gap_leaf.to_string();
+        fs::remove_file(repo.root().join(".dit/objects").join(&hex[..2]).join(&hex)).unwrap();
+
+        assert!(matches!(
+            repo.describe_diff(&s1, &s2),
+            Err(RepoError::Store(crate::store::StoreError::Missing(id))) if id == gap_leaf
+        ));
+    }
 }

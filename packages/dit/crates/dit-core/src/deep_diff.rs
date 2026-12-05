@@ -377,7 +377,7 @@ pub(crate) fn part_diff_bytes_paired(
 }
 
 /// Parses a time signature string like `"3/4"` or `"6/8"` into quarter-note beats per bar.
-fn beats_per_bar_from_time_sig(time_sig: Option<&str>) -> Option<f64> {
+pub(crate) fn beats_per_bar_from_time_sig(time_sig: Option<&str>) -> Option<f64> {
     let (num, den) = time_sig?.trim().split_once('/')?;
     let num: f64 = num.trim().parse().ok()?;
     let den: f64 = den.trim().parse().ok()?;

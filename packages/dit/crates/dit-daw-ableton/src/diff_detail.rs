@@ -170,6 +170,9 @@ struct OpenClip {
     snapshot: ClipSnapshot,
     hasher: Hasher,
     in_notes: Option<usize>,
+    /// Inside `<SourceContext>` within an `<AudioClip>` — skipped so stale browser/origin paths
+    /// do not shadow the clip's own `<SampleRef><FileRef>`.
+    in_source_context: Option<usize>,
     current_key: Option<u8>,
     /// Pending note onset buckets within the current `<KeyTrack>` (since `<MidiKey>` often follows `<Notes>`).
     pending_key_onsets: Vec<i64>,
@@ -526,7 +529,7 @@ fn handle_open(
         {
             dev.in_plugin_info = Some(depth);
         } else if dev.in_plugin_info.is_some_and(|d| depth == d + 1)
-            && name == "Name"
+            && matches!(name, "Name" | "PlugName")
             && let Some(val) = attr(e, "Value")
             && !val.is_empty()
         {
@@ -587,6 +590,7 @@ fn handle_open(
             },
             hasher: Hasher::default(),
             in_notes: None,
+            in_source_context: None,
             current_key: None,
             pending_key_onsets: Vec::new(),
             onset_counts: HashMap::new(),
@@ -643,7 +647,13 @@ fn handle_open(
                 }
             }
         } else if clip.snapshot.kind == ClipKind::Audio
-            && matches!(name, "WarpMarker" | "RelativePath" | "Path")
+            && name == "SourceContext"
+            && clip.in_source_context.is_none()
+        {
+            clip.in_source_context = Some(depth);
+        } else if clip.snapshot.kind == ClipKind::Audio
+            && (name == "WarpMarker"
+                || (clip.in_source_context.is_none() && matches!(name, "RelativePath" | "Path")))
         {
             if matches!(name, "RelativePath" | "Path")
                 && clip.snapshot.sample_name.is_none()
@@ -738,6 +748,9 @@ fn handle_close(
         }
         if clip.in_notes == Some(depth) {
             clip.in_notes = None;
+        }
+        if clip.in_source_context == Some(depth) {
+            clip.in_source_context = None;
         }
         if clip.depth == depth {
             let mut clip = open_clip.take().unwrap();
@@ -2025,5 +2038,56 @@ mod tests {
             ]
         );
         assert!(part.blob_only_plugins.is_empty());
+    }
+
+    #[test]
+    fn extracts_vst2_plug_name_and_skips_source_context_for_audio_clip_sample_name() {
+        let before = br#"<AudioTrack Id="1"><DeviceChain><Devices /></DeviceChain><MainSequencer><Sample><ArrangerAutomation><Events /></ArrangerAutomation></Sample></MainSequencer></AudioTrack>"#;
+        let after = br#"<AudioTrack Id="1">
+            <DeviceChain><Devices>
+                <PluginDevice Id="10">
+                    <PluginDesc>
+                        <VstPluginInfo>
+                            <PlugName Value="Serum" />
+                        </VstPluginInfo>
+                    </PluginDesc>
+                </PluginDevice>
+            </Devices></DeviceChain>
+            <MainSequencer><Sample><ArrangerAutomation><Events>
+                <AudioClip Id="20">
+                    <Name Value="Kick" />
+                    <CurrentStart Value="0" />
+                    <CurrentEnd Value="4" />
+                    <SampleRef>
+                        <SourceContext>
+                            <SourceContext>
+                                <OriginalFileRef>
+                                    <FileRef>
+                                        <RelativePath Value="Samples/Stale/old-browser.wav" />
+                                    </FileRef>
+                                </OriginalFileRef>
+                            </SourceContext>
+                        </SourceContext>
+                        <FileRef>
+                            <RelativePath Value="Samples/Imported/real-kick.wav" />
+                        </FileRef>
+                    </SampleRef>
+                </AudioClip>
+            </Events></ArrangerAutomation></Sample></MainSequencer>
+        </AudioTrack>"#;
+
+        let structured = diff_part(
+            Some("AudioTrack"),
+            before,
+            after,
+            &PartDiffContext::default(),
+        );
+        assert_eq!(structured.devices.len(), 1);
+        assert_eq!(structured.devices[0].name, "Serum");
+        assert_eq!(structured.clips.len(), 1);
+        assert_eq!(
+            structured.clips[0].sample_name.as_deref(),
+            Some("real-kick.wav")
+        );
     }
 }
