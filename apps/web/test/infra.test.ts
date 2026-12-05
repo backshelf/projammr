@@ -88,7 +88,7 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     expect(testBuildRuns).toContain(
       "python3 -m unittest discover -s packages/dit/crates/dit-daw-ableton/script/tests"
     );
-    expect(testBuildRuns).toContain("extensions/ableton/src/dit-ipc.test.ts");
+    expect(testBuildRuns).toContain("bun test extensions/ableton/src");
     expect(testBuildRuns).toContain("apps/e2e/src/dit-integration.ts");
   });
 
@@ -113,6 +113,12 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
       await read(".github/workflows/e2e.yml")
     ) as WorkflowFile;
     expect(manualE2e.on?.workflow_dispatch).toBeDefined();
+    const manualE2eRuns = (manualE2e.jobs?.e2e?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .join("\n");
+    expect(manualE2eRuns).toContain(
+      'PROJAMMR_VERSION="${PROJAMMR_VERSION:-e2e}" bun apps/e2e/src/stack.ts up'
+    );
   });
 
   it("preserves Windows Docker Desktop env vars and cleans up visitor contexts on failure (web-e2e-and-infra-05)", async () => {

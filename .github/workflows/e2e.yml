@@ -58,7 +58,7 @@ jobs:
       - name: Reset stack for browser suite
         run: |
           bun apps/e2e/src/stack.ts down
-          bun apps/e2e/src/stack.ts up
+          PROJAMMR_VERSION="${PROJAMMR_VERSION:-e2e}" bun apps/e2e/src/stack.ts up
       - name: Run Playwright + axe browser suite
         run: bun run --cwd apps/e2e test:e2e
       - name: Upload Playwright report and traces

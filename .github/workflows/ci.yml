@@ -62,19 +62,13 @@ jobs:
         run: python3 -m unittest discover -s packages/dit/crates/dit-daw-ableton/script/tests -v
       - name: Typecheck and test Ableton extension
         run: |
+          set -euo pipefail
+          mapfile -t ableton_files < <(find extensions/ableton/src -name '*.ts' ! -name 'extension.ts' | sort)
           bunx tsc --ignoreConfig --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes \
             --module nodenext --moduleResolution nodenext --target esnext --esModuleInterop \
             --types bun --typeRoots apps/e2e/node_modules/@types \
-            extensions/ableton/src/fonts.d.ts \
-            extensions/ableton/src/dit-ipc.ts \
-            extensions/ableton/src/time.ts \
-            extensions/ableton/src/dit-ipc.test.ts \
-            extensions/ableton/src/time.test.ts \
-            extensions/ableton/src/dialogs/shared.ts \
-            extensions/ableton/src/dialogs/commit.ts \
-            extensions/ableton/src/dialogs/note.ts \
-            extensions/ableton/src/dialogs/sync-comments.ts
-          bun test extensions/ableton/src/dit-ipc.test.ts extensions/ableton/src/time.test.ts
+            "${ableton_files[@]}"
+          bun test extensions/ableton/src
       # storeUpload writes with flag "wx" and never creates the directory.
       - run: mkdir -p static/assets static/images static/analysis
         working-directory: apps/server

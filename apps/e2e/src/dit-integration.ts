@@ -319,14 +319,29 @@ try {
   await step(
     "dit commit pushes commit and objects to apps/server",
     async () => {
-      await runDit(["commit", "-m", "Initial integration commit", "--json"], {
-        cwd: projectDir,
-        configDir,
-      });
+      const { stdout } = await runDit(
+        ["commit", "-m", "Initial integration commit", "--json"],
+        {
+          cwd: projectDir,
+          configDir,
+        }
+      );
+      const result = JSON.parse(stdout) as {
+        pushed?: unknown;
+        pushError?: string;
+      };
+      assert(
+        !result.pushError,
+        `initial dit commit failed to push: ${result.pushError}`
+      );
+      assert(
+        result.pushed !== undefined,
+        `initial dit commit reported no push result: ${stdout}`
+      );
     }
   );
 
-  const repoId = await step(
+  const { repoId, sessionId } = await step(
     "server persists pushed session and repo commits",
     async () => {
       const reposResponse = await expectStatus(
@@ -348,25 +363,27 @@ try {
         id: number;
         name: string;
       }[];
+      const demoSession = sessions.find((session) =>
+        session.name.includes("Demo")
+      );
       assert(
-        sessions.some((session) => session.name.includes("Demo")),
+        demoSession !== undefined,
         `expected Demo session in ${JSON.stringify(sessions)}`
       );
 
       const commitsResponse = await expectStatus(
-        await owner.request(`/api/sessions/${sessions[0]!.id}/commits`),
+        await owner.request(`/api/sessions/${demoSession.id}/commits`),
         200
       );
-      const commitsBody = (await commitsResponse.json()) as {
-        commits: { message: string }[];
-      };
+      const commits = (await commitsResponse.json()) as { message: string }[];
       assert(
-        commitsBody.commits.some(
-          (commit) => commit.message === "Initial integration commit"
-        ),
-        `expected pushed commit in ${JSON.stringify(commitsBody)}`
+        Array.isArray(commits) &&
+          commits.some(
+            (commit) => commit.message === "Initial integration commit"
+          ),
+        `expected pushed commit in ${JSON.stringify(commits)}`
       );
-      return pushedRepoId;
+      return { repoId: pushedRepoId, sessionId: demoSession.id };
     }
   );
 
@@ -392,10 +409,36 @@ try {
   // Update the set and push a second commit to verify incremental push.
   await writeFile(join(projectDir, "Demo.als"), minimalAls(128));
   await step("second dit commit pushes incremental revision", async () => {
-    await runDit(["commit", "-m", "Bump tempo to 128", "--json"], {
-      cwd: projectDir,
-      configDir,
-    });
+    const { stdout } = await runDit(
+      ["commit", "-m", "Bump tempo to 128", "--json"],
+      {
+        cwd: projectDir,
+        configDir,
+      }
+    );
+    const result = JSON.parse(stdout) as {
+      pushed?: unknown;
+      pushError?: string;
+    };
+    assert(
+      !result.pushError,
+      `second dit commit failed to push: ${result.pushError}`
+    );
+    assert(
+      result.pushed !== undefined,
+      `second dit commit reported no push result: ${stdout}`
+    );
+
+    const commitsResponse = await expectStatus(
+      await owner.request(`/api/sessions/${sessionId}/commits`),
+      200
+    );
+    const commits = (await commitsResponse.json()) as { message: string }[];
+    assert(
+      Array.isArray(commits) &&
+        commits.some((commit) => commit.message === "Bump tempo to 128"),
+      `expected second pushed commit in ${JSON.stringify(commits)}`
+    );
   });
 
   console.log("dit live integration passed");
