@@ -24,15 +24,30 @@ use std::ops::ControlFlow;
 use serde::Serialize;
 use thiserror::Error;
 
-use super::hub::{self, CommitItem, CommitSave, HubRepo, Project};
+use super::hub::{self, CommitItem, CommitSave, HubRepo};
 use super::machines::hub_name;
 use super::pack::{LeafObjects, PackError, packs, save_objects_cached};
 use super::{Instance, Remote, RemoteError};
 use crate::repo::{
-    HistoryEntry, MAIN_BRANCH, PendingHubOp, PushSamples, PushedBranch, PushedSet, RemoteBinding,
-    Repo, RepoError, Segment,
+    HistoryEntry, MAIN_BRANCH, PushedBranch, PushedSet, RemoteBinding, Repo, RepoError, Segment,
 };
 use crate::store::{ObjectId, ObjectKind, StoreError};
+
+mod bind;
+mod order;
+mod status;
+
+use bind::{adopt, bind, replay_pending_hub_ops};
+pub(super) use bind::{bind_project, signed_in_to};
+pub use bind::{
+    bind_to_project, link_set_track, pushes_samples, resolve_project, set_push_samples,
+};
+use order::{branch_order, ensure_commit_pushed, is_commit_pushed, pending_commits};
+pub use status::pending;
+use status::sample_leaves;
+
+/// The most time spans one `POST /segments` carries.
+const SEGMENTS_PER_POST: usize = 500;
 
 /// What to push.
 #[derive(Debug, Clone, Default)]
@@ -113,7 +128,7 @@ pub struct SamplesPush {
 }
 
 impl SamplesPush {
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         *self == SamplesPush::default()
     }
 }
@@ -302,51 +317,6 @@ fn push_observed_batched(
     })
 }
 
-/// The instance `binding` names, when the remote is signed in to it.
-pub(super) fn signed_in_to(
-    remote: &Remote,
-    binding: &RemoteBinding,
-) -> Result<Instance, PushError> {
-    let bound = Instance::parse(&binding.instance)?;
-    let signed_in = remote.client().instance();
-    if bound != *signed_in {
-        return Err(PushError::OtherInstance {
-            bound: bound.url().to_string(),
-            signed_in: signed_in.url().to_string(),
-        });
-    }
-    Ok(bound)
-}
-
-/// Sets the bound hub repo's push-samples switch to `on` and caches the answer, the hub's whole setting, in the
-/// repo's config. The hub is the record: nothing is cached until it has answered 2xx. An unbound repo is refused
-/// before `open_remote` is called, so no credential store is touched for it; a remote signed in to another instance
-/// and a user who cannot edit the repo are refused too.
-pub fn set_push_samples(
-    repo: &Repo,
-    open_remote: impl FnOnce() -> Result<Remote, RemoteError>,
-    on: bool,
-) -> Result<PushSamples, PushError> {
-    let binding = repo.remote_binding()?.ok_or(PushError::NotBound)?;
-    let remote = open_remote()?;
-    signed_in_to(&remote, &binding)?;
-    let setting = hub::set_push_samples(&remote, binding.repo, on)?.push_samples();
-    repo.cache_push_samples(setting)?;
-    Ok(setting)
-}
-
-/// Whether a push of `repo` sends sample objects: the hub's answer for the hub repo it is bound to, cached in the
-/// repo's config. An unbound repo is refused.
-pub fn pushes_samples(repo: &Repo, remote: &Remote) -> Result<bool, PushError> {
-    let binding = repo.remote_binding()?.ok_or(PushError::NotBound)?;
-    signed_in_to(remote, &binding)?;
-    let setting = hub::repo(remote, binding.repo)?.push_samples();
-    repo.cache_push_samples(setting)?;
-    Ok(setting.pushing())
-}
-
-/// How the rest of a [`PushError::BoundRedirected`] message goes: the commands that follow the instance when the
-/// redirect names an address to follow, and no commands when it does not.
 fn redirect_advice(moved_to: &Option<String>) -> String {
     match moved_to {
         Some(origin) => format!(
@@ -412,7 +382,7 @@ fn push_sets(
         };
         for branch in branches {
             let mut push = BranchPush {
-                set_id: set_id.clone(),
+                set_id: set_id.to_string(),
                 branch,
                 saves: 0,
                 commits: 0,
@@ -469,376 +439,7 @@ fn push_sets(
     Ok(report)
 }
 
-/// What the next push would send, per branch, from local state alone: of the set `set` names, or of every set. On an
-/// unbound repo, and for a set the bound hub repo has not adopted, everything is pending.
-pub fn pending(repo: &Repo, set: Option<&str>) -> Result<Vec<Pending>, RepoError> {
-    let binding = repo.remote_binding()?;
-    let sampling = repo
-        .push_samples()?
-        .is_some_and(|setting| setting.pushing());
-    let mut pending = Vec::new();
-    for set_id in repo.sets()?.into_keys() {
-        if set.is_some_and(|set| set != set_id) {
-            continue;
-        }
-        let pushed = match &binding {
-            Some(binding) => repo.pushed_to(&set_id, binding)?.unwrap_or_default(),
-            None => PushedSet::default(),
-        };
-        let branches = repo.branch_files(&set_id)?.into_keys();
-        for branch in std::iter::once(MAIN_BRANCH.to_string()).chain(branches) {
-            let state = pushed.branches.get(&branch);
-            let recorded = state.and_then(|state| state.commit);
-            let sent: HashSet<&ObjectId> = state.iter().flat_map(|state| &state.saves).collect();
-            let history = repo.history(&set_id, &branch)?;
-            let log = repo.log(&set_id, &branch)?;
-            let saves = log.iter().filter(|id| !sent.contains(id)).count();
-            let commits = pending_commits(&history, &branch, recorded).len();
-            let samples = if sampling {
-                pending_commits(&history, &branch, state.and_then(|state| state.samples))
-                    .into_iter()
-                    .filter(|entry| {
-                        sample_leaves(entry)
-                            .into_iter()
-                            .any(|leaf| repo.store().contains(&leaf))
-                    })
-                    .count()
-            } else {
-                0
-            };
-            if saves > 0 || commits > 0 || samples > 0 {
-                pending.push(Pending {
-                    set_id: set_id.clone(),
-                    branch,
-                    saves,
-                    commits,
-                    samples,
-                });
-            }
-        }
-    }
-    Ok(pending)
-}
-
-/// Resolves a project the signed-in user belongs to: by exact name first,
-/// then case-insensitively, or the user's sole project when `name` is `None`.
-pub fn resolve_project(remote: &Remote, name: Option<&str>) -> Result<Project, PushError> {
-    choose_project(
-        hub::projects(remote)?,
-        name,
-        remote.client().instance().host(),
-    )
-}
-
-/// Resolves `project_name` (or the user's sole project when `None`), creates
-/// or fetches the hub repo named after `repo`'s folder in that project, and
-/// writes `[remote]` in `.dit/config.toml` (`dit init --project <name>`).
-/// If `repo` is already bound to this instance, returns its existing binding
-/// without creating a second hub repo.
-pub fn bind_to_project(
-    repo: &Repo,
-    remote: &Remote,
-    project_name: Option<&str>,
-) -> Result<Bound, PushError> {
-    if let Some(binding) = repo.remote_binding()? {
-        signed_in_to(remote, &binding)?;
-        let hub_repo = hub::repo(remote, binding.repo)?;
-        let project = hub::projects(remote)?
-            .into_iter()
-            .find(|p| p.id == hub_repo.project_id)
-            .map(|p| p.name)
-            .unwrap_or_default();
-        return Ok(Bound {
-            project,
-            repo_id: binding.repo,
-        });
-    }
-    let (bound, _) = bind(repo, remote, project_name)?;
-    Ok(bound)
-}
-
-/// Links a pushed set of `repo` to the hub track titled `title` (creating the
-/// track in the repo's project if no non-archived track matches by title).
-/// Intended for `dit commit --track <title>` after the set has been adopted/pushed.
-pub fn link_set_track(
-    repo: &Repo,
-    remote: &Remote,
-    set_id: &str,
-    title: &str,
-) -> Result<hub::AssignedTrack, PushError> {
-    let binding = repo.remote_binding()?.ok_or(PushError::NotBound)?;
-    signed_in_to(remote, &binding)?;
-    let hub_repo = hub::repo(remote, binding.repo)?;
-    let session_id = match repo.pushed_to(set_id, &binding)? {
-        Some(pushed) => pushed.session_id,
-        None => hub_repo
-            .sets
-            .iter()
-            .find(|set| set.dit_set_id == set_id)
-            .map(|set| set.session_id)
-            .ok_or_else(|| PushError::NoSuchSet(set_id.to_string()))?,
-    };
-    Ok(hub::assign_track_by_title(
-        remote,
-        hub_repo.project_id,
-        session_id,
-        title,
-    )?)
-}
-
-/// Creates the hub repo for an unbound repo, named after its folder, in the chosen project, and binds the repo to it.
-fn bind(
-    repo: &Repo,
-    remote: &Remote,
-    project: Option<&str>,
-) -> Result<(Bound, RemoteBinding), PushError> {
-    let project = choose_project(
-        hub::projects(remote)?,
-        project,
-        remote.client().instance().host(),
-    )?;
-    let binding = bind_project(repo, remote, project.id)?;
-    let bound = Bound {
-        project: project.name,
-        repo_id: binding.repo,
-    };
-    Ok((bound, binding))
-}
-
-/// Creates the hub repo for an unbound repo, named after its folder, in the project `project_id`, and binds the repo
-/// to it.
-pub(super) fn bind_project(
-    repo: &Repo,
-    remote: &Remote,
-    project_id: i64,
-) -> Result<RemoteBinding, PushError> {
-    let name = repo
-        .root()
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let local_path = repo.root().to_string_lossy();
-    let repo_id = hub::create_repo(remote, project_id, &name, Some(local_path.as_ref()))?;
-    let binding = RemoteBinding {
-        instance: remote.client().instance().url().to_string(),
-        repo: repo_id,
-    };
-    repo.bind_remote(&binding)?;
-    Ok(binding)
-}
-
-/// The project named `name`, exactly or else ignoring case; without a name, the user's only project.
-fn choose_project(
-    projects: Vec<Project>,
-    name: Option<&str>,
-    host: &str,
-) -> Result<Project, PushError> {
-    if projects.is_empty() {
-        return Err(PushError::NoProjects {
-            host: host.to_string(),
-        });
-    }
-    let Some(name) = name else {
-        return match <[Project; 1]>::try_from(projects) {
-            Ok([only]) => Ok(only),
-            Err(projects) => Err(PushError::SeveralProjects(
-                projects.into_iter().map(|project| project.name).collect(),
-            )),
-        };
-    };
-    let folded = name.to_lowercase();
-    let at = projects
-        .iter()
-        .position(|project| project.name == name)
-        .or_else(|| {
-            projects
-                .iter()
-                .position(|project| project.name.to_lowercase() == folded)
-        });
-    match at {
-        Some(at) => Ok(projects.into_iter().nth(at).expect("a found position")),
-        None => Err(PushError::NoSuchProject {
-            name: name.to_string(),
-            host: host.to_string(),
-        }),
-    }
-}
-
-fn replay_pending_hub_ops(
-    repo: &Repo,
-    remote: &Remote,
-    binding: &RemoteBinding,
-    set_filter: Option<&str>,
-) -> Result<(), PushError> {
-    let ops = repo.pending_hub_ops(binding)?;
-    if ops.is_empty() {
-        return Ok(());
-    }
-    let mut remaining = Vec::new();
-    let mut iter = ops.into_iter();
-    while let Some(op) = iter.next() {
-        let op_set_id = match &op {
-            PendingHubOp::RenameSet { set_id, .. }
-            | PendingHubOp::RenameBranch { set_id, .. }
-            | PendingHubOp::DeleteBranch { set_id, .. } => set_id.as_str(),
-        };
-        if let Some(filter) = set_filter
-            && filter != op_set_id
-        {
-            remaining.push(op);
-            continue;
-        }
-        let result = match &op {
-            PendingHubOp::RenameSet {
-                set_id,
-                name,
-                local_filepath,
-            } => hub::rename_set(
-                remote,
-                binding.repo,
-                set_id,
-                name,
-                local_filepath.as_deref(),
-            )
-            .map(|_| ()),
-            PendingHubOp::RenameBranch {
-                set_id,
-                old_name,
-                new_name,
-            } => hub::rename_branch(remote, binding.repo, set_id, old_name, new_name).map(|_| ()),
-            PendingHubOp::DeleteBranch { set_id, branch } => {
-                hub::delete_branch(remote, binding.repo, set_id, branch)
-            }
-        };
-        match result {
-            Ok(()) | Err(RemoteError::Refused { status: 404, .. }) => {
-                let mut left = remaining.clone();
-                left.extend(iter.clone());
-                repo.write_pending_hub_ops(binding, &left)?;
-            }
-            Err(error) => return Err(PushError::Remote(error)),
-        }
-    }
-    Ok(())
-}
-
-/// Adopts a set into the hub repo `binding` names and records its session, with nothing pushed yet.
-fn adopt(
-    repo: &Repo,
-    hub: &HubRepo,
-    binding: &RemoteBinding,
-    set_id: &str,
-    main_rel: &str,
-) -> Result<PushedSet, PushError> {
-    let file_name = main_rel.rsplit('/').next().unwrap_or(main_rel);
-    let local_path = repo.root().to_string_lossy();
-    let local_filepath = repo.root().join(main_rel).to_string_lossy().into_owned();
-    let pushed = PushedSet {
-        instance: binding.instance.clone(),
-        repo_id: binding.repo,
-        session_id: hub.adopt_set(
-            set_id,
-            file_name,
-            Some(local_path.as_ref()),
-            Some(local_filepath.as_str()),
-        )?,
-        branches: Default::default(),
-    };
-    repo.write_pushed(set_id, &pushed)?;
-    Ok(pushed)
-}
-
-/// The set's branches in push order: `main`, then the others in `sets.toml` order, except that a branch checked out
-/// from another live branch's commit waits until that branch has gone, so its first commit's parent is on the hub
-/// first. If the fork branch was deleted locally (no longer in `sets.toml`), `branch` is still allowed to push as long
-/// as its fork commit exists in the object store — `push_branch` uploads any missing fork-parent lineage via
-/// `ensure_commit_pushed`.
-fn branch_order(repo: &Repo, set_id: &str) -> Result<Vec<String>, PushError> {
-    let others = repo.branch_files(set_id)?;
-    let mut waiting = Vec::new();
-    for branch in others.keys() {
-        let fork = match fork_of(repo, set_id, branch)? {
-            Some((fork_branch, _))
-                if fork_branch == MAIN_BRANCH || others.contains_key(&fork_branch) =>
-            {
-                Some(fork_branch)
-            }
-            Some((fork_branch, fork_commit)) => {
-                // Fork branch was deleted from `sets.toml`; verify the fork commit object is still
-                // readable so `ensure_commit_pushed` can upload its lineage when needed.
-                if repo.read_commit(&fork_commit).is_err() {
-                    return Err(PushError::UnpushableFork {
-                        branch: branch.clone(),
-                        fork: fork_branch,
-                    });
-                }
-                None
-            }
-            None => None,
-        };
-        waiting.push((branch.clone(), fork));
-    }
-
-    let mut order = vec![MAIN_BRANCH.to_string()];
-    while !waiting.is_empty() {
-        let ready = waiting.iter().position(|(_, fork)| {
-            fork.as_ref()
-                .is_none_or(|fork| order.iter().any(|done| done == fork))
-        });
-        let Some(ready) = ready else {
-            let (branch, fork) = waiting.swap_remove(0);
-            return Err(PushError::UnpushableFork {
-                branch,
-                fork: fork.expect("a waiting branch has a fork"),
-            });
-        };
-        order.push(waiting.remove(ready).0);
-    }
-    Ok(order)
-}
-
-/// The branch and commit id that `branch` was checked out from: the first commit back from its head whose
-/// `commit.branch` differs from `branch`. `None` for a branch whose lineage never leaves it. Cycle-safe.
-fn fork_of(
-    repo: &Repo,
-    set_id: &str,
-    branch: &str,
-) -> Result<Option<(String, ObjectId)>, RepoError> {
-    let mut visited = HashSet::new();
-    let mut current = repo.read_ref(set_id, branch)?;
-    while let Some(id) = current {
-        if !visited.insert(id) {
-            break;
-        }
-        let commit = repo.read_commit(&id)?;
-        if commit.branch != branch {
-            return Ok(Some((commit.branch, id)));
-        }
-        current = commit.parent;
-    }
-    Ok(None)
-}
-
-/// The commits of `history` the hub has not recorded on `branch`, oldest first: from the head back to the recorded
-/// commit, skipping commits of other branches (such as a fast-forwarded head or the fork point, which go with their own
-/// branch).
-fn pending_commits<'h>(
-    history: &'h [HistoryEntry],
-    branch: &str,
-    recorded: Option<ObjectId>,
-) -> Vec<&'h HistoryEntry> {
-    let mut pending = history
-        .iter()
-        .take_while(|entry| Some(entry.id) != recorded)
-        .filter(|entry| entry.commit.branch == branch)
-        .collect::<Vec<_>>();
-    pending.reverse();
-    pending
-}
-
-/// Merges `update` into an existing [`BranchPush`] for `(set_id, branch)` in
-/// `branches`, or appends it when `update` carried any activity.
-fn record_branch_push(branches: &mut Vec<BranchPush>, update: BranchPush) {
+pub(super) fn record_branch_push(branches: &mut Vec<BranchPush>, update: BranchPush) {
     if update.saves == 0 && update.commits == 0 && update.lineage == 0 && update.samples.is_empty()
     {
         return;
@@ -863,12 +464,12 @@ fn record_branch_push(branches: &mut Vec<BranchPush>, update: BranchPush) {
     }
 }
 
-type Objects = Vec<(ObjectId, ObjectKind)>;
+pub(super) type Objects = Vec<(ObjectId, ObjectKind)>;
 
 /// Commits cut into requests respecting server batch limits: commit count, listed object ids,
 /// covered saves, and sample objects.
 #[derive(Default)]
-struct CommitBatch {
+pub(super) struct CommitBatch {
     items: Vec<CommitItem>,
     listed: usize,
     saves: usize,
@@ -880,7 +481,7 @@ impl CommitBatch {
     /// `batching`'s per-request caps (`commits <= 500`, `commit_saves <= 2000`,
     /// `sample_objects <= 10000`, `run_objects <= 100000`). A batch holds at least one commit
     /// whatever it lists.
-    fn fits(&self, item: &CommitItem, listed: usize, batching: &Batching) -> bool {
+    pub(super) fn fits(&self, item: &CommitItem, listed: usize, batching: &Batching) -> bool {
         self.items.is_empty()
             || (self.items.len() < batching.commits.max(1)
                 && self.listed + listed <= batching.run_objects
@@ -899,7 +500,7 @@ impl CommitBatch {
 
 /// A run of commits sent together, with the objects their saves list, deduplicated, in the order first listed.
 #[derive(Default)]
-struct Run {
+pub(super) struct Run {
     commits: CommitBatch,
     objects: Objects,
     seen: HashSet<ObjectId>,
@@ -1061,216 +662,6 @@ fn push_branch(
 
 /// Whether `commit_id` is already recorded on the hub according to `pushed`
 /// (cycle-safe walk along `parent` from its branch's pushed cursor).
-fn is_commit_pushed(
-    repo: &Repo,
-    pushed: &PushedSet,
-    commit_id: &ObjectId,
-) -> Result<bool, RepoError> {
-    let target = repo.read_commit(commit_id)?;
-    let Some(mut cursor) = pushed
-        .branches
-        .get(&target.branch)
-        .and_then(|state| state.commit)
-    else {
-        return Ok(false);
-    };
-    let mut visited = HashSet::new();
-    while visited.insert(cursor) {
-        if cursor == *commit_id {
-            return Ok(true);
-        }
-        let commit = repo.read_commit(&cursor)?;
-        if commit.branch != target.branch {
-            break;
-        }
-        match commit.parent {
-            Some(parent) => cursor = parent,
-            None => break,
-        }
-    }
-    Ok(false)
-}
-
-/// Ensures `target_id` and every unpushed ancestor across both `parent` and
-/// `merge_parent` links (with their saves, objects, commits, and lineage) are
-/// uploaded to the hub before a merge commit that references `target_id`.
-#[allow(clippy::too_many_arguments)]
-fn ensure_commit_pushed(
-    repo: &Repo,
-    hub: &HubRepo,
-    pushed: &mut PushedSet,
-    set_id: &str,
-    target_id: ObjectId,
-    batching: &Batching,
-    shared: &mut Shared<'_>,
-    extra_branches: &mut Vec<BranchPush>,
-    visiting: &mut HashSet<ObjectId>,
-) -> Result<(), PushError> {
-    if !visiting.insert(target_id) || is_commit_pushed(repo, pushed, &target_id)? {
-        return Ok(());
-    }
-
-    let target_commit = repo.read_commit(&target_id)?;
-    let target_branch = target_commit.branch.clone();
-    let recorded = pushed
-        .branches
-        .get(&target_branch)
-        .and_then(|state| state.commit);
-
-    let mut chain = Vec::new();
-    let mut seen_chain = HashSet::new();
-    let mut current = Some(target_id);
-    let mut fork_parent = None;
-    while let Some(id) = current {
-        if Some(id) == recorded || !seen_chain.insert(id) {
-            break;
-        }
-        let commit = repo.read_commit(&id)?;
-        if commit.branch != target_branch {
-            fork_parent = Some(id);
-            break;
-        }
-        current = commit.parent;
-        chain.push(repo.history_entry_for(id, commit)?);
-    }
-    chain.reverse();
-
-    if let Some(fork_id) = fork_parent
-        && !is_commit_pushed(repo, pushed, &fork_id)?
-    {
-        ensure_commit_pushed(
-            repo,
-            hub,
-            pushed,
-            set_id,
-            fork_id,
-            batching,
-            shared,
-            extra_branches,
-            visiting,
-        )?;
-    }
-
-    let mut sub_push = BranchPush {
-        set_id: set_id.to_string(),
-        branch: target_branch.clone(),
-        saves: 0,
-        commits: 0,
-        objects_stored: 0,
-        objects_known: 0,
-        objects_claimed: 0,
-        segments: 0,
-        lineage: 0,
-        samples: SamplesPush::default(),
-    };
-
-    // Upload any saves needed by `chain` that have not yet been sent for `target_branch`.
-    let mut sent: HashSet<ObjectId> = pushed
-        .branches
-        .get(&target_branch)
-        .into_iter()
-        .flat_map(|state| state.saves.iter().copied())
-        .collect();
-    let mut needed_saves = Vec::new();
-    for entry in &chain {
-        for (save_id, save) in &entry.saves {
-            if sent.insert(*save_id) {
-                needed_saves.push((*save_id, save.clone()));
-            }
-        }
-    }
-    let local_path = repo.root().to_string_lossy().into_owned();
-    for (chunk_idx, chunk) in needed_saves.chunks(batching.saves.max(1)).enumerate() {
-        shared.notify(PushProgress::Between)?;
-        let send_paths = chunk_idx == 0;
-        hub.push_saves(
-            set_id,
-            &target_branch,
-            chunk,
-            send_paths.then_some(local_path.as_str()),
-            None,
-        )?;
-        let ids: Vec<ObjectId> = chunk.iter().map(|(id, _)| *id).collect();
-        branch_state(pushed, &target_branch)
-            .saves
-            .extend_from_slice(&ids);
-        repo.write_pushed(set_id, pushed)?;
-        sub_push.saves += chunk.len();
-    }
-
-    let mut sub_run = Run::default();
-    for entry in &chain {
-        if let Some(mp) = entry.commit.merge_parent
-            && !is_commit_pushed(repo, pushed, &mp)?
-        {
-            if !sub_run.commits.items.is_empty() {
-                send_run(
-                    repo,
-                    hub,
-                    pushed,
-                    &mut sub_push,
-                    &std::mem::take(&mut sub_run),
-                    shared,
-                )?;
-            }
-            ensure_commit_pushed(
-                repo,
-                hub,
-                pushed,
-                set_id,
-                mp,
-                batching,
-                shared,
-                extra_branches,
-                visiting,
-            )?;
-        }
-        let (item, objects) = commit_item(repo, entry, &mut shared.leaves, batching)?;
-        if !sub_run.commits.fits(&item, objects.len(), batching) {
-            send_run(
-                repo,
-                hub,
-                pushed,
-                &mut sub_push,
-                &std::mem::take(&mut sub_run),
-                shared,
-            )?;
-        }
-        sub_run.add(item, objects);
-    }
-    if !sub_run.commits.items.is_empty() {
-        send_run(repo, hub, pushed, &mut sub_push, &sub_run, shared)?;
-    }
-
-    // Also upload lineage for the pushed merge-parent chain so deleted merged
-    // branches still get their Save and Commit objects linked on the hub.
-    let lineage_cursor = branch_state(pushed, &target_branch).lineage;
-    let start_idx = lineage_cursor
-        .and_then(|cursor| chain.iter().position(|e| e.id == cursor).map(|i| i + 1))
-        .unwrap_or(0);
-    let mut lineage_batch = LineageBatch::default();
-    for entry in &chain[start_idx..] {
-        let (mut item, listed) = commit_item(repo, entry, &mut shared.leaves, batching)?;
-        let lineage = lineage_of(entry);
-        item.lineage_objects = lineage.iter().map(|(id, _)| *id).collect();
-        if !lineage_batch.commits.fits(&item, listed.len(), batching) {
-            lineage_batch.flush(repo, hub, pushed, &mut sub_push, shared)?;
-        }
-        lineage_batch.commits.add(item, listed.len());
-        lineage_batch.objects.extend(lineage);
-        lineage_batch.last = Some(entry.id);
-    }
-    lineage_batch.flush(repo, hub, pushed, &mut sub_push, shared)?;
-
-    record_branch_push(extra_branches, sub_push);
-    Ok(())
-}
-
-/// The most time spans one `POST /segments` carries.
-const SEGMENTS_PER_POST: usize = 500;
-
-/// Sends the spans of the branch's set that end after `PushedBranch::segments_through`, then moves it, and returns how
-/// many it sent. Only once the hub holds a save of the branch, so the branch exists there.
 fn push_segments(
     repo: &Repo,
     hub: &HubRepo,
@@ -1302,7 +693,7 @@ fn push_segments(
 }
 
 /// The commit's own Save and its Commit object: what the hub links to the commit as its lineage.
-fn lineage_of(entry: &HistoryEntry) -> [(ObjectId, ObjectKind); 2] {
+pub(super) fn lineage_of(entry: &HistoryEntry) -> [(ObjectId, ObjectKind); 2] {
     [
         (entry.commit.save, ObjectKind::Save),
         (entry.id, ObjectKind::Commit),
@@ -1311,16 +702,16 @@ fn lineage_of(entry: &HistoryEntry) -> [(ObjectId, ObjectKind); 2] {
 
 /// Commits of the lineage phase waiting to be posted, with the two objects each names.
 #[derive(Default)]
-struct LineageBatch {
-    commits: CommitBatch,
-    objects: Objects,
-    last: Option<ObjectId>,
+pub(super) struct LineageBatch {
+    pub(super) commits: CommitBatch,
+    pub(super) objects: Objects,
+    pub(super) last: Option<ObjectId>,
 }
 
 impl LineageBatch {
     /// Asks which of the batch's objects the repo lacks, uploads those in packs, posts the commits again naming them,
     /// then moves the cursor past the batch. A failed step leaves the cursor, and the next push redoes the batch.
-    fn flush(
+    pub(super) fn flush(
         &mut self,
         repo: &Repo,
         hub: &HubRepo,
@@ -1390,25 +781,6 @@ fn push_lineage(
 
 /// The leaf ids of the samples the commit's own save references, listed once, in reference order. The commit's other
 /// covered saves are not asked: a commit stands for the state of its own save.
-fn sample_leaves(entry: &HistoryEntry) -> Vec<ObjectId> {
-    let own = entry
-        .saves
-        .iter()
-        .find(|(id, _)| *id == entry.commit.save)
-        .map(|(_, save)| save);
-    let mut seen = HashSet::new();
-    own.into_iter()
-        .flat_map(|save| &save.samples)
-        .filter_map(|sample| sample.object)
-        .filter(|object| seen.insert(*object))
-        .collect()
-}
-
-/// The second phase: each commit of the branch after `PushedBranch::samples`, oldest first, has its sample objects
-/// asked for (`missing`, which may link some without an upload), the rest uploaded in packs, then the cursor moved
-/// past it, after re-posting the commit so the hub links the samples that landed. A pack the hub refuses as over its
-/// storage cap ends the phase: the commits whose samples were complete are re-posted and passed, the commit being
-/// sent stays pending, and the hub's message is returned. Any other failure is an error.
 fn push_samples(
     repo: &Repo,
     hub: &HubRepo,
@@ -1527,7 +899,7 @@ impl SampleBatch {
 
 /// What a push keeps across its branches: the instance's upload limit, fetched once and only when something is
 /// missing, the leaf objects each save lists, and the observer the push reports to.
-struct Shared<'o> {
+pub(super) struct Shared<'o> {
     limit: Option<usize>,
     leaves: LeafObjects,
     observer: &'o mut dyn FnMut(PushProgress) -> ControlFlow<()>,
@@ -1543,7 +915,7 @@ impl<'o> Shared<'o> {
     }
 
     /// Tells the observer `progress`; its `Break` ends the push with [`PushError::Stopped`].
-    fn notify(&mut self, progress: PushProgress) -> Result<(), PushError> {
+    pub(super) fn notify(&mut self, progress: PushProgress) -> Result<(), PushError> {
         match (self.observer)(progress) {
             ControlFlow::Continue(()) => Ok(()),
             ControlFlow::Break(()) => Err(PushError::Stopped),
@@ -1564,7 +936,7 @@ impl<'o> Shared<'o> {
 /// Caps `saves` at `batching.commit_saves` (retaining the newest saves and always preserving
 /// `commit.save`) and `sample_objects` at `batching.sample_objects` so a single commit can never
 /// exceed the server's schema limits.
-fn commit_item(
+pub(super) fn commit_item(
     repo: &Repo,
     entry: &HistoryEntry,
     leaves: &mut LeafObjects,
@@ -1629,7 +1001,7 @@ fn commit_item(
 /// Sends one run: the objects the hub repo lacks, in packs, then the commits; records the run's last commit once the
 /// hub has it. When the hub refuses the commits for objects the repo does not hold, the run asks for the missing
 /// objects, uploads them and sends the commits once more, then gives up with the hub's message.
-fn send_run(
+pub(super) fn send_run(
     repo: &Repo,
     hub: &HubRepo,
     pushed: &mut PushedSet,
@@ -1680,6 +1052,6 @@ fn send_run(
     Ok(())
 }
 
-fn branch_state<'p>(pushed: &'p mut PushedSet, branch: &str) -> &'p mut PushedBranch {
+pub(super) fn branch_state<'p>(pushed: &'p mut PushedSet, branch: &str) -> &'p mut PushedBranch {
     pushed.branches.entry(branch.to_string()).or_default()
 }
