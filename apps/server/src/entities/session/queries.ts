@@ -7,7 +7,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  ne,
   not,
   type SQL,
   sql,
@@ -16,6 +15,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { positiveInt4 } from "../../lib/http.js";
 import { db, type Tx } from "../../db/index.js";
+import { sessionArchived } from "../../db/queries/session-archive.js";
 import {
   replaceSessionSamples,
   heldSampleObjects,
@@ -103,14 +103,6 @@ import { sessionSampleSchema } from "../../db/schema/samples.js";
 import { tracks, trackSchema } from "../../db/schema/tracks.js";
 import { sessionFilterSchema } from "./filters.js";
 
-/**
- * Whether a session's track is archived. A session has no archived state of
- * its own, and one with no track is never archived. A self-contained `EXISTS`
- * on `tracks`, so it also works where a query reads `sessions` with no joins
- * (`facetCounts`).
- */
-export const sessionArchived: SQL<boolean> = sql<boolean>`exists (select 1 from ${tracks} where ${tracks.id} = ${sessions.trackId} and ${tracks.archivedAt} is not null)`;
-
 /** A track's main session, named for a caller comparing its own tempo and key against a detected one. */
 export const mainSessionSchema = z.object({
   id: z.number(),
@@ -170,28 +162,12 @@ async function takesMainByDefault(
   return held == null;
 }
 
-/**
- * Clears a track's main so an incoming session can take it. A main at
- * `exceptFilepath` is left alone: that is the row an upsert is about to
- * write, not the one it replaces.
- */
-async function clearTrackMain(
-  tx: Tx,
-  trackId: number,
-  exceptFilepath?: string | null
-) {
+/** Clears a track's main so an incoming session can take it. */
+async function clearTrackMain(tx: Tx, trackId: number) {
   await tx
     .update(sessions)
     .set({ main: false })
-    .where(
-      and(
-        eq(sessions.main, true),
-        eq(sessions.trackId, trackId),
-        exceptFilepath != null
-          ? ne(sessions.localFilepath, exceptFilepath)
-          : undefined
-      )
-    );
+    .where(and(eq(sessions.main, true), eq(sessions.trackId, trackId)));
 }
 
 /**

@@ -41,8 +41,8 @@ export function repoArchiveRoutes(): Hono<AuthedEnv> {
     idParam(),
     async (c) => {
       const { id } = c.req.valid("param");
-      // The gate has resolved the repo, so it exists.
-      const name = (await repoName(id))!;
+      const name = await repoName(id);
+      if (!name) throw new HTTPException(404, { message: "Repo not found" });
 
       const tips = await mainTips(id);
       if (tips.length === 0) {

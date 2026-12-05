@@ -10,8 +10,10 @@ import {
   setEntityLabelsSchema,
 } from "../db/queries/labels.js";
 import {
+  assertTargetMovable,
   bulkMoveSchema,
   type MovableKind,
+  movedRowSchema,
   moveEntities,
   moveEntitySchema,
   movePreviewSchema,
@@ -41,8 +43,12 @@ import {
   validator,
 } from "../lib/http.js";
 import { log } from "../lib/log.js";
-import { gatedProject, gatedRole } from "../middleware/authorize-project.js";
-import { bulkMoveRateLimit } from "../middleware/rate-limit.js";
+import {
+  gatedProject,
+  gatedRole,
+  requireRole,
+} from "../middleware/authorize-project.js";
+import { bulkMoveRateLimit, moveRateLimit } from "../middleware/rate-limit.js";
 import {
   logArchives,
   logCreate,
@@ -105,8 +111,9 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
       })
     ),
     async (c) => {
-      const { projectId, selection, patch } = c.req.valid("json");
-      await m.assertWritable(patch, gatedProject(c));
+      const { selection, patch } = c.req.valid("json");
+      const projectId = gatedProject(c);
+      await m.assertWritable(patch, projectId);
       return respond(
         c,
         updatedCountSchema,
@@ -159,6 +166,8 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
       async (c) => {
         const { selection, targetProjectId } = c.req.valid("json");
         const sourceProjectId = gatedProject(c);
+        const actorId = c.get("user").id;
+        await assertTargetMovable(sourceProjectId, targetProjectId, actorId);
         const ids = await list.selectIds(sourceProjectId, selection);
         if (ids.length === 0) {
           return respond(c, movedCountSchema, {
@@ -173,7 +182,7 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
           ids,
           sourceProjectId,
           targetProjectId,
-          c.get("user").id
+          actorId
         );
         return respond(c, movedCountSchema, {
           moved: moved.ids.length,
@@ -198,6 +207,8 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
       async (c) => {
         const { selection, targetProjectId } = c.req.valid("json");
         const sourceProjectId = gatedProject(c);
+        const actorId = c.get("user").id;
+        await assertTargetMovable(sourceProjectId, targetProjectId, actorId);
         const ids = await list.selectIds(sourceProjectId, selection);
         const droppedFields =
           ids.length === 0
@@ -207,7 +218,7 @@ export function genericBulkRoutes(m: EntityModule): Hono<AuthedEnv> {
                 ids,
                 sourceProjectId,
                 targetProjectId,
-                c.get("user").id
+                actorId
               );
         return respond(c, movePreviewSchema, { droppedFields });
       }
@@ -408,6 +419,7 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
       404
     ),
     idParam(),
+    requireRole(m.deleteRole ?? "editor"),
     async (c) => {
       const deleted = await m.remove(c.req.valid("param").id);
       if (m.recordsDelete) {
@@ -446,7 +458,40 @@ export function genericRoutes(m: EntityModule): Hono<AuthedEnv> {
   }
 
   if (m.move) {
+    const move = m.move;
     const kind = m.kind as MovableKind;
+    const movedSchema = movedRowSchema(m.schemas.row);
+
+    app.on("POST", "/:id/move", moveRateLimit);
+
+    app.post(
+      "/:id/move",
+      describe(
+        `Move a ${one} into another project. Exclusive child rows and assets ` +
+          "follow it; shared links stay behind. Custom values carry onto the " +
+          "target's field of the same name and type; `droppedFields` names " +
+          "the rest. A priority level the target's scale has no level of " +
+          "that name for becomes the target's default, listed in " +
+          "`priorityFallbacks`. The caller must be an editor in both projects.",
+        { schema: movedSchema, description: `${m.label} moved` },
+        400,
+        403,
+        404
+      ),
+      idParam(),
+      validator("json", moveEntitySchema),
+      async (c) =>
+        respond(
+          c,
+          movedSchema,
+          await move(
+            c.req.valid("param").id,
+            c.req.valid("json").projectId,
+            c.get("user").id
+          )
+        )
+    );
+
     app.post(
       "/:id/move/preview",
       describe(

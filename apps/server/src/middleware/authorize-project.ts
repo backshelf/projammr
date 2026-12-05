@@ -5,6 +5,7 @@ import type { AuthType } from "../auth.js";
 import {
   isInstanceAdmin,
   requireMembership,
+  roleSatisfies,
   type MemberRole,
   type Scope,
 } from "../db/queries/authorization.js";
@@ -43,6 +44,22 @@ export function gatedRole(c: {
     });
   }
   return role;
+}
+
+/**
+ * Co-located route-level role check for routes that require a higher project
+ * role than the mount's default (`viewer` for reads, `editor` for writes).
+ * Assumes `authorizeProject` has already populated `role` on the context.
+ */
+export function requireRole(minRole: MemberRole) {
+  return createMiddleware<{ Variables: AuthType }>(async (c, next) => {
+    if (!roleSatisfies(gatedRole(c), minRole)) {
+      throw new HTTPException(403, {
+        message: `Requires project role: ${minRole}`,
+      });
+    }
+    return next();
+  });
 }
 
 /**

@@ -83,7 +83,6 @@ import {
   columnsFilterQuery,
   tracksArtistsTextSql,
 } from "../../db/queries/search-match.js";
-import type { SharelinkTrack } from "../../db/queries/sharelinks.js";
 import {
   getTrackRelationEdges,
   getTrackRelationEdgesBatch,
@@ -134,7 +133,6 @@ import {
   type NewTrack,
   type Track,
   trackAudioLazyColumns,
-  sharedTrackAudioColumns,
   trackAudios,
   trackAudioWithAssetSchema,
   trackRelations,
@@ -142,7 +140,6 @@ import {
   trackSchema,
 } from "../../db/schema/tracks.js";
 import { removeStoredFile } from "../../lib/storage.js";
-import { nullsToUndefined } from "../../lib/utils.js";
 import {
   type RelationFilter,
   relationFilterSchema,
@@ -307,55 +304,10 @@ export async function getTrackSessions(trackId: number): Promise<Session[]> {
   });
 }
 
-/**
- * The project each of a set of track ids belongs to, in one statement. Ids that
- * name no track are absent from the map, so it can be smaller than the input —
- * the caller checks the ids it cares about separately.
- */
-export async function projectsByTrackId(
-  trackIds: number[]
-): Promise<Map<number, number>> {
-  if (trackIds.length === 0) return new Map();
-  const rows = await db
-    .select({ id: tracks.id, projectId: tracks.projectId })
-    .from(tracks)
-    .where(inArray(tracks.id, trackIds));
-  return new Map(rows.map((row) => [row.id, row.projectId]));
-}
-
 /** A track with everything its page reads. */
 export const trackDetailSchema = withArtwork(getTrackSchema);
 
 export type TrackDetail = z.infer<typeof trackDetailSchema>;
-
-export async function getSharelinkTrack(
-  trackId: number
-): Promise<SharelinkTrack> {
-  // A standalone track share has nothing to order against — `position` only
-  // means something inside a collection, which `getSharelinkTracksInCollection`
-  // handles separately.
-  const [result] = await db
-    .select({
-      id: tracks.id,
-      title: tracks.title,
-      trackAudio: {
-        ...sharedTrackAudioColumns(),
-        ...{
-          name: assets.name,
-          type: assets.type,
-          size: assets.size,
-          assetPath: assets.assetPath,
-        },
-      },
-    })
-    .from(tracks)
-    .leftJoin(trackAudios, eq(trackAudios.trackId, tracks.id))
-    .leftJoin(assets, eq(trackAudios.assetId, assets.id))
-    .where(and(eq(trackAudios.isPrimary, true), eq(tracks.id, trackId)));
-  if (!result) throw new HTTPException(404);
-
-  return nullsToUndefined(result);
-}
 
 async function trackStudioSummary(
   trackSessions: Session[]
@@ -1038,15 +990,19 @@ export async function getTracksPage(
   const where = whereExcept();
 
   // A collection is an ordered tracklist, so its own page defaults to track
-  // order rather than the recency default the unscoped listing uses.
-  const collectionNumberSql = sql`(select ${collectionTracks.trackNumber} from ${collectionTracks} where ${collectionTracks.trackId} = ${tracks.id} and ${collectionTracks.collectionId} = ${query.collection})`;
-  const defaultOrderKey =
-    query.collection != null ? collectionNumberSql : tracks.updatedAt;
+  // order rather than the recency default the unscoped listing uses. Outside a
+  // collection filter, `sort=trackNumber` has no collection to read from and
+  // falls back to the default order instead of binding `undefined`.
+  const collectionNumberSql =
+    query.collection != null
+      ? sql`(select ${collectionTracks.trackNumber} from ${collectionTracks} where ${collectionTracks.trackId} = ${tracks.id} and ${collectionTracks.collectionId} = ${query.collection})`
+      : null;
+  const defaultOrderKey = collectionNumberSql ?? tracks.updatedAt;
   const fieldSort = sort ? fields.sort(sort.key) : undefined;
   const orderKey = sort
     ? (fieldSort?.order ??
       (sort.key === "trackNumber"
-        ? collectionNumberSql
+        ? (collectionNumberSql ?? defaultOrderKey)
         : trackSortColumns[sort.key as keyof typeof trackSortColumns]))
     : defaultOrderKey;
   const group = query.groupBy

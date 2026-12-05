@@ -3,11 +3,6 @@ import { z } from "zod";
 import type { AuthedEnv } from "../../auth.js";
 import { assertInProject } from "../../db/queries/authorization.js";
 import {
-  movedRowSchema,
-  moveEntitySchema,
-  moveTrackToProject,
-} from "../../db/queries/move.js";
-import {
   candidateAudioSchema,
   getCandidateAudios,
   getTrackAudios,
@@ -26,7 +21,6 @@ import { assets } from "../../db/schema/assets.js";
 import { sessionSchema } from "../../db/schema/sessions.js";
 import {
   trackRelationSchema,
-  trackSchema,
   tracks as tracksTable,
 } from "../../db/schema/tracks.js";
 import {
@@ -37,7 +31,6 @@ import {
   validator,
 } from "../../lib/http.js";
 import { gatedProject } from "../../middleware/authorize-project.js";
-import { moveRateLimit } from "../../middleware/rate-limit.js";
 import { entityTag } from "../shared.js";
 import { track } from "./index.js";
 import {
@@ -52,7 +45,6 @@ const app = new Hono<AuthedEnv>();
 
 const sessionsSchema = z.array(sessionSchema);
 const candidateAudiosSchema = z.array(candidateAudioSchema);
-const movedTrackSchema = movedRowSchema(trackSchema);
 
 app.get(
   "/:id/attachments",
@@ -207,36 +199,6 @@ app.delete(
     await deleteTrackRelation(id, relationId, c.get("user").id);
     return c.body(null, 204);
   }
-);
-
-app.on("POST", "/:id/move", moveRateLimit);
-
-app.post(
-  "/:id/move",
-  describe(
-    "Move a track into another project. Its sessions, audios and the " +
-      "assets nothing else in the source project references go with it; " +
-      "what it shared stays behind, unlinked. Custom values carry onto the " +
-      "target's field of the same name and type; `droppedFields` names the " +
-      "rest. A priority level the target's scale has no level of that name " +
-      "for becomes the target's default, listed in `priorityFallbacks`. " +
-      "The caller must be an editor in both projects.",
-    { schema: movedTrackSchema, description: "Track moved" },
-    400,
-    404
-  ),
-  idParam(),
-  validator("json", moveEntitySchema),
-  async (c) =>
-    respond(
-      c,
-      movedTrackSchema,
-      await moveTrackToProject(
-        c.req.valid("param").id,
-        c.req.valid("json").projectId,
-        c.get("user").id
-      )
-    )
 );
 
 export default app;

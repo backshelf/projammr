@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
-import type { ZodType } from "zod";
+import type { ZodObject, ZodType } from "zod";
 import { db, type Tx } from "../db/index.js";
 import { recordActivityDiffs } from "../db/queries/activity.js";
 import {
@@ -118,7 +118,7 @@ type EntitySpec<Row extends EntityRow, Create, Edit> = Omit<
    * functions take, so a body that parses is a body they accept.
    */
   schemas: {
-    row: ZodType;
+    row: ZodObject;
     detail: ZodType;
     create: ZodType<Create>;
     edit: ZodType<Edit>;

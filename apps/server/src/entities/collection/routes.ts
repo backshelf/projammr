@@ -2,18 +2,12 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthedEnv } from "../../auth.js";
 import { assertInProject } from "../../db/queries/authorization.js";
-import {
-  moveCollectionToProject,
-  movedRowSchema,
-  moveEntitySchema,
-} from "../../db/queries/move.js";
 import { calculateStatus } from "../../db/queries/statuses.js";
 import {
   getCollectionAudioSummary,
   getCollectionRuntimeMs,
-} from "../../db/queries/track-audios.js";
+} from "../../db/queries/collection-audio-summary.js";
 import {
-  collectionSchema,
   collectionTrackSchema,
   newCollectionTrackSchema,
 } from "../../db/schema/collections.js";
@@ -26,7 +20,6 @@ import {
   validator,
 } from "../../lib/http.js";
 import { gatedProject } from "../../middleware/authorize-project.js";
-import { moveRateLimit } from "../../middleware/rate-limit.js";
 import { entityTag } from "../shared.js";
 import { collection } from "./index.js";
 import {
@@ -49,8 +42,6 @@ import {
 const { describe, describeRaw } = describer(entityTag(collection));
 
 const app = new Hono<AuthedEnv>();
-
-const movedCollectionSchema = movedRowSchema(collectionSchema);
 
 const collectionLoudnessSchema = z.object({
   min: z.number(),
@@ -270,7 +261,7 @@ app.post(
         trackId,
         c.req.valid("param").id,
         c.get("user").id,
-        trackNumber || undefined
+        trackNumber ?? undefined
       )
     );
   }
@@ -315,37 +306,6 @@ app.get(
       await getCollectionPrimaryAudios(
         c.req.valid("param").id,
         c.req.valid("query").version
-      )
-    )
-);
-
-app.on("POST", "/:id/move", moveRateLimit);
-
-app.post(
-  "/:id/move",
-  describe(
-    "Move a collection into another project. The tracks no other " +
-      "collection in the source project holds move with it. A shared track stays " +
-      "and is dropped from the collection. Custom values, the moving " +
-      "tracks' included, carry onto the target's field of the same name " +
-      "and type; `droppedFields` names the rest. A priority level the " +
-      "target's scale has no level of that name for becomes the target's " +
-      "default, listed in `priorityFallbacks`. The caller must be an " +
-      "editor in both projects.",
-    { schema: movedCollectionSchema, description: "Collection moved" },
-    400,
-    404
-  ),
-  idParam(),
-  validator("json", moveEntitySchema),
-  async (c) =>
-    respond(
-      c,
-      movedCollectionSchema,
-      await moveCollectionToProject(
-        c.req.valid("param").id,
-        c.req.valid("json").projectId,
-        c.get("user").id
       )
     )
 );

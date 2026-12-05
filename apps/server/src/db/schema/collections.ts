@@ -16,6 +16,7 @@ import {
   createUpdateSchema,
 } from "drizzle-orm/zod";
 import { z } from "zod";
+import { positiveInt4 } from "../../lib/http.js";
 import {
   type BlockDocument,
   baseSchema,
@@ -114,4 +115,10 @@ export const collectionTracks = pgTable(
 );
 
 export const collectionTrackSchema = createSelectSchema(collectionTracks);
-export const newCollectionTrackSchema = createInsertSchema(collectionTracks);
+export const newCollectionTrackSchema = createInsertSchema(
+  collectionTracks
+).extend({
+  collectionId: positiveInt4,
+  trackId: positiveInt4,
+  trackNumber: positiveInt4.nullable().optional(),
+});

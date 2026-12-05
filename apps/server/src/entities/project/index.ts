@@ -37,32 +37,17 @@ const attachments: AttachmentJoin = {
 };
 
 /**
- * Project deletion is owner-only; changing or removing members is admin-only.
- * Everything else follows the default read/write split.
+ * Mount-level role floor for `/projects/*`: reads default to `viewer` and
+ * writes default to `editor`. Elevated role requirements (`admin` for invites
+ * list, member writes and audio backfill; `owner` for project deletion and
+ * ownership transfer) are enforced via co-located `requireRole(...)`
+ * middleware on each route. Only `POST /:id/leave` lowers the write floor so a
+ * viewer can leave their own membership.
  */
 function policy(c: Context): MemberRole | undefined {
-  // Who may create an invite is the project's own setting, from editors up
-  // to the owner alone, so the gate lets the lowest of those through and
-  // `createInvite` holds the rest. Listing invites exposes email addresses,
-  // so it stays admin-only; the member list stays viewer-readable, and every
-  // member write is admin-only.
-  if (/\/invites(\/|$)/.test(c.req.path)) {
-    return c.req.method === "POST" ? "editor" : "admin";
+  if (c.req.method === "POST" && /\/projects\/\d+\/leave$/.test(c.req.path)) {
+    return "viewer";
   }
-  if (c.req.method !== "GET" && /\/members(\/|$)/.test(c.req.path)) {
-    return "admin";
-  }
-  // Ending one's own membership is not member management: every member may
-  // walk away, including a viewer who cannot otherwise write.
-  if (c.req.method === "POST" && /\/leave$/.test(c.req.path)) return "viewer";
-  if (c.req.method === "DELETE" && /\/projects\/\d+$/.test(c.req.path)) {
-    return project.deleteRole;
-  }
-  if (c.req.method === "POST" && /\/transfer-ownership$/.test(c.req.path)) {
-    return "owner";
-  }
-  // A backfill spends real server time on every audio file in the project.
-  if (/\/audio-backfill$/.test(c.req.path)) return "admin";
   return undefined;
 }
 

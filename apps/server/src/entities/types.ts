@@ -1,6 +1,6 @@
 import type { SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import type { ZodType } from "zod";
+import type { ZodObject, ZodType } from "zod";
 import type { Tx } from "../db/index.js";
 import type {
   MemberRole,
@@ -228,7 +228,7 @@ export interface EntityModule extends CommentTarget {
   resolveRoute?: ProjectIdResolver;
 
   schemas: {
-    row: ZodType;
+    row: ZodObject;
     detail: ZodType;
     create: ZodType;
     edit: ZodType;

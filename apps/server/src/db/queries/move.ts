@@ -1246,6 +1246,28 @@ export const movePreviewSchema = z.object({
 });
 
 /**
+ * Target-project move guards: the caller is an editor in the target project
+ * and the target differs from the source. Shared by {@link assertMovable} and
+ * empty-selection checks on bulk move routes so invalid targets always fail
+ * consistently even when a selection matches zero rows.
+ */
+export async function assertTargetMovable(
+  sourceProjectId: number,
+  targetProjectId: number,
+  actorId: string
+): Promise<void> {
+  if (!(await isMemberAtLeast(actorId, targetProjectId, "editor"))) {
+    throw new HTTPException(403, { message: "Requires project role: editor" });
+  }
+
+  if (sourceProjectId === targetProjectId) {
+    throw new HTTPException(400, {
+      message: "Already in that project",
+    });
+  }
+}
+
+/**
  * The guards every move and move preview passes: the ids sit in the source
  * project, the caller is an editor in the target, and the target is another
  * project.
@@ -1258,16 +1280,7 @@ async function assertMovable(
   actorId: string
 ) {
   await ENTITIES[kind].assertInProject(ids, sourceProjectId);
-
-  if (!(await isMemberAtLeast(actorId, targetProjectId, "editor"))) {
-    throw new HTTPException(403, { message: "Requires project role: editor" });
-  }
-
-  if (sourceProjectId === targetProjectId) {
-    throw new HTTPException(400, {
-      message: "Already in that project",
-    });
-  }
+  await assertTargetMovable(sourceProjectId, targetProjectId, actorId);
 }
 
 /**

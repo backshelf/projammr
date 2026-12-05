@@ -43,6 +43,7 @@ import {
   linkLabelsInProject,
 } from "../../db/queries/labels.js";
 import { cleanupDeletedEntities } from "../../db/queries/polymorphic-cleanup.js";
+import { isUniqueViolation } from "../../db/unique-violation.js";
 import {
   type BulkSelection,
   deleteSelected,
@@ -75,7 +76,6 @@ import {
 } from "../../db/queries/priority-levels.js";
 import { columnsFilterQuery } from "../../db/queries/search-match.js";
 import { projectPolicy } from "../../db/queries/project-policy.js";
-import type { SharelinkTrack } from "../../db/queries/sharelinks.js";
 import {
   audioOwnersForTracks,
   audioOwnerSchema,
@@ -100,13 +100,7 @@ import {
   priorityLevelSchema,
 } from "../../db/schema/priority-levels.js";
 import { statuses, statusSchema } from "../../db/schema/statuses.js";
-import {
-  sharedTrackAudioColumns,
-  trackAudios,
-  tracks,
-  trackSchema,
-} from "../../db/schema/tracks.js";
-import { nullsToUndefined } from "../../lib/utils.js";
+import { trackAudios, tracks, trackSchema } from "../../db/schema/tracks.js";
 import { collectionFilterSchema } from "./filters.js";
 
 /** A track as a collection's tracklist carries it, without its documents. */
@@ -211,39 +205,6 @@ export const tracksInCollectionSchema = z.array(
 export type TrackInCollection = z.infer<
   typeof tracksInCollectionSchema
 >[number];
-
-export async function getSharelinkTracksInCollection(
-  collectionId: number
-): Promise<SharelinkTrack[]> {
-  const preLinks = await db
-    .select({
-      id: tracks.id,
-      title: tracks.title,
-      position: collectionTracks.trackNumber,
-      trackAudio: {
-        ...sharedTrackAudioColumns(),
-        ...{
-          name: assets.name,
-          type: assets.type,
-          size: assets.size,
-          assetPath: assets.assetPath,
-        },
-      },
-    })
-    .from(tracks)
-    .leftJoin(collectionTracks, eq(tracks.id, collectionTracks.trackId))
-    .leftJoin(collections, eq(collections.id, collectionTracks.collectionId))
-    .leftJoin(
-      trackAudios,
-      and(eq(tracks.id, trackAudios.trackId), eq(trackAudios.isPrimary, true))
-    )
-    .leftJoin(assets, eq(trackAudios.assetId, assets.id))
-    .leftJoin(statuses, eq(tracks.statusId, statuses.id))
-    .where(and(eq(collections.id, collectionId)))
-    .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
-
-  return preLinks.map((pre) => nullsToUndefined(pre));
-}
 
 export async function getTracksInCollection(
   collectionId: number
@@ -392,37 +353,22 @@ async function orderedTitles(
     .map((m) => titleById.get(m.trackId) ?? "");
 }
 
-/** A collection's current tracklist, as titles in track-number order. */
-async function collectionTrackTitles(
-  exec: Executor,
-  collectionId: number
-): Promise<string[]> {
-  const memberships = await exec
-    .select({
-      trackId: collectionTracks.trackId,
-      trackNumber: collectionTracks.trackNumber,
-    })
-    .from(collectionTracks)
-    .where(eq(collectionTracks.collectionId, collectionId));
-  return orderedTitles(exec, memberships);
-}
-
-/** Logs a collection's tracklist moving from `before` to its current state. */
-async function logTracklistChange(
-  collectionId: number,
-  field: "tracks" | "trackOrder",
-  before: string[],
-  actorId: string
-): Promise<void> {
-  await recordActivity({
-    projectId: await collectionProjectId(db, collectionId),
-    entityType: "collection",
-    entityId: collectionId,
-    userId: actorId,
-    action: "updated",
-    before: { [field]: before },
-    after: { [field]: await collectionTrackTitles(db, collectionId) },
-  });
+/**
+ * Locks the collection row (`FOR NO KEY UPDATE`) and its current tracklist
+ * memberships (`FOR UPDATE`), returning the project id and locked memberships.
+ * Holding the collection row serializes concurrent inserts even when the
+ * collection is empty, in the same `collections -> collection_tracks` order
+ * used by cross-project moves.
+ */
+async function lockCollectionTracklist(tx: Tx, collectionId: number) {
+  const [row] = await tx
+    .select({ projectId: collections.projectId })
+    .from(collections)
+    .where(eq(collections.id, collectionId))
+    .for("no key update");
+  if (!row) throw new HTTPException(404, { message: "Collection not found" });
+  const memberships = await lockTrackNumbers(tx, collectionId);
+  return { projectId: row.projectId, memberships };
 }
 
 export async function addTrackToCollection(
@@ -431,21 +377,76 @@ export async function addTrackToCollection(
   actorId: string,
   trackNumber?: number
 ): Promise<typeof collectionTracks.$inferSelect> {
-  const before = await collectionTrackTitles(db, collectionId);
+  const { projectId, before, after, result } = await db.transaction(
+    async (tx) => {
+      const { projectId, memberships } = await lockCollectionTracklist(
+        tx,
+        collectionId
+      );
 
-  const [result] = await db
-    .insert(collectionTracks)
-    .values({ trackId, collectionId, trackNumber })
-    .onConflictDoNothing()
-    .returning();
+      if (memberships.some((m) => m.trackId === trackId)) {
+        throw new HTTPException(409, {
+          message: "That track is already in this collection",
+        });
+      }
+      if (
+        trackNumber != null &&
+        memberships.some((m) => m.trackNumber === trackNumber)
+      ) {
+        throw new HTTPException(409, {
+          message: `Track number ${trackNumber} is already taken in this collection`,
+        });
+      }
 
-  if (!result) {
-    throw new HTTPException(409, {
-      message: "That track is already in this collection",
-    });
-  }
+      const before = await orderedTitles(tx, memberships);
 
-  await logTracklistChange(collectionId, "tracks", before, actorId);
+      let result: typeof collectionTracks.$inferSelect | undefined;
+      try {
+        [result] = await tx
+          .insert(collectionTracks)
+          .values({
+            trackId,
+            collectionId,
+            trackNumber: trackNumber ?? null,
+          })
+          .returning();
+      } catch (err) {
+        if (isUniqueViolation(err, "dedupe_track_numbers")) {
+          throw new HTTPException(409, {
+            message: `Track number ${trackNumber} is already taken in this collection`,
+          });
+        }
+        if (isUniqueViolation(err)) {
+          throw new HTTPException(409, {
+            message: "That track is already in this collection",
+          });
+        }
+        throw err;
+      }
+
+      if (!result) {
+        throw new HTTPException(409, {
+          message: "That track is already in this collection",
+        });
+      }
+
+      const after = await orderedTitles(tx, [
+        ...memberships,
+        { trackId: result.trackId, trackNumber: result.trackNumber },
+      ]);
+      return { projectId, before, after, result };
+    }
+  );
+
+  await recordActivity({
+    projectId,
+    entityType: "collection",
+    entityId: collectionId,
+    userId: actorId,
+    action: "updated",
+    before: { tracks: before },
+    after: { tracks: after },
+  });
   return result;
 }
 
@@ -468,16 +469,43 @@ export async function bulkAddTracksToCollection(
 ): Promise<{ added: number }> {
   if (trackIds.length === 0) return { added: 0 };
 
-  const before = await collectionTrackTitles(db, collectionId);
+  const { projectId, before, after, added } = await db.transaction(
+    async (tx) => {
+      const { projectId, memberships } = await lockCollectionTracklist(
+        tx,
+        collectionId
+      );
+      const before = await orderedTitles(tx, memberships);
 
-  const inserted = await db
-    .insert(collectionTracks)
-    .values(trackIds.map((trackId) => ({ collectionId, trackId })))
-    .onConflictDoNothing()
-    .returning({ trackId: collectionTracks.trackId });
+      const inserted = await tx
+        .insert(collectionTracks)
+        .values(trackIds.map((trackId) => ({ collectionId, trackId })))
+        .onConflictDoNothing()
+        .returning({
+          trackId: collectionTracks.trackId,
+          trackNumber: collectionTracks.trackNumber,
+        });
 
-  await logTracklistChange(collectionId, "tracks", before, actorId);
-  return { added: inserted.length };
+      const after =
+        inserted.length === 0
+          ? before
+          : await orderedTitles(tx, [...memberships, ...inserted]);
+      return { projectId, before, after, added: inserted.length };
+    }
+  );
+
+  if (added > 0) {
+    await recordActivity({
+      projectId,
+      entityType: "collection",
+      entityId: collectionId,
+      userId: actorId,
+      action: "updated",
+      before: { tracks: before },
+      after: { tracks: after },
+    });
+  }
+  return { added };
 }
 
 export async function removeTrackFromCollection(
@@ -485,22 +513,46 @@ export async function removeTrackFromCollection(
   trackId: number,
   actorId: string
 ): Promise<typeof collectionTracks.$inferSelect> {
-  const before = await collectionTrackTitles(db, collectionId);
+  const { projectId, before, after, result } = await db.transaction(
+    async (tx) => {
+      const { projectId, memberships } = await lockCollectionTracklist(
+        tx,
+        collectionId
+      );
+      const before = await orderedTitles(tx, memberships);
 
-  const [result] = await db
-    .delete(collectionTracks)
-    .where(
-      and(
-        eq(collectionTracks.collectionId, collectionId),
-        eq(collectionTracks.trackId, trackId)
-      )
-    )
-    .returning();
+      const [result] = await tx
+        .delete(collectionTracks)
+        .where(
+          and(
+            eq(collectionTracks.collectionId, collectionId),
+            eq(collectionTracks.trackId, trackId)
+          )
+        )
+        .returning();
 
-  if (!result)
-    throw new HTTPException(404, { message: "Track not found in collection" });
+      if (!result)
+        throw new HTTPException(404, {
+          message: "Track not found in collection",
+        });
 
-  await logTracklistChange(collectionId, "tracks", before, actorId);
+      const after = await orderedTitles(
+        tx,
+        memberships.filter((m) => m.trackId !== trackId)
+      );
+      return { projectId, before, after, result };
+    }
+  );
+
+  await recordActivity({
+    projectId,
+    entityType: "collection",
+    entityId: collectionId,
+    userId: actorId,
+    action: "updated",
+    before: { tracks: before },
+    after: { tracks: after },
+  });
   return result;
 }
 
