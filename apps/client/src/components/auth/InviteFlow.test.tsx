@@ -29,10 +29,12 @@ mock.module("@/lib/server-data", () => ({
   }),
 }));
 
-const signedOut = { kind: "anonymous" };
+import { sessionUser, type SessionState } from "@/lib/session-state";
+
+let currentSession: SessionState = { kind: "signed-out" };
 mock.module("@/lib/session", () => ({
-  getCachedSession: async () => signedOut,
-  sessionUser: () => null,
+  getCachedSession: async () => currentSession,
+  sessionUser,
 }));
 
 mock.module("next/navigation", () => ({
@@ -45,7 +47,10 @@ const { SignInPrompt } = await import("./SignInPrompt");
 const { default: InvitePage } =
   await import("../../app/(app)/invite/[token]/page");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  currentSession = { kind: "signed-out" };
+});
 
 const renderFlow = (signedIn: boolean) =>
   render(
@@ -109,5 +114,49 @@ describe("the invite page", () => {
     });
 
     expect((page as React.ReactElement).type).toBe(SignInPrompt);
+  });
+
+  it("treats an anonymous share-page guest session as signed out", async () => {
+    currentSession = {
+      kind: "guest",
+      user: {
+        id: "guest-1",
+        name: "Guest",
+        email: "guest@anonymous.local",
+        isAnonymous: true,
+      } as Extract<SessionState, { kind: "guest" }>["user"],
+      session: { id: "sess-1" } as Extract<
+        SessionState,
+        { kind: "guest" }
+      >["session"],
+    };
+
+    await renderPage();
+
+    expect(tabNames()).toEqual(["Register", "Sign in"]);
+    expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
+  });
+
+  it("shows the Accept invite button for a signed-in member session", async () => {
+    currentSession = {
+      kind: "member",
+      user: {
+        id: "user-1",
+        name: "Grace",
+        email: "grace@example.com",
+        isAnonymous: false,
+      } as Extract<SessionState, { kind: "member" }>["user"],
+      session: { id: "sess-2" } as Extract<
+        SessionState,
+        { kind: "member" }
+      >["session"],
+    };
+
+    await renderPage();
+
+    expect(
+      screen.getByRole("button", { name: "Accept invite" })
+    ).not.toBeNull();
+    expect(tabNames()).toEqual([]);
   });
 });
