@@ -40,8 +40,8 @@ Marketing pages (`src/pages/`), each rendered in `src/layouts/SiteLayout.astro` 
 
 - `/`: the landing page, set as a save-to-save diff: a masthead with a diff of two saves, one hunk per pillar of the
   product (each proved by real gear or a screenshot), the plans and a close.
-- `/dit/`: the dit page, which replaced `/scanner/`: what the menu bar app records, its bounces, backfill and
-  updates, and "Download dit for Mac" (`DitDownload.astro`, from `DIT_DOWNLOAD`), lit by the `mono` cover. The
+- `/dit/`: the dit page, which replaced `/scanner/`: what the desktop app records, its bounces, backfill and
+  updates, and the three-platform download list (`DitDownload.astro`, from `DIT_DOWNLOADS`), lit by the `mono` cover. The
   download is in the header and the close, and the nav, the landing page's calls to action and the 404 page link here.
 - `/features/listening/`, `/features/writing/`, `/features/collaboration/`: one pillar each, a level deeper than its
   hunk on the landing page.
@@ -88,9 +88,10 @@ Docs (`src/content/docs/docs/`), one flat directory per sidebar group in `astro.
 
 ## Where the site's facts live
 
-- `src/site.ts`: `SITE` (`name`, `origin`, `basePath`, `url`, `repository`, `license`) and `DIT_DOWNLOAD` (`label`, `requirements`, the
-  Gatekeeper line, and `href`: `SITE.repository` + `/releases/latest/download/dit-macos-arm64.dmg`, the dmg the
-  release workflow attaches to every release, behind GitHub's `latest` redirect so the link needs no version).
+- `src/site.ts`: `SITE` (`name`, `origin`, `basePath`, `url`, `repository`, `license`) and `DIT_DOWNLOADS` (three-platform
+  release installer entries for macOS `dit-macos-arm64.dmg`, Windows `dit-windows-x64-setup.exe`, and Linux
+  `dit-linux-x64.AppImage` + `dit-linux-x64.deb`, behind GitHub's `latest` redirect so the links need no version,
+  held to `.github/workflows/release.yml` by `test/dit-downloads.test.ts`).
   `SITE.url` (`https://backshelf.github.io/projammr`) splits into `SITE.origin` (`site`) and `SITE.basePath` (`base`)
   in `astro.config.ts`, so every canonical URL, `og:url`, internal route and the sitemap carry the subpath.
 - `src/nav.ts`: `PRIMARY_NAV` (the header's links, on marketing pages and, through the `SocialIcons` override, in

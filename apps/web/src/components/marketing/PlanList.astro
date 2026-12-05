@@ -10,13 +10,13 @@ import Action from "@/components/marketing/Action.astro";
 import { formatPrice, PLANS, PRICE_CURRENCY } from "@/data/pricing";
 
 const COLUMNS =
-  "grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_12rem] items-baseline gap-x-6";
+  "grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(12rem,auto)] items-baseline gap-x-6";
 ---
 
 <div>
   <div
     aria-hidden="true"
-    class:list={[COLUMNS, LABEL, "pb-3 text-ink-soft phone:hidden"]}
+    class:list={[COLUMNS, LABEL, "pb-3 text-ink-soft stack:hidden"]}
   >
     <span>Plan</span>
     <span>A month</span>
@@ -29,34 +29,34 @@ const COLUMNS =
       <li
         class:list={[
           COLUMNS,
-          "gap-y-4 border-t border-rule py-6 phone:grid-cols-2",
+          "gap-y-4 border-t border-rule py-6 stack:grid-cols-2",
         ]}
       >
-        <span class="flex flex-col gap-1 phone:col-span-2">
+        <span class="flex flex-col gap-1 stack:col-span-2">
           <span class="text-lead text-ink">{plan.name}</span>
           <span class="text-small text-ink-soft">{plan.host}</span>
         </span>
         <span class="flex flex-col gap-1">
-          <span class:list={[LABEL, "hidden text-ink-soft phone:block"]}>
+          <span class:list={[LABEL, "hidden text-ink-soft stack:block"]}>
             A month
           </span>
           <span class="text-section leading-none text-ink tabular-nums">
             {formatPrice(plan)}
           </span>
         </span>
-        <span class="flex flex-col gap-1 phone:col-span-2 phone:row-start-3">
-          <span class:list={[LABEL, "hidden text-ink-soft phone:block"]}>
+        <span class="flex flex-col gap-1 stack:col-span-2 stack:row-start-3">
+          <span class:list={[LABEL, "hidden text-ink-soft stack:block"]}>
             Storage
           </span>
           <span class="text-body text-ink">{plan.storage}</span>
         </span>
         <span class="flex flex-col gap-1">
-          <span class:list={[LABEL, "hidden text-ink-soft phone:block"]}>
+          <span class:list={[LABEL, "hidden text-ink-soft stack:block"]}>
             Members
           </span>
           <span class="text-body text-ink">{plan.members}</span>
         </span>
-        <span class="justify-self-end phone:col-span-2 phone:justify-self-start">
+        <span class="justify-self-end stack:col-span-2 stack:justify-self-start">
           <Action
             href={plan.href}
             variant={plan.monthly === 0 ? "primary" : "ghost"}

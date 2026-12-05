@@ -16,16 +16,16 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
 
 <SiteLayout
   title="dit"
-  description="A menu bar app for the Mac you make music on: it records every save of an Ableton Live set and sends the history to your Projammr server."
+  description="A desktop app for macOS, Windows and Linux: it records every save of an Ableton Live set and sends the history to your Projammr server."
   art={coverArt("mono")}
 >
   <MastheadArt slot="atmosphere" cover="mono" />
 
   <PageHead
     title="Every save of your set, kept."
-    lede="dit is a menu bar app for the Mac you make music on. It records each save of an Ableton Live set and sends the history to your Projammr server."
+    lede="dit is a desktop menu bar and tray app for macOS, Windows and Linux. It records each save of an Ableton Live set and sends the history to your Projammr server."
   >
-    <div slot="actions" id="download">
+    <div slot="actions" id="download" class="w-full">
       <DitDownload class="on-art-soft" />
     </div>
   </PageHead>
@@ -74,11 +74,11 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
       },
       {
         sign: "+",
-        text: "“Not a bounce” is remembered on every Mac you use.",
+        text: "“Not a bounce” is remembered on every machine you use.",
       },
       {
         sign: "~",
-        text: "“Never here” keeps one folder on one Mac out of it.",
+        text: "“Never here” keeps one folder on one machine out of it.",
       },
     ]}
     link={{
@@ -146,7 +146,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
     lines={[
       {
         sign: "+",
-        text: "Point it at your instance's address and sign in. It keeps a token in the Mac's Keychain, never your password.",
+        text: "Point it at your instance's address and sign in. It keeps a token in your OS credential store, never your password.",
       },
       {
         sign: "+",
@@ -163,7 +163,7 @@ import SiteLayout from "@/layouts/SiteLayout.astro";
     }}
   />
 
-  <Close id="get" title="For Apple silicon Macs. It reads Ableton Live.">
+  <Close id="get" title="For macOS, Windows and Linux. It reads Ableton Live.">
     <p class="max-w-(--measure) text-lead text-pretty text-ink-soft">
       Each DAW dit reads is a module of its own, and Ableton Live's is the one
       there is.

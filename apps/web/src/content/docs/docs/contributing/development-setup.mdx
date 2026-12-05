@@ -7,12 +7,12 @@ sidebar:
 
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-A working development setup runs the API on port 8080, the web app on 3000, this site on 4321 and (on macOS) dit's
-menu bar app. Setting it up takes a database, two env files and one install.
+A working development setup runs the API on port 8080, the web app on 3000, this site on 4321 and dit's
+desktop app. Setting it up takes a database, two env files and one install.
 
 ## Prerequisites
 
-- **[Bun](https://bun.sh) 1.4.3**, the version `package.json` pins in `packageManager`. Bun is the package manager,
+- **[Bun](https://bun.sh) 1.4.5**, the version `package.json` pins in `packageManager`. Bun is the package manager,
   the runtime of the API, and the test runner everywhere.
 - **PostgreSQL 17**, the version CI and the Docker images use. Any server you can reach works; a container is the
   quickest way to get one.
@@ -95,10 +95,10 @@ Turborepo builds `packages/dsp` and `packages/dit` first, then starts every app'
 | ----------- | ----------------------- | ---------------------------------------- |
 | The API     | `http://localhost:8080` | `bun --watch src/server.ts`              |
 | The web app | `http://localhost:3000` | `next dev`                               |
-| dit         | macOS menu bar          | `tauri dev` (macOS only; `apps/dit-app`) |
+| dit         | Menu bar / system tray  | `tauri dev` (`apps/dit-app`)             |
 | This site   | `http://localhost:4321` | `astro dev`                              |
 
-Each one also runs on its own: `bun run dev` inside `apps/server`, `apps/client`, `apps/dit-app` (macOS) or
+Each one also runs on its own: `bun run dev` inside `apps/server`, `apps/client`, `apps/dit-app` or
 `apps/web`. The API takes another port from `PORT`, the web app from `next dev -p`, and this site from `WEB_PORT`.
 
 Open `http://localhost:3000` and create an account. The first account on an instance becomes its admin and closes

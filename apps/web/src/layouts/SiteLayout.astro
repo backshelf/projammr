@@ -62,6 +62,12 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <ThemeScript />
   </head>
   <body class="relative min-h-svh bg-paper text-ink antialiased" style={art}>
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-ink focus:px-4 focus:py-2 focus:text-body focus:text-paper focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+    >
+      Skip to content
+    </a>
     <slot name="atmosphere" />
     <SiteHeader />
     <main id="main" class="relative z-1">
