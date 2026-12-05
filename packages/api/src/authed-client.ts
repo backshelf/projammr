@@ -67,12 +67,25 @@ export const createBrowserApiClient = (): ApiClient =>
  * Sent with `XMLHttpRequest` rather than `fetch` because only it reports
  * upload progress; `onProgress` receives the fraction sent, 0–1.
  */
+export interface UploadMultipartOptions {
+  /** Aborts the in-flight upload and resolves with a cancellation error. */
+  signal?: AbortSignal;
+  /** Optional XHR timeout in milliseconds. */
+  timeoutMs?: number;
+}
+
 export function uploadMultipart<T>(
   path: string,
   file: File,
   fields: Record<string, string | number | undefined>,
-  onProgress?: (fraction: number) => void
+  onProgress?: (fraction: number) => void,
+  options?: UploadMultipartOptions
 ): Promise<T | ActionError> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    return Promise.resolve({ error: "Upload cancelled" });
+  }
+
   const body = new FormData();
   body.append("file", file);
   for (const [name, value] of Object.entries(fields)) {
@@ -81,35 +94,56 @@ export function uploadMultipart<T>(
 
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
+    let settled = false;
+
+    const onSignalAbort = () => {
+      xhr.abort();
+      finish({ error: "Upload cancelled" });
+    };
+
+    const finish = (result: T | ActionError) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", onSignalAbort);
+      resolve(result);
+    };
+
     xhr.open("POST", path);
     xhr.withCredentials = true;
+    if (options?.timeoutMs !== undefined && options.timeoutMs > 0) {
+      xhr.timeout = options.timeoutMs;
+    }
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress)
         onProgress(event.loaded / event.total);
     };
-    xhr.onerror = () => resolve({ error: "Network error" });
+    xhr.onerror = () => finish({ error: "Network error" });
+    xhr.onabort = () => finish({ error: "Upload cancelled" });
+    xhr.ontimeout = () => finish({ error: "Upload timed out" });
     xhr.onload = () => {
       if (xhr.status < 200 || xhr.status >= 300) {
-        resolve(uploadFailure(xhr.status, xhr.responseText));
+        finish(uploadFailure(xhr.status, xhr.responseText));
         return;
       }
       try {
-        resolve(JSON.parse(xhr.responseText) as T);
+        finish(JSON.parse(xhr.responseText) as T);
       } catch {
-        resolve({ error: "Unreadable response" });
+        finish({ error: "Unreadable response" });
       }
     };
+
+    signal?.addEventListener("abort", onSignalAbort, { once: true });
     xhr.send(body);
   });
 }
 
 /**
  * The `ActionError` for a non-2xx upload response. When `responseText` parses
- * as an envelope with a string `error`, that string is the message and its
- * `code`/`details` come along — a `too_big` refusal's issues among them, which
- * the client's `tooBigMaximum` reads — otherwise the message falls back to the
- * raw text or the status.
+ * as an envelope with a non-empty string `error`, that string is the message
+ * and its `code`/`details` come along — a `too_big` refusal's issues among
+ * them, which the client's `tooBigMaximum` reads — otherwise the message falls
+ * back to the raw text or the status.
  */
 function uploadFailure(status: number, responseText: string): ActionError {
   const body = safeParseJson(responseText);
@@ -118,9 +152,10 @@ function uploadFailure(status: number, responseText: string): ActionError {
       ? (body as { error?: unknown; code?: unknown; details?: unknown })
       : {};
 
-  if (typeof error === "string") {
+  const trimmedError = typeof error === "string" ? error.trim() : "";
+  if (trimmedError !== "") {
     return {
-      error,
+      error: trimmedError,
       status,
       ...(typeof code === "string" && code !== "" ? { code } : {}),
       ...(typeof details === "object" &&
@@ -131,7 +166,7 @@ function uploadFailure(status: number, responseText: string): ActionError {
     };
   }
 
-  return { error: responseText || `HTTP ${status}`, status };
+  return { error: responseText.trim() || `HTTP ${status}`, status };
 }
 
 function safeParseJson(text: string): unknown {

@@ -18,7 +18,7 @@ export const settings = [
     description:
       "The status a new track gets when its creation names none. A status this project no longer has is skipped, and the track falls to the column default.",
     keywords: ["track", "status", "default", "new"],
-    scopes: ["project", "instance"],
+    scopes: ["project"],
     schema: z.number().int().positive(),
     default: 1,
     control: { kind: "custom", component: "project-status" },
@@ -32,7 +32,7 @@ export const settings = [
     description:
       "The status a new collection gets when its creation names none, skipped the same way as a track's.",
     keywords: ["collection", "status", "default", "new"],
-    scopes: ["project", "instance"],
+    scopes: ["project"],
     schema: z.number().int().positive(),
     default: 1,
     control: { kind: "custom", component: "project-status" },
@@ -46,7 +46,7 @@ export const settings = [
     description:
       "The labels a new track or collection carries when its creation names none. A label this project no longer has is skipped.",
     keywords: ["labels", "default", "new", "track", "collection"],
-    scopes: ["project", "instance"],
+    scopes: ["project"],
     schema: z.array(z.number().int().positive()),
     default: [],
     control: { kind: "custom", component: "project-labels" },

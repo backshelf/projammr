@@ -28,12 +28,12 @@ export interface RetryOptions {
 }
 
 /** The fields Node and undici hang off an `Error` to describe a socket failure. */
-type NodeError = { code?: string; errno?: number; cause?: unknown };
+type NodeError = { code?: string; cause?: unknown };
 
 const isNodeError = (value: unknown): value is NodeError =>
   typeof value === "object" &&
   value !== null &&
-  ("code" in value || "errno" in value || "cause" in value);
+  ("code" in value || "cause" in value);
 
 const asNodeError = (value: unknown): NodeError | null =>
   isNodeError(value) ? value : null;
@@ -54,9 +54,6 @@ const TRANSIENT_CODES = new Set<string>([
   "EHOSTUNREACH",
   "ENETUNREACH",
 ]);
-
-/** libuv's negated errno for EPIPE, ECONNRESET, ETIMEDOUT and ECONNREFUSED. */
-const TRANSIENT_ERRNOS = new Set<number>([-32, -54, -60, -61]);
 
 /**
  * Socket dropouts that arrive with no code at all — a stale keep-alive
@@ -87,9 +84,6 @@ export function isTransientNetworkError(error: unknown): boolean {
   const code = node?.code ?? cause?.code;
 
   if (code && TRANSIENT_CODES.has(code)) return true;
-  if (typeof node?.errno === "number" && TRANSIENT_ERRNOS.has(node.errno)) {
-    return true;
-  }
 
   const causeMessage =
     node?.cause instanceof Error
@@ -110,11 +104,7 @@ function isStaleSocket(error: unknown): boolean {
   const cause = asNodeError(node?.cause);
   const codes = [node?.code, cause?.code];
 
-  return (
-    codes.includes("UND_ERR_SOCKET") ||
-    codes.includes("EPIPE") ||
-    node?.errno === -32
-  );
+  return codes.includes("UND_ERR_SOCKET") || codes.includes("EPIPE");
 }
 
 /**

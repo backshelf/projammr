@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createFetchWithRetry } from "./api-client";
+import { createFetchWithRetry, isTransientNetworkError } from "./api-client";
 
 const ok = () => new Response("ok", { status: 200 });
 const gatewayTimeout = () => new Response("gateway timeout", { status: 504 });
@@ -181,5 +181,21 @@ describe("createFetchWithRetry", () => {
     expect(calls).toBe(2);
     expect(seenMethods).toEqual(["PUT", "PUT"]);
     expect(seenBodies).toEqual(["hello-world", "hello-world"]);
+  });
+
+  it("classifies transient socket failures by string code without hardcoded macOS errnos", () => {
+    for (const code of ["EPIPE", "ECONNRESET", "ETIMEDOUT", "ECONNREFUSED"]) {
+      const err = Object.assign(new Error("socket failed"), { code });
+      expect(isTransientNetworkError(err)).toBe(true);
+    }
+
+    // Bare numeric errnos without a transient code/message must not be matched
+    // (macOS -54/-60/-61 map to unrelated errnos on Linux).
+    for (const errno of [-54, -60, -61]) {
+      const err = Object.assign(new Error("unrelated syscall failure"), {
+        errno,
+      });
+      expect(isTransientNetworkError(err)).toBe(false);
+    }
   });
 });
