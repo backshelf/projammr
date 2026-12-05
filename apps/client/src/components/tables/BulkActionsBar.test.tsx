@@ -140,6 +140,14 @@ describe("BulkActionsBar", () => {
 
     expect(archive.disabled).toBe(false);
   });
+
+  it("stacks at z-30 below modals/floating player and offsets clear of the floating player on md desktops", () => {
+    const { container } = renderBar();
+    const wrapper = container.firstElementChild as HTMLElement;
+    expect(wrapper.className).toContain("z-30");
+    expect(wrapper.className).not.toContain("z-50");
+    expect(wrapper.className).toContain("md:pl-76");
+  });
 });
 
 describe("BulkActionsBar Set field…", () => {

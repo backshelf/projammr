@@ -153,24 +153,27 @@ export function MoveToProjectDialog({
   const chooseTarget = (next: string) => {
     setTargetId(next);
     setPreview({ targetId: next, state: "checking" });
-    void clientPreviewMove(
-      entityKind,
-      target,
-      currentProjectId,
-      Number(next)
-    ).then((result) =>
-      setPreview((current) =>
-        current?.targetId !== next
-          ? current
-          : isActionError(result)
-            ? { targetId: next, state: "unknown" }
-            : {
-                targetId: next,
-                state: "ready",
-                droppedFields: result.droppedFields,
-              }
+    void clientPreviewMove(entityKind, target, currentProjectId, Number(next))
+      .then((result) =>
+        setPreview((current) =>
+          current?.targetId !== next
+            ? current
+            : isActionError(result)
+              ? { targetId: next, state: "unknown" }
+              : {
+                  targetId: next,
+                  state: "ready",
+                  droppedFields: result.droppedFields,
+                }
+        )
       )
-    );
+      .catch(() =>
+        setPreview((current) =>
+          current?.targetId !== next
+            ? current
+            : { targetId: next, state: "unknown" }
+        )
+      );
   };
   const checking =
     preview?.targetId === targetId && preview.state === "checking";
@@ -179,11 +182,15 @@ export function MoveToProjectDialog({
     if (!open || projects !== null) return;
 
     let cancelled = false;
-    void clientGetMyProjects().then((result) => {
-      if (cancelled) return;
-      if (isActionError(result)) setLoadError(result.error);
-      else setProjects(result);
-    });
+    void clientGetMyProjects()
+      .then((result) => {
+        if (cancelled) return;
+        if (isActionError(result)) setLoadError(result.error);
+        else setProjects(result);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError("Could not load projects");
+      });
 
     return () => {
       cancelled = true;
@@ -203,34 +210,44 @@ export function MoveToProjectDialog({
     if (!projectId) return;
 
     setMoving(true);
+    try {
+      if ("selection" in target) {
+        const result = onBulkMove
+          ? await onBulkMove(target.selection, projectId)
+          : { ok: false as const };
 
-    if ("selection" in target) {
-      const result = onBulkMove
-        ? await onBulkMove(target.selection, projectId)
-        : { ok: false as const };
-      setMoving(false);
-
-      if (!result.ok) {
-        toast.error(
-          `Could not move ${pluralizeCount(target.count, entityLabel)}`
+        if (!result.ok) {
+          toast.error(
+            `Could not move ${pluralizeCount(target.count, entityLabel)}`
+          );
+          return;
+        }
+        toast.success(
+          `Moved ${pluralizeCount(result.count ?? target.count, entityLabel)}`,
+          { description: priorityFallbackNote(result.priorityFallbacks) }
         );
-        return;
-      }
-      toast.success(
-        `Moved ${pluralizeCount(result.count ?? target.count, entityLabel)}`,
-        { description: priorityFallbackNote(result.priorityFallbacks) }
-      );
-    } else {
-      const result = await mutate(moveEntity(entityKind, target.id, projectId));
-      setMoving(false);
+      } else {
+        const result = await mutate(
+          moveEntity(entityKind, target.id, projectId)
+        );
 
-      if (isActionError(result)) {
-        toast.error(result.error);
-        return;
+        if (isActionError(result)) {
+          toast.error(result.error);
+          return;
+        }
+        toast.success(`Moved ${target.name}`, {
+          description: priorityFallbackNote(result.priorityFallbacks),
+        });
       }
-      toast.success(`Moved ${target.name}`, {
-        description: priorityFallbackNote(result.priorityFallbacks),
-      });
+    } catch {
+      toast.error(
+        "selection" in target
+          ? `Could not move ${pluralizeCount(target.count, entityLabel)}`
+          : `Could not move ${target.name}`
+      );
+      return;
+    } finally {
+      setMoving(false);
     }
 
     onOpenChange(false);

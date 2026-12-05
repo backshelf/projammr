@@ -409,7 +409,14 @@ async function EntityListBody<K extends TableEntityKind>({
     );
   }
   if (body === "board") {
-    return <EntityListBoard kind={kind} projectId={projectId} query={query} />;
+    return (
+      <EntityListBoard
+        kind={kind}
+        config={config}
+        projectId={projectId}
+        query={query}
+      />
+    );
   }
   return (
     <EntityListTable
@@ -426,14 +433,35 @@ async function EntityListBody<K extends TableEntityKind>({
  *  out the keys it reads. */
 async function EntityListBoard<K extends TableEntityKind>({
   kind,
+  config,
   projectId,
   query,
 }: {
   kind: K;
+  config: EntityListConfig<K>;
   projectId: number;
   query: TableSearchParams;
 }) {
-  const statuses = loaded(await cachedStatuses(projectId));
+  const [
+    statusesResult,
+    labelsResult,
+    savedViewsResult,
+    scope,
+    levelsResult,
+    relationTypesResult,
+    customFields,
+    meResult,
+  ] = await Promise.all([
+    cachedStatuses(projectId),
+    cachedLabels(projectId),
+    cachedSavedViews(projectId, kind),
+    config.loadScope(projectId),
+    cachedPriorityLevels(projectId),
+    kind === "track" ? cachedRelationTypes(projectId) : undefined,
+    cachedCustomFields(projectId, entityModule(kind).customFieldKind),
+    cachedMe(),
+  ]);
+  const statuses = loaded(statusesResult);
   return (
     <Arrive>
       <EntityBoard
@@ -441,6 +469,20 @@ async function EntityListBoard<K extends TableEntityKind>({
         projectId={projectId}
         statuses={statuses}
         filters={query}
+        projectLabels={isActionError(labelsResult) ? [] : labelsResult}
+        priorityLevels={isActionError(levelsResult) ? [] : levelsResult}
+        relationTypes={
+          relationTypesResult === undefined ||
+          isActionError(relationTypesResult)
+            ? undefined
+            : relationTypesResult
+        }
+        customFields={customFields}
+        savedViews={
+          isActionError(savedViewsResult) ? undefined : savedViewsResult
+        }
+        me={isActionError(meResult) ? "" : meResult.id}
+        scope={scope}
       />
     </Arrive>
   );

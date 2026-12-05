@@ -41,7 +41,7 @@ export default function SettingsImageGrid({ images }: { images: Image[] }) {
               }
             >
               <ImageComponent
-                src={imageUrl(image.assetPath, 128)}
+                src={imageUrl(image.assetPath, 64)}
                 alt={image.name}
                 fill
                 className={"object-cover"}

@@ -7,6 +7,7 @@ import {
   withCustomFieldValue,
 } from "@/fields/custom-field";
 import type { RowData } from "@tanstack/react-table";
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import {
   type Dispatch,
   type SetStateAction,
@@ -31,27 +32,32 @@ type UseTableEditingOptions<TData extends RowData> = {
   newRow?: DataTableProps<TData>["newRow"];
   onCellSave: DataTableProps<TData>["onCellSave"];
   canEdit: boolean;
+  data: readonly TData[];
   setData: Dispatch<SetStateAction<TData[]>>;
 };
 
 /**
- * Optimistic inline cell editing with rollback on save failure.
+ * Optimistic inline cell editing with per-field rollback on save failure.
  *
  * Withholds `editableCells` and `newRow` from viewers. Columns that save under
  * another field name (such as a status id) patch via their field kind's
  * `optimisticPatch`, and custom-field columns patch their key inside the row's
- * `fields` bag. The previous row snapshot is captured inside the state updater
- * so `handleCellSave` never depends on `data`.
+ * `fields` bag. Prior values are read synchronously from a committed ref so
+ * React 19 batching never skips rollback, and failed saves restore only the
+ * specific field they optimistically wrote (leaving concurrent sibling edits
+ * on the same row intact).
  */
 export function useTableEditing<TData extends RowData>({
   editableCells: editableCellsProp,
   newRow: newRowProp,
   onCellSave,
   canEdit,
+  data,
   setData,
 }: UseTableEditingOptions<TData>) {
   const editableCells = canEdit ? editableCellsProp : undefined;
   const newRow = canEdit ? newRowProp : undefined;
+  const dataRef = useLatestRef(data);
 
   const patchBySavedField = useMemo(() => {
     const map = new Map<string, RowPatchFn<TData>>();
@@ -96,23 +102,74 @@ export function useTableEditing<TData extends RowData>({
     ): Promise<boolean> => {
       if (!onCellSave) return false;
 
-      let previous: TData | undefined;
-      setData((prev) => {
-        previous = prev.find((row) => rowIdOf(row) === rowId);
-        return prev;
-      });
+      // Capture only the prior values of the field(s) this save touches,
+      // synchronously from the committed ref, before issuing the save.
+      const existing = dataRef.current.find((row) => rowIdOf(row) === rowId);
+      const isCustom = isCustomFieldKey(field);
+      const priorCustomValue =
+        existing && isCustom
+          ? ((existing as { fields?: CustomFieldValues }).fields?.[field] ??
+            null)
+          : undefined;
+      const optimisticPatch =
+        existing && !isCustom
+          ? (patchBySavedField.get(field)?.(value, existing) ?? {
+              [field]: value,
+            })
+          : null;
+      const priorEntries =
+        existing && optimisticPatch
+          ? Object.entries(optimisticPatch).map(([key, optimisticValue]) => [
+              key,
+              (existing as Record<string, unknown>)[key],
+              optimisticValue,
+            ])
+          : null;
+
       applyOptimisticPatch(rowId, field, value);
 
-      const ok = await onCellSave(rowId, field, value);
-      const rollback = previous;
-      if (!ok && rollback) {
+      let ok: boolean;
+      try {
+        ok = await onCellSave(rowId, field, value);
+      } catch {
+        ok = false;
+      }
+
+      if (!ok && existing) {
         setData((prev) =>
-          prev.map((row) => (rowIdOf(row) === rowId ? rollback : row))
+          prev.map((row) => {
+            if (rowIdOf(row) !== rowId) return row;
+            if (isCustom) {
+              const fields = (row as { fields?: CustomFieldValues }).fields;
+              const currentVal = fields?.[field] ?? null;
+              if (!Object.is(currentVal, value)) return row;
+              return {
+                ...row,
+                fields: withCustomFieldValue(
+                  fields,
+                  field,
+                  (priorCustomValue ?? null) as CellValue
+                ),
+              } as TData;
+            }
+            if (!priorEntries) return row;
+            let changed = false;
+            const restored: Record<string, unknown> = {
+              ...(row as Record<string, unknown>),
+            };
+            for (const [key, priorValue, optimisticValue] of priorEntries) {
+              if (Object.is(restored[key as string], optimisticValue)) {
+                restored[key as string] = priorValue;
+                changed = true;
+              }
+            }
+            return changed ? (restored as TData) : row;
+          })
         );
       }
       return ok;
     },
-    [onCellSave, applyOptimisticPatch, setData]
+    [onCellSave, dataRef, patchBySavedField, applyOptimisticPatch, setData]
   );
 
   const canSave = canEdit && Boolean(onCellSave);

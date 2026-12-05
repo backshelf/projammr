@@ -409,7 +409,7 @@ export function BulkActionsBar({
         transition: { opacity: FADE.move, y: SPRING.surface },
       }}
       exit={{ opacity: 0, y: 8, transition: LEAVE.move }}
-      className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center phone:bottom-[calc(var(--dock)+0.75rem)]"
+      className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center md:pl-76 xl:pl-0 phone:bottom-[calc(var(--dock)+0.75rem)]"
     >
       {isMobile ? (
         <div
