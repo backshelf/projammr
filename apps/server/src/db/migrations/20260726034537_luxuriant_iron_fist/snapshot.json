@@ -1,12 +1,1154 @@
 {
-  "version": "8",
+  "type": "base",
+  "version": "10",
   "dialect": "postgres",
   "id": "e25e8c59-79e7-45ae-8e3d-8986de0beacd",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "daw"
+      ],
+      "writes": [
+        "s|enum|public.daw",
+        "n|enum|public.daw",
+        "e|enum|public.daw",
+        "n|type|public.daw"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "relation_type"
+      ],
+      "writes": [
+        "s|enum|public.relation_type",
+        "n|enum|public.relation_type",
+        "e|enum|public.relation_type",
+        "n|type|public.relation_type"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "accounts"
+      ],
+      "writes": [
+        "s|tbl|public.accounts",
+        "n|tbl|public.accounts",
+        "e|tbl|public.accounts",
+        "n|rel|public.accounts",
+        "n|type|public.accounts",
+        "n|rel|public.accounts_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "assets"
+      ],
+      "writes": [
+        "s|tbl|public.assets",
+        "n|tbl|public.assets",
+        "e|tbl|public.assets",
+        "n|rel|public.assets",
+        "n|type|public.assets",
+        "n|rel|public.assets_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "auth_sessions"
+      ],
+      "writes": [
+        "s|tbl|public.auth_sessions",
+        "n|tbl|public.auth_sessions",
+        "e|tbl|public.auth_sessions",
+        "n|rel|public.auth_sessions",
+        "n|type|public.auth_sessions",
+        "n|rel|public.auth_sessions_pkey",
+        "n|rel|public.auth_sessions_token_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "collection_attachments"
+      ],
+      "writes": [
+        "s|tbl|public.collection_attachments",
+        "n|tbl|public.collection_attachments",
+        "e|tbl|public.collection_attachments",
+        "n|rel|public.collection_attachments",
+        "n|type|public.collection_attachments",
+        "n|rel|public.collection_attachments_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "collection_tracks"
+      ],
+      "writes": [
+        "s|tbl|public.collection_tracks",
+        "n|tbl|public.collection_tracks",
+        "e|tbl|public.collection_tracks",
+        "n|rel|public.collection_tracks",
+        "n|type|public.collection_tracks",
+        "n|rel|public.collection_tracks_pkey",
+        "n|rel|public.dedupe_track_numbers"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "collections"
+      ],
+      "writes": [
+        "s|tbl|public.collections",
+        "n|tbl|public.collections",
+        "e|tbl|public.collections",
+        "n|rel|public.collections",
+        "n|type|public.collections",
+        "n|rel|public.collections_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "images"
+      ],
+      "writes": [
+        "s|tbl|public.images",
+        "n|tbl|public.images",
+        "e|tbl|public.images",
+        "n|rel|public.images",
+        "n|type|public.images",
+        "n|rel|public.images_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_attachments"
+      ],
+      "writes": [
+        "s|tbl|public.project_attachments",
+        "n|tbl|public.project_attachments",
+        "e|tbl|public.project_attachments",
+        "n|rel|public.project_attachments",
+        "n|type|public.project_attachments",
+        "n|rel|public.project_attachments_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "projects"
+      ],
+      "writes": [
+        "s|tbl|public.projects",
+        "n|tbl|public.projects",
+        "e|tbl|public.projects",
+        "n|rel|public.projects",
+        "n|type|public.projects",
+        "n|rel|public.projects_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "session_attachments"
+      ],
+      "writes": [
+        "s|tbl|public.session_attachments",
+        "n|tbl|public.session_attachments",
+        "e|tbl|public.session_attachments",
+        "n|rel|public.session_attachments",
+        "n|type|public.session_attachments",
+        "n|rel|public.session_attachments_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "sessions"
+      ],
+      "writes": [
+        "s|tbl|public.sessions",
+        "n|tbl|public.sessions",
+        "e|tbl|public.sessions",
+        "n|rel|public.sessions",
+        "n|type|public.sessions",
+        "n|rel|public.sessions_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.daw"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "track_attachments"
+      ],
+      "writes": [
+        "s|tbl|public.track_attachments",
+        "n|tbl|public.track_attachments",
+        "e|tbl|public.track_attachments",
+        "n|rel|public.track_attachments",
+        "n|type|public.track_attachments",
+        "n|rel|public.track_attachments_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "track_relatons"
+      ],
+      "writes": [
+        "s|tbl|public.track_relatons",
+        "n|tbl|public.track_relatons",
+        "e|tbl|public.track_relatons",
+        "n|rel|public.track_relatons",
+        "n|type|public.track_relatons",
+        "n|rel|public.track_relatons_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.relation_type"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "tracks"
+      ],
+      "writes": [
+        "s|tbl|public.tracks",
+        "n|tbl|public.tracks",
+        "e|tbl|public.tracks",
+        "n|rel|public.tracks",
+        "n|type|public.tracks",
+        "n|rel|public.tracks_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "users"
+      ],
+      "writes": [
+        "s|tbl|public.users",
+        "n|tbl|public.users",
+        "e|tbl|public.users",
+        "n|rel|public.users",
+        "n|type|public.users",
+        "n|rel|public.users_pkey",
+        "n|rel|public.users_email_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "verifications"
+      ],
+      "writes": [
+        "s|tbl|public.verifications",
+        "n|tbl|public.verifications",
+        "e|tbl|public.verifications",
+        "n|rel|public.verifications",
+        "n|type|public.verifications",
+        "n|rel|public.verifications_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "accounts",
+        "accounts_userId_idx"
+      ],
+      "writes": [
+        "s|idx|public.accounts_userId_idx",
+        "n|idx|public.accounts_userId_idx",
+        "e|idx|public.accounts_userId_idx",
+        "n|rel|public.accounts_userId_idx"
+      ],
+      "reads": [
+        "n|tbl|public.accounts",
+        "n|sch|public",
+        "n|col|public.accounts.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "auth_sessions",
+        "sessions_userId_idx"
+      ],
+      "writes": [
+        "s|idx|public.sessions_userId_idx",
+        "n|idx|public.sessions_userId_idx",
+        "e|idx|public.sessions_userId_idx",
+        "n|rel|public.sessions_userId_idx"
+      ],
+      "reads": [
+        "n|tbl|public.auth_sessions",
+        "n|sch|public",
+        "n|col|public.auth_sessions.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "images",
+        "one_profile_picture"
+      ],
+      "writes": [
+        "s|idx|public.one_profile_picture",
+        "n|idx|public.one_profile_picture",
+        "e|idx|public.one_profile_picture",
+        "n|rel|public.one_profile_picture"
+      ],
+      "reads": [
+        "n|tbl|public.images",
+        "n|sch|public",
+        "n|col|public.images.created_by_user",
+        "n|col|public.images.is_profile_picture"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sessions",
+        "one_main"
+      ],
+      "writes": [
+        "s|idx|public.one_main",
+        "n|idx|public.one_main",
+        "e|idx|public.one_main",
+        "n|rel|public.one_main"
+      ],
+      "reads": [
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|col|public.sessions.main",
+        "n|col|public.sessions.track_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "track_attachments",
+        "one_primary"
+      ],
+      "writes": [
+        "s|idx|public.one_primary",
+        "n|idx|public.one_primary",
+        "e|idx|public.one_primary",
+        "n|rel|public.one_primary"
+      ],
+      "reads": [
+        "n|tbl|public.track_attachments",
+        "n|sch|public",
+        "n|col|public.track_attachments.track_id",
+        "n|col|public.track_attachments.primary_attachment"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "verifications",
+        "verifications_identifier_idx"
+      ],
+      "writes": [
+        "s|idx|public.verifications_identifier_idx",
+        "n|idx|public.verifications_identifier_idx",
+        "e|idx|public.verifications_identifier_idx",
+        "n|rel|public.verifications_identifier_idx"
+      ],
+      "reads": [
+        "n|tbl|public.verifications",
+        "n|sch|public",
+        "n|col|public.verifications.identifier"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "accounts"
+      ],
+      "writes": [
+        "s|fk|public.accounts.accounts_user_id_users_id_fkey",
+        "n|fk|public.accounts.accounts_user_id_users_id_fkey",
+        "e|fk|public.accounts.accounts_user_id_users_id_fkey",
+        "n|con|public.accounts.accounts_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.accounts",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.accounts.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assets"
+      ],
+      "writes": [
+        "s|fk|public.assets.assets_created_by_user_users_id_fkey",
+        "n|fk|public.assets.assets_created_by_user_users_id_fkey",
+        "e|fk|public.assets.assets_created_by_user_users_id_fkey",
+        "n|con|public.assets.assets_created_by_user_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.assets",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.assets.created_by_user",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "assets"
+      ],
+      "writes": [
+        "s|fk|public.assets.assets_project_id_projects_id_fkey",
+        "n|fk|public.assets.assets_project_id_projects_id_fkey",
+        "e|fk|public.assets.assets_project_id_projects_id_fkey",
+        "n|con|public.assets.assets_project_id_projects_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.assets",
+        "n|sch|public",
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|col|public.assets.project_id",
+        "n|col|public.projects.id",
+        "e|uniqueness|public.projects.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "auth_sessions"
+      ],
+      "writes": [
+        "s|fk|public.auth_sessions.auth_sessions_user_id_users_id_fkey",
+        "n|fk|public.auth_sessions.auth_sessions_user_id_users_id_fkey",
+        "e|fk|public.auth_sessions.auth_sessions_user_id_users_id_fkey",
+        "n|con|public.auth_sessions.auth_sessions_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.auth_sessions",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.auth_sessions.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "collection_attachments"
+      ],
+      "writes": [
+        "s|fk|public.collection_attachments.collection_attachments_collection_id_collections_id_fkey",
+        "n|fk|public.collection_attachments.collection_attachments_collection_id_collections_id_fkey",
+        "e|fk|public.collection_attachments.collection_attachments_collection_id_collections_id_fkey",
+        "n|con|public.collection_attachments.collection_attachments_collection_id_collections_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.collection_attachments",
+        "n|sch|public",
+        "n|tbl|public.collections",
+        "n|sch|public",
+        "n|col|public.collection_attachments.collection_id",
+        "n|col|public.collections.id",
+        "e|uniqueness|public.collections.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "collection_attachments"
+      ],
+      "writes": [
+        "s|fk|public.collection_attachments.collection_attachments_asset_id_assets_id_fkey",
+        "n|fk|public.collection_attachments.collection_attachments_asset_id_assets_id_fkey",
+        "e|fk|public.collection_attachments.collection_attachments_asset_id_assets_id_fkey",
+        "n|con|public.collection_attachments.collection_attachments_asset_id_assets_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.collection_attachments",
+        "n|sch|public",
+        "n|tbl|public.assets",
+        "n|sch|public",
+        "n|col|public.collection_attachments.asset_id",
+        "n|col|public.assets.id",
+        "e|uniqueness|public.assets.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "collection_tracks"
+      ],
+      "writes": [
+        "s|fk|public.collection_tracks.collection_tracks_collection_id_collections_id_fkey",
+        "n|fk|public.collection_tracks.collection_tracks_collection_id_collections_id_fkey",
+        "e|fk|public.collection_tracks.collection_tracks_collection_id_collections_id_fkey",
+        "n|con|public.collection_tracks.collection_tracks_collection_id_collections_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.collection_tracks",
+        "n|sch|public",
+        "n|tbl|public.collections",
+        "n|sch|public",
+        "n|col|public.collection_tracks.collection_id",
+        "n|col|public.collections.id",
+        "e|uniqueness|public.collections.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "collection_tracks"
+      ],
+      "writes": [
+        "s|fk|public.collection_tracks.collection_tracks_track_id_tracks_id_fkey",
+        "n|fk|public.collection_tracks.collection_tracks_track_id_tracks_id_fkey",
+        "e|fk|public.collection_tracks.collection_tracks_track_id_tracks_id_fkey",
+        "n|con|public.collection_tracks.collection_tracks_track_id_tracks_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.collection_tracks",
+        "n|sch|public",
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.collection_tracks.track_id",
+        "n|col|public.tracks.id",
+        "e|uniqueness|public.tracks.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "collections"
+      ],
+      "writes": [
+        "s|fk|public.collections.collections_project_id_projects_id_fkey",
+        "n|fk|public.collections.collections_project_id_projects_id_fkey",
+        "e|fk|public.collections.collections_project_id_projects_id_fkey",
+        "n|con|public.collections.collections_project_id_projects_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.collections",
+        "n|sch|public",
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|col|public.collections.project_id",
+        "n|col|public.projects.id",
+        "e|uniqueness|public.projects.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "collections"
+      ],
+      "writes": [
+        "s|fk|public.collections.collections_image_id_images_id_fkey",
+        "n|fk|public.collections.collections_image_id_images_id_fkey",
+        "e|fk|public.collections.collections_image_id_images_id_fkey",
+        "n|con|public.collections.collections_image_id_images_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.collections",
+        "n|sch|public",
+        "n|tbl|public.images",
+        "n|sch|public",
+        "n|col|public.collections.image_id",
+        "n|col|public.images.id",
+        "e|uniqueness|public.images.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "images"
+      ],
+      "writes": [
+        "s|fk|public.images.images_created_by_user_users_id_fkey",
+        "n|fk|public.images.images_created_by_user_users_id_fkey",
+        "e|fk|public.images.images_created_by_user_users_id_fkey",
+        "n|con|public.images.images_created_by_user_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.images",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.images.created_by_user",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_attachments"
+      ],
+      "writes": [
+        "s|fk|public.project_attachments.project_attachments_project_id_projects_id_fkey",
+        "n|fk|public.project_attachments.project_attachments_project_id_projects_id_fkey",
+        "e|fk|public.project_attachments.project_attachments_project_id_projects_id_fkey",
+        "n|con|public.project_attachments.project_attachments_project_id_projects_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.project_attachments",
+        "n|sch|public",
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|col|public.project_attachments.project_id",
+        "n|col|public.projects.id",
+        "e|uniqueness|public.projects.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "project_attachments"
+      ],
+      "writes": [
+        "s|fk|public.project_attachments.project_attachments_asset_id_assets_id_fkey",
+        "n|fk|public.project_attachments.project_attachments_asset_id_assets_id_fkey",
+        "e|fk|public.project_attachments.project_attachments_asset_id_assets_id_fkey",
+        "n|con|public.project_attachments.project_attachments_asset_id_assets_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.project_attachments",
+        "n|sch|public",
+        "n|tbl|public.assets",
+        "n|sch|public",
+        "n|col|public.project_attachments.asset_id",
+        "n|col|public.assets.id",
+        "e|uniqueness|public.assets.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "projects"
+      ],
+      "writes": [
+        "s|fk|public.projects.projects_image_id_images_id_fkey",
+        "n|fk|public.projects.projects_image_id_images_id_fkey",
+        "e|fk|public.projects.projects_image_id_images_id_fkey",
+        "n|con|public.projects.projects_image_id_images_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|tbl|public.images",
+        "n|sch|public",
+        "n|col|public.projects.image_id",
+        "n|col|public.images.id",
+        "e|uniqueness|public.images.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "session_attachments"
+      ],
+      "writes": [
+        "s|fk|public.session_attachments.session_attachments_session_id_sessions_id_fkey",
+        "n|fk|public.session_attachments.session_attachments_session_id_sessions_id_fkey",
+        "e|fk|public.session_attachments.session_attachments_session_id_sessions_id_fkey",
+        "n|con|public.session_attachments.session_attachments_session_id_sessions_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.session_attachments",
+        "n|sch|public",
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|col|public.session_attachments.session_id",
+        "n|col|public.sessions.id",
+        "e|uniqueness|public.sessions.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "session_attachments"
+      ],
+      "writes": [
+        "s|fk|public.session_attachments.session_attachments_asset_id_assets_id_fkey",
+        "n|fk|public.session_attachments.session_attachments_asset_id_assets_id_fkey",
+        "e|fk|public.session_attachments.session_attachments_asset_id_assets_id_fkey",
+        "n|con|public.session_attachments.session_attachments_asset_id_assets_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.session_attachments",
+        "n|sch|public",
+        "n|tbl|public.assets",
+        "n|sch|public",
+        "n|col|public.session_attachments.asset_id",
+        "n|col|public.assets.id",
+        "e|uniqueness|public.assets.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sessions"
+      ],
+      "writes": [
+        "s|fk|public.sessions.sessions_track_id_tracks_id_fkey",
+        "n|fk|public.sessions.sessions_track_id_tracks_id_fkey",
+        "e|fk|public.sessions.sessions_track_id_tracks_id_fkey",
+        "n|con|public.sessions.sessions_track_id_tracks_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.sessions.track_id",
+        "n|col|public.tracks.id",
+        "e|uniqueness|public.tracks.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sessions"
+      ],
+      "writes": [
+        "s|fk|public.sessions.sessions_project_id_projects_id_fkey",
+        "n|fk|public.sessions.sessions_project_id_projects_id_fkey",
+        "e|fk|public.sessions.sessions_project_id_projects_id_fkey",
+        "n|con|public.sessions.sessions_project_id_projects_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|col|public.sessions.project_id",
+        "n|col|public.projects.id",
+        "e|uniqueness|public.projects.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sessions"
+      ],
+      "writes": [
+        "s|fk|public.sessions.sessions_created_by_users_id_fkey",
+        "n|fk|public.sessions.sessions_created_by_users_id_fkey",
+        "e|fk|public.sessions.sessions_created_by_users_id_fkey",
+        "n|con|public.sessions.sessions_created_by_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.sessions.created_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "track_attachments"
+      ],
+      "writes": [
+        "s|fk|public.track_attachments.track_attachments_track_id_tracks_id_fkey",
+        "n|fk|public.track_attachments.track_attachments_track_id_tracks_id_fkey",
+        "e|fk|public.track_attachments.track_attachments_track_id_tracks_id_fkey",
+        "n|con|public.track_attachments.track_attachments_track_id_tracks_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.track_attachments",
+        "n|sch|public",
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.track_attachments.track_id",
+        "n|col|public.tracks.id",
+        "e|uniqueness|public.tracks.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "track_attachments"
+      ],
+      "writes": [
+        "s|fk|public.track_attachments.track_attachments_asset_id_assets_id_fkey",
+        "n|fk|public.track_attachments.track_attachments_asset_id_assets_id_fkey",
+        "e|fk|public.track_attachments.track_attachments_asset_id_assets_id_fkey",
+        "n|con|public.track_attachments.track_attachments_asset_id_assets_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.track_attachments",
+        "n|sch|public",
+        "n|tbl|public.assets",
+        "n|sch|public",
+        "n|col|public.track_attachments.asset_id",
+        "n|col|public.assets.id",
+        "e|uniqueness|public.assets.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "track_relatons"
+      ],
+      "writes": [
+        "s|fk|public.track_relatons.track_relatons_from_track_id_tracks_id_fkey",
+        "n|fk|public.track_relatons.track_relatons_from_track_id_tracks_id_fkey",
+        "e|fk|public.track_relatons.track_relatons_from_track_id_tracks_id_fkey",
+        "n|con|public.track_relatons.track_relatons_from_track_id_tracks_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.track_relatons",
+        "n|sch|public",
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.track_relatons.from_track_id",
+        "n|col|public.tracks.id",
+        "e|uniqueness|public.tracks.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "track_relatons"
+      ],
+      "writes": [
+        "s|fk|public.track_relatons.track_relatons_to_track_id_tracks_id_fkey",
+        "n|fk|public.track_relatons.track_relatons_to_track_id_tracks_id_fkey",
+        "e|fk|public.track_relatons.track_relatons_to_track_id_tracks_id_fkey",
+        "n|con|public.track_relatons.track_relatons_to_track_id_tracks_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.track_relatons",
+        "n|sch|public",
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.track_relatons.to_track_id",
+        "n|col|public.tracks.id",
+        "e|uniqueness|public.tracks.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "tracks"
+      ],
+      "writes": [
+        "s|fk|public.tracks.tracks_project_id_projects_id_fkey",
+        "n|fk|public.tracks.tracks_project_id_projects_id_fkey",
+        "e|fk|public.tracks.tracks_project_id_projects_id_fkey",
+        "n|con|public.tracks.tracks_project_id_projects_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|col|public.tracks.project_id",
+        "n|col|public.projects.id",
+        "e|uniqueness|public.projects.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "tracks"
+      ],
+      "writes": [
+        "s|fk|public.tracks.tracks_image_id_images_id_fkey",
+        "n|fk|public.tracks.tracks_image_id_images_id_fkey",
+        "e|fk|public.tracks.tracks_image_id_images_id_fkey",
+        "n|con|public.tracks.tracks_image_id_images_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|tbl|public.images",
+        "n|sch|public",
+        "n|col|public.tracks.image_id",
+        "n|col|public.images.id",
+        "e|uniqueness|public.images.id"
+      ]
+    }
+  ],
   "ddl": [
     {
+      "schema": "public",
+      "name": "accounts",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "assets",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "auth_sessions",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "collection_attachments",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "collection_tracks",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "collections",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "images",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "project_attachments",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "projects",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "session_attachments",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "sessions",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "track_attachments",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "track_relatons",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "tracks",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "users",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "verifications",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "public",
+      "name": "daw",
       "values": [
         "Ableton",
         "Logic Pro",
@@ -14,130 +1156,22 @@
         "Bitwig Studio",
         "Other"
       ],
-      "name": "daw",
-      "entityType": "enums",
-      "schema": "public"
+      "entityType": "enums"
     },
     {
+      "schema": "public",
+      "name": "relation_type",
       "values": [
         "remix",
         "edit",
         "live version"
       ],
-      "name": "relation_type",
-      "entityType": "enums",
-      "schema": "public"
+      "entityType": "enums"
     },
     {
-      "isRlsEnabled": false,
-      "name": "accounts",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "assets",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "auth_sessions",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "collection_attachments",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "collection_tracks",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "collections",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "images",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "project_attachments",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "projects",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "session_attachments",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "sessions",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "track_attachments",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "track_relatons",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "tracks",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "users",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "verifications",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "accounts",
       "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -145,12 +1179,12 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "account_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -158,12 +1192,12 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "provider_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -171,25 +1205,25 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "text",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "access_token",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -197,12 +1231,12 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "refresh_token",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -210,25 +1244,25 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "id_token",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
-      "type": "timestamp",
+      "type": "text",
       "typeSchema": null,
       "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "access_token_expires_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": false,
@@ -236,25 +1270,25 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "refresh_token_expires_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
-      "type": "text",
+      "type": "timestamp",
       "typeSchema": null,
       "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
       "name": "scope",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -262,12 +1296,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "password",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "accounts",
+      "name": "password",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "accounts",
+      "name": "created_at",
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -275,12 +1322,12 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "accounts",
+      "name": "updated_at",
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -288,12 +1335,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "accounts"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "assets",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -310,25 +1357,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "assets",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -336,25 +1370,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
+      "entityType": "columns"
     },
     {
-      "type": "text",
+      "schema": "public",
+      "table": "assets",
+      "name": "updated_at",
+      "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "assets",
       "name": "name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -362,25 +1396,38 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "assets",
       "name": "type",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
-    },
-    {
-      "type": "integer",
+      "type": "text",
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "assets",
       "name": "size",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "assets",
+      "name": "asset_path",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -388,12 +1435,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "asset_path",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "assets",
+      "name": "created_by_user",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -401,12 +1448,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "created_by_user",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "assets",
+      "name": "project_id",
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -414,12 +1461,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "project_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "assets"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "id",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -427,12 +1474,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "expires_at",
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -440,12 +1487,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "expires_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "token",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -453,12 +1500,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "token",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "created_at",
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -466,12 +1513,12 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "updated_at",
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -479,25 +1526,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "auth_sessions",
       "name": "ip_address",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -505,12 +1539,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "user_agent",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "user_agent",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "user_id",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -518,12 +1565,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "collection_attachments",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -540,25 +1587,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_attachments"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "collection_attachments",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_attachments"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -566,25 +1600,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "collection_attachments",
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_attachments"
-    },
-    {
-      "type": "integer",
+      "type": "timestamp",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "collection_attachments",
       "name": "collection_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_attachments"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -592,38 +1626,12 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "collection_attachments",
       "name": "asset_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_attachments"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "collection_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_tracks"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "track_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_tracks"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -631,12 +1639,51 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "track_number",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collection_tracks"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "collection_tracks",
+      "name": "collection_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "collection_tracks",
+      "name": "track_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "collection_tracks",
+      "name": "track_number",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "collections",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -653,25 +1700,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collections"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "collections",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collections"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -679,12 +1713,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collections"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "collections",
+      "name": "updated_at",
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "collections",
+      "name": "title",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -692,12 +1739,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "title",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collections"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "collections",
+      "name": "notes",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -705,25 +1752,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "notes",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collections"
+      "entityType": "columns"
     },
     {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "collections",
       "name": "project_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collections"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -731,12 +1765,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "image_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "collections"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "collections",
+      "name": "image_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "images",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -753,25 +1800,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "images",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -779,25 +1813,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "images",
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
-    },
-    {
-      "type": "text",
+      "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "images",
       "name": "name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -805,12 +1839,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "type",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "images",
+      "name": "type",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "images",
+      "name": "size",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -818,12 +1865,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "size",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "images",
+      "name": "image_path",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -831,12 +1878,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "image_path",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "images",
+      "name": "created_by_user",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -844,12 +1891,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "created_by_user",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "images",
+      "name": "is_profile_picture",
       "type": "boolean",
       "typeSchema": null,
       "notNull": true,
@@ -857,12 +1904,12 @@
       "default": "false",
       "generated": null,
       "identity": null,
-      "name": "is_profile_picture",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "images"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "project_attachments",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -879,25 +1926,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "project_attachments"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "project_attachments",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "project_attachments"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -905,25 +1939,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "project_attachments",
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "project_attachments"
-    },
-    {
-      "type": "integer",
+      "type": "timestamp",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "project_attachments",
       "name": "project_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "project_attachments"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -931,12 +1965,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "asset_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "project_attachments"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "project_attachments",
+      "name": "asset_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "projects",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -953,25 +2000,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "projects"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "projects",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "projects"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -979,12 +2013,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "projects"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "projects",
+      "name": "updated_at",
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "projects",
+      "name": "name",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -992,12 +2039,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "projects"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "projects",
+      "name": "description",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -1005,12 +2052,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "description",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "projects"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "projects",
+      "name": "links",
       "type": "jsonb",
       "typeSchema": null,
       "notNull": false,
@@ -1018,12 +2065,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "links",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "projects"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "projects",
+      "name": "image_id",
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -1031,12 +2078,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "image_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "projects"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "session_attachments",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -1053,25 +2100,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "session_attachments"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "session_attachments",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "session_attachments"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1079,25 +2113,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "session_attachments",
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "session_attachments"
-    },
-    {
-      "type": "integer",
+      "type": "timestamp",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "session_attachments",
       "name": "session_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "session_attachments"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -1105,12 +2139,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "asset_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "session_attachments"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "session_attachments",
+      "name": "asset_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "sessions",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -1127,25 +2174,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "sessions",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1153,12 +2187,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "updated_at",
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "sessions",
+      "name": "name",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -1166,12 +2213,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "daw",
       "type": "daw",
       "typeSchema": "public",
       "notNull": true,
@@ -1179,12 +2226,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "daw",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "local_filepath",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -1192,12 +2239,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "local_filepath",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "main",
       "type": "boolean",
       "typeSchema": null,
       "notNull": true,
@@ -1205,25 +2252,12 @@
       "default": "false",
       "generated": null,
       "identity": null,
-      "name": "main",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "sessions",
       "name": "track_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -1231,12 +2265,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "project_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "project_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "sessions",
+      "name": "created_by",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -1244,12 +2291,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "created_by",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "key",
       "type": "varchar(255)",
       "typeSchema": null,
       "notNull": false,
@@ -1257,12 +2304,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "key",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "bpm",
       "type": "numeric",
       "typeSchema": null,
       "notNull": false,
@@ -1270,12 +2317,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "bpm",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "notes",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -1283,12 +2330,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "notes",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "track_attachments",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -1305,25 +2352,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_attachments"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "track_attachments",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_attachments"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1331,25 +2365,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "track_attachments",
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_attachments"
-    },
-    {
-      "type": "integer",
+      "type": "timestamp",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "track_attachments",
       "name": "track_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_attachments"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -1357,12 +2391,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "asset_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_attachments"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "track_attachments",
+      "name": "asset_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "track_attachments",
+      "name": "primary_attachment",
       "type": "boolean",
       "typeSchema": null,
       "notNull": true,
@@ -1370,12 +2417,12 @@
       "default": "false",
       "generated": null,
       "identity": null,
-      "name": "primary_attachment",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_attachments"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "track_relatons",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -1392,25 +2439,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_relatons"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "track_relatons",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_relatons"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1418,25 +2452,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "track_relatons",
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_relatons"
-    },
-    {
-      "type": "integer",
+      "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "track_relatons",
       "name": "from_track_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_relatons"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -1444,12 +2478,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "to_track_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_relatons"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "track_relatons",
+      "name": "to_track_id",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "track_relatons",
+      "name": "relation",
       "type": "relation_type",
       "typeSchema": "public",
       "notNull": true,
@@ -1457,12 +2504,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "relation",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "track_relatons"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "tracks",
+      "name": "id",
       "type": "integer",
       "typeSchema": null,
       "notNull": true,
@@ -1479,25 +2526,12 @@
         "cache": 1,
         "cycle": false
       },
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "tracks",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1505,12 +2539,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "tracks",
+      "name": "updated_at",
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "tracks",
+      "name": "title",
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -1518,12 +2565,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "title",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "tracks",
+      "name": "artists",
       "type": "jsonb",
       "typeSchema": null,
       "notNull": true,
@@ -1531,38 +2578,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "artists",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
+      "entityType": "columns"
     },
     {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "tracks",
       "name": "project_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "lyrics",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
-    },
-    {
       "type": "integer",
       "typeSchema": null,
       "notNull": false,
@@ -1570,25 +2591,38 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "tracks",
+      "name": "lyrics",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "tracks",
       "name": "image_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "tracks"
-    },
-    {
-      "type": "text",
+      "type": "integer",
       "typeSchema": null,
-      "notNull": true,
+      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "users",
       "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "users"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -1596,12 +2630,12 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "users",
       "name": "name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "users"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -1609,12 +2643,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "email",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "users"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "users",
+      "name": "email",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "users",
+      "name": "email_verified",
       "type": "boolean",
       "typeSchema": null,
       "notNull": true,
@@ -1622,12 +2669,12 @@
       "default": "false",
       "generated": null,
       "identity": null,
-      "name": "email_verified",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "users"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "users",
+      "name": "image",
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -1635,25 +2682,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "image",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "users"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "users",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "users"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1661,25 +2695,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "users"
+      "entityType": "columns"
     },
     {
-      "type": "text",
+      "schema": "public",
+      "table": "users",
+      "name": "updated_at",
+      "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "verifications",
       "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "verifications"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -1687,12 +2721,12 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "verifications",
       "name": "identifier",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "verifications"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -1700,12 +2734,25 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "value",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "verifications"
+      "entityType": "columns"
     },
     {
+      "schema": "public",
+      "table": "verifications",
+      "name": "value",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "verifications",
+      "name": "expires_at",
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1713,25 +2760,12 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "expires_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "verifications"
+      "entityType": "columns"
     },
     {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
+      "schema": "public",
+      "table": "verifications",
       "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "verifications"
-    },
-    {
       "type": "timestamp",
       "typeSchema": null,
       "notNull": true,
@@ -1739,33 +2773,25 @@
       "default": "now()",
       "generated": null,
       "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "public",
+      "table": "verifications",
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "verifications"
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
     },
     {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "user_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
+      "schema": "public",
+      "table": "accounts",
       "name": "accounts_userId_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "accounts"
-    },
-    {
       "nameExplicit": true,
       "columns": [
         {
@@ -1780,13 +2806,32 @@
       "where": null,
       "with": "",
       "method": "btree",
-      "concurrently": false,
-      "name": "sessions_userId_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "indexes"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "sessions_userId_idx",
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "public",
+      "table": "images",
+      "name": "one_profile_picture",
       "nameExplicit": true,
       "columns": [
         {
@@ -1808,13 +2853,12 @@
       "where": "\"is_profile_picture\" = true",
       "with": "",
       "method": "btree",
-      "concurrently": false,
-      "name": "one_profile_picture",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "images"
+      "entityType": "indexes"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "one_main",
       "nameExplicit": true,
       "columns": [
         {
@@ -1836,13 +2880,12 @@
       "where": "\"main\" = true",
       "with": "",
       "method": "btree",
-      "concurrently": false,
-      "name": "one_main",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "indexes"
     },
     {
+      "schema": "public",
+      "table": "track_attachments",
+      "name": "one_primary",
       "nameExplicit": true,
       "columns": [
         {
@@ -1864,13 +2907,12 @@
       "where": "\"primary_attachment\" = true",
       "with": "",
       "method": "btree",
-      "concurrently": false,
-      "name": "one_primary",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "track_attachments"
+      "entityType": "indexes"
     },
     {
+      "schema": "public",
+      "table": "verifications",
+      "name": "verifications_identifier_idx",
       "nameExplicit": true,
       "columns": [
         {
@@ -1885,13 +2927,12 @@
       "where": null,
       "with": "",
       "method": "btree",
-      "concurrently": false,
-      "name": "verifications_identifier_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "verifications"
+      "entityType": "indexes"
     },
     {
+      "schema": "public",
+      "table": "accounts",
+      "name": "accounts_user_id_users_id_fkey",
       "nameExplicit": false,
       "columns": [
         "user_id"
@@ -1903,12 +2944,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "accounts_user_id_users_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "accounts"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "assets",
+      "name": "assets_created_by_user_users_id_fkey",
       "nameExplicit": false,
       "columns": [
         "created_by_user"
@@ -1920,12 +2961,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
-      "name": "assets_created_by_user_users_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "assets"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "assets",
+      "name": "assets_project_id_projects_id_fkey",
       "nameExplicit": false,
       "columns": [
         "project_id"
@@ -1937,12 +2978,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
-      "name": "assets_project_id_projects_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "assets"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "auth_sessions_user_id_users_id_fkey",
       "nameExplicit": false,
       "columns": [
         "user_id"
@@ -1954,12 +2995,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "auth_sessions_user_id_users_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "auth_sessions"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "collection_attachments",
+      "name": "collection_attachments_collection_id_collections_id_fkey",
       "nameExplicit": false,
       "columns": [
         "collection_id"
@@ -1971,12 +3012,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "collection_attachments_collection_id_collections_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "collection_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "collection_attachments",
+      "name": "collection_attachments_asset_id_assets_id_fkey",
       "nameExplicit": false,
       "columns": [
         "asset_id"
@@ -1988,12 +3029,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "collection_attachments_asset_id_assets_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "collection_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "collection_tracks",
+      "name": "collection_tracks_collection_id_collections_id_fkey",
       "nameExplicit": false,
       "columns": [
         "collection_id"
@@ -2005,12 +3046,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "collection_tracks_collection_id_collections_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "collection_tracks"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "collection_tracks",
+      "name": "collection_tracks_track_id_tracks_id_fkey",
       "nameExplicit": false,
       "columns": [
         "track_id"
@@ -2022,12 +3063,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "collection_tracks_track_id_tracks_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "collection_tracks"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "collections",
+      "name": "collections_project_id_projects_id_fkey",
       "nameExplicit": false,
       "columns": [
         "project_id"
@@ -2039,12 +3080,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
-      "name": "collections_project_id_projects_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "collections"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "collections",
+      "name": "collections_image_id_images_id_fkey",
       "nameExplicit": false,
       "columns": [
         "image_id"
@@ -2056,12 +3097,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
-      "name": "collections_image_id_images_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "collections"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "images",
+      "name": "images_created_by_user_users_id_fkey",
       "nameExplicit": false,
       "columns": [
         "created_by_user"
@@ -2073,12 +3114,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
-      "name": "images_created_by_user_users_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "images"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "project_attachments",
+      "name": "project_attachments_project_id_projects_id_fkey",
       "nameExplicit": false,
       "columns": [
         "project_id"
@@ -2090,12 +3131,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "project_attachments_project_id_projects_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "project_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "project_attachments",
+      "name": "project_attachments_asset_id_assets_id_fkey",
       "nameExplicit": false,
       "columns": [
         "asset_id"
@@ -2107,12 +3148,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "project_attachments_asset_id_assets_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "project_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "projects",
+      "name": "projects_image_id_images_id_fkey",
       "nameExplicit": false,
       "columns": [
         "image_id"
@@ -2124,12 +3165,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
-      "name": "projects_image_id_images_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "projects"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "session_attachments",
+      "name": "session_attachments_session_id_sessions_id_fkey",
       "nameExplicit": false,
       "columns": [
         "session_id"
@@ -2141,12 +3182,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "session_attachments_session_id_sessions_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "session_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "session_attachments",
+      "name": "session_attachments_asset_id_assets_id_fkey",
       "nameExplicit": false,
       "columns": [
         "asset_id"
@@ -2158,12 +3199,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "session_attachments_asset_id_assets_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "session_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "sessions_track_id_tracks_id_fkey",
       "nameExplicit": false,
       "columns": [
         "track_id"
@@ -2175,12 +3216,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
-      "name": "sessions_track_id_tracks_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "sessions_project_id_projects_id_fkey",
       "nameExplicit": false,
       "columns": [
         "project_id"
@@ -2192,12 +3233,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
-      "name": "sessions_project_id_projects_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "sessions",
+      "name": "sessions_created_by_users_id_fkey",
       "nameExplicit": false,
       "columns": [
         "created_by"
@@ -2209,12 +3250,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
-      "name": "sessions_created_by_users_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "sessions"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "track_attachments",
+      "name": "track_attachments_track_id_tracks_id_fkey",
       "nameExplicit": false,
       "columns": [
         "track_id"
@@ -2226,12 +3267,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "track_attachments_track_id_tracks_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "track_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "track_attachments",
+      "name": "track_attachments_asset_id_assets_id_fkey",
       "nameExplicit": false,
       "columns": [
         "asset_id"
@@ -2243,12 +3284,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "track_attachments_asset_id_assets_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "track_attachments"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "track_relatons",
+      "name": "track_relatons_from_track_id_tracks_id_fkey",
       "nameExplicit": false,
       "columns": [
         "from_track_id"
@@ -2260,12 +3301,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "track_relatons_from_track_id_tracks_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "track_relatons"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "track_relatons",
+      "name": "track_relatons_to_track_id_tracks_id_fkey",
       "nameExplicit": false,
       "columns": [
         "to_track_id"
@@ -2277,12 +3318,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "track_relatons_to_track_id_tracks_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "track_relatons"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "tracks",
+      "name": "tracks_project_id_projects_id_fkey",
       "nameExplicit": false,
       "columns": [
         "project_id"
@@ -2294,12 +3335,12 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
-      "name": "tracks_project_id_projects_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "tracks"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "tracks",
+      "name": "tracks_image_id_images_id_fkey",
       "nameExplicit": false,
       "columns": [
         "image_id"
@@ -2311,207 +3352,203 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
-      "name": "tracks_image_id_images_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "tracks"
+      "entityType": "fks"
     },
     {
+      "schema": "public",
+      "table": "collection_tracks",
+      "name": "collection_tracks_pkey",
       "columns": [
         "collection_id",
         "track_id"
       ],
       "nameExplicit": false,
-      "name": "collection_tracks_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "collection_tracks"
+      "entityType": "pks"
     },
     {
+      "schema": "public",
+      "table": "track_relatons",
+      "name": "track_relatons_pkey",
       "columns": [
         "from_track_id",
         "to_track_id"
       ],
       "nameExplicit": false,
-      "name": "track_relatons_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "track_relatons"
+      "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
-      "name": "accounts_pkey",
       "schema": "public",
       "table": "accounts",
-      "entityType": "pks"
-    },
-    {
+      "name": "accounts_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "assets_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "assets",
-      "entityType": "pks"
-    },
-    {
+      "name": "assets_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "auth_sessions_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "auth_sessions",
-      "entityType": "pks"
-    },
-    {
+      "name": "auth_sessions_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "collection_attachments_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "collection_attachments",
-      "entityType": "pks"
-    },
-    {
+      "name": "collection_attachments_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "collections_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "collections",
-      "entityType": "pks"
-    },
-    {
+      "name": "collections_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "images_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "images",
-      "entityType": "pks"
-    },
-    {
+      "name": "images_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "project_attachments_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "project_attachments",
-      "entityType": "pks"
-    },
-    {
+      "name": "project_attachments_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "projects_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "projects",
-      "entityType": "pks"
-    },
-    {
+      "name": "projects_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "session_attachments_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "session_attachments",
-      "entityType": "pks"
-    },
-    {
+      "name": "session_attachments_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "sessions_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "sessions",
-      "entityType": "pks"
-    },
-    {
+      "name": "sessions_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "track_attachments_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "track_attachments",
-      "entityType": "pks"
-    },
-    {
+      "name": "track_attachments_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "tracks_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "tracks",
-      "entityType": "pks"
-    },
-    {
+      "name": "tracks_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "users_pkey",
+      "entityType": "pks"
+    },
+    {
       "schema": "public",
       "table": "users",
-      "entityType": "pks"
-    },
-    {
+      "name": "users_pkey",
       "columns": [
         "id"
       ],
       "nameExplicit": false,
-      "name": "verifications_pkey",
-      "schema": "public",
-      "table": "verifications",
       "entityType": "pks"
     },
     {
+      "schema": "public",
+      "table": "verifications",
+      "name": "verifications_pkey",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "public",
+      "table": "collection_tracks",
+      "name": "dedupe_track_numbers",
       "nameExplicit": true,
       "columns": [
         "collection_id",
         "track_number"
       ],
       "nullsNotDistinct": false,
-      "name": "dedupe_track_numbers",
-      "entityType": "uniques",
-      "schema": "public",
-      "table": "collection_tracks"
+      "entityType": "uniques"
     },
     {
+      "schema": "public",
+      "table": "auth_sessions",
+      "name": "auth_sessions_token_key",
       "nameExplicit": false,
       "columns": [
         "token"
       ],
       "nullsNotDistinct": false,
-      "name": "auth_sessions_token_key",
-      "schema": "public",
-      "table": "auth_sessions",
       "entityType": "uniques"
     },
     {
+      "schema": "public",
+      "table": "users",
+      "name": "users_email_key",
       "nameExplicit": false,
       "columns": [
         "email"
       ],
       "nullsNotDistinct": false,
-      "name": "users_email_key",
-      "schema": "public",
-      "table": "users",
       "entityType": "uniques"
     }
-  ],
-  "renames": []
+  ]
 }

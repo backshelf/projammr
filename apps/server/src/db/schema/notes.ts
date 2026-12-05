@@ -17,9 +17,9 @@ export const notes = pgTable(
   "notes",
   {
     ...baseSchema,
-    authorId: text("author_id")
-      .references(() => users.id, { onDelete: "cascade" })
-      .notNull(),
+    authorId: text("author_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
 
     trackId: integer("track_id")
       .references(() => tracks.id, { onDelete: "set null" })

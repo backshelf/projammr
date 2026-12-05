@@ -108,7 +108,7 @@ export const branches = pgTable(
   },
   (t) => [
     uniqueIndex("branch_session_name")
-      .on(t.sessionId, t.name)
+      .on(t.sessionId, sql`lower(${t.name})`)
       .where(sql`${t.deletedAt} is null`),
     index("branches_name_trgm").using("gin", t.name.op("gin_trgm_ops")),
   ]

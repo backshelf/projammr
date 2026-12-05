@@ -1,4 +1,5 @@
 import {
+  bigint,
   index,
   integer,
   pgTable,
@@ -19,7 +20,7 @@ export const assets = pgTable(
     ...baseSchema,
     name: text("name").notNull(),
     type: text("type").notNull(),
-    size: integer("size").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
     assetPath: text("asset_path").notNull(),
     createdByUser: text("created_by_user").references(() => users.id, {
       onDelete: "set null",

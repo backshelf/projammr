@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -7,6 +8,7 @@ import {
   real,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { createSelectSchema } from "drizzle-orm/zod";
 import { z } from "zod";
@@ -76,6 +78,12 @@ export const jobs = pgTable(
     }),
     startedAt: timestamp("started_at"),
     finishedAt: timestamp("finished_at"),
+    /** Process/worker lease owner while `status = 'running'`. */
+    workerId: text("worker_id"),
+    /** Last lease renewal timestamp while `status = 'running'`. */
+    heartbeatAt: timestamp("heartbeat_at"),
+    /** Optional deduplication key enforced unique among active (`queued`/`running`) jobs. */
+    dedupeKey: text("dedupe_key"),
   },
   (t) => [
     index("jobs_project_status").on(t.projectId, t.status),
@@ -83,6 +91,11 @@ export const jobs = pgTable(
     index("jobs_kind_subject_status").on(t.kind, t.subjectId, t.status),
     index("jobs_kind_status").on(t.kind, t.status),
     index("jobs_finished_at_all").on(t.finishedAt),
+    uniqueIndex("jobs_active_dedupe_key")
+      .on(t.dedupeKey)
+      .where(
+        sql`${t.dedupeKey} is not null and ${t.status} in ('queued', 'running')`
+      ),
   ]
 );
 
@@ -95,12 +108,18 @@ export type JobStatus = (typeof rawJobStatusEnum)[number];
  * A job as the API sends it: the row plus the names the server derives on
  * read. `label` names the kind; `subjectLabel` names what the job is about.
  */
-export const jobSchema = createSelectSchema(jobs).extend({
-  result: z.record(z.string(), z.unknown()).nullable(),
-  steps: z.array(jobStepSchema),
-  label: z.string(),
-  subjectLabel: z.string().nullable(),
-});
+export const jobSchema = createSelectSchema(jobs)
+  .omit({
+    workerId: true,
+    heartbeatAt: true,
+    dedupeKey: true,
+  })
+  .extend({
+    result: z.record(z.string(), z.unknown()).nullable(),
+    steps: z.array(jobStepSchema),
+    label: z.string(),
+    subjectLabel: z.string().nullable(),
+  });
 
 export type DescribedJob = Job & { label: string; subjectLabel: string | null };
 

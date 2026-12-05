@@ -1,6 +1,7 @@
 import {
   boolean,
   bytea,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -76,7 +77,10 @@ export const trackAudioDiffs = pgTable(
       .notNull(),
     analysisVersion: integer("analysis_version").notNull(),
   },
-  (t) => [unique("track_audio_diff_pair").on(t.fromId, t.toId)]
+  (t) => [
+    unique("track_audio_diff_pair").on(t.fromId, t.toId),
+    index("track_audio_diffs_to_id").on(t.toId),
+  ]
 );
 
 export type TrackAudioDiff = typeof trackAudioDiffs.$inferSelect;
