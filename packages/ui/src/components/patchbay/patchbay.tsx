@@ -215,7 +215,7 @@ export function Patchbay({
                 data-pb-cable={`${left.id}|${right.id}`}
                 data-missing={cable.missing || undefined}
                 d={`M0 ${from} C${middle} ${from} ${middle} ${to} ${BAY_WIDTH} ${to}`}
-                className="group-data-dim/patchbay:opacity-35 data-hot:stroke-art data-hot:opacity-100! motion-safe:transition-[stroke,opacity] motion-safe:duration-(--dur-quick) motion-safe:ease-(--ease-arrive)"
+                className="motion-ink group-data-dim/patchbay:opacity-35 data-hot:stroke-art data-hot:opacity-100!"
                 strokeWidth={1}
                 strokeDasharray={cable.missing ? "3 3" : undefined}
                 vectorEffect="non-scaling-stroke"

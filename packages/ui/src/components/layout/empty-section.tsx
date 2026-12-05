@@ -197,7 +197,7 @@ export function AddLine({ label }: { label: string }) {
               initial={"hidden"}
               animate={"shown"}
               exit={"leaving"}
-              className={"contents"}
+              className={"inline-flex"}
             >
               {node}
             </m.span>

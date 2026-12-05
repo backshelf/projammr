@@ -59,6 +59,14 @@ function accentFromHue(hue: number, chroma: number) {
 
 type AccentTone = (typeof ACCENT_TONES)[keyof typeof ACCENT_TONES];
 
+/** Strips ASCII control characters and escapes `\` and `"` inside a CSS `url("...")`. */
+export function cssUrl(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  const safe = value.replace(/[\u0000-\u001F\u007F]/g, "");
+  const escaped = safe.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `url("${escaped}")`;
+}
+
 /**
  * The accent channel for a bare hue + chroma pair (an `images` row's
  * `accentHue`/`accentChroma`), with the grayscale fallback when the hue is
@@ -79,6 +87,6 @@ export function artVarsFromAccent(
     "--art-glow-light": accent.glow,
     "--art-dark": accent.artDark,
     "--art-glow-dark": accent.glowDark,
-    "--art-image": image ? `url("${image}")` : "none",
+    "--art-image": image ? cssUrl(image) : "none",
   };
 }

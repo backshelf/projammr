@@ -1,6 +1,6 @@
 "use client";
 
-import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { Check, ChevronDown, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -9,13 +9,41 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@workspace/ui/components/input-group";
-import { m, POP } from "@workspace/ui/lib/motion";
+import { AnimatePresence, m, POP } from "@workspace/ui/lib/motion";
 import { MENU_POPUP_SURFACE } from "@workspace/ui/lib/overlay";
+import {
+  OverlayPresenceContext,
+  PRESENT,
+  useOverlayOpen,
+  useOverlayPresence,
+} from "@workspace/ui/lib/overlay-presence";
 
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
-const Combobox = ComboboxPrimitive.Root;
+function Combobox<Value, Multiple extends boolean | undefined = false>({
+  children,
+  open,
+  defaultOpen,
+  onOpenChange,
+  onOpenChangeComplete,
+  ...props
+}: Omit<
+  ComboboxPrimitive.Root.Props<Value, Multiple>,
+  "children" | "actionsRef"
+> & { children?: React.ReactNode }) {
+  const { rootProps, presence } = useOverlayOpen<
+    ComboboxPrimitive.Root.OpenChangeEventDetails,
+    ComboboxPrimitive.Root.Actions
+  >({ open, defaultOpen, onOpenChange, onOpenChangeComplete });
+  return (
+    <ComboboxPrimitive.Root {...props} {...rootProps}>
+      <OverlayPresenceContext value={presence}>
+        {children}
+      </OverlayPresenceContext>
+    </ComboboxPrimitive.Root>
+  );
+}
 
 function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
   return <ComboboxPrimitive.Value data-slot="combobox-value" {...props} />;
@@ -101,36 +129,42 @@ function ComboboxContent({
     ComboboxPrimitive.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "anchor"
   >) {
+  const { open, onExitComplete } = useOverlayPresence("ComboboxContent");
   return (
-    <ComboboxPrimitive.Portal>
-      <ComboboxPrimitive.Positioner
-        side={side}
-        sideOffset={sideOffset}
-        align={align}
-        alignOffset={alignOffset}
-        anchor={anchor}
-        className="isolate z-50"
-      >
-        <ComboboxPrimitive.Popup
-          data-slot="combobox-content"
-          data-chips={!!anchor}
-          render={
-            <m.div
-              variants={POP}
-              initial="hidden"
-              animate="shown"
-              exit="leaving"
+    <AnimatePresence onExitComplete={onExitComplete}>
+      {open && (
+        <ComboboxPrimitive.Portal key="combobox-portal" keepMounted>
+          <ComboboxPrimitive.Positioner
+            side={side}
+            sideOffset={sideOffset}
+            align={align}
+            alignOffset={alignOffset}
+            anchor={anchor}
+            className="isolate z-50"
+          >
+            <ComboboxPrimitive.Popup
+              data-slot="combobox-content"
+              data-chips={!!anchor}
+              render={
+                <m.div
+                  {...PRESENT}
+                  variants={POP}
+                  initial="hidden"
+                  animate="shown"
+                  exit="leaving"
+                />
+              }
+              className={cn(
+                MENU_POPUP_SURFACE,
+                "group/combobox-content max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) bg-popover/70 ring-1 ring-foreground/10 data-[chips=true]:min-w-(--anchor-width) *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-7 *:data-[slot=input-group]:border-none *:data-[slot=input-group]:bg-input/20 *:data-[slot=input-group]:shadow-none dark:bg-popover",
+                className
+              )}
+              {...props}
             />
-          }
-          className={cn(
-            MENU_POPUP_SURFACE,
-            "group/combobox-content max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) bg-popover/70 ring-1 ring-foreground/10 data-[chips=true]:min-w-(--anchor-width) *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-7 *:data-[slot=input-group]:border-none *:data-[slot=input-group]:bg-input/20 *:data-[slot=input-group]:shadow-none dark:bg-popover",
-            className
-          )}
-          {...props}
-        />
-      </ComboboxPrimitive.Positioner>
-    </ComboboxPrimitive.Portal>
+          </ComboboxPrimitive.Positioner>
+        </ComboboxPrimitive.Portal>
+      )}
+    </AnimatePresence>
   );
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { cssUrl } from "@workspace/ui/lib/art";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
@@ -231,7 +232,7 @@ function TrackCell({
       )}
       style={
         image
-          ? ({ "--thumb": `url(${image})` } as React.CSSProperties)
+          ? ({ "--thumb": cssUrl(image) } as React.CSSProperties)
           : undefined
       }
     />

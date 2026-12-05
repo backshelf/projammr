@@ -33,8 +33,10 @@ function ToastHaptics() {
 
     for (const toast of toasts) {
       if (rungRef.current.has(toast.id)) continue;
-      rungRef.current.add(toast.id);
-      if (OUTCOMES.has(String(toast.type))) haptic();
+      if (OUTCOMES.has(String(toast.type))) {
+        rungRef.current.add(toast.id);
+        haptic();
+      }
     }
 
     for (const id of rungRef.current) {

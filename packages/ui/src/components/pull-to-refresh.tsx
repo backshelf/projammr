@@ -184,8 +184,17 @@ export function PullToRefresh({
         currentPull = 0;
       };
 
-      Promise.resolve(onRefreshRef.current())
-        .catch(() => undefined)
+      let pending: Promise<void> | void;
+      try {
+        pending = onRefreshRef.current();
+      } catch (error: unknown) {
+        pending = Promise.reject(error);
+      }
+
+      Promise.resolve(pending)
+        .catch((error: unknown) => {
+          console.error("PullToRefresh onRefresh failed:", error);
+        })
         .finally(() => {
           if (!mounted) return;
           if (settleTimer !== null) window.clearTimeout(settleTimer);
@@ -226,7 +235,7 @@ export function PullToRefresh({
           data-state={refreshing ? "refreshing" : ready ? "ready" : "pulling"}
           className={cn(
             "pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-center gap-2 border-b border-rule bg-paper/90 px-(--gutter) py-2 backdrop-blur-sm",
-            !reducedMotion && "transition-opacity duration-(--dur-quick)"
+            !reducedMotion && "motion-ink"
           )}
           style={{
             opacity: refreshing ? 1 : Math.max(0.25, progress),

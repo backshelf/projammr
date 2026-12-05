@@ -1,3 +1,5 @@
+"use client";
+
 import { MENU_LABEL, OVERLAY_SURFACE } from "@workspace/ui/lib/overlay";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -47,9 +49,12 @@ export function PromptLine({
     placeholder,
   } = prompt;
   const [active, setActive] = React.useState(0);
+  const rootRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listId = React.useId();
   const optionId = (index: number) => `${listId}-${index}`;
+  const clampedActive =
+    suggestions.length === 0 ? 0 : Math.min(active, suggestions.length - 1);
 
   React.useEffect(() => {
     inputRef.current?.focus();
@@ -69,7 +74,10 @@ export function PromptLine({
   const offered = suggestions.length > 0;
 
   return (
-    <div className="relative flex h-full flex-1 items-center gap-2">
+    <div
+      ref={rootRef}
+      className="relative flex h-full flex-1 items-center gap-2"
+    >
       {offered && (
         <ul
           id={listId}
@@ -86,15 +94,15 @@ export function PromptLine({
               key={suggestion.id}
               id={optionId(i)}
               role="option"
-              aria-selected={i === active}
+              aria-selected={i === clampedActive}
               onMouseEnter={() => setActive(i)}
-              onMouseDown={(event) => {
+              onPointerDown={(event) => {
                 event.preventDefault();
                 choose(i);
               }}
               className={cn(
                 "flex cursor-pointer items-baseline justify-between gap-4 rounded-sm px-2.5 py-1.5 text-small",
-                i === active
+                i === clampedActive
                   ? "bg-[color-mix(in_oklab,var(--ink)_8%,transparent)] text-ink"
                   : "text-ink-soft"
               )}
@@ -120,7 +128,7 @@ export function PromptLine({
         aria-expanded={offered}
         aria-controls={offered ? listId : undefined}
         aria-activedescendant={
-          suggestions[active] ? optionId(active) : undefined
+          suggestions[clampedActive] ? optionId(clampedActive) : undefined
         }
         value={value}
         onChange={(event) => {
@@ -135,25 +143,38 @@ export function PromptLine({
             onClose();
           } else if (event.key === "Enter") {
             event.preventDefault();
-            choose(active);
+            choose(clampedActive);
           } else if (
             event.key === "ArrowDown" ||
             (event.key === "n" && event.ctrlKey)
           ) {
             event.preventDefault();
-            setActive((i) => Math.min(suggestions.length - 1, i + 1));
+            setActive((i) =>
+              suggestions.length === 0
+                ? 0
+                : Math.min(suggestions.length - 1, i + 1)
+            );
           } else if (
             event.key === "ArrowUp" ||
             (event.key === "p" && event.ctrlKey)
           ) {
             event.preventDefault();
-            setActive((i) => Math.max(0, i - 1));
-          } else if (event.key === "Tab" && suggestions[active]) {
+            setActive((i) =>
+              suggestions.length === 0
+                ? 0
+                : Math.max(0, Math.min(suggestions.length - 1, i) - 1)
+            );
+          } else if (event.key === "Tab" && suggestions[clampedActive]) {
             event.preventDefault();
-            onChange(suggestions[active].label);
+            onChange(suggestions[clampedActive].label);
           }
         }}
-        onBlur={onClose}
+        onBlur={(event) => {
+          if (rootRef.current?.contains(event.relatedTarget as Node | null)) {
+            return;
+          }
+          onClose();
+        }}
       />
       <span aria-hidden className={cn(LABEL, "shrink-0 text-ink-faint")}>
         ↵ choose · esc close

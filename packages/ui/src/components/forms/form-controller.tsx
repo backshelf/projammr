@@ -89,8 +89,12 @@ export function FormController<T extends FieldValues>({
                     label: option,
                   }))}
                 >
-                  <SelectTrigger>
-                    <SelectValue />
+                  <SelectTrigger
+                    id={fieldId}
+                    aria-invalid={fieldState.invalid}
+                    className={className}
+                  >
+                    <SelectValue placeholder={placeholder} />
                   </SelectTrigger>
                   <SelectContent>
                     {options.map((option) => (

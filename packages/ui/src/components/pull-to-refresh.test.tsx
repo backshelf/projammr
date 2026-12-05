@@ -105,4 +105,86 @@ describe("PullToRefresh", () => {
     });
     expect(onRefresh).not.toHaveBeenCalled();
   });
+
+  it("settles cleanly without jamming in Refreshing when onRefresh throws synchronously or rejects", async () => {
+    const errorSpy = mock(() => {});
+    const originalError = console.error;
+    console.error = errorSpy;
+
+    try {
+      const syncThrow = mock(() => {
+        throw new Error("sync boom");
+      });
+      const { container, rerender } = render(
+        <MotionProvider>
+          <PullToRefresh onRefresh={syncThrow}>
+            <div data-scroll-root="main" style={{ height: 400 }}>
+              <p>Content</p>
+            </div>
+          </PullToRefresh>
+        </MotionProvider>
+      );
+
+      const scroller =
+        container.querySelector<HTMLElement>("[data-scroll-root]")!;
+      scroller.scrollTop = 0;
+
+      act(() => {
+        scroller.dispatchEvent(
+          touchEvent("touchstart", { clientX: 50, clientY: 10 })
+        );
+        scroller.dispatchEvent(
+          touchEvent("touchmove", {
+            clientX: 52,
+            clientY: 10 + Math.ceil(PULL_THRESHOLD_PX / 0.45) + 20,
+          })
+        );
+        scroller.dispatchEvent(touchEvent("touchend"));
+      });
+
+      await waitFor(() =>
+        expect(
+          container.querySelector('[data-slot="pull-to-refresh-indicator"]')
+        ).toBeNull()
+      );
+      expect(syncThrow).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+
+      const asyncReject = mock(async () => {
+        throw new Error("async boom");
+      });
+      rerender(
+        <MotionProvider>
+          <PullToRefresh onRefresh={asyncReject}>
+            <div data-scroll-root="main" style={{ height: 400 }}>
+              <p>Content</p>
+            </div>
+          </PullToRefresh>
+        </MotionProvider>
+      );
+
+      act(() => {
+        scroller.dispatchEvent(
+          touchEvent("touchstart", { clientX: 50, clientY: 10 })
+        );
+        scroller.dispatchEvent(
+          touchEvent("touchmove", {
+            clientX: 52,
+            clientY: 10 + Math.ceil(PULL_THRESHOLD_PX / 0.45) + 20,
+          })
+        );
+        scroller.dispatchEvent(touchEvent("touchend"));
+      });
+
+      await waitFor(() =>
+        expect(
+          container.querySelector('[data-slot="pull-to-refresh-indicator"]')
+        ).toBeNull()
+      );
+      expect(asyncReject).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      console.error = originalError;
+    }
+  });
 });

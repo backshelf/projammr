@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, mock } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
@@ -43,5 +43,47 @@ describe("Toaster", () => {
         </ThemeProvider>
       )
     ).toBe("light");
+  });
+
+  it("rings haptics when a loading toast transitions to an outcome (toast.promise flow)", async () => {
+    const triggerHaptic = mock();
+    const { stubGlobal, unstubAllGlobals } =
+      await import("@workspace/test/globals");
+    mock.module("use-haptic", () => ({
+      useHaptic: () => ({ triggerHaptic }),
+    }));
+    const { HapticsProvider } = await import("./haptics");
+    const { Toaster: FreshToaster } = await import("./sonner");
+
+    stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("coarse"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+
+    try {
+      render(
+        <HapticsProvider enabled>
+          <FreshToaster />
+        </HapticsProvider>
+      );
+
+      let id!: string | number;
+      act(() => {
+        id = toast.loading("Saving…");
+      });
+      await waitFor(() =>
+        expect(document.body.textContent).toContain("Saving…")
+      );
+      expect(triggerHaptic).not.toHaveBeenCalled();
+
+      act(() => {
+        toast.success("Saved!", { id });
+      });
+      await waitFor(() => expect(triggerHaptic).toHaveBeenCalledTimes(1));
+    } finally {
+      unstubAllGlobals();
+    }
   });
 });

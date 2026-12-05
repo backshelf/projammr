@@ -151,7 +151,7 @@ describe("CommandBar", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    fireEvent.mouseDown(screen.getByRole("option", { name: /merge/ }));
+    fireEvent.pointerDown(screen.getByRole("option", { name: /merge/ }));
     expect(items[0]?.run).toHaveBeenCalledTimes(1);
   });
 

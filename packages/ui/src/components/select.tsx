@@ -132,6 +132,9 @@ function SelectContent({
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {open && (
+        // Base UI's Select.Portal has no `keepMounted` prop; Select.Root
+        // retains `mounted` via `preventUnmountOnClose` until `onExitComplete`
+        // calls `actionsRef.unmount()`.
         <SelectPrimitive.Portal key="select-portal">
           <SelectPrimitive.Positioner
             side={side}
