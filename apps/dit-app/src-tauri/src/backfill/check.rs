@@ -195,12 +195,12 @@ impl Backfill {
         });
     }
 
-    /// The hub's answers for every checked folder; `None` when Check was dropped meanwhile. With `moved`, that folder
-    /// goes into the project named and is proposed again from nothing: its corrections were for another project.
+    /// The hub's answers for every checked folder; `None` when Check was dropped meanwhile. With `moved`, those folders
+    /// go into the project named and are proposed again from nothing: their corrections were for another project.
     fn read_hub(
         &self,
         epoch: u64,
-        moved: Option<(&Path, i64)>,
+        moved: Option<(&[PathBuf], i64)>,
     ) -> Result<Option<Assessed>, String> {
         let line = |error: RemoteError| self.hub_line(&error);
         let remote = self.host.remote().map_err(line)?;
@@ -223,7 +223,8 @@ impl Backfill {
                 .filter_map(|entry| {
                     let checked = entry.checked()?.clone();
                     let correction = inner.corrections.get(&entry.facts.path);
-                    let forced = moved.filter(|(folder, _)| *folder == entry.facts.path);
+                    let forced =
+                        moved.filter(|(folders, _)| folders.iter().any(|f| f == &entry.facts.path));
                     Some(Asked {
                         folder: entry.facts.path.clone(),
                         checked,
@@ -302,15 +303,7 @@ impl Backfill {
         let _serial = lock(&self.project_lock);
         let path = PathBuf::from(folder);
         let epoch = self.update(|inner| {
-            if inner.step != view::Step::Check {
-                return Err("Projects are chosen when the folders are checked.".to_string());
-            }
-            if inner.asking {
-                return Err("The hub is still being asked. Try again in a moment.".to_string());
-            }
-            if !inner.projects.iter().any(|mine| mine.id == project) {
-                return Err("That project isn't one of yours.".to_string());
-            }
+            validate_project_change(inner, project)?;
             if !inner
                 .entries
                 .iter()
@@ -321,17 +314,49 @@ impl Backfill {
             inner.asking = true;
             Ok(inner.epoch)
         })?;
-        let result = self.read_hub(epoch, Some((&path, project)));
+        self.apply_project_move(epoch, &[path], project)
+    }
+
+    /// Moves every checked folder into `project` in a single hub pass, skipping folders that failed Check.
+    /// Serialised through `project_lock` alongside single-folder project changes.
+    pub fn set_all_projects(&self, project: i64) -> Result<(), String> {
+        let _serial = lock(&self.project_lock);
+        let (epoch, folders) = self.update(|inner| {
+            validate_project_change(inner, project)?;
+            let folders: Vec<PathBuf> = inner
+                .entries
+                .iter()
+                .filter(|entry| entry.checked().is_some())
+                .map(|entry| entry.facts.path.clone())
+                .collect();
+            if folders.is_empty() {
+                return Err("No folders have been read yet.".to_string());
+            }
+            inner.asking = true;
+            Ok((inner.epoch, folders))
+        })?;
+        self.apply_project_move(epoch, &folders, project)
+    }
+
+    fn apply_project_move(
+        &self,
+        epoch: u64,
+        folders: &[PathBuf],
+        project: i64,
+    ) -> Result<(), String> {
+        let result = self.read_hub(epoch, Some((folders, project)));
         self.update_if(epoch, |inner| {
             inner.asking = false;
             if let Ok(Some(assessed)) = &result {
-                inner.corrections.insert(
-                    path.clone(),
-                    Correction {
-                        project: Some(project),
-                        targets: HashMap::new(),
-                    },
-                );
+                for folder in folders {
+                    inner.corrections.insert(
+                        folder.clone(),
+                        Correction {
+                            project: Some(project),
+                            targets: HashMap::new(),
+                        },
+                    );
+                }
                 assessed.apply(inner);
             }
         });
@@ -404,6 +429,19 @@ impl Backfill {
             Ok(())
         })
     }
+}
+
+fn validate_project_change(inner: &Inner, project: i64) -> Result<(), String> {
+    if inner.step != view::Step::Check {
+        return Err("Projects are chosen when the folders are checked.".to_string());
+    }
+    if inner.asking {
+        return Err("The hub is still being asked. Try again in a moment.".to_string());
+    }
+    if !inner.projects.iter().any(|mine| mine.id == project) {
+        return Err("That project isn't one of yours.".to_string());
+    }
+    Ok(())
 }
 
 impl Assessed {

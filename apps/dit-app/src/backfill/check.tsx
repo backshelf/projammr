@@ -240,14 +240,7 @@ function ChosenBlock({
               onClick={() => {
                 const project = chosen.project;
                 if (project === null) return;
-                const folders = view.folders.map((folder) => folder.path);
-                if (actions.applyProjectToAll) {
-                  void actions.applyProjectToAll(folders, project);
-                } else {
-                  void Promise.all(
-                    folders.map((folder) => actions.setProject(folder, project))
-                  );
-                }
+                void actions.applyProjectToAll(project);
               }}
             >
               Apply to all folders

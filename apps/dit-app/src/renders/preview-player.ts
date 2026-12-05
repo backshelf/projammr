@@ -3,6 +3,8 @@
  * and its audition constants.
  */
 
+import { describeFailure } from "../use-command";
+
 /** What the review rows show about the preview, if anything is loaded. */
 export type RenderPreviewState = {
   /** The local path of the file the element holds, null when idle. */
@@ -11,6 +13,10 @@ export type RenderPreviewState = {
   currentTime: number;
   /** Seconds, or 0 until the element has read the file's metadata. */
   duration: number;
+  /** The reason the last preview load or playback failed, if any. */
+  error: string | null;
+  /** The file path associated with `error`, so only the failing card shows it. */
+  errorFilePath: string | null;
 };
 
 /**
@@ -43,6 +49,8 @@ const IDLE: RenderPreviewState = {
   playing: false,
   currentTime: 0,
   duration: 0,
+  error: null,
+  errorFilePath: null,
 };
 
 /**
@@ -88,22 +96,38 @@ export class RenderPreviewPlayer {
   async play(filePath: string): Promise<void> {
     const audio = this.element();
     if (this.state.filePath === filePath) {
-      this.set({ ...this.state, playing: true });
+      this.set({
+        ...this.state,
+        playing: true,
+        error: null,
+        errorFilePath: null,
+      });
       // The first play of this file is still waiting on its source, and will start the element when it has it.
       if (this.loading === filePath) return;
     } else {
       audio.pause();
       this.pendingFraction = null;
-      this.set({ filePath, playing: true, currentTime: 0, duration: 0 });
+      this.set({
+        filePath,
+        playing: true,
+        currentTime: 0,
+        duration: 0,
+        error: null,
+        errorFilePath: null,
+      });
       const load = ++this.loads;
       this.loading = filePath;
       let url: string;
       try {
         url = await this.source(filePath);
-      } catch {
+      } catch (reason) {
         if (load === this.loads) {
           this.loading = null;
-          this.set(IDLE);
+          this.set({
+            ...IDLE,
+            error: describeFailure(reason),
+            errorFilePath: filePath,
+          });
         }
         return;
       }
@@ -114,8 +138,14 @@ export class RenderPreviewPlayer {
       // Paused while the source was resolving: the file is loaded and waits.
       if (!this.state.playing) return;
     }
-    void audio.play().catch(() => {
-      this.set({ ...this.state, playing: false });
+    void audio.play().catch((reason) => {
+      if (this.state.filePath !== filePath || !this.state.playing) return;
+      this.set({
+        ...this.state,
+        playing: false,
+        error: describeFailure(reason),
+        errorFilePath: filePath,
+      });
     });
   }
 
@@ -222,7 +252,13 @@ export class RenderPreviewPlayer {
   };
 
   private readonly onError = (): void => {
-    this.set({ ...this.state, playing: false });
+    if (this.state.filePath === null) return;
+    this.set({
+      ...this.state,
+      playing: false,
+      error: "Couldn't play that audio file.",
+      errorFilePath: this.state.filePath,
+    });
   };
 
   private set(next: RenderPreviewState): void {

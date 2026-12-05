@@ -34,9 +34,10 @@ export function SetScreen({
   flushTop?: boolean;
 }): JSX.Element {
   const { artwork, headMeta, latestMeta, liveTracks, tracksChanged } = snapshot;
+  const platform = snapshot.host.platform;
   const artworkUrl = useMemo(
-    () => (artwork ? artUrl(artwork.assetPath, ART_WIDTH) : null),
-    [artwork]
+    () => (artwork ? artUrl(artwork.assetPath, ART_WIDTH, platform) : null),
+    [artwork, platform]
   );
   const artVars = useMemo(
     () =>

@@ -24,6 +24,8 @@ describe("RenderCardView slider keyboard interaction", () => {
       playing: true,
       currentTime: 60,
       duration: 180,
+      error: null,
+      errorFilePath: null,
     });
     const seekBy = spyOn(previewPlayer, "seekBy").mockReturnValue();
     const seekFraction = spyOn(previewPlayer, "seekFraction").mockReturnValue();
@@ -73,5 +75,23 @@ describe("RenderCardView slider keyboard interaction", () => {
     seekBy.mockRestore();
     seekFraction.mockRestore();
     getSnap.mockRestore();
+  });
+
+  test("surfaces preview load errors on the failing card instead of failing silently", async () => {
+    mockApp(signedIn(), (command) => {
+      if (command === "allow_media") {
+        throw "D:/Bounces/science123 v4.wav is outside your projects and your home folder.";
+      }
+      return undefined;
+    });
+
+    renderScreen(<RenderBand cards={[card({ id: 1 })]} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Play science123 v4.wav" })
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("outside your projects");
   });
 });

@@ -20,10 +20,7 @@ export type BackfillActions = {
     target: BackfillTarget
   ) => Promise<void>;
   setProject: (folder: string, project: number) => Promise<void>;
-  applyProjectToAll?: (
-    folders: readonly string[],
-    project: number
-  ) => Promise<void>;
+  applyProjectToAll: (project: number) => Promise<void>;
   back: () => Promise<void>;
   start: () => Promise<void>;
   pause: () => Promise<void>;
@@ -98,14 +95,8 @@ export function useBackfillActions(
         ),
       setProject: (folder, project) =>
         send(() => callBackfill("backfill_set_project", { folder, project })),
-      applyProjectToAll: (folders, project) =>
-        send(async () => {
-          await Promise.all(
-            folders.map((folder) =>
-              callBackfill("backfill_set_project", { folder, project })
-            )
-          );
-        }),
+      applyProjectToAll: (project) =>
+        send(() => callBackfill("backfill_set_all_projects", { project })),
       back: () => send(() => callBackfill("backfill_back")),
       start: () => send(() => callBackfill("backfill_start")),
       pause: () => send(() => callBackfill("backfill_pause")),

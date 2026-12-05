@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { isDeepDiff, type DeepDiff } from "@workspace/session-diff";
 
 import fixture from "../fixtures/snapshot.json";
+import tauriConfig from "../src-tauri/tauri.conf.json";
 import {
   artUrl,
   type Clause,
@@ -200,15 +201,38 @@ describe("IPC snapshot contract & artUrl", () => {
   });
 
   test("artUrl builds dit-art static URLs with optional width and encodes path segments", () => {
-    expect(artUrl("ab/cd/cover.png")).toBe(
+    expect(artUrl("ab/cd/cover.png", undefined, "macos")).toBe(
       "dit-art://localhost/static/ab/cd/cover.png"
     );
-    expect(artUrl("/ab/cover.png", 256)).toBe(
+    expect(artUrl("/ab/cover.png", 256, "linux")).toBe(
       "dit-art://localhost/static/ab/cover.png?w=256"
     );
-    expect(artUrl("a b/c?d#e.png")).toBe(
+    expect(artUrl("a b/c?d#e.png", undefined, "macos")).toBe(
       "dit-art://localhost/static/a%20b/c%3Fd%23e.png"
     );
+    expect(artUrl("ab/cd/cover.png", undefined, "windows")).toBe(
+      "http://dit-art.localhost/static/ab/cd/cover.png"
+    );
+    expect(artUrl("/ab/cover.png", 256, "windows")).toBe(
+      "http://dit-art.localhost/static/ab/cover.png?w=256"
+    );
+    expect(artUrl("a b/c?d#e.png", undefined, "windows")).toBe(
+      "http://dit-art.localhost/static/a%20b/c%3Fd%23e.png"
+    );
+  });
+
+  test("tauri.conf.json CSP and devCsp allow http://dit-art.localhost in img-src for Windows WebView2", () => {
+    const { csp, devCsp } = tauriConfig.app.security;
+    const imgSrc = (policy: string): string | undefined =>
+      policy
+        .split(";")
+        .map((directive) => directive.trim())
+        .find((directive) => directive.startsWith("img-src "));
+
+    expect(imgSrc(csp)).toContain("dit-art:");
+    expect(imgSrc(csp)).toContain("http://dit-art.localhost");
+    expect(imgSrc(devCsp)).toContain("dit-art:");
+    expect(imgSrc(devCsp)).toContain("http://dit-art.localhost");
   });
 
   test("get_deep_diff command contract accepts undefined args and returns DeepDiff | null", () => {

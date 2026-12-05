@@ -41,6 +41,15 @@ export function usePreviewOf(filePath: string | null): PreviewOf | null {
   return { playing: playing === "1", at: Number(at), length: Number(length) };
 }
 
+/** The preview failure message for `filePath`, or null when no preview error belongs to it. */
+export function usePreviewError(filePath: string | null): string | null {
+  return useSyncExternalStore(previewPlayer.subscribe, () => {
+    const state = previewPlayer.getSnapshot();
+    if (filePath === null || state.errorFilePath !== filePath) return null;
+    return state.error;
+  });
+}
+
 /**
  * Lets go of the player when the list of cards leaves the panel, and stops it when the panel loses the person's
  * attention: the panel closes when it is no longer key, and a bounce must not play on behind a closed panel.

@@ -237,6 +237,11 @@ export type BackfillCommands = {
     args: { folder: string; project: number };
     result: void;
   };
+  /** Moves every checked folder into `project` in one hub sync pass, skipping folders that failed Check. */
+  backfill_set_all_projects: {
+    args: { project: number };
+    result: void;
+  };
   /** Back: Check (or a run that has not begun) goes back to Find and removes the `.dit/` folders Check made. */
   backfill_back: { args: undefined; result: void };
   /** Start: brings the checked folders in. Rejects unless `canStart`. */

@@ -29,7 +29,12 @@ import { ErrorLine } from "../error-line";
 import type { RenderCard } from "../ipc";
 import { useOptionalPanelActions } from "../panel-actions";
 import { NotThisSet } from "./not-this-set";
-import { previewPlayer, toggleAudition, usePreviewOf } from "./preview";
+import {
+  previewPlayer,
+  toggleAudition,
+  usePreviewError,
+  usePreviewOf,
+} from "./preview";
 import { AUDITION_SEEK_SECONDS } from "./preview-player";
 import {
   factsOf,
@@ -83,6 +88,7 @@ export const RenderCardView = memo(function RenderCardView({
   const main = mainFile(card);
   const path = main?.path ?? null;
   const preview = usePreviewOf(path);
+  const previewError = usePreviewError(path);
   const names = namesOf(card);
   const folder = path === null ? "" : folderOf(path);
   const folderLabel = folder === "" ? "" : fileName(folder);
@@ -260,7 +266,7 @@ export const RenderCardView = memo(function RenderCardView({
             onDecide={(decision) => onDecide(card, decision)}
           />
         )}
-        <ErrorLine error={error} />
+        <ErrorLine error={error ?? previewError} />
       </div>
     </div>
   );

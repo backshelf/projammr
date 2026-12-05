@@ -7,6 +7,7 @@
 import type { DeepDiff, DeepTrackDiff } from "@workspace/session-diff";
 
 import type { BackfillCommands } from "./backfill-ipc";
+import { detectPlatform } from "./platform";
 
 /** The `dit://state` event's name; its payload is a whole {@link Snapshot}. */
 export const STATE_EVENT = "dit://state";
@@ -14,17 +15,25 @@ export const STATE_EVENT = "dit://state";
 /**
  * The URL of a hub image in the app's `dit-art` scheme: Rust fetches `/static/<assetPath>` from the hub with the
  * sign-in's token, which never reaches the webview. `assetPath` is the path after `/static/`; `width`, when given,
- * asks the hub for that resized variant. The response allows any origin, so a canvas may read the pixels of an image
- * loaded with `crossOrigin="anonymous"`. A failure of any kind is a 404 with no body.
+ * asks the hub for that resized variant. On Windows WebView2, custom URI schemes are routed through
+ * `http://<scheme>.localhost/`; on macOS and Linux they use `<scheme>://localhost/`. The response allows any origin,
+ * so a canvas may read the pixels of an image loaded with `crossOrigin="anonymous"`. A failure of any kind is a 404
+ * with no body.
  */
-export function artUrl(assetPath: string, width?: number): string {
+export function artUrl(
+  assetPath: string,
+  width?: number,
+  platform: Platform = detectPlatform()
+): string {
   const path = assetPath
     .replace(/^\/+/, "")
     .split("/")
     .map(encodeURIComponent)
     .join("/");
   const query = width === undefined ? "" : `?w=${width}`;
-  return `dit-art://localhost/static/${path}${query}`;
+  const origin =
+    platform === "windows" ? "http://dit-art.localhost" : "dit-art://localhost";
+  return `${origin}/static/${path}${query}`;
 }
 
 /** The host operating system running the dit app. */

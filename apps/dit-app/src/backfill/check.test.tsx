@@ -139,8 +139,15 @@ describe("Check", () => {
     );
   });
 
-  test("changes folder project and applies project to all folders", async () => {
-    const view = checkView();
+  test("changes folder project and applies project to all folders in one bulk call even when a folder failed check", async () => {
+    const view = checkView({
+      folders: [
+        ...mother.folders,
+        folder("broken", {
+          state: { state: "failed", reason: "Permission denied" },
+        }),
+      ],
+    });
     const calls = mockBackfillApp(view);
     renderWindow(view);
 
@@ -155,8 +162,9 @@ describe("Check", () => {
 
     expect(argsOf(calls, "backfill_set_project")).toEqual([
       { folder: SCIENCE, project: 9 },
-      { folder: SCIENCE, project: 4 },
-      { folder: mother.folders[1]!.path, project: 4 },
+    ]);
+    expect(argsOf(calls, "backfill_set_all_projects")).toEqual([
+      { project: 4 },
     ]);
   });
 

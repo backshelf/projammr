@@ -215,6 +215,7 @@ fn main() {
             commands::backfill_check,
             commands::backfill_set_target,
             commands::backfill_set_project,
+            commands::backfill_set_all_projects,
             commands::backfill_back,
             commands::backfill_start,
             commands::backfill_pause,
