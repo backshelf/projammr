@@ -52,9 +52,9 @@ pub(super) fn parts_equal_via_digests(
     if a.kind == b.kind && a.tag == b.tag && a.id == b.id && a.leaves == b.leaves {
         return true;
     }
-    let (Some(a_map), Some(b_map)) = (a_digests, b_digests) else {
+    if a_digests.is_none() && b_digests.is_none() {
         return false;
-    };
+    }
     if a.kind != b.kind || a.tag != b.tag || a.id != b.id || a.leaves.len() != b.leaves.len() {
         return false;
     }
@@ -70,8 +70,14 @@ pub(super) fn parts_equal_via_digests(
             LeafKind::Blob => {
                 let a_raw = la.object.to_string();
                 let b_raw = lb.object.to_string();
-                let a_norm = a_map.get(&a_raw).map(String::as_str).unwrap_or(&a_raw);
-                let b_norm = b_map.get(&b_raw).map(String::as_str).unwrap_or(&b_raw);
+                let a_norm = a_digests
+                    .and_then(|map| map.get(&a_raw))
+                    .map(String::as_str)
+                    .unwrap_or(&a_raw);
+                let b_norm = b_digests
+                    .and_then(|map| map.get(&b_raw))
+                    .map(String::as_str)
+                    .unwrap_or(&b_raw);
                 if a_norm != b_norm {
                     return false;
                 }

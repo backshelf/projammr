@@ -44,7 +44,7 @@ impl Daw for TestDaw {
         self.extensions
     }
     fn managed_subfolders(&self) -> &'static [&'static str] {
-        &[]
+        &["Backup", "Freeze", "Recorded", "Test Project Info"]
     }
     fn is_project_folder(&self, dir: &Path) -> bool {
         dir.file_name()

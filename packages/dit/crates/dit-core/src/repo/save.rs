@@ -350,8 +350,11 @@ impl Repo {
                 let object = batch.put_leaf(&leaf.bytes)?;
                 if leaf.kind == LeafKind::Blob {
                     let digest = self.daw.blob_diff_digest(leaf.tag.as_deref(), &leaf.bytes);
-                    blob_digests
-                        .insert(object.to_string(), ObjectId::from_bytes(digest).to_string());
+                    let raw_digest: [u8; 32] = Sha256::digest(&leaf.bytes).into();
+                    if digest != raw_digest {
+                        blob_digests
+                            .insert(object.to_string(), ObjectId::from_bytes(digest).to_string());
+                    }
                 }
                 leaves.push(LeafEntry {
                     kind: leaf.kind,
