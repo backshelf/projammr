@@ -66,8 +66,9 @@ fn canonical_plain(path: &Path) -> PathBuf {
 }
 
 /// A project folder whose set the hub knows as session 11, under a home that holds it.
-fn fixture(instance: &str) -> (PathBuf, Config, PathBuf) {
-    let root = canonical_plain(&tempfile::tempdir().unwrap().keep());
+fn fixture(instance: &str) -> (tempfile::TempDir, PathBuf, Config, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = canonical_plain(temp.path());
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -105,7 +106,7 @@ fn fixture(instance: &str) -> (PathBuf, Config, PathBuf) {
         clock: Arc::new(SystemClock),
         lock_wait: Duration::from_secs(2),
     };
-    (dir, config, root)
+    (temp, dir, config, root)
 }
 
 #[test]
@@ -114,7 +115,7 @@ fn a_bounce_written_into_a_project_folder_is_held_as_a_waiting_render() {
         return;
     }
     let server = hub();
-    let (dir, config, root) = fixture(&server.url);
+    let (_temp, dir, config, root) = fixture(&server.url);
     let ledger_path = root.join("renders.json");
     let options = Options {
         tick: Duration::from_millis(250),
@@ -180,7 +181,7 @@ fn a_bounce_written_into_a_project_folder_is_held_as_a_waiting_render() {
 
 #[test]
 fn without_render_options_the_app_has_no_render_engine() {
-    let (_dir, config, _root) = fixture("http://127.0.0.1:1");
+    let (_temp, _dir, config, _root) = fixture("http://127.0.0.1:1");
     let Ok(running) = start(
         config,
         Options {

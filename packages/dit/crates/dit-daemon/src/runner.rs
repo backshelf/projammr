@@ -66,6 +66,103 @@ impl Default for Options {
     }
 }
 
+/// Thread-safe hub lifecycle coordinator shared by [`Running`] methods.
+struct HubLifecycle {
+    /// Serializes hub lifecycle transitions (`attach_hub`, `detach_hub`, `hold`, `release`,
+    /// `set_render_scope`) so concurrent callers never drop push-queue holds or race `HubParts`.
+    lifecycle: Mutex<()>,
+    hub: Mutex<Option<HubParts>>,
+    wiring: Wiring,
+}
+
+impl HubLifecycle {
+    fn parts(&self) -> MutexGuard<'_, Option<HubParts>> {
+        self.hub.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn lock_lifecycle(&self) -> MutexGuard<'_, ()> {
+        self.lifecycle.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn detach_hub_locked(&self) {
+        let parts = self.parts().take();
+        {
+            let mut link = self.wiring.link.lock().unwrap_or_else(|p| p.into_inner());
+            *link = Link::default();
+        }
+        // The router held the last other references; dropping these stops the queue's worker, the beat's thread and
+        // the render engine.
+        drop(parts);
+    }
+
+    fn attach_hub(&self, hub: Hub) -> io::Result<()> {
+        let _guard = self.lock_lifecycle();
+        self.detach_hub_locked();
+        let parts = self.wiring.build(hub)?;
+        *self.parts() = Some(parts);
+        Ok(())
+    }
+
+    fn detach_hub(&self) {
+        let _guard = self.lock_lifecycle();
+        self.detach_hub_locked();
+    }
+
+    fn has_hub(&self) -> bool {
+        self.parts().is_some()
+    }
+
+    fn hold(&self, repo: &std::path::Path) {
+        let _guard = self.lock_lifecycle();
+        self.wiring
+            .held
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(repo.to_path_buf());
+        if let Some(parts) = &*self.parts() {
+            parts.queue.hold(repo);
+        }
+    }
+
+    fn release(&self, repo: &std::path::Path) {
+        let _guard = self.lock_lifecycle();
+        self.wiring
+            .held
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(repo);
+        if let Some(parts) = &*self.parts() {
+            parts.queue.release(repo);
+        }
+    }
+
+    fn render_control(&self) -> Option<Arc<dyn RenderControl>> {
+        self.parts()
+            .as_ref()?
+            .renders
+            .as_ref()
+            .map(|service| -> Arc<dyn RenderControl> { service.control() })
+    }
+
+    fn set_render_scope(&self, roots: Vec<PathBuf>, excluded: Vec<PathBuf>) -> Result<(), String> {
+        let _guard = self.lock_lifecycle();
+        if let Some(control) = self.render_control() {
+            control.set_scope(roots.clone(), excluded.clone())?;
+        }
+        if let Some(options) = self
+            .wiring
+            .renders
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_mut()
+        {
+            options.roots = roots;
+            options.excluded = excluded;
+        }
+        Ok(())
+    }
+}
+
 /// A running daemon. Dropping it stops it.
 pub struct Running {
     inputs: Sender<Input>,
@@ -73,8 +170,7 @@ pub struct Running {
     fswatch: Arc<Fswatch>,
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
-    hub: Mutex<Option<HubParts>>,
-    wiring: Wiring,
+    hub: Arc<HubLifecycle>,
     _script: Option<ScriptServer>,
 }
 
@@ -95,60 +191,36 @@ impl Running {
     }
 
     fn parts(&self) -> MutexGuard<'_, Option<HubParts>> {
-        self.hub.lock().unwrap_or_else(|p| p.into_inner())
+        self.hub.parts()
     }
 
     /// Signs in to a hub while the daemon runs: starts the push queue, the beat and the render engine (when render
     /// options were given) for `hub`, replacing any hub already attached. Every tracked repo is wanted pushed.
     pub fn attach_hub(&self, hub: Hub) -> io::Result<()> {
-        self.detach_hub();
-        let parts = self.wiring.build(hub)?;
-        *self.parts() = Some(parts);
-        Ok(())
+        self.hub.attach_hub(hub)
     }
 
     /// Signs out of the hub while the daemon runs: stops the queue, the beat and the render engine, waiting for the
     /// push in flight. Saves are still recorded; nothing is sent until [`Running::attach_hub`].
     pub fn detach_hub(&self) {
-        let parts = self.parts().take();
-        {
-            let mut link = self.wiring.link.lock().unwrap_or_else(|p| p.into_inner());
-            *link = Link::default();
-        }
-        // The router held the last other references; dropping these stops the queue's worker, the beat's thread and
-        // the render engine.
-        drop(parts);
+        self.hub.detach_hub();
     }
 
     /// Whether a hub is attached.
     pub fn has_hub(&self) -> bool {
-        self.parts().is_some()
+        self.hub.has_hub()
     }
 
     /// Keeps the push queue off `repo`, now and for any hub attached later: the backfill owns the repo while it
     /// brings the folder in, and the folder joins the daemon ([`Input::AddRepo`]) afterwards. What is wanted of it
     /// waits until [`Running::release`]. A push already running is not interrupted.
     pub fn hold(&self, repo: &std::path::Path) {
-        self.wiring
-            .held
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(repo.to_path_buf());
-        if let Some(parts) = &*self.parts() {
-            parts.queue.hold(repo);
-        }
+        self.hub.hold(repo);
     }
 
     /// Lifts the hold of [`Running::hold`]: the queue pushes what it kept waiting for `repo`.
     pub fn release(&self, repo: &std::path::Path) {
-        self.wiring
-            .held
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(repo);
-        if let Some(parts) = &*self.parts() {
-            parts.queue.release(repo);
-        }
+        self.hub.release(repo);
     }
 
     /// Wants `repo` pushed as far as `phase`: what a commit the panel made asks for. Nothing without a hub.
@@ -182,11 +254,7 @@ impl Running {
     /// or without render options. After [`Running::stop`] an accept answers that the engine has stopped; a reject
     /// still writes the ledger.
     pub fn render_control(&self) -> Option<Arc<dyn RenderControl>> {
-        self.parts()
-            .as_ref()?
-            .renders
-            .as_ref()
-            .map(|service| -> Arc<dyn RenderControl> { service.control() })
+        self.hub.render_control()
     }
 
     /// Every render the producer has not rejected, as cards: what the panel shows when it opens.
@@ -219,26 +287,14 @@ impl Running {
         roots: Vec<PathBuf>,
         excluded: Vec<PathBuf>,
     ) -> Result<(), String> {
-        if let Some(options) = self
-            .wiring
-            .renders
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .as_mut()
-        {
-            options.roots = roots.clone();
-            options.excluded = excluded.clone();
-        }
-        match self.render_control() {
-            Some(control) => control.set_scope(roots, excluded),
-            None => Ok(()),
-        }
+        self.hub.set_render_scope(roots, excluded)
     }
 
     /// Replaces the render size limit, in MiB (0 for no limit), for renders judged from now on; kept for a hub
     /// attached later.
     pub fn set_render_max_upload_mb(&self, max_upload_mb: u64) {
         if let Some(options) = self
+            .hub
             .wiring
             .renders
             .lock()
@@ -399,7 +455,10 @@ pub fn start(config: Config, options: Options) -> io::Result<Running> {
         threads.push(every(stop.clone(), options.poll, move || {
             for daw in &daws {
                 if let Ok(state) = daw.log_open_set(&home) {
-                    let _ = inputs.send(Input::LogPolled(state));
+                    let _ = inputs.send(Input::DawLogPolled {
+                        daw_id: daw.id().to_string(),
+                        state,
+                    });
                 }
             }
             let _ = inputs.send(Input::WindowsPolled(title::windows()));
@@ -425,8 +484,11 @@ pub fn start(config: Config, options: Options) -> io::Result<Running> {
         fswatch,
         stop,
         threads,
-        hub: Mutex::new(parts),
-        wiring,
+        hub: Arc::new(HubLifecycle {
+            lifecycle: Mutex::new(()),
+            hub: Mutex::new(parts),
+            wiring,
+        }),
         _script: script,
     })
 }
@@ -564,5 +626,85 @@ mod tests {
             1,
             "failed runner::start must not leak background threads holding Config/Clock"
         );
+    }
+
+    #[test]
+    fn set_render_scope_failure_preserves_wiring_and_concurrent_attach_hold_is_serialized() {
+        use dit_core::remote::Machine;
+        use dit_core::remote::test_support::{MockServer, Reply, remote_to};
+
+        let dir = tempfile::tempdir().unwrap();
+        let valid_root = dir.path().join("valid-renders");
+        fs::create_dir_all(&valid_root).unwrap();
+        let missing_root = dir.path().join("does-not-exist-root");
+
+        let server = MockServer::route(|_| Reply::json(200, r#"{"ok":true}"#));
+        let make_hub = || Hub {
+            remote: Arc::new(remote_to(&server)),
+            machine: Machine {
+                id: "mach-1234567890abcdef".into(),
+                name: "Test".into(),
+                platform: "windows".into(),
+                app_version: "1.0.0".into(),
+            },
+        };
+
+        let clock = Arc::new(FakeClock::default());
+        let config = Config {
+            registry: Registry::new(Vec::new()).unwrap(),
+            repos_file: dir.path().join("repos.toml"),
+            home: dir.path().to_path_buf(),
+            clock,
+            lock_wait: Duration::from_millis(50),
+        };
+        let options = Options {
+            hub: Some(make_hub()),
+            renders: Some(RenderOptions {
+                ledger_path: dir.path().join("renders.json"),
+                max_upload_mb: 0,
+                export_dirs: Vec::new(),
+                roots: vec![valid_root.clone()],
+                excluded: Vec::new(),
+            }),
+            ..Options::default()
+        };
+        let running = start(config, options).unwrap();
+
+        // -14: Rejecting an invalid watch root must NOT overwrite persisted `wiring.renders`.
+        let err = running
+            .set_render_scope(vec![missing_root.clone()], Vec::new())
+            .expect_err("nonexistent root should fail set_render_scope");
+        assert!(!err.is_empty());
+        // Re-attaching hub must still succeed with the previously valid root.
+        running
+            .attach_hub(make_hub())
+            .expect("attach_hub must still use valid persisted render roots");
+
+        // -05: Concurrent attach_hub / detach_hub / hold / release must stay serialized and
+        // never drop a hold applied while attach_hub is running.
+        let held_repo = dir.path().join("held-repo");
+        thread::scope(|s| {
+            s.spawn(|| {
+                for _ in 0..4 {
+                    running.hub.attach_hub(make_hub()).unwrap();
+                    running.hub.detach_hub();
+                }
+                running.hub.attach_hub(make_hub()).unwrap();
+            });
+            s.spawn(|| {
+                for _ in 0..8 {
+                    running.hub.hold(&held_repo);
+                    running.hub.release(&held_repo);
+                }
+                running.hub.hold(&held_repo);
+            });
+        });
+
+        assert!(running.has_hub());
+        assert!(
+            running.hub.wiring.held.lock().unwrap().contains(&held_repo),
+            "hold set must preserve repo after concurrent attach/hold stress"
+        );
+        running.stop();
     }
 }

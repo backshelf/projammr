@@ -145,7 +145,10 @@ pub fn read_sets_for_instance(
             sets.push(SetRef {
                 session_id: pushed.session_id,
                 set_path: repo.root().join(file),
-                project_folder: Some(repo.root().to_path_buf()),
+                project_folder: repo
+                    .daw()
+                    .is_project_folder(repo.root())
+                    .then(|| repo.root().to_path_buf()),
                 save_times_ms,
             });
         }

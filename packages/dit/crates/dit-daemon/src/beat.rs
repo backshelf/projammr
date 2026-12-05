@@ -279,15 +279,19 @@ impl Pulse for HubPulse {
 /// What a beat reports, read as it goes out.
 pub type Report = Arc<dyn Fn() -> Presence + Send + Sync>;
 
+struct BeatState {
+    beater: Beater,
+    stop: bool,
+}
+
 struct Shared {
-    beater: Mutex<Beater>,
+    state: Mutex<BeatState>,
     changed: Condvar,
-    stop: Mutex<bool>,
 }
 
 impl Shared {
-    fn beater(&self) -> MutexGuard<'_, Beater> {
-        self.beater
+    fn lock(&self) -> MutexGuard<'_, BeatState> {
+        self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -322,26 +326,29 @@ fn work(
     let mut looked = (Instant::now(), wall_ms());
     let mut told_refusal: Option<String> = None;
     loop {
-        if *shared.stop.lock().unwrap_or_else(|p| p.into_inner()) {
-            return;
-        }
         let (mono, wall) = (Instant::now(), wall_ms());
         let (last_mono, last_wall) = looked;
         looked = (mono, wall);
         let ticket = {
-            let mut beater = shared.beater();
+            let mut state = shared.lock();
+            if state.stop {
+                return;
+            }
             if slept(
                 wall - last_wall,
                 mono.duration_since(last_mono).as_millis() as i64,
             ) {
-                beater.wake(clock.now_ms());
+                state.beater.wake(clock.now_ms());
             }
-            beater.poll(clock.now_ms())
-        };
-        let Some(ticket) = ticket else {
-            let stop = shared.stop.lock().unwrap_or_else(|p| p.into_inner());
-            let _ = shared.changed.wait_timeout(stop, LOOK);
-            continue;
+            match state.beater.poll(clock.now_ms()) {
+                Some(ticket) => ticket,
+                None => {
+                    // Wait while holding the same mutex guarding `stop` and `beater` so
+                    // no `beat_now`/`wake`/`resume`/`shutdown` notification can be lost.
+                    let _ = shared.changed.wait_timeout(state, LOOK);
+                    continue;
+                }
+            }
         };
         let result = pulse.beat(&report());
         let outcome = match &result {
@@ -349,12 +356,15 @@ fn work(
             Err(_) => Outcome::Failed,
         };
         let finished = {
-            let mut beater = shared.beater();
-            let finished = beater.finish(ticket, clock.now_ms(), outcome);
+            let mut state = shared.lock();
+            let finished = state.beater.finish(ticket, clock.now_ms(), outcome);
             if finished == Finished::Counted
-                && let Err(PulseError::SignedOut { .. }) = &result
+                && matches!(
+                    &result,
+                    Err(PulseError::SignedOut { .. } | PulseError::Refused(_))
+                )
             {
-                beater.stop();
+                state.beater.stop();
             }
             finished
         };
@@ -396,9 +406,11 @@ impl Beat {
         let mut beater = Beater::new();
         beater.start(clock.now_ms());
         let shared = Arc::new(Shared {
-            beater: Mutex::new(beater),
+            state: Mutex::new(BeatState {
+                beater,
+                stop: false,
+            }),
             changed: Condvar::new(),
-            stop: Mutex::new(false),
         });
         let thread = {
             let shared = shared.clone();
@@ -414,25 +426,25 @@ impl Beat {
 
     /// A beat now, outside the interval: the open set changed.
     pub fn beat_now(&self) {
-        self.shared.beater().beat_now(self.clock.now_ms());
+        self.shared.lock().beater.beat_now(self.clock.now_ms());
         self.shared.changed.notify_one();
     }
 
     /// The machine woke from sleep: beat now and forget any backoff.
     pub fn wake(&self) {
-        self.shared.beater().wake(self.clock.now_ms());
+        self.shared.lock().beater.wake(self.clock.now_ms());
         self.shared.changed.notify_one();
     }
 
-    /// Beats again after [`DaemonEvent::SignedOut`] stopped it, once the app has signed in again.
+    /// Beats again after [`DaemonEvent::SignedOut`] or [`DaemonEvent::MachineRefused`] stopped it.
     pub fn resume(&self) {
-        self.shared.beater().start(self.clock.now_ms());
+        self.shared.lock().beater.start(self.clock.now_ms());
         self.shared.changed.notify_one();
     }
 
-    /// Whether the beat is running (it stops when the hub refuses the sign-in).
+    /// Whether the beat is running (it stops when the hub refuses the sign-in or machine).
     pub fn is_running(&self) -> bool {
-        self.shared.beater().is_running()
+        self.shared.lock().beater.is_running()
     }
 
     /// Stops the thread, waiting for the beat it is in.
@@ -441,7 +453,7 @@ impl Beat {
     }
 
     fn shutdown(&mut self) {
-        *self.shared.stop.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        self.shared.lock().stop = true;
         self.shared.changed.notify_one();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -714,8 +726,16 @@ mod tests {
         );
 
         wait_for("the first beat", || pulse.seen.lock().unwrap().len() == 1);
-        clock.set(5_000);
-        wait_for("the second beat", || pulse.seen.lock().unwrap().len() == 2);
+        wait_for("the stop after refusal", || !beat.is_running());
+        clock.set(10_000_000);
+        // Permanent refusal pauses beating until `resume()` (no infinite 60s retries).
+        assert_eq!(pulse.seen.lock().unwrap().len(), 1);
+
+        beat.resume();
+        wait_for("the second beat after resume", || {
+            pulse.seen.lock().unwrap().len() == 2
+        });
+        wait_for("stopped again", || !beat.is_running());
         beat.stop();
 
         let told: Vec<_> = heard.try_iter().collect();

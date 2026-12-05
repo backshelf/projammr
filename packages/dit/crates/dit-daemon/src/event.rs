@@ -23,6 +23,9 @@ pub enum Input {
     ScriptConn { conn_id: u64, event: ScriptEvent },
     /// The DAW's log was read (`Daw::log_open_set`).
     LogPolled(LogState),
+    /// Like [`Input::LogPolled`], tagged by DAW id so polling multiple DAWs never lets an idle DAW
+    /// clobber an active DAW's running state or open set.
+    DawLogPolled { daw_id: String, state: LogState },
     /// The window list was read; an empty list is "cannot tell", not "nothing is open".
     WindowsPolled(Vec<Window>),
     /// Time passed: look at what is due. Sent about once a second.

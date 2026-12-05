@@ -58,7 +58,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[cfg(feature = "store")]
-pub use adopt::{Adoption, SetAdoption, SetTarget, adopt_sets};
+pub use adopt::{Adoption, SetAdoption, SetTarget, adopt_sets, adopt_standalone_set};
 pub use auth::{
     Clock, DeviceCode, Logout, SessionUser, SignedIn, SystemClock, TokenStore, login, logout,
     system_tokens, system_tokens_for, whoami,

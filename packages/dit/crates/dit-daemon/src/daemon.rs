@@ -129,6 +129,7 @@ pub struct Daemon {
     open_key: Option<(Key, Signal)>,
     active_script_conn: Option<u64>,
     script_connected: bool,
+    log_states: BTreeMap<String, LogState>,
     log_running: bool,
     windows_running: Option<bool>,
     running: bool,
@@ -157,6 +158,7 @@ impl Daemon {
             open_key: None,
             active_script_conn: None,
             script_connected: false,
+            log_states: BTreeMap::new(),
             log_running: false,
             windows_running: None,
             running: false,
@@ -227,7 +229,8 @@ impl Daemon {
             Input::FsError(error) => self.fs_error(error),
             Input::Script(event) => self.script_event(None, event),
             Input::ScriptConn { conn_id, event } => self.script_event(Some(conn_id), event),
-            Input::LogPolled(state) => self.log_polled(state),
+            Input::LogPolled(state) => self.log_polled_for(String::new(), state),
+            Input::DawLogPolled { daw_id, state } => self.log_polled_for(daw_id, state),
             Input::WindowsPolled(windows) => self.windows_polled(windows),
             Input::Tick => self.tick(),
             Input::AddRepo(path) => self.track(&path, Some(Origin::CatchUp)),
@@ -1127,10 +1130,31 @@ impl Daemon {
         }
     }
 
-    fn log_polled(&mut self, state: LogState) {
+    fn log_polled_for(&mut self, daw_id: String, state: LogState) {
         let now = self.now();
-        self.log_running = state.running;
-        self.chain.report(Signal::Log, now, state.set);
+        self.log_states.insert(daw_id.clone(), state);
+        self.log_running = self.log_states.values().any(|s| s.running);
+        // Prefer the just-updated running DAW's open set, then any other running DAW's open set.
+        // Only fall back to a non-running state's set when a single legacy untagged slot is used.
+        let open_set = self
+            .log_states
+            .get(&daw_id)
+            .filter(|s| s.running)
+            .and_then(|s| s.set.clone())
+            .or_else(|| {
+                self.log_states
+                    .values()
+                    .find(|s| s.running && s.set.is_some())
+                    .and_then(|s| s.set.clone())
+            })
+            .or_else(|| {
+                if self.log_states.len() == 1 && daw_id.is_empty() {
+                    self.log_states.get("").and_then(|s| s.set.clone())
+                } else {
+                    None
+                }
+            });
+        self.chain.report(Signal::Log, now, open_set);
         self.update_running();
     }
 
@@ -3090,5 +3114,54 @@ mod tests {
             )),
             "case-mismatched FsEvent must still settle and save: {events:?}"
         );
+    }
+
+    #[test]
+    fn idle_second_daw_log_poll_does_not_clobber_active_daw() {
+        let mut h = with_recorded_set();
+        let set_file = h.set();
+        h.at(1_000);
+        h.daemon.on_event(Input::DawLogPolled {
+            daw_id: "ableton".into(),
+            state: LogState {
+                running: true,
+                set: Some(set_file.clone()),
+            },
+        });
+        let _ = h.drain();
+
+        // A second registered DAW polling idle must NOT wipe `running` or the open set.
+        h.at(2_000);
+        h.daemon.on_event(Input::DawLogPolled {
+            daw_id: "logic".into(),
+            state: LogState {
+                running: false,
+                set: None,
+            },
+        });
+        assert!(h.daemon.running, "idle second DAW must not clear running");
+        assert_eq!(
+            h.daemon.open_info.as_ref().map(|info| info.path.clone()),
+            Some(set_file.clone()),
+            "idle second DAW must not clear open set"
+        );
+        let events = h.drain();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, DaemonEvent::LiveRunning(false))),
+            "idle second DAW must not emit LiveRunning(false): {events:?}"
+        );
+
+        // Once the active DAW closes, running flips to false.
+        h.at(3_000);
+        h.daemon.on_event(Input::DawLogPolled {
+            daw_id: "ableton".into(),
+            state: LogState {
+                running: false,
+                set: None,
+            },
+        });
+        assert!(!h.daemon.running);
     }
 }

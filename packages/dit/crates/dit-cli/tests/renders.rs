@@ -279,10 +279,13 @@ fn with_no_app_accept_into_a_session_with_no_track_keeps_the_upload_and_fails() 
 
 #[test]
 fn with_no_app_and_a_hub_that_does_not_answer_the_render_is_queued() {
-    // A server with no replies closes its port at once.
+    // A server with no replies closes its port at once; wait deterministically until its listener closes.
     let server = MockServer::start_replies(Vec::new());
+    let addr = server.url.trim_start_matches("http://").to_string();
     let source = Source::new(Some(server));
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    while std::net::TcpStream::connect(&addr).is_ok() {
+        std::thread::yield_now();
+    }
     let id = source.propose(ProposalState::Proposed);
 
     let (done, _) = source.handle(&["renders", "accept", &id.to_string()], None);

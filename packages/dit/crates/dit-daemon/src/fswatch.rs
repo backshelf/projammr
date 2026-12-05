@@ -150,26 +150,75 @@ fn dispatch_error(listeners: &ErrorListeners, error: &notify::Error) {
     listeners.retain(|sender| sender.send(fs_error.clone()).is_ok());
 }
 
+struct WatcherInner {
+    watcher: RecommendedWatcher,
+    roots: Vec<PathBuf>,
+}
+
+/// Computes the minimal covering set of roots from active subscriber prefixes: a prefix is kept iff
+/// no other subscriber has an ancestor prefix covering it (deduped via `same_path`).
+fn minimal_roots(prefixes: &[PathBuf]) -> Vec<PathBuf> {
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for prefix in prefixes {
+        if kept.iter().any(|existing| is_under(prefix, existing)) {
+            continue;
+        }
+        kept.retain(|existing| !is_under(existing, prefix));
+        kept.push(prefix.clone());
+    }
+    kept
+}
+
+/// Reconciles OS-watched roots against the remaining subscriber prefixes: watches any newly needed
+/// narrower roots BEFORE unwatching obsolete broader roots so no events are missed during narrowing.
+fn reconcile_roots(inner: &mut WatcherInner, subscribers: &Subscribers) {
+    let prefixes: Vec<PathBuf> = subscribers
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|s| s.prefix.clone())
+        .collect();
+    let desired = minimal_roots(&prefixes);
+    let mut active = Vec::with_capacity(desired.len());
+    for root in &desired {
+        if inner.roots.iter().any(|r| same_path(r, root)) {
+            active.push(root.clone());
+        } else if inner.watcher.watch(root, RecursiveMode::Recursive).is_ok() {
+            active.push(root.clone());
+        }
+    }
+    for old in &inner.roots {
+        if !active.iter().any(|r| same_path(r, old)) {
+            let _ = inner.watcher.unwatch(old);
+        }
+    }
+    inner.roots = active;
+}
+
 pub struct Fswatch {
-    watcher: Mutex<RecommendedWatcher>,
+    inner: Arc<Mutex<WatcherInner>>,
     subscribers: Subscribers,
     error_listeners: ErrorListeners,
-    roots: Mutex<Vec<PathBuf>>,
     next: AtomicU64,
 }
 
-/// A subscription; dropping it ends it. The watcher keeps watching the folder, which is cheap and never churns.
+/// A subscription; dropping it ends it and unwatches any roots no longer needed by remaining
+/// subscribers (re-watching narrower roots first when a broader subscription like `$HOME` drops).
 pub struct Subscription {
     id: u64,
     subscribers: Subscribers,
+    inner: Arc<Mutex<WatcherInner>>,
 }
 
 impl Drop for Subscription {
     fn drop(&mut self) {
+        // Acquire `inner` before `subscribers` to match `Fswatch::subscribe` lock ordering.
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         self.subscribers
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .retain(|subscriber| subscriber.id != self.id);
+        reconcile_roots(&mut inner, &self.subscribers);
     }
 }
 
@@ -186,10 +235,12 @@ impl Fswatch {
             })?
         };
         Ok(Fswatch {
-            watcher: Mutex::new(watcher),
+            inner: Arc::new(Mutex::new(WatcherInner {
+                watcher,
+                roots: Vec::new(),
+            })),
             subscribers,
             error_listeners,
-            roots: Mutex::default(),
             next: AtomicU64::new(1),
         })
     }
@@ -211,7 +262,8 @@ impl Fswatch {
         sender: Sender<FsEvent>,
     ) -> notify::Result<Subscription> {
         let prefix = strip_verbatim(prefix);
-        self.watch(&prefix)?;
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        Self::watch_locked(&mut inner, &prefix)?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.subscribers
             .lock()
@@ -225,32 +277,38 @@ impl Fswatch {
         Ok(Subscription {
             id,
             subscribers: self.subscribers.clone(),
+            inner: self.inner.clone(),
         })
     }
 
-    /// Makes sure `prefix` is covered by a root. Roots below it are unwatched in favour of it, once: this happens
-    /// when a wider subscriber arrives, never in a loop.
-    fn watch(&self, prefix: &Path) -> notify::Result<()> {
-        let mut roots = self.roots.lock().unwrap_or_else(|e| e.into_inner());
-        if roots.iter().any(|root| is_under(prefix, root)) {
+    /// Makes sure `prefix` is covered by a root. Roots below it are unwatched in favour of it.
+    fn watch_locked(inner: &mut WatcherInner, prefix: &Path) -> notify::Result<()> {
+        if inner.roots.iter().any(|root| is_under(prefix, root)) {
             return Ok(());
         }
-        let mut watcher = self.watcher.lock().unwrap_or_else(|e| e.into_inner());
-        watcher.watch(prefix, RecursiveMode::Recursive)?;
-        roots.retain(|root| {
+        inner.watcher.watch(prefix, RecursiveMode::Recursive)?;
+        let mut to_unwatch = Vec::new();
+        inner.roots.retain(|root| {
             let covered = is_under(root, prefix);
             if covered {
-                let _ = watcher.unwatch(root);
+                to_unwatch.push(root.clone());
             }
             !covered
         });
-        roots.push(prefix.to_path_buf());
+        for root in to_unwatch {
+            let _ = inner.watcher.unwatch(&root);
+        }
+        inner.roots.push(prefix.to_path_buf());
         Ok(())
     }
 
     /// The folders being watched.
     pub fn roots(&self) -> Vec<PathBuf> {
-        self.roots.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .roots
+            .clone()
     }
 }
 
@@ -383,14 +441,15 @@ mod tests {
 
     #[test]
     fn dropping_a_subscription_stops_its_events() {
-        let subscribers: Subscribers = Arc::default();
-        let receiver = subscribe(&subscribers, 7, "/p", |_| true);
+        let fswatch = Fswatch::new().unwrap();
+        let receiver = subscribe(&fswatch.subscribers, 7, "/p", |_| true);
         drop(Subscription {
             id: 7,
-            subscribers: subscribers.clone(),
+            subscribers: fswatch.subscribers.clone(),
+            inner: fswatch.inner.clone(),
         });
         dispatch(
-            &subscribers,
+            &fswatch.subscribers,
             &event(EventKind::Create(CreateKind::File), &["/p/a"]),
         );
         assert_eq!(receiver.try_iter().count(), 0);
@@ -469,5 +528,33 @@ mod tests {
         assert!(got.message.contains("buffer overflow"));
         assert_eq!(got.paths, vec![PathBuf::from("/p/Song Project")]);
         assert_eq!(listeners.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dropping_broader_subscription_unwatches_parent_and_restores_narrower_root() {
+        let root = tempfile::tempdir().unwrap();
+        let child = root.path().join("exports");
+        std::fs::create_dir_all(&child).unwrap();
+        let root_canon = strip_verbatim(&root.path().canonicalize().unwrap());
+        let child_canon = strip_verbatim(&child.canonicalize().unwrap());
+
+        let fswatch = Fswatch::new().unwrap();
+        let (tx1, _rx1) = mpsc::channel();
+        let (tx2, _rx2) = mpsc::channel();
+
+        let sub_child = fswatch.subscribe(&child_canon, |_| true, tx1).unwrap();
+        assert_eq!(fswatch.roots(), vec![child_canon.clone()]);
+
+        // Broader subscription collapses roots to the parent.
+        let sub_parent = fswatch.subscribe(&root_canon, |_| true, tx2).unwrap();
+        assert_eq!(fswatch.roots(), vec![root_canon.clone()]);
+
+        // Dropping the broader subscription unwatches the parent and re-watches the child.
+        drop(sub_parent);
+        assert_eq!(fswatch.roots(), vec![child_canon]);
+
+        // Dropping the last subscription unwatches everything.
+        drop(sub_child);
+        assert!(fswatch.roots().is_empty());
     }
 }

@@ -1,9 +1,7 @@
-//! Signing in and out of the hub while the daemon runs. Gated like `watch.rs`: it needs a real watcher.
-
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! Signing in and out of the hub while the daemon runs. Runs on macOS, Linux, and Windows.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,8 +9,8 @@ use dit_core::remote::Machine;
 use dit_core::remote::test_support::{MockServer, Recorded, Reply, remote_to};
 use dit_core::{Registry, RemoteBinding, Repo, RepoList};
 use dit_daemon::queue::QueueOptions;
-use dit_daemon::runner::{Hub, Options, start};
-use dit_daemon::{Config, SystemClock};
+use dit_daemon::runner::{Hub, Options, Running, start};
+use dit_daemon::{Config, DaemonEvent, SystemClock};
 use dit_daw_ableton::Ableton;
 use serde_json::json;
 
@@ -59,11 +57,39 @@ fn count(server: &MockServer, method: &str, path: &str) -> usize {
         .count()
 }
 
+fn canonical_plain(path: &Path) -> PathBuf {
+    let canonical = path.canonicalize().unwrap();
+    let Some(text) = canonical.to_str() else {
+        return canonical;
+    };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    canonical
+}
+
+fn wait_for_launched(running: &Running) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .expect("timed out waiting for DaemonEvent::Launched");
+        match running.events().recv_timeout(remaining) {
+            Ok(DaemonEvent::Launched) => return,
+            Ok(_) => continue,
+            Err(_) => panic!("timed out waiting for DaemonEvent::Launched"),
+        }
+    }
+}
+
 fn wait(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -72,7 +98,8 @@ fn the_app_signs_in_and_out_without_restarting_the_daemon() {
     if std::env::var_os("DIT_SKIP_FS_TESTS").is_some() {
         return;
     }
-    let root = tempfile::tempdir().unwrap().keep().canonicalize().unwrap();
+    let _temp = tempfile::tempdir().unwrap();
+    let root = canonical_plain(_temp.path());
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -113,8 +140,7 @@ fn the_app_signs_in_and_out_without_restarting_the_daemon() {
         return;
     };
     assert!(!running.has_hub());
-    // Let the launch finish tracking the repo before signing in.
-    std::thread::sleep(Duration::from_secs(2));
+    wait_for_launched(&running);
     assert_eq!(count(&first, "POST", "/api/repos/3/saves"), 0);
 
     running.attach_hub(hub_for(&first)).unwrap();
@@ -130,12 +156,6 @@ fn the_app_signs_in_and_out_without_restarting_the_daemon() {
     running.detach_hub();
     assert!(!running.has_hub());
     let beats = count(&first, "PUT", "/api/machines/");
-    std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(
-        count(&first, "PUT", "/api/machines/"),
-        beats,
-        "no beat after signing out"
-    );
 
     repo.bind_remote(&RemoteBinding {
         instance: second.url.clone(),
@@ -146,6 +166,11 @@ fn the_app_signs_in_and_out_without_restarting_the_daemon() {
     wait("a beat at the second hub", || {
         count(&second, "PUT", "/api/machines/") >= 1
     });
+    assert_eq!(
+        count(&first, "PUT", "/api/machines/"),
+        beats,
+        "no beat after signing out"
+    );
     running.stop();
 }
 
@@ -154,7 +179,8 @@ fn a_held_repo_is_not_pushed_when_a_hub_is_attached_until_released() {
     if std::env::var_os("DIT_SKIP_FS_TESTS").is_some() {
         return;
     }
-    let root = tempfile::tempdir().unwrap().keep().canonicalize().unwrap();
+    let _temp = tempfile::tempdir().unwrap();
+    let root = canonical_plain(_temp.path());
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -194,15 +220,13 @@ fn a_held_repo_is_not_pushed_when_a_hub_is_attached_until_released() {
         eprintln!("skipped: this platform cannot start a watcher here");
         return;
     };
-    // Let the launch finish tracking the repo before signing in.
-    std::thread::sleep(Duration::from_secs(2));
+    wait_for_launched(&running);
 
     running.hold(&dir);
     running.attach_hub(hub_for(&server)).unwrap();
     wait("a beat at the hub", || {
         count(&server, "PUT", "/api/machines/") >= 1
     });
-    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(count(&server, "POST", "/api/repos/3/saves"), 0);
 
     running.release(&dir);

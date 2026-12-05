@@ -118,6 +118,8 @@ pub struct RepoWithSets {
     pub project_id: i64,
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub daw: Option<String>,
     pub sets: Vec<AdoptedSet>,
     pub push_samples: bool,
     pub push_samples_forced: bool,

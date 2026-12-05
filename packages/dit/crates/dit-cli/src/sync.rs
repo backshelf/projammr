@@ -92,21 +92,34 @@ pub fn clone(
         )));
     }
 
+    let hub_repo =
+        remote::get_repo(&remote, target.repo_id).map_err(|e| CliError(e.to_string()))?;
     let destination: PathBuf = match dir {
         Some(path) if path.is_absolute() => path.to_path_buf(),
         Some(path) => cwd.join(path),
-        None => {
-            let hub_repo =
-                remote::get_repo(&remote, target.repo_id).map_err(|e| CliError(e.to_string()))?;
-            remote::default_clone_dir(cwd, &hub_repo.name)
-        }
+        None => remote::default_clone_dir(cwd, &hub_repo.name),
     };
 
     let registry = registry();
-    let daw = registry
-        .by_id("ableton")
-        .or_else(|| registry.all().first().copied())
-        .ok_or_else(|| CliError("No DAW modules registered.".to_string()))?;
+    let daw = match hub_repo.daw.as_deref() {
+        Some(id) => registry
+            .by_id(id)
+            .ok_or_else(|| CliError(format!("Unsupported DAW '{id}' for this repository.")))?,
+        None => hub_repo
+            .sets
+            .iter()
+            .filter_map(|s| s.relative_path.as_deref())
+            .find_map(|rel| {
+                let ext = Path::new(rel).extension()?.to_str()?;
+                registry.all().iter().copied().find(|d| {
+                    d.set_extensions()
+                        .iter()
+                        .any(|e| e.eq_ignore_ascii_case(ext))
+                })
+            })
+            .or_else(|| registry.all().first().copied())
+            .ok_or_else(|| CliError("No DAW modules registered.".to_string()))?,
+    };
 
     let mut last = None;
     let report = remote::clone(&remote, target.repo_id, &destination, daw, &mut |step| {
