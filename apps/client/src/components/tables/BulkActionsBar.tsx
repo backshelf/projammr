@@ -329,6 +329,8 @@ export function BulkActionsBar({
   selectedCount,
   entityLabel,
   allMatching,
+  scopeLabel,
+  totalMatchingCount,
   canSelectAllMatching,
   onSelectAllMatching,
   onClear,
@@ -349,6 +351,10 @@ export function BulkActionsBar({
   selectedCount: number;
   entityLabel: string;
   allMatching: boolean;
+  /** Human-readable scope summary shown when `allMatching` is active. */
+  scopeLabel?: string;
+  /** Total rows matching the current filter, shown on the escalation trigger. */
+  totalMatchingCount?: number;
   canSelectAllMatching: boolean;
   onSelectAllMatching: () => void;
   onClear: () => void;
@@ -381,7 +387,16 @@ export function BulkActionsBar({
     }
   };
 
-  const countLabel = `${selectedCount} ${entityLabel}${selectedCount === 1 ? "" : "s"} selected`;
+  const plural = `${entityLabel}${selectedCount === 1 ? "" : "s"}`;
+  const countLabel = allMatching
+    ? scopeLabel
+      ? `All ${selectedCount} ${plural} (${scopeLabel})`
+      : `All ${selectedCount} matching ${plural}`
+    : `${selectedCount} ${plural} selected`;
+  const selectAllLabel =
+    totalMatchingCount != null
+      ? `Select all ${totalMatchingCount} matching`
+      : "Select all matching";
 
   return (
     // The bar rises from the bottom edge as a surface taking its place, and
@@ -431,7 +446,7 @@ export function BulkActionsBar({
                   setSheetOpen(false);
                 }}
               >
-                Select all matching
+                {selectAllLabel}
               </button>
             )}
 
@@ -602,7 +617,7 @@ export function BulkActionsBar({
 
           {canSelectAllMatching && !allMatching && (
             <Button variant="link" size="sm" onClick={onSelectAllMatching}>
-              Select all matching
+              {selectAllLabel}
             </Button>
           )}
 
