@@ -452,17 +452,59 @@ describe("useDismissBack", () => {
         );
       });
 
-      // Now flush A's in-flight popstate: C must NOT be dismissed.
+      // Now flush A's in-flight popstate: C must NOT be dismissed, A's sentinel
+      // must not be orphaned (stack.index === 1), and E0 must receive the
+      // cleared base URL before C's deferred sentinel is pushed.
       while (pendingBackCallbacks.length > 0) {
         const next = pendingBackCallbacks.shift()!;
         act(() => next());
       }
 
       expect(dismissC).not.toHaveBeenCalled();
+      expect(stack.index).toBe(1);
+      expect(stack.entries[0]!.url).toBe("/project/5/track/10");
 
-      // A genuine user Back press afterwards still dismisses C cleanly.
+      // A genuine user Back press afterwards dismisses C cleanly and lands on
+      // E0 with the cleared base URL (no extra Back tap eaten by an orphan).
       act(() => syncBack());
       expect(dismissC).toHaveBeenCalledTimes(1);
+      expect(stack.index).toBe(0);
+      expect(stack.current.url).toBe("/project/5/track/10");
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
+
+      // Opening and closing an overlay before an in-flight pop settles skips
+      // pushing/popping its sentinel and still leaves E0 clean.
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open onDismiss={dismissA} />
+            <Probe open={false} onDismiss={dismissC} />
+          </>
+        );
+      });
+      expect(stack.index).toBe(1);
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open onDismiss={dismissC} />
+          </>
+        );
+      });
+      act(() => {
+        view.rerender(
+          <>
+            <Probe open={false} onDismiss={dismissA} />
+            <Probe open={false} onDismiss={dismissC} />
+          </>
+        );
+      });
+      while (pendingBackCallbacks.length > 0) {
+        const next = pendingBackCallbacks.shift()!;
+        act(() => next());
+      }
+      expect(stack.index).toBe(0);
+      expect(shallowUrl.readState()).toEqual({ entry: "e1" });
     } finally {
       stack.restore();
     }
