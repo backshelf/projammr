@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { isDeepDiff, type DeepDiff } from "@workspace/session-diff";
 
@@ -276,5 +277,12 @@ describe("IPC snapshot contract & artUrl", () => {
     void _none;
 
     expect(isDeepDiff(sample)).toBe(true);
+  });
+
+  test("CLAUDE.md matches the dev Keychain service and Rust-owned draft architecture", () => {
+    const doc = readFileSync(new URL("../CLAUDE.md", import.meta.url), "utf8");
+    expect(doc).toContain("`dit.dev` Keychain service");
+    expect(doc).not.toContain("shared `dit` Keychain service");
+    expect(doc).not.toContain("`draft.ts`");
   });
 });

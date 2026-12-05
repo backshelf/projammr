@@ -10,7 +10,7 @@ import { PanelHead } from "../panel-head";
 import { PanelInput } from "../panel-input";
 import { platformMeta, usePlatform } from "../platform";
 import { useFocusTarget } from "../focus-target";
-import { useCommand } from "../use-command";
+import { describeFailure, useCommand } from "../use-command";
 
 /** What the head says of each state before the person is signed in; the waiting state speaks in the body. */
 function ledeOf(auth: Auth, platform: Platform): string | null {
@@ -95,6 +95,7 @@ function InstanceForm({ auth }: { auth: Auth }): JSX.Element {
 function Waiting({ auth }: { auth: Auth }): JSX.Element {
   const { run, pending, error } = useCommand();
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!copied) return;
@@ -105,8 +106,20 @@ function Waiting({ auth }: { auth: Auth }): JSX.Element {
   async function copyCode(): Promise<void> {
     const code = auth.pending?.userCode;
     if (!code) return;
-    await navigator.clipboard?.writeText(code);
-    setCopied(true);
+    setCopyError(null);
+    const writeText = navigator.clipboard?.writeText;
+    if (typeof writeText !== "function") {
+      setCopied(false);
+      setCopyError("Could not copy the code to the clipboard.");
+      return;
+    }
+    try {
+      await writeText.call(navigator.clipboard, code);
+      setCopied(true);
+    } catch (reason) {
+      setCopied(false);
+      setCopyError(describeFailure(reason));
+    }
   }
 
   return (
@@ -144,7 +157,7 @@ function Waiting({ auth }: { auth: Auth }): JSX.Element {
           {auth.pending?.verificationUri}
         </p>
       </div>
-      <ErrorLine error={error} />
+      <ErrorLine error={error ?? copyError} />
       <div className="flex items-center gap-2">
         <Button
           size="lg"

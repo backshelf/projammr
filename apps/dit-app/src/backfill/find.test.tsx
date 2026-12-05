@@ -230,4 +230,33 @@ describe("Find", () => {
       "Not signed in to projammr.example."
     );
   });
+
+  test("scopes Tick all / Untick all to filtered rows without changing hidden selections", () => {
+    mockBackfillApp(found());
+    renderWindow(found());
+
+    // Filter down to halogen only and untick it; science (hidden) must stay ticked.
+    const filter = screen.getByLabelText("Filter folders");
+    fireEvent.change(filter, { target: { value: "hal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Untick all" }));
+    expect(screen.getByText("1 of 2 ticked")).toBeTruthy();
+
+    // Clear filter: science is still ticked, halogen is unticked.
+    fireEvent.change(filter, { target: { value: "" } });
+    const [science, halogen] = within(list()).getAllByRole("option");
+    expect(science!.getAttribute("aria-selected")).toBe("true");
+    expect(halogen!.getAttribute("aria-selected")).toBe("false");
+
+    // Re-filter to halogen and Tick all -> restores halogen while leaving science ticked.
+    fireEvent.change(filter, { target: { value: "hal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tick all" }));
+    expect(screen.getByText("2 of 2 ticked")).toBeTruthy();
+
+    // When filter matches no tickable rows, Tick all is disabled.
+    fireEvent.change(filter, { target: { value: "old" } });
+    expect(
+      (screen.getByRole("button", { name: "Tick all" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+  });
 });

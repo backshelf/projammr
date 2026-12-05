@@ -1,5 +1,6 @@
 import { Fragment, memo, useRef, useState, type JSX } from "react";
 import {
+  ArrowUpRight,
   Check,
   ChevronDown,
   ClockPause,
@@ -25,9 +26,11 @@ import {
 import { Progress } from "@workspace/ui/components/progress";
 import { cn } from "@workspace/ui/lib/utils";
 
+import { call } from "../bridge";
 import { ErrorLine } from "../error-line";
 import type { RenderCard } from "../ipc";
 import { useOptionalPanelActions } from "../panel-actions";
+import { useCommand } from "../use-command";
 import { NotThisSet } from "./not-this-set";
 import {
   previewPlayer,
@@ -85,6 +88,7 @@ export const RenderCardView = memo(function RenderCardView({
 }): JSX.Element {
   const format = useFormat();
   const panelActions = useOptionalPanelActions();
+  const openWeb = useCommand();
   const main = mainFile(card);
   const path = main?.path ?? null;
   const preview = usePreviewOf(path);
@@ -247,6 +251,9 @@ export const RenderCardView = memo(function RenderCardView({
         <StateLine
           card={card}
           onRaiseLimit={() => panelActions?.go("settings", "bounces")}
+          onOpenWeb={(webPath) =>
+            void openWeb.run(() => call("open_web", { path: webPath }))
+          }
         />
         {card.message !== null &&
           card.state !== "added" &&
@@ -266,7 +273,7 @@ export const RenderCardView = memo(function RenderCardView({
             onDecide={(decision) => onDecide(card, decision)}
           />
         )}
-        <ErrorLine error={error ?? previewError} />
+        <ErrorLine error={error ?? openWeb.error ?? previewError} />
       </div>
     </div>
   );
@@ -276,9 +283,11 @@ export const RenderCardView = memo(function RenderCardView({
 function StateLine({
   card,
   onRaiseLimit,
+  onOpenWeb,
 }: {
   card: RenderCard;
   onRaiseLimit: () => void;
+  onOpenWeb: (path: string) => void;
 }): JSX.Element | null {
   const format = useFormat();
   switch (card.state) {
@@ -312,14 +321,29 @@ function StateLine({
       );
     case "added":
       return (
-        <p className="flex items-center gap-1.5 text-small/snug text-ink">
-          <Check aria-hidden className="size-3.5 shrink-0 text-art" />
-          <span>
-            Added as version
-            {card.set !== null && (
-              <span className="text-ink-soft"> to {card.set}</span>
-            )}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-small/snug text-ink">
+          <span className="inline-flex items-center gap-1.5">
+            <Check aria-hidden className="size-3.5 shrink-0 text-art" />
+            <span>
+              Added as version
+              {card.set !== null && (
+                <span className="text-ink-soft"> to {card.set}</span>
+              )}
+            </span>
           </span>
+          {card.webPath !== null && (
+            <Button
+              variant="link"
+              className="h-auto gap-0.5 p-0 text-small text-ink-soft hover:text-ink"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenWeb(card.webPath!);
+              }}
+            >
+              Open on web
+              <ArrowUpRight aria-hidden className="size-3" />
+            </Button>
+          )}
         </p>
       );
     case "over-limit":

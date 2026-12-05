@@ -31,6 +31,7 @@ export function card(changes: Partial<RenderCard> = {}): RenderCard {
     durationMs: 222_000,
     set: "science123",
     otherSets: [],
+    webPath: "/project/4/session/812",
     ...changes,
   };
 }

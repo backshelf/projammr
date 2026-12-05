@@ -5,7 +5,7 @@ import { emit, TauriEvent } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { waitFor } from "@workspace/test/wait-for";
 
-import { useFocusOnShow } from "./focus-target";
+import { useFocusController } from "./focus-target";
 
 afterEach(() => {
   cleanup();
@@ -14,7 +14,7 @@ afterEach(() => {
 
 /** A stub screen: a field that claims focus-on-show, a button that does not, and a switch that drops the field. */
 function Stub(): JSX.Element {
-  const claim = useFocusOnShow();
+  const { claim } = useFocusController();
   const [claimed, setClaimed] = useState(true);
   return (
     <>
@@ -32,7 +32,7 @@ async function showPanel(heard: () => void): Promise<void> {
   });
 }
 
-describe("useFocusOnShow", () => {
+describe("useFocusController", () => {
   test("focuses the claimed field each time the window takes focus", async () => {
     mockIPC(() => undefined, { shouldMockEvents: true });
     render(<Stub />);

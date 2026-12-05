@@ -29,13 +29,14 @@ cargo test --manifest-path src-tauri/Cargo.toml   # macOS only
 - `src/panel.tsx` — the panel: the snapshot, `screenOf(snapshot, nav)` (`screen.ts`, pure) choosing the one screen,
   the keys (`keymap.ts`, `createKeymap`), focus on show (`focus-target.ts`) and the window's height
   (`use-panel-height.ts`). Navigation (`Nav`: home, repos, settings) is the panel's own state, never the app's.
-- `src/screens/` — one file per screen (sign-in, machine-name, repos, adopt, adopting, set, restore, settings); `src/set/` — the
-  set screen's parts (masthead, skyline readout and its model, commit box with `suggestion.ts` and `draft.ts`, saves,
-  last commit, track proposal, status lines); `src/renders/` — the render band under the saves (`render-list.tsx`, a
+- `src/screens/` — one file per screen (sign-in, machine-name, repos, adopt, adopting, set, restore, merge-conflict, settings); `src/set/` — the
+  set screen's parts (masthead, skyline readout and its model, commit box with `suggestion.ts` — drafts live in Rust's
+  `Reducer.drafts` / `Snapshot.draft`, saves, last commit, track proposal, status lines); `src/renders/` — the render band under the saves (`render-list.tsx`, a
   listbox that owns `↑/↓`, `Y`, `N`, `Space`), one `render-card.tsx` for every card state, the "Not this set" picker, the
   player (`preview-player.ts`, ported from the retired scanner) and `render-model.ts`, its
   pure copy and facts; `src/commit-shortcut.ts` — how the commit box takes `⌘↩`;
-  `src/settings/` — the settings rows, the shortcut recorder, the folder list and the list of remembered decisions;
+  `src/settings/` — per-tab sections (`general-tab.tsx`, `bounces-tab.tsx`, `live-tab.tsx`, `ai-tab.tsx`, `use-setting.ts`),
+  setting rows, the shortcut recorder, the folder list and the list of remembered decisions;
   `src/accelerator.ts` — the recorder's press to the accelerator string the app registers.
 - `src/update-offer.tsx` — the menu's "Update to <version>" and "Updating…" (`UpdateItem`), reading `Snapshot.update`
   through `UpdateProvider`, which the panel wraps the screen in.
@@ -44,8 +45,9 @@ cargo test --manifest-path src-tauri/Cargo.toml   # macOS only
   combobox, `keys.ts` the window's keys, `model.ts` its pure copy. It reads `BackfillView` from `src/backfill-ipc.ts`
   (`dit://backfill`, `fixtures/backfill.json`) through `backfill/store.ts`; design in `DESIGN.md`, `### The backfill
 window (dit)`.
-- `src-tauri/` — its own Cargo workspace. `src/update.rs` is the updater; its feed and public key are in
-  `tauri.release.conf.json` only.
+- `src-tauri/` — its own Cargo workspace. State reduction lives under `src/reducer/` (`mod.rs`, `renders.rs`, `adopt.rs`,
+  `push.rs`), window management under `src/panel/` (`mod.rs`, `macos.rs`, `desktop.rs`), and `src/update/` is the updater
+  (its feed and public key are in `tauri.release.conf.json` only).
 
 ## Rules
 
@@ -64,7 +66,7 @@ window (dit)`.
 - `tauri-plugin-updater` registers only when `tauri.release.conf.json` supplies `plugins.updater`; local dev and
   `bun run package` need no signing key.
 - `tauri dev` runs under `app.projammr.dit.dev` (`tauri.dev.conf.json`, separate config/socket, no autostart,
-  shared `dit` Keychain service).
+  separate `dit.dev` Keychain service).
 - Deep links (`projammr://`), notification actions, autostart, Screen Recording grants, CLI install, and local
   `app.projammr.dit` signing all require a bundled `/Applications/dit.app` — see `docs/agents/dit.md` ("The app").
 

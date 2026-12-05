@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { fireEvent, screen } from "@testing-library/react";
 
-import { mockApp, renderScreen, signedIn, teardown } from "../test-support";
+import {
+  argsOf,
+  mockApp,
+  renderScreen,
+  signedIn,
+  teardown,
+} from "../test-support";
 import { previewPlayer } from "./preview";
 import { AUDITION_SEEK_SECONDS } from "./preview-player";
 import { RenderBand } from "./render-list";
@@ -93,5 +99,33 @@ describe("RenderCardView slider keyboard interaction", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("outside your projects");
+  });
+
+  test("links added bounces to the web when webPath is present and omits the link when absent", async () => {
+    const calls = mockApp(signedIn());
+    renderScreen(
+      <RenderBand
+        cards={[
+          card({
+            id: 10,
+            state: "added",
+            webPath: "/project/4/session/812",
+          }),
+          card({
+            id: 11,
+            name: "other bounce",
+            state: "added",
+            webPath: null,
+          }),
+        ]}
+      />
+    );
+
+    const openButtons = screen.getAllByRole("button", { name: "Open on web" });
+    expect(openButtons).toHaveLength(1);
+    fireEvent.click(openButtons[0]!);
+    expect(argsOf(calls, "open_web")).toEqual([
+      { path: "/project/4/session/812" },
+    ]);
   });
 });

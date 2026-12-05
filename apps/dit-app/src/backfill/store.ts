@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { BackfillView } from "../backfill-ipc";
+import { parseBackfillView, type BackfillView } from "../backfill-ipc";
 import { callBackfill, onBackfill } from "../bridge";
 import { createPushedStore, type PushedStore } from "../store";
 import { shareStructure } from "./share";
@@ -18,8 +18,9 @@ export type BackfillStore = PushedStore<BackfillState>;
 export function createBackfillStore(): BackfillStore {
   return createPushedStore<BackfillView, BackfillState>({
     initial: { view: null, error: null },
-    listen: onBackfill,
-    read: () => callBackfill("get_backfill"),
+    listen: (handler) =>
+      onBackfill((payload) => handler(parseBackfillView(payload))),
+    read: async () => parseBackfillView(await callBackfill("get_backfill")),
     have: (view, previous) => ({
       view: shareStructure(previous.view, view),
       error: null,

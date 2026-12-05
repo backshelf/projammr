@@ -259,4 +259,29 @@ describe("Check", () => {
     expect(startBtn.textContent).toContain("Ctrl+Enter");
     expect(startBtn.getAttribute("aria-keyshortcuts")).toBe("Control+Enter");
   });
+
+  test("keeps every ARIA table row aligned to the 4 columnheaders via aria-colspan", () => {
+    const view = checkView();
+    mockBackfillApp(view);
+    renderWindow(view);
+
+    const table = screen.getByRole("table", { name: "Sets" });
+    expect(table.getAttribute("aria-colcount")).toBe("4");
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers).toHaveLength(4);
+
+    const dataRows = within(table)
+      .getAllByRole("row")
+      .filter((row) => within(row).queryAllByRole("cell").length > 0);
+    expect(dataRows.length).toBeGreaterThanOrEqual(4);
+
+    for (const row of dataRows) {
+      const cells = within(row).getAllByRole("cell");
+      const totalSpan = cells.reduce(
+        (sum, cell) => sum + Number(cell.getAttribute("aria-colspan") ?? "1"),
+        0
+      );
+      expect(totalSpan).toBe(4);
+    }
+  });
 });

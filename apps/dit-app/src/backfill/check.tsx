@@ -84,78 +84,99 @@ const SetRow = memo(function SetRow({
   const sessions = useMemo(() => sessionOptions(set, choices), [set, choices]);
   const doubt = setDoubtLine(set);
 
+  const hasSecondaryDoubt = set.target !== null && doubt !== null;
+
   return (
-    <div role="row" className={`border-t border-rule py-2.5 ${SET_GRID}`}>
-      <div role="cell" className="min-w-0">
-        <p
-          className="truncate text-body text-ink @xl/sets:pt-1"
-          title={set.file}
-        >
-          {set.name}
-        </p>
-      </div>
+    <>
       <div
-        role="cell"
-        className="text-right text-micro whitespace-nowrap text-ink-soft tabular-nums @xl/sets:pt-1.5 @xl/sets:text-left"
+        role="row"
+        className={cn(
+          "border-t border-rule",
+          hasSecondaryDoubt ? "pt-2.5 pb-1.5" : "py-2.5",
+          SET_GRID
+        )}
       >
-        {backupsLabel(set.copies)}
-      </div>
-      {set.target === null ? (
-        <div role="cell" className="col-span-full text-micro text-ink-soft">
-          {doubt}
+        <div role="cell" className="min-w-0">
+          <p
+            className="truncate text-body text-ink @xl/sets:pt-1"
+            title={set.file}
+          >
+            {set.name}
+          </p>
         </div>
-      ) : (
-        <>
+        <div
+          role="cell"
+          className="text-right text-micro whitespace-nowrap text-ink-soft tabular-nums @xl/sets:pt-1.5 @xl/sets:text-left"
+        >
+          {backupsLabel(set.copies)}
+        </div>
+        {set.target === null ? (
           <div
             role="cell"
-            className="col-span-full min-w-0 @xl/sets:col-span-1"
+            aria-colspan={2}
+            className="col-span-full text-micro text-ink-soft"
           >
-            <StackedLabel>Track</StackedLabel>
-            <Picker
-              label={`Track for ${set.name}`}
-              options={track.options}
-              value={track.value}
-              disabled={track.locked}
-              onChange={(value) =>
-                void actions.setTarget(
-                  folder,
-                  set.file,
-                  targetForTrack(value, choices)
-                )
-              }
-            />
-            {track.locked && (
-              <p className="mt-1 text-micro text-ink-soft">
-                {"Uses the matched session\u2019s track."}
-              </p>
-            )}
+            {doubt}
           </div>
-          <div
-            role="cell"
-            className="col-span-full min-w-0 @xl/sets:col-span-1"
-          >
-            <StackedLabel>Session</StackedLabel>
-            <Picker
-              label={`Session for ${set.name}`}
-              options={sessions}
-              value={sessionValue(set)}
-              onChange={(value) =>
-                void actions.setTarget(
-                  folder,
-                  set.file,
-                  targetForSession(value, set, choices)
-                )
-              }
-            />
-          </div>
-          {doubt !== null && (
-            <div role="cell" className="col-span-full text-micro text-ink-soft">
-              {doubt}
+        ) : (
+          <>
+            <div
+              role="cell"
+              className="col-span-full min-w-0 @xl/sets:col-span-1"
+            >
+              <StackedLabel>Track</StackedLabel>
+              <Picker
+                label={`Track for ${set.name}`}
+                options={track.options}
+                value={track.value}
+                disabled={track.locked}
+                onChange={(value) =>
+                  void actions.setTarget(
+                    folder,
+                    set.file,
+                    targetForTrack(value, choices)
+                  )
+                }
+              />
+              {track.locked && (
+                <p className="mt-1 text-micro text-ink-soft">
+                  {"Uses the matched session\u2019s track."}
+                </p>
+              )}
             </div>
-          )}
-        </>
+            <div
+              role="cell"
+              className="col-span-full min-w-0 @xl/sets:col-span-1"
+            >
+              <StackedLabel>Session</StackedLabel>
+              <Picker
+                label={`Session for ${set.name}`}
+                options={sessions}
+                value={sessionValue(set)}
+                onChange={(value) =>
+                  void actions.setTarget(
+                    folder,
+                    set.file,
+                    targetForSession(value, set, choices)
+                  )
+                }
+              />
+            </div>
+          </>
+        )}
+      </div>
+      {hasSecondaryDoubt && (
+        <div role="row" className="pb-2.5">
+          <div
+            role="cell"
+            aria-colspan={4}
+            className="text-micro text-ink-soft"
+          >
+            {doubt}
+          </div>
+        </div>
       )}
-    </div>
+    </>
   );
 });
 
@@ -250,7 +271,12 @@ function ChosenBlock({
       </ChosenHead>
       {synced != null && <Notice>{syncWarning(synced)}</Notice>}
       {proposals ? (
-        <div role="table" aria-label="Sets" className="@container/sets">
+        <div
+          role="table"
+          aria-label="Sets"
+          aria-colcount={4}
+          className="@container/sets"
+        >
           <ColumnHeads />
           <div role="rowgroup" className="border-b border-rule">
             {chosen.sets.map((set) => (

@@ -230,7 +230,17 @@ describe("MergeConflictScreen", () => {
       ).disabled
     ).toBe(false);
 
+    // Clicking Abort requires confirmation before calling abort_merge.
     fireEvent.click(screen.getByRole("button", { name: "Abort" }));
+    expect(argsOf(calls, "abort_merge")).toHaveLength(0);
+    expect(screen.getByText("Discard picks and abort rebase?")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(argsOf(calls, "abort_merge")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Abort" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Abort" }));
+    fireEvent.click(screen.getByRole("button", { name: "Abort rebase" }));
     await waitFor(() => expect(argsOf(calls, "abort_merge")).toHaveLength(1));
   });
 

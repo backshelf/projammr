@@ -93,13 +93,10 @@ export function Find({
   const format = useFormat();
   const platform = usePlatform();
   const [filter, setFilter] = useState("");
-  const tickableFolders = useMemo(() => tickable(view.folders), [view.folders]);
   const ticked = useMemo(
     () => tickedPaths(view.folders, unticked),
     [view.folders, unticked]
   );
-  const allTicked =
-    tickableFolders.length > 0 && ticked.length === tickableFolders.length;
   const rows = useMemo<FolderListRow[]>(
     () =>
       view.folders.map((folder) => ({
@@ -122,6 +119,13 @@ export function Find({
           ),
     [rows, query]
   );
+  const shownTickable = useMemo(
+    () => shownRows.filter((row) => row.tickable),
+    [shownRows]
+  );
+  const allShownTicked =
+    shownTickable.length > 0 &&
+    shownTickable.every((row) => !unticked.has(row.path));
   const next = (): void => void actions.check(ticked);
   const notice = emptyNotice(view);
   const chosen =
@@ -150,16 +154,20 @@ export function Find({
                 />
                 <Button
                   variant="ghost"
-                  disabled={tickableFolders.length === 0}
-                  onClick={() =>
-                    onUnticked(
-                      allTicked
-                        ? new Set(tickableFolders.map((folder) => folder.path))
-                        : new Set()
-                    )
-                  }
+                  disabled={shownTickable.length === 0}
+                  onClick={() => {
+                    const nextUnticked = new Set(unticked);
+                    for (const row of shownTickable) {
+                      if (allShownTicked) {
+                        nextUnticked.add(row.path);
+                      } else {
+                        nextUnticked.delete(row.path);
+                      }
+                    }
+                    onUnticked(nextUnticked);
+                  }}
                 >
-                  {allTicked ? "Untick all" : "Tick all"}
+                  {allShownTicked ? "Untick all" : "Tick all"}
                 </Button>
               </div>
               {shownRows.length === 0 ? (

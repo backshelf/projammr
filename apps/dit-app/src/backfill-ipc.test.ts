@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { waitFor } from "@workspace/test/wait-for";
 
 import fixture from "../fixtures/backfill.json";
+import { createBackfillStore } from "./backfill/store";
 import {
   parseBackfillView,
   type BackfillCommands,
@@ -8,6 +11,8 @@ import {
   type BackfillTarget,
   type BackfillView,
 } from "./backfill-ipc";
+
+afterEach(() => clearMocks());
 
 type Widen<T> = T extends string
   ? string
@@ -127,5 +132,16 @@ describe("backfill IPC contract", () => {
         },
       })
     ).toThrow("$.chosen.sets[0].target.kind");
+  });
+
+  test("createBackfillStore validates get_backfill payloads through parseBackfillView", async () => {
+    mockIPC(() => ({ ...fixture, step: "invalid-step" }), {
+      shouldMockEvents: true,
+    });
+    const store = createBackfillStore();
+    const unsubscribe = store.subscribe(() => {});
+    await waitFor(() => expect(store.getState().error).toContain("$.step"));
+    expect(store.getState().view).toBeNull();
+    unsubscribe();
   });
 });

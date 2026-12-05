@@ -1,4 +1,4 @@
-import { useId, useRef, type JSX, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { AlertTriangle, Check } from "@backshelf/icons";
 import {
   summarizeTrackDeepDiff,
@@ -42,6 +42,7 @@ export function MergeConflictScreen({
   const pickCmd = useCommand();
   const continueCmd = useCommand();
   const abortCmd = useCommand();
+  const [confirmAbort, setConfirmAbort] = useState(false);
 
   const totalCount = merge.conflicts.length;
   const resolvedCount = merge.conflicts.filter(
@@ -79,10 +80,12 @@ export function MergeConflictScreen({
     void continueCmd.run(() => call("continue_merge"));
   }
 
-  function abort(): void {
+  async function abort(): Promise<void> {
     pickCmd.clear();
     continueCmd.clear();
-    void abortCmd.run(() => call("abort_merge"));
+    if (await abortCmd.run(() => call("abort_merge"))) {
+      setConfirmAbort(false);
+    }
   }
 
   const primaryLabel = continueCmd.pending
@@ -151,24 +154,63 @@ export function MergeConflictScreen({
       <ErrorLine error={error} />
 
       <div className="flex items-center gap-2 border-t border-rule pt-3">
-        <Button
-          type="button"
-          size="lg"
-          disabled={!allResolved || merge.targetOpenInLive || anyPending}
-          onClick={complete}
-        >
-          {primaryLabel}
-        </Button>
-        <Button
-          type="button"
-          size="lg"
-          variant="outline"
-          disabled={anyPending}
-          onClick={abort}
-          className="text-danger hover:text-danger"
-        >
-          {abortCmd.pending ? "Aborting\u2026" : "Abort"}
-        </Button>
+        {confirmAbort ? (
+          <div
+            role="group"
+            aria-label={`Confirm abort ${merge.mode}`}
+            className="flex flex-1 flex-wrap items-center justify-between gap-2"
+          >
+            <span className="text-small text-ink">
+              Discard picks and abort {merge.mode}?
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="lg"
+                variant="ghost"
+                disabled={anyPending}
+                onClick={() => setConfirmAbort(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                disabled={anyPending}
+                onClick={() => void abort()}
+                className="text-danger hover:text-danger"
+              >
+                {abortCmd.pending
+                  ? "Aborting\u2026"
+                  : isRebase
+                    ? "Abort rebase"
+                    : "Abort merge"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <Button
+              type="button"
+              size="lg"
+              disabled={!allResolved || merge.targetOpenInLive || anyPending}
+              onClick={complete}
+            >
+              {primaryLabel}
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              disabled={anyPending}
+              onClick={() => setConfirmAbort(true)}
+              className="text-danger hover:text-danger"
+            >
+              Abort
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

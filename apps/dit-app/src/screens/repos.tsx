@@ -64,7 +64,7 @@ export function Repos({
               track folders in bulk.
             </EmptyTitle>
             <Button variant="outline" onClick={() => void openBackfill()}>
-              {"Track a folder\u2026"}
+              {"Bring in projects\u2026"}
             </Button>
           </Empty>
         </>

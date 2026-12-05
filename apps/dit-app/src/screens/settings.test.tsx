@@ -458,4 +458,29 @@ describe("Settings", () => {
       await teardown();
     }
   });
+
+  test("deduplicates Enter followed immediately by blur on Settings text inputs while set_setting is in flight", async () => {
+    let resolveSave: (() => void) | null = null;
+    const calls = mockApp(base, (command) => {
+      if (command === "set_setting") {
+        return new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        });
+      }
+    });
+    show(settingsOf({ machineName: "Studio Mac" }), "general");
+
+    const field = screen.getByLabelText("Machine name");
+    fireEvent.change(field, { target: { value: "Tour Rig" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.blur(field);
+
+    expect(sentSettings(calls)).toEqual([
+      { key: "machineName", value: "Tour Rig" },
+    ]);
+    expect(resolveSave).not.toBeNull();
+    resolveSave!();
+    await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
+    expect(sentSettings(calls)).toHaveLength(1);
+  });
 });
