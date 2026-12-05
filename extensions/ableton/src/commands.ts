@@ -275,7 +275,7 @@ export async function handleNoteCommand(
   host: CommandHost,
   dit: Pick<
     DitIpcClient,
-    "ping" | "activeSet" | "commentTarget" | "addComment"
+    "ping" | "activeSet" | "commentTarget" | "addComment" | "showPanel"
   >,
   selection: ArrangementSelectionLike
 ): Promise<void> {
@@ -293,6 +293,7 @@ export async function handleNoteCommand(
   );
 
   const lookup = await queryActiveSet(dit, host.collectSamplePaths());
+  const ditRunning = lookup.ok ? true : lookup.ditRunning;
   const active = lookup.ok ? lookup.active : null;
   const validated = validateProjammrSession(lookup);
 
@@ -317,12 +318,17 @@ export async function handleNoteCommand(
     canPostToProjammr: target !== null,
     projammrTargetLabel: target?.label ?? null,
     projammrReason,
+    ditRunning,
   });
 
   const url = dialogUrl(html, host.tempDirectory, "note");
   const raw = await host.showModalDialog(url, 440, 320);
   const result = parseDialogResult<NoteDialogResult>(raw);
-  if (!result || result.action !== "submit") return;
+  if (!result || result.action === "cancel") return;
+  if (result.action === "open-panel") {
+    await dit.showPanel();
+    return;
+  }
   const content = result.content.trim();
   if (!content) return;
 
@@ -359,12 +365,13 @@ export async function handleNoteCommand(
 
 export async function handleSyncCommentsCommand(
   host: CommandHost,
-  dit: Pick<DitIpcClient, "ping" | "activeSet" | "listComments">
+  dit: Pick<DitIpcClient, "ping" | "activeSet" | "listComments" | "showPanel">
 ): Promise<void> {
   const song = host.song;
   const tempo = song.tempo;
   const beatsPerBar = beatsPerBarOf(song);
   const lookup = await queryActiveSet(dit, host.collectSamplePaths());
+  const ditRunning = lookup.ok ? true : lookup.ditRunning;
   const active = lookup.ok ? lookup.active : null;
   const validated = validateProjammrSession(lookup);
 
@@ -412,13 +419,19 @@ export async function handleSyncCommentsCommand(
     tempo,
     items,
     error,
+    ditRunning,
   });
 
   const height = error || items.length === 0 ? 200 : 370;
   const url = dialogUrl(html, host.tempDirectory, "sync-comments");
   const raw = await host.showModalDialog(url, 450, height);
   const result = parseDialogResult<SyncCommentsDialogResult>(raw);
-  if (!result || result.action !== "sync" || result.selectedIds.length === 0) {
+  if (!result || result.action === "cancel") return;
+  if (result.action === "open-panel") {
+    await dit.showPanel();
+    return;
+  }
+  if (result.selectedIds.length === 0) {
     return;
   }
 

@@ -22,6 +22,16 @@ export function escapeHtml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
+/** Formats a primary-modifier shortcut hint for the host platform (`⌘↩` / `⌘S` on macOS, `Ctrl+…` elsewhere). */
+export function formatModShortcut(
+  key: "Enter" | "S",
+  platform: NodeJS.Platform = process.platform
+): string {
+  const mac = platform === "darwin";
+  if (key === "Enter") return mac ? "⌘↩" : "Ctrl+Enter";
+  return mac ? "⌘S" : "Ctrl+S";
+}
+
 function safeJson(data: unknown): string {
   return JSON.stringify(data).replaceAll("<", "\\u003c");
 }

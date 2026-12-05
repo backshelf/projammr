@@ -9,15 +9,15 @@ This directory sits outside the monorepo’s Bun workspaces (`apps/*`, `packages
 1. **Projammr: Commit / Open dit…** (right-click any Audio/MIDI Track, Scene, Clip, or Clip Slot)
    - Talks directly to the running `dit` menu bar app over `dit.sock`.
    - Shows the current set, branch, saves since last commit, and suggested diff summary in a Projammr-styled modal dialog.
-   - Commits (and pushes, or keeps local with `--no-push`) or opens the `dit` menu bar panel.
+   - Commits (and pushes, or commits locally without pushing) or opens the `dit` menu bar panel.
 
 2. **Projammr: Add Note / Cue Point…** (right-click an Arrangement time selection on an Audio or MIDI Track)
    - Captures the selected track names, 1-based bar range (`Bars X.Y–A.B`), and `positionMs`.
-   - Adds a Live Cue Point at the selection start (in one undo step) and/or posts a timestamped comment to Projammr (`POST /api/comments`).
+   - Creates and names a Live Cue Point at the selection start (`song.createCuePoint`, which is asynchronous so creation and naming are separate Live edits) and/or posts a timestamped comment to Projammr (`POST /api/comments`).
 
 3. **Projammr: Sync Comments to Cue Points…** (right-click any Audio/MIDI Track or Scene)
    - Resolves the open set’s bound Projammr session → primary/latest `track_audio` version → open timestamped comments.
-   - Converts each comment’s `positionMs` to beats at the current tempo, skips duplicates already in Live, and adds all selected Cue Points in one undo step (`withinTransaction`).
+   - Converts each comment’s `positionMs` to beats at the current tempo, skips duplicates already in Live, and batches all selected Cue Point creations in one `withinTransaction` followed by all renames in a second `withinTransaction` (since `withinTransaction` is synchronous and cannot `await` cue creation).
 
 ## Setup (SDK tarballs)
 

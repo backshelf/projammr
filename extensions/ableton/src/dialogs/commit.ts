@@ -1,4 +1,4 @@
-import { escapeHtml, renderDialog } from "./shared.js";
+import { escapeHtml, formatModShortcut, renderDialog } from "./shared.js";
 
 export interface CommitDialogData {
   setName: string;
@@ -9,6 +9,7 @@ export interface CommitDialogData {
   suggestedMessage: string;
   error: string | null;
   ditRunning: boolean;
+  platform?: NodeJS.Platform;
 }
 
 export type CommitDialogResult =
@@ -18,11 +19,13 @@ export type CommitDialogResult =
 
 export function buildCommitDialog(data: CommitDialogData): string {
   const canCommit = data.ditRunning && !data.error && data.workingChanged;
+  const saveShortcut = formatModShortcut("S", data.platform);
+  const commitShortcut = formatModShortcut("Enter", data.platform);
   const statusLine = data.error
     ? `<p class="status-line problem">${escapeHtml(data.error)}</p>`
     : data.workingChanged
       ? `<p class="status-line">${data.savesSinceCommit} save${data.savesSinceCommit === 1 ? "" : "s"} since last commit.</p>`
-      : `<p class="status-line">Nothing to commit on disk yet. Save in Live (⌘S) first.</p>`;
+      : `<p class="status-line">Nothing to commit on disk yet. Save in Live (${escapeHtml(saveShortcut)}) first.</p>`;
 
   return renderDialog({
     title: `Commit · ${data.setName}`,
@@ -42,7 +45,7 @@ export function buildCommitDialog(data: CommitDialogData): string {
         </div>
         <label class="check">
           <input id="noPush" type="checkbox" />
-          <span>Keep local only (--no-push)</span>
+          <span>Commit locally only (don\u2019t push)</span>
         </label>
       `
           : ""
@@ -53,7 +56,7 @@ export function buildCommitDialog(data: CommitDialogData): string {
       <button id="cancel" class="ghost">${canCommit ? "Cancel" : "Close"}</button>
       ${
         canCommit
-          ? `<button id="submit" class="primary">Commit <span class="kbd">⌘↩</span></button>`
+          ? `<button id="submit" class="primary">Commit <span class="kbd">${escapeHtml(commitShortcut)}</span></button>`
           : ""
       }
     `,

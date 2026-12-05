@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import { describe, it } from "node:test";
 import * as vm from "node:vm";
 
@@ -275,5 +276,134 @@ describe("Ableton dialog behavior (UI-26)", () => {
     syncCancel.dispatch("click");
     syncCancel.dispatch("click");
     assert.equal(syncRun.posted.length, 1);
+  });
+});
+
+describe("Ableton dialog platform polish and README alignment (UI-28, dit-daemon-cli-and-ableton-ext-25)", () => {
+  it("localizes shortcut hints per platform and hides --no-push CLI flag in Commit dialog", () => {
+    const macCommit = buildCommitDialog({
+      setName: "Canopy",
+      branch: "main",
+      savesSinceCommit: 1,
+      workingChanged: true,
+      firstCommit: false,
+      suggestedMessage: "mix",
+      error: null,
+      ditRunning: true,
+      platform: "darwin",
+    });
+    assert.match(macCommit, /<span class="kbd">⌘↩<\/span>/);
+    assert.doesNotMatch(macCommit, /--no-push/);
+    assert.match(macCommit, /Commit locally only/);
+
+    const winCommit = buildCommitDialog({
+      setName: "Canopy",
+      branch: "main",
+      savesSinceCommit: 1,
+      workingChanged: true,
+      firstCommit: false,
+      suggestedMessage: "mix",
+      error: null,
+      ditRunning: true,
+      platform: "win32",
+    });
+    assert.match(winCommit, /<span class="kbd">Ctrl\+Enter<\/span>/);
+    assert.doesNotMatch(winCommit, /⌘/);
+
+    const winClean = buildCommitDialog({
+      setName: "Canopy",
+      branch: "main",
+      savesSinceCommit: 0,
+      workingChanged: false,
+      firstCommit: false,
+      suggestedMessage: "",
+      error: null,
+      ditRunning: true,
+      platform: "win32",
+    });
+    assert.match(winClean, /Save in Live \(Ctrl\+S\) first\./);
+
+    const winNote = buildNoteDialog({
+      setName: "Canopy",
+      trackNames: ["Bass"],
+      barRange: "Bar 1.1",
+      timeRange: "0:00",
+      positionMs: 0,
+      canPostToProjammr: true,
+      projammrTargetLabel: "Canopy · v1",
+      projammrReason: null,
+      ditRunning: true,
+      platform: "win32",
+    });
+    assert.match(winNote, /<span class="kbd">Ctrl\+Enter<\/span>/);
+    assert.doesNotMatch(winNote, /⌘/);
+  });
+
+  it("renders Open dit panel action in Note and Sync Comments dialogs and posts open-panel", () => {
+    const noteHtml = buildNoteDialog({
+      setName: "Canopy",
+      trackNames: ["Bass"],
+      barRange: "Bar 1.1",
+      timeRange: "0:00",
+      positionMs: 0,
+      canPostToProjammr: false,
+      projammrTargetLabel: null,
+      projammrReason: "Not signed in",
+      ditRunning: true,
+    });
+    assert.match(noteHtml, /id="openPanel"[^>]*>Open dit panel ↗</);
+    const noteOpenPanel = makeElement("openPanel", { disabled: false });
+    const noteRun = runDialogScripts(noteHtml, {
+      content: makeElement("content"),
+      addCuePoint: makeElement("addCuePoint", { checked: true }),
+      submit: makeElement("submit"),
+      cancel: makeElement("cancel"),
+      openPanel: noteOpenPanel,
+    });
+    noteOpenPanel.dispatch("click");
+    assert.deepEqual(JSON.parse(noteRun.posted[0]!.params[0]!), {
+      action: "open-panel",
+    });
+
+    const noteOfflineHtml = buildNoteDialog({
+      setName: "Canopy",
+      trackNames: ["Bass"],
+      barRange: "Bar 1.1",
+      timeRange: "0:00",
+      positionMs: 0,
+      canPostToProjammr: false,
+      projammrTargetLabel: null,
+      projammrReason: "dit isn't running",
+      ditRunning: false,
+    });
+    assert.match(noteOfflineHtml, /id="openPanel"[^>]*disabled/);
+
+    const syncHtml = buildSyncCommentsDialog({
+      setName: "Canopy",
+      targetLabel: "Canopy · v1",
+      tempo: 120,
+      items: [],
+      error: null,
+      ditRunning: true,
+    });
+    assert.match(syncHtml, /id="openPanel"[^>]*>Open dit panel ↗</);
+    const syncOpenPanel = makeElement("openPanel", { disabled: false });
+    const syncRun = runDialogScripts(syncHtml, {
+      cancel: makeElement("cancel"),
+      openPanel: syncOpenPanel,
+    });
+    syncOpenPanel.dispatch("click");
+    assert.deepEqual(JSON.parse(syncRun.posted[0]!.params[0]!), {
+      action: "open-panel",
+    });
+  });
+
+  it("README accurately describes Note and Sync Comments withinTransaction behavior", () => {
+    const readme = fs.readFileSync(
+      new URL("../../README.md", import.meta.url),
+      "utf8"
+    );
+    assert.doesNotMatch(readme, /in one undo step/i);
+    assert.match(readme, /second `withinTransaction`/);
   });
 });

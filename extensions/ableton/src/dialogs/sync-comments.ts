@@ -15,13 +15,17 @@ export interface SyncCommentsDialogData {
   tempo: number;
   items: SyncCommentCandidate[];
   error: string | null;
+  ditRunning?: boolean;
 }
 
 export type SyncCommentsDialogResult =
-  { action: "cancel" } | { action: "sync"; selectedIds: number[] };
+  | { action: "cancel" }
+  | { action: "open-panel" }
+  | { action: "sync"; selectedIds: number[] };
 
 export function buildSyncCommentsDialog(data: SyncCommentsDialogData): string {
   const newCount = data.items.filter((item) => !item.alreadyExists).length;
+  const ditRunning = data.ditRunning ?? data.error === null;
   const subParts = [
     data.targetLabel,
     `${Math.round(data.tempo * 100) / 100} BPM`,
@@ -68,6 +72,7 @@ export function buildSyncCommentsDialog(data: SyncCommentsDialogData): string {
       ${content}
     `,
     actions: `
+      <button id="openPanel" class="ghost actions-left" ${ditRunning ? "" : "disabled"}>Open dit panel ↗</button>
       <button id="cancel" class="ghost">${newCount > 0 ? "Cancel" : "Close"}</button>
       ${
         newCount > 0
@@ -77,6 +82,12 @@ export function buildSyncCommentsDialog(data: SyncCommentsDialogData): string {
     `,
     script: `
       document.getElementById("cancel").addEventListener("click", () => closeWithResult({ action: "cancel" }));
+      const openPanel = document.getElementById("openPanel");
+      if (openPanel) {
+        openPanel.addEventListener("click", () => {
+          if (!openPanel.disabled) closeWithResult({ action: "open-panel" });
+        });
+      }
       const syncBtn = document.getElementById("sync");
       if (syncBtn) {
         const checks = Array.from(document.querySelectorAll(".comment-check:not(:disabled)"));

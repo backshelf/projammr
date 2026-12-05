@@ -330,4 +330,31 @@ describe("Ableton command error surfacing (UI-26)", () => {
     );
     assert.match(syncHost.shownHtml[0]!, /Bar 3\.1/);
   });
+
+  it("opens the dit panel from Note and Sync Comments dialogs without creating cue points", async () => {
+    let showPanelCalls = 0;
+    const dit = makeDit({
+      showPanel: async () => {
+        showPanelCalls += 1;
+      },
+    });
+
+    const noteHost = makeHost({
+      dialogResponses: [JSON.stringify({ action: "open-panel" })],
+    });
+    await handleNoteCommand(noteHost.host, dit, {
+      selected_lanes: ["Drums"],
+      time_selection_start: 0,
+      time_selection_end: 4,
+    });
+    assert.equal(showPanelCalls, 1);
+    assert.equal(noteHost.createdCues.length, 0);
+
+    const syncHost = makeHost({
+      dialogResponses: [JSON.stringify({ action: "open-panel" })],
+    });
+    await handleSyncCommentsCommand(syncHost.host, dit);
+    assert.equal(showPanelCalls, 2);
+    assert.equal(syncHost.createdCues.length, 0);
+  });
 });
