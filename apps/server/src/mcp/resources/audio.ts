@@ -2,6 +2,7 @@ import type { AudioAudit } from "../../db/queries/track-audios.js";
 import { requireProject } from "../authorize.js";
 import { defineResource } from "../spec.js";
 import { auditWithFindings } from "../tools/audio.js";
+import { parseResourceId } from "./params.js";
 
 const SEVERITY_ORDER = ["error", "warn", "info"] as const;
 
@@ -88,7 +89,7 @@ export const AUDIO_RESOURCES = [
       " severity, then a per-track table of versions.",
     mimeType: "text/markdown",
     read: async (actor, params) => {
-      const projectId = Number(params.projectId);
+      const projectId = parseResourceId(params.projectId, "projectId");
       await requireProject(actor, projectId, "viewer");
       const audit = await auditWithFindings(projectId);
       return auditMarkdown(audit);

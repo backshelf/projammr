@@ -1,5 +1,6 @@
 import { defineResource } from "../spec.js";
 import { getProjectDetail, listProjects } from "../tools/read.js";
+import { parseResourceId } from "./params.js";
 
 export const RESOURCES = [
   defineResource({
@@ -18,6 +19,11 @@ export const RESOURCES = [
       "One project's detail, with its statuses, priority scale, labels and members.",
     mimeType: "application/json",
     read: async (actor, params) =>
-      JSON.stringify(await getProjectDetail(actor, Number(params.projectId))),
+      JSON.stringify(
+        await getProjectDetail(
+          actor,
+          parseResourceId(params.projectId, "projectId")
+        )
+      ),
   }),
 ];

@@ -89,5 +89,29 @@ describe("projammr://projects/{projectId}", () => {
     const { body } = await readResource(actorFor(outsider.userId), uri);
     expect(body.result).toBeUndefined();
     expect(body.error).toBeDefined();
+    expect((body.error as { code?: number; message?: string }).code).toBe(
+      -32602
+    );
+    expect((body.error as { message?: string }).message).toMatch(/not found/i);
+  });
+
+  it("rejects non-numeric, zero, negative, and int4-overflow resource IDs with InvalidParams (-32602)", async () => {
+    suite.requireProject();
+    const actor = actorFor(owner.userId);
+    for (const uri of [
+      "projammr://projects/abc",
+      "projammr://projects/0",
+      "projammr://projects/-5",
+      "projammr://projects/9999999999",
+      "projammr://tracks/abc/lyrics",
+      "projammr://track/not-a-num/notes",
+      "projammr://notes/foo",
+      "projammr://projects/abc/audio-audit",
+    ]) {
+      const { status, body } = await readResource(actor, uri);
+      expect(status, uri).toBe(200);
+      expect(body.result, uri).toBeUndefined();
+      expect((body.error as { code?: number })?.code, uri).toBe(-32602);
+    }
   });
 });

@@ -3,9 +3,9 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AuthType } from "../auth.js";
 import { auth } from "../auth.js";
-import { mcpResource, trustedOrigins } from "../lib/env.js";
+import { mcpResource } from "../lib/env.js";
 import { instancePolicy } from "../lib/instance-policy.js";
-import { sameOrigin } from "../lib/origin.js";
+import { isAllowedOrigin } from "../lib/origin.js";
 import { selfUrl } from "../lib/self-origin.js";
 import { spendToken } from "../middleware/rate-limit.js";
 import { authInfoFor, loadActor } from "./actor.js";
@@ -24,9 +24,9 @@ import { MCP_SCOPES } from "@workspace/settings/groups/instance-integrations";
  * browser, it never refuses the request itself.
  */
 function originAllowed(request: Request): boolean {
-  const origin = request.headers.get("origin")?.toLowerCase();
+  const origin = request.headers.get("origin");
   if (!origin) return true;
-  return trustedOrigins.includes(origin) || sameOrigin(request) === origin;
+  return isAllowedOrigin(origin, request);
 }
 
 function bearerToken(request: Request): string {
@@ -106,7 +106,8 @@ export function createMcpRoute(
         const name = await calledToolName(request);
         if (name) {
           const scope = toolScope(name, tools);
-          if (scope) requireScope(actor, scope);
+          const offered = instancePolicy().integrations.mcpToolGroups;
+          if (scope && offered.includes(scope)) requireScope(actor, scope);
         }
 
         return handler.fetch(request, {

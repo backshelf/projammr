@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import { isEntityKind } from "../../entities/index.js";
 import { defineResource } from "../spec.js";
 import { readLyrics, readNote, readNotes } from "../tools/notes.js";
+import { parseResourceId } from "./params.js";
 
 export const NOTES_RESOURCES = [
   defineResource({
@@ -11,7 +12,10 @@ export const NOTES_RESOURCES = [
     description: "A track's lyrics as markdown.",
     mimeType: "text/markdown",
     read: async (actor, params) => {
-      const result = await readLyrics(actor, Number(params.trackId));
+      const result = await readLyrics(
+        actor,
+        parseResourceId(params.trackId, "trackId")
+      );
       return result.markdown ?? "";
     },
   }),
@@ -30,7 +34,11 @@ export const NOTES_RESOURCES = [
           message: `Unknown entity kind: ${kind}`,
         });
       }
-      const { markdown } = await readNotes(actor, kind, Number(params.id));
+      const { markdown } = await readNotes(
+        actor,
+        kind,
+        parseResourceId(params.id, "id")
+      );
       return markdown;
     },
   }),
@@ -43,7 +51,10 @@ export const NOTES_RESOURCES = [
       "entity's own notes.",
     mimeType: "text/markdown",
     read: async (actor, params) => {
-      const { markdown } = await readNote(actor, Number(params.noteId));
+      const { markdown } = await readNote(
+        actor,
+        parseResourceId(params.noteId, "noteId")
+      );
       return markdown;
     },
   }),

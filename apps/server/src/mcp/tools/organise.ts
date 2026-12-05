@@ -1,5 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { z, type ZodRawShape, type ZodType } from "zod";
+import { db, type Tx } from "../../db/index.js";
 import {
   assertStatusUsable,
   type MemberRole,
@@ -136,9 +137,11 @@ function assertNoImageField(obj: Record<string, unknown>): void {
 async function ensureProjectLabelIds(
   projectId: number,
   namesToCreate: readonly string[],
-  actorId: string
+  actorId: string,
+  tx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<Map<string, number>> {
-  const existing = await getLabelsInProject(projectId);
+  const existing = await getLabelsInProject(projectId, tx);
   const byName = new Map(existing.map((l) => [l.name, l.id]));
   const missing = [...new Set(namesToCreate)].filter((n) => !byName.has(n));
   if (missing.length === 0) return byName;
@@ -146,7 +149,13 @@ async function ensureProjectLabelIds(
   let raced = false;
   for (const name of missing) {
     try {
-      const created = await createLabel(projectId, { name }, actorId);
+      const created = await createLabel(
+        projectId,
+        { name },
+        actorId,
+        tx,
+        afterCommit
+      );
       byName.set(created.name, created.id);
     } catch (err) {
       if (err instanceof HTTPException && err.status === 409) {
@@ -157,7 +166,7 @@ async function ensureProjectLabelIds(
     }
   }
   if (raced) {
-    for (const label of await getLabelsInProject(projectId)) {
+    for (const label of await getLabelsInProject(projectId, tx)) {
       byName.set(label.name, label.id);
     }
   }
@@ -174,13 +183,21 @@ async function applyLabelPatch(
   target: LabelTarget,
   entityIds: number[],
   patch: LabelPatch,
-  actorId: string
+  actorId: string,
+  tx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<number> {
   if (entityIds.length === 0 || !hasLabelPatch(patch)) return 0;
 
   if (patch.labels !== undefined) {
     const names = [...new Set(patch.labels)];
-    const byName = await ensureProjectLabelIds(projectId, names, actorId);
+    const byName = await ensureProjectLabelIds(
+      projectId,
+      names,
+      actorId,
+      tx,
+      afterCommit
+    );
     const targetIds = names
       .map((n) => byName.get(n))
       .filter((id): id is number => id !== undefined);
@@ -191,12 +208,14 @@ async function applyLabelPatch(
         target,
         entityIds[0]!,
         { labelIds: targetIds },
-        actorId
+        actorId,
+        tx,
+        afterCommit
       );
       return 1;
     }
 
-    const beforeMap = await getEntityLabelsBatch(target, entityIds);
+    const beforeMap = await getEntityLabelsBatch(target, entityIds, tx);
     const targetIdSet = new Set(targetIds);
     let updated = 0;
     for (const id of entityIds) {
@@ -212,7 +231,9 @@ async function applyLabelPatch(
         target,
         id,
         { labelIds: targetIds },
-        actorId
+        actorId,
+        tx,
+        afterCommit
       );
       updated++;
     }
@@ -221,7 +242,13 @@ async function applyLabelPatch(
 
   const addNames = patch.addLabels ?? [];
   const removeNames = patch.removeLabels ?? [];
-  const byName = await ensureProjectLabelIds(projectId, addNames, actorId);
+  const byName = await ensureProjectLabelIds(
+    projectId,
+    addNames,
+    actorId,
+    tx,
+    afterCommit
+  );
   const addIds = [...new Set(addNames)]
     .map((n) => byName.get(n))
     .filter((id): id is number => id !== undefined);
@@ -235,7 +262,9 @@ async function applyLabelPatch(
     target,
     entityIds,
     { add: addIds, remove: removeIds },
-    actorId
+    actorId,
+    tx,
+    afterCommit
   );
 }
 
@@ -650,31 +679,49 @@ const batchUpdateTracksTool = defineTool({
       })
     );
 
-    for (const item of prepared) {
-      if (Object.keys(item.resolved).length > 0) {
-        await patchEntityAs(
-          actor,
-          ENTITIES.track,
-          gate.projectId,
-          item.id,
-          item.resolved
-        );
+    const afterCommit: (() => Promise<void>)[] = [];
+    await db.transaction(async (tx) => {
+      for (const item of prepared) {
+        if (Object.keys(item.resolved).length > 0) {
+          await patchEntityAs(
+            actor,
+            ENTITIES.track,
+            gate.projectId,
+            item.id,
+            item.resolved,
+            tx,
+            afterCommit
+          );
+        }
+        if (hasLabelPatch(item.labelPatch)) {
+          await applyLabelPatch(
+            gate.projectId,
+            "track",
+            [item.id],
+            item.labelPatch,
+            actor.id,
+            tx,
+            afterCommit
+          );
+        }
+        if (item.notes !== undefined) {
+          await writeNotes(
+            actor,
+            "track",
+            item.id,
+            item.notes,
+            tx,
+            afterCommit
+          );
+        }
+        if (item.lyrics !== undefined) {
+          await writeLyrics(actor, item.id, item.lyrics, tx, afterCommit);
+        }
       }
-      if (hasLabelPatch(item.labelPatch)) {
-        await applyLabelPatch(
-          gate.projectId,
-          "track",
-          [item.id],
-          item.labelPatch,
-          actor.id
-        );
-      }
-      if (item.notes !== undefined) {
-        await writeNotes(actor, "track", item.id, item.notes);
-      }
-      if (item.lyrics !== undefined) {
-        await writeLyrics(actor, item.id, item.lyrics);
-      }
+    });
+
+    for (const record of afterCommit) {
+      await record();
     }
 
     return { updated: prepared.length, trackIds };

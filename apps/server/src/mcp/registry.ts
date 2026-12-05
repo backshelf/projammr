@@ -1,11 +1,15 @@
 import {
   createMcpHandler,
   McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+  ResourceNotFoundError,
   ResourceTemplate,
   type McpHttpHandler,
   type StandardSchemaWithJSON,
   type Variables,
 } from "@modelcontextprotocol/server";
+import { HTTPException } from "hono/http-exception";
 import { z, type ZodType } from "zod";
 import { instancePolicy } from "../lib/instance-policy.js";
 import { actorFrom, type Actor, type Scope } from "./actor.js";
@@ -13,6 +17,40 @@ import { assertValidToolAuth, requireScope, toolFailure } from "./authorize.js";
 import { RESOURCES } from "./resources/index.js";
 import type { AnyToolSpec, ResourceSpec } from "./spec.js";
 import { TOOLS } from "./tools/index.js";
+
+/**
+ * Maps `HTTPException` failures from a resource reader into structured MCP
+ * protocol errors (InvalidParams / ResourceNotFound / InvalidRequest) instead
+ * of letting raw exceptions surface as opaque 500 internal errors.
+ */
+async function readResourceText(
+  uri: URL,
+  read: () => Promise<string>
+): Promise<string> {
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof HTTPException) {
+      if (err.status === 404) {
+        throw new ResourceNotFoundError(
+          uri.href,
+          err.message || `Resource not found: ${uri.href}`
+        );
+      }
+      if (err.status === 400) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          err.message || "Invalid resource parameter"
+        );
+      }
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidRequest,
+        `${err.status}: ${err.message || String(err.status)}`
+      );
+    }
+    throw err;
+  }
+}
 
 /** A template variable's first value, since every one of this registry's templates binds a single id. */
 function toParams(variables: Variables): Record<string, string> {
@@ -266,42 +304,48 @@ function buildServer(
     );
   }
 
-  for (const resource of resources) {
-    const config = {
-      title: resource.title,
-      description: resource.description,
-      mimeType: resource.mimeType,
-    };
-    if (resource.template.includes("{")) {
-      server.registerResource(
-        resource.name,
-        new ResourceTemplate(resource.template, { list: undefined }),
-        config,
-        async (uri, variables) => ({
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: resource.mimeType,
-              text: await resource.read(actor, toParams(variables)),
-            },
-          ],
-        })
-      );
-    } else {
-      server.registerResource(
-        resource.name,
-        resource.template,
-        config,
-        async (uri) => ({
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: resource.mimeType,
-              text: await resource.read(actor, {}),
-            },
-          ],
-        })
-      );
+  if (actor.scopes.has("read") && offered.includes("read")) {
+    for (const resource of resources) {
+      const config = {
+        title: resource.title,
+        description: resource.description,
+        mimeType: resource.mimeType,
+      };
+      if (resource.template.includes("{")) {
+        server.registerResource(
+          resource.name,
+          new ResourceTemplate(resource.template, { list: undefined }),
+          config,
+          async (uri, variables) => ({
+            contents: [
+              {
+                uri: uri.href,
+                mimeType: resource.mimeType,
+                text: await readResourceText(uri, () =>
+                  resource.read(actor, toParams(variables))
+                ),
+              },
+            ],
+          })
+        );
+      } else {
+        server.registerResource(
+          resource.name,
+          resource.template,
+          config,
+          async (uri) => ({
+            contents: [
+              {
+                uri: uri.href,
+                mimeType: resource.mimeType,
+                text: await readResourceText(uri, () =>
+                  resource.read(actor, {})
+                ),
+              },
+            ],
+          })
+        );
+      }
     }
   }
 

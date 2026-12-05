@@ -13,7 +13,7 @@ import {
   sealJson,
   unwrap,
 } from "../../lib/notes-crypto.js";
-import { db } from "../index.js";
+import { db, type Tx } from "../index.js";
 import { recordActivity } from "./activity.js";
 import { users } from "../schema/auth.js";
 import { blockDocumentSchema, type BlockDocument } from "../schema/base.js";
@@ -148,13 +148,17 @@ type Loaded = {
  * and preserves the database's live `updated_at` so a concurrent write can
  * never be clobbered by a stale reader.
  */
-async function repairScope(row: Note, projectId: number | null): Promise<Note> {
+async function repairScope(
+  row: Note,
+  projectId: number | null,
+  exec: typeof db | Tx = db
+): Promise<Note> {
   if (projectId == null && row.authorId == null) return row;
   const expected = scopeFor(row.authorId, projectId);
   if (row.keyScope === expected) return row;
 
   const envelope: Envelope = rewrap(notesMasterKeys, row, expected);
-  const [updated] = await db
+  const [updated] = await exec
     .update(notes)
     .set({ ...envelope, updatedAt: sql`${notes.updatedAt}` })
     .where(
@@ -173,8 +177,12 @@ async function repairScope(row: Note, projectId: number | null): Promise<Note> {
  * exists at all. A note the caller may not read answers 404, not 403 — a
  * private note's id must not confirm that a note is there.
  */
-async function loadNoteAccess(noteId: number, userId: string): Promise<Loaded> {
-  const [found] = await db
+async function loadNoteAccess(
+  noteId: number,
+  userId: string,
+  exec: typeof db | Tx = db
+): Promise<Loaded> {
+  const [found] = await exec
     .select({ row: notes, track: trackRef, author: authorColumns })
     .from(notes)
     .leftJoin(users, eq(users.id, notes.authorId))
@@ -199,7 +207,7 @@ async function loadNoteAccess(noteId: number, userId: string): Promise<Loaded> {
       : null;
 
   return {
-    row: await repairScope(found.row, projectId),
+    row: await repairScope(found.row, projectId, exec),
     track,
     author,
     projectId,
@@ -286,8 +294,11 @@ export async function listNotes(userId: string): Promise<NoteSummary[]> {
 }
 
 /** The id of the note linked to a track as its lyrics, or null when it has none. */
-export async function noteIdForTrack(trackId: number): Promise<number | null> {
-  const [row] = await db
+export async function noteIdForTrack(
+  trackId: number,
+  exec: typeof db | Tx = db
+): Promise<number | null> {
+  const [row] = await exec
     .select({ id: notes.id })
     .from(notes)
     .where(eq(notes.trackId, trackId));
@@ -296,9 +307,10 @@ export async function noteIdForTrack(trackId: number): Promise<number | null> {
 
 export async function getNote(
   noteId: number,
-  userId: string
+  userId: string,
+  exec: typeof db | Tx = db
 ): Promise<NoteDetail> {
-  const access = await loadNoteAccess(noteId, userId);
+  const access = await loadNoteAccess(noteId, userId, exec);
   const { row } = access;
   return {
     ...summaryOf(row, access.track),
@@ -344,7 +356,8 @@ export type NewNote = {
  */
 export async function createNote(
   userId: string,
-  input: NewNote
+  input: NewNote,
+  exec: typeof db | Tx = db
 ): Promise<NoteDetail> {
   const trackId = input.trackId ?? null;
   const projectId =
@@ -355,7 +368,7 @@ export async function createNote(
     scopeFor(userId, projectId)
   );
 
-  const [row] = await db
+  const [row] = await exec
     .insert(notes)
     .values({
       authorId: userId,
@@ -372,7 +385,7 @@ export async function createNote(
   // `track_id` — the track this note was to be linked to already has one.
   if (!row) throw new HTTPException(409, { message: TRACK_TAKEN });
 
-  return getNote(row.id, userId);
+  return getNote(row.id, userId, exec);
 }
 
 export type NotePatch = {
@@ -390,9 +403,11 @@ export async function saveNote(
   noteId: number,
   userId: string,
   version: number,
-  patch: NotePatch
+  patch: NotePatch,
+  exec: typeof db | Tx = db,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<NoteDetail> {
-  const access = await loadNoteAccess(noteId, userId);
+  const access = await loadNoteAccess(noteId, userId, exec);
   assertRight(access, "write");
   // Pinning orders the author's own list; nobody else sees the note in one.
   if (patch.pinned !== undefined && !access.isAuthor) {
@@ -413,7 +428,7 @@ export async function saveNote(
       ? isNull(notes.trackId)
       : eq(notes.trackId, access.row.trackId);
 
-  const [updated] = await db
+  const [updated] = await exec
     .update(notes)
     .set(set)
     .where(
@@ -432,18 +447,25 @@ export async function saveNote(
   // A lyrics edit is an event on the track, not a diffable field — recorded
   // the same way a link or unlink is, and never carrying the body itself.
   if (patch.body !== undefined && access.track) {
-    await recordActivity({
-      projectId: access.track.projectId,
-      entityType: "track",
-      entityId: access.track.id,
-      userId,
-      action: "updated",
-      before: { lyrics: null },
-      after: { lyrics: "edited" },
-    });
+    const track = access.track;
+    const record = () =>
+      recordActivity({
+        projectId: track.projectId,
+        entityType: "track",
+        entityId: track.id,
+        userId,
+        action: "updated",
+        before: { lyrics: null },
+        after: { lyrics: "edited" },
+      });
+    if (afterCommit) {
+      afterCommit.push(record);
+    } else {
+      await record();
+    }
   }
 
-  return getNote(noteId, userId);
+  return getNote(noteId, userId, exec);
 }
 
 /** The link a write made or removed, for the activity the route records. */

@@ -159,6 +159,49 @@ describe("POST /api/mcp", () => {
     expect(challenge).toContain('scope="write"');
   });
 
+  it("does not emit a 403 step-up challenge for a tool whose scope is disabled by mcpToolGroups", async () => {
+    const user = await signUpAndSignIn("MCP disabled write scope");
+    const token = await mintMcpToken(user, ["read"]);
+    const route = createMcpRoute([fixtureWriteTool]);
+
+    stubInstancePolicy({ integrations: { mcpToolGroups: ["read"] } });
+    try {
+      const res = await route.request("/", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "Mcp-Protocol-Version": "2026-07-28",
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": "delete_thing",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "delete_thing",
+            arguments: {},
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientInfo": {
+                name: "test",
+                version: "0",
+              },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+
+      expect(res.status).not.toBe(403);
+      expect(res.headers.get("WWW-Authenticate")).toBeNull();
+    } finally {
+      restoreInstancePolicy();
+    }
+  });
+
   it("logs the calling actor's id", async () => {
     const user = await signUpAndSignIn("MCP request log");
     const token = await mintMcpToken(user, ["read"]);

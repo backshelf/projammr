@@ -1133,6 +1133,54 @@ describe("batch_update_tracks", () => {
     });
     expect(errorText(conflictLabels)).toContain("400");
   });
+
+  it("rolls back all earlier track updates atomically when a later item fails mid-batch", async () => {
+    suite.requireProject();
+    const first = await suite.mkTrack("Atomic First");
+    const second = await suite.mkTrack("Atomic Second");
+    const token = await mintMcpToken(owner, ["read", "write"]);
+    const beforeTrack = (await (
+      await suite.request("owner", `/tracks/${first}`)
+    ).json()) as { title: string; notes: unknown[] };
+
+    const res = await callTool(token, "batch_update_tracks", {
+      projectId: suite.projectId,
+      updates: [
+        {
+          id: first,
+          title: "Should Roll Back",
+          labels: ["Rolled Back Label"],
+          notes: "Should not persist",
+        },
+        {
+          id: second,
+          // Postgres UTF-8 text columns reject NUL bytes (22021) inside the
+          // transaction after the first track's mutations have run.
+          title: "Bad\u0000Title",
+        },
+      ],
+    });
+
+    expect(errorText(res)).toBeTruthy();
+
+    const afterTrack = (await (
+      await suite.request("owner", `/tracks/${first}`)
+    ).json()) as {
+      title: string;
+      notes: unknown[];
+      labels: { name: string }[];
+    };
+    expect(afterTrack.title).toBe(beforeTrack.title);
+    expect(afterTrack.notes).toEqual(beforeTrack.notes);
+    expect(afterTrack.labels.map((l) => l.name)).toEqual([]);
+
+    const projectLabels = (await (
+      await suite.request("owner", `/projects/${suite.projectId}/labels`)
+    ).json()) as { name: string }[];
+    expect(projectLabels.some((l) => l.name === "Rolled Back Label")).toBe(
+      false
+    );
+  });
 });
 
 describe("create_label and update_label", () => {

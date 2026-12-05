@@ -1,5 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import type { Tx } from "../../db/index.js";
 import type { BlockDocument } from "../../db/schema/base.js";
 import { rawEntityKindEnum } from "../../db/schema/enums.js";
 import {
@@ -73,17 +74,25 @@ async function saveEntityNotes(
   kind: EntityKind,
   id: number,
   projectId: number,
-  build: (existing: BlockDocument) => BlockDocument
+  build: (existing: BlockDocument) => BlockDocument,
+  tx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<{ markdown: string }> {
   const module = ENTITIES[kind];
-  const existing = await module.row(id);
+  const existing = await module.row(id, tx);
   if (!existing)
     throw new HTTPException(404, { message: `${module.label} not found` });
   const field = notesField(kind);
   const blocks = build(docOf(existing, field));
-  const after = await patchEntityAs(actor, module, projectId, id, {
-    [field]: blocks,
-  });
+  const after = await patchEntityAs(
+    actor,
+    module,
+    projectId,
+    id,
+    { [field]: blocks },
+    tx,
+    afterCommit
+  );
   return { markdown: blocksToMarkdown(docOf(after, field), "document") };
 }
 
@@ -91,10 +100,20 @@ async function updateEntityNotes(
   actor: Actor,
   kind: EntityKind,
   id: number,
-  build: (existing: BlockDocument) => BlockDocument
+  build: (existing: BlockDocument) => BlockDocument,
+  tx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<{ markdown: string }> {
   const gate = await requireEntity(actor, kind, id, "editor");
-  return saveEntityNotes(actor, kind, id, gate.projectId, build);
+  return saveEntityNotes(
+    actor,
+    kind,
+    id,
+    gate.projectId,
+    build,
+    tx,
+    afterCommit
+  );
 }
 
 /**
@@ -106,10 +125,17 @@ export async function writeNotes(
   actor: Actor,
   kind: EntityKind,
   id: number,
-  markdown: string
+  markdown: string,
+  tx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<{ markdown: string }> {
-  return updateEntityNotes(actor, kind, id, (existing) =>
-    markdownToBlocks(markdown, "document", existing)
+  return updateEntityNotes(
+    actor,
+    kind,
+    id,
+    (existing) => markdownToBlocks(markdown, "document", existing),
+    tx,
+    afterCommit
   );
 }
 
@@ -199,19 +225,24 @@ async function saveOrExplainStale<T>(
 async function saveTrackLyrics(
   actor: Actor,
   trackId: number,
-  markdown: string
+  markdown: string,
+  tx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<LyricsWrite> {
-  const noteId = await noteIdForTrack(trackId);
+  const noteId = await noteIdForTrack(trackId, tx);
 
   if (noteId == null) {
     const blocks = markdownToBlocks(markdown, "lyrics");
-    const note = await createNote(actor.id, { trackId, body: blocks });
+    const note = await createNote(actor.id, { trackId, body: blocks }, tx);
     if (note.track) {
-      await logLinkChange(
-        activityContext(actor),
-        { projectId: note.track.projectId, trackId: note.track.id },
-        "linked"
-      );
+      const link = { projectId: note.track.projectId, trackId: note.track.id };
+      const record = () =>
+        logLinkChange(activityContext(actor), link, "linked");
+      if (afterCommit) {
+        afterCommit.push(record);
+      } else {
+        await record();
+      }
     }
     return {
       markdown: blocksToMarkdown(note.body, "lyrics"),
@@ -220,7 +251,7 @@ async function saveTrackLyrics(
     };
   }
 
-  const note = await getNote(noteId, actor.id);
+  const note = await getNote(noteId, actor.id, tx);
   if (!note.can.write) {
     throw new HTTPException(403, {
       message:
@@ -231,7 +262,7 @@ async function saveTrackLyrics(
 
   const blocks = markdownToBlocks(markdown, "lyrics", note.body);
   const saved = await saveOrExplainStale("This track's lyrics", () =>
-    saveNote(noteId, actor.id, note.version, { body: blocks })
+    saveNote(noteId, actor.id, note.version, { body: blocks }, tx, afterCommit)
   );
   return {
     markdown: blocksToMarkdown(saved.body, "lyrics"),
@@ -249,10 +280,12 @@ async function saveTrackLyrics(
 export async function writeLyrics(
   actor: Actor,
   trackId: number,
-  markdown: string
+  markdown: string,
+  tx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<LyricsWrite> {
   await requireEntity(actor, "track", trackId, "viewer");
-  return saveTrackLyrics(actor, trackId, markdown);
+  return saveTrackLyrics(actor, trackId, markdown, tx, afterCommit);
 }
 
 /** The shape every notebook tool that leaves a note readable answers with. */

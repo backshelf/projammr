@@ -1,5 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { positiveInt4 } from "../../lib/http.js";
 import {
   assertInProject,
   projectScope,
@@ -52,9 +53,10 @@ export async function auditWithFindings(
 }
 
 const auditAudioInput = z.object({
-  projectId: z.number(),
+  projectId: positiveInt4,
   trackIds: z
-    .array(z.number())
+    .array(positiveInt4)
+    .max(500)
     .optional()
     .describe(
       "Page the audit to these tracks. For a project over a few hundred tracks," +
@@ -63,7 +65,7 @@ const auditAudioInput = z.object({
     ),
 });
 
-const trackAudioFactsInput = z.object({ trackId: z.number() });
+const trackAudioFactsInput = z.object({ trackId: positiveInt4 });
 
 /**
  * The one track's audit facts, plus its findings. Each version already
@@ -81,21 +83,21 @@ const listCandidateAudiosOutput = z.object({
 });
 
 const linkAudioVersionsInput = linkTrackAudiosBodySchema.safeExtend({
-  trackId: z.number(),
+  trackId: positiveInt4,
 });
 
-const trackAudioIdInput = z.object({ trackAudioId: z.number() });
+const trackAudioIdInput = z.object({ trackAudioId: positiveInt4 });
 
 const queueAnalysisInput = z.object({
-  trackAudioIds: z.array(z.number()).min(1),
+  trackAudioIds: z.array(positiveInt4).min(1).max(100),
 });
 
-const queueBackfillInput = z.object({ projectId: z.number() });
+const queueBackfillInput = z.object({ projectId: positiveInt4 });
 
-const jobIdInput = z.object({ jobId: z.number() });
+const jobIdInput = z.object({ jobId: positiveInt4 });
 
 const listJobsInput = z.object({
-  projectId: z.number(),
+  projectId: positiveInt4,
   status: z.array(z.enum(rawJobStatusEnum)).optional(),
   recentMs: z.number().int().nonnegative().optional(),
 });

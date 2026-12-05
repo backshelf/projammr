@@ -8,7 +8,7 @@ import {
 import { authInfoFor, type Actor, type Scope } from "./actor.js";
 import { isValidToolAuth } from "./authorize.js";
 import { createMcpHandlerFor } from "./registry.js";
-import { defineTool, type AnyToolSpec } from "./spec.js";
+import { defineResource, defineTool, type AnyToolSpec } from "./spec.js";
 import { TOOLS } from "./tools/index.js";
 
 function actorFor(scopes: Scope[]): Actor {
@@ -393,5 +393,71 @@ describe("buildServer", () => {
     expect(body.result?.isError).toBe(true);
     expect(body.result?.content?.[0]?.text).toContain("403: Denied by policy");
     expect(handlerRan).toBe(false);
+  });
+
+  it("enforces mcpToolGroups on MCP resources when read is disabled", async () => {
+    const sampleResource = defineResource({
+      template: "projammr://sample",
+      name: "sample",
+      title: "Sample",
+      description: "Sample fixture resource.",
+      mimeType: "text/markdown",
+      read: async () => "secret-resource",
+    });
+    const resourceHandler = createMcpHandlerFor([], [sampleResource]);
+    const actor = actorFor(["read"]);
+
+    const rpc = async (
+      method: string,
+      params: Record<string, unknown> = {}
+    ) => {
+      const req = new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": method,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method,
+          params: {
+            ...params,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientInfo": {
+                name: "test",
+                version: "0",
+              },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+      const res = await resourceHandler.fetch(req, {
+        authInfo: authInfoFor(actor, { sub: actor.id }, "test-token"),
+      });
+      return (await res.json()) as {
+        result?: {
+          resources?: { name: string }[];
+          contents?: { text: string }[];
+        };
+        error?: { code?: number };
+      };
+    };
+
+    stubInstancePolicy({ integrations: { mcpToolGroups: [] } });
+    try {
+      const listed = await rpc("resources/list");
+      expect(listed.result?.resources ?? []).toHaveLength(0);
+
+      const read = await rpc("resources/read", { uri: "projammr://sample" });
+      expect(read.result).toBeUndefined();
+      expect(read.error).toBeDefined();
+    } finally {
+      restoreInstancePolicy();
+    }
   });
 });

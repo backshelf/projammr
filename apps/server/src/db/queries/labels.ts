@@ -62,8 +62,11 @@ function idChunkSize(reserve: number): number {
   return Math.max(1, bindParamLimit() - reserve);
 }
 
-export async function getLabelsInProject(projectId: number): Promise<Label[]> {
-  return db
+export async function getLabelsInProject(
+  projectId: number,
+  exec: Executor = db
+): Promise<Label[]> {
+  return exec
     .select()
     .from(labels)
     .where(eq(labels.projectId, projectId))
@@ -74,12 +77,14 @@ export async function getLabelsInProject(projectId: number): Promise<Label[]> {
 export async function createLabel(
   projectId: number,
   data: z.infer<typeof newLabelSchema>,
-  actorId: string
+  actorId: string,
+  exec: Executor = db,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<Label> {
   const values: NewLabel = { projectId, name: data.name };
   if (data.colourHex) values.colourHex = data.colourHex;
 
-  const [row] = await db
+  const [row] = await exec
     .insert(labels)
     .values(values)
     .onConflictDoNothing({ target: [labels.projectId, labels.name] })
@@ -91,15 +96,21 @@ export async function createLabel(
     });
   }
 
-  await recordActivity({
-    projectId,
-    entityType: "project",
-    entityId: projectId,
-    userId: actorId,
-    action: "updated",
-    before: { label: null },
-    after: { label: row.name },
-  });
+  const record = () =>
+    recordActivity({
+      projectId,
+      entityType: "project",
+      entityId: projectId,
+      userId: actorId,
+      action: "updated",
+      before: { label: null },
+      after: { label: row.name },
+    });
+  if (afterCommit) {
+    afterCommit.push(record);
+  } else {
+    await record();
+  }
 
   return row;
 }
@@ -331,9 +342,11 @@ export async function setEntityLabels(
   entityType: LabelTarget,
   entityId: number,
   input: z.infer<typeof setEntityLabelsSchema>,
-  actorId: string
+  actorId: string,
+  existingTx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<Label[]> {
-  const { before, after } = await db.transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     const before = await entityLabelRows(tx, entityType, entityId);
     const ids = new Set<number>();
 
@@ -375,17 +388,27 @@ export async function setEntityLabels(
     }
 
     return { before, after: await entityLabelRows(tx, entityType, entityId) };
-  });
+  };
 
-  await recordActivity({
-    projectId,
-    entityType,
-    entityId,
-    userId: actorId,
-    action: "updated",
-    before: { labels: before.map((l) => l.name) },
-    after: { labels: after.map((l) => l.name) },
-  });
+  const { before, after } = existingTx
+    ? await run(existingTx)
+    : await db.transaction(run);
+
+  const record = () =>
+    recordActivity({
+      projectId,
+      entityType,
+      entityId,
+      userId: actorId,
+      action: "updated",
+      before: { labels: before.map((l) => l.name) },
+      after: { labels: after.map((l) => l.name) },
+    });
+  if (afterCommit) {
+    afterCommit.push(record);
+  } else {
+    await record();
+  }
 
   return after;
 }
@@ -405,11 +428,13 @@ export async function bulkSetEntityLabels(
   entityType: LabelTarget,
   entityIds: number[],
   { add, remove }: { add: number[]; remove: number[] },
-  actorId: string
+  actorId: string,
+  existingTx?: Tx,
+  afterCommit?: (() => Promise<void>)[]
 ): Promise<number> {
   if (entityIds.length === 0) return 0;
 
-  const { before, after } = await db.transaction(async (tx) => {
+  const run = async (tx: Tx) => {
     const before = await getEntityLabelsBatch(entityType, entityIds, tx);
 
     if (add.length > 0) {
@@ -449,7 +474,11 @@ export async function bulkSetEntityLabels(
       before,
       after: await getEntityLabelsBatch(entityType, entityIds, tx),
     };
-  });
+  };
+
+  const { before, after } = existingTx
+    ? await run(existingTx)
+    : await db.transaction(run);
 
   let updated = 0;
   for (const entityId of entityIds) {
@@ -458,15 +487,21 @@ export async function bulkSetEntityLabels(
     if (JSON.stringify(beforeNames) === JSON.stringify(afterNames)) continue;
 
     updated++;
-    await recordActivity({
-      projectId,
-      entityType,
-      entityId,
-      userId: actorId,
-      action: "updated",
-      before: { labels: beforeNames },
-      after: { labels: afterNames },
-    });
+    const record = () =>
+      recordActivity({
+        projectId,
+        entityType,
+        entityId,
+        userId: actorId,
+        action: "updated",
+        before: { labels: beforeNames },
+        after: { labels: afterNames },
+      });
+    if (afterCommit) {
+      afterCommit.push(record);
+    } else {
+      await record();
+    }
   }
 
   return updated;

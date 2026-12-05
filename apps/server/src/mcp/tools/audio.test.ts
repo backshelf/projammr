@@ -349,4 +349,33 @@ describe("cancel_job", () => {
     expect(finishedBody.result?.isError).toBe(true);
     expect(finishedBody.result?.content?.[0]?.text).toContain("409");
   });
+
+  it("rejects non-integer, negative, overflow IDs and oversized trackAudioIds arrays on audio tools", async () => {
+    requireProject();
+    const token = await mintMcpToken(owner, ["read", "write"]);
+
+    const floatProject = await callTool(token, "audit_audio", {
+      projectId: 1.5,
+    });
+    expect(
+      (floatProject.body as { error?: unknown }).error ??
+        (floatProject.body as JsonRpcResult<unknown>).result?.isError
+    ).toBeTruthy();
+
+    const negTrack = await callTool(token, "get_track_audio_facts", {
+      trackId: -3,
+    });
+    expect(
+      (negTrack.body as { error?: unknown }).error ??
+        (negTrack.body as JsonRpcResult<unknown>).result?.isError
+    ).toBeTruthy();
+
+    const hugeBatch = await callTool(token, "queue_analysis", {
+      trackAudioIds: Array.from({ length: 101 }, (_, i) => i + 1),
+    });
+    expect(
+      (hugeBatch.body as { error?: unknown }).error ??
+        (hugeBatch.body as JsonRpcResult<unknown>).result?.isError
+    ).toBeTruthy();
+  });
 });
