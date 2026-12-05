@@ -1,9 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 import { DEFAULT_LAB } from "@/lib/dsp/lab-settings";
 import { DEFAULT_PLAYER_INITIAL } from "./player-initial";
 import * as Q from "./player-queue";
 import {
   keptPosition,
+  playerWriters,
   queueToStored,
   readStoredQueue,
   readStoredSettings,
@@ -197,5 +198,39 @@ describe("queue persistence helpers", () => {
     expect(keptPosition(["a", null, "c"], 2)).toBe(1);
     expect(keptPosition(["a", null, "c"], 1)).toBe(1);
     expect(keptPosition(["a", "b", null], 2)).toBe(1);
+  });
+});
+
+describe("playerWriters", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("cancel drops queued debounced writes and flush writes them immediately", () => {
+    jest.useFakeTimers();
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    };
+
+    const writers = playerWriters(storage);
+    writers.prefs({ ...defaultPrefs, volume: 0.4 });
+    writers.lab({ ...DEFAULT_LAB, speed: 1.1 });
+    writers.queue({ entries: [], pos: 0 });
+    writers.cancel();
+
+    jest.advanceTimersByTime(1000);
+    expect(data.size).toBe(0);
+
+    writers.prefs({ ...defaultPrefs, volume: 0.7 });
+    writers.flush();
+    expect(JSON.parse(data.get("music_player_prefs") ?? "null")).toMatchObject({
+      volume: 0.7,
+    });
+
+    // Subsequent timer ticks do not rewrite after flush.
+    data.clear();
+    jest.advanceTimersByTime(1000);
+    expect(data.size).toBe(0);
   });
 });

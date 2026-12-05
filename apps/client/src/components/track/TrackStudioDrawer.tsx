@@ -25,7 +25,10 @@ import {
   restoreHolderOfSession,
 } from "@/components/session/open-in-daw";
 import { useSessionDeepDiff } from "@/components/session/use-session-deep-diff";
-import { registerTrackStudioActions } from "@/components/track/track-studio-bridge";
+import {
+  registerTrackStudioActions,
+  useTrackStudioRepoHolder,
+} from "@/components/track/track-studio-bridge";
 import {
   removeTrackSession,
   renameSession,
@@ -46,6 +49,7 @@ import {
   clientGetTrackSessions,
 } from "@/lib/client-api";
 import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
+import { pluginsPageHref } from "@/lib/plugins-graph";
 import { useFeedbackPolicy, useShellPolicy } from "@/lib/policies/provider";
 import { confirmPolicy } from "@/lib/policies/shell";
 import { hrefFromParsedRoute } from "@/lib/utils";
@@ -384,7 +388,14 @@ export function TrackStudioDrawer({
   );
 
   const mainSessionId = studio.mainSession?.id ?? null;
+  const mainRepoId = studio.mainSession?.repoId ?? null;
+  const railHolder = useTrackStudioRepoHolder(mainRepoId);
   const holder = useMemo(() => holderOfSession(presence), [presence]);
+  const mainHolder =
+    activeSessionId === mainSessionId &&
+    sessionFetch?.sessionId === mainSessionId
+      ? holder
+      : railHolder;
   const restoreHolder = useMemo(
     () => restoreHolderOfSession(presence),
     [presence]
@@ -393,9 +404,15 @@ export function TrackStudioDrawer({
     if (mainSessionId == null) return null;
     const branch =
       activeSessionId === mainSessionId ? activeBranchName : undefined;
-    const { href } = openInDawTarget(mainSessionId, holder, branch);
+    const { href } = openInDawTarget(mainSessionId, mainHolder, branch);
     return href ? () => openDeepLink(href) : null;
-  }, [mainSessionId, activeSessionId, activeBranchName, holder, openDeepLink]);
+  }, [
+    mainSessionId,
+    activeSessionId,
+    activeBranchName,
+    mainHolder,
+    openDeepLink,
+  ]);
 
   useEffect(() => {
     return registerTrackStudioActions({
@@ -1539,12 +1556,14 @@ export function TrackStudioDrawer({
                                     <RowMain>
                                       <RowTitle>
                                         <AppLink
-                                          href={`${hrefFromParsedRoute(
-                                            { kind: "plugins" },
-                                            projectId
-                                          )}?device=${encodeURIComponent(
-                                            plugin.name
-                                          )}`}
+                                          href={pluginsPageHref(
+                                            projectId,
+                                            {
+                                              origin: "plugin",
+                                              device: plugin.name,
+                                            },
+                                            shell.inventoryDefaults.plugins
+                                          )}
                                           className="hover:underline"
                                         >
                                           {plugin.name}
@@ -1583,12 +1602,14 @@ export function TrackStudioDrawer({
                                         <RowMain>
                                           <RowTitle>
                                             <AppLink
-                                              href={`${hrefFromParsedRoute(
-                                                { kind: "plugins" },
-                                                projectId
-                                              )}?device=${encodeURIComponent(
-                                                dev.name
-                                              )}`}
+                                              href={pluginsPageHref(
+                                                projectId,
+                                                {
+                                                  origin: "builtin",
+                                                  device: dev.name,
+                                                },
+                                                shell.inventoryDefaults.plugins
+                                              )}
                                               className="hover:underline"
                                             >
                                               {dev.name}
@@ -1632,7 +1653,10 @@ export function TrackStudioDrawer({
           <DialogHeader>
             <DialogTitle>Link existing DAW set</DialogTitle>
           </DialogHeader>
-          <SessionPicker trackId={trackId} />
+          <SessionPicker
+            trackId={trackId}
+            onPicked={() => setLinkDialogOpen(false)}
+          />
         </DialogContent>
       </Dialog>
 

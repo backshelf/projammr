@@ -943,7 +943,7 @@ export function createPlayerStore({
    * Whether a stored match-EQ reference no longer applies to `next`: `next`
    * is the reference version itself, or a version of another track. A
    * version switch within the reference's own track leaves it in place;
-   * `MatchEq`'s own effect recomputes the gains for whichever version plays.
+   * `MatchEqSync` recomputes the gains for whichever version plays.
    */
   function matchEqStale(
     next: MusicPlayerTrack | null,
@@ -1663,6 +1663,9 @@ export function createPlayerStore({
       destroyed = true;
       clearTimeout(releaseTimer);
       clearTimeout(crossfadeTimer);
+      releaseTimer = undefined;
+      crossfadeTimer = undefined;
+      save.cancel();
       stopProgressLoop();
       metadata.cancel();
       bounceAbort?.abort();

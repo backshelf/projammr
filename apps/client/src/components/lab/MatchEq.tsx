@@ -11,11 +11,7 @@ import {
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
-import {
-  useTrackAudioMeasure,
-  useTrackAudioMeasures,
-} from "@/components/track-audio/measures";
-import { matchEqGains } from "@workspace/dsp/match-eq";
+import { useTrackAudioMeasures } from "@/components/track-audio/measures";
 import type { Spectrum } from "@workspace/dsp/spectrum";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import {
@@ -32,7 +28,7 @@ import {
 } from "@workspace/ui/components/tooltip";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 
 const EXPLAINER =
   "Shapes this version's tone toward the version you pick, using the difference between their average spectra.";
@@ -40,11 +36,10 @@ const EXPLAINER =
 const NONE = "none";
 
 /**
- * Matches this version's tone toward another version of the same track, when
- * one carries a stored spectrum to match against. The gains are recomputed
- * whenever the reference or this version's own spectrum changes — including
- * on mount, so a `matchEq` restored from a previous session gets a curve
- * rather than sitting engaged with none.
+ * Picker for matching this version's tone toward another version of the same
+ * track that carries a stored spectrum. Curve calculation and updates live in
+ * `MatchEqSync` at the player root so reload and version switches stay synced
+ * even while this control is unmounted.
  */
 export function MatchEq({
   current,
@@ -62,7 +57,6 @@ export function MatchEq({
     otherAudios.map((audio) => audio.id),
     "spectrum"
   );
-  const mySpectrum = useTrackAudioMeasure<Spectrum>(currentAudioId, "spectrum");
 
   const references: MatchEqReference[] = otherAudios
     .filter((audio) => spectra.has(audio.id))
@@ -79,12 +73,6 @@ export function MatchEq({
   // falls back to "None" rather than the base-ui default of printing the
   // unmatched value, which would be the raw audio ID.
   const hasSelectedReference = references.some((r) => r.audioId === selected);
-
-  useEffect(() => {
-    if (selected == null || !mySpectrum) return;
-    const reference = spectra.get(selected);
-    if (reference) setEqCurve(matchEqGains(reference, mySpectrum));
-  }, [selected, mySpectrum, spectra, setEqCurve]);
 
   if (!matchEqAvailable(references)) return null;
 

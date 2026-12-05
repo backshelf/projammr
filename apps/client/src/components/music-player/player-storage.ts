@@ -227,13 +227,42 @@ function remove(storage: PlayerStorage, key: string) {
 
 const WRITE_DELAY_MS = 300;
 
+type DebouncedWriter<T> = ((value: T) => void) & {
+  cancel: () => void;
+  flush: () => void;
+};
+
 /** Dragging a slider changes settings on every pointer move, so writes wait for a pause. */
-function debounced<T>(apply: (value: T) => void) {
+function debounced<T>(apply: (value: T) => void): DebouncedWriter<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return (value: T) => {
+  let pending: { value: T } | null = null;
+
+  const schedule = ((value: T) => {
     clearTimeout(timer);
-    timer = setTimeout(() => apply(value), WRITE_DELAY_MS);
+    pending = { value };
+    timer = setTimeout(() => {
+      timer = undefined;
+      const next = pending;
+      pending = null;
+      if (next) apply(next.value);
+    }, WRITE_DELAY_MS);
+  }) as DebouncedWriter<T>;
+
+  schedule.cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    pending = null;
   };
+
+  schedule.flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const next = pending;
+    pending = null;
+    if (next) apply(next.value);
+  };
+
+  return schedule;
 }
 
 /** What a player store writes its live state through. */
@@ -242,18 +271,45 @@ export type PlayerWriters = {
   lab: (settings: LabSettings) => void;
   /** Keeps the queue, or with null forgets a kept one. */
   queue: (queue: StoredQueue | null) => void;
+  /** Drops any queued debounced writes without running them. */
+  cancel: () => void;
+  /** Runs any queued debounced writes immediately and clears their timers. */
+  flush: () => void;
 };
 
 /** Writers into `storage`, each waiting for a pause; with no storage, nothing is kept. */
 export function playerWriters(storage: PlayerStorage | null): PlayerWriters {
-  if (!storage) return { prefs: () => {}, lab: () => {}, queue: () => {} };
+  if (!storage) {
+    return {
+      prefs: () => {},
+      lab: () => {},
+      queue: () => {},
+      cancel: () => {},
+      flush: () => {},
+    };
+  }
+  const prefs = debounced((next: PlayerPrefs) =>
+    write(storage, PREFS_KEY, next)
+  );
+  const lab = debounced((settings: LabSettings) =>
+    write(storage, LAB_KEY, withoutDangerousAuditions(settings))
+  );
+  const queue = debounced((next: StoredQueue | null) =>
+    next ? write(storage, QUEUE_KEY, next) : remove(storage, QUEUE_KEY)
+  );
   return {
-    prefs: debounced((prefs) => write(storage, PREFS_KEY, prefs)),
-    lab: debounced((settings: LabSettings) =>
-      write(storage, LAB_KEY, withoutDangerousAuditions(settings))
-    ),
-    queue: debounced((queue: StoredQueue | null) =>
-      queue ? write(storage, QUEUE_KEY, queue) : remove(storage, QUEUE_KEY)
-    ),
+    prefs,
+    lab,
+    queue,
+    cancel: () => {
+      prefs.cancel();
+      lab.cancel();
+      queue.cancel();
+    },
+    flush: () => {
+      prefs.flush();
+      lab.flush();
+      queue.flush();
+    },
   };
 }

@@ -12,6 +12,7 @@ mock.module("@/lib/browser-api", () => ({
 }));
 
 const createSharelinkMock = mock();
+const getShareOptionsMock = mock(async () => [] as unknown[]);
 const updateSharelinkMock = mock();
 const updateSharelinkTracksMock = mock();
 const toastSuccess = mock();
@@ -19,7 +20,7 @@ const toastError = mock();
 
 mock.module("@/actions/sharelinks", () => ({
   createSharelink: createSharelinkMock,
-  getShareOptions: mock(async () => []),
+  getShareOptions: getShareOptionsMock,
   updateSharelink: updateSharelinkMock,
   updateSharelinkTracks: updateSharelinkTracksMock,
 }));
@@ -36,6 +37,8 @@ const { toDateInputValue } = await import("@/lib/share-links");
 afterEach(() => {
   cleanup();
   createSharelinkMock.mockReset();
+  getShareOptionsMock.mockReset();
+  getShareOptionsMock.mockImplementation(async () => []);
   updateSharelinkMock.mockReset();
   updateSharelinkTracksMock.mockReset();
   toastSuccess.mockReset();
@@ -122,5 +125,103 @@ describe("ShareDialog new link", () => {
       (screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement)
         .disabled
     ).toBe(false);
+  });
+
+  it("disables snapshot save while options load, clears stale options on entity change, and surfaces load errors", async () => {
+    let resolveEntity1!: (value: unknown[]) => void;
+    let resolveEntity2!: (value: unknown[]) => void;
+    getShareOptionsMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveEntity1 = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveEntity2 = resolve;
+          })
+      );
+
+    const view = render(
+      <SettingsProvider
+        initial={effectiveSettings(
+          { "project-sharing.shareKind": "snapshot" },
+          "v1"
+        )}
+      >
+        <ShareDialog
+          entityType="track"
+          entityId={1}
+          open
+          onOpenChange={() => {}}
+        />
+      </SettingsProvider>
+    );
+
+    // While entity 1's options are in flight, snapshot Save must be disabled.
+    expect(
+      (screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+
+    await act(async () => {
+      resolveEntity1([
+        {
+          id: 1,
+          title: "Track One",
+          audios: [
+            {
+              id: 101,
+              version: 1,
+              isPrimary: true,
+              fileName: "one.wav",
+            },
+          ],
+        },
+      ]);
+    });
+
+    expect(
+      (screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    expect(screen.getByText("Track One")).toBeTruthy();
+
+    // Switching to entity 2 must immediately disable Save and clear entity 1's options.
+    view.rerender(
+      <SettingsProvider
+        initial={effectiveSettings(
+          { "project-sharing.shareKind": "snapshot" },
+          "v1"
+        )}
+      >
+        <ShareDialog
+          entityType="track"
+          entityId={2}
+          open
+          onOpenChange={() => {}}
+        />
+      </SettingsProvider>
+    );
+
+    expect(screen.queryByText("Track One")).toBeNull();
+
+    expect(
+      (screen.getByRole("button", { name: "Create link" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+
+    // If entity 2 fails to load options, show the error rather than "no audio to freeze".
+    await act(async () => {
+      resolveEntity2({ error: "Server unavailable", status: 503 } as never);
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    });
+    expect(createSharelinkMock).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith("Server unavailable");
   });
 });

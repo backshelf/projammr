@@ -2,6 +2,7 @@
 
 import { OpenInDawButton } from "@/components/session/OpenInDawButton";
 import { holderOfRepo, type DitHolder } from "@/components/session/open-in-daw";
+import { registerTrackStudioRepoHolder } from "@/components/track/track-studio-bridge";
 import { clientGetMyMachines } from "@/lib/client-api";
 import { useParamWriter } from "@/hooks/use-param-writer";
 import type { GetTrack } from "@workspace/api/api";
@@ -42,6 +43,11 @@ export function TrackStudioRailBlock({
   }, [repoId]);
 
   const effectiveHolder = repoId == null ? null : holder;
+
+  useEffect(() => {
+    if (repoId == null) return;
+    return registerTrackStudioRepoHolder(repoId, effectiveHolder);
+  }, [repoId, effectiveHolder]);
 
   if (studio.sessionCount === 0 || !studio.mainSession) {
     return null;

@@ -2075,4 +2075,24 @@ describe("Lab bypass", () => {
     store.actions.setLabBypass(false);
     expect(lab.engage).toHaveBeenCalledTimes(2);
   });
+
+  it("destroy cancels pending debounced storage writes", () => {
+    jest.useFakeTimers();
+    const writes: [string, string][] = [];
+    const storage = {
+      getItem: () => null,
+      setItem: (key: string, value: string) => {
+        writes.push([key, value]);
+      },
+      removeItem: () => {},
+    };
+    const { store } = fakeEngine({ persist: storage });
+    store.actions.setVolume(0.35);
+    store.actions.setSpeed(1.25);
+
+    store.destroy();
+    jest.advanceTimersByTime(1000);
+
+    expect(writes).toHaveLength(0);
+  });
 });
