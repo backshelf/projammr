@@ -61,6 +61,10 @@ https://{$PUBLIC_HOST} {
 	# enforces MAX_UPLOAD_MB itself, with room for the form around the file,
 	# so a proxy limit could only ever refuse first, with a bare 413 in place
 	# of the app's error.
+	handle /api {
+		reverse_proxy api:8080
+	}
+
 	handle /api/* {
 		reverse_proxy api:8080
 	}

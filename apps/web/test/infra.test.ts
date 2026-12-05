@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { join } from "node:path";
+import { readdir } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { composeEnv } from "../../e2e/src/stack";
 
@@ -156,5 +157,196 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
         /newVisitorContext\(browser\);\s*try\s*\{[\s\S]*?\}\s*finally\s*\{\s*await visitor\.close\(\);\s*\}/
       );
     }
+  });
+
+  it("gates edge Docker publishes on successful CI workflow_run (web-e2e-and-infra-06)", async () => {
+    const raw = await read(".github/workflows/images-edge.yml");
+    const workflow = Bun.YAML.parse(raw) as {
+      on?: {
+        push?: unknown;
+        workflow_run?: {
+          workflows?: string[];
+          types?: string[];
+          branches?: string[];
+        };
+      };
+      jobs?: Record<string, WorkflowJob>;
+    };
+    expect(workflow.on?.push).toBeUndefined();
+    expect(workflow.on?.workflow_run?.workflows).toContain("CI");
+    expect(workflow.on?.workflow_run?.types).toContain("completed");
+    expect(workflow.on?.workflow_run?.branches).toContain("master");
+    expect(workflow.jobs?.images?.if ?? "").toContain(
+      "github.event.workflow_run.conclusion == 'success'"
+    );
+  });
+
+  it("aligns backup volume ownership and Dependabot coverage (web-e2e-and-infra-07)", async () => {
+    const compose = await read("docker-compose.yml");
+    expect(compose).toContain("chown 1000:1000 /backups");
+    expect(compose).toContain(
+      'chown 1000:1000 "/backups/manual-$$ts.dump" "/backups/static-$$ts.tar.gz"'
+    );
+
+    const dependabot = Bun.YAML.parse(await read(".github/dependabot.yml")) as {
+      updates: { "package-ecosystem": string; directory: string }[];
+    };
+    expect(
+      dependabot.updates.some(
+        (entry) =>
+          entry["package-ecosystem"] === "cargo" &&
+          entry.directory === "/packages/dsp/rust"
+      )
+    ).toBe(true);
+    expect(
+      dependabot.updates.some(
+        (entry) =>
+          entry["package-ecosystem"] === "docker" && entry.directory === "/"
+      )
+    ).toBe(true);
+    expect(
+      dependabot.updates.some(
+        (entry) =>
+          entry["package-ecosystem"] === "docker-compose" &&
+          entry.directory === "/"
+      )
+    ).toBe(true);
+  });
+
+  it("covers every transitively imported @workspace/ui component in site.css @source and copies server runtime workspaces generically in Dockerfile (web-e2e-and-infra-08 / SEAM-09)", async () => {
+    const siteCss = await read("apps/web/src/styles/site.css");
+    const uiSrcRoot = join(repoRoot, "packages/ui/src");
+    const webSrcRoot = join(repoRoot, "apps/web/src");
+
+    const declaredSources = new Set(
+      [...siteCss.matchAll(/@source\s+"([^"]+)";/g)].map((match) =>
+        resolve(join(repoRoot, "apps/web/src/styles"), match[1]!).replaceAll(
+          "\\",
+          "/"
+        )
+      )
+    );
+
+    const webFiles = (
+      await readdir(webSrcRoot, { recursive: true, withFileTypes: true })
+    )
+      .filter(
+        (entry) => entry.isFile() && /\.(astro|ts|tsx|mdx)$/.test(entry.name)
+      )
+      .map((entry) => join(entry.parentPath, entry.name));
+
+    const resolveUiFile = async (basePath: string): Promise<string | null> => {
+      for (const candidate of [
+        basePath,
+        `${basePath}.tsx`,
+        `${basePath}.ts`,
+        join(basePath, "index.tsx"),
+        join(basePath, "index.ts"),
+      ]) {
+        if (await Bun.file(candidate).exists()) {
+          return candidate.replaceAll("\\", "/");
+        }
+      }
+      return null;
+    };
+
+    // Collect runtime value imports (skip type-only imports, CSS, and font assets).
+    const visited = new Set<string>();
+    const queue: string[] = [];
+    for (const file of webFiles) {
+      const text = await Bun.file(file).text();
+      for (const match of text.matchAll(
+        /^\s*import\s+(?!type\b)[^;\n]*?from\s+["']@workspace\/ui\/([^"']+)["']/gm
+      )) {
+        const sub = match[1]!;
+        if (/\.(css|woff2)(\?.*)?$/.test(sub)) continue;
+        const resolved = await resolveUiFile(join(uiSrcRoot, sub));
+        if (resolved && !visited.has(resolved)) {
+          visited.add(resolved);
+          queue.push(resolved);
+        }
+      }
+    }
+
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const text = await Bun.file(current).text();
+      for (const match of text.matchAll(
+        /^\s*(?:import|export)\s+(?!type\b)[^;\n]*?from\s+["'](\.[^"']+)["']/gm
+      )) {
+        const spec = match[1]!.replace(/\.js$/, "");
+        const resolved = await resolveUiFile(resolve(dirname(current), spec));
+        if (
+          resolved &&
+          resolved.startsWith(uiSrcRoot.replaceAll("\\", "/")) &&
+          !visited.has(resolved)
+        ) {
+          visited.add(resolved);
+          queue.push(resolved);
+        }
+      }
+    }
+
+    // Every UI file that emits Tailwind class names (`className=` or `LABEL` etc.)
+    // must be covered by `@source` in `site.css`.
+    const missingSources: string[] = [];
+    for (const uiFile of visited) {
+      const text = await Bun.file(uiFile).text();
+      const emitsClasses =
+        uiFile.endsWith(".tsx") || /\b(?:LABEL|className)\b/.test(text);
+      if (emitsClasses && !declaredSources.has(uiFile)) {
+        missingSources.push(relative(repoRoot, uiFile).replaceAll("\\", "/"));
+      }
+    }
+    expect(missingSources).toEqual([]);
+
+    // Dockerfile must copy every runtime `@workspace/*` server dependency in
+    // `prod-deps` and `api`, and copy workspace `node_modules` generically.
+    const serverPkg = JSON.parse(await read("apps/server/package.json")) as {
+      dependencies: Record<string, string>;
+    };
+    const runtimeWorkspaces = Object.entries(serverPkg.dependencies)
+      .filter(([, version]) => version.startsWith("workspace:"))
+      .map(([name]) => name.replace(/^@workspace\//, ""))
+      .sort();
+
+    const dockerfile = await read("Dockerfile");
+    const prodDepsStage =
+      dockerfile.match(/FROM base AS prod-deps[\s\S]*?(?=^# ----)/m)?.[0] ?? "";
+    const apiStage =
+      dockerfile.match(/FROM base AS api[\s\S]*?(?=^# ----)/m)?.[0] ?? "";
+
+    for (const pkg of runtimeWorkspaces) {
+      expect(prodDepsStage, `prod-deps missing packages/${pkg}`).toContain(
+        `packages/${pkg}/package.json`
+      );
+      expect(apiStage, `api stage missing packages/${pkg}`).toContain(
+        `packages/${pkg}`
+      );
+    }
+    expect(prodDepsStage).toContain("/workspace-deps/packages");
+    expect(apiStage).toContain(
+      "COPY --from=prod-deps --chown=bun:bun /workspace-deps/packages /app/packages"
+    );
+  });
+
+  it("removes dead Cloudflare Pages config and ships static GitHub Pages redirects (web-e2e-and-infra-09)", async () => {
+    for (const dead of [
+      "apps/web/wrangler.toml",
+      "apps/web/public/_headers",
+      "apps/web/public/_redirects",
+    ]) {
+      expect(await Bun.file(join(repoRoot, dead)).exists(), dead).toBe(false);
+    }
+
+    const scannerRedirect = await read("apps/web/public/scanner/index.html");
+    expect(scannerRedirect).toContain('url=/projammr/dit/"');
+    const docsScannerRedirect = await read(
+      "apps/web/public/docs/scanner/index.html"
+    );
+    expect(docsScannerRedirect).toContain('url=/projammr/docs/"');
+
+    const dockerignore = await read(".dockerignore");
+    expect(dockerignore).not.toContain("Cloudflare Pages");
   });
 });

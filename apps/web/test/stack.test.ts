@@ -85,6 +85,7 @@ describe("stack docs vs deployment configs", () => {
         );
       }
     }
+    expect(caddyfile).toContain("handle /api {");
     expect(caddyfile).toContain("rewrite * /static{uri}");
     expect(caddyfile).toContain("redir https://{host}{uri} 308");
     for (const name of ["api", "web"] as const) {
