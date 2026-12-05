@@ -41,11 +41,19 @@ import {
 } from "@workspace/ui/components/table";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
-import { useReducer, useState } from "react";
+import { useMemo, useReducer, useState } from "react";
 import { toast } from "sonner";
 
 const LAST_ADMIN_REASON =
   "The instance needs at least one admin who can sign in.";
+
+type UserSort = "default" | "name" | "lastSeen" | "storage" | "projects";
+
+function seenMs(value: string | null): number {
+  if (!value) return -1;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? -1 : ms;
+}
 
 export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
   const { rows, rowCount, page, pageSize } = data;
@@ -53,20 +61,66 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
   const isMobile = useIsMobile();
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [actionUserId, setActionUserId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<UserSort>("default");
   const [resetLink, dispatchResetLink] = useReducer(
     resetLinkDialogReducer,
     null
   );
 
+  const visibleRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = q
+      ? rows.filter(
+          (user) =>
+            user.name.toLowerCase().includes(q) ||
+            user.email.toLowerCase().includes(q)
+        )
+      : [...rows];
+
+    if (sort === "name") {
+      filtered.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (sort === "lastSeen") {
+      filtered.sort(
+        (a, b) =>
+          seenMs(b.lastSeenAt) - seenMs(a.lastSeenAt) ||
+          a.name.localeCompare(b.name)
+      );
+    } else if (sort === "storage") {
+      filtered.sort(
+        (a, b) =>
+          b.storageBytes - a.storageBytes || a.name.localeCompare(b.name)
+      );
+    } else if (sort === "projects") {
+      filtered.sort(
+        (a, b) =>
+          b.projectCount - a.projectCount || a.name.localeCompare(b.name)
+      );
+    }
+    return filtered;
+  }, [rows, query, sort]);
+
   const applyPatch = async (
     userId: string,
-    patch: Parameters<typeof updateInstanceUser>[1]
+    patch: Parameters<typeof updateInstanceUser>[1],
+    undo?: { label: string; patch: Parameters<typeof updateInstanceUser>[1] }
   ) => {
     setBusyUserId(userId);
     try {
       const result = await updateInstanceUser(userId, patch);
       if (isActionError(result)) {
         toast.error(result.error);
+        return;
+      }
+      if (undo) {
+        toast.success(undo.label, {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void applyPatch(userId, undo.patch);
+            },
+          },
+        });
       }
     } catch {
       toast.error("Couldn't update user");
@@ -102,14 +156,42 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
 
   return (
     <>
-      {isMobile ? (
+      {rows.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search users…"
+            aria-label="Search users"
+            className="h-8 max-w-xs flex-1 text-small coarse:min-h-11"
+          />
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as UserSort)}
+            aria-label="Sort users"
+            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11"
+          >
+            <option value="default">Default</option>
+            <option value="name">Name</option>
+            <option value="lastSeen">Last seen</option>
+            <option value="storage">Storage</option>
+            <option value="projects">Projects</option>
+          </select>
+        </div>
+      )}
+      {visibleRows.length === 0 ? (
+        <p className="border-t border-rule py-4 text-small text-ink-soft">
+          No users match.
+        </p>
+      ) : isMobile ? (
         <div
           role="list"
           aria-label="Users"
           data-slot="admin-users-mobile-cards"
           className="divide-y divide-rule border-t border-b border-rule"
         >
-          {rows.map((user) => {
+          {visibleRows.map((user) => {
             const isLastAdmin = isOnlyEnabledAdmin(user, rows);
 
             return (
@@ -188,7 +270,7 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((user) => {
+            {visibleRows.map((user) => {
               const isLastAdmin = isOnlyEnabledAdmin(user, rows);
               const busy = busyUserId === user.id;
 
@@ -218,12 +300,21 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
                           size="sm"
                           disabled={busy || isLastAdmin}
                           onClick={() =>
-                            applyPatch(user.id, {
-                              instanceRole:
-                                user.instanceRole === "admin"
-                                  ? "user"
-                                  : "admin",
-                            })
+                            applyPatch(
+                              user.id,
+                              {
+                                instanceRole:
+                                  user.instanceRole === "admin"
+                                    ? "user"
+                                    : "admin",
+                              },
+                              user.instanceRole === "admin"
+                                ? {
+                                    label: `Removed admin from ${user.name}`,
+                                    patch: { instanceRole: "admin" },
+                                  }
+                                : undefined
+                            )
                           }
                         >
                           {user.instanceRole === "admin"
@@ -235,7 +326,16 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
                           size="sm"
                           disabled={busy || isLastAdmin}
                           onClick={() =>
-                            applyPatch(user.id, { disabled: !user.disabled })
+                            applyPatch(
+                              user.id,
+                              { disabled: !user.disabled },
+                              !user.disabled
+                                ? {
+                                    label: `Disabled ${user.name}`,
+                                    patch: { disabled: false },
+                                  }
+                                : undefined
+                            )
                           }
                         >
                           {user.disabled ? "Enable" : "Disable"}
@@ -296,10 +396,19 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
                   onClick={() => {
                     const target = actionUser;
                     setActionUserId(null);
-                    void applyPatch(target.id, {
-                      instanceRole:
-                        target.instanceRole === "admin" ? "user" : "admin",
-                    });
+                    void applyPatch(
+                      target.id,
+                      {
+                        instanceRole:
+                          target.instanceRole === "admin" ? "user" : "admin",
+                      },
+                      target.instanceRole === "admin"
+                        ? {
+                            label: `Removed admin from ${target.name}`,
+                            patch: { instanceRole: "admin" },
+                          }
+                        : undefined
+                    );
                   }}
                 >
                   {actionUser.instanceRole === "admin"
@@ -317,7 +426,16 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
                   onClick={() => {
                     const target = actionUser;
                     setActionUserId(null);
-                    void applyPatch(target.id, { disabled: !target.disabled });
+                    void applyPatch(
+                      target.id,
+                      { disabled: !target.disabled },
+                      !target.disabled
+                        ? {
+                            label: `Disabled ${target.name}`,
+                            patch: { disabled: false },
+                          }
+                        : undefined
+                    );
                   }}
                 >
                   {actionUser.disabled ? "Enable" : "Disable"}

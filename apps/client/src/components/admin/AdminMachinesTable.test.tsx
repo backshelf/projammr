@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { InstanceMachinesPage } from "@workspace/api/api";
 import { defaultFormatters } from "@workspace/ui/lib/formatters";
@@ -102,5 +102,34 @@ describe("AdminMachinesTable", () => {
     expect(
       screen.getByRole("link", { name: /Prev/ }).getAttribute("href")
     ).toBe("/settings/instance/machines?page=1");
+  });
+
+  it("filters and sorts machines by name, owner, or platform", () => {
+    render(
+      <AdminMachinesTable
+        data={page([
+          machine({
+            id: "m1",
+            name: "Zeta Rig",
+            owner: { id: "u1", name: "Zoe" },
+          }),
+          machine({
+            id: "m2",
+            name: "Alpha Laptop",
+            owner: { id: "u2", name: "Ada" },
+            platform: "Windows",
+          }),
+        ])}
+        page={1}
+        pageSize={20}
+        format={format}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Search machines"), {
+      target: { value: "windows" },
+    });
+    expect(screen.getAllByText("Alpha Laptop")).toHaveLength(2);
+    expect(screen.queryByText("Zeta Rig")).toBeNull();
   });
 });

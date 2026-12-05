@@ -12,6 +12,7 @@ import {
   NEW_NOTE_HREF,
   noteHref,
   noteIdFromPath,
+  noteMatches,
   noteTitle,
 } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -53,13 +54,9 @@ export function NoteList() {
   const [query, setQuery] = useState("");
 
   const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return summaries;
-    return summaries.filter(
-      (note) =>
-        note.title.toLowerCase().includes(q) ||
-        note.preview.toLowerCase().includes(q)
-    );
+    return summaries.filter((note) => noteMatches(note, q));
   }, [summaries, query]);
 
   const pinned = matches.filter((note) => note.pinned);

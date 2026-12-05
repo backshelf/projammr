@@ -1,12 +1,16 @@
+"use client";
+
 import { CustomFieldChange } from "@/components/activity/CustomFieldChange";
 import { AppLink } from "@/components/navigation/AppLink";
 import { entityModule } from "@/entities";
 import { customFieldIdOf, isCustomFieldKey } from "@/fields/custom-field";
 import { hrefFromParsedRoute } from "@/lib/utils";
+import { Button } from "@workspace/ui/components/button";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { formatTimecode } from "@workspace/ui/lib/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 import type { Activity, CustomField } from "@workspace/api/api";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Chronology, ChronologyEntry } from "./Chronology";
 
 const ACTION_VERB: Record<Activity["action"], string> = {
@@ -218,33 +222,127 @@ function headline(entry: Activity, projectId?: number): ReactNode {
   );
 }
 
+type ActivityFilter =
+  "all" | "created" | "updated" | "comments" | "archived" | "deleted";
+
+function activityCategory(
+  action: Activity["action"]
+): Exclude<ActivityFilter, "all"> {
+  switch (action) {
+    case "commented":
+    case "resolved":
+    case "reopened":
+      return "comments";
+    case "archived":
+    case "unarchived":
+      return "archived";
+    case "created":
+      return "created";
+    case "updated":
+      return "updated";
+    case "deleted":
+      return "deleted";
+  }
+}
+
+const FILTER_LABELS: Record<Exclude<ActivityFilter, "all">, string> = {
+  created: "Created",
+  updated: "Updates",
+  comments: "Comments",
+  archived: "Archived",
+  deleted: "Deleted",
+};
+
+const DEFAULT_PAGE_SIZE = 15;
+
 /**
  * Activity rows, in the order given. Each row keeps the detail of what
  * changed: the name of the entity it describes, field before/after values,
  * status transitions as `from → to`, and an excerpt of the comment a
  * `commented` row quotes. A status or priority change records ids, which
  * print as names from `vocabularies` when it holds them. `format` is the
- * viewer's formatter set, from the server render's `cachedFormatters()`.
+ * viewer's formatter set; when omitted it falls back to `useFormat()`.
  */
 export function ActivityList({
   rows,
-  format,
+  format: formatProp,
   projectId,
   vocabularies = {},
+  pageSize = DEFAULT_PAGE_SIZE,
 }: {
   rows: Activity[];
-  format: Formatters;
+  format?: Formatters;
   projectId?: number;
   vocabularies?: ActivityVocabularies;
+  pageSize?: number;
 }) {
+  const contextFormat = useFormat();
+  const format = formatProp ?? contextFormat;
+  const [filter, setFilter] = useState<ActivityFilter>("all");
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+
+  const categories = useMemo(() => {
+    const present = new Set<Exclude<ActivityFilter, "all">>();
+    for (const entry of rows) present.add(activityCategory(entry.action));
+    return (
+      ["created", "updated", "comments", "archived", "deleted"] as const
+    ).filter((category) => present.has(category));
+  }, [rows]);
+
+  const filtered = useMemo(
+    () =>
+      filter === "all"
+        ? rows
+        : rows.filter((entry) => activityCategory(entry.action) === filter),
+    [rows, filter]
+  );
+
+  const visible = filtered.slice(0, visibleCount);
+  const remaining = filtered.length - visible.length;
+
   return (
-    <Chronology>
-      {rows.map((entry) => (
-        <ChronologyEntry key={entry.id} at={entry.createdAt} format={format}>
-          {headline(entry, projectId)}
-          {detail(entry, vocabularies)}
-        </ChronologyEntry>
-      ))}
-    </Chronology>
+    <div className="flex flex-col gap-3">
+      {categories.length > 1 && (
+        <div className="flex items-center gap-2">
+          <select
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value as ActivityFilter);
+              setVisibleCount(pageSize);
+            }}
+            aria-label="Filter activity"
+            className="h-7 rounded-(--radius) border border-rule bg-paper px-2 text-micro text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-small"
+          >
+            <option value="all">All activity ({rows.length})</option>
+            {categories.map((category) => (
+              <option key={category} value={category}>
+                {FILTER_LABELS[category]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <Chronology>
+        {visible.map((entry) => (
+          <ChronologyEntry key={entry.id} at={entry.createdAt} format={format}>
+            {headline(entry, projectId)}
+            {detail(entry, vocabularies)}
+          </ChronologyEntry>
+        ))}
+      </Chronology>
+      {remaining > 0 && (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setVisibleCount((count) => count + pageSize)}
+            className="text-micro text-ink-soft hover:text-ink"
+          >
+            Show more ({remaining} remaining)
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

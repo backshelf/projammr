@@ -120,6 +120,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
 
   const handleRemove = async () => {
     if (removingRef.current || uploading) return;
+    const previousImage = currentImage ?? null;
     removingRef.current = true;
     setRemoving(true);
     try {
@@ -128,7 +129,28 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
         toast.error(error?.message ?? "Failed to remove profile image");
         return;
       }
-      toast.success("Profile image removed");
+      toast.success("Profile image removed", {
+        action: previousImage
+          ? {
+              label: "Undo",
+              onClick: () => {
+                void authClient
+                  .updateUser({ image: previousImage })
+                  .then(({ data: restored, error: restoreError }) => {
+                    if (restoreError || !restored?.status) {
+                      toast.error(
+                        restoreError?.message ??
+                          "Failed to restore profile image"
+                      );
+                      return;
+                    }
+                    toast.success("Profile image restored");
+                    router.refresh();
+                  });
+              },
+            }
+          : undefined,
+      });
       router.refresh();
     } catch {
       toast.error("Failed to remove profile image");
@@ -501,6 +523,9 @@ function DevicesSection() {
   const format = useFormat();
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
   const [pendingToken, setPendingToken] = useState<string | null>(null);
+  const [confirmSession, setConfirmSession] = useState<DeviceSession | null>(
+    null
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -555,7 +580,7 @@ function DevicesSection() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => revoke(session.token)}
+                      onClick={() => setConfirmSession(session)}
                       disabled={pendingToken === session.token}
                       className="shrink-0 text-ink-soft hover:text-danger"
                     >
@@ -568,6 +593,25 @@ function DevicesSection() {
           </Rows>
         )}
       </FieldSet>
+      <ConfirmDeleteDialog
+        open={confirmSession !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmSession(null);
+        }}
+        title={
+          confirmSession
+            ? `Sign out ${describeDevice(confirmSession)}?`
+            : "Sign out device?"
+        }
+        description="That device will need to sign in again to access your account."
+        confirmLabel="Sign out"
+        onConfirm={async () => {
+          if (!confirmSession) return;
+          const token = confirmSession.token;
+          setConfirmSession(null);
+          await revoke(token);
+        }}
+      />
     </div>
   );
 }

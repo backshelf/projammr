@@ -1,17 +1,9 @@
-import { AppLink } from "@/components/navigation/AppLink";
-import { cachedFormatters } from "@/lib/formatters";
-import { hrefFromParsedRoute, imageUrl } from "@/lib/utils";
-import { ArchivedCountNote } from "@/components/project/ProjectStats";
-import { pluralizeCount } from "@workspace/session-diff/format";
-import type { MyProject } from "@workspace/api/api";
 import {
-  Row,
-  RowMain,
-  RowMeta,
-  RowTitle,
-  Rows,
-} from "@workspace/ui/components/layout/rows";
-import { TrackCell } from "@workspace/ui/components/table";
+  HomeProjectListClient,
+  type HomeProjectItem,
+} from "@/components/home/HomeProjectListClient";
+import { cachedFormatters } from "@/lib/formatters";
+import type { MyProject } from "@workspace/api/api";
 
 /**
  * The signed-in user's own projects: a hairline row per project linking
@@ -21,29 +13,18 @@ import { TrackCell } from "@workspace/ui/components/table";
 export async function HomeProjectList({ projects }: { projects: MyProject[] }) {
   const format = await cachedFormatters();
 
-  return (
-    <Rows className="border-b border-rule">
-      {projects.map((project) => (
-        <Row
-          key={project.id}
-          as={AppLink}
-          href={hrefFromParsedRoute({ kind: "project" }, project.id)}
-        >
-          <TrackCell size="lg" image={imageUrl(project.image, 256) || null}>
-            <RowMain>
-              <RowTitle>{project.name}</RowTitle>
-              <RowMeta>
-                {pluralizeCount(project.trackCount, "track")} ·{" "}
-                {format.relative(project.lastActivityAt ?? project.updatedAt)}
-              </RowMeta>
-              <ArchivedCountNote
-                live={project.trackCount}
-                archived={project.archivedTrackCount}
-              />
-            </RowMain>
-          </TrackCell>
-        </Row>
-      ))}
-    </Rows>
-  );
+  const items: HomeProjectItem[] = projects.map((project) => {
+    const activityAt = project.lastActivityAt ?? project.updatedAt;
+    return {
+      id: project.id,
+      name: project.name,
+      image: project.image ?? null,
+      trackCount: project.trackCount,
+      archivedTrackCount: project.archivedTrackCount,
+      activityAt,
+      relativeActivity: format.relative(activityAt),
+    };
+  });
+
+  return <HomeProjectListClient projects={items} />;
 }

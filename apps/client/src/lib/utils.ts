@@ -36,15 +36,17 @@ export const noteIdFromPath = (pathname: string): number | null => {
  */
 export const noteTitle = (title: string): string => title || "New note";
 
-/** Whether a note answers a search, by its title or the opening of its text. */
+/** Whether a note answers a search, by its title, preview, or linked track title. */
 export const noteMatches = (
-  note: { title: string; preview: string },
+  note: { title: string; preview: string; track?: { title: string } | null },
   query: string
 ): boolean => {
-  const q = query.toLowerCase();
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
   return (
     note.title.toLowerCase().includes(q) ||
-    note.preview.toLowerCase().includes(q)
+    note.preview.toLowerCase().includes(q) ||
+    Boolean(note.track?.title.toLowerCase().includes(q))
   );
 };
 

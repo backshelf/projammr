@@ -1,6 +1,12 @@
 import type { Activity } from "@workspace/api/api";
+import {
+  cleanup,
+  fireEvent,
+  render as renderDom,
+  screen,
+} from "@testing-library/react";
 import { defaultFormatters } from "@workspace/ui/lib/formatters";
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LOW, NONE, SEEDED_SCALE, URGENT } from "@/fields/priority-fixture";
 import { customField } from "@/fields/custom-field-fixture";
@@ -168,6 +174,37 @@ describe("ActivityList", () => {
     it("keeps the key and raw values of a field deleted since", () => {
       const html = render([change("cf_9", "x", "y")], fields);
       expect(html).toMatch(/cf_9: <span[^>]*>x<\/span> → <span[^>]*>y/);
+    });
+  });
+
+  describe("filtering and pagination", () => {
+    afterEach(cleanup);
+
+    it("filters entries by action category and paginates with Show more", () => {
+      const rows = [
+        row({ id: 1, action: "created", entityName: "Track One" }),
+        row({ id: 2, action: "commented", entityName: "Track Two" }),
+        row({ id: 3, action: "updated", entityName: "Track Three" }),
+      ];
+
+      renderDom(
+        <ActivityList rows={rows} format={format} projectId={1} pageSize={2} />
+      );
+
+      expect(screen.getByText("Track One")).toBeTruthy();
+      expect(screen.getByText("Track Two")).toBeTruthy();
+      expect(screen.queryByText("Track Three")).toBeNull();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show more (1 remaining)" })
+      );
+      expect(screen.getByText("Track Three")).toBeTruthy();
+
+      fireEvent.change(screen.getByLabelText("Filter activity"), {
+        target: { value: "comments" },
+      });
+      expect(screen.getByText("Track Two")).toBeTruthy();
+      expect(screen.queryByText("Track One")).toBeNull();
     });
   });
 });

@@ -169,4 +169,24 @@ describe("AdminUsersTable", () => {
     });
     expect(resetBtns[1]!.disabled).toBe(false);
   });
+
+  it("filters users by name or email and sorts by project count", async () => {
+    render(<AdminUsersTable data={USERS_PAGE} />, { wrapper: MotionProvider });
+    await act(async () => {});
+
+    fireEvent.change(screen.getByLabelText("Search users"), {
+      target: { value: "sam@example" },
+    });
+    expect(screen.getByText("Sam Member")).toBeTruthy();
+    expect(screen.queryByText("Alex Admin")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Search users"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByLabelText("Sort users"), {
+      target: { value: "name" },
+    });
+    expect(screen.getByText("Alex Admin")).toBeTruthy();
+    expect(screen.getByText("Sam Member")).toBeTruthy();
+  });
 });
