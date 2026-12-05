@@ -12,6 +12,7 @@ import {
   NEW_NOTE_HREF,
   noteHref,
   noteIdFromPath,
+  noteMatches,
   noteTitle,
 } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -53,13 +54,9 @@ export function NoteList() {
   const [query, setQuery] = useState("");
 
   const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return summaries;
-    return summaries.filter(
-      (note) =>
-        note.title.toLowerCase().includes(q) ||
-        note.preview.toLowerCase().includes(q)
-    );
+    return summaries.filter((note) => noteMatches(note, q));
   }, [summaries, query]);
 
   const pinned = matches.filter((note) => note.pinned);
@@ -231,7 +228,10 @@ function NoteRow({ note, selected }: { note: NoteSummary; selected: boolean }) {
           aria-current={selected ? "page" : undefined}
           className={"block min-w-0 after:absolute after:inset-0"}
         >
-          <RowTitle className={cn(!note.title && "text-ink-soft italic")}>
+          <RowTitle
+            title={noteTitle(note.title)}
+            className={cn(!note.title && "text-ink-soft italic")}
+          >
             {noteTitle(note.title)}
           </RowTitle>
         </AppLink>

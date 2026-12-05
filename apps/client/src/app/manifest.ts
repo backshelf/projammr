@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { cachedBrand } from "@/lib/brand";
 import { SHARE_TARGET_PATH } from "@/lib/sw-classify";
-import { PROJECTS_HREF } from "@/lib/utils";
+import { NOTES_HREF, PROJECTS_HREF } from "@/lib/utils";
 import { ICONS } from "./icon-ids";
 
 type IconEntry = (typeof ICONS)[number];
@@ -56,7 +56,7 @@ export default async function manifest(): Promise<AppManifest> {
     icons: ICONS.map(iconEntry),
     shortcuts: [
       { name: "Projects", url: PROJECTS_HREF },
-      { name: "Notes", url: "/notes" },
+      { name: "Notes", url: NOTES_HREF },
     ].map((shortcut) => ({
       ...shortcut,
       icons: [iconEntry(SHORTCUT_ICON)],

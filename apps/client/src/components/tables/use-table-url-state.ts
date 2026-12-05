@@ -7,7 +7,7 @@ import {
   isFilterParam,
   type TableSearchParams,
 } from "@/lib/table-params";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { shallowUrl } from "@workspace/ui/lib/shallow-url";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -406,6 +406,18 @@ export function useTableViewState() {
  * state with `useTableLocalState` instead, so the two cannot overwrite each
  * other.
  */
+function sameTableState(a: State, b: State): boolean {
+  return (
+    a.globalFilter === b.globalFilter &&
+    JSON.stringify(a.sorting) === JSON.stringify(b.sorting) &&
+    JSON.stringify(a.columnFilters) === JSON.stringify(b.columnFilters) &&
+    JSON.stringify(a.columnVisibility) === JSON.stringify(b.columnVisibility) &&
+    JSON.stringify(a.columnOrder) === JSON.stringify(b.columnOrder) &&
+    JSON.stringify(a.columnSizing) === JSON.stringify(b.columnSizing) &&
+    JSON.stringify(a.grouping) === JSON.stringify(b.grouping)
+  );
+}
+
 export function useTableUrlState({
   navigate = false,
   emptyQuery,
@@ -420,34 +432,68 @@ export function useTableUrlState({
   const { state } = view;
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const searchKey = searchParams.toString();
 
   // Adopt the URL's state once, during the first render after hydration.
   // Reading it any earlier would make the first client render disagree with
   // the server's.
   const hydrated = useHydrated();
   const [adopted, setAdopted] = useState(false);
+  const lastSearchKeyRef = useRef<string | null>(null);
+  const skipNextProjectRef = useRef(false);
   if (hydrated && !adopted) {
     setAdopted(true);
     setState(stateFromParams(readParams()));
   }
 
-  // In client-owned mode, re-adopt on browser back/forward; in server-owned
-  // mode Next's router re-renders the tree on back/forward, so `popstate`
-  // handling would double-apply.
+  // Re-adopt URL params whenever Next's `useSearchParams()` changes externally
+  // (e.g. browser Back/Forward or external `router.push`) in server-owned mode.
   useEffect(() => {
-    if (navigate) return;
+    if (!navigate || !adopted) return;
+    if (lastSearchKeyRef.current === null) {
+      lastSearchKeyRef.current = searchKey;
+      return;
+    }
+    if (searchKey === lastSearchKeyRef.current) return;
+    lastSearchKeyRef.current = searchKey;
+    const next = stateFromParams(new URLSearchParams(searchKey));
+    setState((prev) => {
+      if (sameTableState(prev, next)) return prev;
+      skipNextProjectRef.current = true;
+      return next;
+    });
+  }, [navigate, adopted, searchKey, setState]);
+
+  // Re-adopt on browser back/forward in both client-owned and server-owned
+  // modes so `popstate` updates local table state without pushing a bogus
+  // history entry if the landed URL is non-canonical (e.g. legacy `?page=n`
+  // or alternate param order).
+  useEffect(() => {
     const onPopState = () => {
-      setState(stateFromParams(readParams()));
+      const params = readParams();
+      lastSearchKeyRef.current = params.toString();
+      const next = stateFromParams(params);
+      setState((prev) => {
+        if (sameTableState(prev, next)) return prev;
+        skipNextProjectRef.current = true;
+        return next;
+      });
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [navigate, setState]);
+  }, [setState]);
 
   // Project state onto the URL. Sort/filter changes take effect immediately;
   // the search box and column resizing debounce so a burst produces one
   // write.
   const isFirstRunRef = useRef(true);
   useEffect(() => {
+    if (skipNextProjectRef.current) {
+      skipNextProjectRef.current = false;
+      isFirstRunRef.current = false;
+      return;
+    }
     const params = readParams();
     if (state.globalFilter) params.set(TABLE_PARAM.search, state.globalFilter);
     else params.delete(TABLE_PARAM.search);
@@ -515,6 +561,7 @@ export function useTableUrlState({
     layoutOnlyRef.current = false;
 
     const timer = setTimeout(() => {
+      lastSearchKeyRef.current = projectedQs;
       if (isMountCanonicalisation) {
         shallowUrl.replace(url);
       } else if (navigate && !isLayoutOnly) {

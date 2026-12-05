@@ -14,11 +14,13 @@ import {
 } from "@dnd-kit/core";
 import type { ActionError, Status } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
+import { Button } from "@workspace/ui/components/button";
 import { useHaptics } from "@workspace/ui/components/haptics";
 import { LayoutGroup } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   type KeyboardEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -195,6 +197,9 @@ export function BoardView<TRow extends { id: number }>({
   entityLabel,
   canEdit = true,
   toPlay,
+  queryKey = "",
+  toolbar,
+  defaultHideEmpty = false,
 }: {
   statuses: Status[];
   fetchColumn: (
@@ -212,6 +217,12 @@ export function BoardView<TRow extends { id: number }>({
     id: number;
     title?: string;
   } | null;
+  /** Serialized filter/scope key; changes invalidate in-flight responses and refetch page 1 of every column. */
+  queryKey?: string;
+  /** Shared search, filter, and saved-view controls rendered above the columns. */
+  toolbar?: ReactNode;
+  /** Collapse empty status columns on load while keeping a toggle to show them. */
+  defaultHideEmpty?: boolean;
 }) {
   const realStatuses = useMemo(
     () => [...statuses].sort((a, b) => a.percentage - b.percentage),
@@ -224,40 +235,74 @@ export function BoardView<TRow extends { id: number }>({
   const statusIdsKey = orderedStatuses.map((s) => s.id).join(",");
 
   const [columns, setColumns] = useState<Record<number, ColumnState<TRow>>>({});
+  const [prevQueryKey, setPrevQueryKey] = useState(queryKey);
+  if (prevQueryKey !== queryKey) {
+    setPrevQueryKey(queryKey);
+    setColumns({});
+  }
   const [activeCard, setActiveCard] = useState<BoardCardData | null>(null);
+  const [hideEmpty, setHideEmpty] = useState(defaultHideEmpty);
   const [mobileColumnId, setMobileColumnId] = useState<number>(
     () => realStatuses[0]?.id ?? orderedStatuses[0]?.id ?? 0
   );
   const resolvedMobileId = orderedStatuses.some((s) => s.id === mobileColumnId)
     ? mobileColumnId
     : (realStatuses[0]?.id ?? orderedStatuses[0]?.id ?? 0);
+  const epochsRef = useRef<Map<number, number>>(new Map());
 
-  // Fetches a page and stores it. Only `loadColumn` raises the loading flag:
-  // a column the board has no entry for yet already renders as loading.
+  // Fetches a page and stores it behind a per-column epoch so stale responses
+  // from an earlier filter/scope query are discarded and paginated rows never
+  // duplicate cards that were moved across columns.
   const storePage = useCallback(
-    (statusId: number, page: number) =>
-      fetchColumn(statusId, page).then((result) => {
-        if (isActionError(result)) {
-          toast.error(`Failed to load ${entityLabel}s: ${result.error}`);
+    (statusId: number, page: number) => {
+      const epoch = (epochsRef.current.get(statusId) ?? 0) + 1;
+      epochsRef.current.set(statusId, epoch);
+      return fetchColumn(statusId, page)
+        .then((result) => {
+          if (epochsRef.current.get(statusId) !== epoch) return;
+          if (isActionError(result)) {
+            toast.error(`Failed to load ${entityLabel}s: ${result.error}`);
+            setColumns((prev) => ({
+              ...prev,
+              [statusId]: {
+                ...(prev[statusId] ?? EMPTY_COLUMN),
+                loading: false,
+              },
+            }));
+            return;
+          }
+          setColumns((prev) => {
+            const existing = prev[statusId]?.rows ?? [];
+            let nextRows: TRow[];
+            if (page === 1) {
+              nextRows = result.rows;
+            } else {
+              const seen = new Set(existing.map((row) => row.id));
+              nextRows = [
+                ...existing,
+                ...result.rows.filter((row) => !seen.has(row.id)),
+              ];
+            }
+            return {
+              ...prev,
+              [statusId]: {
+                rows: nextRows,
+                rowCount: result.rowCount,
+                page,
+                loading: false,
+              },
+            };
+          });
+        })
+        .catch(() => {
+          if (epochsRef.current.get(statusId) !== epoch) return;
+          toast.error(`Failed to load ${entityLabel}s`);
           setColumns((prev) => ({
             ...prev,
             [statusId]: { ...(prev[statusId] ?? EMPTY_COLUMN), loading: false },
           }));
-          return;
-        }
-        setColumns((prev) => ({
-          ...prev,
-          [statusId]: {
-            rows:
-              page === 1
-                ? result.rows
-                : [...(prev[statusId]?.rows ?? []), ...result.rows],
-            rowCount: result.rowCount,
-            page,
-            loading: false,
-          },
-        }));
-      }),
+        });
+    },
     [fetchColumn, entityLabel]
   );
 
@@ -276,9 +321,9 @@ export function BoardView<TRow extends { id: number }>({
     [storePage]
   );
 
-  // An effect event, so the first pages refetch only when the set of statuses
-  // changes and not on every `storePage` identity change (a drag-driven filter
-  // change would otherwise reload every column).
+  // Refetch every column whenever the status list or serialized filter/scope
+  // query changes, clearing stale rows first so previous filter results never
+  // linger alongside the new query.
   const loadFirstPage = useEffectEvent((statusId: number) => {
     void storePage(statusId, 1);
   });
@@ -287,7 +332,7 @@ export function BoardView<TRow extends { id: number }>({
     for (const id of statusIdsKey.split(",")) {
       if (id) loadFirstPage(Number(id));
     }
-  }, [statusIdsKey]);
+  }, [statusIdsKey, queryKey]);
 
   const allRows = useMemo(
     () => Object.values(columns).flatMap((c) => c.rows),
@@ -361,12 +406,20 @@ export function BoardView<TRow extends { id: number }>({
         },
         [targetStatusId]: {
           ...(prev[targetStatusId] ?? EMPTY_COLUMN),
-          rows: [updatedRow, ...(prev[targetStatusId]?.rows ?? [])],
+          rows: [
+            updatedRow,
+            ...(prev[targetStatusId]?.rows ?? []).filter((r) => r.id !== rowId),
+          ],
           rowCount: (prev[targetStatusId]?.rowCount ?? 0) + 1,
         },
       }));
 
-      const ok = await onMoveCard(rowId, targetStatusId);
+      let ok: boolean;
+      try {
+        ok = await onMoveCard(rowId, targetStatusId);
+      } catch {
+        ok = false;
+      }
       if (ok) return true;
 
       toast.error(`Failed to move ${entityLabel}`);
@@ -374,7 +427,10 @@ export function BoardView<TRow extends { id: number }>({
         ...prev,
         [sourceStatusId]: {
           ...(prev[sourceStatusId] ?? EMPTY_COLUMN),
-          rows: [movedRow, ...(prev[sourceStatusId]?.rows ?? [])],
+          rows: [
+            movedRow,
+            ...(prev[sourceStatusId]?.rows ?? []).filter((r) => r.id !== rowId),
+          ],
           rowCount: (prev[sourceStatusId]?.rowCount ?? 0) + 1,
         },
         [targetStatusId]: {
@@ -429,8 +485,66 @@ export function BoardView<TRow extends { id: number }>({
     return undefined;
   }, [peekedRow, orderedStatuses, columns]);
 
+  const emptyColumnIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const status of orderedStatuses) {
+      const col = columns[status.id];
+      if (col && !col.loading && col.rowCount === 0) ids.add(status.id);
+    }
+    return ids;
+  }, [orderedStatuses, columns]);
+
+  const hasNonEmptyColumn = useMemo(
+    () =>
+      orderedStatuses.some((status) => {
+        const col = columns[status.id];
+        return col != null && !col.loading && col.rowCount > 0;
+      }),
+    [orderedStatuses, columns]
+  );
+
+  // During a drag, reveal every column so any status remains a drop target.
+  const hidingEmpty =
+    hideEmpty &&
+    activeCard == null &&
+    hasNonEmptyColumn &&
+    emptyColumnIds.size > 0;
+  const visibleStatuses = useMemo(
+    () =>
+      hidingEmpty
+        ? orderedStatuses.filter((status) => !emptyColumnIds.has(status.id))
+        : orderedStatuses,
+    [hidingEmpty, orderedStatuses, emptyColumnIds]
+  );
+
+  const activeMobileId = visibleStatuses.some((s) => s.id === resolvedMobileId)
+    ? resolvedMobileId
+    : (visibleStatuses[0]?.id ?? resolvedMobileId);
+
   return (
     <>
+      {(toolbar || (emptyColumnIds.size > 0 && hasNonEmptyColumn)) && (
+        <div
+          data-slot="board-toolbar"
+          className="mb-3 flex flex-wrap items-center gap-2"
+        >
+          {toolbar}
+          {emptyColumnIds.size > 0 && hasNonEmptyColumn && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-pressed={hideEmpty}
+              className="ml-auto text-ink-soft hover:text-ink coarse:min-h-11"
+              onClick={() => setHideEmpty((hidden) => !hidden)}
+            >
+              {hideEmpty
+                ? `Show ${emptyColumnIds.size} empty ${emptyColumnIds.size === 1 ? "column" : "columns"}`
+                : "Hide empty columns"}
+            </Button>
+          )}
+        </div>
+      )}
       <DndContext
         sensors={sensors}
         collisionDetection={boardCollisionDetection}
@@ -443,12 +557,12 @@ export function BoardView<TRow extends { id: number }>({
           aria-label="Board columns"
           className="flex items-center gap-1.5 overflow-x-auto pb-3 md:hidden"
         >
-          {orderedStatuses.map((status, index) => (
+          {visibleStatuses.map((status, index) => (
             <BoardStatusTab
               key={status.id}
               status={status}
               count={columns[status.id]?.rowCount ?? 0}
-              selected={status.id === resolvedMobileId}
+              selected={status.id === activeMobileId}
               tabId={`${baseId}-tab-${status.id}`}
               panelId={`${baseId}-panel-${status.id}`}
               canEdit={canEdit}
@@ -465,7 +579,7 @@ export function BoardView<TRow extends { id: number }>({
             in another is measured as the same card travelling. */}
         <LayoutGroup>
           <div className="flex snap-x snap-mandatory scroll-px-(--gutter) gap-3 overflow-x-auto pb-4">
-            {orderedStatuses.map((status) => {
+            {visibleStatuses.map((status) => {
               const column = columns[status.id];
               const moveTargets = realStatuses.filter(
                 (target) => target.id !== status.id
@@ -490,7 +604,7 @@ export function BoardView<TRow extends { id: number }>({
                   panelId={`${baseId}-panel-${status.id}`}
                   tabId={`${baseId}-tab-${status.id}`}
                   className={cn(
-                    status.id !== resolvedMobileId && "hidden md:flex"
+                    status.id !== activeMobileId && "hidden md:flex"
                   )}
                 />
               );

@@ -1,4 +1,6 @@
 import { elapsedLabel, isActive } from "@/components/jobs/jobs-poll";
+import { settingsHref } from "@/lib/settings/href";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import type { Job } from "@workspace/api/api";
 
 export type JobRowText = {
@@ -108,4 +110,52 @@ export function groupFailures(failed: readonly Job[]): FailureGroup[] {
     else groups.set(key, { job, ids: [job.id] });
   }
   return [...groups.values()];
+}
+
+/**
+ * Best navigation target for a background job row: prefers a specific entity
+ * id carried in `job.result`, then falls back to the project surface the job
+ * acts on.
+ */
+export function jobTargetHref(job: Job): string | null {
+  if (job.kind === "storage_audit") {
+    return settingsHref({ section: "instance", group: "storage" });
+  }
+  if (job.projectId == null) return null;
+
+  const result = job.result;
+  if (result) {
+    if (typeof result.trackId === "number") {
+      return hrefFromParsedRoute(
+        { kind: "track", trackId: result.trackId },
+        job.projectId
+      );
+    }
+    if (typeof result.collectionId === "number") {
+      return hrefFromParsedRoute(
+        { kind: "collection", collectionId: result.collectionId },
+        job.projectId
+      );
+    }
+    if (typeof result.sessionId === "number") {
+      return hrefFromParsedRoute(
+        { kind: "session", sessionId: result.sessionId },
+        job.projectId
+      );
+    }
+  }
+
+  switch (job.kind) {
+    case "save_content_sweep":
+      return hrefFromParsedRoute({ kind: "session-all" }, job.projectId);
+    case "audio_analysis":
+    case "convert":
+    case "audio_backfill":
+    case "image_variants":
+      return settingsHref({
+        section: "project",
+        projectId: job.projectId,
+        group: "assets",
+      });
+  }
 }

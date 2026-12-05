@@ -298,20 +298,22 @@ export default function Description({
   placeholder,
   variant = "document",
 }: DescriptionProps) {
-  // The document lives in a ref, not state: nothing here renders it — the
+  // The document lives in refs, not state: nothing here renders it — the
   // editor owns its own document from the moment it mounts and never re-reads
   // `value` — so holding it in state would re-render the whole editor on
-  // every keystroke to display the same thing. The debounced save reads the
-  // ref, which is also what it needs: it fires long after the keystroke that
-  // scheduled it.
-  const contentRef = useRef(text);
-  const hasUnsavedEditsRef = useRef(false);
+  // every keystroke to display the same thing. Saves are serialized through a
+  // single-flight queue: at most one PATCH is in flight at a time, edits made
+  // while saving coalesce into one trailing save after the active request
+  // settles, and unmount flushes deduplicate against the in-flight payload.
+  const dirtyPayloadRef = useRef<string | null>(null);
+  const inFlightPayloadRef = useRef<string | null>(null);
+  const inFlightRef = useRef<Promise<void> | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mountedRef = useRef(true);
 
   const { resolvedTheme } = useTheme();
   const projectRole = useProjectRole();
-  const canEdit = projectRole?.can("editor") ?? true;
+  const canEdit = projectRole?.can("editor") ?? false;
   const revealed = useSectionRevealed();
 
   // Mount the rich BlockNote editor only on explicit edit intent (or when the
@@ -342,7 +344,12 @@ export default function Description({
   // Warn before unloading while edits have not yet been saved cleanly.
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!hasUnsavedEditsRef.current) return;
+      if (
+        dirtyPayloadRef.current === null &&
+        inFlightPayloadRef.current === null
+      ) {
+        return;
+      }
       event.preventDefault();
       event.returnValue = "";
     };
@@ -352,61 +359,92 @@ export default function Description({
 
   const retryRef = useRef<() => void>(() => {});
 
-  const doSave = useCallback(async () => {
-    const payload = contentRef.current;
-    if (mountedRef.current) {
-      setSaveStatus("saving");
-      setSaveError(null);
-    }
-    try {
-      const result = await saveRichText(
-        entityType,
-        entityId,
-        fieldName,
-        payload
-      );
-      if (isActionError(result)) {
-        hasUnsavedEditsRef.current = true;
-        if (mountedRef.current) {
-          setSaveStatus("error");
-          setSaveError(result.error);
-        }
-        toast.error(result.error, {
-          action: { label: "Retry", onClick: () => retryRef.current() },
-        });
-        return;
+  const doSave = useCallback(
+    async function flush(): Promise<void> {
+      if (inFlightRef.current) return inFlightRef.current;
+      const payload = dirtyPayloadRef.current;
+      if (payload === null) return;
+
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = undefined;
       }
-      if (contentRef.current === payload) {
-        hasUnsavedEditsRef.current = false;
-      }
+
+      dirtyPayloadRef.current = null;
+      inFlightPayloadRef.current = payload;
+
       if (mountedRef.current) {
-        setSaveStatus(contentRef.current === payload ? "saved" : "saving");
+        setSaveStatus("saving");
         setSaveError(null);
       }
-    } catch (error) {
-      hasUnsavedEditsRef.current = true;
-      const message =
-        error instanceof Error ? error.message : "Failed to save changes";
-      if (mountedRef.current) {
-        setSaveStatus("error");
-        setSaveError(message);
-      }
-      toast.error(message, {
-        action: { label: "Retry", onClick: () => retryRef.current() },
-      });
-    }
-  }, [entityType, entityId, fieldName, retryRef]);
+
+      let finished = false;
+      const run = (async () => {
+        let failedMessage: string | null = null;
+        try {
+          const result = await saveRichText(
+            entityType,
+            entityId,
+            fieldName,
+            payload
+          );
+          if (isActionError(result)) {
+            failedMessage = result.error;
+          }
+        } catch (error) {
+          failedMessage =
+            error instanceof Error ? error.message : "Failed to save changes";
+        } finally {
+          finished = true;
+          inFlightRef.current = null;
+          inFlightPayloadRef.current = null;
+        }
+
+        if (failedMessage !== null) {
+          if (dirtyPayloadRef.current === null) {
+            dirtyPayloadRef.current = payload;
+          }
+          if (mountedRef.current) {
+            setSaveStatus("error");
+            setSaveError(failedMessage);
+          }
+          toast.error(failedMessage, {
+            action: { label: "Retry", onClick: () => retryRef.current() },
+          });
+          return;
+        }
+
+        if (dirtyPayloadRef.current !== null) {
+          if (mountedRef.current) {
+            setSaveStatus("saving");
+            setSaveError(null);
+          }
+          await flush();
+          return;
+        }
+
+        if (mountedRef.current) {
+          setSaveStatus("saved");
+          setSaveError(null);
+        }
+      })();
+
+      if (!finished) inFlightRef.current = run;
+      return run;
+    },
+    [entityType, entityId, fieldName]
+  );
 
   useEffect(() => {
     retryRef.current = () => {
       void doSave();
     };
-  }, [doSave, retryRef]);
+  }, [doSave]);
 
   const handleChange = useCallback(
     (json: string) => {
-      contentRef.current = json;
-      hasUnsavedEditsRef.current = true;
+      dirtyPayloadRef.current =
+        inFlightPayloadRef.current === json ? null : json;
 
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
@@ -420,10 +458,16 @@ export default function Description({
   // so an unwanted save — every time `doSave`'s identity changed. The cleanup
   // calls the latest `doSave` through an effect event instead.
   const saveUnsavedEdits = useEffectEvent(() => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = undefined;
+    }
     // Not awaited: navigating away unmounts this, and blocking the
-    // navigation on the round trip would be visible as a stall.
-    if (hasUnsavedEditsRef.current) void doSave();
+    // navigation on the round trip would be visible as a stall. If a save is
+    // already in flight, it will drain any newer dirty draft on completion.
+    if (dirtyPayloadRef.current !== null && !inFlightRef.current) {
+      void doSave();
+    }
   });
   useEffect(() => () => saveUnsavedEdits(), []);
 

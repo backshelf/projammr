@@ -6,7 +6,9 @@ import { CollectionForm } from "@/components/forms/CollectionForm";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { loaded } from "@/lib/loaded";
+import { roleSatisfies } from "@/lib/roles";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
+import { notFound } from "next/navigation";
 
 export default async function NewCollection({
   projectId,
@@ -20,6 +22,7 @@ export default async function NewCollection({
   ]);
 
   const project = loaded(projectResult);
+  if (!roleSatisfies(project.role, "editor")) notFound();
 
   return (
     <ScrollRoot className={PAGE}>

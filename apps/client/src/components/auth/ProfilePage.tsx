@@ -7,6 +7,7 @@ import { cn } from "@workspace/ui/lib/utils";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { uploadImage } from "@/components/uploads/upload-client";
+import { clearImageCache } from "@/lib/sign-out";
 import { settingsHref } from "@/lib/settings/href";
 import { mediaProxyUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -60,7 +61,7 @@ import {
 } from "@workspace/ui/lib/password-rule";
 import { useRouter } from "next/navigation";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -83,6 +84,9 @@ function resolveImageUrl(path?: string | null): string | undefined {
 function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
   const router = useRouter();
   const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const removingRef = useRef(false);
+  const busy = uploading || removing;
 
   const handleUpload = async (file: File) => {
     setUploading(true);
@@ -115,18 +119,53 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
   };
 
   const handleRemove = async () => {
-    const { data, error } = await authClient.updateUser({ image: null });
-    if (error || !data?.status) {
-      toast.error(error?.message ?? "Failed to remove profile image");
-      return;
+    if (removingRef.current || uploading) return;
+    const previousImage = currentImage ?? null;
+    removingRef.current = true;
+    setRemoving(true);
+    try {
+      const { data, error } = await authClient.updateUser({ image: null });
+      if (error || !data?.status) {
+        toast.error(error?.message ?? "Failed to remove profile image");
+        return;
+      }
+      toast.success("Profile image removed", {
+        action: previousImage
+          ? {
+              label: "Undo",
+              onClick: () => {
+                void authClient
+                  .updateUser({ image: previousImage })
+                  .then(({ data: restored, error: restoreError }) => {
+                    if (restoreError || !restored?.status) {
+                      toast.error(
+                        restoreError?.message ??
+                          "Failed to restore profile image"
+                      );
+                      return;
+                    }
+                    toast.success("Profile image restored");
+                    router.refresh();
+                  })
+                  .catch(() => {
+                    toast.error("Failed to restore profile image");
+                  });
+              },
+            }
+          : undefined,
+      });
+      router.refresh();
+    } catch {
+      toast.error("Failed to remove profile image");
+    } finally {
+      removingRef.current = false;
+      setRemoving(false);
     }
-    toast.success("Profile image removed");
-    router.refresh();
   };
 
   const { rootProps, inputProps, open } = useFileDrop({
     onFiles: ([file]) => file && void handleUpload(file),
-    disabled: uploading,
+    disabled: busy,
   });
 
   const displayUrl = resolveImageUrl(currentImage);
@@ -177,7 +216,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
         size="sm"
         className="h-auto p-0 text-small"
         onClick={open}
-        disabled={uploading}
+        disabled={busy}
       >
         Change photo
       </Button>
@@ -189,9 +228,9 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
           size="sm"
           className="h-auto p-0 text-small text-danger"
           onClick={handleRemove}
-          disabled={uploading}
+          disabled={busy}
         >
-          <Trash className="size-3" /> Remove
+          <Trash className="size-3" /> {removing ? "Removing…" : "Remove"}
         </Button>
       ) : null}
     </div>
@@ -487,6 +526,9 @@ function DevicesSection() {
   const format = useFormat();
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
   const [pendingToken, setPendingToken] = useState<string | null>(null);
+  const [confirmSession, setConfirmSession] = useState<DeviceSession | null>(
+    null
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -541,7 +583,7 @@ function DevicesSection() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => revoke(session.token)}
+                      onClick={() => setConfirmSession(session)}
                       disabled={pendingToken === session.token}
                       className="shrink-0 text-ink-soft hover:text-danger"
                     >
@@ -554,6 +596,25 @@ function DevicesSection() {
           </Rows>
         )}
       </FieldSet>
+      <ConfirmDeleteDialog
+        open={confirmSession !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmSession(null);
+        }}
+        title={
+          confirmSession
+            ? `Sign out ${describeDevice(confirmSession)}?`
+            : "Sign out device?"
+        }
+        description="That device will need to sign in again to access your account."
+        confirmLabel="Sign out"
+        onConfirm={async () => {
+          if (!confirmSession) return;
+          const token = confirmSession.token;
+          setConfirmSession(null);
+          await revoke(token);
+        }}
+      />
     </div>
   );
 }
@@ -595,17 +656,36 @@ function BlockingProjectsList({
 
 function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
   const [plan, setPlan] = useState<DeletionPlan | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planAttempt, setPlanAttempt] = useState(0);
   const [password, setPassword] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    browserApi.GET("/api/me/deletion-plan").then(({ data }) => {
-      if (!cancelled && data) setPlan(data);
-    });
+    browserApi
+      .GET("/api/me/deletion-plan")
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (data) {
+          setPlan(data);
+          setPlanError(null);
+        } else {
+          setPlan(null);
+          setPlanError(
+            (error as { message?: string } | undefined)?.message ??
+              "Could not check your project memberships. Try again."
+          );
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPlan(null);
+        setPlanError("Could not check your project memberships. Try again.");
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [planAttempt]);
 
   const blocked = (plan?.blocking.length ?? 0) > 0;
 
@@ -620,11 +700,14 @@ function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
       return;
     }
 
-    toast.success(
-      emailEnabled
-        ? "Check your email to confirm deleting your account."
-        : "Your account has been deleted."
-    );
+    if (emailEnabled) {
+      toast.success("Check your email to confirm deleting your account.");
+      return;
+    }
+
+    toast.success("Your account has been deleted.");
+    await clearImageCache();
+    window.location.assign("/");
   };
   const deletion = useDeleteGate("account", confirmDelete);
 
@@ -637,6 +720,25 @@ function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
             ? `Deletes ${plan.deleted.length} project${plan.deleted.length === 1 ? "" : "s"} only you are in, along with your comments, activity and notes. Projects you share stay, with your comments and activity attributed to "Deleted user".`
             : `Deletes your comments, activity and notes. Your comments and activity on projects you share stay, attributed to "Deleted user".`}
         </FieldDescriptionText>
+
+        {planError && (
+          <div className="flex items-center justify-between gap-3">
+            <p role="alert" className="text-small text-danger">
+              {planError}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setPlanError(null);
+                setPlanAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
 
         {blocked && plan && (
           <div className="flex flex-col gap-2">
@@ -674,7 +776,9 @@ function DeleteAccountSection({ emailEnabled }: { emailEnabled: boolean }) {
           type="button"
           variant="destructive"
           size="sm"
-          disabled={blocked || (!emailEnabled && password.length === 0)}
+          disabled={
+            plan === null || blocked || (!emailEnabled && password.length === 0)
+          }
           onClick={() => deletion.request()}
         >
           Delete account

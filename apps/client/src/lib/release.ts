@@ -1,22 +1,30 @@
+import { zonedParts } from "@workspace/ui/lib/formatters";
+
 export type ReleasePhrase = { label: string; tone: "future" | "soon" | "past" };
 
-/** Local midnight for `date`, so day differences count whole calendar days
- *  rather than 24-hour spans (which drift across a DST boundary). */
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
+const DAY_MS = 86_400_000;
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** A bare "YYYY-MM-DD" release date names a calendar day, not an instant —
- *  parsing it with `new Date(string)` reads it as UTC midnight, which lands
- *  on the wrong local day west of Greenwich. Parse those components as a
- *  local date instead; anything else (a full timestamp) parses as-is. */
-function toLocalDate(value: string): Date {
+/** UTC midnight of the calendar day `date` falls on in `timeZone` (or the
+ *  runtime's local zone when omitted), so day differences count whole calendar
+ *  days without drifting across DST boundaries or server/viewer zone skew. */
+function calendarDayUtcMs(date: Date, timeZone?: string): number {
+  if (timeZone) {
+    const p = zonedParts(date.getTime(), timeZone);
+    return Date.UTC(p.year, p.month - 1, p.day);
+  }
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/** A bare "YYYY-MM-DD" release date names a calendar day directly; a full
+ *  timestamp resolves onto its calendar day in `timeZone`. */
+function releaseDayUtcMs(value: string, timeZone?: string): number {
   const match = DATE_ONLY.exec(value);
-  if (!match) return new Date(value);
-  const [, year, month, day] = match;
-  return new Date(Number(year), Number(month) - 1, Number(day));
+  if (match) {
+    const [, year, month, day] = match;
+    return Date.UTC(Number(year), Number(month) - 1, Number(day));
+  }
+  return calendarDayUtcMs(new Date(value), timeZone);
 }
 
 /** Days up to 13 ("3 days"), then weeks up to 8 ("6 weeks"), then months
@@ -37,12 +45,12 @@ function spanLabel(days: number): string {
  *  inside 14 days. */
 export function releasePhrase(
   releaseDate: string,
+  timeZone?: string,
   now = new Date()
 ): ReleasePhrase {
   const days = Math.round(
-    (startOfDay(toLocalDate(releaseDate)).getTime() -
-      startOfDay(now).getTime()) /
-      86_400_000
+    (releaseDayUtcMs(releaseDate, timeZone) - calendarDayUtcMs(now, timeZone)) /
+      DAY_MS
   );
   if (days === 0) return { label: "Releases today", tone: "soon" };
   if (days === 1) return { label: "Releases tomorrow", tone: "soon" };

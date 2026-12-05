@@ -4,13 +4,14 @@ import { BODY, CANVAS, MASTHEAD_AREA } from "@/components/layout/shell";
 import {
   cachedCollection,
   cachedCustomFields,
+  cachedLabels,
+  cachedPriorityLevels,
   cachedProject,
+  cachedRelationTypes,
+  cachedStatuses,
 } from "@/lib/server-data";
 import { getCollectionTotalStatus } from "@/actions/collections";
-import { getLabels } from "@/actions/labels";
-import { getPriorityLevels } from "@/actions/priorities";
-import { getRelationTypes } from "@/actions/relation-types";
-import { getStatuses } from "@/actions/statuses";
+import type { getStatuses } from "@/actions/statuses";
 import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
@@ -66,6 +67,7 @@ import { TableSkeleton } from "@/components/tables/TableSkeleton";
 import type { ActionError } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded, loadedInProject } from "@/lib/loaded";
+import { unstable_rethrow } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
 
@@ -86,7 +88,8 @@ async function SafeStreamSection({
 }) {
   try {
     return await render();
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     return fallback;
   }
 }
@@ -123,19 +126,22 @@ export default async function CollectionPage({
   const project = loaded(projectResult);
   const collection = loadedInProject(collectionResult, projectId);
 
+  const view = query.view === "board" ? "board" : "list";
+
   // The table and its filter menus fetch behind their own boundary, so the
   // masthead and rail paint without waiting on them. Guard against rejected
   // promises so an upstream failure never surfaces as an unhandled RSC #441 error.
-  const statusesPromise = getStatuses(projectId).catch(() =>
+  const statusesPromise = cachedStatuses(projectId).catch(() =>
     actionFallback("Failed to fetch statuses")
   );
-  const tracksPagePromise = getTracksPageForProject(projectId, {
-    collection: collectionId,
-    archived: "include",
-    pageSize: settings.values["tables.rowsPerLoad"],
-  }).catch(() => actionFallback("Failed to fetch tracks"));
-
-  const view = query.view === "board" ? "board" : "list";
+  const tracksPagePromise =
+    view === "board"
+      ? undefined
+      : getTracksPageForProject(projectId, {
+          collection: collectionId,
+          archived: "include",
+          pageSize: settings.values["tables.rowsPerLoad"],
+        }).catch(() => actionFallback("Failed to fetch tracks"));
 
   // Summed from the tracks' primary audio; zero until at least one has some.
   const runtimeMs = isActionError(totalStatus) ? 0 : totalStatus.runtimeMs;
@@ -169,7 +175,7 @@ export default async function CollectionPage({
   const updatedAtDate = new Date(collection.updatedAt);
 
   const release = collection.releaseDate
-    ? releasePhrase(collection.releaseDate)
+    ? releasePhrase(collection.releaseDate, format.timeZone)
     : null;
   const readinessPct =
     isActionError(totalStatus) || totalStatus.trackCount === 0
@@ -227,7 +233,7 @@ export default async function CollectionPage({
         eyebrow={
           release ? (
             <>
-              Collection ·{" "}
+              <span className="whitespace-nowrap">Collection&nbsp;·</span>{" "}
               <span className={cn(releaseNotReady && "text-warn")}>
                 {release.label}
               </span>
@@ -320,7 +326,7 @@ export default async function CollectionPage({
                     </SectionHead>
                     <Suspense fallback={<TableSkeleton />}>
                       <Arrive>
-                        {view === "board" ? (
+                        {view === "board" || !tracksPagePromise ? (
                           <CollectionTracksBoard
                             projectId={projectId}
                             collectionId={collectionId}
@@ -575,11 +581,13 @@ async function CollectionTracksTable({
   ] = await Promise.all([
     pagePromise.catch(() => actionFallback("Failed to fetch tracks")),
     statusesPromise.catch(() => actionFallback("Failed to fetch statuses")),
-    getLabels(projectId).catch(() => actionFallback("Failed to fetch labels")),
-    getPriorityLevels(projectId).catch(() =>
+    cachedLabels(projectId).catch(() =>
+      actionFallback("Failed to fetch labels")
+    ),
+    cachedPriorityLevels(projectId).catch(() =>
       actionFallback("Failed to fetch priority levels")
     ),
-    getRelationTypes(projectId).catch(() =>
+    cachedRelationTypes(projectId).catch(() =>
       actionFallback("Failed to fetch relation types")
     ),
     cachedCustomFields(projectId, "track").catch(() => []),

@@ -241,4 +241,93 @@ describe("public/sw.js parity", () => {
     await dispatchFetch(coverB);
     expect(stores.has(IMAGE_CACHE)).toBe(false);
   });
+
+  it("preserves cached images below/at IMAGE_CACHE_LIMIT and evicts only oldest overflow entries above it", async () => {
+    const stores = new Map<string, Map<string, Response>>();
+    const keyOf = (key: Request | string) =>
+      typeof key === "string" ? key : key.url;
+
+    const fakeCaches = {
+      open: async (name: string) => {
+        let store = stores.get(name);
+        if (!store) {
+          store = new Map();
+          stores.set(name, store);
+        }
+        return {
+          match: async (k: Request | string) => store.get(keyOf(k)),
+          put: async (k: Request | string, res: Response) => {
+            store.set(keyOf(k), res);
+          },
+          delete: async (k: Request | string) => store.delete(keyOf(k)),
+          keys: async () => Array.from(store.keys()),
+        };
+      },
+      delete: async (name: string) => stores.delete(name),
+      keys: async () => Array.from(stores.keys()),
+      match: async () => undefined,
+    };
+
+    const listeners = new Map<string, (event: unknown) => void>();
+    const fakeSelf = {
+      location: { origin: ORIGIN },
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        listeners.set(type, fn);
+      },
+      skipWaiting: () => {},
+    };
+
+    const makeBasicOk = () => {
+      const res = new Response("img", { status: 200 });
+      Object.defineProperty(res, "type", { value: "basic" });
+      return res;
+    };
+    const fakeFetch = async () => makeBasicOk();
+
+    const loadWorker = new Function("self", "caches", "fetch", workerSource);
+    loadWorker(fakeSelf, fakeCaches, fakeFetch);
+
+    const onFetch = listeners.get("fetch")!;
+    const dispatchFetch = async (request: Request) => {
+      let responsePromise: Promise<Response> | undefined;
+      const bgTasks: Promise<unknown>[] = [];
+      onFetch({
+        request,
+        respondWith: (p: Promise<Response>) => {
+          responsePromise = p;
+        },
+        waitUntil: (p: Promise<unknown>) => {
+          bgTasks.push(p);
+        },
+      });
+      const response = await responsePromise!;
+      await Promise.all(bgTasks);
+      return response;
+    };
+
+    const imageCache = await fakeCaches.open(IMAGE_CACHE);
+    for (let i = 0; i < 150; i++) {
+      await imageCache.put(`${ORIGIN}/media/images/${i}.png`, makeBasicOk());
+    }
+
+    // Below IMAGE_CACHE_LIMIT (151 <= 200): trim must delete 0 entries.
+    await dispatchFetch(new Request(`${ORIGIN}/media/images/150.png`));
+    expect((await imageCache.keys()).length).toBe(151);
+
+    // Fill to exact limit (200): trim must keep all 200 entries.
+    for (let i = 151; i < IMAGE_CACHE_LIMIT; i++) {
+      await imageCache.put(`${ORIGIN}/media/images/${i}.png`, makeBasicOk());
+    }
+    await dispatchFetch(new Request(`${ORIGIN}/media/images/0.png`));
+    expect((await imageCache.keys()).length).toBe(IMAGE_CACHE_LIMIT);
+
+    // Push 2 over limit (202): trim must evict only the 2 oldest entries.
+    await imageCache.put(`${ORIGIN}/media/images/extra-1.png`, makeBasicOk());
+    await dispatchFetch(new Request(`${ORIGIN}/media/images/extra-2.png`));
+    const remaining = await imageCache.keys();
+    expect(remaining.length).toBe(IMAGE_CACHE_LIMIT);
+    expect(remaining).not.toContain(`${ORIGIN}/media/images/0.png`);
+    expect(remaining).not.toContain(`${ORIGIN}/media/images/1.png`);
+    expect(remaining).toContain(`${ORIGIN}/media/images/extra-2.png`);
+  });
 });

@@ -89,4 +89,18 @@ describe("ConsentForm", () => {
       })
     );
   });
+
+  it("clears busy state and shows an alert when authClient.oauth2.consent rejects", async () => {
+    consent.mockRejectedValueOnce(new Error("Network offline"));
+    await mountConsent();
+
+    const allow = screen.getByRole("button", {
+      name: "Allow",
+    }) as HTMLButtonElement;
+    fireEvent.click(allow);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not reach");
+    expect(allow.disabled).toBe(false);
+  });
 });

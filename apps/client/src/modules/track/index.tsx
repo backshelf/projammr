@@ -8,9 +8,12 @@ import { isActionError } from "@workspace/api/lib/action-result";
 
 export const trackRoutes = {
   track: routeModule<"track">({
-    loadTitle: async ({ trackId }) => {
+    loadTitle: async ({ projectId, trackId }) => {
       const track = await cachedTrack(trackId);
-      return isActionError(track) ? undefined : track.title;
+      if (isActionError(track) || track.projectId !== projectId) {
+        return undefined;
+      }
+      return track.title;
     },
     Page: ({ route }) => <TrackPage {...route} />,
   }),

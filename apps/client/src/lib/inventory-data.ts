@@ -1,6 +1,6 @@
 import "server-only";
 import { getProjectPlugins, getProjectSamples } from "@/actions/projects";
-import { inventoryWeb } from "@/lib/inventory-web";
+import { inventoryWeb, MAX_WEB_ITEMS } from "@/lib/inventory-web";
 import { pluginsGraph, type PluginOrigin } from "@/lib/plugins-graph";
 import { cachedPolicies } from "@/lib/policies/server";
 import { samplesGraph, type SamplesShow } from "@/lib/samples-graph";
@@ -14,9 +14,10 @@ import { cache } from "react";
 /*
  * The inventory pages' reads, once per request. The page (head, rows) and
  * its streamed web both need the same graph, so it is built once from the
- * request-cached reads and shared; the web's layout is memoised the same
- * way. Nothing is cached across requests: a scan can change a session at any
- * moment and nothing here would hear of it.
+ * request-cached reads and shared. Raw inventory reads are never cached across
+ * requests so scan updates appear immediately; the expensive pure ForceAtlas2
+ * + noverlap layout inside `inventoryWeb` is cached across requests by the
+ * graph's exact topology hash and capped at `MAX_WEB_ITEMS`.
  */
 
 const cachedProjectPlugins = cache(getProjectPlugins);
@@ -81,6 +82,7 @@ export const cachedPluginsWeb = cache(
       minShared: 1,
       stock,
       item: "device",
+      maxItems: MAX_WEB_ITEMS,
       pause: yieldToEventLoop,
     });
   }
@@ -130,6 +132,7 @@ export const cachedSamplesWeb = cache(
       minShared: 2,
       stock,
       item: "sample",
+      maxItems: MAX_WEB_ITEMS,
       pause: yieldToEventLoop,
     });
   }

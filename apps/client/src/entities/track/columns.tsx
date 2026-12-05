@@ -197,7 +197,7 @@ export function trackColumns(
     columnHelper.accessor((row) => row.explicit, {
       id: "explicit",
       header: "Explicit",
-      size: 88,
+      size: 120,
       cell: (info) => (
         <CheckboxDisplay value={info.getValue()} label="Explicit" />
       ),
@@ -205,21 +205,21 @@ export function trackColumns(
     textColumn(columnHelper, {
       id: "key",
       header: "Key",
-      size: 88,
+      size: 92,
       value: (row) => row.key,
       display: (row, format) => format.key(row.keyTonic, row.keyScale),
     }),
     textColumn(columnHelper, {
       id: "bpm",
       header: "BPM",
-      size: 76,
+      size: 92,
       value: (row) => row.bpm,
       display: (row, format) => row.bpm && format.tempo(row.bpm),
     }),
     textColumn(columnHelper, {
       id: "lufs",
       header: "LUFS",
-      size: 84,
+      size: 98,
       value: (row) => (row.lufs == null ? null : formatLufs(row.lufs)),
       display: (row, format) => row.lufs != null && format.lufs(row.lufs),
       className: "text-right tabular-nums",
@@ -232,7 +232,7 @@ export function trackColumns(
     countColumn(columnHelper, {
       id: "saveCount",
       header: "Saves",
-      size: 76,
+      size: 104,
       value: (row) => row.saveCount,
     }),
     ...customFieldColumns(columnHelper, customFields),
@@ -290,6 +290,7 @@ export function SessionTitle({
       <Laptop size={14} className="flex-none text-ink-faint" aria-hidden />
       <AppLink
         href={sessionHref(session, projectId, collectionId)}
+        title={session.name}
         className="min-w-0 truncate hover:underline"
       >
         {session.name}

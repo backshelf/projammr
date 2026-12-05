@@ -48,7 +48,7 @@ export const inDitLabel = (inDit: boolean): "Yes" | "No" =>
   inDit ? "Yes" : "No";
 
 function AssignSessionCell({ sessionId }: { sessionId: number }) {
-  const canEdit = useProjectRole()?.can?.("editor") ?? true;
+  const canEdit = useProjectRole()?.can?.("editor") ?? false;
   if (!canEdit) return <span className="text-ink-soft">—</span>;
   return (
     <LinkToDialog targetKind="session" targetId={sessionId}>
@@ -106,9 +106,9 @@ export function sessionColumns(
         ) : null,
     }),
     textColumn(columnHelper, {
-      id: "dawName",
+      id: "daw",
       header: "DAW",
-      size: 104,
+      size: 132,
       value: (row) => row.dawName ?? row.daw,
     }),
     priorityColumn(columnHelper),
@@ -170,33 +170,33 @@ export function sessionColumns(
     textColumn(columnHelper, {
       id: "key",
       header: "Key",
-      size: 88,
+      size: 92,
       value: (row) => spellKey(row.rootNote, row.scale, "sharps"),
       display: (row, format) => format.key(row.rootNote, row.scale),
     }),
     textColumn(columnHelper, {
       id: "tempo",
       header: "BPM",
-      size: 76,
+      size: 92,
       value: (row) => row.tempo,
       display: (row, format) => row.tempo && format.tempo(row.tempo),
     }),
     textColumn(columnHelper, {
       id: "tracks",
       header: "Tracks",
-      size: 76,
+      size: 112,
       value: (row) => row.tracksCount,
     }),
     textColumn(columnHelper, {
       id: "scenes",
       header: "Scenes",
-      size: 76,
+      size: 112,
       value: (row) => row.scenesCount,
     }),
     textColumn(columnHelper, {
       id: "inDit",
       header: "In dit",
-      size: 80,
+      size: 112,
       value: (row) => inDitLabel(row.inDit),
     }),
     relativeDateColumn(columnHelper, {
@@ -207,7 +207,7 @@ export function sessionColumns(
     countColumn(columnHelper, {
       id: "saveCount",
       header: "Saves",
-      size: 76,
+      size: 104,
       value: (row) => row.saveCount,
     }),
     ...timestampColumns(columnHelper),

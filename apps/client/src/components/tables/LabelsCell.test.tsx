@@ -104,4 +104,43 @@ describe("LabelsCell", () => {
       screen.getByRole("link", { name: "Remix" }).getAttribute("href")
     ).toBe("/project/3/track/all?label=12");
   });
+
+  it("recovers saving state in finally on rejected label mutation and blocks Enter while saving", async () => {
+    const mutations = await import("@/entities/mutations");
+    const { spyOn } = await import("bun:test");
+    let rejectSave!: (err: Error) => void;
+    const spy = spyOn(mutations, "setEntityLabels").mockImplementation(
+      () =>
+        ({
+          run: () =>
+            new Promise((_resolve, reject) => {
+              rejectSave = reject;
+            }),
+        }) as never
+    );
+    try {
+      renderCell(undefined, "editor");
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Edit labels" }));
+      });
+      const input = screen.getByLabelText("Filter or create labels");
+      fireEvent.change(input, { target: { value: "Ambient" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      // Second Enter while saving must not fire a duplicate request.
+      fireEvent.change(input, { target: { value: "Second" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        rejectSave(new Error("network"));
+      });
+
+      // After rejection, saving clears so another attempt is accepted.
+      fireEvent.change(input, { target: { value: "Retry" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

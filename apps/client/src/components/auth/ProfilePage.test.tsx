@@ -1,0 +1,214 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MotionProvider } from "@workspace/ui/components/motion-provider";
+import { DEFAULT_POLICIES } from "@/lib/policies/policies";
+import { PoliciesProvider } from "@/lib/policies/provider";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { WIDEST_PASSWORD_RULE } from "@workspace/ui/lib/password-rule";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import type { ComponentProps, ReactNode } from "react";
+
+type ApiReply = { data?: unknown; error?: unknown };
+
+const getApi = mock<(path: string) => Promise<ApiReply>>(async () => ({
+  data: { deleted: [], blocking: [] },
+}));
+const deleteUser = mock(async (): Promise<ApiReply> => ({ data: {} }));
+const updateUser = mock(async (): Promise<ApiReply> => ({
+  data: { status: true },
+}));
+const clearImageCacheMock = mock(async () => {});
+
+mock.module("next/navigation", () => ({
+  useRouter: () => ({ push: mock(), replace: mock(), refresh: mock() }),
+}));
+mock.module("@/components/navigation/AppLink", () => ({
+  AppLink: ({ children, ...props }: ComponentProps<"a">) => (
+    <a {...props}>{children}</a>
+  ),
+}));
+mock.module("@/lib/browser-api", () => ({
+  browserApi: { GET: getApi, POST: mock(), PATCH: mock(), DELETE: mock() },
+}));
+mock.module("@workspace/api/lib/auth-client", () => ({
+  authClient: {
+    deleteUser,
+    updateUser,
+    useSession: () => ({ data: null }),
+    listSessions: mock(async () => ({ data: [] })),
+    oauth2: { getConsents: mock(async () => ({ data: [] })) },
+  },
+}));
+mock.module("@/lib/sign-out", () => ({
+  clearImageCache: clearImageCacheMock,
+  signOut: mock(async () => {}),
+}));
+mock.module("sonner", () => ({
+  toast: { success: mock(), error: mock() },
+}));
+
+const { default: ProfilePage } = await import("./ProfilePage");
+
+function Wrapper({ children }: { children: ReactNode }) {
+  return (
+    <PoliciesProvider policies={DEFAULT_POLICIES}>
+      <MotionProvider>{children}</MotionProvider>
+    </PoliciesProvider>
+  );
+}
+
+const USER = {
+  id: "u1",
+  name: "Grace",
+  email: "grace@example.com",
+  image: null,
+  emailVerified: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+} as Parameters<typeof ProfilePage>[0]["user"];
+
+beforeEach(() => {
+  getApi.mockReset();
+  deleteUser.mockReset();
+  deleteUser.mockResolvedValue({ data: {} });
+  updateUser.mockReset();
+  updateUser.mockResolvedValue({ data: { status: true } });
+  clearImageCacheMock.mockClear();
+});
+
+afterEach(() => {
+  cleanup();
+  unstubAllGlobals();
+});
+
+describe("ProfilePage DeleteAccountSection", () => {
+  it("keeps Delete account disabled while deletion-plan is loading or failed", async () => {
+    let resolvePlan!: (reply: ApiReply) => void;
+    getApi.mockImplementation((path: string) =>
+      path === "/api/me/deletion-plan"
+        ? new Promise<ApiReply>((resolve) => {
+            resolvePlan = resolve;
+          })
+        : Promise.resolve({ data: [] })
+    );
+
+    render(
+      <ProfilePage
+        user={USER}
+        hasSaves={false}
+        emailEnabled={true}
+        passwordRule={{ passwordMin: 12, passwordMax: 64 }}
+        selfDeletion={true}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const deleteButton = screen.getByRole("button", {
+      name: "Delete account",
+    }) as HTMLButtonElement;
+    expect(deleteButton.disabled).toBe(true);
+
+    // Resolving with an error keeps Delete account disabled and shows an alert.
+    await act(async () => {
+      resolvePlan({ error: { message: "Server down" } });
+    });
+
+    expect(deleteButton.disabled).toBe(true);
+    expect(await screen.findByRole("alert")).not.toBeNull();
+  });
+
+  it("clears image/share caches and navigates to / after no-mail self-deletion succeeds", async () => {
+    getApi.mockImplementation(async (path: string) =>
+      path === "/api/me/deletion-plan"
+        ? { data: { deleted: [], blocking: [] } }
+        : { data: [] }
+    );
+    const assign = mock();
+    stubGlobal("location", { ...window.location, assign });
+
+    render(
+      <ProfilePage
+        user={USER}
+        hasSaves={false}
+        emailEnabled={false}
+        passwordRule={{ passwordMin: 12, passwordMax: 64 }}
+        selfDeletion={true}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const passwordInput = document.getElementById(
+      "delete-account-password"
+    ) as HTMLInputElement;
+    expect(passwordInput).not.toBeNull();
+    fireEvent.change(passwordInput, { target: { value: "supersecret12" } });
+
+    const deleteButton = screen.getByRole("button", {
+      name: "Delete account",
+    }) as HTMLButtonElement;
+    await waitFor(() => {
+      expect(deleteButton.disabled).toBe(false);
+    });
+
+    await act(async () => {
+      fireEvent.click(deleteButton);
+    });
+
+    const confirmInput = await screen.findByLabelText("Type DELETE to confirm");
+    fireEvent.change(confirmInput, { target: { value: "DELETE" } });
+
+    const dialogConfirm = screen
+      .getAllByRole("button", { name: "Delete account" })
+      .at(-1)!;
+    await act(async () => {
+      fireEvent.click(dialogConfirm);
+    });
+
+    expect(deleteUser).toHaveBeenCalledTimes(1);
+    expect(clearImageCacheMock).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("ProfilePage AvatarUploader", () => {
+  it("prevents duplicate avatar removal calls on rapid double-click", async () => {
+    let resolveRemove!: (reply: ApiReply) => void;
+    updateUser.mockImplementation(
+      () =>
+        new Promise<ApiReply>((resolve) => {
+          resolveRemove = resolve;
+        })
+    );
+
+    render(
+      <ProfilePage
+        user={{ ...USER, image: "/media/images/avatar.png" }}
+        hasSaves={false}
+        emailEnabled={false}
+        passwordRule={WIDEST_PASSWORD_RULE}
+        selfDeletion={false}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const removeBtn = screen.getByRole("button", { name: /Remove/i });
+    fireEvent.click(removeBtn);
+    fireEvent.click(removeBtn);
+
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    expect((removeBtn as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      resolveRemove({ data: { status: true } });
+      await Promise.resolve();
+    });
+
+    expect((removeBtn as HTMLButtonElement).disabled).toBe(false);
+  });
+});

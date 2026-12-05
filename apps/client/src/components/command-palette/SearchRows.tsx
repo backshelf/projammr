@@ -7,6 +7,7 @@ import type {
 } from "@/components/command-palette/local-search";
 import type { SettingResult } from "@/components/command-palette/settings-results";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
+import { entityModule } from "@/entities";
 import { noteTitle } from "@/lib/utils";
 import {
   Disc,
@@ -38,14 +39,6 @@ const STUDIO_ICON: Record<string, ComponentType<{ className?: string }>> = {
   sample: Waveform,
 };
 
-const STUDIO_KIND_LABEL: Record<string, string> = {
-  session: "Session",
-  repo: "Repo",
-  commit: "Commit",
-  plugin: "Plugin",
-  sample: "Sample",
-};
-
 const FIELD_BADGE: Record<string, string> = {
   lyrics: "Lyrics",
   notes: "Notes",
@@ -58,19 +51,31 @@ const FIELD_BADGE: Record<string, string> = {
   machine: "Machine",
 };
 
-export function searchKindLabel(result: SearchResult): string {
-  const map: Record<SearchResultType, string> = {
-    collection: "Collection",
-    track: "Track",
-    session: "Session",
-    repo: "Repo",
-    commit: "Commit",
-    plugin: "Plugin",
-    sample: "Sample",
-    comment: "Comment",
-    asset: "Asset",
-  };
-  return map[result.type];
+function capitalise(word: string): string {
+  return word.length > 0 ? word[0]!.toUpperCase() + word.slice(1) : word;
+}
+
+const NON_ENTITY_KIND_LABEL: Record<
+  Exclude<SearchResultType, "collection" | "track" | "session">,
+  string
+> = {
+  repo: "Repo",
+  commit: "Commit",
+  plugin: "Plugin",
+  sample: "Sample",
+  comment: "Comment",
+  asset: "Asset",
+};
+
+export function searchKindLabel(result: Pick<SearchResult, "type">): string {
+  if (
+    result.type === "collection" ||
+    result.type === "track" ||
+    result.type === "session"
+  ) {
+    return capitalise(entityModule(result.type).nouns.singular);
+  }
+  return NON_ENTITY_KIND_LABEL[result.type];
 }
 
 /**
@@ -243,7 +248,7 @@ export function StudioSearchRow({
   onSelect: () => void;
 }) {
   const Icon = STUDIO_ICON[result.type] ?? Disc;
-  const kind = STUDIO_KIND_LABEL[result.type] ?? searchKindLabel(result);
+  const kind = searchKindLabel(result);
 
   return (
     <CommandItem value={value} onSelect={onSelect}>

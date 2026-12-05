@@ -3,6 +3,7 @@
 import { patchField, type PatchableEntity } from "@/actions/patch-field";
 import CopyButton from "@/components/CopyButton";
 import { InlineEditActions } from "@/components/editing/InlineEditActions";
+import { fieldKind } from "@/fields";
 import { CheckboxDisplay } from "@/fields/checkbox";
 import { UrlDisplay } from "@/fields/url";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
@@ -247,13 +248,19 @@ function DraftPropertyEditor({
   displayValue: readableValue,
   hint,
 }: InlinePropertyEditorProps) {
-  // An empty draft clears a clearable value; the rest refuse a blank save.
+  // An empty draft clears a clearable value; non-empty drafts delegate to
+  // `fieldKind(type).parse` so validation and coercion stay uniform with table
+  // cells (e.g. invalid numbers report an inline error rather than saving NaN).
   const prepare = useCallback(
     (draft: string) => {
       if (!draft) return clearable ? CLEAR : null;
-      return type === "number" ? Number(draft) : draft;
+      const parsed = fieldKind(type).parse(draft, { options });
+      if (!parsed.ok) return { error: parsed.error };
+      if (parsed.value === null) return clearable ? CLEAR : null;
+      if (Array.isArray(parsed.value)) return { error: "Invalid value" };
+      return parsed.value;
     },
-    [type, clearable]
+    [type, clearable, options]
   );
 
   const edit = useInlineEdit({
@@ -328,9 +335,12 @@ function DraftPropertyEditor({
     </button>
   );
 
+  // Use text + decimal inputMode for `number` so browsers never collapse
+  // unparseable input into "" and accidentally clear a clearable field.
   const inputEl = (
     <Input
-      type={type}
+      type={type === "number" ? "text" : type}
+      inputMode={type === "number" ? "decimal" : undefined}
       value={edit.draft}
       onChange={(e) => edit.setDraft(e.target.value)}
       onKeyDown={edit.onKeyDown}

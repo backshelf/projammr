@@ -89,6 +89,7 @@ export default function SettingsMembers({
   );
 
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [revokingInviteId, setRevokingInviteId] = useState<number | null>(null);
   const [transferTarget, setTransferTarget] = useState<ProjectMember | null>(
     null
   );
@@ -106,24 +107,34 @@ export default function SettingsMembers({
 
   const handleRoleChange = async (userId: string, role: AssignableRole) => {
     setPendingUserId(userId);
-    const result = await updateMemberRole(projectId, userId, role);
-    setPendingUserId(null);
-    if (isActionError(result)) {
-      toast.error(result.error);
-      return;
+    try {
+      const result = await updateMemberRole(projectId, userId, role);
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Role updated");
+    } catch {
+      toast.error("Couldn't update member role");
+    } finally {
+      setPendingUserId(null);
     }
-    toast.success("Role updated");
   };
 
   const handleRemove = async (userId: string) => {
     setPendingUserId(userId);
-    const result = await removeMember(projectId, userId);
-    setPendingUserId(null);
-    if (isActionError(result)) {
-      toast.error(result.error);
-      return;
+    try {
+      const result = await removeMember(projectId, userId);
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Member removed");
+    } catch {
+      toast.error("Couldn't remove member");
+    } finally {
+      setPendingUserId(null);
     }
-    toast.success("Member removed");
   };
 
   // Holds the member itself, not their id: the removal's refresh drops them
@@ -156,12 +167,20 @@ export default function SettingsMembers({
   };
 
   const handleRevoke = async (inviteId: number) => {
-    const result = await revokeInvite(inviteId);
-    if (isActionError(result)) {
-      toast.error(result.error);
-      return;
+    if (revokingInviteId === inviteId) return;
+    setRevokingInviteId(inviteId);
+    try {
+      const result = await revokeInvite(inviteId);
+      if (isActionError(result)) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Invite revoked");
+    } catch {
+      toast.error("Couldn't revoke invite");
+    } finally {
+      setRevokingInviteId(null);
     }
-    toast.success("Invite revoked");
   };
 
   const copyInviteLink = (token: string) => {
@@ -254,18 +273,21 @@ export default function SettingsMembers({
                       Leave
                     </Button>
                   )}
-                  {canManage && member.userId && !isSelf && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => removal.request(member)}
-                      disabled={pendingUserId === member.userId}
-                      aria-label={`Remove ${user?.name ?? "member"}`}
-                      className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
-                    >
-                      <Trash size={14} />
-                    </Button>
-                  )}
+                  {canManage &&
+                    member.userId &&
+                    !isSelf &&
+                    member.role !== "owner" && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => removal.request(member)}
+                        disabled={pendingUserId === member.userId}
+                        aria-label={`Remove ${user?.name ?? "member"}`}
+                        className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
+                      >
+                        <Trash size={14} />
+                      </Button>
+                    )}
                 </div>
               </Row>
             );
@@ -363,6 +385,7 @@ export default function SettingsMembers({
                     <Button
                       variant="ghost"
                       size="icon-sm"
+                      disabled={revokingInviteId === invite.id}
                       onClick={() => handleRevoke(invite.id)}
                       aria-label={`Revoke invite for ${invite.email}`}
                       className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"

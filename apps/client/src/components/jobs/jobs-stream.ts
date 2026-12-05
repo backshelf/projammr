@@ -141,14 +141,26 @@ export function createJobsStream(deps: JobsStreamDeps) {
     source?.close();
     const next = deps.createEventSource();
     next.addEventListener("snapshot", (event) => {
+      let parsed: Job[];
+      try {
+        parsed = JSON.parse(event.data as string) as Job[];
+      } catch {
+        return;
+      }
       cancel(fallbackTimer);
       fallbackTimer = null;
       cancel(retryTimer);
       retryTimer = null;
-      apply({ type: "snapshot", jobs: JSON.parse(event.data as string) });
+      apply({ type: "snapshot", jobs: parsed });
     });
     next.addEventListener("job", (event) => {
-      apply({ type: "job", job: JSON.parse(event.data as string) });
+      let parsed: Job;
+      try {
+        parsed = JSON.parse(event.data as string) as Job;
+      } catch {
+        return;
+      }
+      apply({ type: "job", job: parsed });
     });
     next.addEventListener("error", onError);
     source = next;

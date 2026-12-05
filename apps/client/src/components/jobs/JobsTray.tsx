@@ -121,15 +121,16 @@ function useDrainTick(jobs: readonly Job[]): number {
     }, 0);
     if (latestFinish === 0) return;
 
-    // A window already past by the time this effect runs closed no later
-    // than this render's own `now`, which already reflects that — nothing
-    // to schedule.
-    const remaining = latestFinish + DRAIN_TICK_MS - Date.now();
-    if (remaining <= 0) return;
+    const deadline = latestFinish + DRAIN_TICK_MS;
+    const remaining = deadline - Date.now();
+    // If the drain window already elapsed while `now` is still pinned to an
+    // earlier mount-time timestamp, advance `now` immediately so the tray does
+    // not stick on "drained" or mask a failed job indicator.
+    if (remaining <= 0 && now >= deadline) return;
 
-    const id = setTimeout(() => setNow(Date.now()), remaining);
+    const id = setTimeout(() => setNow(Date.now()), Math.max(0, remaining));
     return () => clearTimeout(id);
-  }, [jobs]);
+  }, [jobs, now]);
 
   return now;
 }

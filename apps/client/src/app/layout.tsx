@@ -17,6 +17,7 @@ import { getCachedSession, isSignedOut, sessionUser } from "@/lib/session";
 import { SettingsProvider } from "@/lib/settings/provider";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import {
+  CUSTOM_THEME_COLOR_ATTRIBUTE,
   explicitTheme,
   SIGNED_OUT_ATTRIBUTE,
   THEME_SCRIPT,
@@ -160,6 +161,9 @@ export default async function RootLayout({
       // The settings that mirror onto `<html>` paint with the first byte.
       {...documentAttributes(settings.values)}
       {...(!isAuthed && { [SIGNED_OUT_ATTRIBUTE]: "" })}
+      {...(brand.themeColour !== DEFAULT_BRAND.themeColour && {
+        [CUSTOM_THEME_COLOR_ATTRIBUTE]: "",
+      })}
       style={documentProperties(settings.values)}
       className={cn(
         "antialiased",

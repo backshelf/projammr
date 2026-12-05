@@ -18,6 +18,11 @@ import { getSavedViews } from "@/actions/saved-views";
 import { getSession, getSessionSummaries } from "@/actions/sessions";
 import { getStatuses } from "@/actions/statuses";
 import { getTrack, getTrackSummaries } from "@/actions/tracks";
+import {
+  invalidateCachedInstance,
+  readCachedInstance,
+} from "@/lib/instance-cache";
+import { parseId } from "@/lib/route-pattern";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type {
@@ -48,35 +53,15 @@ export const cachedMyProjects = cache(async (): Promise<MyProject[]> => {
 
 export const cachedMe = cache(getMe);
 
-const INSTANCE_TTL_MS = 15_000;
-let instanceEntry: { expiresAt: number; data: Instance } | null = null;
-let instanceInFlight: Promise<Instance | ActionError> | null = null;
+export { invalidateCachedInstance };
 
-/** The instance's public facts; cached briefly across requests in production
- *  and deduplicated per request so layouts, metadata, and icons share one read. */
+/** The instance's public facts; cached briefly across requests in production,
+ *  invalidated on instance settings/branding writes, and deduplicated per
+ *  request so layouts, metadata, and icons share one read. */
 export const cachedInstance = cache(
   async (): Promise<Instance | ActionError> => {
     if (process.env.NODE_ENV === "test") return getInstance();
-    const now = Date.now();
-    if (instanceEntry && instanceEntry.expiresAt > now)
-      return instanceEntry.data;
-    if (instanceInFlight) return instanceInFlight;
-
-    const pending = getInstance()
-      .then((result) => {
-        if (!isActionError(result)) {
-          instanceEntry = {
-            expiresAt: Date.now() + INSTANCE_TTL_MS,
-            data: result,
-          };
-        }
-        return result;
-      })
-      .finally(() => {
-        if (instanceInFlight === pending) instanceInFlight = null;
-      });
-    instanceInFlight = pending;
-    return pending;
+    return readCachedInstance(getInstance);
   }
 );
 
@@ -165,5 +150,5 @@ export const cachedShellData = cache(async () => {
 
 export async function currentProjectIdCookie() {
   const cookieStore = await cookies();
-  return Number(cookieStore.get("currentProject")?.value ?? 0);
+  return parseId(cookieStore.get("currentProject")?.value ?? "") ?? 0;
 }

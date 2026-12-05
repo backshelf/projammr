@@ -31,7 +31,7 @@ export function TrackTags<T>({
   defaultTab?: "collection" | "session" | "relation";
   linkedCollectionIds?: number[];
 }) {
-  const canEdit = useProjectRole()?.can("editor") ?? true;
+  const canEdit = useProjectRole()?.can("editor") ?? false;
   return (
     <OverflowChipList
       items={items}

@@ -8,12 +8,30 @@ import {
 } from "@workspace/api/lib/action-result";
 import type { ActionError, Asset, AssetsPage } from "@workspace/api/api";
 
+const ATTACH_ROUTES = {
+  project: "/api/projects/{id}/attachments",
+  collection: "/api/collections/{id}/attachments",
+  track: "/api/tracks/{id}/attachments",
+  session: "/api/sessions/{id}/attachments",
+} as const;
+
+const isPositiveSafeInt = (value: number): boolean =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
 export const attachAssetTo = async (
   assetId: number,
   parentKind: "project" | "collection" | "track" | "session",
   parentId: number
 ): Promise<Asset | ActionError> => {
-  const res = await serverApi.POST(`/api/${parentKind}s/{id}/attachments`, {
+  if (
+    !Object.hasOwn(ATTACH_ROUTES, parentKind) ||
+    !isPositiveSafeInt(parentId) ||
+    !isPositiveSafeInt(assetId)
+  ) {
+    return { error: "Invalid attachment target", status: 400 };
+  }
+
+  const res = await serverApi.POST(ATTACH_ROUTES[parentKind], {
     params: { path: { id: String(parentId) } },
     body: { assetId },
   });

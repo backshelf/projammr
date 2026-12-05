@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 mock.module("server-only", () => ({}));
 const { ProjectProvider } = await import("@/hooks/use-project-role");
 const { sessionColumns } = await import("./columns");
+const { trackColumns } = await import("../track/columns");
 
 afterEach(cleanup);
 
@@ -59,5 +60,32 @@ describe("session table columns", () => {
     expect(
       screen.getByRole("button", { name: "Assign to a track" })
     ).toBeTruthy();
+  });
+
+  it("allocates enough default width for DAW, priority, and numeric headers across session and track tables", () => {
+    const sessions = sessionColumns(1, [], undefined, machines);
+    const sessionSize = (id: string) =>
+      sessions.find((c) => c.id === id)?.size ?? 0;
+    expect(sessionSize("daw")).toBeGreaterThanOrEqual(124);
+    expect(sessionSize("priority")).toBeGreaterThanOrEqual(116);
+    expect(sessionSize("tempo")).toBeGreaterThanOrEqual(90);
+    expect(sessionSize("tracks")).toBeGreaterThanOrEqual(108);
+    expect(sessionSize("scenes")).toBeGreaterThanOrEqual(108);
+    expect(sessionSize("inDit")).toBeGreaterThanOrEqual(108);
+    expect(sessionSize("saveCount")).toBeGreaterThanOrEqual(100);
+
+    const tracks = trackColumns(
+      1,
+      [],
+      undefined,
+      () => {},
+      () => {}
+    );
+    const trackSize = (id: string) =>
+      tracks.find((c) => c.id === id)?.size ?? 0;
+    expect(trackSize("priority")).toBeGreaterThanOrEqual(116);
+    expect(trackSize("bpm")).toBeGreaterThanOrEqual(90);
+    expect(trackSize("lufs")).toBeGreaterThanOrEqual(96);
+    expect(trackSize("saveCount")).toBeGreaterThanOrEqual(100);
   });
 });

@@ -103,25 +103,32 @@ export function LabelsCell({
 
   async function commit(input: { labelIds?: number[]; names?: string[] }) {
     setSaving(true);
-    const result = await mutate(setEntityLabels(entityType, entityId, input));
-    setSaving(false);
-    if (isActionError(result)) {
-      toast.error(`Failed to update labels: ${result.error}`);
+    try {
+      const result = await mutate(setEntityLabels(entityType, entityId, input));
+      if (isActionError(result)) {
+        toast.error(`Failed to update labels: ${result.error}`);
+      }
+    } catch {
+      toast.error("Failed to update labels");
+    } finally {
+      setSaving(false);
     }
   }
 
   function toggle(id: number) {
+    if (saving) return;
     const next = new Set(selectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    commit({ labelIds: [...next] });
+    void commit({ labelIds: [...next] });
   }
 
   function addNew() {
+    if (saving) return;
     const name = draft.trim();
     if (!name) return;
     setDraft("");
-    commit({ labelIds: [...selectedIds], names: [name] });
+    void commit({ labelIds: [...selectedIds], names: [name] });
   }
 
   return (
@@ -165,8 +172,14 @@ export function LabelsCell({
                 aria-label="Filter or create labels"
                 className="h-7"
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && draft.trim() && !exactMatch)
+                  if (
+                    e.key === "Enter" &&
+                    !saving &&
+                    draft.trim() &&
+                    !exactMatch
+                  ) {
                     addNew();
+                  }
                 }}
               />
               <ResponsivePickerList className="max-h-56">

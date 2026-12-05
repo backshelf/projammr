@@ -1,5 +1,5 @@
 "use client";
-import { RecordSleeve, SearchIconSlot } from "@/components/art/RecordSleeve";
+import { removeTrackFromCollection } from "@/actions/collections";
 import type {
   PrefixCommand,
   PrefixRow,
@@ -10,8 +10,12 @@ import {
   PREFIX_COMMANDS,
   resultHref,
 } from "@/components/command-palette/action-context";
+import {
+  matchCollectionOpPrefix,
+  planCollectionOp,
+  type PendingCollectionOp,
+} from "@/components/command-palette/collection-op";
 import { useCommandPalette } from "@/components/command-palette/command-palette-context";
-import { emptyQueryGroups } from "@/components/command-palette/empty-groups";
 import {
   ALL_GROUP_CAP,
   isStudioType,
@@ -25,17 +29,18 @@ import {
   type SearchScopeId,
 } from "@/components/command-palette/local-search";
 import {
-  AssetSearchRow,
-  CollectionSearchRow,
-  CommentSearchRow,
-  NoteSearchRow,
-  PlayableRow,
-  ProjectSearchRow,
-  searchKindLabel,
-  SettingSearchRow,
-  StudioSearchRow,
-  TrackSearchRow,
-} from "@/components/command-palette/SearchRows";
+  isPaletteCommand,
+  SEARCH_LIMIT,
+  type PaletteCommand,
+  type PlayTarget,
+} from "@/components/command-palette/palette-types";
+import { PaletteEmptyView } from "@/components/command-palette/PaletteEmptyView";
+import { PaletteSearchResults } from "@/components/command-palette/PaletteSearchResults";
+import {
+  PendingCollectionOpView,
+  PrefixCommandView,
+  TrackToCollectionPickerView,
+} from "@/components/command-palette/PaletteSubModes";
 import {
   SearchScopeBar,
   type ScopeCounts,
@@ -52,12 +57,6 @@ import {
 } from "@/components/command-palette/use-prefix-command";
 import type { SearchResult } from "@/components/command-palette/use-search";
 import { useSearch } from "@/components/command-palette/use-search";
-import { removeTrackFromCollection } from "@/actions/collections";
-import {
-  matchCollectionOpPrefix,
-  type PendingCollectionOp,
-  planCollectionOp,
-} from "@/components/command-palette/collection-op";
 import {
   useActionContext,
   useCommands,
@@ -69,26 +68,19 @@ import {
   collectionToPlayable,
   trackToPlayable,
 } from "@/components/music-player/play-track";
-import { useTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { linkTracksToCollection } from "@/entities/mutations";
 import { useCurrentRoute } from "@/hooks/use-current-route";
 import { useMutate } from "@/hooks/use-mutate";
 import { useShellPolicy } from "@/lib/policies/provider";
-import type { PaletteEmptyGroup } from "@/lib/policies/shell";
 import { type ParsedRoute } from "@/lib/route-parser";
-import { hrefFromParsedRoute, noteHref } from "@/lib/utils";
-import { ArrowRight, Disc, ExternalLink, X } from "@backshelf/icons";
+import { hrefFromParsedRoute } from "@/lib/utils";
+import { X } from "@backshelf/icons";
 import { isActionError } from "@workspace/api/lib/action-result";
 import {
   Command,
   CommandDialog,
-  CommandEmpty,
   CommandFooter,
-  CommandGroup,
   CommandInput,
-  CommandItem,
-  CommandItemDetail,
-  CommandItemKind,
   CommandList,
   CommandShortcut,
 } from "@workspace/ui/components/command";
@@ -96,9 +88,7 @@ import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { useRouter } from "next/navigation";
 import {
-  Fragment,
   type KeyboardEvent,
-  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -109,37 +99,10 @@ import { toast } from "sonner";
 export type { PaletteRecents };
 
 const NO_SETTINGS: readonly SettingResult[] = [];
-const SEARCH_LIMIT = 50;
-
-/** A command that shows in the palette: the `hidden` ones a query still finds. */
-type PaletteCommand = ListedCommand & {
-  palette: NonNullable<ListedCommand["palette"]>;
-};
-
-function isPaletteCommand(command: ListedCommand): command is PaletteCommand {
-  return command.palette !== undefined;
-}
-
-/** Palette commands grouped by their `group` field, in first-seen order. */
-function actionGroups<T extends { group: string }>(
-  items: readonly T[]
-): [string, T[]][] {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const existing = groups.get(item.group);
-    if (existing) existing.push(item);
-    else groups.set(item.group, [item]);
-  }
-  return [...groups.entries()];
-}
 
 function isImeComposing(event: KeyboardEvent): boolean {
   return event.nativeEvent.isComposing || event.keyCode === 229;
 }
-
-type PlayTarget =
-  | { kind: "track"; id: number; title: string }
-  | { kind: "collection"; id: number; title: string };
 
 export function CommandPalette({
   recents,
@@ -173,7 +136,6 @@ export function CommandPalette({
   const actionContext = useActionContext();
   const commands = useCommands();
   const runCommand = useRunCommand();
-  const trackStudio = useTrackStudioActions();
 
   const projectId = actionContext.projectId ?? undefined;
   const route: ParsedRoute = actionContext.route;
@@ -187,11 +149,12 @@ export function CommandPalette({
 
   const scopedCollectionId =
     "collectionId" in route ? route.collectionId : undefined;
-  const trackToCollectionMatch = pendingOp
-    ? null
-    : matchCollectionOpPrefix(query, {
-        canMove: scopedCollectionId != null,
-      });
+  const trackToCollectionMatch =
+    pendingOp || !actionContext.canEdit || projectId === undefined
+      ? null
+      : matchCollectionOpPrefix(query, {
+          canMove: scopedCollectionId != null,
+        });
   const prefixMatch = trackToCollectionMatch
     ? null
     : matchPrefixCommand(PREFIX_COMMANDS, query, paletteAliases);
@@ -227,11 +190,10 @@ export function CommandPalette({
     enabled: pendingOp !== null,
   });
 
-  const projectRecents =
+  const listedRecents =
     projectId !== undefined && recents?.projectId === projectId
       ? recents
       : undefined;
-  const listedRecents = current ? recents : projectRecents;
   const recentCollections = useMemo(
     () =>
       projectId !== undefined
@@ -268,47 +230,10 @@ export function CommandPalette({
   const { activeMatch: activePrefixMatch, candidates: commandCandidates } =
     prefixCandidates(prefixMatch, query, actionContext);
 
-  const trackCommands: PaletteCommand[] = useMemo(
-    () =>
-      route.kind === "track" && trackStudio
-        ? [
-            {
-              id: "inspect-daw-history",
-              label: "Inspect DAW & history",
-              group: "Track" as const,
-              keys: ["w"],
-              alsoIn: [],
-              available: true,
-              run: () => trackStudio.openStudio(),
-              palette: { icon: Disc, hidden: false },
-            },
-            ...(trackStudio.openInDaw
-              ? [
-                  {
-                    id: "open-in-daw",
-                    label: "Open in DAW",
-                    group: "Track" as const,
-                    keys: [],
-                    alsoIn: [],
-                    available: true,
-                    run: () => trackStudio.openInDaw?.(),
-                    palette: { icon: ExternalLink, hidden: false },
-                  },
-                ]
-              : []),
-          ]
-        : [],
-    [route.kind, trackStudio]
-  );
-
   const paletteCommands = useMemo(
-    () => [
-      ...commands
-        .filter(isPaletteCommand)
-        .filter((command) => command.available),
-      ...trackCommands,
-    ],
-    [commands, trackCommands]
+    () =>
+      commands.filter(isPaletteCommand).filter((command) => command.available),
+    [commands]
   );
 
   const trimmedQuery = query.trim();
@@ -469,6 +394,20 @@ export function CommandPalette({
         title: track.title,
       });
     }
+    for (const col of listedRecents?.collections ?? []) {
+      map.set(searchResultKey({ type: "collection", id: col.id }), {
+        kind: "collection",
+        id: col.id,
+        title: col.title,
+      });
+    }
+    for (const track of listedRecents?.indexTracks ?? recentTracks) {
+      map.set(searchResultKey({ type: "track", id: track.id }), {
+        kind: "track",
+        id: track.id,
+        title: track.title,
+      });
+    }
     for (const col of visibleCollections) {
       map.set(searchResultKey(col), {
         kind: "collection",
@@ -484,7 +423,14 @@ export function CommandPalette({
       });
     }
     return map;
-  }, [recentCollections, recentTracks, visibleCollections, visibleTracks]);
+  }, [
+    listedRecents?.collections,
+    listedRecents?.indexTracks,
+    recentCollections,
+    recentTracks,
+    visibleCollections,
+    visibleTracks,
+  ]);
 
   const canPlay = Boolean(
     actionContext.playback && actionContext.playerActions
@@ -575,8 +521,6 @@ export function CommandPalette({
     onOpenChange(false);
     void command.run(row, actionContext);
   }
-
-  const PrefixIcon = prefixMatch?.command.icon;
 
   function runCommandRow(command: PaletteCommand) {
     onOpenChange(false);
@@ -680,399 +624,6 @@ export function CommandPalette({
     }
   }
 
-  const emptyQueryActions = paletteCommands.filter(
-    (command) => !command.palette.hidden
-  );
-  const emptyQuery = emptyQueryGroups(paletteEmptyGroups, {
-    actions: emptyQueryActions.length,
-    "recent-tracks": recentTracks.length,
-    "recent-sessions": recentSessions.length,
-  });
-
-  const emptyGroup: Record<PaletteEmptyGroup, ReactNode> = {
-    actions: actionGroups(emptyQueryActions).map(([group, groupCommands]) => (
-      <CommandGroup key={group} heading={group}>
-        {groupCommands.map((command) => (
-          <CommandItem
-            key={command.id}
-            value={command.id}
-            onSelect={() => runCommandRow(command)}
-          >
-            <SearchIconSlot>
-              <command.palette.icon />
-            </SearchIconSlot>
-            <span className="truncate">{command.label}</span>
-            {commandShortcut(command)}
-          </CommandItem>
-        ))}
-      </CommandGroup>
-    )),
-    "recent-tracks": (
-      <CommandGroup heading="Recent tracks">
-        {recentTracks.map((track) => {
-          const itemValue = `recent-track-${track.id}`;
-          const meta = [
-            track.artists?.length ? track.artists.join(", ") : null,
-            track.collectionTitle,
-            track.bpm ? `${track.bpm} BPM` : null,
-            track.musicalKey,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <PlayableRow
-              key={itemValue}
-              playLabel={`Play ${track.title}`}
-              onPlay={
-                canPlay
-                  ? () =>
-                      void playTarget({
-                        kind: "track",
-                        id: track.id,
-                        title: track.title,
-                      })
-                  : undefined
-              }
-            >
-              <CommandItem
-                value={itemValue}
-                onSelect={() => select({ kind: "track", trackId: track.id })}
-                className={canPlay ? "pr-10" : undefined}
-              >
-                <RecordSleeve artwork={track.artwork} kind="track" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink">
-                    {track.title}
-                  </span>
-                  {meta && (
-                    <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-                      {meta}
-                    </span>
-                  )}
-                </span>
-              </CommandItem>
-            </PlayableRow>
-          );
-        })}
-      </CommandGroup>
-    ),
-    "recent-sessions": (
-      <CommandGroup heading="Recent sessions">
-        {recentSessions.map((session) => {
-          const meta = [session.daw, session.trackTitle]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <CommandItem
-              key={`recent-session-${session.id}`}
-              value={`recent-session-${session.id}`}
-              onSelect={() =>
-                select({
-                  kind: "session",
-                  sessionId: session.id,
-                  trackId: session.trackId ?? undefined,
-                })
-              }
-            >
-              <SearchIconSlot>
-                <Disc />
-              </SearchIconSlot>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-ink">{session.name}</span>
-                {meta && (
-                  <span className="block truncate font-mono text-micro text-ink-soft">
-                    {meta}
-                  </span>
-                )}
-              </span>
-            </CommandItem>
-          );
-        })}
-      </CommandGroup>
-    ),
-  };
-
-  // When a non-all scope is selected with an empty query, show matching items from the local index directly.
-  const renderEmptyQueryForScope = () => {
-    if (effectiveScope === "collections") {
-      const cols = listedRecents?.collections ?? [];
-      if (cols.length === 0) {
-        return <CommandEmpty>No collections in this project</CommandEmpty>;
-      }
-      return (
-        <CommandGroup heading="Collections">
-          {cols.slice(0, SEARCH_LIMIT).map((col) => {
-            const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
-            const year = col.releaseDate?.slice(0, 4);
-            const result: SearchResult = {
-              type: "collection",
-              id: col.id,
-              title: col.title,
-              subtitle: year ? `${count} · ${year}` : count,
-              projectId: projectId ?? 0,
-              matchedField: "title",
-              status: col.status ?? null,
-              trackCount: col.trackCount,
-              image: col.artwork ?? null,
-              archived: false,
-              score: 1,
-            };
-            const val = searchResultKey(result);
-            return (
-              <CollectionSearchRow
-                key={val}
-                value={val}
-                result={result}
-                onSelect={() => openResult(result)}
-                onPlay={
-                  canPlay
-                    ? () =>
-                        void playTarget({
-                          kind: "collection",
-                          id: col.id,
-                          title: col.title,
-                        })
-                    : undefined
-                }
-              />
-            );
-          })}
-        </CommandGroup>
-      );
-    }
-
-    if (effectiveScope === "tracks") {
-      const all = listedRecents?.indexTracks ?? recentTracks;
-      if (all.length === 0) {
-        return <CommandEmpty>No tracks in this project</CommandEmpty>;
-      }
-      return (
-        <CommandGroup heading="Tracks">
-          {all.slice(0, SEARCH_LIMIT).map((track) => {
-            const result: SearchResult = {
-              type: "track",
-              id: track.id,
-              title: track.title,
-              subtitle: [
-                track.artists?.length ? track.artists.join(", ") : null,
-                track.collectionTitle,
-                track.bpm ? `${track.bpm} BPM` : null,
-                track.musicalKey,
-              ]
-                .filter(Boolean)
-                .join(" · "),
-              projectId: projectId ?? 0,
-              matchedField: "title",
-              status: track.status ?? null,
-              artists: track.artists,
-              bpm: track.bpm ?? null,
-              musicalKey: track.musicalKey ?? null,
-              image: track.artwork ?? null,
-              archived: Boolean(track.archived),
-              score: 1,
-            };
-            const val = searchResultKey(result);
-            return (
-              <TrackSearchRow
-                key={val}
-                value={val}
-                result={result}
-                onSelect={() => openResult(result)}
-                onPlay={
-                  canPlay
-                    ? () =>
-                        void playTarget({
-                          kind: "track",
-                          id: track.id,
-                          title: track.title,
-                        })
-                    : undefined
-                }
-              />
-            );
-          })}
-        </CommandGroup>
-      );
-    }
-
-    if (effectiveScope === "studio") {
-      const sessions = listedRecents?.indexSessions ?? recentSessions;
-      const repos = listedRecents?.repos ?? [];
-      if (sessions.length === 0 && repos.length === 0) {
-        return (
-          <CommandEmpty>
-            Type to search sessions, repos, commits, plugins, or samples
-          </CommandEmpty>
-        );
-      }
-      return (
-        <CommandGroup heading="Studio">
-          {sessions.slice(0, 10).map((session) => {
-            const result: SearchResult = {
-              type: "session",
-              id: session.id,
-              title: session.name,
-              subtitle: [session.daw, session.trackTitle]
-                .filter(Boolean)
-                .join(" · "),
-              projectId: projectId ?? 0,
-              matchedField: "name",
-              trackId: session.trackId,
-              image: session.artwork ?? null,
-              archived: Boolean(session.archived),
-              score: 1,
-            };
-            const val = searchResultKey(result);
-            return (
-              <StudioSearchRow
-                key={val}
-                value={val}
-                result={result}
-                onSelect={() => openResult(result)}
-              />
-            );
-          })}
-          {repos.slice(0, 6).map((repo) => {
-            const result: SearchResult = {
-              type: "repo",
-              id: repo.id,
-              title: repo.name,
-              subtitle: "Repository",
-              projectId: projectId ?? 0,
-              matchedField: "name",
-              image: null,
-              archived: false,
-              score: 1,
-            };
-            const val = searchResultKey(result);
-            return (
-              <StudioSearchRow
-                key={val}
-                value={val}
-                result={result}
-                onSelect={() => openResult(result)}
-              />
-            );
-          })}
-        </CommandGroup>
-      );
-    }
-
-    if (effectiveScope === "notes") {
-      const notes = recents?.notes ?? [];
-      if (notes.length === 0) {
-        return (
-          <CommandEmpty>Type to search comments, notes, or assets</CommandEmpty>
-        );
-      }
-      return (
-        <CommandGroup heading="Notebook">
-          {notes.slice(0, 15).map((note) => (
-            <NoteSearchRow
-              key={`note-${note.id}`}
-              value={`note-${note.id}`}
-              note={note}
-              onSelect={() => go(noteHref(note.id))}
-            />
-          ))}
-        </CommandGroup>
-      );
-    }
-
-    if (effectiveScope === "commands") {
-      return (
-        <>
-          {emptyGroup.actions}
-          {settings.length > 0 && (
-            <CommandGroup heading="Settings">
-              {settings.slice(0, 12).map((setting) => (
-                <SettingSearchRow
-                  key={`setting-${setting.key}`}
-                  value={`setting-${setting.key}`}
-                  setting={setting}
-                  onSelect={() => go(setting.href)}
-                />
-              ))}
-            </CommandGroup>
-          )}
-        </>
-      );
-    }
-
-    // Default `all` empty state
-    return (
-      <>
-        {emptyQuery.none &&
-          quickJumps.length === 0 &&
-          recentCollections.length === 0 && (
-            <CommandEmpty>Type to search this project</CommandEmpty>
-          )}
-        {quickJumps.length > 0 && (
-          <CommandGroup heading="Quick jump">
-            {quickJumps.map((jump) => (
-              <CommandItem
-                key={`quick-jump-${jump.id}`}
-                value={`quick-jump-${jump.id}`}
-                onSelect={() => go(jump.href)}
-              >
-                <SearchIconSlot>
-                  <jump.icon />
-                </SearchIconSlot>
-                <span className="truncate">{jump.label}</span>
-                <CommandShortcut>{jump.hint}</CommandShortcut>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {recentCollections.length > 0 && (
-          <CommandGroup heading="Collections">
-            {recentCollections.map((col) => {
-              const itemValue = `recent-collection-${col.id}`;
-              const count = `${col.trackCount} ${col.trackCount === 1 ? "track" : "tracks"}`;
-              return (
-                <PlayableRow
-                  key={itemValue}
-                  playLabel={`Play ${col.title}`}
-                  onPlay={
-                    canPlay
-                      ? () =>
-                          void playTarget({
-                            kind: "collection",
-                            id: col.id,
-                            title: col.title,
-                          })
-                      : undefined
-                  }
-                >
-                  <CommandItem
-                    value={itemValue}
-                    onSelect={() =>
-                      select({ kind: "collection", collectionId: col.id })
-                    }
-                    className={canPlay ? "pr-10" : undefined}
-                  >
-                    <RecordSleeve artwork={col.artwork} kind="collection" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-ink">
-                        {col.title}
-                      </span>
-                      <span className="block truncate font-mono text-micro text-ink-soft tabular-nums">
-                        {count}
-                      </span>
-                    </span>
-                  </CommandItem>
-                </PlayableRow>
-              );
-            })}
-          </CommandGroup>
-        )}
-        {emptyQuery.groups.map((group) => (
-          <Fragment key={group}>{emptyGroup[group]}</Fragment>
-        ))}
-      </>
-    );
-  };
-
   const highlightedPlayable = playTargetByValue.has(selectedValue);
 
   return (
@@ -1137,429 +688,78 @@ export function CommandPalette({
 
         <CommandList aria-busy={isRemoteLoading && trimmedQuery.length > 0}>
           {pendingOp ? (
-            <>
-              {collectionPickerResults.length === 0 && (
-                <CommandEmpty>
-                  {trimmedQuery.length === 0
-                    ? "Type to find a collection"
-                    : `No collections matching “${query}”`}
-                </CommandEmpty>
-              )}
-              {collectionPickerResults.length > 0 && (
-                <CommandGroup heading="Collections">
-                  {collectionPickerResults.map((result) => (
-                    <CommandItem
-                      key={`collection-op-${result.id}`}
-                      value={`collection-op-${result.id}`}
-                      onSelect={() => pickCollectionForOp(result)}
-                    >
-                      <RecordSleeve artwork={result.image} kind="collection" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">
-                          {result.title}
-                        </span>
-                        {result.subtitle && (
-                          <span className="block truncate font-mono text-micro text-ink-soft">
-                            {result.subtitle}
-                          </span>
-                        )}
-                      </span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-            </>
+            <PendingCollectionOpView
+              query={query}
+              trimmedQuery={trimmedQuery}
+              collectionPickerResults={collectionPickerResults}
+              onPickCollection={(result) => void pickCollectionForOp(result)}
+            />
           ) : trackToCollectionMatch ? (
-            <>
-              {trackToCollectionMatch.remainder.length === 0 && (
-                <CommandEmpty>Type a track to search for…</CommandEmpty>
-              )}
-              {trackToCollectionMatch.remainder.length > 0 &&
-                trackPickerResults.length === 0 && (
-                  <CommandEmpty>
-                    No tracks matching “{trackToCollectionMatch.remainder}”
-                  </CommandEmpty>
-                )}
-              {trackPickerResults.length > 0 && (
-                <CommandGroup
-                  heading={
-                    trackToCollectionMatch.verb === "add"
-                      ? "Add to collection"
-                      : "Move to collection"
-                  }
-                >
-                  {trackPickerResults.map((result) => (
-                    <CommandItem
-                      key={`track-op-${result.id}`}
-                      value={`track-op-${result.id}`}
-                      onSelect={() =>
-                        pickTrackForCollectionOp(
-                          trackToCollectionMatch.verb,
-                          result
-                        )
-                      }
-                    >
-                      <RecordSleeve artwork={result.image} kind="track" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">
-                          {result.title}
-                        </span>
-                        {result.subtitle && (
-                          <span className="block truncate font-mono text-micro text-ink-soft">
-                            {result.subtitle}
-                          </span>
-                        )}
-                      </span>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-            </>
+            <TrackToCollectionPickerView
+              verb={trackToCollectionMatch.verb}
+              remainder={trackToCollectionMatch.remainder}
+              trackPickerResults={trackPickerResults}
+              onPickTrack={pickTrackForCollectionOp}
+            />
           ) : trimmedQuery.length === 0 ? (
-            renderEmptyQueryForScope()
+            <PaletteEmptyView
+              effectiveScope={effectiveScope}
+              projectId={projectId}
+              recents={recents}
+              listedRecents={listedRecents}
+              recentCollections={recentCollections}
+              recentTracks={recentTracks}
+              recentSessions={recentSessions}
+              paletteCommands={paletteCommands}
+              paletteEmptyGroups={paletteEmptyGroups}
+              quickJumps={quickJumps}
+              settings={settings}
+              canPlay={canPlay}
+              commandShortcut={commandShortcut}
+              onGo={go}
+              onSelectRoute={select}
+              onOpenResult={openResult}
+              onRunCommand={runCommandRow}
+              onPlay={(target) => void playTarget(target)}
+            />
           ) : activePrefixMatch ? (
-            <>
-              {activePrefixMatch.remainder.length === 0 && (
-                <CommandEmpty>
-                  {activePrefixMatch.command.hint("…")}
-                </CommandEmpty>
-              )}
-              {activePrefixMatch.remainder.length > 0 && isPrefixLoading && (
-                <CommandEmpty>
-                  {activePrefixMatch.command.hint(activePrefixMatch.remainder)}
-                </CommandEmpty>
-              )}
-              {activePrefixMatch.remainder.length > 0 &&
-                !isPrefixLoading &&
-                prefixResults.length === 0 && (
-                  <CommandEmpty>
-                    {activePrefixMatch.command.emptyLabel(
-                      activePrefixMatch.remainder
-                    )}
-                  </CommandEmpty>
-                )}
-              {prefixResults.length > 0 && (
-                <CommandGroup heading={activePrefixMatch.command.group}>
-                  {prefixResults.map((row) => (
-                    <CommandItem
-                      key={
-                        row.kind === "search"
-                          ? `prefix-${searchResultKey(row.result)}`
-                          : `prefix-local-${row.id}`
-                      }
-                      value={
-                        row.kind === "search"
-                          ? `prefix-${searchResultKey(row.result)}`
-                          : `prefix-local-${row.id}`
-                      }
-                      onSelect={() =>
-                        runPrefixCommand(activePrefixMatch.command, row)
-                      }
-                    >
-                      {row.kind === "search" &&
-                      (row.result.type === "track" ||
-                        row.result.type === "collection") ? (
-                        <RecordSleeve
-                          artwork={row.result.image}
-                          kind={row.result.type}
-                        />
-                      ) : (
-                        PrefixIcon && (
-                          <SearchIconSlot>
-                            <PrefixIcon />
-                          </SearchIconSlot>
-                        )
-                      )}
-                      {row.kind === "search" ? (
-                        <>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium">
-                              {row.result.title}
-                            </span>
-                            {row.result.subtitle && (
-                              <CommandItemDetail className="block font-mono text-micro">
-                                {row.result.subtitle}
-                              </CommandItemDetail>
-                            )}
-                          </span>
-                          <CommandItemKind>
-                            {searchKindLabel(row.result)}
-                          </CommandItemKind>
-                        </>
-                      ) : (
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate">{row.title}</span>
-                          {row.subtitle && (
-                            <CommandItemDetail className="block">
-                              {row.subtitle}
-                            </CommandItemDetail>
-                          )}
-                        </span>
-                      )}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              )}
-            </>
+            <PrefixCommandView
+              command={activePrefixMatch.command}
+              remainder={activePrefixMatch.remainder}
+              results={prefixResults}
+              isLoading={isPrefixLoading}
+              onRun={runPrefixCommand}
+            />
           ) : (
-            <>
-              {totalVisibleMatches === 0 && !isRemoteLoading && (
-                <CommandEmpty>
-                  {effectiveScope === "all"
-                    ? `No results for “${trimmedQuery}”`
-                    : `No matches in ${SEARCH_SCOPES.find((s) => s.id === effectiveScope)?.label ?? effectiveScope}`}
-                </CommandEmpty>
-              )}
-
-              {/* 1. Collections */}
-              {visibleCollections.length > 0 && (
-                <CommandGroup heading="Collections">
-                  {visibleCollections.map((result) => {
-                    const val = searchResultKey(result);
-                    return (
-                      <CollectionSearchRow
-                        key={val}
-                        value={val}
-                        result={result}
-                        onSelect={() => openResult(result)}
-                        onPlay={
-                          canPlay
-                            ? () =>
-                                void playTarget({
-                                  kind: "collection",
-                                  id: result.id,
-                                  title: result.title,
-                                })
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
-                  {effectiveScope === "all" &&
-                    collectionHits.length > visibleCollections.length && (
-                      <CommandItem
-                        value="overflow-collections"
-                        onSelect={() => setScope("collections")}
-                        className="text-small text-art"
-                      >
-                        <ArrowRight className="size-3.5 text-art" />
-                        <span>
-                          Show all {collectionHits.length} collections
-                        </span>
-                      </CommandItem>
-                    )}
-                </CommandGroup>
-              )}
-
-              {/* 2. Tracks */}
-              {visibleTracks.length > 0 && (
-                <CommandGroup heading="Tracks">
-                  {visibleTracks.map((result) => {
-                    const val = searchResultKey(result);
-                    return (
-                      <TrackSearchRow
-                        key={val}
-                        value={val}
-                        result={result}
-                        onSelect={() => openResult(result)}
-                        onPlay={
-                          canPlay
-                            ? () =>
-                                void playTarget({
-                                  kind: "track",
-                                  id: result.id,
-                                  title: result.title,
-                                })
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
-                  {effectiveScope === "all" &&
-                    trackHits.length > visibleTracks.length && (
-                      <CommandItem
-                        value="overflow-tracks"
-                        onSelect={() => setScope("tracks")}
-                        className="text-small text-art"
-                      >
-                        <ArrowRight className="size-3.5 text-art" />
-                        <span>Show all {trackHits.length} tracks</span>
-                      </CommandItem>
-                    )}
-                </CommandGroup>
-              )}
-
-              {/* 3. Studio (Sessions, Repos, Commits, Plugins, Samples) */}
-              {visibleStudio.length > 0 && (
-                <CommandGroup heading="Studio">
-                  {visibleStudio.map((result) => {
-                    const val = searchResultKey(result);
-                    return (
-                      <StudioSearchRow
-                        key={val}
-                        value={val}
-                        result={result}
-                        onSelect={() => openResult(result)}
-                      />
-                    );
-                  })}
-                  {effectiveScope === "all" &&
-                    studioHits.length > visibleStudio.length && (
-                      <CommandItem
-                        value="overflow-studio"
-                        onSelect={() => setScope("studio")}
-                        className="text-small text-art"
-                      >
-                        <ArrowRight className="size-3.5 text-art" />
-                        <span>Show all {studioHits.length} studio results</span>
-                      </CommandItem>
-                    )}
-                </CommandGroup>
-              )}
-
-              {/* 4. Comments, Notebook & Assets */}
-              {(visibleComments.length > 0 ||
-                visibleNotes.length > 0 ||
-                visibleAssets.length > 0) && (
-                <CommandGroup heading="Comments & Notebook">
-                  {visibleComments.map((result) => {
-                    const val = searchResultKey(result);
-                    return (
-                      <CommentSearchRow
-                        key={val}
-                        value={val}
-                        result={result}
-                        onSelect={() => openResult(result)}
-                      />
-                    );
-                  })}
-                  {visibleNotes.map(({ item: note }) => (
-                    <NoteSearchRow
-                      key={`note-${note.id}`}
-                      value={`note-${note.id}`}
-                      note={note}
-                      onSelect={() => go(noteHref(note.id))}
-                    />
-                  ))}
-                  {visibleAssets.map((result) => {
-                    const val = searchResultKey(result);
-                    return (
-                      <AssetSearchRow
-                        key={val}
-                        value={val}
-                        result={result}
-                        onSelect={() => openResult(result)}
-                      />
-                    );
-                  })}
-                  {effectiveScope === "all" &&
-                    notesAndCommentsCount >
-                      visibleComments.length +
-                        visibleNotes.length +
-                        visibleAssets.length && (
-                      <CommandItem
-                        value="overflow-notes"
-                        onSelect={() => setScope("notes")}
-                        className="text-small text-art"
-                      >
-                        <ArrowRight className="size-3.5 text-art" />
-                        <span>
-                          Show all {notesAndCommentsCount} notes &amp; comments
-                        </span>
-                      </CommandItem>
-                    )}
-                </CommandGroup>
-              )}
-
-              {/* 5. Commands & Settings */}
-              {(visibleActions.length > 0 ||
-                visibleCandidates.length > 0 ||
-                visibleSettings.length > 0) && (
-                <CommandGroup heading="Commands & Settings">
-                  {visibleActions.map((command) => (
-                    <CommandItem
-                      key={command.id}
-                      value={command.id}
-                      onSelect={() => runCommandRow(command)}
-                    >
-                      <SearchIconSlot>
-                        <command.palette.icon />
-                      </SearchIconSlot>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-ink">
-                          {command.label}
-                        </span>
-                        <CommandItemDetail className="block">
-                          {command.group}
-                        </CommandItemDetail>
-                      </span>
-                      {commandShortcut(command)}
-                    </CommandItem>
-                  ))}
-                  {visibleCandidates.map((command) => (
-                    <CommandItem
-                      key={`command-${command.id}`}
-                      value={`command-${command.id}`}
-                      onSelect={() => pickCommandCandidate(command)}
-                    >
-                      <SearchIconSlot>
-                        <command.icon />
-                      </SearchIconSlot>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-mono text-ink">
-                          {command.prefix.trim()}…
-                        </span>
-                        <CommandItemDetail className="block">
-                          {command.description}
-                        </CommandItemDetail>
-                      </span>
-                      <CommandItemKind>Command</CommandItemKind>
-                    </CommandItem>
-                  ))}
-                  {visibleSettings.map((setting) => (
-                    <SettingSearchRow
-                      key={`setting-${setting.key}`}
-                      value={`setting-${setting.key}`}
-                      setting={setting}
-                      onSelect={() => go(setting.href)}
-                    />
-                  ))}
-                  {effectiveScope === "all" &&
-                    commandsAndSettingsCount >
-                      visibleActions.length +
-                        visibleCandidates.length +
-                        visibleSettings.length && (
-                      <CommandItem
-                        value="overflow-commands"
-                        onSelect={() => setScope("commands")}
-                        className="text-small text-art"
-                      >
-                        <ArrowRight className="size-3.5 text-art" />
-                        <span>
-                          Show all {commandsAndSettingsCount} commands &amp;
-                          settings
-                        </span>
-                      </CommandItem>
-                    )}
-                </CommandGroup>
-              )}
-
-              {/* 6. Switch project */}
-              {visibleProjects.length > 0 && (
-                <CommandGroup heading="Switch project">
-                  {visibleProjects.map(({ item: project }) => (
-                    <ProjectSearchRow
-                      key={`project-${project.id}`}
-                      value={`project-${project.id}`}
-                      project={project}
-                      onSelect={() =>
-                        go(hrefFromParsedRoute({ kind: "project" }, project.id))
-                      }
-                    />
-                  ))}
-                </CommandGroup>
-              )}
-            </>
+            <PaletteSearchResults
+              effectiveScope={effectiveScope}
+              trimmedQuery={trimmedQuery}
+              isRemoteLoading={isRemoteLoading}
+              totalVisibleMatches={totalVisibleMatches}
+              collectionHitsCount={collectionHits.length}
+              trackHitsCount={trackHits.length}
+              studioHitsCount={studioHits.length}
+              notesAndCommentsCount={notesAndCommentsCount}
+              commandsAndSettingsCount={commandsAndSettingsCount}
+              visibleCollections={visibleCollections}
+              visibleTracks={visibleTracks}
+              visibleStudio={visibleStudio}
+              visibleComments={visibleComments}
+              visibleNotes={visibleNotes}
+              visibleAssets={visibleAssets}
+              visibleActions={visibleActions}
+              visibleCandidates={visibleCandidates}
+              visibleSettings={visibleSettings}
+              visibleProjects={visibleProjects}
+              canPlay={canPlay}
+              commandShortcut={commandShortcut}
+              onSetScope={setScope}
+              onOpenResult={openResult}
+              onGo={go}
+              onRunCommand={runCommandRow}
+              onPickCandidate={pickCommandCandidate}
+              onPlay={(target) => void playTarget(target)}
+            />
           )}
         </CommandList>
 

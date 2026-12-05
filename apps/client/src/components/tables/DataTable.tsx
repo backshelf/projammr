@@ -151,6 +151,7 @@ export function DataTable<TData extends RowData, TChild = never>(
     newRow: props.newRow,
     onCellSave,
     canEdit,
+    data,
     setData,
   });
 

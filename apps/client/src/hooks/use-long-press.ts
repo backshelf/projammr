@@ -84,6 +84,7 @@ export function longPressHandlers(
   return {
     onPointerDown: (event) => {
       if (event.pointerType !== "touch") return;
+      if (timer !== null) clearTimeout(timer);
       origin = { x: event.clientX, y: event.clientY };
       fired = false;
       setPressing(true);

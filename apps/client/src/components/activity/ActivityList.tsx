@@ -1,9 +1,16 @@
+"use client";
+
 import { CustomFieldChange } from "@/components/activity/CustomFieldChange";
+import { AppLink } from "@/components/navigation/AppLink";
+import { entityModule } from "@/entities";
 import { customFieldIdOf, isCustomFieldKey } from "@/fields/custom-field";
+import { hrefFromParsedRoute } from "@/lib/utils";
+import { Button } from "@workspace/ui/components/button";
+import { useFormat } from "@workspace/ui/components/format-provider";
 import { formatTimecode } from "@workspace/ui/lib/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 import type { Activity, CustomField } from "@workspace/api/api";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Chronology, ChronologyEntry } from "./Chronology";
 
 const ACTION_VERB: Record<Activity["action"], string> = {
@@ -147,19 +154,106 @@ function detail(
   );
 }
 
-function headline(entry: Activity): string {
-  const who = entry.user?.name ?? "Someone";
-  // A deleted entity has no row left to name, so it falls back to its type.
-  const what = entry.entityName
-    ? `${entry.entityType} ${entry.entityName}`
-    : `${entry.entityType} #${entry.entityId}`;
-  // A comment pinned to a point in an audio says where: "at 1:52".
-  const at =
-    entry.comment?.positionMs != null
-      ? ` at ${formatTimecode(entry.comment.positionMs)}`
-      : "";
-  return `${who} ${ACTION_VERB[entry.action]} ${what}${at}`;
+const ACTIVITY_LINK_CLASS =
+  "underline decoration-rule-strong underline-offset-2 motion-ink hover:text-ink hover:decoration-ink";
+
+function entityHrefFor(
+  entry: Activity,
+  projectId?: number
+): string | undefined {
+  if (entry.action === "deleted" || !entry.entityName) return undefined;
+  const targetProjectId = projectId ?? entry.projectId;
+  if (!targetProjectId) return undefined;
+  const mod = entityModule(entry.entityType);
+  return hrefFromParsedRoute(
+    mod.pageRoute(entry.entityId, {}),
+    targetProjectId
+  );
 }
+
+function headline(entry: Activity, projectId?: number): ReactNode {
+  const who = entry.user?.name ?? "Someone";
+  const href = entityHrefFor(entry, projectId);
+  // A deleted entity has no row left to name, so it stays plain text.
+  const what: ReactNode = entry.entityName ? (
+    <>
+      {entry.entityType}{" "}
+      {href ? (
+        <AppLink href={href} className={ACTIVITY_LINK_CLASS}>
+          {entry.entityName}
+        </AppLink>
+      ) : (
+        entry.entityName
+      )}
+    </>
+  ) : (
+    `${entry.entityType} #${entry.entityId}`
+  );
+
+  // A comment pinned to a point in an audio says where: "at 1:52", linking to
+  // the comment when the target entity still exists.
+  const at: ReactNode =
+    entry.comment?.positionMs != null ? (
+      <>
+        {" "}
+        at{" "}
+        {href ? (
+          <AppLink
+            href={
+              entry.commentId != null
+                ? `${href}?comment=${entry.commentId}`
+                : href
+            }
+            className={ACTIVITY_LINK_CLASS}
+          >
+            {formatTimecode(entry.comment.positionMs)}
+          </AppLink>
+        ) : (
+          formatTimecode(entry.comment.positionMs)
+        )}
+      </>
+    ) : null;
+
+  return (
+    <>
+      {who} {ACTION_VERB[entry.action]} {what}
+      {at}
+    </>
+  );
+}
+
+type ActivityFilter =
+  "all" | "created" | "updated" | "comments" | "archived" | "deleted";
+
+function activityCategory(
+  action: Activity["action"]
+): Exclude<ActivityFilter, "all"> {
+  switch (action) {
+    case "commented":
+    case "resolved":
+    case "reopened":
+      return "comments";
+    case "archived":
+    case "unarchived":
+      return "archived";
+    case "created":
+      return "created";
+    case "updated":
+      return "updated";
+    case "deleted":
+      return "deleted";
+  }
+}
+
+const FILTER_LABELS: Record<Exclude<ActivityFilter, "all">, string> = {
+  created: "Created",
+  updated: "Updates",
+  comments: "Comments",
+  archived: "Archived",
+  deleted: "Deleted",
+};
+
+const DEFAULT_PAGE_SIZE = 15;
 
 /**
  * Activity rows, in the order given. Each row keeps the detail of what
@@ -167,25 +261,93 @@ function headline(entry: Activity): string {
  * status transitions as `from → to`, and an excerpt of the comment a
  * `commented` row quotes. A status or priority change records ids, which
  * print as names from `vocabularies` when it holds them. `format` is the
- * viewer's formatter set, from the server render's `cachedFormatters()`.
+ * viewer's formatter set; when omitted it falls back to `useFormat()`.
  */
 export function ActivityList({
   rows,
-  format,
+  format: formatProp,
+  projectId,
   vocabularies = {},
+  pageSize = DEFAULT_PAGE_SIZE,
 }: {
   rows: Activity[];
-  format: Formatters;
+  format?: Formatters;
+  projectId?: number;
   vocabularies?: ActivityVocabularies;
+  pageSize?: number;
 }) {
+  const contextFormat = useFormat();
+  const format = formatProp ?? contextFormat;
+  const [filter, setFilter] = useState<ActivityFilter>("all");
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+
+  const categories = useMemo(() => {
+    const present = new Set<Exclude<ActivityFilter, "all">>();
+    for (const entry of rows) present.add(activityCategory(entry.action));
+    return (
+      ["created", "updated", "comments", "archived", "deleted"] as const
+    ).filter((category) => present.has(category));
+  }, [rows]);
+
+  const activeFilter: ActivityFilter =
+    filter === "all" || categories.includes(filter) ? filter : "all";
+
+  const filtered = useMemo(
+    () =>
+      activeFilter === "all"
+        ? rows
+        : rows.filter(
+            (entry) => activityCategory(entry.action) === activeFilter
+          ),
+    [rows, activeFilter]
+  );
+
+  const visible = filtered.slice(0, visibleCount);
+  const remaining = filtered.length - visible.length;
+
   return (
-    <Chronology>
-      {rows.map((entry) => (
-        <ChronologyEntry key={entry.id} at={entry.createdAt} format={format}>
-          {headline(entry)}
-          {detail(entry, vocabularies)}
-        </ChronologyEntry>
-      ))}
-    </Chronology>
+    <div className="flex flex-col gap-3">
+      {categories.length > 1 && (
+        <div className="flex items-center gap-2">
+          <select
+            value={activeFilter}
+            onChange={(event) => {
+              setFilter(event.target.value as ActivityFilter);
+              setVisibleCount(pageSize);
+            }}
+            aria-label="Filter activity"
+            className="h-7 rounded-(--radius) border border-rule bg-paper px-2 text-micro text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-small"
+          >
+            <option value="all">All activity ({rows.length})</option>
+            {categories.map((category) => (
+              <option key={category} value={category}>
+                {FILTER_LABELS[category]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <Chronology>
+        {visible.map((entry) => (
+          <ChronologyEntry key={entry.id} at={entry.createdAt} format={format}>
+            {headline(entry, projectId)}
+            {detail(entry, vocabularies)}
+          </ChronologyEntry>
+        ))}
+      </Chronology>
+      {remaining > 0 && (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setVisibleCount((count) => count + pageSize)}
+            className="text-micro text-ink-soft hover:text-ink"
+          >
+            Show more ({remaining} remaining)
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

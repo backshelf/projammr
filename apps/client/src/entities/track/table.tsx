@@ -1,7 +1,7 @@
 "use client";
 
 import { removeTrackFromCollection } from "@/actions/collections";
-import { getTracksPageForProject, updateTrackNumber } from "@/actions/tracks";
+import { updateTrackNumber } from "@/actions/tracks";
 import type { BulkSelection } from "@/entities/api";
 import type { NewRowConfig } from "@/components/tables/DraftRow";
 import type {
@@ -25,7 +25,7 @@ import { draftFieldsFrom } from "@/components/tables/new-row";
 import type { PeekField, PeekRow } from "@/components/tables/PeekPanel";
 import { priorityFilterColumn } from "@/components/tables/Priority";
 import { archiveTracks, unarchiveTracks } from "@/entities/track/archive";
-import { archivedScopeOf, pageQueryOf } from "@/entities/track/api";
+import { pageQueryOf, trackApi } from "@/entities/track/api";
 import { sessionHref } from "@/entities/session/columns";
 import {
   collectionTracksChanged,
@@ -40,9 +40,9 @@ import type {
 import { defaultStatusRaw } from "@/components/forms/components/default-status";
 import { useMutate } from "@/hooks/use-mutate";
 import { useSetting } from "@/lib/settings/provider";
+import { browserApi } from "@/lib/browser-api";
 import { clientGetTrackSessions } from "@/lib/client-api";
 import type { MutationRouter } from "@/lib/mutation";
-import { customFieldFilters } from "@/lib/table-params";
 import { Archive as ArchiveIcon, ArchiveOff } from "@backshelf/icons";
 import type { ListTrack } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -197,19 +197,11 @@ export const trackTable = {
       { page, pageSize, status, filters },
       scope
     ) => {
-      const result = await getTracksPageForProject(projectId, {
+      const result = await trackApi.page(browserApi, projectId, {
+        ...pageQueryOf(filters, scope),
         page,
         pageSize,
         status,
-        priority: filters.priority?.toString(),
-        collection: scope?.collectionId ?? filters.collection,
-        q: filters.q,
-        relation: filters.relation,
-        label: filters.label,
-        artist: filters.artist,
-        explicit: filters.explicit,
-        ...customFieldFilters(filters),
-        archived: archivedScopeOf(scope, filters),
       });
       if (isActionError(result)) return result;
       return { rows: result.rows, rowCount: result.rowCount };

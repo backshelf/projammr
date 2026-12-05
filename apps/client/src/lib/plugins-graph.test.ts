@@ -102,5 +102,14 @@ describe("pluginsPageHref", () => {
     expect(params.get("origin")).toBe("all");
     expect(params.get("stock")).toBe("0");
     expect(params.get("device")).toBe("Drums & Perc 2");
+
+    // Without defaults, origin is always serialized explicitly for cross-page deep links.
+    const explicit = pluginsPageHref(7, {
+      origin: "builtin",
+      device: "EQ Eight",
+    });
+    const explicitParams = new URL(explicit, "http://x").searchParams;
+    expect(explicitParams.get("origin")).toBe("builtin");
+    expect(explicitParams.get("device")).toBe("EQ Eight");
   });
 });

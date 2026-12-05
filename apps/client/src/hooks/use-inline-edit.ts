@@ -2,7 +2,7 @@
 
 import { patchField, type PatchableEntity } from "@/actions/patch-field";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { useCallback, useState, type KeyboardEvent } from "react";
+import { useCallback, useRef, useState, type KeyboardEvent } from "react";
 
 /**
  * Sentinel a `prepare` returns to save an actual `null`, distinct from the
@@ -19,9 +19,12 @@ export type InlineEditOptions = {
   /**
    * Turns the trimmed draft into what gets sent. Returning `null` refuses the
    * save and leaves the editor open, which is how a field says "not blank".
+   * Returning `{ error }` surfaces a validation message inline without saving.
    * Return `CLEAR` to save `null` instead.
    */
-  prepare?: (draft: string) => string | number | null | typeof CLEAR;
+  prepare?: (
+    draft: string
+  ) => string | number | boolean | null | typeof CLEAR | { error: string };
 };
 
 const nonEmpty = (draft: string) => (draft ? draft : null);
@@ -41,6 +44,7 @@ export function useInlineEdit({
 }: InlineEditOptions) {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,9 +61,19 @@ export function useInlineEdit({
   }, [value]);
 
   const submit = useCallback(async () => {
+    if (savingRef.current) return;
     const prepared = prepare(draft.trim());
     if (prepared === null) return;
+    if (
+      typeof prepared === "object" &&
+      prepared !== null &&
+      "error" in prepared
+    ) {
+      setError(prepared.error);
+      return;
+    }
 
+    savingRef.current = true;
     setIsSaving(true);
     try {
       const result = await patchField(
@@ -77,6 +91,7 @@ export function useInlineEdit({
     } catch {
       setError("Failed to save");
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   }, [draft, prepare, entityType, entityId, fieldName]);

@@ -101,6 +101,8 @@ export default async function ProjectPage({
 
   const project = loaded(projectResult);
 
+  const view = query.view === "board" ? "board" : "list";
+
   // The byline, the collections table and the members rail all fetch behind
   // their own boundaries, so the masthead paints without waiting on them.
   const statusesPromise = cachedStatuses(projectId);
@@ -108,9 +110,12 @@ export default async function ProjectPage({
   // feed deliberately does not.
   const collectionsPromise = cachedCollectionSummaries(projectId);
   const labelsPromise = cachedLabels(projectId);
-  const collectionsPagePromise = getCollectionsPageForProject(projectId, {
-    pageSize: settings.values["tables.rowsPerLoad"],
-  });
+  const collectionsPagePromise =
+    view === "board"
+      ? undefined
+      : getCollectionsPageForProject(projectId, {
+          pageSize: settings.values["tables.rowsPerLoad"],
+        });
   // Only the total matters here; a single row is enough to carry it.
   const sessionCountPromise = getSessionsPageForProject(projectId, {
     pageSize: 1,
@@ -129,8 +134,6 @@ export default async function ProjectPage({
     (result) =>
       isActionError(result) ? null : { days: result, query: heatmapQuery }
   );
-
-  const view = query.view === "board" ? "board" : "list";
 
   const createdAt = new Date(project.createdAt);
   const updatedAt = new Date(project.updatedAt);
@@ -409,6 +412,7 @@ export default async function ProjectPage({
           }
         >
           <ProjectRailCounts
+            projectId={projectId}
             name={project.name}
             action={<RailCollapseButton />}
             collectionsPromise={collectionsPromise}
@@ -477,7 +481,7 @@ async function ProjectCollectionsSection({
   canEdit: boolean;
   action: ReactNode;
   collectionsPromise: ReturnType<typeof getCollectionSummaries>;
-  pagePromise: ReturnType<typeof getCollectionsPageForProject>;
+  pagePromise: ReturnType<typeof getCollectionsPageForProject> | undefined;
   statusesPromise: ReturnType<typeof getStatuses>;
   labelsPromise: ReturnType<typeof getLabels>;
 }) {
@@ -494,7 +498,7 @@ async function ProjectCollectionsSection({
           <SectionHead action={action}>COLLECTIONS</SectionHead>
           <Suspense fallback={<TableSkeleton />}>
             <Arrive>
-              {view === "board" ? (
+              {view === "board" || !pagePromise ? (
                 <ProjectCollectionsBoard
                   projectId={projectId}
                   statusesPromise={statusesPromise}
@@ -723,15 +727,25 @@ async function ProjectStudioRailBlock({
 async function ProjectMembers({ projectId }: { projectId: number }) {
   const result = await getProjectMembers(projectId);
   const members = Array.isArray(result) ? result : [];
+  const names = members
+    .map((member) => member.user?.name)
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <MetadataItem>
-      {members.length > 0
-        ? members
-            .map((member) => member.user?.name)
-            .filter(Boolean)
-            .join(" · ")
-        : undefined}
+      {names ? (
+        <AppLink
+          href={settingsHref({
+            section: "project",
+            projectId,
+            group: "members",
+          })}
+          className="motion-ink hover:text-art hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+        >
+          {names}
+        </AppLink>
+      ) : undefined}
     </MetadataItem>
   );
 }

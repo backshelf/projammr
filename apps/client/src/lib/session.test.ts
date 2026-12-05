@@ -12,10 +12,11 @@ mock.module("@/lib/auth-server", () => ({
   authServerClient: { getSession },
 }));
 
-const { getCachedSession } = await import("./session");
+const { getCachedSession, getProxySession } = await import("./session");
 
 beforeEach(() => {
   readCachedSessionCookie.mockReset();
+  fetchSessionWithCookies.mockReset();
   getSession.mockReset();
 });
 
@@ -44,5 +45,32 @@ describe("getCachedSession", () => {
     getSession.mockRejectedValue(new TypeError("fetch failed"));
 
     await expect(getCachedSession()).resolves.toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("getProxySession", () => {
+  it("bypasses the versionless cookie cache when bypassCookieCache is true", async () => {
+    readCachedSessionCookie.mockResolvedValue({
+      user: { id: "user_1", isAnonymous: false },
+      session: { id: "session_1" },
+    });
+    const clearCookie =
+      "better-auth.session_data=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
+    fetchSessionWithCookies.mockResolvedValue({
+      fetched: { data: null, error: null },
+      setCookies: [clearCookie],
+    });
+
+    const result = await getProxySession(
+      new Headers({ cookie: "better-auth.session_data=stale" }),
+      { bypassCookieCache: true }
+    );
+
+    expect(readCachedSessionCookie).not.toHaveBeenCalled();
+    expect(fetchSessionWithCookies).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      session: { kind: "signed-out" },
+      setCookies: [clearCookie],
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type {
   ConstellationData,
@@ -43,6 +44,12 @@ export type InventoryWebOptions = {
   /** The item's noun on a set's count line: "device", "sample". */
   item: string;
   /**
+   * Maximum number of item nodes drawn in the constellation. When more items
+   * pass `minShared` and the stock filter, the most widely shared items are
+   * kept so ForceAtlas2 stays responsive and the web stays legible.
+   */
+  maxItems?: number;
+  /**
    * Awaited between passes of the layout, which is up to a second of
    * synchronous work on a large library: a server hands the event loop back
    * here so the page it is part of can stream, and other requests run. With
@@ -64,7 +71,13 @@ export type InventoryWeb = {
   web: ConstellationData;
   /** The stock chain, most used first, whether or not it is drawn. */
   stock: StockItem[];
+  /** Count of eligible items omitted from the web by `maxItems`. */
+  omittedItems: number;
 };
+
+/** Default cap on drawn item nodes so multi-thousand-sample projects do not
+ *  stall SSR ForceAtlas2 or render an unreadable solid mass of nodes. */
+export const MAX_WEB_ITEMS = 250;
 
 /** An item in more than this share of the page's sets is stock chain: the
  *  gear every set carries, which would otherwise carry most of the ink. */
@@ -84,10 +97,59 @@ const ITEM_SIZE = { min: 2.5, max: 5.5 } as const;
 const FRAME_PX = 1000;
 const NOVERLAP_MARGIN_PX = 3;
 const FORCE_ITERATIONS = 300;
+const MIN_FORCE_ITERATIONS = 120;
 /** ForceAtlas2 runs in passes of this many iterations, a few tens of
  *  milliseconds each on the largest library, with `pause` between them. */
 const FORCE_PASS = 25;
 const NOVERLAP_ITERATIONS = 60;
+const MIN_NOVERLAP_ITERATIONS = 20;
+const NOVERLAP_PASS = 15;
+
+/** Bounded cross-request LRU cache of settled `[x, y]` positions keyed by the
+ *  exact SHA-256 hash of node ids, sizes, and edge weights. Raw inventory DB
+ *  reads remain fresh per request, so any scan change produces a new topology
+ *  hash and recomputes automatically. */
+const MAX_LAYOUT_CACHE_ENTRIES = 64;
+type LayoutPositions = readonly (readonly [number, number])[];
+const layoutCache = new Map<string, LayoutPositions>();
+const inFlightLayouts = new Map<string, Promise<LayoutPositions>>();
+
+/** Clears the in-process constellation layout cache (for tests). */
+export function clearInventoryWebLayoutCache(): void {
+  layoutCache.clear();
+  inFlightLayouts.clear();
+}
+
+function layoutCacheKey(
+  nodes: readonly ConstellationNode[],
+  edges: readonly ConstellationEdge[]
+): string {
+  const hash = createHash("sha256");
+  hash.update(String(nodes.length));
+  hash.update("\x1e");
+  for (const node of nodes) {
+    hash.update(node.id);
+    hash.update("\x1f");
+    hash.update(String(node.size));
+    hash.update("\x1e");
+  }
+  hash.update(String(edges.length));
+  hash.update("\x1e");
+  for (const [source, target, weight] of edges) {
+    hash.update(`${source}-${target}-${weight}\x1e`);
+  }
+  return hash.digest("hex");
+}
+
+function rememberLayout(key: string, positions: LayoutPositions): void {
+  if (layoutCache.has(key)) {
+    layoutCache.delete(key);
+  } else if (layoutCache.size >= MAX_LAYOUT_CACHE_ENTRIES) {
+    const oldest = layoutCache.keys().next().value;
+    if (oldest !== undefined) layoutCache.delete(oldest);
+  }
+  layoutCache.set(key, positions);
+}
 
 /** An item's rarity: 1 for an item one set uses, about 0.13 for one 190 sets
  *  use. It is both the edge's brightness and its pull in the layout, so a set
@@ -156,7 +218,13 @@ const round = (value: number) => Math.round(value * 10) / 10;
  */
 export async function inventoryWeb(
   { left, right, cables }: WebInput,
-  { minShared, stock, item, pause }: InventoryWebOptions
+  {
+    minShared,
+    stock,
+    item,
+    maxItems = MAX_WEB_ITEMS,
+    pause,
+  }: InventoryWebOptions
 ): Promise<InventoryWeb> {
   const sets = byFirst(left, (node) => node.id);
   const items = byFirst(right, (node) => node.id);
@@ -190,9 +258,31 @@ export async function inventoryWeb(
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     );
 
-  const drawnItem = (id: string) =>
+  const eligibleItem = (id: string) =>
     carried(id) > 0 && !folded(id) && (stock || !parked(id));
-  const drawnPairs = pairs.filter((pair) => drawnItem(pair.item));
+  const eligibleItemNodes = [...items.values()].filter((node) =>
+    eligibleItem(node.id)
+  );
+
+  let drawnItemIds: Set<string>;
+  let itemNodes: PatchNode[];
+  let omittedItems = 0;
+  if (maxItems > 0 && eligibleItemNodes.length > maxItems) {
+    const ranked = [...eligibleItemNodes].sort(
+      (a, b) =>
+        carried(b.id) - carried(a.id) ||
+        (a.label < b.label ? -1 : a.label > b.label ? 1 : 0) ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    );
+    drawnItemIds = new Set(ranked.slice(0, maxItems).map((node) => node.id));
+    itemNodes = eligibleItemNodes.filter((node) => drawnItemIds.has(node.id));
+    omittedItems = eligibleItemNodes.length - itemNodes.length;
+  } else {
+    drawnItemIds = new Set(eligibleItemNodes.map((node) => node.id));
+    itemNodes = eligibleItemNodes;
+  }
+
+  const drawnPairs = pairs.filter((pair) => drawnItemIds.has(pair.item));
 
   const own = new Map<string, number>();
   const kept = new Map<string, number>();
@@ -203,7 +293,6 @@ export async function inventoryWeb(
 
   const drawnSets = new Set(drawnPairs.map((pair) => pair.set));
   const setNodes = [...sets.values()].filter((node) => drawnSets.has(node.id));
-  const itemNodes = [...items.values()].filter((node) => drawnItem(node.id));
 
   const widest = Math.max(1, ...itemNodes.map((node) => carried(node.id)));
   const itemSize = (id: string) =>
@@ -276,10 +365,12 @@ export async function inventoryWeb(
       ]),
     },
     stock: stockItems,
+    omittedItems,
   };
 }
 
-/** Writes settled positions onto `nodes`, in pixels at the fitted zoom. */
+/** Writes settled positions onto `nodes`, in pixels at the fitted zoom,
+ *  reusing cached coordinates for identical graph topologies. */
 async function place(
   nodes: ConstellationNode[],
   edges: ConstellationEdge[],
@@ -287,6 +378,52 @@ async function place(
 ) {
   if (nodes.length === 0) return;
 
+  const cacheKey = layoutCacheKey(nodes, edges);
+  const cached = layoutCache.get(cacheKey);
+  if (cached) {
+    rememberLayout(cacheKey, cached);
+    applyPositions(nodes, cached);
+    return;
+  }
+
+  let pending = inFlightLayouts.get(cacheKey);
+  if (!pending) {
+    pending = computePositions(nodes, edges, pause).then((positions) => {
+      rememberLayout(cacheKey, positions);
+      return positions;
+    });
+    inFlightLayouts.set(cacheKey, pending);
+    try {
+      const positions = await pending;
+      applyPositions(nodes, positions);
+    } finally {
+      inFlightLayouts.delete(cacheKey);
+    }
+    return;
+  }
+
+  const positions = await pending;
+  applyPositions(nodes, positions);
+}
+
+function applyPositions(
+  nodes: ConstellationNode[],
+  positions: LayoutPositions
+): void {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const coords = positions[i];
+    if (!node || !coords) continue;
+    node.x = coords[0];
+    node.y = coords[1];
+  }
+}
+
+async function computePositions(
+  nodes: readonly ConstellationNode[],
+  edges: readonly ConstellationEdge[],
+  pause: (() => Promise<void>) | undefined
+): Promise<LayoutPositions> {
   const graph = new UndirectedGraph<
     { x: number; y: number; size: number },
     { weight: number }
@@ -299,6 +436,13 @@ async function place(
   }
 
   circular.assign(graph, { scale: 100 });
+  const forceIterations =
+    graph.order <= 200
+      ? FORCE_ITERATIONS
+      : Math.max(
+          MIN_FORCE_ITERATIONS,
+          Math.min(FORCE_ITERATIONS, Math.round(60_000 / graph.order))
+        );
   const settings = {
     ...forceAtlas2.inferSettings(graph),
     barnesHutOptimize: graph.order > 100,
@@ -309,10 +453,10 @@ async function place(
     gravity: 0.5,
     slowDown: 2,
   };
-  for (let done = 0; done < FORCE_ITERATIONS; done += FORCE_PASS) {
+  for (let done = 0; done < forceIterations; done += FORCE_PASS) {
     if (done > 0) await pause?.();
     forceAtlas2.assign(graph, {
-      iterations: Math.min(FORCE_PASS, FORCE_ITERATIONS - done),
+      iterations: Math.min(FORCE_PASS, forceIterations - done),
       getEdgeWeight: "weight",
       settings,
     });
@@ -336,15 +480,25 @@ async function place(
     y: (attributes.y - (minY + maxY) / 2) * scale,
   }));
 
-  noverlap.assign(graph, {
-    maxIterations: NOVERLAP_ITERATIONS,
-    settings: { margin: NOVERLAP_MARGIN_PX, ratio: 1 },
-  });
+  const noverlapIterations =
+    graph.order <= 200
+      ? NOVERLAP_ITERATIONS
+      : Math.max(
+          MIN_NOVERLAP_ITERATIONS,
+          Math.min(NOVERLAP_ITERATIONS, Math.round(12_000 / graph.order))
+        );
+  for (let done = 0; done < noverlapIterations; done += NOVERLAP_PASS) {
+    if (done > 0) await pause?.();
+    noverlap.assign(graph, {
+      maxIterations: Math.min(NOVERLAP_PASS, noverlapIterations - done),
+      settings: { margin: NOVERLAP_MARGIN_PX, ratio: 1 },
+    });
+  }
 
+  const positions: [number, number][] = new Array(nodes.length);
   graph.forEachNode((key, { x, y }) => {
-    const node = nodes[Number(key)];
-    if (!node) return;
-    node.x = round(x);
-    node.y = round(y);
+    const index = Number(key);
+    positions[index] = [round(x), round(y)];
   });
+  return positions;
 }

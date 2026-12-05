@@ -51,6 +51,10 @@ function useImagePath(id: number | null): string | null | undefined {
         if (!current) return;
         if (data) setFound({ id, path: data.assetPath });
         else if (response.status === 404) setFound({ id, path: null });
+      })
+      .catch(() => {
+        // Transient read failures leave the thumbnail unresolved rather than
+        // surfacing an unhandled rejection.
       });
     return () => {
       current = false;

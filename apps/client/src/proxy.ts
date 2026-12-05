@@ -1,3 +1,4 @@
+import { invalidateCachedInstance } from "@/lib/instance-cache";
 import { signInUrlFor } from "@/lib/next-path";
 import { parseId } from "@/lib/route-pattern";
 import { getProxySession, isSignedOut } from "@/lib/session";
@@ -6,6 +7,13 @@ import { NextRequest, NextResponse } from "next/server";
 
 /** The paths the API answers on this origin. */
 const API_PATH = /^\/(api|\.well-known)(\/|$)/;
+
+/**
+ * Sensitive routes that bypass the versionless in-process `session_data` cookie
+ * cache and verify against `/api/auth/get-session` directly so account
+ * disabling, demotion, or deletion takes effect immediately.
+ */
+const SENSITIVE_SESSION_PATH = /^\/(admin|settings\/instance)(\/|$)/;
 
 /** Extracts the first segment under `/project/:id` when it is a canonical id. */
 const PROJECT_PATH = /^\/project\/([^/]+)(?:\/|$)/;
@@ -36,7 +44,14 @@ function mergeSetCookiesIntoCookieHeader(
     const pair = header.split(";", 1)[0]?.trim();
     if (!pair) continue;
     const eq = pair.indexOf("=");
-    if (eq > 0) jar.set(pair.slice(0, eq), pair.slice(eq + 1));
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq);
+    const value = pair.slice(eq + 1);
+    if (value === "" || /;\s*max-age=0(?:\s*;|$)/i.test(header)) {
+      jar.delete(name);
+    } else {
+      jar.set(name, value);
+    }
   }
   return Array.from(jar, ([k, v]) => `${k}=${v}`).join("; ");
 }
@@ -68,6 +83,16 @@ function mergeSetCookiesIntoCookieHeader(
  */
 function forwardToApi(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
+  // Instance settings and branding mutations pass through this same-origin
+  // proxy, so clearing the process-wide instance snapshot here ensures the
+  // next server render sees updated branding and policy flags immediately.
+  if (
+    request.method !== "GET" &&
+    request.method !== "HEAD" &&
+    pathname.startsWith("/api/settings/instance")
+  ) {
+    invalidateCachedInstance();
+  }
   const headers = new Headers(request.headers);
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) headers.set("x-forwarded-for", forwarded);
@@ -87,19 +112,28 @@ function forwardToApi(request: NextRequest): NextResponse {
 export async function proxy(request: NextRequest) {
   if (API_PATH.test(request.nextUrl.pathname)) return forwardToApi(request);
 
-  const { session, setCookies } = await getProxySession(request.headers);
+  const bypassCookieCache = SENSITIVE_SESSION_PATH.test(
+    request.nextUrl.pathname
+  );
+  const { session, setCookies } = await getProxySession(request.headers, {
+    bypassCookieCache,
+  });
   if (isSignedOut(session)) {
     const { pathname, search } = request.nextUrl;
-    return NextResponse.redirect(
+    const response = NextResponse.redirect(
       new URL(signInUrlFor(pathname + search), request.url)
     );
+    for (const cookie of setCookies) {
+      response.headers.append("Set-Cookie", cookie);
+    }
+    return response;
   }
 
   const routeProjectId = projectIdFromPath(request.nextUrl.pathname);
   const projectSetCookie =
     routeProjectId !== null &&
     request.cookies.get("currentProject")?.value !== String(routeProjectId)
-      ? `currentProject=${routeProjectId}; Path=/`
+      ? `currentProject=${routeProjectId}; Path=/; SameSite=Lax`
       : null;
 
   const outgoingSetCookies = projectSetCookie

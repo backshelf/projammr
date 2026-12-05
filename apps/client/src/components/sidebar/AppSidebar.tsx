@@ -4,9 +4,8 @@ import { AppSidebarGroup } from "@/components/sidebar/AppSidebarGroup";
 import AppSidebarHeader from "@/components/sidebar/AppSidebarHeader";
 import { ResponsiveSidebar } from "@/components/sidebar/ResponsiveSidebar";
 import SignOutDropdownMenuItem from "@/components/sidebar/SignOutDropdownMenuItem";
-import { cachedSidebarProjectToday } from "@/components/sidebar/sidebar-reads";
 import { roleSatisfies } from "@/lib/roles";
-import { cachedShellData } from "@/lib/server-data";
+import { cachedProjectToday, cachedShellData } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { SETTINGS_HREF } from "@/lib/settings/href";
 import { imageUrl, initials } from "@/lib/utils";
@@ -64,7 +63,7 @@ export const AppSidebar = () => {
       <SidebarFooter className={"border-t border-rule/70"}>
         <SidebarMenu>
           <SidebarMenuItem className={"flex items-center gap-0.5"}>
-            <Suspense fallback={<SignedOutAccount />}>
+            <Suspense fallback={<SidebarAccountFallback />}>
               <SidebarAccount />
             </Suspense>
             <Tooltip>
@@ -99,9 +98,7 @@ async function SidebarProjects() {
 
   const canEdit =
     currentProject != null && roleSatisfies(currentProject.role, "editor");
-  const today = canEdit
-    ? await cachedSidebarProjectToday(currentProject.id)
-    : null;
+  const today = canEdit ? await cachedProjectToday(currentProject.id) : null;
   const unassignedCount =
     today && !isActionError(today) ? today.unassignedSets.total : 0;
 
@@ -118,6 +115,29 @@ async function SidebarGroups() {
   const { currentProject } = await cachedShellData();
 
   return <AppSidebarGroup project={currentProject ?? undefined} />;
+}
+
+function SidebarAccountFallback() {
+  return (
+    <div
+      data-slot="sidebar-account-fallback"
+      aria-hidden
+      className={
+        "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5"
+      }
+    >
+      <span
+        className={
+          "size-5 shrink-0 rounded-full border border-rule/70 bg-paper-sunk"
+        }
+      />
+      <span
+        className={
+          "h-2.5 w-20 max-w-full rounded-sm border border-rule/70 bg-paper-sunk"
+        }
+      />
+    </div>
+  );
 }
 
 function SignedOutAccount() {

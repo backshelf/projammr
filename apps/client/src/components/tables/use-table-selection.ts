@@ -8,6 +8,17 @@ import { type RefObject, useCallback, useMemo, useState } from "react";
 import type { DataTableProps } from "./generic-table-types";
 import { rowIdOf } from "./row-id";
 
+const EMPTY_ROW_SELECTION: Record<string, true> = {};
+
+function serializeParams(params: Record<string, string> | undefined): string {
+  if (!params) return "";
+  return Object.entries(params)
+    .filter(([, value]) => value !== "")
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+}
+
 type BulkBarProps<TData extends RowData, TChild = never> = Pick<
   DataTableProps<TData, TChild>,
   | "bulkStatuses"
@@ -69,10 +80,50 @@ export function useTableSelection<TData extends RowData, TChild = never>({
   // opening it. Leaving the mode or growing past the phone tier clears it.
   const [selectMode, setSelectMode] = useState(false);
 
+  const currentFilterParams = useMemo(() => {
+    const out: Record<string, string> = {};
+    if (globalFilter) out.q = globalFilter;
+    for (const [k, v] of Object.entries(columnFilters)) {
+      if (v) out[k] = v;
+    }
+    return out;
+  }, [globalFilter, columnFilters]);
+
+  const filterScopeKey = useMemo(
+    () =>
+      `${serializeParams(currentFilterParams)}|${serializeParams(scopeParams)}`,
+    [currentFilterParams, scopeParams]
+  );
+
+  // Reset cross-page "select all matching" and ticked rows whenever the active
+  // filter, search query, or scope changes so bulk actions never silently
+  // escalate to a broader or different filter scope.
+  const [lastFilterScopeKey, setLastFilterScopeKey] = useState(filterScopeKey);
+  const filterScopeChanged = filterScopeKey !== lastFilterScopeKey;
+  if (filterScopeChanged) {
+    setLastFilterScopeKey(filterScopeKey);
+    if (selectAllMatching) setSelectAllMatching(false);
+    if (Object.keys(rowSelection).length > 0) setRowSelection({});
+  }
+
+  const effectiveRowSelection = useMemo(
+    () => (filterScopeChanged ? EMPTY_ROW_SELECTION : rowSelection),
+    [filterScopeChanged, rowSelection]
+  );
+  const effectiveSelectAllMatching =
+    !filterScopeChanged &&
+    selectAllMatching &&
+    selectAllMatchingAllowed &&
+    rowCount > 0 &&
+    data.length > 0;
+  if (selectAllMatching && !effectiveSelectAllMatching && !filterScopeChanged) {
+    setSelectAllMatching(false);
+  }
+
   const [prunedFor, setPrunedFor] = useState(data);
   if (data !== prunedFor) {
     setPrunedFor(data);
-    if (Object.keys(rowSelection).length > 0) {
+    if (!filterScopeChanged && Object.keys(rowSelection).length > 0) {
       const present = new Set(data.map((r) => String(rowIdOf(r))));
       const pruned = Object.fromEntries(
         Object.entries(rowSelection).filter(([id]) => present.has(id))
@@ -100,18 +151,18 @@ export function useTableSelection<TData extends RowData, TChild = never>({
 
   const selectedIds = useMemo(
     () =>
-      Object.entries(rowSelection)
+      Object.entries(effectiveRowSelection)
         .filter(([, v]) => v)
         .map(([id]) => Number(id)),
-    [rowSelection]
+    [effectiveRowSelection]
   );
 
   const allLoadedSelected = useMemo(
     () =>
       enableSelection &&
       data.length > 0 &&
-      data.every((row) => Boolean(rowSelection[String(rowIdOf(row))])),
-    [enableSelection, data, rowSelection]
+      data.every((row) => Boolean(effectiveRowSelection[String(rowIdOf(row))])),
+    [enableSelection, data, effectiveRowSelection]
   );
 
   // Offering "select all N" only makes sense when the filter matches more rows
@@ -124,21 +175,12 @@ export function useTableSelection<TData extends RowData, TChild = never>({
     allLoadedSelected &&
     rowCount > data.length;
 
-  const currentFilterParams = useMemo(() => {
-    const out: Record<string, string> = {};
-    if (globalFilter) out.q = globalFilter;
-    for (const [k, v] of Object.entries(columnFilters)) {
-      if (v) out[k] = v;
-    }
-    return out;
-  }, [globalFilter, columnFilters]);
-
   const bulkSelection = useMemo(
     (): BulkSelection =>
-      selectAllMatching
+      effectiveSelectAllMatching
         ? { all: true, ...currentFilterParams, ...scopeParams }
         : { ids: selectedIds },
-    [selectAllMatching, currentFilterParams, scopeParams, selectedIds]
+    [effectiveSelectAllMatching, currentFilterParams, scopeParams, selectedIds]
   );
 
   const clearSelection = useCallback(() => {
@@ -213,14 +255,14 @@ export function useTableSelection<TData extends RowData, TChild = never>({
   const state = useMemo(
     () => ({
       selectedIds,
-      selectAllMatching,
+      selectAllMatching: effectiveSelectAllMatching,
       canSelectAllMatching,
       bulkSelection,
       selectMode,
     }),
     [
       selectedIds,
-      selectAllMatching,
+      effectiveSelectAllMatching,
       canSelectAllMatching,
       bulkSelection,
       selectMode,
@@ -228,9 +270,9 @@ export function useTableSelection<TData extends RowData, TChild = never>({
   );
 
   return {
-    rowSelection,
+    rowSelection: effectiveRowSelection,
     onRowSelectionChange,
-    selectAllMatching,
+    selectAllMatching: effectiveSelectAllMatching,
     setSelectAllMatching,
     selectedIds,
     allLoadedSelected,

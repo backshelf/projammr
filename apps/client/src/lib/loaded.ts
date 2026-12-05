@@ -3,15 +3,18 @@ import {
   isNotFound,
   type ActionError,
 } from "@workspace/api/lib/action-result";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 /**
- * Unwraps a critical read. A missing or forbidden row renders the segment's
- * not-found state; any other failure throws to its error boundary, which can
- * retry. Neither call returns.
+ * Unwraps a critical read. An unauthorized response routes through
+ * `/auth/recover` so any stale versionless `session_data` cookie is cleared
+ * against the live API before landing on `/sign-in`; a missing or forbidden
+ * row renders the segment's not-found state; any other failure throws to its
+ * error boundary, which can retry. Neither call returns.
  */
 export function loaded<T>(result: T | ActionError): T {
   if (!isActionError(result)) return result;
+  if (result.status === 401) redirect("/auth/recover");
   if (isNotFound(result)) notFound();
   throw new Error(result.error);
 }

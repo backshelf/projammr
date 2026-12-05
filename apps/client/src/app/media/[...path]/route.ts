@@ -1,3 +1,4 @@
+import { buildSafeProxyTarget, STATIC_MEDIA_CSP } from "@/lib/proxy-target";
 import { serverApiBaseUrl } from "@workspace/api/lib/api-base-url";
 import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
@@ -15,19 +16,27 @@ async function proxy(
   path: string[],
   method: "GET" | "HEAD"
 ) {
-  const target = new URL(
-    `${serverApiBaseUrl}/static/${path.map(encodeURIComponent).join("/")}`
-  );
+  const target = buildSafeProxyTarget(serverApiBaseUrl, "/static/", path);
+  if (!target) {
+    return new Response("Invalid media path", { status: 400 });
+  }
   if (request.nextUrl.searchParams.has("download")) {
     target.searchParams.set("download", "");
   }
   const width = request.nextUrl.searchParams.get("w");
   if (width) target.searchParams.set("w", width);
+  const format = request.nextUrl.searchParams.get("format");
+  if (format) target.searchParams.set("format", format);
 
   const forwardHeaders = new Headers();
   const cookie = (await headers()).get("cookie");
   if (cookie) forwardHeaders.set("cookie", cookie);
-  for (const header of ["range", "if-none-match", "if-modified-since"]) {
+  for (const header of [
+    "range",
+    "if-none-match",
+    "if-modified-since",
+    "x-forwarded-for",
+  ]) {
     const value = request.headers.get(header);
     if (value) forwardHeaders.set(header, value);
   }
@@ -48,9 +57,13 @@ async function proxy(
     "cache-control",
     "etag",
     "last-modified",
+    "content-security-policy",
   ]) {
     const value = upstream.headers.get(header);
     if (value) responseHeaders.set(header, value);
+  }
+  if (!responseHeaders.has("content-security-policy")) {
+    responseHeaders.set("content-security-policy", STATIC_MEDIA_CSP);
   }
 
   return new Response(method === "HEAD" ? null : upstream.body, {

@@ -101,15 +101,17 @@ describe("createSaveQueue", () => {
     });
   });
 
-  it("creates nothing for a draft that only toggles lyrics mode", async () => {
+  it("creates nothing and stays in draft state when a blank draft only toggles lyrics mode", async () => {
     const deps = makeDeps();
     const queue = createSaveQueue(null, {}, deps);
 
     queue.queue({ lyricsMode: true }, 0);
+    expect(queue.state).toBe("draft");
     await queue.flush();
 
     expect(deps.create).not.toHaveBeenCalled();
     expect(queue.identity).toBeNull();
+    expect(queue.state).toBe("draft");
   });
 
   it("follows an in-flight save with exactly one more, however many changes land", async () => {
@@ -213,5 +215,17 @@ describe("createSaveQueue", () => {
     });
     expect(queue.identity).toEqual({ id: 9, version: 1 });
     expect(queue.state).toBe("saved");
+  });
+
+  it("cancels queued edits so unmount settle never patches a deleted note", async () => {
+    const deps = makeDeps();
+    deps.save.mockResolvedValue(ok(note(5, 2)));
+    const queue = createSaveQueue({ id: 5, version: 1 }, {}, deps);
+
+    queue.queue({ body: body("stale edit") }, 1500);
+    queue.cancel();
+    await queue.settle();
+
+    expect(deps.save).not.toHaveBeenCalled();
   });
 });

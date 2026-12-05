@@ -75,6 +75,13 @@ const METADATA_LOADERS = {
 export const getMusicPlayerMetadata = async (
   input: Pick<MusicPlayerMetadata, "ownerType" | "ownerId">
 ): Promise<MusicPlayerMetadata | undefined> => {
+  if (
+    !Object.hasOwn(METADATA_LOADERS, input.ownerType) ||
+    !Number.isSafeInteger(input.ownerId) ||
+    input.ownerId <= 0
+  ) {
+    return;
+  }
   const fields = await METADATA_LOADERS[input.ownerType](input.ownerId);
   if (!fields) return;
   return { ...fields, ownerType: input.ownerType, ownerId: input.ownerId };

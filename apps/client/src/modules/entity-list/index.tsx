@@ -26,11 +26,7 @@ import {
   cachedSavedViews,
   cachedStatuses,
 } from "@/lib/server-data";
-import {
-  serializeVisibility,
-  TABLE_PARAM,
-  type TableSearchParams,
-} from "@/lib/table-params";
+import { TABLE_PARAM, type TableSearchParams } from "@/lib/table-params";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { listBody, type ListScope } from "@/modules/entity-list/body";
 import { archivedListCopy, listCopy } from "@/modules/entity-list/copy";
@@ -43,7 +39,6 @@ import type { RouteSearchParams } from "@/modules/route-module";
 import { Plus } from "@backshelf/icons";
 import type { TableEntityKind, TracksPageQuery } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import type { SettingsValues } from "@workspace/settings";
 import { Button } from "@workspace/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
@@ -109,16 +104,22 @@ export default async function EntityList<K extends TableEntityKind>({
     if (target && target !== plainListTarget) redirect(target);
   }
 
-  const projectResult = await cachedProject(projectId);
+  const [projectResult, settings] = await Promise.all([
+    cachedProject(projectId),
+    cachedEffectiveSettings(projectId),
+  ]);
   const project = loaded(projectResult);
 
   // The head paints as soon as the project resolves; the table's own fetches
-  // stream in behind the boundary below.
+  // stream in behind the boundary below. Board columns fetch their own pages
+  // per status on the client, so skip the paginated list query in board mode.
+  const view = showsBoard && query.view === "board" ? "board" : "list";
   const archived = scope === "archived" ? ("only" as const) : undefined;
-  const rowsPerLoad = (await cachedEffectiveSettings(projectId)).values[
-    "tables.rowsPerLoad"
-  ];
-  const pagePromise = config.loadPage(projectId, query, archived, rowsPerLoad);
+  const rowsPerLoad = settings.values["tables.rowsPerLoad"];
+  const pagePromise =
+    view === "board"
+      ? undefined
+      : config.loadPage(projectId, query, archived, rowsPerLoad);
   const archivedCountPromise = archived
     ? config.archived?.count(projectId)
     : undefined;
@@ -141,7 +142,6 @@ export default async function EntityList<K extends TableEntityKind>({
   const newHref = entity.newRoute
     ? hrefFromParsedRoute(entity.newRoute, projectId)
     : undefined;
-  const view = showsBoard && query.view === "board" ? "board" : "list";
   const newButton = newHref && (
     <Button size="lg" asChild>
       <AppLink href={newHref}>
@@ -164,15 +164,19 @@ export default async function EntityList<K extends TableEntityKind>({
         crumbs={<Breadcrumbs crumbs={crumbs} />}
         title={headCopy.title}
         lede={
-          <Suspense fallback={headCopy.lede}>
-            <EntityListLede
-              kind={kind}
-              config={config}
-              scope={scope}
-              projectName={project.name}
-              pagePromise={pagePromise}
-            />
-          </Suspense>
+          pagePromise ? (
+            <Suspense fallback={headCopy.lede}>
+              <EntityListLede
+                kind={kind}
+                config={config}
+                scope={scope}
+                projectName={project.name}
+                pagePromise={pagePromise}
+              />
+            </Suspense>
+          ) : (
+            headCopy.lede
+          )
         }
         action={
           archived ? undefined : entity.hasStatus || archivedLink ? (
@@ -247,7 +251,7 @@ export async function defaultViewTarget<K extends TableEntityKind>(
 
   const { query, view } = savedView
     ? { query: savedView.config.query, view: "list" as const }
-    : perKindDefaultQuery(kind, values);
+    : config.defaultQuery(values);
   // The archived scope only ever renders a table (`body.ts`'s `listBody`
   // ignores `view` there), so a board default must never reach its URL —
   // that view mode would be permanently unreachable and unfixable by any
@@ -255,7 +259,11 @@ export async function defaultViewTarget<K extends TableEntityKind>(
   const resolvedView = scope === "archived" ? "list" : view;
 
   const params = new URLSearchParams(defaultViewQuery(query, resolvedView));
-  if (scope === "live" && values["tables.archived"] !== "hide") {
+  if (
+    scope === "live" &&
+    config.archived != null &&
+    values["tables.archived"] !== "hide"
+  ) {
     params.set(TABLE_PARAM.archived, values["tables.archived"]);
   }
   if (peek) params.set(PEEK_PARAM, peek);
@@ -272,58 +280,6 @@ async function defaultSavedViewOf(
 ) {
   const result = await cachedSavedViews(projectId, kind);
   return isActionError(result) ? undefined : result.find((v) => v.id === id);
-}
-
-/** One kind's default query, from its own columns/sort/grouping settings,
- *  spelled exactly as the URL does: `serializeVisibility`'s `cols=`, the
- *  sort setting's own `id.asc`/`id.desc` string and the grouping setting's
- *  own column id, unchanged. Sessions have no board, so their view is
- *  always list. */
-function perKindDefaultQuery(
-  kind: TableEntityKind,
-  values: SettingsValues
-): { query: string; view: "list" | "board" } {
-  const params = new URLSearchParams();
-  const build = (
-    columns: Record<string, boolean>,
-    sort: string,
-    grouping: string
-  ) => {
-    const visibility = serializeVisibility(columns);
-    if (visibility) params.set(TABLE_PARAM.visibility, visibility);
-    if (sort) params.set(TABLE_PARAM.sort, sort);
-    if (grouping) params.set(TABLE_PARAM.grouping, grouping);
-    return params.toString();
-  };
-  switch (kind) {
-    case "track":
-      return {
-        query: build(
-          values["tables.trackColumns"],
-          values["tables.trackSort"],
-          values["tables.trackGrouping"]
-        ),
-        view: values["tables.trackView"],
-      };
-    case "collection":
-      return {
-        query: build(
-          values["tables.collectionColumns"],
-          values["tables.collectionSort"],
-          values["tables.collectionGrouping"]
-        ),
-        view: values["tables.collectionView"],
-      };
-    case "session":
-      return {
-        query: build(
-          values["tables.sessionColumns"],
-          values["tables.sessionSort"],
-          values["tables.sessionGrouping"]
-        ),
-        view: "list",
-      };
-  }
 }
 
 /** The quiet "{N} archived" link to a kind's archived page; nothing while
@@ -388,7 +344,7 @@ async function EntityListBody<K extends TableEntityKind>({
   view: "list" | "board";
   projectId: number;
   query: TableSearchParams;
-  pagePromise: ReturnType<PageLoader[K]>;
+  pagePromise: ReturnType<PageLoader[K]> | undefined;
   archivedCountPromise: Promise<number> | undefined;
   empty: string;
 }) {
@@ -408,8 +364,15 @@ async function EntityListBody<K extends TableEntityKind>({
       </Arrive>
     );
   }
-  if (body === "board") {
-    return <EntityListBoard kind={kind} projectId={projectId} query={query} />;
+  if (body === "board" || !pagePromise) {
+    return (
+      <EntityListBoard
+        kind={kind}
+        config={config}
+        projectId={projectId}
+        query={query}
+      />
+    );
   }
   return (
     <EntityListTable
@@ -426,14 +389,35 @@ async function EntityListBody<K extends TableEntityKind>({
  *  out the keys it reads. */
 async function EntityListBoard<K extends TableEntityKind>({
   kind,
+  config,
   projectId,
   query,
 }: {
   kind: K;
+  config: EntityListConfig<K>;
   projectId: number;
   query: TableSearchParams;
 }) {
-  const statuses = loaded(await cachedStatuses(projectId));
+  const [
+    statusesResult,
+    labelsResult,
+    savedViewsResult,
+    scope,
+    levelsResult,
+    relationTypesResult,
+    customFields,
+    meResult,
+  ] = await Promise.all([
+    cachedStatuses(projectId),
+    cachedLabels(projectId),
+    cachedSavedViews(projectId, kind),
+    config.loadScope(projectId),
+    cachedPriorityLevels(projectId),
+    config.hasRelations ? cachedRelationTypes(projectId) : undefined,
+    cachedCustomFields(projectId, entityModule(kind).customFieldKind),
+    cachedMe(),
+  ]);
+  const statuses = loaded(statusesResult);
   return (
     <Arrive>
       <EntityBoard
@@ -441,6 +425,20 @@ async function EntityListBoard<K extends TableEntityKind>({
         projectId={projectId}
         statuses={statuses}
         filters={query}
+        projectLabels={isActionError(labelsResult) ? [] : labelsResult}
+        priorityLevels={isActionError(levelsResult) ? [] : levelsResult}
+        relationTypes={
+          relationTypesResult === undefined ||
+          isActionError(relationTypesResult)
+            ? undefined
+            : relationTypesResult
+        }
+        customFields={customFields}
+        savedViews={
+          isActionError(savedViewsResult) ? undefined : savedViewsResult
+        }
+        me={isActionError(meResult) ? "" : meResult.id}
+        scope={scope}
       />
     </Arrive>
   );
@@ -477,7 +475,7 @@ async function EntityListTable<K extends TableEntityKind>({
     config.loadScope(projectId),
     entityModule(kind).hasStatus ? cachedStatuses(projectId) : undefined,
     cachedPriorityLevels(projectId),
-    kind === "track" ? cachedRelationTypes(projectId) : undefined,
+    config.hasRelations ? cachedRelationTypes(projectId) : undefined,
     cachedCustomFields(projectId, entityModule(kind).customFieldKind),
     cachedMe(),
   ]);

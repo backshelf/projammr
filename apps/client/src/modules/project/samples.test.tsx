@@ -40,6 +40,9 @@ mock.module("next/navigation", () => ({
   notFound: () => {
     throw new Error("notFound");
   },
+  redirect: () => {
+    throw new Error("redirect");
+  },
   useRouter: () => ({ replace: mock() }),
   usePathname: () => "/project/7/samples",
   useSearchParams: () => new URLSearchParams(),

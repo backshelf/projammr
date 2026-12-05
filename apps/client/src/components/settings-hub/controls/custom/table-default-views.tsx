@@ -46,14 +46,19 @@ function useProjectSavedViews(
           params: { path: { id: String(projectId) }, query: { kind: id } },
         })
       )
-    ).then((results) => {
-      if (!current) return;
-      const views: Partial<Record<SavedViewKind, SavedView[]>> = {};
-      results.forEach(({ data }, i) => {
-        if (data) views[KINDS[i]!.id] = data;
+    )
+      .then((results) => {
+        if (!current) return;
+        const views: Partial<Record<SavedViewKind, SavedView[]>> = {};
+        results.forEach(({ data }, i) => {
+          if (data) views[KINDS[i]!.id] = data;
+        });
+        setFound({ projectId, views });
+      })
+      .catch(() => {
+        // Ignore transient network failures so they do not become unhandled
+        // rejections; raw ids remain visible until a later read succeeds.
       });
-      setFound({ projectId, views });
-    });
     return () => {
       current = false;
     };

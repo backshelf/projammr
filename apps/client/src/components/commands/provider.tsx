@@ -228,7 +228,7 @@ function createRegistryCore(
     },
     run(id) {
       const command = byId.get(id);
-      if (command) run(command, 1);
+      if (command && available(command)) run(command, 1);
     },
   };
 }

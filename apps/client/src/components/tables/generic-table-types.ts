@@ -52,9 +52,13 @@ export type TableAction<TData> = {
 /**
  * App-level editability config for a column: the field kind that parses,
  * formats and enters its cells, and that kind's config. A `status` column
- * needs `statuses`; a `select` column needs `options`.
+ * needs `statuses`; a `select` column needs `options`. Set `saveAs` when a
+ * column writes to a different row/API field than its column/sort id.
  */
-export type EditableCellConfig = { type: FieldKindName } & FieldConfig;
+export type EditableCellConfig = {
+  type: FieldKindName;
+  saveAs?: string;
+} & FieldConfig;
 
 /** Saved-views wiring for the toolbar picker. */
 export type SavedViewsConfig = {

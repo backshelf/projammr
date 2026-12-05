@@ -146,11 +146,21 @@ export function useEntityForm<
    * goes back to the page it was opened from.
    */
   onStay?: () => void;
+  /** Runs after a successful creation (for example refreshing shell chrome). */
+  onCreated?: (result: R) => void;
 }): {
   form: UseFormReturn<TRaw, unknown, TOut>;
   onSubmit: (data: TOut) => Promise<void>;
 } {
-  const { fields, defaultValues, submit, created, createdHref, onStay } = props;
+  const {
+    fields,
+    defaultValues,
+    submit,
+    created,
+    createdHref,
+    onStay,
+    onCreated,
+  } = props;
   const router = useRouter();
   const { afterCreate } = useShellPolicy();
   const form = useForm<TRaw, unknown, TOut>({
@@ -182,6 +192,7 @@ export function useEntityForm<
     if (afterCreate === "open") {
       toast.success(created(record));
       router.push(href);
+      onCreated?.(record);
       return;
     }
 
@@ -191,10 +202,12 @@ export function useEntityForm<
     if (afterCreate === "stay") {
       if (onStay) onStay();
       else router.back();
+      onCreated?.(record);
       return;
     }
     form.reset(defaultValues);
     setEmptied((count) => count + 1);
+    onCreated?.(record);
   };
 
   return { form, onSubmit };
@@ -309,7 +322,7 @@ function specKey<T extends FieldValues>(spec: FieldSpec<T>): string {
   }
 }
 
-function disclosureHasError<T extends FieldValues>(
+export function disclosureHasError<T extends FieldValues>(
   fields: FieldSpec<T>[],
   errors: Record<string, unknown>
 ): boolean {
@@ -317,7 +330,12 @@ function disclosureHasError<T extends FieldValues>(
     if (spec.kind === "pair" || spec.kind === "disclosure") {
       return disclosureHasError(spec.fields, errors);
     }
-    if (spec.kind === "custom") return false;
+    if (spec.kind === "custom") {
+      return (
+        errors[spec.key] != null ||
+        Object.keys(errors).some((key) => key.startsWith(`${spec.key}.`))
+      );
+    }
     return errors[spec.name as string] != null;
   });
 }

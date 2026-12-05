@@ -77,10 +77,11 @@ type GridItem<TData extends RowData> =
  * page that embeds the table without one) every row mounts instead,
  * unwindowed, and the load-more sentinel never fires.
  */
-export function GridSections<
-  TData extends RowData,
-  TChild = never,
->(): ReactNode {
+export function GridSections<TData extends RowData, TChild = never>({
+  flexExtraWidth = 0,
+}: {
+  flexExtraWidth?: number;
+} = {}): ReactNode {
   const {
     table,
     sections,
@@ -289,6 +290,7 @@ export function GridSections<
         settling={settlingRowIds?.has(row.id) ?? false}
         selected={selected}
         selectedIds={selected ? selectedIds : NO_SELECTED_IDS}
+        flexExtraWidth={flexExtraWidth}
         menuRequest={
           isTopLevel && rowId != null && menuRequest?.rowId === rowId
             ? menuRequest

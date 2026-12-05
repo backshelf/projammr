@@ -44,7 +44,7 @@ export function SetFieldPopover({
   const [error, setError] = useState<string | null>(null);
   const id = useId();
 
-  const field = fields.find((f) => String(f.id) === fieldId);
+  const field = fields.find((f) => String(f.id) === fieldId) ?? fields[0];
   const config = field && kindForField(field);
   const kind = config && fieldKind(config.type);
   const Input = kind?.DraftInput;
@@ -85,7 +85,7 @@ export function SetFieldPopover({
               Field
             </Label>
             <Select
-              value={fieldId}
+              value={field ? String(field.id) : ""}
               items={fields.map((f) => ({
                 value: String(f.id),
                 label: f.name,

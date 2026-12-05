@@ -23,15 +23,15 @@ describe("planCollectionOp", () => {
     ).toEqual([{ kind: "add", collectionId: 3, trackId: 7 }]);
   });
 
-  it("moves by removing from source then adding to target", () => {
+  it("moves by adding to target before removing from source so a failed add never orphans the track", () => {
     expect(
       planCollectionOp(
         { verb: "move", trackId: 7, trackTitle: "t", fromCollectionId: 2 },
         3
       )
     ).toEqual([
-      { kind: "remove", collectionId: 2, trackId: 7 },
       { kind: "add", collectionId: 3, trackId: 7 },
+      { kind: "remove", collectionId: 2, trackId: 7 },
     ]);
   });
 

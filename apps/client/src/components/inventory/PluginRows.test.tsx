@@ -203,4 +203,17 @@ describe("PluginRows", () => {
       rowLinks().filter((link) => link.getAttribute("aria-current") === "true")
     ).toHaveLength(0);
   });
+
+  test("exposes title tooltips on truncated device and session names", () => {
+    renderPage({
+      expanded: { device: "Wobbleforge", sessions: PLUGIN_SESSIONS },
+    });
+
+    expect(screen.getByText("Wobbleforge").getAttribute("title")).toBe(
+      "Wobbleforge"
+    );
+    expect(screen.getByText("Invented Set A").getAttribute("title")).toBe(
+      "Invented Set A"
+    );
+  });
 });

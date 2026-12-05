@@ -127,6 +127,7 @@ function PluginRow({
       >
         <RowMain>
           <RowTitle
+            title={plugin.name}
             className={
               plugin.origin === "builtin" ? "text-ink-soft" : undefined
             }
@@ -182,7 +183,7 @@ function PluginSessionRows({
           className="pl-8"
         >
           <RowMain>
-            <RowTitle>{session.name}</RowTitle>
+            <RowTitle title={session.name}>{session.name}</RowTitle>
             <RowMeta>
               on {session.onTracks.join(", ")}
               {session.trackTitle && ` · ${session.trackTitle}`}

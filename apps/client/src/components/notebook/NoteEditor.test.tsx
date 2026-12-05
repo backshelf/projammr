@@ -21,9 +21,11 @@ mock.module("next/navigation", () => ({
 mock.module("next/dynamic", () => ({
   default: () => () => null,
 }));
+const deleteNote = mock(async () => ({ ok: true }));
+const unlinkNote = mock(async () => ({ ok: true }));
 mock.module("@/actions/notes", () => ({
-  deleteNote: mock(),
-  unlinkNote: mock(),
+  deleteNote,
+  unlinkNote,
 }));
 mock.module("@/components/notebook/copy-note-text", () => ({ copyNoteText }));
 mock.module("@/components/notebook/LinkNoteDialog", () => ({
@@ -40,9 +42,11 @@ mock.module("@/components/navigation/AppLink", () => ({
     <a {...props}>{children}</a>
   ),
 }));
+const createNoteClient = mock();
+const saveNoteClient = mock();
 mock.module("@/lib/notes-client", () => ({
-  createNoteClient: mock(),
-  saveNoteClient: mock(),
+  createNoteClient,
+  saveNoteClient,
 }));
 mock.module("@/lib/settings/provider", () => ({
   useSetting: () => "plain",
@@ -96,6 +100,9 @@ afterEach(() => {
   mobile = false;
   copyNoteText.mockClear();
   linkDialogOpen.mockClear();
+  deleteNote.mockClear();
+  createNoteClient.mockReset();
+  saveNoteClient.mockReset();
 });
 
 describe("NoteEditor keys", () => {
@@ -156,5 +163,82 @@ describe("NoteEditor keys", () => {
     expect(screen.getByRole("button", { name: "Link to track" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("shows a Retry button on save error, guards beforeunload, and skips unmount save after delete", async () => {
+    saveNoteClient.mockResolvedValueOnce({
+      error: { error: "down" },
+      response: new Response(null, { status: 500 }),
+    });
+    saveNoteClient.mockResolvedValueOnce({
+      data: detail(),
+      response: new Response(null, { status: 200 }),
+    });
+
+    mobile = true;
+    const view = render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="notebook"
+          note={detail()}
+          layout={({ status, menu, editor }) => (
+            <div>
+              {status}
+              {menu}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    });
+
+    // Error state renders an explicit Retry button and blocks beforeunload.
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    // Clicking Retry re-submits and succeeds, clearing the beforeunload guard.
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(saveNoteClient).toHaveBeenCalledTimes(2);
+    const unloadAfterSave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unloadAfterSave);
+    expect(unloadAfterSave.defaultPrevented).toBe(false);
+
+    // Queue another failing save, then delete the note and unmount — no stale PATCH.
+    saveNoteClient.mockResolvedValueOnce({
+      error: { error: "down" },
+      response: new Response(null, { status: 500 }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    });
+    expect(saveNoteClient).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+    const confirmDelete = screen
+      .getAllByRole("button", { name: "Delete" })
+      .at(-1)!;
+    await act(async () => {
+      fireEvent.click(confirmDelete);
+    });
+    expect(deleteNote).toHaveBeenCalledWith(7);
+
+    view.unmount();
+    expect(saveNoteClient).toHaveBeenCalledTimes(3);
   });
 });

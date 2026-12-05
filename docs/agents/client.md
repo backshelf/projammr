@@ -127,9 +127,9 @@ devices/page.tsx                  One `HubPage` each; Instance is `notFound()` f
                                   renders CenteredPageShell inShell inside the layout below, so TopStrip and the
                                   role provider stay mounted.
 (app)/project/[projectId]/layout.tsx
-                                  parseId(projectId) → notFound() on a non-canonical id → loaded() → cachedEffectiveSettings(project.id)
-                                  (after `loaded`, so a non-member 404s before the read; read together with
-                                  `cachedPolicies(project.id)` and `viewerFormat(project.id)`) → ProjectProvider {id,name,role} >
+                                  parseId(projectId) → notFound() on a non-canonical id → fires `cachedProject(id)`,
+                                  `cachedEffectiveSettings(id)`, `cachedPolicies(id)` and `viewerFormat(id)` in parallel,
+                                  then `loaded(projectResult)` (a non-member 404s before rendering children) → ProjectProvider {id,name,role} >
                                   SettingsProvider projectId (nested; see Settings) > PoliciesProvider >
                                   SettingsFormatProvider (both rebuild from the nested store, so a project's format and
                                   playback conventions reach everything under the project);
@@ -182,7 +182,7 @@ manifest.ts, icon.tsx, apple-icon.tsx, icon-ids.ts, logo-image.tsx
                                   PWA manifest + icons (`/icon/default`, `/icon/maskable` at 512px, `/icon/small`
                                   at 192px, 180px apple icon) drawn with logoImage() (its mark is logoMark(size, fill),
                                   also the poster's) from @workspace/ui/lib/logo-paths; `ICONS` in icon-ids.ts (id, size, purpose) feeds
-                                  both the manifest and the icon route. Shortcuts: Projects (`/`) and Notes
+                                  both the manifest and the icon route. Shortcuts: Projects (`/projects`) and Notes
                                   (`/notes`), each with the 192px icon. The splash is the brand's background
                                   colour, and an uploaded icon or logo is drawn on it; the generated mark sits on
                                   PAPER_DARK (the colour's default); `appleWebApp.statusBarStyle` is `default` (gotcha 22);
@@ -362,9 +362,8 @@ ids when the selection names them, `undefined` when it stands for every row matc
 
 Consumers read the registry instead of naming a kind's four literals by hand: `components/uploads/drop-prompt.ts`'s
 `dropPromptFor` indexes `ENTITIES[attachTo].dropPrompt` (`ENTITIES.project.dropPrompt` when `attachTo` is
-undefined); `components/command-palette/CommandPalette.tsx`'s `kindLabel` capitalises `entityModule(kind).nouns
-.singular` for a search result that is neither a comment nor an asset (those two keep their own labels, since a
-comment and an asset are not entity kinds); `components/command-palette/action-context.ts`'s `resultHref` reads
+undefined); `components/command-palette/SearchRows.tsx`'s `searchKindLabel` capitalises `entityModule(kind).nouns
+.singular` for entity search results (`collection`, `track`, `session`) while keeping non-entity labels (`Repo`, `Commit`, `Plugin`, `Sample`, `Comment`, `Asset`); `components/command-palette/result-href.ts`'s `resultHref` (re-exported by `action-context.ts`) reads
 `ENTITIES[result.type].pageRoute(result.id, {})` for the same three kinds, and sends an asset to the project's
 Assets pane in the settings hub; `lib/utils.ts`'s `createBreadcrumbs` walks `["collection", "track", "session"]`, calling
 `entityModule(kind).labelOf` and `.pageRoute` for whichever of the three rows it was given, and building up
@@ -2057,14 +2056,14 @@ Next 16 requires that in a client component; a new `CommandPalette` prop flows t
 publishes `recents` into the command registry's context through `commands/provider.tsx`'s
 `usePublishCommandContext` (withdrawn on unmount), so `ActionContext.canEdit`/`routeTrack` come from the same
 data the palette renders with. `CommandPaletteRecents`
-(async RSC) passes the cookie project's lightweight summaries (collections, tracks with studio meta + `collectionTitle`, sessions, repos, statuses), the viewer's decrypted personal `NoteSummary[]`, sibling `MyProject[]`, `canEdit` (editor+, from `cachedProject`'s role — the palette mounts above `ProjectProvider`, so `useProjectRole()` is `null` there), `allTracks` (`{ id, title, archived }` for every track), and `settings` (`settings-results.ts`'s `settingResults({ isAdmin, project })`). `CommandPaletteMount` slices recents for the empty state under `useShellPolicy()` while keeping the full summary lists attached for `0ms` local search (`local-search.ts`). `CommandPalette({ recents, settings })` guards with `should-render-palette.ts` `shouldRenderPalette(projectId, route)`; renders a single-row scope filter bar (`SearchScopeBar`: `All · Collections · Tracks · Studio · Notes & Comments · Commands & Settings`, cycled with `Tab`/`Shift+Tab`), merges `0ms` local hits (`searchLocalIndex`) with `100ms`-debounced server deep search (`useSearch`, `limit = 50`) in strict group priority (`Collections > Tracks > Studio > Comments & Notebook > Commands & Settings > Switch project`), caps each group at `5` in `All` with `"Show all N"` expansion, replaces legacy `ArtSwatch` squares with `RecordSleeve` (`28px` cover sleeves) + `SearchIconSlot`, and offers one-click/`⌘↵` playback on playable collections and tracks (`SearchRows.tsx` `PlayableRow` places the bare Play button outside `[role="option"]`). Settings search (`settings-hub/search.ts` `scoreSettings`/`searchSettings`, shared with `HubSearch`) ranks `label > keywords > group > description` via `lib/search-scoring.ts` `scoreMultiField`. Query order: pending collection op →
+(async RSC) passes the cookie project's lightweight summaries (collections, tracks with studio meta + `collectionTitle`, sessions, repos, statuses), the viewer's decrypted personal `NoteSummary[]`, sibling `MyProject[]`, `canEdit` (editor+, from `cachedProject`'s role — the palette mounts above `ProjectProvider`, so `useProjectRole()` is `null` there), `allTracks` (`{ id, title, archived }` for every track), and `settings` (`settings-results.ts`'s `settingResults({ isAdmin, project })`). `CommandPaletteMount` slices recents for the empty state under `useShellPolicy()` while keeping the full summary lists attached for `0ms` local search (`local-search.ts`). `CommandPalette({ recents, settings })` orchestrates state, search hooks, keyboard handlers, and mode views (`PaletteEmptyView.tsx`, `PaletteSubModes.tsx`, `PaletteSearchResults.tsx`, with shared helpers/types in `palette-types.ts`); guards with `should-render-palette.ts` `shouldRenderPalette(projectId, route)`; renders a single-row scope filter bar (`SearchScopeBar`: `All · Collections · Tracks · Studio · Notes & Comments · Commands & Settings`, cycled with `Tab`/`Shift+Tab`), merges `0ms` local hits (`searchLocalIndex`) with `100ms`-debounced server deep search (`useSearch`, `limit = 50`) in strict group priority (`Collections > Tracks > Studio > Comments & Notebook > Commands & Settings > Switch project`), caps each group at `5` in `All` with `"Show all N"` expansion, replaces legacy `ArtSwatch` squares with `RecordSleeve` (`28px` cover sleeves) + `SearchIconSlot`, and offers one-click/`⌘↵` playback on playable collections and tracks (`SearchRows.tsx` `PlayableRow` places the bare Play button outside `[role="option"]`). Settings search (`settings-hub/search.ts` `scoreSettings`/`searchSettings`, shared with `HubSearch`) ranks `label > keywords > group > description` via `lib/search-scoring.ts` `scoreMultiField`. Query order: pending collection op →
 `collection-op.ts` `matchCollectionOpPrefix` (`add `/`move `; move only when the route has a `collectionId`;
 `planCollectionOp` → remove/add steps) → `prefix-match.ts` `matchPrefixCommand(commands, query, aliases)` (every
 command's own prefix first, then the shell policy's `paletteAliases`, extra words mapped to a command id, each
 opening its command once typed in full and followed by a space) → hybrid local + server search (`use-search.ts`
 `useSearch(projectId, q, {types, limit, enabled})` → `GET /api/projects/{id}/search`, 100 ms debounce, abort on
 change); a result with `archived` (the server ranks those last) shows `ArchivedFlag` after its title.
-`action-context.ts`: `matchActions(commands, query)` ranks commands via `scoreMultiField` across label and `` `${group} ${label}` ``; `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and track audio `comment` `?version=N&t=S&comment=ID` deep links), `PREFIX_COMMANDS` (`play`/`queue`/`playnext`, `go`, `note`,
+`action-context.ts` composes `PREFIX_COMMANDS` from per-domain modules under `prefix/` (`types.ts`, `playback.ts`, `navigation.ts`, `mutations.ts`), re-exports `resultHref` from `result-href.ts`, and owns `matchActions(commands, query)` (ranking commands via `scoreMultiField` across label and `` `${group} ${label}` ``) plus `matchPrefixCommandCandidates`. `result-href.ts`'s `resultHref` routes all 9 `SearchResultType`s (including `repo`, `commit` into TrackStudioDrawer/session history, `plugin`/`sample` inventory filters, and track audio `comment` `?version=N&t=S&comment=ID` deep links), while `PREFIX_COMMANDS` covers `play`/`queue`/`playnext`, `go`, `note`,
 `theme`, `volume`, `speed`, `pitch`, `seek`, `set` (a field on the page entity or one of its project's custom
 fields), `new track `, `new session `, `filter` (in a project), `status`/`priority`/`label`/`unlabel` on track
 pages; `priority` lists the current project's levels (`getPriorityLevels`) whose name holds the remainder, in

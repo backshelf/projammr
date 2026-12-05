@@ -192,4 +192,15 @@ describe("DuplicateAudioAudit", () => {
       screen.queryByRole("button", { name: "Find duplicates" })
     ).toBeNull();
   });
+
+  it("links listed files to the project's assets table filtered to the file name", async () => {
+    getDuplicateAudio.mockResolvedValueOnce(audit);
+    await renderAudit();
+    await openAudit();
+
+    const link = screen.getByRole("link", { name: "Song.wav" });
+    expect(link.getAttribute("href")).toBe(
+      "/settings/project/1/assets?q=Song.wav"
+    );
+  });
 });

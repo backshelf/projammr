@@ -71,4 +71,23 @@ describe("JobRow", () => {
     renderRow(true);
     expect(screen.getByText("Cancel")).toBeTruthy();
   });
+
+  it("links the job eyebrow to its entity or project target with a full title tooltip", () => {
+    live = job({
+      projectId: 7,
+      kind: "audio_analysis",
+      label: "Analysing audio",
+      subjectLabel: "Very Long Mix Bounce v14 Final.wav",
+      result: { trackId: 42 },
+    });
+    renderRow();
+
+    const link = screen.getByRole("link", {
+      name: "Analysing audio · Very Long Mix Bounce v14 Final.wav",
+    });
+    expect(link.getAttribute("href")).toBe("/project/7/track/42");
+    expect(link.getAttribute("title")).toBe(
+      "Analysing audio · Very Long Mix Bounce v14 Final.wav"
+    );
+  });
 });

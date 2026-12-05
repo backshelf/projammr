@@ -18,6 +18,7 @@ import { AppSidebar } from "@/components/sidebar/AppSidebar";
 import { AppSidebarProvider } from "@/components/sidebar/AppSidebarProvider";
 import { FloatingSidebarReveal } from "@/components/sidebar/SidebarReveal";
 import { PoliciesProvider } from "@/lib/policies/provider";
+import { parseId } from "@/lib/route-pattern";
 import { cachedPolicies } from "@/lib/policies/server";
 import { getCachedSession, isSignedOut } from "@/lib/session";
 import { cookies } from "next/headers";
@@ -88,10 +89,9 @@ export default async function AppLayout({
                       <MusicPlayer />
                       <FloatingSidebarReveal />
                       <Dock
-                        currentProjectId={
-                          Number(cookieStore.get("currentProject")?.value) ||
-                          null
-                        }
+                        currentProjectId={parseId(
+                          cookieStore.get("currentProject")?.value ?? ""
+                        )}
                       />
                       <Suspense fallback={<CommandPaletteMount />}>
                         <CommandPaletteRecents />

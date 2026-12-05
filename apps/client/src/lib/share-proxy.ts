@@ -1,8 +1,9 @@
+import { buildSafeProxyTarget, STATIC_MEDIA_CSP } from "@/lib/proxy-target";
 import { serverApiBaseUrl } from "@workspace/api/lib/api-base-url";
 import type { NextRequest } from "next/server";
 
 /** The response headers worth carrying back: everything an `<audio>` or `<img>`
- *  needs to range-seek, cache and name what it was given. */
+ *  needs to range-seek, cache, isolate and name what it was given. */
 const PASSED_BACK = [
   "content-type",
   "content-length",
@@ -12,6 +13,7 @@ const PASSED_BACK = [
   "cache-control",
   "etag",
   "last-modified",
+  "content-security-policy",
 ];
 
 /**
@@ -33,7 +35,15 @@ export async function proxyShareMedia(
   method: "GET" | "HEAD",
   passedQuery: string[]
 ) {
-  const target = new URL(`${serverApiBaseUrl}/api/share/${path}`);
+  const target = buildSafeProxyTarget(
+    serverApiBaseUrl,
+    "/api/share/",
+    path.split("/"),
+    true
+  );
+  if (!target) {
+    return new Response("Invalid share path", { status: 400 });
+  }
   for (const name of passedQuery) {
     const value = request.nextUrl.searchParams.get(name);
     if (value !== null) target.searchParams.set(name, value);
@@ -57,6 +67,9 @@ export async function proxyShareMedia(
   for (const header of PASSED_BACK) {
     const value = upstream.headers.get(header);
     if (value) responseHeaders.set(header, value);
+  }
+  if (!responseHeaders.has("content-security-policy")) {
+    responseHeaders.set("content-security-policy", STATIC_MEDIA_CSP);
   }
 
   return new Response(method === "HEAD" ? null : upstream.body, {

@@ -168,7 +168,9 @@ export function isStudioType(type: SearchResultType): boolean {
 }
 
 /** Unique identity key for deduplicating local + server search results. */
-export function searchResultKey(result: SearchResult): string {
+export function searchResultKey(
+  result: Pick<SearchResult, "type" | "id"> & { key?: string }
+): string {
   return `${result.type}:${result.id}:${result.key ?? ""}`;
 }
 

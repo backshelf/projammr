@@ -4,13 +4,18 @@ import { imageUrl } from "@/lib/utils";
 import { Eye } from "@backshelf/icons";
 import type { Image } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
-import { Card, CardContent } from "@workspace/ui/components/card";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
+import {
+  Row,
+  RowMain,
+  RowTitle,
+  Rows,
+} from "@workspace/ui/components/layout/rows";
 import ImageComponent from "next/image";
 import { useState } from "react";
 
@@ -27,42 +32,39 @@ export default function SettingsImageGrid({ images }: { images: Image[] }) {
 
   return (
     <>
-      <div className={"grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4"}>
+      <Rows className={"border-t border-b border-rule"}>
         {images.map((image) => (
-          <Card key={image.id} className="group overflow-hidden">
-            <CardContent className={"p-0"}>
-              <div className={"relative aspect-square"}>
-                <ImageComponent
-                  src={imageUrl(image.assetPath, 256)}
-                  alt={image.name}
-                  fill
-                  className={
-                    "object-cover motion-reveal group-hover:opacity-80"
-                  }
-                  sizes="(max-width: 640px) 50vw, 33vw"
-                />
-              </div>
-              <div
-                className={
-                  "flex items-center justify-between p-2 text-small text-ink-soft"
-                }
-              >
-                <span className={"truncate"}>{image.name}</span>
-                <div className={"flex gap-1"}>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setSelectedImage(image)}
-                    className="h-6 w-6"
-                  >
-                    <Eye size={14} />
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <Row key={image.id}>
+            <div
+              className={
+                "relative size-10 shrink-0 overflow-hidden rounded-sm border border-rule/70 bg-paper-sunk"
+              }
+            >
+              <ImageComponent
+                src={imageUrl(image.assetPath, 64)}
+                alt={image.name}
+                fill
+                className={"object-cover"}
+                sizes="40px"
+              />
+            </div>
+            <RowMain>
+              <RowTitle title={image.name}>{image.name}</RowTitle>
+            </RowMain>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Preview ${image.name}`}
+              title={`Preview ${image.name}`}
+              onClick={() => setSelectedImage(image)}
+              className={"shrink-0 text-ink-soft hover:text-ink coarse:size-11"}
+            >
+              <Eye size={14} aria-hidden />
+            </Button>
+          </Row>
         ))}
-      </div>
+      </Rows>
 
       <Dialog
         open={selectedImage != null}

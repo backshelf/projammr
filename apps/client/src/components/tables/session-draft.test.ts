@@ -31,7 +31,7 @@ describe("sessionFromDraft", () => {
     expect(bare.daw).toBe("manual");
 
     const seeded = sessionFromDraft(
-      { name: "Bounce", daw: "ableton", dawName: "Cubase", trackId: null },
+      { name: "Bounce", dawId: "ableton", daw: "Cubase", trackId: null },
       7
     );
     expect(seeded.daw).toBe("ableton");

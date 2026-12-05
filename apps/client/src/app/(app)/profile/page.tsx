@@ -1,10 +1,10 @@
 import ProfilePage from "@/components/auth/ProfilePage";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
-import { getInstance } from "@/actions/instance";
 import { getMyHeatmap } from "@/actions/me";
 import { cachedFormatters } from "@/lib/formatters";
 import { hasSaves, yearHeatmapQuery } from "@/lib/heatmap-range";
-import { cachedMe } from "@/lib/server-data";
+import { loaded } from "@/lib/loaded";
+import { cachedInstance, cachedMe } from "@/lib/server-data";
 import { getCachedSession, sessionUser } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { WIDEST_PASSWORD_RULE } from "@workspace/ui/lib/password-rule";
@@ -28,11 +28,9 @@ export default async function Page() {
     cachedFormatters().then(({ timeZone }) =>
       getMyHeatmap(yearHeatmapQuery(timeZone))
     ),
-    getInstance(),
+    cachedInstance(),
   ]);
-  if (isActionError(me)) {
-    redirect("/");
-  }
+  loaded(me);
 
   // An instance this page could not read is assumed to have mail: the mailed
   // paths fail loudly and recoverably, where the no-mail paths would ask for a

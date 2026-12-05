@@ -345,4 +345,95 @@ describe("BoardView", () => {
 
     expect(onMoveCard).toHaveBeenCalledWith(20, 2);
   });
+
+  it("refetches on queryKey change, deduplicates load-more rows, and rolls back on rejected move", async () => {
+    const fetchColumn = mock(async (statusId: number, page: number) => {
+      if (statusId === 1) {
+        if (page === 1) {
+          return {
+            rows: [
+              { id: 101, title: "Alpha" },
+              { id: 102, title: "Beta" },
+            ],
+            rowCount: 3,
+          };
+        }
+        // Page 2 returns duplicate id 102 (shifted by drag/insert) plus new id 103.
+        return {
+          rows: [
+            { id: 102, title: "Beta" },
+            { id: 103, title: "Gamma" },
+          ],
+          rowCount: 3,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const onMoveCard = mock(async () => {
+      throw new Error("network");
+    });
+
+    const view = render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={onMoveCard}
+          entityLabel="track"
+          queryKey="q=first"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Alpha");
+    expect(fetchColumn).toHaveBeenCalledWith(1, 1);
+
+    // Load more deduplicates overlapping row id 102.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    });
+    await screen.findByText("Gamma");
+    expect(screen.getAllByText("Beta")).toHaveLength(1);
+
+    // A rejected move rolls the card back into its original column.
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Alpha" })
+      );
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: /mixing/i }));
+    });
+    await screen.findByText("Alpha");
+    expect(screen.getByRole("tab", { name: /idea/i }).textContent).toContain(
+      "3"
+    );
+    expect(screen.getByRole("tab", { name: /mixing/i }).textContent).toContain(
+      "0"
+    );
+
+    // Changing queryKey refetches page 1 for every column.
+    fetchColumn.mockClear();
+    view.rerender(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={onMoveCard}
+          entityLabel="track"
+          queryKey="q=second"
+        />
+      </MotionProvider>
+    );
+    await act(async () => {});
+    expect(fetchColumn).toHaveBeenCalledWith(0, 1);
+    expect(fetchColumn).toHaveBeenCalledWith(1, 1);
+    expect(fetchColumn).toHaveBeenCalledWith(2, 1);
+  });
 });

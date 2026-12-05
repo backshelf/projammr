@@ -14,7 +14,7 @@ import {
 } from "@workspace/ui/components/table";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { cn } from "@workspace/ui/lib/utils";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { useDataTable } from "../data-table-context";
 import { isLeadingColumnId } from "../leading-columns";
@@ -69,6 +69,33 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
   // for that frame, so what flashes is nothing rather than a 1200px table.
   const hydrated = useHydrated();
 
+  // Measure the scroll container so the pinned identity column (`title`/`name`)
+  // always receives at least its explicit `header.getSize()` under CSS
+  // `table-layout: fixed` and absorbs any surplus width when the viewport is
+  // wider than the sum of all columns.
+  const [containerWidth, setContainerWidth] = useState(0);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const measure = () => setContainerWidth(Math.floor(el.clientWidth));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [gridRef]);
+
+  const totalSize = table.getTotalSize();
+  const hasFlexFill = table
+    .getVisibleLeafColumns()
+    .some(
+      (column) =>
+        (column.id === "title" || column.id === "name") &&
+        table.state.columnSizing[column.id] == null
+    );
+  const tableWidth = Math.max(containerWidth, totalSize);
+  const flexExtraWidth = hasFlexFill ? Math.max(0, tableWidth - totalSize) : 0;
+
   // `aria-rowcount` counts every `row`-rolled `<tr>` a screen reader could
   // reach, the header included: grouped, that is a header per section plus
   // its own rows — the flattened list `GridSections` virtualises over, not
@@ -96,7 +123,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
         role="grid"
         aria-rowcount={bodyRowCount + 1}
         className={cn("table-fixed", !hydrated && "phone:invisible")}
-        style={{ minWidth: table.getTotalSize() }}
+        style={{ width: tableWidth }}
       >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -115,17 +142,21 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                   (header.column.id === "title" ||
                     header.column.id === "name") &&
                   table.state.columnSizing[header.column.id] == null;
+                const columnWidth = flexFill
+                  ? header.getSize() + flexExtraWidth
+                  : header.getSize();
+                const headerTitle =
+                  typeof header.column.columnDef.header === "string" &&
+                  header.column.columnDef.header.length > 0
+                    ? header.column.columnDef.header
+                    : undefined;
 
                 return (
                   <TableHead
                     key={header.id}
                     role="columnheader"
                     colSpan={header.colSpan}
-                    style={
-                      flexFill
-                        ? { minWidth: header.getSize() }
-                        : { width: header.getSize() }
-                    }
+                    style={{ width: columnWidth }}
                     className={cn(
                       "relative",
                       isLeadingColumnId(header.column.id) &&
@@ -141,6 +172,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                       <Button
                         variant="ghost"
                         size="sm"
+                        title={headerTitle}
                         className="max-w-full"
                         onClick={header.column.getToggleSortingHandler()}
                       >
@@ -150,7 +182,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                         {!hideSortIndicator && <Icon className="shrink-0" />}
                       </Button>
                     ) : (
-                      <span className="block truncate">
+                      <span className="block truncate" title={headerTitle}>
                         <table.FlexRender header={header} />
                       </span>
                     )}
@@ -175,7 +207,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                 <TableHead
                   role="columnheader"
                   className="sticky right-0 z-4 w-0 p-0"
-                  style={{ width: 0 }}
+                  style={{ width: 0, padding: 0 }}
                 >
                   <span className="sr-only">Row actions</span>
                 </TableHead>
@@ -184,7 +216,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
           ))}
         </TableHeader>
         <TableBody>
-          <GridSections<TData, TChild> />
+          <GridSections<TData, TChild> flexExtraWidth={flexExtraWidth} />
         </TableBody>
       </Table>
     </div>

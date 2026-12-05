@@ -126,7 +126,7 @@ describe("proxy", () => {
     const fresh = await proxy(requestFor("/project/42/track/9"));
     expect(fresh).toBeDefined();
     expect(fresh!.headers.getSetCookie()).toEqual([
-      "currentProject=42; Path=/",
+      "currentProject=42; Path=/; SameSite=Lax",
     ]);
     expect(fresh!.headers.get("x-middleware-request-cookie")).toBe(
       "currentProject=42"
@@ -139,7 +139,7 @@ describe("proxy", () => {
     );
     expect(switched).toBeDefined();
     expect(switched!.headers.getSetCookie()).toEqual([
-      "currentProject=42; Path=/",
+      "currentProject=42; Path=/; SameSite=Lax",
     ]);
     expect(switched!.headers.get("x-middleware-request-cookie")).toBe(
       "sidebar_state=true; currentProject=42"
@@ -170,10 +170,60 @@ describe("proxy", () => {
     expect(res).toBeDefined();
     expect(res!.headers.getSetCookie()).toEqual([
       refreshed,
-      "currentProject=1; Path=/",
+      "currentProject=1; Path=/; SameSite=Lax",
     ]);
     expect(res!.headers.get("x-middleware-request-cookie")).toBe(
       "__Secure-better-auth.session_token=abc; __Secure-better-auth.session_data=fresh-token; currentProject=1"
     );
+  });
+
+  it("bypasses the versionless cookie cache on /settings/instance* and /admin* routes", async () => {
+    getProxySession.mockResolvedValue({
+      session: { kind: "member" },
+      setCookies: [],
+    });
+    isSignedOut.mockReturnValue(false);
+
+    for (const path of [
+      "/settings/instance",
+      "/settings/instance/access",
+      "/admin",
+      "/admin/users",
+    ]) {
+      getProxySession.mockClear();
+      await proxy(requestFor(path));
+      expect(getProxySession).toHaveBeenCalledTimes(1);
+      expect(getProxySession.mock.calls[0]![1]).toEqual({
+        bypassCookieCache: true,
+      });
+    }
+
+    getProxySession.mockClear();
+    await proxy(requestFor("/project/1", { cookie: "currentProject=1" }));
+    expect(getProxySession.mock.calls[0]![1]).toEqual({
+      bypassCookieCache: false,
+    });
+  });
+
+  it("attaches cookie-clearing Set-Cookie headers when redirecting a revoked session to /sign-in", async () => {
+    const clearHeader =
+      "__Secure-better-auth.session_data=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax";
+    getProxySession.mockResolvedValue({
+      session: { kind: "signed-out" },
+      setCookies: [clearHeader],
+    });
+    isSignedOut.mockReturnValue(true);
+
+    const redirected = await proxy(
+      requestFor("/settings/instance/access", {
+        cookie: "__Secure-better-auth.session_data=stale-token",
+      })
+    );
+
+    expect(redirected?.status).toBe(307);
+    const location = new URL(redirected!.headers.get("location")!);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("next")).toBe("/settings/instance/access");
+    expect(redirected!.headers.getSetCookie()).toEqual([clearHeader]);
   });
 });

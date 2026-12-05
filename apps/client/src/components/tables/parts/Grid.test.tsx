@@ -58,4 +58,62 @@ describe("Grid", () => {
     expect(titleCell.hasAttribute("data-editing")).toBe(true);
     expect(titleCell.querySelector(".clip-cell")).toBeNull();
   });
+
+  it("sets explicit pixel widths on the table and title column so table-fixed never crushes pinned titles", () => {
+    const { container } = renderGrid(undefined, undefined, {
+      columns: [
+        {
+          id: "title",
+          header: "Title",
+          size: 280,
+          accessorFn: (row) => row.title,
+        },
+        {
+          id: "genre",
+          header: "Genre",
+          size: 150,
+          accessorFn: (row) => row.genre,
+        },
+      ],
+    });
+
+    const table = container.querySelector("table") as HTMLTableElement;
+    expect(table.style.width).toBe("430px");
+
+    const titleHead = screen.getByRole("columnheader", { name: /Title/ });
+    expect(titleHead.style.width).toBe("280px");
+
+    const titleCell = container.querySelector(
+      'tbody [data-cell="10::title"]'
+    ) as HTMLTableCellElement;
+    expect(titleCell.style.width).toBe("280px");
+  });
+
+  it("adds title tooltips on sortable and unsortable table headers", () => {
+    renderGrid(undefined, undefined, {
+      columns: [
+        {
+          id: "title",
+          header: "Title",
+          size: 280,
+          accessorFn: (row) => row.title,
+        },
+        {
+          id: "priority",
+          header: "Priority",
+          size: 124,
+          enableSorting: false,
+          accessorFn: (row) => row.genre,
+        },
+      ],
+    });
+
+    const titleHeaderButton = screen.getByRole("button", { name: /Title/ });
+    expect(titleHeaderButton.getAttribute("title")).toBe("Title");
+
+    const priorityHeader = screen.getByRole("columnheader", {
+      name: /Priority/,
+    });
+    expect(priorityHeader.querySelector("[title='Priority']")).not.toBeNull();
+  });
 });

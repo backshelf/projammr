@@ -238,4 +238,52 @@ describe("SettingsMembers", () => {
     expect(screen.getAllByRole("button", { name: "Leave" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   });
+
+  it("hides Remove on the project owner when viewed by an admin and unlocks pending state on rejected revoke/remove", async () => {
+    viewerRole = "admin";
+    const { revokeInvite } = await import("@/actions/members");
+    const revokeMock = revokeInvite as Mock<typeof revokeInvite>;
+    revokeMock.mockRejectedValueOnce(new Error("network"));
+    removeMemberMock.mockRejectedValueOnce(new Error("network"));
+
+    await renderMembers(
+      [
+        member(1, "u1", "Ada", "admin"),
+        member(2, "u2", "Owner Person", "owner"),
+        member(3, "u3", "Bo", "editor"),
+      ],
+      {},
+      [
+        {
+          id: 99,
+          email: "guest@example.com",
+          role: "viewer",
+          token: "tok",
+          invitedByName: "Ada",
+          expiresAt: "2026-12-31T00:00:00.000Z",
+        } as unknown as ProjectInvite,
+      ],
+      false
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Remove Owner Person" })
+    ).toBeNull();
+
+    const removeBo = screen.getByRole("button", {
+      name: "Remove Bo",
+    }) as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.click(removeBo);
+    });
+    expect(removeBo.disabled).toBe(false);
+
+    const revokeBtn = screen.getByRole("button", {
+      name: "Revoke invite for guest@example.com",
+    }) as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.click(revokeBtn);
+    });
+    expect(revokeBtn.disabled).toBe(false);
+  });
 });

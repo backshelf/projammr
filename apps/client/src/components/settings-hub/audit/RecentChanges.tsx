@@ -207,10 +207,11 @@ function ChangesList({ target }: { target: AuditTarget }) {
  * until opened, as a page's history is; it reads nothing until then.
  */
 export function RecentChanges({ target }: { target: AuditTarget }) {
+  const targetKey = `${target.scope}:${"id" in target ? target.id : ""}`;
   return (
     <section aria-label="Recent changes">
       <CollapsibleSection label="Recent changes" defaultOpen={false}>
-        <ChangesList target={target} />
+        <ChangesList key={targetKey} target={target} />
       </CollapsibleSection>
     </section>
   );

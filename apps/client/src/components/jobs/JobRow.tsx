@@ -1,7 +1,8 @@
 "use client";
 
-import { describeJobRow } from "@/components/jobs/job-row";
+import { describeJobRow, jobTargetHref } from "@/components/jobs/job-row";
 import { useJob } from "@/components/jobs/JobsProvider";
+import { AppLink } from "@/components/navigation/AppLink";
 import { useNow } from "@/hooks/use-now";
 import type { Job } from "@workspace/api/api";
 import {
@@ -92,6 +93,7 @@ function JobRowLayout({
   onRetry,
 }: JobRowProps & { job: Job; now: number }) {
   const text = describeJobRow(job, now);
+  const targetHref = jobTargetHref(job);
   const canCancel =
     canManage && (job.status === "queued" || job.status === "running");
   const canRetry = canManage && job.status === "failed";
@@ -100,7 +102,21 @@ function JobRowLayout({
     <Row className={"items-start px-3"}>
       <RowMain className={"flex flex-col gap-1.5"}>
         <RowMeta className={"flex items-baseline gap-2"}>
-          <span className={"min-w-0 truncate"}>{text.eyebrow}</span>
+          {targetHref ? (
+            <AppLink
+              href={targetHref}
+              title={text.eyebrow}
+              className={
+                "min-w-0 truncate motion-ink hover:text-ink hover:underline"
+              }
+            >
+              {text.eyebrow}
+            </AppLink>
+          ) : (
+            <span className={"min-w-0 truncate"} title={text.eyebrow}>
+              {text.eyebrow}
+            </span>
+          )}
           {repeats > 1 && (
             <span
               className={"shrink-0 text-ink tabular-nums"}
@@ -110,7 +126,7 @@ function JobRowLayout({
             </span>
           )}
         </RowMeta>
-        <RowTitle>{text.title}</RowTitle>
+        <RowTitle title={text.title}>{text.title}</RowTitle>
         {job.status === "running" && (
           <Meter
             value={job.percent}

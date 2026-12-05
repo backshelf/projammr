@@ -145,6 +145,7 @@ export function useSettingRow(
       if (draft === null || status === "saving") return;
       ++latestRef.current;
       setDraft(null);
+      setError(null);
     },
   };
 }

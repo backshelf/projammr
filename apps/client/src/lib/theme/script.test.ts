@@ -4,6 +4,7 @@ import { PAPER_DARK, PAPER_LIGHT } from "@workspace/ui/lib/brand-colours";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { DEFAULT_EFFECTIVE_SETTINGS } from "@/lib/settings/effective";
 import {
+  CUSTOM_THEME_COLOR_ATTRIBUTE,
   explicitTheme,
   SIGNED_OUT_ATTRIBUTE,
   storedTheme,
@@ -56,6 +57,7 @@ function runOn(
 afterEach(() => {
   root.removeAttribute(THEME_ATTRIBUTE);
   root.removeAttribute(SIGNED_OUT_ATTRIBUTE);
+  root.removeAttribute(CUSTOM_THEME_COLOR_ATTRIBUTE);
   root.classList.remove("light", "dark");
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     meta.remove();
@@ -120,5 +122,25 @@ describe("THEME_SCRIPT", () => {
 
     syncThemeColor("dark");
     expect(meta.getAttribute("content")).toBe(PAPER_DARK);
+  });
+
+  it("preserves custom instance brand.themeColour when data-custom-theme-color is set on <html>", () => {
+    // eslint-disable-next-line no-restricted-syntax -- fixture custom instance brand.themeColour
+    const customColor = "#1f4e79";
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", customColor);
+    document.head.append(meta);
+
+    root.setAttribute(CUSTOM_THEME_COLOR_ATTRIBUTE, "");
+
+    runOn("system", true);
+    expect(meta.getAttribute("content")).toBe(customColor);
+
+    runOn("light", true);
+    expect(meta.getAttribute("content")).toBe(customColor);
+
+    syncThemeColor("dark");
+    expect(meta.getAttribute("content")).toBe(customColor);
   });
 });

@@ -14,7 +14,16 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
 
 let saveResult: unknown = { id: 1 };
-const saveRichText = mock(async () => saveResult);
+let saveHandler: (
+  entityType: string,
+  entityId: number,
+  fieldName: string,
+  payload: string
+) => Promise<unknown> = async () => saveResult;
+const saveRichText = mock(
+  (entityType: string, entityId: number, fieldName: string, payload: string) =>
+    saveHandler(entityType, entityId, fieldName, payload)
+);
 mock.module("@/actions/save-description", () => ({ saveRichText }));
 
 const toastError = mock();
@@ -71,6 +80,7 @@ afterEach(() => {
   saveRichText.mockClear();
   toastError.mockClear();
   saveResult = { id: 1 };
+  saveHandler = async () => saveResult;
   mayEdit = true;
   mountedEditorCount = 0;
 });
@@ -199,5 +209,124 @@ describe("Description", () => {
 
     expect(saveRichText).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Saved")).toBeTruthy();
+  });
+
+  it("serializes overlapping saves and coalesces edits made while a save is in flight", async () => {
+    const deferreds: Array<{
+      payload: string;
+      resolve: (value: unknown) => void;
+    }> = [];
+    let inFlight = 0;
+    let maxConcurrent = 0;
+    const savedOrder: string[] = [];
+
+    saveHandler = (_type, _id, _field, payload) => {
+      inFlight++;
+      maxConcurrent = Math.max(maxConcurrent, inFlight);
+      return new Promise((resolve) => {
+        deferreds.push({
+          payload,
+          resolve: (value) => {
+            inFlight--;
+            savedOrder.push(payload);
+            resolve(value);
+          },
+        });
+      });
+    };
+
+    const { unmount } = render(
+      <Description
+        entityType="collection"
+        entityId={1}
+        text={SAMPLE_DOC}
+        label="NOTES"
+      />,
+      { wrapper: Wrapper }
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByLabelText("Rich editor");
+
+    const v1 = JSON.stringify([{ type: "paragraph", content: "v1" }]);
+    const v2 = JSON.stringify([{ type: "paragraph", content: "v2" }]);
+    const v3 = JSON.stringify([{ type: "paragraph", content: "v3" }]);
+
+    fireEvent.change(editor, { target: { value: v1 } });
+
+    await waitFor(
+      () => {
+        expect(deferreds).toHaveLength(1);
+      },
+      { timeout: 3000 }
+    );
+    expect(deferreds[0]!.payload).toBe(v1);
+
+    // Edit twice while the first save is still in flight, then unmount.
+    // Neither the edits nor the unmount may start a concurrent save.
+    fireEvent.change(editor, { target: { value: v2 } });
+    fireEvent.change(editor, { target: { value: v3 } });
+    unmount();
+
+    expect(saveRichText).toHaveBeenCalledTimes(1);
+    expect(maxConcurrent).toBe(1);
+
+    // Resolving the first save should trigger one trailing save with the latest coalesced payload (v3).
+    await act(async () => {
+      deferreds[0]!.resolve({ id: 1 });
+    });
+
+    await waitFor(() => {
+      expect(deferreds).toHaveLength(2);
+    });
+    expect(deferreds[1]!.payload).toBe(v3);
+    expect(maxConcurrent).toBe(1);
+
+    await act(async () => {
+      deferreds[1]!.resolve({ id: 1 });
+    });
+
+    expect(savedOrder).toEqual([v1, v3]);
+    expect(saveRichText).toHaveBeenCalledTimes(2);
+  });
+
+  it("deduplicates unmount flushes against an identical in-flight save", async () => {
+    let resolveSave!: (value: unknown) => void;
+    saveHandler = () =>
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      });
+
+    const { unmount } = render(
+      <Description
+        entityType="collection"
+        entityId={1}
+        text={SAMPLE_DOC}
+        label="NOTES"
+      />,
+      { wrapper: Wrapper }
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByLabelText("Rich editor");
+
+    const v1 = JSON.stringify([{ type: "paragraph", content: "v1" }]);
+    fireEvent.change(editor, { target: { value: v1 } });
+
+    await waitFor(
+      () => {
+        expect(saveRichText).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 3000 }
+    );
+
+    // Unmounting while v1 is already in flight must not dispatch a duplicate PATCH.
+    unmount();
+    expect(saveRichText).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSave({ id: 1 });
+    });
+    expect(saveRichText).toHaveBeenCalledTimes(1);
   });
 });

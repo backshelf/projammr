@@ -117,12 +117,24 @@ export function useRowCursor<TData extends RowData, TChild = never>({
     index: number;
     exhausted: boolean;
   } | null>(null);
+  const loadTokenRef = useRef(0);
+
+  // Cancel any in-flight `ensureLoaded` continuation on unmount so it cannot
+  // yank the cursor after the table leaves the tree.
+  useEffect(() => {
+    const tokens = loadTokenRef;
+    return () => {
+      tokens.current += 1;
+    };
+  }, []);
 
   const moveCursor = (delta: 1 | -1, count = 1) => {
+    const token = ++loadTokenRef.current;
     const ids = rows.map((row) => row.id);
     const outcome = nextCursor(ids, cursorRowId, delta, { hasMore }, count);
 
     if (outcome === null || typeof outcome === "string") {
+      setPending(null);
       setCursorRowId(outcome);
       return;
     }
@@ -136,6 +148,7 @@ export function useRowCursor<TData extends RowData, TChild = never>({
       table.getRowModel().rows.length + (targetIndex - ids.length);
     void (async () => {
       const ok = await ensureLoaded(rowModelIndex);
+      if (loadTokenRef.current !== token) return;
       // A stale pending index left set by an earlier call must not fire on a
       // later, unrelated `rows` change once this one comes back empty. A
       // single step that finds nothing more stays put; a counted one lands on
@@ -152,6 +165,8 @@ export function useRowCursor<TData extends RowData, TChild = never>({
 
   // First row, or the last one loaded: neither loads pages.
   const jumpCursor = (edge: "first" | "last") => {
+    loadTokenRef.current += 1;
+    setPending(null);
     const row = edge === "first" ? rows[0] : rows[rows.length - 1];
     if (row) setCursorRowId(row.id);
   };

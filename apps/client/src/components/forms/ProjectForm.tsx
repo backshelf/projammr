@@ -19,6 +19,7 @@ import {
 import { FormController } from "@workspace/ui/components/forms/form-controller";
 import { InputGroupButton } from "@workspace/ui/components/input-group";
 import { richTextDocument } from "@/lib/rich-text";
+import { useRouter } from "next/navigation";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 
@@ -92,15 +93,25 @@ function LinksField({ form }: { form: UseFormReturn<ProjectFormDraft> }) {
   );
 }
 
-/** A blank name gets "Name this link"; a URL that fails `z.url()` gets
- *  "Enter a valid URL, including https://" — react-hook-form ignores
+function isHttpUrl(raw: string): boolean {
+  if (!z.url().safeParse(raw).success) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** A blank name gets "Name this link"; a URL that is not an `http(s)://` URL
+ *  gets "Enter a valid URL, including https://" — react-hook-form ignores
  *  field-level `rules` once a resolver is set, so the links validate here. */
-function validateLinks(value: unknown): Record<string, string> {
+export function validateLinks(value: unknown): Record<string, string> {
   const links = value as ProjectLink[];
   const errors: Record<string, string> = {};
   links.forEach((link, index) => {
     if (!link.name.trim()) errors[`links.${index}.name`] = "Name this link";
-    if (!z.url().safeParse(link.url).success) {
+    if (!isHttpUrl(link.url)) {
       errors[`links.${index}.url`] = "Enter a valid URL, including https://";
     }
   });
@@ -108,6 +119,7 @@ function validateLinks(value: unknown): Record<string, string> {
 }
 
 export const ProjectForm = () => {
+  const router = useRouter();
   const fields: FieldSpec<ProjectFormDraft>[] = [
     {
       name: "name",
@@ -141,6 +153,7 @@ export const ProjectForm = () => {
     created: (project) => `Created project ${project.name}`,
     createdHref: (project) =>
       hrefFromParsedRoute({ kind: "project" }, project.id),
+    onCreated: () => router.refresh(),
   });
 
   return (

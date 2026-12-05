@@ -10,9 +10,12 @@ function triggerDownload(url: string, fileName: string) {
   a.remove();
 }
 
-/** Has the browser save `blob` as `fileName`. */
+const REVOKE_DELAY_MS = 10_000;
+
+/** Has the browser save `blob` as `fileName`, revoking the object URL after a
+ *  short delay so Safari/iOS finishes handing the download off asynchronously. */
 export function downloadBlob(blob: Blob, fileName: string) {
   const objectUrl = URL.createObjectURL(blob);
   triggerDownload(objectUrl, fileName);
-  URL.revokeObjectURL(objectUrl);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), REVOKE_DELAY_MS);
 }

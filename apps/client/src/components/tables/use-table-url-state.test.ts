@@ -293,7 +293,7 @@ describe("useTableUrlState navigate mode", () => {
 });
 
 describe("useTableUrlState popstate & saved view queries", () => {
-  it("re-adopts canonical URLs without rewriting, purges stale page params, and ignores popstate in navigate mode", async () => {
+  it("re-adopts popstate in both modes without pushing a history entry even for legacy page params or alternate param order", async () => {
     const local = await mount("?q=first");
     setLocation("?q=second&sort=bpm.desc");
     act(() => {
@@ -304,20 +304,33 @@ describe("useTableUrlState popstate & saved view queries", () => {
     expect(pushState).not.toHaveBeenCalled();
     expect(replaceState).not.toHaveBeenCalled();
 
-    setLocation("?q=third&page=3");
+    setLocation("?page=3&sort=bpm.desc&q=third");
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    advance(0);
-    expect(currentUrl()).toBe(`${PATHNAME}?q=third`);
+    expect(local.result.current.state.globalFilter).toBe("third");
+    expect(local.result.current.state.sorting).toEqual([
+      { id: "bpm", desc: true },
+    ]);
+    advance(1000);
+    expect(pushState).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
     local.unmount();
 
     const nav = await mount("?q=first", { navigate: true });
-    setLocation("?q=second");
+    setLocation("?page=2&sort=title.asc&q=second");
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    expect(nav.result.current.state.globalFilter).toBe("first");
+    expect(nav.result.current.state.globalFilter).toBe("second");
+    expect(nav.result.current.state.sorting).toEqual([
+      { id: "title", desc: false },
+    ]);
+    advance(1000);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(pushState).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
   });
 
   it("replaces the entire view on applyViewQuery, preserving unrelated params and round-tripping viewQuery", async () => {
@@ -429,5 +442,35 @@ describe("useTableUrlState popstate & saved view queries", () => {
       pushState = spyOn(window.history, "pushState");
       replaceState = spyOn(window.history, "replaceState");
     }
+  });
+
+  it("re-adopts URL params on external searchParams changes and popstate in server-owned navigate mode", async () => {
+    syncedSearch = "q=first&status=1";
+    const view = await mount("?q=first&status=1", { navigate: true });
+    expect(view.result.current.state.globalFilter).toBe("first");
+    expect(view.result.current.state.columnFilters).toEqual({ status: "1" });
+
+    // External router.push updates useSearchParams().
+    syncedSearch = "q=second&status=2&sort=title.desc";
+    setLocation("?q=second&status=2&sort=title.desc");
+    view.rerender({ navigate: true });
+    await act(async () => {});
+
+    expect(view.result.current.state.globalFilter).toBe("second");
+    expect(view.result.current.state.columnFilters).toEqual({ status: "2" });
+    expect(view.result.current.state.sorting).toEqual([
+      { id: "title", desc: true },
+    ]);
+    expect(router.push).not.toHaveBeenCalled();
+
+    // Browser Back/Forward dispatches popstate.
+    syncedSearch = "q=first&status=1";
+    setLocation("?q=first&status=1");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(view.result.current.state.globalFilter).toBe("first");
+    expect(view.result.current.state.columnFilters).toEqual({ status: "1" });
+    expect(view.result.current.state.sorting).toEqual([]);
   });
 });

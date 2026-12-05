@@ -1,3 +1,5 @@
+import { AppLink } from "@/components/navigation/AppLink";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import { MetadataItem } from "@workspace/ui/components/layout/metadata-item";
 import {
   RailBlock,
@@ -10,12 +12,14 @@ import { isActionError } from "@workspace/api/lib/action-result";
 import type { ReactNode } from "react";
 
 export async function ProjectRailCounts({
+  projectId,
   name,
   cover,
   action,
   collectionsPromise,
   trackCountPromise,
 }: {
+  projectId?: number;
   name: string;
   cover?: ReactNode;
   action?: ReactNode;
@@ -48,11 +52,36 @@ export async function ProjectRailCounts({
       <RailBlock grid>
         <div>
           <RailLabel>COLLECTIONS</RailLabel>
-          <MetadataItem>{collectionCount}</MetadataItem>
+          <MetadataItem>
+            {projectId != null ? (
+              <AppLink
+                href={hrefFromParsedRoute(
+                  { kind: "collection-all" },
+                  projectId
+                )}
+                className="motion-ink hover:text-art hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+              >
+                {collectionCount}
+              </AppLink>
+            ) : (
+              collectionCount
+            )}
+          </MetadataItem>
         </div>
         <div>
           <RailLabel>TRACKS</RailLabel>
-          <MetadataItem>{trackCount}</MetadataItem>
+          <MetadataItem>
+            {projectId != null ? (
+              <AppLink
+                href={hrefFromParsedRoute({ kind: "track-all" }, projectId)}
+                className="motion-ink hover:text-art hover:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
+              >
+                {trackCount}
+              </AppLink>
+            ) : (
+              trackCount
+            )}
+          </MetadataItem>
         </div>
       </RailBlock>
     </>

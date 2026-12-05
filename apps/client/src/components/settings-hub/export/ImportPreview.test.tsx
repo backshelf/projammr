@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -384,10 +385,11 @@ describe("ImportFlow's refusals", () => {
 
     fireEvent.click(button("Cancel"));
     await waitFor(() => expect(dialogShown()).toBe(false));
-    answer.resolve(ok(DRY_RUN));
-    await answer.promise;
+    await act(async () => {
+      answer.resolve(ok(DRY_RUN));
+      await answer.promise;
+    });
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(dialogShown()).toBe(false);
   });
 });

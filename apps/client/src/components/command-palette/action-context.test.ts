@@ -140,6 +140,75 @@ describe("PREFIX_COMMANDS vocabulary and availability", () => {
     expect(loadedOffProject).toContain("pitch");
     expect(loadedOffProject).toContain("lab");
   });
+
+  it("hides write prefix commands from project viewers and preserves existing URL query params on filter", () => {
+    const viewerOnTrack = availableIds(
+      PREFIX_COMMANDS,
+      makeContext({
+        projectId: 7,
+        route: { kind: "track", trackId: 42 },
+        canEdit: false,
+      })
+    );
+    for (const id of [
+      "new-track-titled",
+      "new-session-named",
+      "status",
+      "priority",
+      "set-field",
+      "label",
+      "unlabel",
+    ]) {
+      expect(viewerOnTrack).not.toContain(id);
+    }
+    expect(viewerOnTrack).toContain("filter");
+
+    const editorOnTrack = availableIds(
+      PREFIX_COMMANDS,
+      makeContext({
+        projectId: 7,
+        route: { kind: "track", trackId: 42 },
+        canEdit: true,
+      })
+    );
+    for (const id of [
+      "new-track-titled",
+      "new-session-named",
+      "status",
+      "priority",
+      "set-field",
+      "label",
+      "unlabel",
+    ]) {
+      expect(editorOnTrack).toContain(id);
+    }
+
+    const push = mock();
+    const happyDOM = (
+      window as unknown as { happyDOM: { setURL(url: string): void } }
+    ).happyDOM;
+    const startUrl = window.location.href;
+    try {
+      happyDOM.setURL(
+        "http://localhost/project/7/track/all?view=board&sort=title:asc&status=2"
+      );
+      const filter = PREFIX_COMMANDS.find((c) => c.id === "filter")!;
+      filter.run(
+        localRow("ambient"),
+        makeContext({
+          pathname: "/project/7/track/all",
+          projectId: 7,
+          route: { kind: "track-all" },
+          router: { push } as unknown as ActionContext["router"],
+        })
+      );
+      expect(push).toHaveBeenCalledWith(
+        "/project/7/track/all?view=board&sort=title%3Aasc&status=2&q=ambient"
+      );
+    } finally {
+      happyDOM.setURL(startUrl);
+    }
+  });
 });
 
 describe("pitch command", () => {
@@ -392,6 +461,7 @@ describe("priority command", () => {
   const onTrack = (overrides: Partial<ActionContext> = {}) =>
     makeContext({
       projectId: 1,
+      canEdit: true,
       route: { kind: "track", trackId: 5 },
       ...overrides,
     });
@@ -541,10 +611,15 @@ describe("status, label and unlabel run()", () => {
 describe("set command", () => {
   const setCommand = PREFIX_COMMANDS.find((c) => c.id === "set-field")!;
   const onTrack = () =>
-    makeContext({ projectId: 1, route: { kind: "track", trackId: 5 } });
+    makeContext({
+      projectId: 1,
+      canEdit: true,
+      route: { kind: "track", trackId: 5 },
+    });
   const onCollection = () =>
     makeContext({
       projectId: 1,
+      canEdit: true,
       route: { kind: "collection", collectionId: 8 },
     });
   const FIELDS = [

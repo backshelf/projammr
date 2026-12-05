@@ -159,4 +159,16 @@ describe("toastActionResult and undo stack", () => {
     );
     expect(listener).toHaveBeenCalledTimes(2);
   });
+
+  it("shows an error toast when the undo promise rejects", async () => {
+    const undo = mock(async () => {
+      throw new Error("network down");
+    });
+    toastActionResult({ ok: true, message: "Archived", undo }, UNDO_WINDOW_MS);
+
+    undoLast();
+    await flush();
+
+    expect(toastError).toHaveBeenCalledWith("Failed to undo");
+  });
 });

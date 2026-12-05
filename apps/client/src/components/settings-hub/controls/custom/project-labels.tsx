@@ -50,7 +50,8 @@ export const ProjectLabelsControl: CustomSettingControl = ({
   const loadError = current?.error ?? null;
 
   const knownIds = new Set((labels ?? []).map((label) => label.id));
-  const staleIds = chosen.filter((each) => !knownIds.has(each));
+  const staleIds =
+    labels === null ? [] : chosen.filter((each) => !knownIds.has(each));
 
   return (
     <div className="flex flex-col items-end gap-1.5">

@@ -1,10 +1,18 @@
 import { describe, expect, it, mock } from "bun:test";
 
 class NotFoundError extends Error {}
+class RedirectError extends Error {
+  constructor(readonly url: string) {
+    super(`redirect:${url}`);
+  }
+}
 
 mock.module("next/navigation", () => ({
   notFound: () => {
     throw new NotFoundError("NOT_FOUND");
+  },
+  redirect: (url: string) => {
+    throw new RedirectError(url);
   },
 }));
 
@@ -21,6 +29,12 @@ describe("loaded", () => {
     );
     expect(() => loaded({ error: "Forbidden", status: 403 })).toThrow(
       NotFoundError
+    );
+  });
+
+  it("redirects 401 responses to /auth/recover to clear stale session cookies", () => {
+    expect(() => loaded({ error: "Unauthorized", status: 401 })).toThrow(
+      "redirect:/auth/recover"
     );
   });
 

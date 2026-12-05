@@ -98,6 +98,17 @@ describe("priority editor and draft input", () => {
     expect(esc.onCommit).not.toHaveBeenCalled();
   });
 
+  it("stops keydown propagation from leaking to a parent grid handler", () => {
+    const parentKeyDown = mock();
+    render(
+      <div onKeyDown={parentKeyDown}>
+        <Editor value={12} config={scale} onCommit={mock()} onCancel={mock()} />
+      </div>
+    );
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+    expect(parentKeyDown).not.toHaveBeenCalled();
+  });
+
   it("preselects from keyboard seed, commits on Enter even when value unchanged, and falls back to current level", () => {
     const { onCommit, onCancel } = renderEditor(14, "h");
     expect(screen.getByRole("combobox").textContent).toBe("High");

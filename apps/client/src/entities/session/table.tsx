@@ -100,8 +100,9 @@ export const sessionTable = {
 
     const editableCells: Record<string, EditableCellConfig> = useMemo(
       () => ({
-        dawName: {
+        daw: {
           type: "suggest",
+          saveAs: "dawName",
           placeholder: "DAW",
           suggestions: dawSuggestions(daws),
         },
@@ -188,7 +189,7 @@ export const sessionTable = {
         fields: {
           ...draftFieldsFrom(
             editableCells,
-            ["name", "dawName", "priority"],
+            ["name", "daw", "priority"],
             // The identity column is a link, not an editable cell, so its
             // draft input is declared here.
             {
@@ -201,13 +202,13 @@ export const sessionTable = {
           ),
           // Never a visible column of its own; rendered (locked) only when a
           // DAW group header opens its "+ Add" row, seeding that DAW's id.
-          daw: { type: "text" },
+          dawId: { type: "text" },
           // Never a visible column; rendered (locked) only when a Track group
           // header opens its "+ Add" row.
           trackId: { type: "number" },
         },
         groupSeed: (groupParam, groupKey) => {
-          if (groupParam === "daw") return { field: "daw", value: groupKey };
+          if (groupParam === "daw") return { field: "dawId", value: groupKey };
           if (groupParam === "priority")
             return { field: "priority", value: Number(groupKey) };
           if (groupParam === "track")

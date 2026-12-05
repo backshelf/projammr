@@ -3,7 +3,7 @@ import InviteFlow from "@/components/auth/InviteFlow";
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
 import { cachedInstance } from "@/lib/server-data";
-import { getCachedSession, sessionUser } from "@/lib/session";
+import { getCachedSession } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { Metadata } from "next";
 import { cache } from "react";
@@ -40,7 +40,7 @@ export default async function InvitePage({ params }: Props) {
     loadInvitePreview(token),
     cachedInstance(),
   ]);
-  const signedIn = sessionUser(session) !== null;
+  const signedIn = session.kind === "member";
 
   if (isActionError(preview)) {
     // An instance that keeps invite links to accounts answers a signed-out

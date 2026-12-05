@@ -382,6 +382,42 @@ describe("SettingsFields", () => {
     expect(names).toEqual(["Reorder Mood", "Reorder Energy"]);
   });
 
+  it("serializes rapid reorders through a single-flight queue", async () => {
+    const resolvers: Array<() => void> = [];
+    reorderCustomFields.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(() => resolve({} as never));
+        })
+    );
+    await act(async () => {
+      render(
+        <SettingsFields
+          projectId={7}
+          trackFields={trackFields}
+          collectionFields={[]}
+        />
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Energy up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move Energy down" }));
+
+    expect(reorderCustomFields).toHaveBeenCalledTimes(1);
+    expect(reorderCustomFields).toHaveBeenLastCalledWith(7, [2, 1]);
+
+    await act(async () => {
+      resolvers[0]?.();
+    });
+
+    expect(reorderCustomFields).toHaveBeenCalledTimes(2);
+    expect(reorderCustomFields).toHaveBeenLastCalledWith(7, [1, 2]);
+
+    await act(async () => {
+      resolvers[1]?.();
+    });
+  });
+
   it("asks with a value count before deleting a field that holds values, and keeps it on cancel", async () => {
     await renderFields();
 

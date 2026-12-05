@@ -41,6 +41,7 @@ describe("TitleCell", () => {
     expect(link?.getAttribute("href")).toBe("/track/1");
     expect(link?.textContent).toBe("Nocturne");
     expect(link?.querySelector('[data-slot="track-cell"]')).not.toBeNull();
+    expect(link?.querySelector('[title="Nocturne"]')).not.toBeNull();
     expect(link?.contains(getByText("Play"))).toBe(false);
   });
 
@@ -147,5 +148,11 @@ describe("priorityColumn", () => {
         { original: { priority: LOW } }
       )
     ).toBeGreaterThan(0);
+  });
+
+  it("gives priority enough default width to avoid clipping the header", () => {
+    expect(
+      (column as unknown as { size?: number }).size
+    ).toBeGreaterThanOrEqual(116);
   });
 });

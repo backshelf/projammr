@@ -1,13 +1,8 @@
-import { PageLinks } from "@/components/tables/PageLinks";
-import type { InstanceMachinesPage } from "@workspace/api/api";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@workspace/ui/components/table";
+  AdminMachinesTableClient,
+  type AdminMachineRow,
+} from "@/components/admin/AdminMachinesTableClient";
+import type { InstanceMachinesPage } from "@workspace/api/api";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 
 /**
@@ -36,68 +31,22 @@ export function AdminMachinesTable({
     );
   }
 
+  const rows: AdminMachineRow[] = items.map((machine) => ({
+    id: machine.id,
+    name: machine.name,
+    ownerName: machine.owner.name,
+    platform: machine.platform,
+    appVersion: machine.appVersion,
+    lastSeenAt: machine.lastSeenAt,
+    lastSeenRelative: format.relative(machine.lastSeenAt),
+  }));
+
   return (
-    <>
-      <div className="hidden md:block">
-        <Table variant="entity">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Owner</TableHead>
-              <TableHead>Machine</TableHead>
-              <TableHead>Platform</TableHead>
-              <TableHead>Version</TableHead>
-              <TableHead>Last seen</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map((machine) => (
-              <TableRow key={machine.id}>
-                <TableCell>{machine.owner.name}</TableCell>
-                <TableCell>{machine.name}</TableCell>
-                <TableCell>{machine.platform}</TableCell>
-                <TableCell>{machine.appVersion}</TableCell>
-                <TableCell>{format.relative(machine.lastSeenAt)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-
-      <div
-        role="list"
-        aria-label="Machines"
-        data-slot="admin-machines-mobile-cards"
-        className="divide-y divide-rule border-t border-b border-rule md:hidden"
-      >
-        {items.map((machine) => (
-          <div
-            key={machine.id}
-            role="listitem"
-            className="space-y-1 bg-paper py-3"
-          >
-            <div className="flex min-w-0 items-baseline justify-between gap-2">
-              <span className="truncate text-body font-medium text-ink">
-                {machine.name}
-              </span>
-              <span className="shrink-0 font-mono text-micro text-ink-soft">
-                {machine.platform}
-              </span>
-            </div>
-            <p className="truncate text-small text-ink-soft">
-              {machine.owner.name}
-            </p>
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-micro text-ink-soft tabular-nums">
-              <span>{machine.appVersion}</span>
-              <span aria-hidden className="text-ink-faint">
-                ·
-              </span>
-              <span>Last seen {format.relative(machine.lastSeenAt)}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <PageLinks page={page} pageSize={pageSize} rowCount={total} />
-    </>
+    <AdminMachinesTableClient
+      items={rows}
+      page={page}
+      pageSize={pageSize}
+      total={total}
+    />
   );
 }
