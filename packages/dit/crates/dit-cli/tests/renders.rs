@@ -445,3 +445,107 @@ fn renders_scan_validates_confidence_and_reports_empty_scan() {
     assert_eq!(parsed["applied"], false);
     assert_eq!(parsed["matches"], serde_json::json!([]));
 }
+
+#[test]
+fn renders_scan_does_not_treat_arbitrary_scan_dir_as_export_folder() {
+    use dit_core::repo::PushedSet;
+    use dit_core::{Daw, RemoteBinding, Repo, RepoList};
+    use dit_daw_ableton::Ableton;
+
+    let server = MockServer::route(|req| match (req.method.as_str(), req.path_only()) {
+        ("GET", "/api/sessions/5") => Reply::json(
+            200,
+            r#"{"id":5,"projectId":3,"track":{"id":9,"title":"Canopy"}}"#,
+        ),
+        ("GET", "/api/sessions/5/commits") => Reply::json(200, "[]"),
+        ("GET", "/api/uploads/limits") => Reply::json(
+            200,
+            r#"{"maxUploadBytes":524288000,"audioTypes":[".wav",".mp3",".flac",".aiff"]}"#,
+        ),
+        ("POST", "/api/assets/lookup") => Reply::json(200, "[]"),
+        ("POST", "/api/assets/upload") => Reply::json(201, r#"{"id":77}"#),
+        ("POST", "/api/sessions/5/renders") => Reply::json(
+            201,
+            r#"{"trackId":9,"attached":true,"audios":[{"id":502,"assetId":77,"version":1,"isPrimary":true}]}"#,
+        ),
+        other => panic!("unexpected request {other:?}"),
+    });
+    let instance_url = remote_to(&server).client().instance().url().to_string();
+    let source = Source::new(Some(server));
+    let root = source.config.parent().unwrap();
+
+    // Create a tracked Ableton project (`Canopy Project/Canopy.als`) pushed as session #5.
+    let project_dir = root.join("Canopy Project");
+    fs::create_dir_all(project_dir.join("Ableton Project Info")).unwrap();
+    let als_bytes = Ableton
+        .encode(br#"<?xml version="1.0" encoding="UTF-8"?><Ableton><LiveSet><Tracks/></LiveSet></Ableton>"#)
+        .unwrap();
+    let als_path = project_dir.join("Canopy.als");
+    fs::write(&als_path, &als_bytes).unwrap();
+    let old_set_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&als_path)
+        .unwrap()
+        .set_modified(old_set_time)
+        .unwrap();
+
+    let repo = Repo::init(&project_dir, &Ableton).unwrap();
+    repo.record_save(&als_path).unwrap().unwrap();
+    let set_id = repo.sets().unwrap().into_keys().next().unwrap();
+    repo.bind_remote(&RemoteBinding {
+        instance: instance_url.clone(),
+        repo: 1,
+    })
+    .unwrap();
+    repo.write_pushed(
+        &set_id,
+        &PushedSet {
+            instance: instance_url,
+            repo_id: 1,
+            session_id: 5,
+            branches: Default::default(),
+        },
+    )
+    .unwrap();
+
+    let repos_path = source.config.with_file_name("repos.toml");
+    RepoList::update(&repos_path, |list| list.add(repo.root())).unwrap();
+
+    // General user folder (e.g. Downloads) with an unrelated generic file `mix.wav`
+    // saved days apart from `Canopy.als`.
+    let downloads = root.join("Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    write_wav(&downloads.join("mix.wav"), 120, 1_705_000_000);
+
+    let (done, _) = source.handle(&["renders", "scan", "Downloads", "--apply", "--json"], None);
+    assert_eq!(done.code, 0, "{:?}", done.refusal);
+    let parsed: serde_json::Value = serde_json::from_str(&done.stdout).unwrap();
+    assert_eq!(
+        parsed["matches"],
+        serde_json::json!([]),
+        "generic mix.wav in arbitrary scan dir must not receive ExportFolder locality or match"
+    );
+    let uploads = source
+        .server
+        .as_ref()
+        .unwrap()
+        .requests()
+        .iter()
+        .filter(|r| r.path_only() == "/api/assets/upload")
+        .count();
+    assert_eq!(uploads, 0, "unrelated mix.wav must never be uploaded");
+
+    // A file explicitly matching the set name in the same folder still matches via name.
+    write_wav(&downloads.join("Canopy v2.wav"), 120, 1_705_000_000);
+    let (named, _) = source.handle(
+        &["renders", "scan", "Downloads", "--dry-run", "--json"],
+        None,
+    );
+    assert_eq!(named.code, 0, "{:?}", named.refusal);
+    let named_json: serde_json::Value = serde_json::from_str(&named.stdout).unwrap();
+    let matches = named_json["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0]["name"], "Canopy v2");
+    assert_eq!(matches[0]["sessionId"], 5);
+}
