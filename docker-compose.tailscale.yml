@@ -9,8 +9,9 @@
 # The node is named after PUBLIC_HOST, which has to be the node's full
 # MagicDNS name (<name>.<tailnet>.ts.net), and serves it over HTTPS under a
 # publicly trusted certificate Tailscale issues, so no device has a CA to
-# trust. Funnel makes it reachable from the internet as well as the tailnet
-# (`tailscale-serve.json`'s `AllowFunnel`).
+# trust. By default the node serves your tailnet only (`AllowFunnel` is `false`
+# in `tailscale-serve.json`); flip it to `true` only after creating the first
+# admin account if you want public internet access through Funnel.
 services:
   # Not started: `caddy` is a profile no plain `up` activates.
   proxy:

@@ -111,8 +111,8 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   `PUBLIC_HOST` that is not `*.ts.net`), so `PUBLIC_HOST` is the node's full MagicDNS name. `TS_AUTHKEY` is read
   only on first login (`TS_AUTH_ONCE`); the state volume keeps it. `tailscale-serve.json` carries the Caddyfile's
   HTTPS routes in Tailscale's serve format (`/api` → `http://api:8080/api`, `/media` → `http://api:8080/static`,
-  `/` → `http://web:3000`: serve strips the mount and appends the rest to the target's path) and turns Funnel on
-  (`AllowFunnel`). Serve _sets_ `X-Forwarded-For` to the connection's source — the tailnet peer, or the public
+  `/` → `http://web:3000`: serve strips the mount and appends the rest to the target's path) and keeps Funnel off by
+  default (`AllowFunnel` set to `false`, opt-in after creating the first admin account). Serve _sets_ `X-Forwarded-For` to the connection's source — the tailnet peer, or the public
   client for Funnel traffic — so `TRUSTED_PROXY_HOPS` stays 1. `apps/web/test/stack.test.ts` holds its handlers
   to `stack.ts`'s `ROUTES`.
 - `.dockerignore` keeps out node_modules, build output, `.git`, `.env*`, tests, `apps/server/{deps,static}`,
