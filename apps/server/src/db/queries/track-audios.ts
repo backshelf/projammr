@@ -77,6 +77,7 @@ import {
   type JobReporter,
 } from "./jobs.js";
 import { type ProjectPolicy, projectPolicy } from "./project-policy.js";
+import { deleteCommentsForTargets } from "./polymorphic-cleanup.js";
 
 const logger = log("track-audios");
 
@@ -608,6 +609,7 @@ export async function unlinkTrackAudio(id: number) {
       .returning();
     if (!deleted) return undefined;
 
+    await deleteCommentsForTargets(tx, "track_audio", deleted.id);
     await closeVersionGaps(tx, [deleted]);
 
     if (deleted.spectrogramBytes > 0) {
@@ -1531,6 +1533,7 @@ export async function lockDoomedVersions(tx: Tx, doomed: SQL | undefined) {
 
   return tx
     .select({
+      id: trackAudios.id,
       trackId: trackAudios.trackId,
       version: trackAudios.version,
       spectrogramKey: trackAudios.spectrogramKey,
@@ -1772,6 +1775,25 @@ export async function closeVersionGaps(tx: Tx, removed: RemovedVersion[]) {
 
     await resequenceVersions(tx, trackId);
 
+    // If the removed rows included the primary audio, re-elect the newest
+    // surviving version so a track with audio never stays primary-less.
+    const [existingPrimary] = await tx
+      .select({ id: trackAudios.id })
+      .from(trackAudios)
+      .where(
+        and(eq(trackAudios.trackId, trackId), eq(trackAudios.isPrimary, true))
+      )
+      .limit(1);
+    if (!existingPrimary) {
+      const [newest] = await tx
+        .select({ id: trackAudios.id })
+        .from(trackAudios)
+        .where(eq(trackAudios.trackId, trackId))
+        .orderBy(sql`${trackAudios.version} DESC`)
+        .limit(1);
+      if (newest) await setPrimaryWithin(tx, trackId, newest.id);
+    }
+
     for (const { previous, next } of bridged) {
       dsp ??= await getDsp();
       const previousSet = openFeatureSet(dsp, previous);
@@ -1949,15 +1971,13 @@ async function analyseTrackAudio(
 ): Promise<void> {
   const [row] = await db
     .select({
+      assetId: trackAudios.assetId,
       assetPath: assets.assetPath,
       name: assets.name,
       analysisVersion: trackAudios.analysisVersion,
       trackId: trackAudios.trackId,
       projectId: tracks.projectId,
-      version: trackAudios.version,
-      spectrogramKey: trackAudios.spectrogramKey,
       durationMs: trackAudios.durationMs,
-      spectrogramBytes: trackAudios.spectrogramBytes,
     })
     .from(trackAudios)
     .innerJoin(assets, eq(assets.id, trackAudios.assetId))
@@ -1968,6 +1988,8 @@ async function analyseTrackAudio(
   if (!isOutstandingAnalysis(row.analysisVersion)) return;
 
   let thisFeatureSet: FeatureSet | null = null;
+  let spectrogramKey: string | null = null;
+  let committed = false;
   try {
     // `decode` is `ANALYSIS_STEPS`' first entry, so a fresh reporter is
     // already there without a `step` call of its own. A re-analysis (a
@@ -2044,7 +2066,7 @@ async function analyseTrackAudio(
       spectrogram.columns > 0
         ? await writeSpectrogramPng(spectrogram.bytes, spectrogram.columns)
         : null;
-    const spectrogramKey = tile?.key ?? null;
+    spectrogramKey = tile?.key ?? null;
 
     const dsp = features ? await getDsp() : null;
     if (features && dsp) {
@@ -2055,11 +2077,39 @@ async function analyseTrackAudio(
     // sibling scan, the duplicate flag and the neighbouring diffs — runs
     // inside one locked transaction with this row's own update, so a second
     // version of the same track analysed at the same time cannot read this
-    // one as not-yet-current.
-    await withTrackAnalysisLock(row.trackId, async (tx) => {
+    // one as not-yet-current. Re-read the live row inside the lock so any
+    // concurrent unlink, resequence, cross-project move, or competing job
+    // that committed during decode is honoured cleanly.
+    const outcome = await withTrackAnalysisLock(row.trackId, async (tx) => {
+      const [current] = await tx
+        .select({
+          assetId: trackAudios.assetId,
+          assetPath: assets.assetPath,
+          analysisVersion: trackAudios.analysisVersion,
+          trackId: trackAudios.trackId,
+          projectId: tracks.projectId,
+          version: trackAudios.version,
+          spectrogramKey: trackAudios.spectrogramKey,
+          spectrogramBytes: trackAudios.spectrogramBytes,
+        })
+        .from(trackAudios)
+        .innerJoin(assets, eq(assets.id, trackAudios.assetId))
+        .innerJoin(tracks, eq(tracks.id, trackAudios.trackId))
+        .where(eq(trackAudios.id, trackAudioId));
+
+      if (
+        !current ||
+        current.trackId !== row.trackId ||
+        current.assetId !== row.assetId ||
+        current.assetPath !== row.assetPath ||
+        !isOutstandingAnalysis(current.analysisVersion)
+      ) {
+        return { committed: false, oldSpectrogramKey: null as string | null };
+      }
+
       const siblings = await currentSiblingVersions(
         tx,
-        row.trackId,
+        current.trackId,
         trackAudioId
       );
       const duplicateOfId =
@@ -2105,8 +2155,8 @@ async function analyseTrackAudio(
       // The tile is nobody's upload, so it counts against the project alone.
       // The replaced one leaves the counter in the same breath as the row that
       // named it, whose file is dropped below.
-      const projectScopes = scopesOf({ projectId: row.projectId });
-      await subtractUsage(tx, projectScopes, row.spectrogramBytes);
+      const projectScopes = scopesOf({ projectId: current.projectId });
+      await subtractUsage(tx, projectScopes, current.spectrogramBytes);
       await addUsage(tx, projectScopes, tile?.bytes ?? 0);
 
       if (features) {
@@ -2131,8 +2181,10 @@ async function analyseTrackAudio(
 
       if (thisFeatureSet && dsp) {
         const currentFeatureSet = thisFeatureSet;
-        const previous = siblings.filter((s) => s.version < row.version).at(-1);
-        const next = siblings.find((s) => s.version > row.version);
+        const previous = siblings
+          .filter((s) => s.version < current.version)
+          .at(-1);
+        const next = siblings.find((s) => s.version > current.version);
 
         if (previous) {
           const previousSet = openFeatureSet(dsp, previous);
@@ -2164,15 +2216,26 @@ async function analyseTrackAudio(
           }
         }
       }
+
+      return { committed: true, oldSpectrogramKey: current.spectrogramKey };
     });
+
+    committed = outcome.committed;
 
     // The row now points at the new file (or none); the old one is only ever
     // reachable through this key, so it is safe to drop once the row commits.
-    if (row.spectrogramKey && row.spectrogramKey !== spectrogramKey) {
-      await removeStoredFile(row.spectrogramKey);
+    if (
+      committed &&
+      outcome.oldSpectrogramKey &&
+      outcome.oldSpectrogramKey !== spectrogramKey
+    ) {
+      await removeStoredFile(outcome.oldSpectrogramKey);
     }
   } finally {
     thisFeatureSet?.free();
+    if (!committed && spectrogramKey) {
+      await removeStoredFile(spectrogramKey);
+    }
   }
 }
 

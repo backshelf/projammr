@@ -34,8 +34,10 @@ import {
   customFieldTypeSchema,
   customFieldValues,
 } from "../schema/custom-fields.js";
+import { images } from "../schema/images.js";
 import { entityLabels, labels } from "../schema/labels.js";
 import { priorityLevels } from "../schema/priority-levels.js";
+import { projects } from "../schema/projects.js";
 import { repos } from "../schema/repos.js";
 import { bulkSelectionSchema } from "./pagination.js";
 import { saves } from "../schema/saves.js";
@@ -54,8 +56,21 @@ import { recordActivity } from "./activity.js";
 import { isMemberAtLeast, notInProject } from "./authorization.js";
 import { fieldType } from "./custom-field-types.js";
 import { getCustomFields } from "./custom-fields.js";
-import { removeStoredFile } from "../../lib/storage.js";
-import { projectScope, recomputeUsage } from "./storage-usage.js";
+import {
+  newStorageKey,
+  readStoredBytes,
+  removeStoredFile,
+  storageExtension,
+  storeBytes,
+  storedFileExists,
+} from "../../lib/storage.js";
+import {
+  assertStorageAllows,
+  projectScope,
+  recomputeUsage,
+} from "./storage-usage.js";
+import { closeVersionGaps, lockTrackVersions } from "./track-audios.js";
+import { deleteCommentsForTargets } from "./polymorphic-cleanup.js";
 import {
   ensureRelationType,
   rethrowRelationTypeGone,
@@ -314,6 +329,7 @@ async function dropSharedAttachments(
   const spectrogramKeys: string[] = [];
 
   if (trackIds.length > 0) {
+    await lockTrackVersions(tx, trackIds);
     await tx
       .delete(trackAttachments)
       .where(
@@ -330,7 +346,20 @@ async function dropSharedAttachments(
           notAmong(trackAudios.assetId, following)
         )
       )
-      .returning({ spectrogramKey: trackAudios.spectrogramKey });
+      .returning({
+        id: trackAudios.id,
+        trackId: trackAudios.trackId,
+        version: trackAudios.version,
+        spectrogramKey: trackAudios.spectrogramKey,
+      });
+    if (dropped.length > 0) {
+      await deleteCommentsForTargets(
+        tx,
+        "track_audio",
+        dropped.map((row) => row.id)
+      );
+      await closeVersionGaps(tx, dropped);
+    }
     spectrogramKeys.push(
       ...dropped.flatMap((row) =>
         row.spectrogramKey ? [row.spectrogramKey] : []
@@ -418,9 +447,9 @@ async function dropSplitMemberships(tx: Tx, set: MoveSet) {
 }
 
 /**
- * Re-points the rows at the target project's status of the same name, or clears
- * the column when it has none. Global statuses belong to no project and are
- * left where they are.
+ * Re-points the rows at the target project's status of the same name, or falls
+ * back to the default global status (`1`) when the target has none. Global
+ * statuses belong to no project and are left where they are.
  */
 async function remapStatuses(
   tx: Tx,
@@ -435,7 +464,7 @@ async function remapStatuses(
 
   await tx.execute(sql`
     update ${table}
-    set ${sql.raw(statusColumn.name)} = target_status.id
+    set ${sql.raw(statusColumn.name)} = coalesce(target_status.id, 1)
     from ${statuses} as source_status
     left join ${statuses} as target_status
       on target_status.project_id = ${targetProjectId}
@@ -566,21 +595,14 @@ async function remapRelationTypes(
 
 /**
  * The target project's label of this name, created with the source colour when
- * the target has none.
+ * the target has none. Uses `onConflictDoNothing` so concurrent moves creating
+ * the same label name in the target never hit a unique violation.
  */
 async function targetLabelId(
   tx: Tx,
   targetProjectId: number,
   label: { name: string; colourHex: string }
 ): Promise<number> {
-  const [existing] = await tx
-    .select({ id: labels.id })
-    .from(labels)
-    .where(
-      and(eq(labels.projectId, targetProjectId), eq(labels.name, label.name))
-    );
-  if (existing) return existing.id;
-
   const [created] = await tx
     .insert(labels)
     .values({
@@ -588,8 +610,17 @@ async function targetLabelId(
       name: label.name,
       colourHex: label.colourHex,
     })
+    .onConflictDoNothing()
     .returning({ id: labels.id });
-  return created!.id;
+  if (created) return created.id;
+
+  const [existing] = await tx
+    .select({ id: labels.id })
+    .from(labels)
+    .where(
+      and(eq(labels.projectId, targetProjectId), eq(labels.name, label.name))
+    );
+  return existing!.id;
 }
 
 /**
@@ -866,9 +897,218 @@ async function unlinkStrandedSessions(tx: Tx, set: MoveSet) {
     );
 }
 
+type MovedImageRow = typeof images.$inferSelect;
+
+type ImageMovePlan = {
+  exclusive: MovedImageRow[];
+  shared: MovedImageRow[];
+};
+
+/**
+ * Classifies project-scoped cover images referenced by moved tracks or
+ * collections into exclusive images (safe to re-scope in place to the target)
+ * and shared images (still referenced in the source project, so cloned for the
+ * moved rows).
+ */
+async function planMovedImages(
+  tx: Tx,
+  sourceProjectId: number,
+  set: MoveSet
+): Promise<ImageMovePlan> {
+  const movedPaths = new Set<string>();
+  if (set.tracks.size > 0) {
+    const rows = await tx
+      .select({ image: tracks.image })
+      .from(tracks)
+      .where(inArray(tracks.id, [...set.tracks]));
+    for (const row of rows) if (row.image) movedPaths.add(row.image);
+  }
+  if (set.collections.size > 0) {
+    const rows = await tx
+      .select({ image: collections.image })
+      .from(collections)
+      .where(inArray(collections.id, [...set.collections]));
+    for (const row of rows) if (row.image) movedPaths.add(row.image);
+  }
+  if (movedPaths.size === 0) return { exclusive: [], shared: [] };
+
+  const sourceImages = await tx
+    .select()
+    .from(images)
+    .where(
+      and(
+        eq(images.scope, "project"),
+        eq(images.projectId, sourceProjectId),
+        inArray(images.assetPath, [...movedPaths])
+      )
+    );
+  if (sourceImages.length === 0) return { exclusive: [], shared: [] };
+
+  const candidatePaths = sourceImages.map((img) => img.assetPath);
+  const stayingPaths = new Set<string>();
+
+  const [sourceProj] = await tx
+    .select({ image: projects.image })
+    .from(projects)
+    .where(eq(projects.id, sourceProjectId));
+  if (sourceProj?.image && candidatePaths.includes(sourceProj.image)) {
+    stayingPaths.add(sourceProj.image);
+  }
+
+  const stayingTracks = await tx
+    .select({ image: tracks.image })
+    .from(tracks)
+    .where(
+      and(
+        eq(tracks.projectId, sourceProjectId),
+        inArray(tracks.image, candidatePaths),
+        notAmong(tracks.id, [...set.tracks])
+      )
+    );
+  for (const row of stayingTracks) if (row.image) stayingPaths.add(row.image);
+
+  const stayingCollections = await tx
+    .select({ image: collections.image })
+    .from(collections)
+    .where(
+      and(
+        eq(collections.projectId, sourceProjectId),
+        inArray(collections.image, candidatePaths),
+        notAmong(collections.id, [...set.collections])
+      )
+    );
+  for (const row of stayingCollections) {
+    if (row.image) stayingPaths.add(row.image);
+  }
+
+  const exclusive: MovedImageRow[] = [];
+  const shared: MovedImageRow[] = [];
+  for (const img of sourceImages) {
+    if (stayingPaths.has(img.assetPath)) shared.push(img);
+    else exclusive.push(img);
+  }
+  return { exclusive, shared };
+}
+
+/** Total bytes that will be added to the target project by this move. */
+async function computeMovedBytes(
+  tx: Tx,
+  followingAssets: number[],
+  set: MoveSet,
+  imagePlan: ImageMovePlan
+): Promise<number> {
+  let total = 0;
+
+  if (followingAssets.length > 0) {
+    const [row] = await tx
+      .select({
+        bytes: sql<number>`coalesce(sum(${assets.size}), 0)::bigint`,
+      })
+      .from(assets)
+      .where(inArray(assets.id, followingAssets));
+    total += Number(row?.bytes ?? 0);
+  }
+
+  if (set.tracks.size > 0) {
+    const [row] = await tx
+      .select({
+        bytes: sql<number>`coalesce(sum(${trackAudios.spectrogramBytes}), 0)::bigint`,
+      })
+      .from(trackAudios)
+      .where(inArray(trackAudios.trackId, [...set.tracks]));
+    total += Number(row?.bytes ?? 0);
+  }
+
+  for (const img of imagePlan.exclusive) {
+    total += img.size + img.variantBytes;
+  }
+  for (const img of imagePlan.shared) {
+    total += img.size;
+  }
+
+  return total;
+}
+
+/**
+ * Re-scopes exclusive cover images to `targetProjectId` and clones shared cover
+ * images (both stored bytes when present and DB row) so moved entities never
+ * reference images owned by another project.
+ */
+async function rehomeImages(
+  tx: Tx,
+  targetProjectId: number,
+  set: MoveSet,
+  imagePlan: ImageMovePlan,
+  clonedKeys: string[]
+): Promise<void> {
+  if (imagePlan.exclusive.length > 0) {
+    await tx
+      .update(images)
+      .set({ projectId: targetProjectId })
+      .where(
+        inArray(
+          images.id,
+          imagePlan.exclusive.map((img) => img.id)
+        )
+      );
+  }
+
+  for (const img of imagePlan.shared) {
+    const newKey = newStorageKey(
+      "images",
+      storageExtension(img.name, img.type)
+    );
+    if (await storedFileExists(img.assetPath)) {
+      const bytes = await readStoredBytes(img.assetPath);
+      await storeBytes(newKey, bytes, img.type);
+      clonedKeys.push(newKey);
+    }
+
+    await tx.insert(images).values({
+      name: img.name,
+      type: img.type,
+      size: img.size,
+      assetPath: newKey,
+      createdByUser: img.createdByUser,
+      projectId: targetProjectId,
+      scope: "project",
+      variantsReady: false,
+      variantBytes: 0,
+      accentHue: img.accentHue,
+      accentChroma: img.accentChroma,
+      accentHex: img.accentHex,
+    });
+
+    if (set.tracks.size > 0) {
+      await tx
+        .update(tracks)
+        .set({ image: newKey })
+        .where(
+          and(
+            inArray(tracks.id, [...set.tracks]),
+            eq(tracks.image, img.assetPath)
+          )
+        );
+    }
+    if (set.collections.size > 0) {
+      await tx
+        .update(collections)
+        .set({ image: newKey })
+        .where(
+          and(
+            inArray(collections.id, [...set.collections]),
+            eq(collections.image, img.assetPath)
+          )
+        );
+    }
+  }
+}
+
 /**
  * Writes the new project onto every moved row. Assets first and collections
- * last, so nothing points at a row that has yet to arrive.
+ * last, so nothing points at a row that has yet to arrive. Any moved session
+ * whose `localFilepath` collides with an existing session in the target has
+ * its `localFilepath` cleared first so `dedupe_filepaths` never rejects it.
  */
 async function rehome(
   tx: Tx,
@@ -885,6 +1125,16 @@ async function rehome(
       .where(inArray(assets.id, followingAssets));
   }
   if (set.sessions.size > 0) {
+    await tx.execute(sql`
+      update ${sessions} as moving
+      set local_filepath = null
+      where moving.id = any(${idArray(set.sessions)})
+        and moving.local_filepath is not null
+        and exists (
+          select 1 from ${sessions} as existing
+          where existing.project_id = ${targetProjectId}
+            and existing.local_filepath = moving.local_filepath
+        )`);
     await tx
       .update(sessions)
       .set(scope)
@@ -922,7 +1172,8 @@ async function applyMove(
   tx: Tx,
   sourceProjectId: number,
   targetProjectId: number,
-  seed: MoveSet
+  seed: MoveSet,
+  clonedKeys: string[]
 ): Promise<MoveReport & { set: MoveSet; droppedSpectrogramKeys: string[] }> {
   const set = await closeMoveSet(tx, sourceProjectId, seed);
   await assertNoRepoSessions(tx, set);
@@ -933,6 +1184,17 @@ async function applyMove(
     set,
     followingAssets
   );
+  const imagePlan = await planMovedImages(tx, sourceProjectId, set);
+  const movedBytes = await computeMovedBytes(
+    tx,
+    followingAssets,
+    set,
+    imagePlan
+  );
+  if (movedBytes > 0) {
+    await assertStorageAllows([projectScope(targetProjectId)], movedBytes);
+  }
+
   await dropSplitRelations(tx, [...set.tracks]);
   await dropSplitMemberships(tx, set);
 
@@ -964,6 +1226,7 @@ async function applyMove(
     targetProjectId,
     set
   );
+  await rehomeImages(tx, targetProjectId, set, imagePlan, clonedKeys);
   await rehomeComments(tx, targetProjectId, set);
   await unlinkStrandedSessions(tx, set);
   await rehome(tx, targetProjectId, followingAssets, set);
@@ -1027,10 +1290,25 @@ export async function moveEntities(
 ): Promise<MoveReport & { ids: number[] }> {
   await assertMovable(kind, ids, sourceProjectId, targetProjectId, actorId);
 
-  const { droppedSpectrogramKeys, droppedFields, priorityFallbacks } =
-    await db.transaction((tx) =>
-      applyMove(tx, sourceProjectId, targetProjectId, seedOf(kind, ids))
-    );
+  const clonedKeys: string[] = [];
+  let droppedSpectrogramKeys: string[];
+  let droppedFields: DroppedField[];
+  let priorityFallbacks: PriorityFallback[];
+  try {
+    ({ droppedSpectrogramKeys, droppedFields, priorityFallbacks } =
+      await db.transaction((tx) =>
+        applyMove(
+          tx,
+          sourceProjectId,
+          targetProjectId,
+          seedOf(kind, ids),
+          clonedKeys
+        )
+      ));
+  } catch (error) {
+    for (const key of clonedKeys) await removeStoredFile(key);
+    throw error;
+  }
   // The files go once the rows naming them are committed gone, as every other
   // stored-file cleanup does.
   for (const key of droppedSpectrogramKeys) await removeStoredFile(key);

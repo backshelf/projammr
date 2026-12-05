@@ -83,6 +83,7 @@ import {
   lockDoomedVersions,
   setPrimaryWithin,
 } from "./track-audios.js";
+import { deleteCommentsForTargets } from "./polymorphic-cleanup.js";
 
 export type AssetFingerprintMatch = z.infer<typeof assetFingerprintMatchSchema>;
 
@@ -456,6 +457,11 @@ export async function deleteAsset(id: number) {
 
     if (!result) throw new HTTPException(404);
 
+    await deleteCommentsForTargets(
+      tx,
+      "track_audio",
+      versions.map((v) => v.id)
+    );
     await closeVersionGaps(tx, versions);
 
     await subtractUsage(
@@ -524,6 +530,11 @@ async function deleteAssetsWithin(
     projectId: assets.projectId,
   });
 
+  await deleteCommentsForTargets(
+    tx,
+    "track_audio",
+    versions.map((v) => v.id)
+  );
   await closeVersionGaps(tx, versions);
 
   // Totalled per scope rather than per file: each `subtractUsage` is one

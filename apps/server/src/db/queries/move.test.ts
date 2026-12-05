@@ -11,6 +11,7 @@ import {
 import { users } from "../schema/auth.js";
 import { collections, collectionTracks } from "../schema/collections.js";
 import { comments } from "../schema/comments.js";
+import { images } from "../schema/images.js";
 import { entityLabels, labels } from "../schema/labels.js";
 import { members, projects } from "../schema/projects.js";
 import { repos } from "../schema/repos.js";
@@ -19,8 +20,17 @@ import { sessionSamples } from "../schema/session-samples.js";
 import { sessions } from "../schema/sessions.js";
 import { statuses } from "../schema/statuses.js";
 import { trackAudios, trackRelations, tracks } from "../schema/tracks.js";
-import { newStorageKey, storedFilePath } from "../../lib/storage.js";
+import {
+  newStorageKey,
+  readStoredBytes,
+  removeStoredFile,
+  storeBytes,
+  storedFileExists,
+  storedFilePath,
+} from "../../lib/storage.js";
+import { getCollection } from "../../entities/collection/queries.js";
 import { deleteProjectRow } from "../../entities/project/queries.js";
+import { getTrack } from "../../entities/track/queries.js";
 import {
   bulkMoveSessions,
   bulkUpdateSessions,
@@ -797,22 +807,38 @@ describe("remapping a moved entity's status", () => {
     expect(row?.statusId).toBe(targetStatus);
   });
 
-  it("clears a project status the target has no name for", async () => {
+  it("falls back to the default global status when the target has no matching name", async () => {
     const { source, target } = await seedPair();
     const sourceStatus = await seedStatus(source, unique("Only Here"));
     const collectionId = await seedCollection(source);
+    const trackId = await seedTrack(source);
     await db
       .update(collections)
       .set({ statusId: sourceStatus })
       .where(eq(collections.id, collectionId));
+    await db
+      .update(tracks)
+      .set({ statusId: sourceStatus })
+      .where(eq(tracks.id, trackId));
 
     await moveCollectionToProject(collectionId, target, actorId);
+    await moveTrackToProject(trackId, target, actorId);
 
-    const [row] = await db
+    const [collRow] = await db
       .select({ statusId: collections.statusId })
       .from(collections)
       .where(eq(collections.id, collectionId));
-    expect(row?.statusId).toBeNull();
+    const [trackRow] = await db
+      .select({ statusId: tracks.statusId })
+      .from(tracks)
+      .where(eq(tracks.id, trackId));
+    expect(collRow?.statusId).toBe(1);
+    expect(trackRow?.statusId).toBe(1);
+
+    const fetchedTrack = await getTrack(trackId);
+    expect(fetchedTrack.status).toMatchObject({ id: 1 });
+    const fetchedColl = await getCollection(collectionId);
+    expect(fetchedColl.status).toMatchObject({ id: 1 });
   });
 
   it("leaves a global status alone", async () => {
@@ -2024,3 +2050,320 @@ describe("remapping a moved entity's custom values", () => {
 function sortById<T extends { fieldId: number }>(rows: T[]): T[] {
   return [...rows].sort((a, b) => a.fieldId - b.fieldId);
 }
+
+describe("cross-project move invariants (server-db-and-queries-07)", () => {
+  it("closes version gaps, re-elects primary, and deletes polymorphic track_audio comments when shared audios are dropped", async () => {
+    const { source, target } = await seedPair();
+    const movingTrack = await seedTrack(source, "Moving Track");
+    const stayingTrack = await seedTrack(source, "Staying Track");
+
+    const [sharedAsset] = await db
+      .insert(assets)
+      .values({
+        name: "shared.wav",
+        type: "audio/wav",
+        size: 100,
+        assetPath: newStorageKey("assets", "wav"),
+        projectId: source,
+      })
+      .returning({ id: assets.id });
+    const [exclusiveAsset] = await db
+      .insert(assets)
+      .values({
+        name: "exclusive.wav",
+        type: "audio/wav",
+        size: 100,
+        assetPath: newStorageKey("assets", "wav"),
+        projectId: source,
+      })
+      .returning({ id: assets.id });
+
+    // Shared asset stays in source because stayingTrack also references it.
+    await db.insert(trackAudios).values({
+      trackId: stayingTrack,
+      assetId: sharedAsset!.id,
+      version: 1,
+      isPrimary: true,
+    });
+    const [droppedPrimary] = await db
+      .insert(trackAudios)
+      .values({
+        trackId: movingTrack,
+        assetId: sharedAsset!.id,
+        version: 1,
+        isPrimary: true,
+      })
+      .returning({ id: trackAudios.id });
+    const [survivingAudio] = await db
+      .insert(trackAudios)
+      .values({
+        trackId: movingTrack,
+        assetId: exclusiveAsset!.id,
+        version: 2,
+        isPrimary: false,
+      })
+      .returning({ id: trackAudios.id });
+
+    // Polymorphic comments on both the dropped audio and the surviving audio.
+    await db.insert(comments).values([
+      {
+        targetType: "track_audio",
+        targetId: droppedPrimary!.id,
+        projectId: source,
+        userId: actorId,
+        content: "Comment on dropped shared audio",
+      },
+      {
+        targetType: "track_audio",
+        targetId: survivingAudio!.id,
+        projectId: source,
+        userId: actorId,
+        content: "Comment on surviving audio",
+      },
+    ]);
+
+    await moveTrackToProject(movingTrack, target, actorId);
+
+    // Remaining audio is resequenced to version 1 and re-elected primary.
+    const remaining = await db
+      .select({
+        id: trackAudios.id,
+        version: trackAudios.version,
+        isPrimary: trackAudios.isPrimary,
+      })
+      .from(trackAudios)
+      .where(eq(trackAudios.trackId, movingTrack));
+    expect(remaining).toEqual([
+      { id: survivingAudio!.id, version: 1, isPrimary: true },
+    ]);
+
+    // Dropped audio's comment is deleted; surviving audio's comment is rehomed to target.
+    const droppedComments = await db
+      .select({ id: comments.id })
+      .from(comments)
+      .where(
+        and(
+          eq(comments.targetType, "track_audio"),
+          eq(comments.targetId, droppedPrimary!.id)
+        )
+      );
+    expect(droppedComments).toEqual([]);
+
+    const survivingComments = await db
+      .select({ projectId: comments.projectId })
+      .from(comments)
+      .where(
+        and(
+          eq(comments.targetType, "track_audio"),
+          eq(comments.targetId, survivingAudio!.id)
+        )
+      );
+    expect(survivingComments).toEqual([{ projectId: target }]);
+  });
+
+  it("re-scopes exclusive cover images and clones shared cover images into the target project", async () => {
+    const { source, target } = await seedPair();
+    const exclusiveTrack = await seedTrack(source, "Exclusive Cover Track");
+    const sharedMovingTrack = await seedTrack(source, "Shared Cover Moving");
+    const sharedStayingTrack = await seedTrack(source, "Shared Cover Staying");
+
+    const exclusiveKey = newStorageKey("images", "jpeg");
+    const sharedKey = newStorageKey("images", "jpeg");
+    const sharedBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+    await storeBytes(sharedKey, sharedBytes, "image/jpeg");
+
+    const clonedKeysToClean: string[] = [];
+    try {
+      const [exclusiveImg] = await db
+        .insert(images)
+        .values({
+          name: "exclusive.jpeg",
+          type: "image/jpeg",
+          size: 200,
+          assetPath: exclusiveKey,
+          createdByUser: actorId,
+          projectId: source,
+          scope: "project",
+        })
+        .returning({ id: images.id });
+      const [sharedImg] = await db
+        .insert(images)
+        .values({
+          name: "shared.jpeg",
+          type: "image/jpeg",
+          size: sharedBytes.byteLength,
+          assetPath: sharedKey,
+          createdByUser: actorId,
+          projectId: source,
+          scope: "project",
+        })
+        .returning({ id: images.id });
+
+      await db
+        .update(tracks)
+        .set({ image: exclusiveKey })
+        .where(eq(tracks.id, exclusiveTrack));
+      await db
+        .update(tracks)
+        .set({ image: sharedKey })
+        .where(inArray(tracks.id, [sharedMovingTrack, sharedStayingTrack]));
+
+      await moveTrackToProject(exclusiveTrack, target, actorId);
+      await moveTrackToProject(sharedMovingTrack, target, actorId);
+
+      // Exclusive image re-scoped in place to target.
+      const [movedExclusiveImg] = await db
+        .select({ projectId: images.projectId, assetPath: images.assetPath })
+        .from(images)
+        .where(eq(images.id, exclusiveImg!.id));
+      expect(movedExclusiveImg).toEqual({
+        projectId: target,
+        assetPath: exclusiveKey,
+      });
+
+      // Shared image stays in source for stayingTrack; movingTrack gets a target-scoped clone.
+      const [stayingSharedImg] = await db
+        .select({ projectId: images.projectId })
+        .from(images)
+        .where(eq(images.id, sharedImg!.id));
+      expect(stayingSharedImg?.projectId).toBe(source);
+
+      const [movedSharedRow] = await db
+        .select({ image: tracks.image })
+        .from(tracks)
+        .where(eq(tracks.id, sharedMovingTrack));
+      expect(movedSharedRow?.image).not.toBeNull();
+      expect(movedSharedRow?.image).not.toBe(sharedKey);
+      clonedKeysToClean.push(movedSharedRow!.image!);
+
+      const [clonedImg] = await db
+        .select({ projectId: images.projectId, size: images.size })
+        .from(images)
+        .where(eq(images.assetPath, movedSharedRow!.image!));
+      expect(clonedImg).toEqual({
+        projectId: target,
+        size: sharedBytes.byteLength,
+      });
+      expect(await storedFileExists(movedSharedRow!.image!)).toBe(true);
+      expect(await readStoredBytes(movedSharedRow!.image!)).toEqual(
+        sharedBytes
+      );
+    } finally {
+      await removeStoredFile(sharedKey);
+      for (const k of clonedKeysToClean) await removeStoredFile(k);
+    }
+  });
+
+  it("clears colliding session localFilepath before rehoming so dedupe_filepaths never crashes", async () => {
+    const { source, target } = await seedPair();
+    const filepath = `/sets/${unique("collide")}.als`;
+    const targetSession = await seedSession(target);
+    await db
+      .update(sessions)
+      .set({ localFilepath: filepath })
+      .where(eq(sessions.id, targetSession));
+
+    const movingSession = await seedSession(source);
+    await db
+      .update(sessions)
+      .set({ localFilepath: filepath })
+      .where(eq(sessions.id, movingSession));
+
+    await moveSessionToProject(movingSession, target, actorId);
+
+    const [moved] = await db
+      .select({
+        projectId: sessions.projectId,
+        localFilepath: sessions.localFilepath,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, movingSession));
+    expect(moved).toEqual({ projectId: target, localFilepath: null });
+
+    const [kept] = await db
+      .select({ localFilepath: sessions.localFilepath })
+      .from(sessions)
+      .where(eq(sessions.id, targetSession));
+    expect(kept?.localFilepath).toBe(filepath);
+  });
+
+  it("enforces target project storage cap before committing a move", async () => {
+    const { source, target } = await seedPair();
+    const trackId = await seedTrack(source, "Too Big Track");
+    const bigBytes = 2 * 1024 * 1024; // 2 MiB
+    const [asset] = await db
+      .insert(assets)
+      .values({
+        name: "big.wav",
+        type: "audio/wav",
+        size: bigBytes,
+        assetPath: newStorageKey("assets", "wav"),
+        projectId: source,
+      })
+      .returning({ id: assets.id });
+    await db.insert(trackAudios).values({
+      trackId,
+      assetId: asset!.id,
+      version: 1,
+      isPrimary: true,
+    });
+
+    await withProjectPolicyForTest(
+      target,
+      { audio: { storageCapGb: 1 / 1024 } }, // 1 MiB cap
+      async () => {
+        await expect(
+          moveTrackToProject(trackId, target, actorId)
+        ).rejects.toMatchObject({ status: 413, code: "storage_limit" });
+      }
+    );
+
+    // Track and asset stayed in source project.
+    expect(await projectOfTrack(trackId)).toBe(source);
+    const [assetRow] = await db
+      .select({ projectId: assets.projectId })
+      .from(assets)
+      .where(eq(assets.id, asset!.id));
+    expect(assetRow?.projectId).toBe(source);
+  });
+
+  it("handles concurrent moves creating the same target label without 23505 conflicts", async () => {
+    const { source, target } = await seedPair();
+    const labelName = unique("SharedLabel");
+    const [srcLabel] = await db
+      .insert(labels)
+      .values({ projectId: source, name: labelName, colourHex: "#123456" })
+      .returning({ id: labels.id });
+
+    const t1 = await seedTrack(source, "Concurrent Label 1");
+    const t2 = await seedTrack(source, "Concurrent Label 2");
+    await db.insert(entityLabels).values([
+      { labelId: srcLabel!.id, entityType: "track", entityId: t1 },
+      { labelId: srcLabel!.id, entityType: "track", entityId: t2 },
+    ]);
+
+    await Promise.all([
+      moveTrackToProject(t1, target, actorId),
+      moveTrackToProject(t2, target, actorId),
+    ]);
+
+    const targetLabels = await db
+      .select({ id: labels.id })
+      .from(labels)
+      .where(and(eq(labels.projectId, target), eq(labels.name, labelName)));
+    expect(targetLabels).toHaveLength(1);
+
+    const linked = await db
+      .select({ entityId: entityLabels.entityId })
+      .from(entityLabels)
+      .where(
+        and(
+          eq(entityLabels.labelId, targetLabels[0]!.id),
+          eq(entityLabels.entityType, "track")
+        )
+      );
+    expect(linked.map((r) => r.entityId).sort((a, b) => a - b)).toEqual(
+      [t1, t2].sort((a, b) => a - b)
+    );
+  });
+});

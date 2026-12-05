@@ -27,6 +27,7 @@ import {
 import { db } from "../index.js";
 import { assets } from "../schema/assets.js";
 import { collections, collectionTracks } from "../schema/collections.js";
+import { comments } from "../schema/comments.js";
 import { projects } from "../schema/projects.js";
 import { ROOT_NOTES, sessions } from "../schema/sessions.js";
 import { trackAudioFeatures } from "../schema/track-audio-analysis.js";
@@ -60,10 +61,24 @@ mock.module("../../lib/audio-analysis.js", () => ({
   ...audioAnalysis,
 }));
 
+const actualSpectrogram = {
+  ...(await import("../../lib/spectrogram.js")),
+};
+const writtenSpectrogramKeys: string[] = [];
+mock.module("../../lib/spectrogram.js", () => ({
+  ...actualSpectrogram,
+  writeSpectrogramPng: async (bytes: Uint8Array, columns: number) => {
+    const result = await actualSpectrogram.writeSpectrogramPng(bytes, columns);
+    writtenSpectrogramKeys.push(result.key);
+    return result;
+  },
+}));
+
 const { cancelJob, getJob } = await import("./jobs.js");
 
 const {
   enqueueAudioAnalysis,
+  enqueueAudioBackfill,
   getCollectionAudioSummary,
   getCollectionRuntimeMs,
   getRecentTrackAudios,
@@ -194,6 +209,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await settleProjectJobs(projectId);
   audioAnalysis.analyseAudioInWorker.mockClear();
+  writtenSpectrogramKeys.length = 0;
 });
 
 describe("background audio analysis", () => {
@@ -1215,5 +1231,271 @@ describe("getRecentTrackAudios", () => {
     } finally {
       await db.delete(projects).where(eq(projects.id, project));
     }
+  });
+});
+
+describe("analyseTrackAudio lock-time re-read invariants", () => {
+  it("cleans up the spectrogram PNG and leaves storage_usage intact when unlinked mid-decode", async () => {
+    const trackId = await makeTrack("Unlink During Decode");
+    const assetId = await makeAudioAsset("unlink-race.wav", 1);
+
+    const started = gate();
+    const release = gate();
+    audioAnalysis.analyseAudioInWorker.mockImplementationOnce(
+      async (file, options) => {
+        started.open();
+        await release.opened;
+        return actualAudioAnalysis.analyseAudioInWorker(file, options);
+      }
+    );
+
+    const linked = await linkTrackAudios(trackId, [assetId]);
+    const audioId = linked.audios[0]!.id;
+    const jobId = linked.analysisJobIds[0]!;
+
+    await started.opened;
+    await unlinkTrackAudio(audioId);
+    const usageAfterUnlink = await usageFor(projectScope(projectId));
+
+    release.open();
+    await settleJobs([jobId]);
+
+    const job = await getJob(jobId);
+    expect(job?.status).toBe("done");
+    expect(await usageFor(projectScope(projectId))).toBe(usageAfterUnlink);
+    expect(writtenSpectrogramKeys.length).toBeGreaterThan(0);
+    for (const key of writtenSpectrogramKeys) {
+      await expect(access(storedFilePath(key))).rejects.toThrow();
+    }
+  });
+
+  it("writes consecutive diffs against freshly locked versions after concurrent resequencing", async () => {
+    const trackId = await makeTrack("Resequence During Decode");
+    const assetNewer = await makeAudioAsset("reseq-newer.wav", 2, 554);
+    const assetOlder = await makeAudioAsset("reseq-older.wav", 2, 440);
+    await db
+      .update(assets)
+      .set({ localFileCreatedAt: new Date("2026-06-02T00:00:00Z") })
+      .where(eq(assets.id, assetNewer));
+    await db
+      .update(assets)
+      .set({ localFileCreatedAt: new Date("2026-06-01T00:00:00Z") })
+      .where(eq(assets.id, assetOlder));
+
+    const prevConcurrency = mediaQueue.concurrency;
+    mediaQueue.setConcurrency(Math.max(2, prevConcurrency));
+
+    const newerStarted = gate();
+    const newerRelease = gate();
+    audioAnalysis.analyseAudioInWorker.mockImplementation(
+      async (file, options) => {
+        if (file.endsWith("reseq-newer.wav")) {
+          newerStarted.open();
+          await newerRelease.opened;
+        }
+        return actualAudioAnalysis.analyseAudioInWorker(file, options);
+      }
+    );
+
+    try {
+      const linkedNewer = await linkTrackAudios(trackId, [assetNewer]);
+      const newerAudioId = linkedNewer.audios[0]!.id;
+
+      // Newer audio starts decoding while at version 1.
+      await newerStarted.opened;
+
+      // Linking an older file resequences older -> v1 and newer -> v2.
+      const linkedOlder = await linkTrackAudios(trackId, [assetOlder]);
+      const olderAudioId = linkedOlder.audios.find(
+        (a) => a.assetId === assetOlder
+      )!.id;
+      await settleJobs(linkedOlder.analysisJobIds);
+
+      newerRelease.open();
+      await settleJobs(linkedNewer.analysisJobIds);
+
+      expect(await diffStored(olderAudioId, newerAudioId)).toBe(true);
+    } finally {
+      newerRelease.open();
+      mediaQueue.setConcurrency(prevConcurrency);
+      audioAnalysis.analyseAudioInWorker.mockImplementation(
+        actualAudioAnalysis.analyseAudioInWorker
+      );
+    }
+  });
+
+  it("avoids double-billing storage_usage and leaking PNGs when analysis and backfill race on the same row", async () => {
+    const [raceProject] = await db
+      .insert(projects)
+      .values({ name: `Backfill Race Project ${Date.now()}` })
+      .returning({ id: projects.id });
+    const raceProjectId = raceProject!.id;
+    await seedScale(raceProjectId);
+
+    const [raceTrack] = await db
+      .insert(tracks)
+      .values(
+        await withDefaultLevel({
+          title: "Backfill Race",
+          artists: [],
+          projectId: raceProjectId,
+        })
+      )
+      .returning({ id: tracks.id });
+    const trackId = raceTrack!.id;
+
+    const raceAssetPath = join(dir, "backfill-race.wav");
+    await writeTone(storedFilePath(raceAssetPath), {
+      seconds: 1,
+      hz: 330,
+      format: "wav",
+    });
+    const [raceAsset] = await db
+      .insert(assets)
+      .values({
+        name: "backfill-race.wav",
+        type: "audio/wav",
+        size: 0,
+        assetPath: raceAssetPath,
+        projectId: raceProjectId,
+      })
+      .returning({ id: assets.id });
+    const assetId = raceAsset!.id;
+
+    const prevConcurrency = mediaQueue.concurrency;
+    mediaQueue.setConcurrency(Math.max(2, prevConcurrency));
+
+    const firstStarted = gate();
+    const secondStarted = gate();
+    const firstRelease = gate();
+    const secondRelease = gate();
+    let calls = 0;
+
+    audioAnalysis.analyseAudioInWorker.mockImplementation(
+      async (file, options) => {
+        if (file.endsWith("backfill-race.wav")) {
+          const n = ++calls;
+          if (n === 1) {
+            firstStarted.open();
+            await firstRelease.opened;
+          } else if (n === 2) {
+            secondStarted.open();
+            await secondRelease.opened;
+          }
+        }
+        return actualAudioAnalysis.analyseAudioInWorker(file, options);
+      }
+    );
+
+    try {
+      const usageBefore = await usageFor(projectScope(raceProjectId));
+      const linked = await linkTrackAudios(trackId, [assetId]);
+      const audioId = linked.audios[0]!.id;
+
+      await firstStarted.opened;
+      const backfillJob = await enqueueAudioBackfill(raceProjectId);
+      await secondStarted.opened;
+
+      firstRelease.open();
+      await waitFor(async () => {
+        const [row] = await db
+          .select({ analysisVersion: trackAudios.analysisVersion })
+          .from(trackAudios)
+          .where(eq(trackAudios.id, audioId));
+        return row?.analysisVersion === ANALYSIS_VERSION;
+      });
+
+      secondRelease.open();
+      await settleJobs([...linked.analysisJobIds, backfillJob.id]);
+      expect((await getJob(backfillJob.id))?.status).toBe("done");
+      expect(calls).toBe(2);
+      expect(writtenSpectrogramKeys).toHaveLength(2);
+
+      const [row] = await db
+        .select({
+          spectrogramKey: trackAudios.spectrogramKey,
+          spectrogramBytes: trackAudios.spectrogramBytes,
+        })
+        .from(trackAudios)
+        .where(eq(trackAudios.id, audioId));
+
+      expect(row?.spectrogramKey).not.toBeNull();
+      expect(row?.spectrogramBytes).toBeGreaterThan(0);
+      expect(await usageFor(projectScope(raceProjectId))).toBe(
+        usageBefore + row!.spectrogramBytes
+      );
+      await access(storedFilePath(row!.spectrogramKey!));
+
+      const loserKeys = writtenSpectrogramKeys.filter(
+        (k) => k !== row!.spectrogramKey
+      );
+      expect(loserKeys).toHaveLength(1);
+      for (const key of loserKeys) {
+        await expect(access(storedFilePath(key))).rejects.toThrow();
+      }
+      await rm(storedFilePath(row!.spectrogramKey!), { force: true });
+    } finally {
+      firstRelease.open();
+      secondRelease.open();
+      mediaQueue.setConcurrency(prevConcurrency);
+      audioAnalysis.analyseAudioInWorker.mockImplementation(
+        actualAudioAnalysis.analyseAudioInWorker
+      );
+      await db.delete(projects).where(eq(projects.id, raceProjectId));
+    }
+  });
+
+  it("deletes polymorphic track_audio comments and re-elects primary on unlinkTrackAudio and deleteAsset", async () => {
+    const trackId = await makeTrack("Unlink And Delete Asset Comments");
+    const asset1 = await makeAudioAsset("comment-cleanup-1.wav", 0.5);
+    const asset2 = await makeAudioAsset("comment-cleanup-2.wav", 0.5);
+    const linked = await linkTrackAudios(trackId, [asset1, asset2]);
+    await settleJobs(linked.analysisJobIds);
+
+    const v1 = linked.audios.find((a) => a.version === 1)!;
+    const v2 = linked.audios.find((a) => a.version === 2)!;
+    expect(v2.isPrimary).toBe(true);
+
+    await db.insert(comments).values([
+      {
+        targetType: "track_audio",
+        targetId: v1.id,
+        projectId,
+        userId: null,
+        content: "Comment on v1",
+      },
+      {
+        targetType: "track_audio",
+        targetId: v2.id,
+        projectId,
+        userId: null,
+        content: "Comment on v2",
+      },
+    ]);
+
+    // Unlink primary v2 -> v2's comment is deleted and v1 becomes primary.
+    await unlinkTrackAudio(v2.id);
+    const v2Comments = await db
+      .select({ id: comments.id })
+      .from(comments)
+      .where(eq(comments.targetId, v2.id));
+    expect(v2Comments).toEqual([]);
+
+    const [v1After] = await db
+      .select({
+        isPrimary: trackAudios.isPrimary,
+        version: trackAudios.version,
+      })
+      .from(trackAudios)
+      .where(eq(trackAudios.id, v1.id));
+    expect(v1After).toEqual({ isPrimary: true, version: 1 });
+
+    // Delete asset1 -> cascades v1 and deletes v1's polymorphic comment.
+    await deleteAsset(asset1);
+    const v1Comments = await db
+      .select({ id: comments.id })
+      .from(comments)
+      .where(eq(comments.targetId, v1.id));
+    expect(v1Comments).toEqual([]);
   });
 });
