@@ -4,7 +4,7 @@ import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import { attributedTo, type PushMachine } from "../../lib/push-machine.js";
 import { db, type Tx } from "../index.js";
 import { rawSegmentSourceEnum } from "../schema/enums.js";
-import { machineNameSchema } from "../schema/machines.js";
+import { pushedMachineNameSchema } from "../schema/machines.js";
 import { timeSegments } from "../schema/repos.js";
 import { epochDate } from "../schema/sessions.js";
 import { branchIdOf, branchNameSchema } from "./branches.js";
@@ -12,7 +12,7 @@ import { branchIdOf, branchNameSchema } from "./branches.js";
 const pushedSegmentSchema = z
   .object({
     branch: branchNameSchema,
-    machineName: machineNameSchema,
+    machineName: pushedMachineNameSchema,
     startedAt: epochDate,
     endedAt: epochDate,
     source: z.enum(rawSegmentSourceEnum),
@@ -96,16 +96,17 @@ async function mergedRows(
       branchId = await branchIdOf(tx, sessionId, segment.branch);
       branchIds.set(segment.branch, branchId);
     }
+    const machineName = segment.machineName ?? "";
     const row: SegmentRow = {
       sessionId,
       branchId,
-      machineName: segment.machineName,
+      machineName,
       machineId: attributedTo(machine, segment.machineName),
       startedAt: segment.startedAt,
       endedAt: segment.endedAt,
       source: segment.source,
     };
-    const key = `${branchId}|${segment.machineName}|${segment.startedAt.getTime()}`;
+    const key = `${branchId}|${machineName}|${segment.startedAt.getTime()}`;
     const existing = merged.get(key);
     if (!existing || row.endedAt >= existing.endedAt) merged.set(key, row);
   }

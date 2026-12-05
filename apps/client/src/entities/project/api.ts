@@ -4,14 +4,18 @@ import {
   toActionOutcome,
   toActionResult,
 } from "@workspace/api/lib/action-result";
-import type { ActionError, SavedView, SavedViewKind } from "@workspace/api/api";
+import type {
+  ActionError,
+  ProjectPatch,
+  SavedView,
+  SavedViewKind,
+} from "@workspace/api/api";
 
-export const projectApi: EntityApi = {
-  async patch(api: ApiClient, id: number, body: Record<string, unknown>) {
+export const projectApi: EntityApi<ProjectPatch> = {
+  async patch(api: ApiClient, id: number, body: ProjectPatch) {
     const res = await api.PATCH("/api/projects/{id}", {
       params: { path: { id: String(id) } },
-      // The field name is only known at runtime; the typed client can't index a body by it.
-      body: body as never,
+      body,
     });
 
     return toActionResult(res, "Failed to save");

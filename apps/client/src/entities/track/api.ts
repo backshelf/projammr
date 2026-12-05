@@ -1,5 +1,5 @@
 import type { BulkSelection } from "@/entities/api";
-import { createTableEntityApi } from "@/entities/table-api";
+import { TABLE_ENTITY_APIS } from "@/entities/table-api";
 import type { EntityTableScope } from "@/entities/table-types";
 import {
   customFieldFilters,
@@ -12,13 +12,7 @@ import {
   toActionOutcome,
   toActionResult,
 } from "@workspace/api/lib/action-result";
-import type {
-  ActionError,
-  ListTrack,
-  NewTrack,
-  Track,
-  TracksPageQuery,
-} from "@workspace/api/api";
+import type { ActionError, TracksPageQuery } from "@workspace/api/api";
 
 /**
  * Which archived tracks a table asks for: the scope's own choice, else all of a
@@ -55,19 +49,7 @@ export function pageQueryOf(
   };
 }
 
-export const trackApi = createTableEntityApi<
-  Track,
-  NewTrack,
-  TracksPageQuery,
-  ListTrack
->({
-  resource: "tracks",
-  singular: "track",
-  prepareCreate: (payload) => ({
-    ...payload,
-    projectId: Number(payload.projectId),
-  }),
-});
+export const trackApi = TABLE_ENTITY_APIS.tracks;
 
 /**
  * Archives (or unarchives) a selection of tracks. Answers only the tracks that
@@ -79,7 +61,7 @@ export async function requestTracksArchived(
   selection: BulkSelection,
   archived: boolean
 ): Promise<{ ids: number[]; sessionCount: number } | ActionError> {
-  const body = { projectId: Number(projectId), selection } as never;
+  const body = { projectId: Number(projectId), selection };
   const res = archived
     ? await api.POST("/api/tracks/bulk/archive", { body })
     : await api.POST("/api/tracks/bulk/unarchive", { body });

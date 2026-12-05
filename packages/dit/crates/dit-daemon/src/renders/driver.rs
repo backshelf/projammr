@@ -117,14 +117,21 @@ fn instant_ms(text: &str) -> Option<i64> {
 }
 
 /// The hub's save of `session_id` a render finished at `render_mtime_ms` was bounced from: the newest save made at
-/// or before it. `None` when the hub names no such save or cannot be asked: a render is never held back for it.
+/// or before it, covering both committed and uncommitted pushed saves. Falls back to `/commits` if `/saves` fails.
+/// `None` when the hub names no such save or cannot be asked: a render is never held back for it.
 pub fn bounced_from(remote: &Remote, session_id: i64, render_mtime_ms: i64) -> Option<i64> {
-    let commits: Vec<CommitBody> = remote
-        .get(&format!("/sessions/{session_id}/commits?limit=500"))
-        .ok()?;
-    commits
+    let saves: Vec<SaveBody> = match remote.get(&format!("/sessions/{session_id}/saves?limit=500"))
+    {
+        Ok(saves) => saves,
+        Err(_) => {
+            let commits: Vec<CommitBody> = remote
+                .get(&format!("/sessions/{session_id}/commits?limit=500"))
+                .ok()?;
+            commits.into_iter().flat_map(|commit| commit.saves).collect()
+        }
+    };
+    saves
         .iter()
-        .flat_map(|commit| &commit.saves)
         .filter_map(|save| Some((instant_ms(&save.file_updated_at)?, save.id)))
         .filter(|(at, _)| *at <= render_mtime_ms)
         .max()
@@ -1034,5 +1041,16 @@ mod tests {
         );
         assert_eq!(hub_state.lock().unwrap().uploads, 0);
         assert_eq!(hub_state.lock().unwrap().accepts, 0);
+    }
+
+    #[test]
+    fn bounced_from_attributes_uncommitted_pushed_saves() {
+        let (_server, hub_state, remote) = hub();
+        hub_state
+            .lock()
+            .unwrap()
+            .uncommitted_saves
+            .push((35, "1970-01-01T00:00:04.500Z"));
+        assert_eq!(bounced_from(&remote, 5, 5_000), Some(35));
     }
 }

@@ -19,6 +19,8 @@ pub struct Hub {
     pub no_track: bool,
     /// Override the audio extensions returned by `GET /api/uploads/limits` (defaults to all hub audio extensions).
     pub audio_types: Option<Vec<&'static str>>,
+    /// Extra uncommitted pushed saves returned by `GET /api/sessions/5/saves` (absent from `/commits`).
+    pub uncommitted_saves: Vec<(i64, &'static str)>,
     /// Fail the next request whose path ends with this, with this status.
     pub fail: Option<(&'static str, u16)>,
 }
@@ -56,6 +58,17 @@ pub fn hub() -> (MockServer, Arc<Mutex<Hub>>, Remote) {
                 200,
                 r#"{"id":5,"projectId":3,"track":{"id":9,"title":"Canopy"}}"#,
             ),
+            ("GET", "/api/sessions/5/saves") => {
+                let mut saves = vec![
+                    json!({"id": 32, "fileUpdatedAt": "1970-01-01T00:00:09.000Z"}),
+                    json!({"id": 31, "fileUpdatedAt": "1970-01-01T00:00:04.000Z"}),
+                    json!({"id": 30, "fileUpdatedAt": "1970-01-01T00:00:01.000Z"}),
+                ];
+                for &(id, at) in &hub.uncommitted_saves {
+                    saves.push(json!({"id": id, "fileUpdatedAt": at}));
+                }
+                Reply::json(200, json!(saves).to_string())
+            }
             ("GET", "/api/sessions/5/commits") => Reply::json(
                 200,
                 r#"[{"saves":[{"id":30,"fileUpdatedAt":"1970-01-01T00:00:01.000Z"},{"id":31,"fileUpdatedAt":"1970-01-01T00:00:04.000Z"}]},{"saves":[{"id":32,"fileUpdatedAt":"1970-01-01T00:00:09.000Z"}]}]"#,

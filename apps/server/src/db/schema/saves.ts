@@ -32,7 +32,11 @@ export type SaveMeta = Pick<
   | "scenesCount"
   | "dawVersion"
   | "structure"
-> & { samplePaths: string[] | null; samples?: SampleRef[] };
+> & {
+  samplePaths: string[] | null;
+  samples?: SampleRef[];
+  blobDigests?: Record<string, string>;
+};
 
 export const saves = pgTable(
   "saves",

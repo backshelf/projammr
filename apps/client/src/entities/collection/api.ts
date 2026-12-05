@@ -1,4 +1,4 @@
-import { createTableEntityApi } from "@/entities/table-api";
+import { TABLE_ENTITY_APIS } from "@/entities/table-api";
 import {
   customFieldFilters,
   declaredFilters,
@@ -7,13 +7,7 @@ import {
 import type { ApiClient } from "@workspace/api/lib/authed-client";
 import { COLLECTION_FILTER_PARAMS } from "@workspace/api/lib/enums";
 import { toActionResult } from "@workspace/api/lib/action-result";
-import type {
-  ActionError,
-  Collection,
-  CollectionsPageQuery,
-  ListCollection,
-  NewCollection,
-} from "@workspace/api/api";
+import type { ActionError, CollectionsPageQuery } from "@workspace/api/api";
 
 /**
  * The `/collections/paginated` query for one view: every filter the route
@@ -33,15 +27,7 @@ export function pageQueryOf(
   };
 }
 
-export const collectionApi = createTableEntityApi<
-  Collection,
-  NewCollection,
-  CollectionsPageQuery,
-  ListCollection
->({
-  resource: "collections",
-  singular: "collection",
-});
+export const collectionApi = TABLE_ENTITY_APIS.collections;
 
 /**
  * Adds tracks to a collection. The bulk endpoint covers the single case, so

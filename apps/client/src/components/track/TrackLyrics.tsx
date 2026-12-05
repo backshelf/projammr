@@ -27,7 +27,7 @@ export async function TrackLyrics({
   const detail = linked && !isActionError(linked) ? linked : null;
   const viewerId = isActionError(me) ? null : me.id;
   const author =
-    detail && detail.author.id !== viewerId ? detail.author.name : null;
+    detail?.author && detail.author.id !== viewerId ? detail.author.name : null;
 
   return (
     <LyricsProvider>

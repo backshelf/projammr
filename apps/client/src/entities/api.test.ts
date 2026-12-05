@@ -1,4 +1,6 @@
 import { describe, expect, it, mock } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { ENTITY_API } from "@/entities/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { ApiClient } from "@workspace/api/lib/authed-client";
@@ -80,5 +82,34 @@ describe("ENTITY_API", () => {
     expect(isActionError(moveResult) && moveResult.error).toBe(
       "You need edit access in both projects to move this"
     );
+  });
+
+  it("enforces OpenAPI request body types without `as never` or untyped RawClient escapes", () => {
+    const dir = import.meta.dirname;
+    for (const rel of [
+      "table-api.ts",
+      "project/api.ts",
+      "collection/api.ts",
+      "track/api.ts",
+      "session/api.ts",
+    ]) {
+      const source = readFileSync(path.join(dir, rel), "utf8");
+      expect(source, rel).not.toContain("as never");
+      expect(source, rel).not.toContain("RawClient");
+    }
+
+    // Compile-time checks: intentional unknown fields in entity patch/bulk bodies
+    // must be rejected by `bun run typecheck`.
+    const check = (api: ApiClient) => {
+      // @ts-expect-error unknown field on track patch must fail typecheck
+      void ENTITY_API.track.patch(api, 1, { renamedBogusField: "x" });
+      // @ts-expect-error unknown field on track bulkPatch must fail typecheck
+      void ENTITY_API.track.bulkPatch(api, 1, { ids: [1] }, { renamedBogusField: "x" });
+      // @ts-expect-error unknown field on session patch must fail typecheck
+      void ENTITY_API.session.patch(api, 1, { renamedBogusField: "x" });
+      // @ts-expect-error unknown field on project patch must fail typecheck
+      void ENTITY_API.project.patch(api, 1, { renamedBogusField: "x" });
+    };
+    expect(typeof check).toBe("function");
   });
 });

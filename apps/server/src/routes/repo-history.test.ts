@@ -478,6 +478,34 @@ describe("repo history", () => {
       }
     );
 
+    it("accepts blank and null machine names consistently with pushed commits and saves", async () => {
+      requireProject();
+      const set = await adoptNewSet(suite, "Segments blank machine");
+      const res = await pushSegments(suite, set, [
+        {
+          branch: "main",
+          machineName: "",
+          startedAt: T0,
+          endedAt: T0 + MINUTE,
+          source: "log",
+        },
+        {
+          branch: "main",
+          machineName: null as unknown as string,
+          startedAt: T0 + 2 * MINUTE,
+          endedAt: T0 + 3 * MINUTE,
+          source: "log",
+        },
+      ]);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ recorded: 2 });
+      const rows = await segmentRows(set.sessionId);
+      expect(rows).toHaveLength(2);
+      expect(
+        rows.every((row) => row.machineName === "" && row.machineId === null)
+      ).toBe(true);
+    });
+
     it("answers 404 for a set that was never adopted", async () => {
       requireProject();
       const set = await adoptNewSet(suite, "Segments unadopted");

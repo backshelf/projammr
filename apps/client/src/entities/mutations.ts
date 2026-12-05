@@ -3,8 +3,10 @@
 import { ENTITIES } from "@/entities";
 import {
   ENTITY_API,
+  type BulkPatchOf,
   type BulkSelection,
   type NewOf,
+  type PatchOf,
   type RowOf,
 } from "@/entities/api";
 import { linkTracks } from "@/entities/collection/api";
@@ -52,17 +54,34 @@ export const patchEntityField = (
   value: PatchFieldValue
 ) =>
   defineMutation(
-    () => ENTITY_API[kind].patch(browserApi, id, fieldWriteBody(field, value)),
+    () =>
+      (
+        ENTITY_API[kind].patch as (
+          api: ApiClient,
+          id: number,
+          body: Record<string, unknown>
+        ) => Promise<Record<string, unknown> | ActionError>
+      )(browserApi, id, fieldWriteBody(field, value)),
     onCellEdit(kind, field)
   );
 
 /** A control on an entity page. Nothing on the page is optimistic, so it always refreshes. */
-export const patchEntityFields = (
-  kind: EntityKind,
+export const patchEntityFields = <K extends EntityKind>(
+  kind: K,
   id: number,
-  body: Record<string, unknown>
+  body: PatchOf[K]
 ) =>
-  defineMutation(() => ENTITY_API[kind].patch(browserApi, id, body), ["route"]);
+  defineMutation(
+    () =>
+      (
+        ENTITY_API[kind].patch as (
+          api: ApiClient,
+          id: number,
+          body: PatchOf[K]
+        ) => Promise<Record<string, unknown> | ActionError>
+      )(browserApi, id, body),
+    ["route"]
+  );
 
 /** `invalidates` is `[]` when the caller follows the create with a mutation that refreshes. */
 export const createEntity = <K extends TableEntityKind>(
@@ -90,14 +109,22 @@ export const removeEntity = (kind: EntityKind, id: number) =>
   defineMutation(() => ENTITY_API[kind].remove(browserApi, id), ["route"]);
 
 /** Patches every row in a bulk selection. */
-export const bulkPatchEntities = (
-  kind: TableEntityKind,
+export const bulkPatchEntities = <K extends TableEntityKind>(
+  kind: K,
   projectId: number,
   selection: BulkSelection,
-  patch: Record<string, unknown>
+  patch: BulkPatchOf[K]
 ) =>
   defineMutation(
-    () => ENTITY_API[kind].bulkPatch(browserApi, projectId, selection, patch),
+    () =>
+      (
+        ENTITY_API[kind].bulkPatch as (
+          api: ApiClient,
+          projectId: number,
+          selection: BulkSelection,
+          patch: BulkPatchOf[K]
+        ) => Promise<{ updated: number } | ActionError>
+      )(browserApi, projectId, selection, patch),
     ["route"]
   );
 

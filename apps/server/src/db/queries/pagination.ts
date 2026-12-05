@@ -169,7 +169,7 @@ export const bulkSelectionSchema = z.union([
   z.object({ ids: z.array(z.number().int()).min(1) }),
   z
     .object({ all: z.literal(true) })
-    .catchall(z.union([z.string(), z.number()])),
+    .catchall(z.union([z.string(), z.number(), z.literal(true)])),
 ]);
 
 /**
@@ -574,7 +574,14 @@ export function selectionScope(
 export function selectionFilters(
   selection: BulkSelection
 ): Record<string, string | number | undefined> {
-  return "all" in selection ? selection : {};
+  if (!("all" in selection)) return {};
+  const filters: Record<string, string | number | undefined> = {};
+  for (const [key, value] of Object.entries(selection)) {
+    if (key !== "all" && (typeof value === "string" || typeof value === "number")) {
+      filters[key] = value;
+    }
+  }
+  return filters;
 }
 
 /**

@@ -17,7 +17,7 @@ import {
 export type SettingsPatch = {
   readonly [K in SettingKey]?: SettingsValues[K];
 } & {
-  readonly reset?: readonly SettingKey[];
+  readonly reset?: SettingKey[];
 };
 
 /**

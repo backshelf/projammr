@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { ApiClient } from "@workspace/api/lib/authed-client";
 import { ENTITY_API } from "@/entities/api";
 import { serverApi } from "@/lib/server-api";
 import type { ActionError, EntityKind } from "@workspace/api/api";
@@ -34,5 +35,11 @@ export async function patchEntity(
   if (!Number.isSafeInteger(entityId) || entityId <= 0) {
     return { error: "Invalid entity id", status: 400 };
   }
-  return ENTITY_API[entityType].patch(serverApi, entityId, body);
+  return (
+    ENTITY_API[entityType].patch as (
+      api: ApiClient,
+      id: number,
+      body: Record<string, unknown>
+    ) => Promise<PatchedEntity | ActionError>
+  )(serverApi, entityId, body);
 }

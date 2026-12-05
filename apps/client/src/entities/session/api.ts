@@ -1,16 +1,11 @@
-import { createTableEntityApi } from "@/entities/table-api";
+import { TABLE_ENTITY_APIS } from "@/entities/table-api";
 import type { EntityTableScope } from "@/entities/table-types";
 import { isDawId } from "@/lib/daw";
 import { declaredFilters, type TableSearchParams } from "@/lib/table-params";
 import type { ApiClient } from "@workspace/api/lib/authed-client";
 import { SESSION_FILTER_PARAMS } from "@workspace/api/lib/enums";
 import { toActionResult } from "@workspace/api/lib/action-result";
-import type {
-  ListSession,
-  NewSession,
-  Session,
-  SessionsPageQuery,
-} from "@workspace/api/api";
+import type { SessionsPageQuery } from "@workspace/api/api";
 
 /**
  * The `/sessions/paginated` query for one view: every filter the route reads,
@@ -39,15 +34,7 @@ export function pageQueryOf(
   };
 }
 
-export const sessionApi = createTableEntityApi<
-  Session,
-  NewSession,
-  SessionsPageQuery,
-  ListSession
->({
-  resource: "sessions",
-  singular: "session",
-});
+export const sessionApi = TABLE_ENTITY_APIS.sessions;
 
 /** Request body for atomically assigning a session to an existing or newly created track. */
 export type AssignSessionBody =

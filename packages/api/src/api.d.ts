@@ -8,6 +8,11 @@ export type Project =
 export type NewProject =
   operations["postApiProjects"]["requestBody"]["content"]["application/json"];
 
+export type ProjectPatch =
+  NonNullable<
+    operations["patchApiProjectsById"]["requestBody"]
+  >["content"]["application/json"];
+
 /**
  * The signed-in user as they read themselves: the contact details no one
  * else's view of them carries, and their own instance role.
@@ -72,6 +77,19 @@ export type GetCollection =
 export type NewCollection =
   operations["postApiCollections"]["requestBody"]["content"]["application/json"];
 
+export type CreatedCollection =
+  operations["postApiCollections"]["responses"][201]["content"]["application/json"];
+
+export type CollectionPatch =
+  NonNullable<
+    operations["patchApiCollectionsById"]["requestBody"]
+  >["content"]["application/json"];
+
+export type CollectionBulkPatch =
+  NonNullable<
+    operations["patchApiCollectionsBulk"]["requestBody"]
+  >["content"]["application/json"]["patch"];
+
 export type Track = Omit<
   GetTrack,
   "attachments" | "sessions" | "status" | "collections" | "labels" | "artwork"
@@ -124,6 +142,24 @@ export type TrackInCollection =
 export type NewTrack =
   operations["postApiTracks"]["requestBody"]["content"]["application/json"];
 
+export type CreatedTrack =
+  operations["postApiTracks"]["responses"][201]["content"]["application/json"];
+
+export type TrackPatch =
+  NonNullable<
+    operations["patchApiTracksById"]["requestBody"]
+  >["content"]["application/json"];
+
+export type TrackBulkPatch =
+  NonNullable<
+    operations["patchApiTracksBulk"]["requestBody"]
+  >["content"]["application/json"]["patch"];
+
+export type ApiBulkSelection =
+  NonNullable<
+    operations["patchApiTracksBulk"]["requestBody"]
+  >["content"]["application/json"]["selection"];
+
 export type Session = Omit<
   GetSession,
   "attachments" | "track" | "comments" | "labels" | "artwork"
@@ -134,6 +170,19 @@ export type GetSession =
 
 export type NewSession =
   operations["postApiSessions"]["requestBody"]["content"]["application/json"];
+
+export type CreatedSession =
+  operations["postApiSessions"]["responses"][201]["content"]["application/json"];
+
+export type SessionPatch =
+  NonNullable<
+    operations["patchApiSessionsById"]["requestBody"]
+  >["content"]["application/json"];
+
+export type SessionBulkPatch =
+  NonNullable<
+    operations["patchApiSessionsBulk"]["requestBody"]
+  >["content"]["application/json"]["patch"];
 
 export type TracksPage =
   operations["getApiProjectsByIdTracksPaginated"]["responses"][200]["content"]["application/json"];

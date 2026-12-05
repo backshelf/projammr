@@ -6,8 +6,13 @@ import { trackApi } from "@/entities/track/api";
 import type { PageResult } from "@/components/tables/generic-table-types";
 import type {
   ActionError,
-  Collection,
+  ApiBulkSelection,
+  CollectionBulkPatch,
+  CollectionPatch,
   CollectionsPageQuery,
+  CreatedCollection,
+  CreatedSession,
+  CreatedTrack,
   EntityKind,
   Label,
   ListCollection,
@@ -17,10 +22,13 @@ import type {
   NewCollection,
   NewSession,
   NewTrack,
-  Session,
+  ProjectPatch,
+  SessionBulkPatch,
+  SessionPatch,
   SessionsPageQuery,
   TableEntityKind,
-  Track,
+  TrackBulkPatch,
+  TrackPatch,
   TracksPageQuery,
 } from "@workspace/api/api";
 
@@ -36,7 +44,7 @@ export type MovePreview = Pick<MoveReport, "droppedFields">;
  */
 export type BulkSelection =
   | { ids: number[]; all?: undefined }
-  | ({ all: true } & { [param: string]: string | true });
+  | Extract<ApiBulkSelection, { all: true }>;
 
 /**
  * The row ids a selection names outright, or `undefined` when it stands for
@@ -64,36 +72,35 @@ export function selectionScopeOf(
 }
 
 /** The generic calls every entity kind supports, each taking the client that makes it. */
-export type EntityApi = {
+export type EntityApi<Patch = PatchOf[EntityKind]> = {
   /** Patches any subset of a row's fields; resolves to the row as the API echoes it. */
   patch: (
     api: ApiClient,
     id: number,
-    body: Record<string, unknown>
+    body: Patch
   ) => Promise<Record<string, unknown> | ActionError>;
   remove: (api: ApiClient, id: number) => Promise<{ ok: true } | ActionError>;
 };
 
 /**
  * The additional calls the table kinds (everything but project) support.
- * `Query` is a page read's own query params, taken from the generated route
- * the kind's `page` calls. `PageRow` is what that route's `rows` actually
- * carry — the richer listing shape (joined status, collections, …), not the
- * thinner `Row` a mutation echoes back; it defaults to `Row` for a kind with
- * no `page` yet. {@link trackApi} is the first to supply both.
+ * `Patch` and `BulkPatch` come straight from the generated OpenAPI request
+ * bodies so compile-time typecheck catches any field drift.
  */
 export type TableEntityApi<
   Row,
   New,
+  Patch,
+  BulkPatch,
   Query = Record<string, unknown>,
   PageRow = Row,
-> = EntityApi & {
+> = EntityApi<Patch> & {
   create: (api: ApiClient, payload: New) => Promise<Row | ActionError>;
   bulkPatch: (
     api: ApiClient,
     projectId: number,
     selection: BulkSelection,
-    patch: Record<string, unknown>
+    patch: BulkPatch
   ) => Promise<{ updated: number } | ActionError>;
   bulkRemove: (
     api: ApiClient,
@@ -144,15 +151,28 @@ export type TableEntityApi<
 };
 
 export type RowOf = {
-  collection: Collection;
-  track: Track;
-  session: Session;
+  collection: CreatedCollection;
+  track: CreatedTrack;
+  session: CreatedSession;
 };
 
 export type NewOf = {
   collection: NewCollection;
   track: NewTrack;
   session: NewSession;
+};
+
+export type PatchOf = {
+  project: ProjectPatch;
+  collection: CollectionPatch;
+  track: TrackPatch;
+  session: SessionPatch;
+};
+
+export type BulkPatchOf = {
+  collection: CollectionBulkPatch;
+  track: TrackBulkPatch;
+  session: SessionBulkPatch;
 };
 
 /** A kind's `page` query params, before the `TableEntityApi.page` default of `Record<string, unknown>`. */
@@ -181,6 +201,13 @@ export const ENTITY_API = {
   session: sessionApi,
 } as const satisfies {
   [K in EntityKind]: K extends TableEntityKind
-    ? TableEntityApi<RowOf[K], NewOf[K], QueryOf[K], PageRowOf[K]>
-    : EntityApi;
+    ? TableEntityApi<
+        RowOf[K],
+        NewOf[K],
+        PatchOf[K],
+        BulkPatchOf[K],
+        QueryOf[K],
+        PageRowOf[K]
+      >
+    : EntityApi<PatchOf[K]>;
 };
