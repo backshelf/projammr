@@ -186,14 +186,21 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
     }
 
     const canRetry = IDEMPOTENT_METHODS.has(requestMethod);
-    const allowedRetries = canRetry ? maxRetries : 0;
+    let allowedRetries = canRetry ? maxRetries : 0;
 
-    if (canRetry && input instanceof Request && input.body && !input.bodyUsed) {
-      try {
-        bufferedBody = await input.clone().arrayBuffer();
-      } catch {
-        // If clone fails (e.g. stream already locked), proceed with input as-is
+    if (allowedRetries > 0 && input instanceof Request && input.body !== null) {
+      if (input.bodyUsed) {
+        allowedRetries = 0;
+      } else {
+        try {
+          bufferedBody = await input.clone().arrayBuffer();
+        } catch {
+          // Stream is locked or uncloneable; run the first attempt without retrying.
+          allowedRetries = 0;
+        }
       }
+    } else if (allowedRetries > 0 && init?.body instanceof ReadableStream) {
+      allowedRetries = 0;
     }
 
     let lastError: unknown;
@@ -210,9 +217,12 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
         if (input instanceof Request) {
           if (bufferedBody !== undefined) {
             reqToFetch = new Request(input.url, {
-              method: input.method,
+              method: requestMethod,
               headers: input.headers,
-              body: bufferedBody,
+              body:
+                requestMethod === "GET" || requestMethod === "HEAD"
+                  ? undefined
+                  : bufferedBody,
               credentials: input.credentials,
               cache: input.cache,
               redirect: input.redirect,
@@ -222,8 +232,7 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
               signal: input.signal,
             });
           } else {
-            // For requests without body or where cloning succeeded via fresh clone
-            reqToFetch = attempt === 0 ? input : input.clone();
+            reqToFetch = allowedRetries > 0 ? input.clone() : input;
           }
           initToFetch = init;
         } else {
@@ -238,6 +247,7 @@ export function createFetchWithRetry(options: RetryOptions = {}): FetchFn {
           retryOnStatus.includes(response.status) &&
           attempt < allowedRetries
         ) {
+          await response.body?.cancel().catch(() => {});
           const delay = Math.min(
             initialDelayMs * Math.pow(backoffFactor, attempt),
             maxDelayMs
