@@ -48,7 +48,7 @@ pub use commit::{Commit, CommitKind, HistoryEntry};
 pub use import::{BROUGHT_IN, ImportReport, SetOutcome};
 pub use layout::{PushSamples, RemoteBinding};
 pub use merge::{MergeResult, MergeState};
-pub use pushed::{PushedBranch, PushedSet};
+pub use pushed::{PendingHubOp, PushedBranch, PushedSet};
 pub use rebase::{RebaseResult, RebaseState};
 pub use refs::{BRANCH_NAME_MAX, check_branch_name};
 #[cfg(feature = "remote")]

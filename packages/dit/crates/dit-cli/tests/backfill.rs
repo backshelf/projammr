@@ -965,3 +965,134 @@ fn json_manifest_includes_repo_track_and_session_ids_from_persisted_state() {
     assert_eq!(result["folders"][0]["matchedExisting"], true);
     assert_eq!(result["folders"][0]["sessionIds"], json!([101, 102]));
 }
+
+#[test]
+fn run_lock_handoff_prevents_toctou_and_broken_stderr_pauses_on_silent_progress() {
+    use dit_daemon::backfill::RunLock;
+    use std::io::{self, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // 1. `start_with_concurrency_and_lock` receives the already-held `RunLock` directly (no
+    //    release gap), and if another holder acquires `RunLock` while `Busy` is returned, `.dit/`
+    //    must NOT be undone/deleted out from under it.
+    struct LockHandoffControl {
+        state_file: PathBuf,
+        saw_locked: AtomicBool,
+        held_by_other: Mutex<Option<RunLock>>,
+    }
+    impl BackfillControl for LockHandoffControl {
+        fn start(
+            &self,
+            _plan: Plan,
+            _out: &mut dyn FnMut(Event),
+        ) -> Result<Summary, BackfillError> {
+            unreachable!("start_with_concurrency_and_lock should be called directly")
+        }
+        fn start_with_concurrency_and_lock(
+            &self,
+            _plan: Plan,
+            _concurrency: usize,
+            lock: RunLock,
+            _out: &mut dyn FnMut(Event),
+        ) -> Result<Summary, BackfillError> {
+            // While `lock` is still held, another process cannot take the run lock.
+            let concurrent = RunLock::take(&self.state_file).unwrap();
+            self.saw_locked
+                .store(concurrent.is_none(), Ordering::SeqCst);
+            // Simulate another process acquiring the lock and forcing `Busy`.
+            drop(lock);
+            *self.held_by_other.lock().unwrap() = RunLock::take(&self.state_file).unwrap();
+            Err(BackfillError::Busy)
+        }
+        fn status(&self) -> Result<Option<RunStatus>, BackfillError> {
+            Ok(None)
+        }
+        fn pause(&self) {}
+    }
+
+    let (bench, old, new) = two_projects();
+    let state_file = bench.config().with_file_name("backfill.json");
+    let handoff = LockHandoffControl {
+        state_file,
+        saw_locked: AtomicBool::new(false),
+        held_by_other: Mutex::new(None),
+    };
+    let mut stderr = Vec::new();
+    let run = Run {
+        cwd: bench.root.path().to_path_buf(),
+        env: Env::default(),
+        argv: vec![
+            "backfill".to_string(),
+            "Old Project".to_string(),
+            "New Project".to_string(),
+        ],
+    };
+    let done = dit_cli::handle(run, &mut stderr, &bench, None, Some(&handoff));
+    assert_eq!(done.code, 1);
+    assert!(
+        handoff.saw_locked.load(Ordering::SeqCst),
+        "RunLock must stay continuously held across check_all -> start_with_concurrency_and_lock"
+    );
+    assert!(
+        old.join(".dit").is_dir() && new.join(".dit").is_dir(),
+        "BackfillError::Busy must never delete .dit/ while another holder owns RunLock"
+    );
+    drop(handoff);
+
+    // 2. Silent progress events (between 10% marks) probe stderr via `flush()` and pause immediately
+    //    when the IPC peer has disconnected.
+    struct FailingFlushWriter;
+    impl Write for FailingFlushWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "client gone"))
+        }
+    }
+
+    struct SilentProgressControl {
+        paused: AtomicBool,
+    }
+    impl BackfillControl for SilentProgressControl {
+        fn start(&self, plan: Plan, out: &mut dyn FnMut(Event)) -> Result<Summary, BackfillError> {
+            let folder = plan.folders[0].path.clone();
+            // First event emits 0% line, second event is 1% (silent in Narrator -> triggers flush probe).
+            out(Event::Folder {
+                path: folder.clone(),
+                state: FolderState::Uploading { sent: 0, of: 1000 },
+            });
+            out(Event::Folder {
+                path: folder,
+                state: FolderState::Uploading { sent: 10, of: 1000 },
+            });
+            if self.paused.load(Ordering::SeqCst) {
+                Err(BackfillError::Paused)
+            } else {
+                Ok(Summary::default())
+            }
+        }
+        fn status(&self) -> Result<Option<RunStatus>, BackfillError> {
+            Ok(None)
+        }
+        fn pause(&self) {
+            self.paused.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let (bench2, _old2, _new2) = two_projects();
+    let control = SilentProgressControl {
+        paused: AtomicBool::new(false),
+    };
+    let mut writer = FailingFlushWriter;
+    let run = Run {
+        cwd: bench2.root.path().to_path_buf(),
+        env: Env::default(),
+        argv: vec!["backfill".to_string(), "Old Project".to_string()],
+    };
+    let _ = dit_cli::handle(run, &mut writer, &bench2, None, Some(&control));
+    assert!(
+        control.paused.load(Ordering::SeqCst),
+        "silent progress tick must detect broken stderr via flush() and pause immediately"
+    );
+}

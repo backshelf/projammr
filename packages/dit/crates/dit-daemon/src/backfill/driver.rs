@@ -105,6 +105,19 @@ pub trait BackfillControl: Send + Sync {
         self.start(plan, out)
     }
 
+    /// Like [`BackfillControl::start_with_concurrency`], transferring an already-held [`RunLock`] directly
+    /// so there is no TOCTOU gap between pre-flight checks and starting the run.
+    fn start_with_concurrency_and_lock(
+        &self,
+        plan: Plan,
+        concurrency: usize,
+        lock: RunLock,
+        out: &mut dyn FnMut(Event),
+    ) -> Result<Summary, BackfillError> {
+        drop(lock);
+        self.start_with_concurrency(plan, concurrency, out)
+    }
+
     /// How the run stands, `None` when there has never been one. Reads the state file, so a run another process
     /// started shows too; a state file that cannot be read is an error.
     fn status(&self) -> Result<Option<RunStatus>, BackfillError>;
@@ -245,6 +258,22 @@ impl Driver {
             return Err(BackfillError::Nothing);
         }
         let lock = self.lock()?;
+        self.start_with_concurrency_and_lock(remote, plan, concurrency, lock, out)
+    }
+
+    /// Like [`Driver::start_with_concurrency`], adopting an already-held [`RunLock`] so the caller
+    /// never releases the lock between pre-flight checks and run startup.
+    pub fn start_with_concurrency_and_lock(
+        &self,
+        remote: &Remote,
+        plan: Plan,
+        concurrency: usize,
+        lock: RunLock,
+        out: &mut dyn FnMut(Event),
+    ) -> Result<Summary, BackfillError> {
+        if plan.folders.is_empty() {
+            return Err(BackfillError::Nothing);
+        }
         self.clear_pause();
         State::update(&self.config.state, |state| state.begin(plan))
             .map_err(BackfillError::state)?;
@@ -823,6 +852,18 @@ where
         let remote = (self.remote)().map_err(BackfillError::Remote)?;
         self.driver
             .start_with_concurrency(&remote, plan, concurrency, out)
+    }
+
+    fn start_with_concurrency_and_lock(
+        &self,
+        plan: Plan,
+        concurrency: usize,
+        lock: RunLock,
+        out: &mut dyn FnMut(Event),
+    ) -> Result<Summary, BackfillError> {
+        let remote = (self.remote)().map_err(BackfillError::Remote)?;
+        self.driver
+            .start_with_concurrency_and_lock(&remote, plan, concurrency, lock, out)
     }
 
     fn status(&self) -> Result<Option<RunStatus>, BackfillError> {

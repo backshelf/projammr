@@ -1263,3 +1263,191 @@ fn branch_delete_keep_file_and_clone_mismatched_instance_url() {
         mismatch.refusal
     );
 }
+
+#[test]
+fn commit_rename_of_rolls_back_on_commit_error_and_track_respects_no_push() {
+    let root = tempfile::tempdir().unwrap();
+    let project_dir = copy_fixture_project(root.path(), "Rollback Project", &[EMPTY]);
+    let server = MockServer::route(|req| {
+        panic!(
+            "no network requests should happen under --no-push, got {} {}",
+            req.method,
+            req.path_only()
+        )
+    });
+    let source = MockSource::new(server);
+
+    source.run(&project_dir, &["init"]);
+    source.json(&project_dir, &["commit", "--no-push", "-m", "init", EMPTY]);
+
+    // Copy the identical set bytes to a new filename -> rename_set would move sets.toml,
+    // then `repo.commit` fails with NothingToCommit; sets.toml must be rolled back!
+    fs::copy(project_dir.join(EMPTY), project_dir.join("Renamed.als")).unwrap();
+    fs::remove_file(project_dir.join(EMPTY)).unwrap();
+    let (failed, _) = source.run(
+        &project_dir,
+        &[
+            "commit",
+            "--no-push",
+            "--rename-of",
+            EMPTY,
+            "Renamed.als",
+            "-m",
+            "no changes",
+        ],
+    );
+    assert_eq!(failed.code, 1, "unchanged renamed file should fail commit");
+    let sets_after = fs::read_to_string(project_dir.join(".dit/sets.toml")).unwrap();
+    assert!(
+        sets_after.contains(EMPTY) && !sets_after.contains("Renamed.als"),
+        "sets.toml must roll back on commit failure: {sets_after}"
+    );
+
+    // Restore original filename, edit tempo, and run `commit --no-push --track "My Track"`:
+    // must NOT make any network calls (MockServer panics if called) and must exit 1 with track_error visible.
+    fs::copy(project_dir.join("Renamed.als"), project_dir.join(EMPTY)).unwrap();
+    set_tempo(&project_dir.join(EMPTY), "135");
+    let (no_push_track, _) = source.run(
+        &project_dir,
+        &[
+            "commit",
+            "--no-push",
+            "--track",
+            "My Track",
+            "-m",
+            "local edit",
+            EMPTY,
+        ],
+    );
+    assert_eq!(no_push_track.code, 1);
+    assert!(
+        no_push_track.stdout.contains("Could not link track:")
+            && no_push_track.stdout.contains("--no-push"),
+        "text output must surface track_error: {}",
+        no_push_track.stdout
+    );
+}
+
+#[test]
+fn offline_branch_and_set_mutations_queue_and_replay_on_next_push() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let root = tempfile::tempdir().unwrap();
+    let project_dir = copy_fixture_project(root.path(), "Offline Sync Project", &[EMPTY]);
+
+    let hub_online = Arc::new(AtomicBool::new(true));
+    let hub_online_srv = hub_online.clone();
+    let server_requests = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+    let log = server_requests.clone();
+    let server = MockServer::route(move |req| {
+        log.lock()
+            .unwrap()
+            .push((req.method.clone(), req.path_only().to_string()));
+        if !hub_online_srv.load(Ordering::SeqCst) {
+            return Reply::json(503, r#"{"error":"hub offline"}"#);
+        }
+        match (req.method.as_str(), req.path_only()) {
+            ("GET", "/api/me/projects") => Reply::json(200, r#"[{"id":1,"name":"Studio"}]"#),
+            ("POST", "/api/projects/1/repos") => Reply::json(
+                201,
+                r#"{"id":7,"projectId":1,"name":"Offline Sync Project","pushSamples":false,"pushSamplesForced":false,"sets":[]}"#,
+            ),
+            ("GET", "/api/repos/7") => Reply::json(
+                200,
+                r#"{"id":7,"projectId":1,"name":"Offline Sync Project","pushSamples":false,"pushSamplesForced":false,"sets":[]}"#,
+            ),
+            ("POST", "/api/repos/7/sets") => Reply::json(200, r#"{"sessionId":11}"#),
+            ("POST", "/api/repos/7/saves") => Reply::json(200, r#"{"saved":1}"#),
+            ("POST", "/api/repos/7/objects/missing") => {
+                Reply::json(200, r#"{"missing":[],"claimed":[]}"#)
+            }
+            ("POST", "/api/repos/7/commits") => Reply::json(200, r#"{"inserted":1}"#),
+            ("POST", p) if p.starts_with("/api/repos/7/sets/") && p.ends_with("/rename") => {
+                let body = req.json();
+                Reply::json(
+                    200,
+                    json!({
+                        "sessionId": 11,
+                        "ditSetId": p.trim_start_matches("/api/repos/7/sets/").trim_end_matches("/rename"),
+                        "name": body["newFileName"],
+                        "localFilepath": body["localFilepath"],
+                    })
+                    .to_string(),
+                )
+            }
+            ("PATCH", path) if path.starts_with("/api/repos/7/sets/") => {
+                let body = req.json();
+                let new_name = body["name"].as_str().unwrap_or("renamed");
+                Reply::json(
+                    200,
+                    json!({"id": 9, "name": new_name, "headCommitHash": null}).to_string(),
+                )
+            }
+            ("DELETE", path) if path.starts_with("/api/repos/7/sets/") => Reply::json(204, ""),
+            other => panic!("unexpected {other:?}"),
+        }
+    });
+
+    // 1. Online init, commit, branch, and push.
+    let source = MockSource::new(server);
+    source.run(&project_dir, &["init"]);
+    source.json(&project_dir, &["commit", "-m", "initial", EMPTY]);
+    source.json(&project_dir, &["branch", "feat"]);
+    source.json(&project_dir, &["branch", "trash"]);
+
+    // 2. Take hub offline, then rename (`branch -m`), delete (`branch -d`), and `--rename-of --no-push`.
+    hub_online.store(false, Ordering::SeqCst);
+    let (ren, _) = source.run(&project_dir, &["branch", "-m", "feat", "feat2"]);
+    assert_eq!(ren.code, 0, "{:?}", ren.refusal);
+    let (del, _) = source.run(&project_dir, &["branch", "-d", "trash"]);
+    assert_eq!(del.code, 0, "{:?}", del.refusal);
+
+    // Also test offline/no-push `commit --rename-of` queueing a set rename for the next push.
+    fs::rename(
+        project_dir.join(EMPTY),
+        project_dir.join("Offline Renamed.als"),
+    )
+    .unwrap();
+    set_tempo(&project_dir.join("Offline Renamed.als"), "138");
+    let (ren_commit, _) = source.run(
+        &project_dir,
+        &[
+            "commit",
+            "--no-push",
+            "--rename-of",
+            EMPTY,
+            "Offline Renamed.als",
+            "-m",
+            "renamed offline",
+        ],
+    );
+    assert_eq!(ren_commit.code, 0, "{:?}", ren_commit.refusal);
+
+    // 3. Bring hub back online: `dit push` must replay branch rename, branch delete, and set rename!
+    hub_online.store(true, Ordering::SeqCst);
+    server_requests.lock().unwrap().clear();
+    let (pushed, _) = source.run(&project_dir, &["push"]);
+    assert_eq!(pushed.code, 0, "{:?}", pushed.refusal);
+
+    let seen = server_requests.lock().unwrap().clone();
+    assert!(
+        seen.iter()
+            .any(|(m, p)| m == "PATCH" && p.contains("/branches/feat")),
+        "expected queued branch rename replay on push: {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|(m, p)| m == "DELETE" && p.contains("/branches/trash")),
+        "expected queued branch delete replay on push: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|(m, p)| m == "POST"
+            && p.starts_with("/api/repos/7/sets/")
+            && p.ends_with("/rename")),
+        "expected queued set rename replay on push: {seen:?}"
+    );
+    assert!(
+        !project_dir.join(".dit/pending-hub.json").exists(),
+        "pending-hub.json must be cleaned up after replay"
+    );
+}

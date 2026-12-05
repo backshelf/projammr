@@ -191,6 +191,18 @@ impl Write for StderrFrames<'_> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        // Probe peer liveness with an empty stderr frame when no buffered bytes are pending so
+        // long-running commands detect a Ctrl-C'd / disconnected IPC client promptly.
+        if self.carry.is_empty() {
+            write_line(
+                self.writer,
+                &Frame::Stderr {
+                    id: self.id,
+                    stream: WireStream::Stderr,
+                    text: String::new(),
+                },
+            )?;
+        }
         self.writer.flush()
     }
 }

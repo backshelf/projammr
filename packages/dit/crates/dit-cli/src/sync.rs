@@ -179,14 +179,18 @@ pub fn pull(
         date_override: None,
     };
 
-    // Read the DAW's open-set state once up front (or copy the injected test callback) so
-    // the progress callback can borrow `cx` mutably without aliasing.
+    // Snapshot open-set detection once up front (honoring `cx.is_open`, `cx.open_set_path`, and
+    // `daw.log_open_set`) so the progress callback can borrow `cx` mutably without aliasing.
     let is_open_override = cx.is_open;
-    let log_open_path = if is_open_override.is_none() {
-        crate::context::home_dir()
-            .and_then(|home| repo.daw().log_open_set(&home).ok())
-            .filter(|state| state.running)
-            .and_then(|state| state.set)
+    let open_path = if is_open_override.is_none() {
+        cx.open_set_path
+            .and_then(|get_open| get_open())
+            .or_else(|| {
+                crate::context::home_dir()
+                    .and_then(|home| repo.daw().log_open_set(&home).ok())
+                    .filter(|state| state.running)
+                    .and_then(|state| state.set)
+            })
     } else {
         None
     };
@@ -200,7 +204,7 @@ pub fn pull(
             if let Some(check) = is_open_override {
                 check(path)
             } else {
-                log_open_path
+                open_path
                     .as_deref()
                     .is_some_and(|open| crate::context::paths_match(open, path))
             }

@@ -47,8 +47,8 @@ pub use openset::{KitStatus, LogState, OpenSet, ScriptKit, Signal, TitleHint};
 #[cfg(feature = "store")]
 pub use repo::{
     BRANCH_NAME_MAX, BROUGHT_IN, BranchInfo, Commit, CommitKind, DeletedBranch, HistoryEntry,
-    ImportReport, MergeResult, MergeState, PushSamples, RebaseResult, RebaseState, RemoteBinding,
-    RenamedBranch, RenamedSet, Repo, RepoError, Save, Segment, SetOutcome, Source,
+    ImportReport, MergeResult, MergeState, PendingHubOp, PushSamples, RebaseResult, RebaseState,
+    RemoteBinding, RenamedBranch, RenamedSet, Repo, RepoError, Save, Segment, SetOutcome, Source,
     branch_file_name, check_branch_name, format_span, set_similarity,
 };
 #[cfg(feature = "remote")]

@@ -109,22 +109,31 @@ impl<'a> Context<'a> {
     }
 
     /// Whether `path` appears to be currently open in `daw` (checking the injected test override first,
-    /// otherwise the DAW's own log under [`home_dir`]).
+    /// then the daemon's live `open_set_path`, and finally the DAW's own log under [`home_dir`]).
     pub(crate) fn is_file_open(&self, daw: &dyn Daw, path: &Path) -> bool {
+        self.snapshot_is_open(daw)(path)
+    }
+
+    /// Snapshots open-set detection up front so callers that also borrow `&mut Context` (such as
+    /// `sync::pull`'s progress callback) can check whether a path is open without duplicating logic.
+    pub(crate) fn snapshot_is_open(&self, daw: &dyn Daw) -> Box<dyn Fn(&Path) -> bool + '_> {
         if let Some(check) = self.is_open {
-            return check(path);
+            return Box::new(move |path| check(path));
         }
-        let Some(home) = home_dir() else {
-            return false;
-        };
-        let Ok(state) = daw.log_open_set(&home) else {
-            return false;
-        };
-        state.running
-            && state
-                .set
+        let open_path = self
+            .open_set_path
+            .and_then(|get_open| get_open())
+            .or_else(|| {
+                home_dir()
+                    .and_then(|home| daw.log_open_set(&home).ok())
+                    .filter(|state| state.running)
+                    .and_then(|state| state.set)
+            });
+        Box::new(move |path| {
+            open_path
                 .as_deref()
                 .is_some_and(|open| paths_match(open, path))
+        })
     }
 
     /// Launches `path` in the DAW (using the injected override when set, otherwise the OS file opener).
@@ -144,6 +153,11 @@ impl<'a> Context<'a> {
     /// the terminal started) learns from this that nobody is watching.
     pub(crate) fn tell(&mut self, line: impl std::fmt::Display) -> bool {
         writeln!(self.err, "{line}").is_ok()
+    }
+
+    /// Probes whether the stderr sink (for example an IPC client stream) is still connected.
+    pub(crate) fn err_alive(&mut self) -> bool {
+        self.err.flush().is_ok()
     }
 
     /// Who commits: `DIT_AUTHOR`, else `USER` (falling back to `USERNAME` on Windows), else `unknown`.
@@ -322,5 +336,25 @@ mod tests {
             "win"
         );
         assert_eq!(author_from(|_| None), "unknown");
+    }
+
+    #[test]
+    fn is_file_open_honors_open_set_path_from_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let open_set = dir.path().join("Song.als");
+        let other_set = dir.path().join("Other.als");
+        std::fs::write(&open_set, b"x").unwrap();
+        std::fs::write(&other_set, b"y").unwrap();
+
+        let mut sink = std::io::sink();
+        let open_fn = || Some(open_set.clone());
+        let mut cx = Context::new(Env::default(), &mut sink, &SystemRemote);
+        cx.open_set_path = Some(&open_fn);
+
+        let reg = dit_daws::registry();
+        let daw = reg.by_id("ableton").unwrap();
+        assert!(cx.is_file_open(daw, &open_set));
+        assert!(!cx.is_file_open(daw, &other_set));
+        assert!(cx.snapshot_is_open(daw)(&open_set));
     }
 }

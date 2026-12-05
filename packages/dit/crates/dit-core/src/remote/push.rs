@@ -29,8 +29,8 @@ use super::machines::hub_name;
 use super::pack::{LeafObjects, PackError, packs, save_objects_cached};
 use super::{Instance, Remote, RemoteError};
 use crate::repo::{
-    HistoryEntry, MAIN_BRANCH, PushSamples, PushedBranch, PushedSet, RemoteBinding, Repo,
-    RepoError, Segment,
+    HistoryEntry, MAIN_BRANCH, PendingHubOp, PushSamples, PushedBranch, PushedSet, RemoteBinding,
+    Repo, RepoError, Segment,
 };
 use crate::store::{ObjectId, ObjectKind, StoreError};
 
@@ -402,6 +402,9 @@ fn push_sets(
         setting.pushing() && !options.skip_samples
     };
     let mut shared = Shared::new(observer);
+    if !options.saves_only {
+        replay_pending_hub_ops(repo, remote, &binding, options.set.as_deref())?;
+    }
     for (set_id, branches) in orders {
         let mut pushed = match repo.pushed_to(set_id, &binding)? {
             Some(pushed) => pushed,
@@ -659,6 +662,64 @@ fn choose_project(
             host: host.to_string(),
         }),
     }
+}
+
+fn replay_pending_hub_ops(
+    repo: &Repo,
+    remote: &Remote,
+    binding: &RemoteBinding,
+    set_filter: Option<&str>,
+) -> Result<(), PushError> {
+    let ops = repo.pending_hub_ops(binding)?;
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let mut remaining = Vec::new();
+    let mut iter = ops.into_iter();
+    while let Some(op) = iter.next() {
+        let op_set_id = match &op {
+            PendingHubOp::RenameSet { set_id, .. }
+            | PendingHubOp::RenameBranch { set_id, .. }
+            | PendingHubOp::DeleteBranch { set_id, .. } => set_id.as_str(),
+        };
+        if let Some(filter) = set_filter
+            && filter != op_set_id
+        {
+            remaining.push(op);
+            continue;
+        }
+        let result = match &op {
+            PendingHubOp::RenameSet {
+                set_id,
+                name,
+                local_filepath,
+            } => hub::rename_set(
+                remote,
+                binding.repo,
+                set_id,
+                name,
+                local_filepath.as_deref(),
+            )
+            .map(|_| ()),
+            PendingHubOp::RenameBranch {
+                set_id,
+                old_name,
+                new_name,
+            } => hub::rename_branch(remote, binding.repo, set_id, old_name, new_name).map(|_| ()),
+            PendingHubOp::DeleteBranch { set_id, branch } => {
+                hub::delete_branch(remote, binding.repo, set_id, branch)
+            }
+        };
+        match result {
+            Ok(()) | Err(RemoteError::Refused { status: 404, .. }) => {
+                let mut left = remaining.clone();
+                left.extend(iter.clone());
+                repo.write_pending_hub_ops(binding, &left)?;
+            }
+            Err(error) => return Err(PushError::Remote(error)),
+        }
+    }
+    Ok(())
 }
 
 /// Adopts a set into the hub repo `binding` names and records its session, with nothing pushed yet.

@@ -167,6 +167,19 @@ impl Repo {
         })
     }
 
+    /// Reverts a set's recorded relative path in `sets.toml` without moving files on disk.
+    /// Used to roll back metadata-only renames (e.g. an aborted `dit commit --rename-of`).
+    pub fn restore_set_path(&self, set_id: &str, old_rel: &str) -> Result<(), RepoError> {
+        let _lock = self.lock()?;
+        check_set_id(set_id)?;
+        let mut sets = self.read_sets()?;
+        if !sets.sets.contains_key(set_id) {
+            return Err(RepoError::NotASet(PathBuf::from(set_id)));
+        }
+        sets.sets.insert(set_id.to_string(), old_rel.to_string());
+        write_sets(&self.dit_dir(), &sets)
+    }
+
     /// Resolves `path` (absolute or relative to the repo root) to a clean
     /// `/`-separated relative path inside the repo, outside `.dit/`, with a
     /// known DAW set extension. Unlike `locate_set`, the target need not exist
