@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { AudioAudit } from "../../db/queries/track-audios.js";
+import type { AudioAudit } from "../../db/queries/track-audio-audit.js";
 import { setupSuite } from "../../test/fixtures.js";
 import { authInfoFor, type Actor } from "../actor.js";
 import { createMcpHandlerFor } from "../registry.js";

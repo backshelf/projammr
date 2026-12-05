@@ -15,7 +15,7 @@ import {
   audioFindings,
   auditProjectAudio,
   type AudioAudit,
-} from "./track-audios.js";
+} from "./track-audio-audit.js";
 
 let projectId: number;
 let priorityId: number;

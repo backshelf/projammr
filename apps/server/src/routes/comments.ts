@@ -110,7 +110,7 @@ app.patch(
     404
   ),
   idParam(),
-  validator("json", editCommentSchema.partial()),
+  validator("json", editCommentSchema),
   async (c) => {
     const { content } = c.req.valid("json");
 

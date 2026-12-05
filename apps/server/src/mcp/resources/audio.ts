@@ -1,4 +1,4 @@
-import type { AudioAudit } from "../../db/queries/track-audios.js";
+import type { AudioAudit } from "../../db/queries/track-audio-audit.js";
 import { requireProject } from "../authorize.js";
 import { defineResource } from "../spec.js";
 import { auditWithFindings } from "../tools/audio.js";

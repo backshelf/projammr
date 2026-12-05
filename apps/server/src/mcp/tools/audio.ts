@@ -16,6 +16,9 @@ import {
   audioAuditSchema,
   auditProjectAudio,
   audioFindings,
+  type AudioAudit,
+} from "../../db/queries/track-audio-audit.js";
+import {
   candidateAudioSchema,
   enqueueAudioAnalysis,
   enqueueAudioBackfill,
@@ -26,7 +29,6 @@ import {
   projectIdForTrackAudio,
   setPrimaryTrackAudio,
   unlinkTrackAudio,
-  type AudioAudit,
 } from "../../db/queries/track-audios.js";
 import { assets } from "../../db/schema/assets.js";
 import { rawJobStatusEnum } from "../../db/schema/enums.js";

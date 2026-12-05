@@ -78,10 +78,14 @@ export const members = pgTable(
   "members",
   {
     ...baseSchema,
-    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
-    projectId: integer("project_id").references(() => projects.id, {
-      onDelete: "cascade",
-    }),
+    userId: text("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    projectId: integer("project_id")
+      .references(() => projects.id, {
+        onDelete: "cascade",
+      })
+      .notNull(),
     role: memberRoleEnum("role").notNull().default("viewer"),
   },
   (t) => [

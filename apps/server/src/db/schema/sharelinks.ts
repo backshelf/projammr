@@ -12,7 +12,7 @@ import {
 import { SHARE_KINDS } from "@workspace/settings/groups/project-sharing";
 import { sql } from "drizzle-orm";
 import { createSelectSchema } from "drizzle-orm/zod";
-import { baseSchema } from "./base.js";
+import { baseSchema, baseTimestamps } from "./base.js";
 import { trackAudios } from "./tracks.js";
 
 export const SHARELINK_ENTITIES = ["collection", "track"] as const;
@@ -57,7 +57,7 @@ export const sharelinks = pgTable(
 export const sharelinkSnapshotTrackAudios = pgTable(
   "sharelink_snapshot_track_audios",
   {
-    ...baseSchema,
+    ...baseTimestamps,
     trackAudioId: integer("track_audio_id")
       .notNull()
       .references(() => trackAudios.id, { onDelete: "cascade" }),

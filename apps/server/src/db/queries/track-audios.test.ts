@@ -77,13 +77,16 @@ mock.module("../../lib/spectrogram.js", () => ({
 const { cancelJob, getJob } = await import("./jobs.js");
 
 const {
-  enqueueAudioAnalysis,
-  enqueueAudioBackfill,
   getCollectionAudioSummary,
   getCollectionRuntimeMs,
+  getTrackAudioDurations,
+} = await import("./collection-audio-summary.js");
+
+const {
+  enqueueAudioAnalysis,
+  enqueueAudioBackfill,
   getRecentTrackAudios,
   getTrackAudioDiff,
-  getTrackAudioDurations,
   getTrackAudioMeasure,
   linkTrackAudios,
   settleKeyMode,

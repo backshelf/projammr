@@ -12,9 +12,24 @@ import {
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, type Tx } from "../index.js";
-import { idListParamSchema } from "../../entities/filters.js";
 import type { LabelTarget } from "./labels.js";
 import { cleanupDeletedEntities } from "./polymorphic-cleanup.js";
+
+/**
+ * A list param naming one or more ids, comma-separated (`priority=3,7`).
+ * Absent or blank is no filter.
+ */
+export const idListParamSchema = z
+  .string()
+  .optional()
+  .transform((raw) =>
+    raw
+      ?.split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .map(Number)
+  )
+  .pipe(z.array(z.number().int().positive()).optional());
 
 /**
  * Shared query-parameter and response contract for the paginated project list

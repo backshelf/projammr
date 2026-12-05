@@ -6,11 +6,9 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
-import {
-  createInsertSchema,
-  createSelectSchema,
-  createUpdateSchema,
-} from "drizzle-orm/zod";
+import { createInsertSchema, createSelectSchema } from "drizzle-orm/zod";
+import { z } from "zod";
+import { positiveInt4 } from "../../lib/http.js";
 import { users } from "./auth.js";
 import { baseSchema, baseSchemaIgnores } from "./base.js";
 import { commentTargetEnum } from "./enums.js";
@@ -64,15 +62,23 @@ export type NewComment = typeof comments.$inferInsert;
 const commentResolveIgnores = { resolvedAt: true, resolvedBy: true } as const;
 
 export const commentSchema = createSelectSchema(comments);
-export const newCommentSchema = createInsertSchema(comments).omit({
-  ...baseSchemaIgnores,
-  ...commentResolveIgnores,
-  // Derived from the authorized project, so a caller cannot file a comment
-  // under a project it targets nothing in.
-  projectId: true,
-});
-export const editCommentSchema = createUpdateSchema(comments).omit({
-  ...baseSchemaIgnores,
-  ...commentResolveIgnores,
-  projectId: true,
+export const newCommentSchema = createInsertSchema(comments)
+  .omit({
+    ...baseSchemaIgnores,
+    ...commentResolveIgnores,
+    // Derived from the authorized project and authenticated caller, so neither
+    // is client-settable.
+    projectId: true,
+    userId: true,
+  })
+  .extend({
+    targetId: positiveInt4,
+    content: z.string().trim().min(1),
+    parentId: positiveInt4.nullable().optional(),
+    positionMs: z.number().int().nonnegative().nullable().optional(),
+  });
+
+/** Only `content` is editable on an existing comment. */
+export const editCommentSchema = z.object({
+  content: z.string().trim().min(1),
 });

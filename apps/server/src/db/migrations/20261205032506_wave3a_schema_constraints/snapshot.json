@@ -1,0 +1,235 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d4a34287-4246-4158-8a67-69fdf679639f",
+  "prevIds": [
+    "f14bdc32-e7b6-4746-a9e6-ab105646f446"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sharelink_snapshot_track_audios",
+        "id"
+      ],
+      "writes": [
+        "s|col|public.sharelink_snapshot_track_audios.id",
+        "n|col|public.sharelink_snapshot_track_audios.id",
+        "e|col|public.sharelink_snapshot_track_audios.id"
+      ],
+      "reads": [
+        "n|tbl|public.sharelink_snapshot_track_audios",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "collection_attachments",
+        "collection_id"
+      ],
+      "writes": [
+        "s|colprop|public.collection_attachments.collection_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.collection_attachments",
+        "n|sch|public",
+        "n|col|public.collection_attachments.collection_id"
+      ],
+      "sqlHash": "93e2a25b1359239f"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "collection_attachments",
+        "asset_id"
+      ],
+      "writes": [
+        "s|colprop|public.collection_attachments.asset_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.collection_attachments",
+        "n|sch|public",
+        "n|col|public.collection_attachments.asset_id"
+      ],
+      "sqlHash": "4cffaf4782cddecd"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "project_attachments",
+        "project_id"
+      ],
+      "writes": [
+        "s|colprop|public.project_attachments.project_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.project_attachments",
+        "n|sch|public",
+        "n|col|public.project_attachments.project_id"
+      ],
+      "sqlHash": "29a9b8a2b9a23949"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "project_attachments",
+        "asset_id"
+      ],
+      "writes": [
+        "s|colprop|public.project_attachments.asset_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.project_attachments",
+        "n|sch|public",
+        "n|col|public.project_attachments.asset_id"
+      ],
+      "sqlHash": "1b511021502697c5"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "session_attachments",
+        "session_id"
+      ],
+      "writes": [
+        "s|colprop|public.session_attachments.session_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.session_attachments",
+        "n|sch|public",
+        "n|col|public.session_attachments.session_id"
+      ],
+      "sqlHash": "4888a9f226a73a36"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "session_attachments",
+        "asset_id"
+      ],
+      "writes": [
+        "s|colprop|public.session_attachments.asset_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.session_attachments",
+        "n|sch|public",
+        "n|col|public.session_attachments.asset_id"
+      ],
+      "sqlHash": "03ecc1a75985a8e7"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "members",
+        "user_id"
+      ],
+      "writes": [
+        "s|colprop|public.members.user_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.members",
+        "n|sch|public",
+        "n|col|public.members.user_id"
+      ],
+      "sqlHash": "6e99305835d42020"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "members",
+        "project_id"
+      ],
+      "writes": [
+        "s|colprop|public.members.project_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.members",
+        "n|sch|public",
+        "n|col|public.members.project_id"
+      ],
+      "sqlHash": "febd7edb3cda4a26"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"sharelink_snapshot_track_audios\",\"id\"]"
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"collection_attachments\",\"collection_id\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"collection_attachments\",\"asset_id\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"project_attachments\",\"project_id\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"project_attachments\",\"asset_id\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"session_attachments\",\"session_id\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"session_attachments\",\"asset_id\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"members\",\"user_id\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"members\",\"project_id\"]",
+      "set": {
+        "notNull": true
+      }
+    }
+  ]
+}

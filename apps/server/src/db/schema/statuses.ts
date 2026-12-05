@@ -12,7 +12,8 @@ import {
   createUpdateSchema,
 } from "drizzle-orm/zod";
 import { z } from "zod";
-import { baseSchema, baseSchemaIgnores } from "./base.js";
+import { positiveInt4 } from "../../lib/http.js";
+import { baseSchema, baseSchemaIgnores, colourHexSchema } from "./base.js";
 import { projects } from "./projects.js";
 
 export const statuses = pgTable(
@@ -54,10 +55,21 @@ export const statusSchema = createSelectSchema(statuses);
  */
 export const newStatusSchema = createInsertSchema(statuses)
   .omit(baseSchemaIgnores)
-  .extend({ projectId: z.number() });
+  .extend({
+    name: z.string().trim().min(1).max(255),
+    percentage: z.number().int().min(0).max(100).optional(),
+    colourHex: colourHexSchema.optional(),
+    projectId: positiveInt4,
+  });
 
 /** A status stays in the project it was created for, so `projectId` is fixed. */
-export const editStatusSchema = createUpdateSchema(statuses).omit({
-  ...baseSchemaIgnores,
-  projectId: true,
-});
+export const editStatusSchema = createUpdateSchema(statuses)
+  .omit({
+    ...baseSchemaIgnores,
+    projectId: true,
+  })
+  .extend({
+    name: z.string().trim().min(1).max(255).optional(),
+    percentage: z.number().int().min(0).max(100).optional(),
+    colourHex: colourHexSchema.optional(),
+  });

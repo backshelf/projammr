@@ -37,18 +37,24 @@ export async function setSessionLocalFilepath(
   const trimmed = localFilepath.trim();
   if (!trimmed) return;
   try {
-    await executor
-      .update(sessions)
-      .set({
-        localFilepath: trimmed,
-        ...(machineName ? { localFileMachineName: machineName } : {}),
-      })
-      .where(
-        and(
-          eq(sessions.id, sessionId),
-          sql`not exists (select 1 from ${sessions} s2 where s2.project_id = ${projectId} and s2.local_filepath = ${trimmed} and s2.id <> ${sessionId})`
-        )
-      );
+    // Run inside a nested transaction (Postgres SAVEPOINT when `executor` is
+    // already a transaction) so a concurrent `dedupe_filepaths` unique
+    // collision rolls back only this update instead of aborting the caller's
+    // transaction with 25P02.
+    await executor.transaction(async (tx) => {
+      await tx
+        .update(sessions)
+        .set({
+          localFilepath: trimmed,
+          ...(machineName ? { localFileMachineName: machineName } : {}),
+        })
+        .where(
+          and(
+            eq(sessions.id, sessionId),
+            sql`not exists (select 1 from ${sessions} s2 where s2.project_id = ${projectId} and s2.local_filepath = ${trimmed} and s2.id <> ${sessionId})`
+          )
+        );
+    });
   } catch (error) {
     if (isUniqueViolation(error)) return;
     throw error;

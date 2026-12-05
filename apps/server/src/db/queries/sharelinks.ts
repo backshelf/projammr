@@ -3,8 +3,6 @@ import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { COMMENT_TARGETS, ENTITIES } from "../../entities/index.js";
-import { getSharelinkTracksInCollection } from "../../entities/collection/queries.js";
-import { getSharelinkTrack } from "../../entities/track/queries.js";
 import { DAY_MS } from "../../lib/duration.js";
 import { ApiError } from "../../lib/http.js";
 import { nullsToUndefined } from "../../lib/utils.js";
@@ -44,7 +42,7 @@ import {
   getCommentTarget,
   updateComment,
 } from "./comments.js";
-import { isOutstandingAnalysis } from "./track-audios.js";
+import { isOutstandingAnalysis } from "./track-audio-queue.js";
 
 // `nullsToUndefined` (applied below) recurses into arrays, so a stored `null`
 // inside `loudnessCurve` (a gated second) comes out `undefined` too, not just
@@ -56,7 +54,66 @@ type SharelinkTrackAudio = Omit<TrackAudio, "loudnessCurve"> &
     analysisOutstanding: boolean;
   };
 
-export type SharelinkTrack = {
+async function getSharelinkTracksInCollection(
+  collectionId: number
+): Promise<SharelinkTrack[]> {
+  const preLinks = await db
+    .select({
+      id: tracks.id,
+      title: tracks.title,
+      position: collectionTracks.trackNumber,
+      trackAudio: {
+        ...sharedTrackAudioColumns(),
+        ...{
+          name: assets.name,
+          type: assets.type,
+          size: assets.size,
+          assetPath: assets.assetPath,
+        },
+      },
+    })
+    .from(tracks)
+    .leftJoin(collectionTracks, eq(tracks.id, collectionTracks.trackId))
+    .leftJoin(collections, eq(collections.id, collectionTracks.collectionId))
+    .leftJoin(
+      trackAudios,
+      and(eq(tracks.id, trackAudios.trackId), eq(trackAudios.isPrimary, true))
+    )
+    .leftJoin(assets, eq(trackAudios.assetId, assets.id))
+    .where(eq(collections.id, collectionId))
+    .orderBy(sql`${collectionTracks.trackNumber} NULLS LAST`, tracks.id);
+
+  return preLinks.map((pre) => nullsToUndefined(pre));
+}
+
+async function getSharelinkTrack(trackId: number): Promise<SharelinkTrack> {
+  // A standalone track share has nothing to order against — `position` only
+  // means something inside a collection, which `getSharelinkTracksInCollection`
+  // handles separately.
+  const [result] = await db
+    .select({
+      id: tracks.id,
+      title: tracks.title,
+      trackAudio: {
+        ...sharedTrackAudioColumns(),
+        ...{
+          name: assets.name,
+          type: assets.type,
+          size: assets.size,
+          assetPath: assets.assetPath,
+        },
+      },
+    })
+    .from(tracks)
+    .leftJoin(trackAudios, eq(trackAudios.trackId, tracks.id))
+    .leftJoin(assets, eq(trackAudios.assetId, assets.id))
+    .where(and(eq(trackAudios.isPrimary, true), eq(tracks.id, trackId)));
+  if (!result) throw new HTTPException(404);
+
+  return nullsToUndefined(result);
+}
+
+type SharelinkTrack = {
   id: number;
   title?: string;
   position?: number;

@@ -62,12 +62,14 @@ export function projectScope(id: ProjectResolution): Scope {
  * gates read — `authorizeProject`'s `instance` branch for a write, and
  * `middleware/instance-admin.ts` for the whole `/admin/*` mount.
  *
- * Read from the row rather than from the session's copy of the user. The role
- * is on the session object (a Better Auth `additionalFields` entry), and Better
- * Auth's cookie cache carries it for as long as that cookie lives, so a
- * promotion or a demotion would take up to `session.cookieCache.maxAge` to
- * reach a gate reading it there. Authorization reads the row for the same
- * reason it reads `members` rather than a cached role.
+ * Read directly from the row rather than from the session's copy of the user.
+ * The role is on the session object (a Better Auth `additionalFields` entry),
+ * so reading `users` guarantees an admin promotion or demotion takes effect
+ * immediately even if a caller replays a cached session object. By contrast,
+ * project memberships below use a short-TTL in-memory cache
+ * ({@link MEMBERSHIP_CACHE_TTL_MS}) invalidated synchronously on local
+ * mutations — suitable for single-replica deployments, bounded to 15 s
+ * staleness if multiple replicas ever share one database.
  */
 export async function isInstanceAdmin(userId: string): Promise<boolean> {
   const [row] = await db
@@ -205,6 +207,29 @@ export function createMembershipCache({
 
 const membershipCache = createMembershipCache();
 
+type MembershipInvalidationListener = (
+  userId?: string,
+  projectId?: number
+) => void;
+
+const membershipInvalidationListeners =
+  new Set<MembershipInvalidationListener>();
+
+/**
+ * Subscribes to local membership invalidations (member removal, role change,
+ * project deletion, or user disable/deletion). Used by long-lived streams
+ * (such as `/projects/:id/jobs/events`) to re-check access promptly instead of
+ * waiting for the client to disconnect.
+ */
+export function onMembershipInvalidated(
+  listener: MembershipInvalidationListener
+): () => void {
+  membershipInvalidationListeners.add(listener);
+  return () => {
+    membershipInvalidationListeners.delete(listener);
+  };
+}
+
 /**
  * Drops cached membership roles for a single `(userId, projectId)` pair, all
  * projects of a user, all members of a project, or the entire cache when called
@@ -216,6 +241,9 @@ export function invalidateMembershipCache(
   projectId?: number
 ): void {
   membershipCache.invalidate(userId, projectId);
+  for (const listener of [...membershipInvalidationListeners]) {
+    listener(userId, projectId);
+  }
 }
 
 /**

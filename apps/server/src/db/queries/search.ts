@@ -2,11 +2,12 @@ import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { entityModules } from "../../entities/index.js";
-import { sessionArchived } from "../../entities/session/queries.js";
 import type { CommentTargetKind, EntityModule } from "../../entities/types.js";
+import { formatTimecode } from "../../lib/duration.js";
 import { notesMasterKeys } from "../../lib/env.js";
 import { openJson, unwrap } from "../../lib/notes-crypto.js";
 import { db, type Tx } from "../index.js";
+import { sessionArchived } from "./session-archive.js";
 import { assets } from "../schema/assets.js";
 import { collections, collectionTracks } from "../schema/collections.js";
 import { comments } from "../schema/comments.js";
@@ -1564,18 +1565,6 @@ export async function searchComments(
       .sort(liveThenScore)
       .slice(0, limit);
   }, existingTx);
-}
-
-/** mm:ss (or h:mm:ss past an hour) — matches the client's formatTimecode in src/lib/utils.ts. */
-function formatTimecode(ms: number): string {
-  const totalSeconds = Math.floor(ms / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
-    : `${minutes}:${pad(seconds)}`;
 }
 
 const SEARCHERS: Record<

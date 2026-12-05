@@ -1,7 +1,6 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { projectsByTrackId } from "../../entities/track/queries.js";
 import { noteSummaryText } from "../../lib/block-text.js";
 import { notesMasterKeys } from "../../lib/env.js";
 import {
@@ -326,11 +325,16 @@ const assertRight = (access: Loaded, right: keyof NoteRights) => {
 };
 
 /** The project a track belongs to; a track that is not there answers 404. */
-async function projectOfTrack(trackId: number): Promise<number> {
-  const projectId = (await projectsByTrackId([trackId])).get(trackId);
-  if (projectId == null)
-    throw new HTTPException(404, { message: "Track not found" });
-  return projectId;
+async function projectOfTrack(
+  trackId: number,
+  exec: typeof db | Tx = db
+): Promise<number> {
+  const [row] = await exec
+    .select({ projectId: tracks.projectId })
+    .from(tracks)
+    .where(eq(tracks.id, trackId));
+  if (!row) throw new HTTPException(404, { message: "Track not found" });
+  return row.projectId;
 }
 
 async function assertMayLinkTo(userId: string, trackId: number) {
