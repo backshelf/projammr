@@ -18,8 +18,7 @@ export interface SyncCommentsDialogData {
 }
 
 export type SyncCommentsDialogResult =
-  | { action: "cancel" }
-  | { action: "sync"; selectedIds: number[] };
+  { action: "cancel" } | { action: "sync"; selectedIds: number[] };
 
 export function buildSyncCommentsDialog(data: SyncCommentsDialogData): string {
   const newCount = data.items.filter((item) => !item.alreadyExists).length;
@@ -67,15 +66,14 @@ export function buildSyncCommentsDialog(data: SyncCommentsDialogData): string {
         <div class="sub">${escapeHtml(subParts.join(" · "))}</div>
       </div>
       ${content}
-      <div class="spacer"></div>
-      <div class="actions">
-        <button id="cancel" class="ghost">${newCount > 0 ? "Cancel" : "Close"}</button>
-        ${
-          newCount > 0
-            ? `<button id="sync" class="primary">Add ${newCount} cue point${newCount === 1 ? "" : "s"}</button>`
-            : ""
-        }
-      </div>
+    `,
+    actions: `
+      <button id="cancel" class="ghost">${newCount > 0 ? "Cancel" : "Close"}</button>
+      ${
+        newCount > 0
+          ? `<button id="sync" class="primary">Add ${newCount} cue point${newCount === 1 ? "" : "s"}</button>`
+          : ""
+      }
     `,
     script: `
       document.getElementById("cancel").addEventListener("click", () => closeWithResult({ action: "cancel" }));

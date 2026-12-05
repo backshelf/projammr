@@ -17,22 +17,22 @@ function fontDataUrl(filename: string): string {
 const projammrFontsPlugin: esbuild.Plugin = {
   name: "projammr-fonts",
   setup(build) {
-    build.onResolve({ filter: /^@projammr\/fonts$/ }, () => ({
-      path: "projammr-fonts",
-      namespace: "projammr-fonts",
-    }));
-    build.onLoad(
-      { filter: /.*/, namespace: "projammr-fonts" },
-      () => ({
-        contents: `
+    build.onResolve({ filter: /^\.\/fonts\.js$/ }, (args) => {
+      if (args.importer.endsWith(path.join("dialogs", "shared.ts"))) {
+        return { path: "projammr-fonts", namespace: "projammr-fonts" };
+      }
+      return null;
+    });
+    build.onLoad({ filter: /.*/, namespace: "projammr-fonts" }, () => ({
+      contents: `
           export const redaction35 = ${JSON.stringify(fontDataUrl("Redaction35.woff2"))};
           export const departureMono = ${JSON.stringify(fontDataUrl("DepartureMono-Regular.woff2"))};
-          export const splineSansMono = ${JSON.stringify(fontDataUrl("SplineSansMono.woff2"))};
-          export const splineSansMono500 = ${JSON.stringify(fontDataUrl("SplineSansMono-500.woff2"))};
+          export const ibmPlexSans = ${JSON.stringify(fontDataUrl("IBMPlexSans-Variable.woff2"))};
+          export const ibmPlexMono = ${JSON.stringify(fontDataUrl("IBMPlexMono.woff2"))};
+          export const ibmPlexMono500 = ${JSON.stringify(fontDataUrl("IBMPlexMono-500.woff2"))};
         `,
-        loader: "js",
-      })
-    );
+      loader: "js",
+    }));
   },
 };
 

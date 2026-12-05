@@ -1,6 +1,6 @@
 /**
  * Shared Projammr / `dit` modal webview shell following `DESIGN.md`:
- * true-neutral paper & ink, self-hosted Redaction 35 / Spline Sans Mono / Departure Mono,
+ * true-neutral paper & ink, self-hosted Redaction 35 / IBM Plex Sans / IBM Plex Mono / Departure Mono,
  * hairline structure, left-rule status lines, and WebKit/WebView2 `close_and_send` bridge.
  */
 import * as fs from "node:fs";
@@ -8,10 +8,11 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   departureMono,
+  ibmPlexMono,
+  ibmPlexMono500,
+  ibmPlexSans,
   redaction35,
-  splineSansMono,
-  splineSansMono500,
-} from "@projammr/fonts";
+} from "./fonts.js";
 
 export function escapeHtml(text: string): string {
   return text
@@ -50,6 +51,7 @@ export function dialogUrl(
 export function renderDialog<T>(options: {
   title: string;
   body: string;
+  actions: string;
   script: string;
   initialData: T;
 }): string {
@@ -75,15 +77,22 @@ export function renderDialog<T>(options: {
       font-display: block;
     }
     @font-face {
-      font-family: "Spline Sans Mono";
-      src: url("${splineSansMono}") format("woff2");
+      font-family: "IBM Plex Sans";
+      src: url("${ibmPlexSans}") format("woff2");
+      font-weight: 400 700;
+      font-style: normal;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      src: url("${ibmPlexMono}") format("woff2");
       font-weight: 400;
       font-style: normal;
       font-display: block;
     }
     @font-face {
-      font-family: "Spline Sans Mono";
-      src: url("${splineSansMono500}") format("woff2");
+      font-family: "IBM Plex Mono";
+      src: url("${ibmPlexMono500}") format("woff2");
       font-weight: 500;
       font-style: normal;
       font-display: block;
@@ -100,7 +109,7 @@ export function renderDialog<T>(options: {
       --paper-sunk: oklch(0.965 0 0);
       --ink: oklch(0.09 0 0);
       --ink-soft: oklch(0.44 0 0);
-      --ink-faint: oklch(0.63 0 0);
+      --ink-faint: oklch(0.52 0 0);
       --rule: oklch(0.89 0 0);
       --rule-strong: oklch(0.78 0 0);
       --danger: oklch(0.52 0.22 27);
@@ -108,7 +117,8 @@ export function renderDialog<T>(options: {
       --radius-md: 0.36rem;
       --font-heading: "Redaction 35", Georgia, serif;
       --font-sub: "Departure Mono", ui-monospace, monospace;
-      --font-mono: "Spline Sans Mono", ui-monospace, monospace;
+      --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, monospace;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -118,7 +128,7 @@ export function renderDialog<T>(options: {
         --paper-sunk: oklch(0.105 0 0);
         --ink: oklch(0.99 0 0);
         --ink-soft: oklch(0.68 0 0);
-        --ink-faint: oklch(0.48 0 0);
+        --ink-faint: oklch(0.58 0 0);
         --rule: oklch(1 0 0 / 11%);
         --rule-strong: oklch(1 0 0 / 22%);
         --danger: oklch(0.7 0.19 22);
@@ -129,14 +139,23 @@ export function renderDialog<T>(options: {
       height: 100%;
       background: var(--paper);
       color: var(--ink);
-      font-family: var(--font-mono);
+      font-family: var(--font-sans);
       font-size: 12px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
     }
 
     body {
-      padding: 18px 20px 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .dialog-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 20px 14px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -155,7 +174,7 @@ export function renderDialog<T>(options: {
       line-height: 1.05;
       letter-spacing: -0.01em;
       color: var(--ink);
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
     }
 
     .sub {
@@ -213,13 +232,19 @@ export function renderDialog<T>(options: {
       border-color: var(--ink);
     }
 
+    input[type="text"]:focus-visible, textarea:focus-visible {
+      border-color: var(--ink);
+      outline: 2px solid var(--ink);
+      outline-offset: 1px;
+    }
+
     input[type="text"]:disabled, textarea:disabled {
       opacity: 0.45;
       cursor: not-allowed;
     }
 
     textarea {
-      resize: vertical;
+      resize: none;
       min-height: 68px;
     }
 
@@ -245,16 +270,23 @@ export function renderDialog<T>(options: {
       flex-shrink: 0;
     }
 
+    .check input[type="checkbox"]:focus-visible,
+    .item input[type="checkbox"]:focus-visible,
+    button:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: 2px;
+    }
+
     .check.disabled {
       color: var(--ink-faint);
       cursor: not-allowed;
     }
 
     .list {
-      flex: 1;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow-y: auto;
       border-top: 1px solid var(--rule);
-      max-height: 210px;
     }
 
     .item {
@@ -290,19 +322,20 @@ export function renderDialog<T>(options: {
     }
 
     .item-meta {
+      font-family: var(--font-mono);
       color: var(--ink-soft);
       font-size: 11px;
     }
 
-    .spacer { flex: 1; }
-
     .actions {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       gap: 8px;
       justify-content: flex-end;
-      padding-top: 8px;
+      padding: 10px 20px 14px;
       border-top: 1px solid var(--rule);
+      background: var(--paper);
     }
 
     .actions-left {
@@ -362,14 +395,26 @@ export function renderDialog<T>(options: {
     }
 
     .kbd {
+      font-family: var(--font-mono);
       font-size: 11px;
       opacity: 0.65;
       font-weight: 400;
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
   </style>
   <script>
     window.__DATA__ = ${safeJson(options.initialData)};
+    let closed = false;
     function closeWithResult(result) {
+      if (closed) return;
+      closed = true;
       const payload = { method: "close_and_send", params: [JSON.stringify(result)] };
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.live) {
         window.webkit.messageHandlers.live.postMessage(payload);
@@ -385,7 +430,12 @@ export function renderDialog<T>(options: {
   </script>
 </head>
 <body>
-  ${options.body}
+  <main class="dialog-body">
+    ${options.body}
+  </main>
+  <div class="actions">
+    ${options.actions}
+  </div>
   <script>
     ${options.script}
   </script>

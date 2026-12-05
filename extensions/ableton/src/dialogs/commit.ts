@@ -47,16 +47,15 @@ export function buildCommitDialog(data: CommitDialogData): string {
       `
           : ""
       }
-      <div class="spacer"></div>
-      <div class="actions">
-        <button id="openPanel" class="ghost actions-left" ${data.ditRunning ? "" : "disabled"}>Open dit panel ↗</button>
-        <button id="cancel" class="ghost">${canCommit ? "Cancel" : "Close"}</button>
-        ${
-          canCommit
-            ? `<button id="submit" class="primary">Commit <span class="kbd">⌘↩</span></button>`
-            : ""
-        }
-      </div>
+    `,
+    actions: `
+      <button id="openPanel" class="ghost actions-left" ${data.ditRunning ? "" : "disabled"}>Open dit panel ↗</button>
+      <button id="cancel" class="ghost">${canCommit ? "Cancel" : "Close"}</button>
+      ${
+        canCommit
+          ? `<button id="submit" class="primary">Commit <span class="kbd">⌘↩</span></button>`
+          : ""
+      }
     `,
     script: `
       const input = document.getElementById("message");
