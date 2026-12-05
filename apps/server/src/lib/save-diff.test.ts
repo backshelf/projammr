@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { saveMetaSchema } from "../db/schema/save-schemas.js";
 import { LruCache } from "./lru.js";
+import { toDitSetMeta } from "./save-diff.js";
 
 describe("LruCache", () => {
   it("evicts the least recently used entry when capacity is exceeded", () => {
@@ -33,5 +35,28 @@ describe("LruCache", () => {
     cache.clear();
     expect(cache.size).toBe(0);
     expect(cache.get("a")).toBeUndefined();
+  });
+});
+
+describe("saveMetaSchema and toDitSetMeta", () => {
+  it("preserves blobDigests through saveMetaSchema and forwards them to SetMeta", () => {
+    const raw = {
+      tempo: "120",
+      timeSignature: "4/4",
+      rootNote: "C",
+      scale: "minor",
+      tracksCount: 4,
+      scenesCount: 2,
+      dawVersion: "12.0",
+      structure: null,
+      samplePaths: null,
+      blobDigests: {
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      },
+    };
+    const parsed = saveMetaSchema.parse(raw);
+    expect(parsed.blobDigests).toEqual(raw.blobDigests);
+    expect(toDitSetMeta(parsed)?.blobDigests).toEqual(raw.blobDigests);
   });
 });

@@ -35,6 +35,8 @@ export const saveMetaSchema = sessionSchema
     samplePaths: z.array(z.string()).nullable(),
     /** The references dit recorded with the save; absent on a save it did not send them for. */
     samples: z.array(sampleRefSchema).optional(),
+    /** Normalized plugin blob digests recorded by dit at save time for web `dit.wasm` deep diffs. */
+    blobDigests: z.record(z.string(), z.string()).optional(),
   });
 
 export const saveSchema = createSelectSchema(saves).extend({

@@ -7,11 +7,10 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     "apps/server": {
-      // The one-off backfills, operator scripts, and parallel test files
+      // Operator scripts and parallel test files
       // (`test:parallel` runs `bun test` through `scripts/run-tests.ts`, so
       // knip's bun-test plugin only discovers the explicit paths in `test:serial`).
       "entry": [
-        "src/db/backfill-*.ts",
         "scripts/*.{ts,mjs}",
         "src/**/*.test.ts",
       ],

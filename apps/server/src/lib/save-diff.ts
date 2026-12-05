@@ -295,7 +295,7 @@ export async function diffStates(
   };
 }
 
-function toDitSetMeta(meta: SaveMeta | null): SetMeta | null {
+export function toDitSetMeta(meta: SaveMeta | null): SetMeta | null {
   if (!meta) return null;
   return {
     tempo: meta.tempo,
@@ -307,6 +307,7 @@ function toDitSetMeta(meta: SaveMeta | null): SetMeta | null {
     dawVersion: meta.dawVersion,
     samplePaths: meta.samplePaths,
     structure: meta.structure,
+    ...(meta.blobDigests ? { blobDigests: meta.blobDigests } : {}),
   };
 }
 
