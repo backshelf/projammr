@@ -10,11 +10,14 @@ import {
 } from "@workspace/settings";
 
 /**
- * A change to settings at one scope: a value per key, or `null` to clear the
- * key there so it inherits again.
+ * A change to settings at one scope: a value per key (including explicit `null`
+ * for nullable settings), and `reset` naming keys whose override row at this
+ * scope should be deleted so they inherit again.
  */
 export type SettingsPatch = {
-  readonly [K in SettingKey]?: SettingsValues[K] | null;
+  readonly [K in SettingKey]?: SettingsValues[K];
+} & {
+  readonly reset?: readonly SettingKey[];
 };
 
 /**
@@ -89,17 +92,24 @@ export class SettingsWriteError extends Error {
 /** How long a target's writes wait for the next one before going out: a dragged slider writes on every move. */
 const SETTINGS_WRITE_DELAY_MS = 300;
 
-/** The keys a patch sets or clears; an `undefined` value is no change. */
-export const patchKeys = (patch: SettingsPatch): SettingKey[] =>
-  Object.keys(patch).filter(
-    (key): key is SettingKey =>
-      isSettingKey(key) && patch[key as SettingKey] !== undefined
-  );
+/** The keys a patch sets (non-undefined values) or resets. */
+export const patchKeys = (patch: SettingsPatch): SettingKey[] => {
+  const keys = new Set<SettingKey>();
+  for (const key of Object.keys(patch)) {
+    if (isSettingKey(key) && patch[key] !== undefined) keys.add(key);
+  }
+  for (const key of patch.reset ?? []) {
+    if (isSettingKey(key)) keys.add(key);
+  }
+  return [...keys];
+};
 
 type Open = {
   batch: SettingsBatch;
   /** `batch.patch`, which only the queue writes to. */
   patch: Record<string, unknown>;
+  /** Keys queued for reset in this batch. */
+  reset: Set<SettingKey>;
   timer?: ReturnType<typeof setTimeout>;
   settled: Promise<WrittenSettings>;
   resolve: (rows: WrittenSettings) => void;
@@ -207,7 +217,21 @@ export class SettingsWriteQueue {
     const entry =
       existing ?? this.openBatch({ scope, id } as SettingsWriteTarget, target);
     const change: Record<string, unknown> = {};
-    for (const key of keys) change[key] = entry.patch[key] = patch[key];
+    const resetChange: SettingKey[] = [];
+    for (const key of Object.keys(patch)) {
+      if (!isSettingKey(key) || patch[key] === undefined) continue;
+      entry.reset.delete(key);
+      change[key] = entry.patch[key] = patch[key];
+    }
+    for (const key of patch.reset ?? []) {
+      if (!isSettingKey(key)) continue;
+      delete entry.patch[key];
+      entry.reset.add(key);
+      resetChange.push(key);
+    }
+    if (entry.reset.size > 0) entry.patch.reset = [...entry.reset];
+    else delete entry.patch.reset;
+    if (resetChange.length > 0) change.reset = resetChange;
 
     clearTimeout(entry.timer);
     entry.timer = setTimeout(() => this.flush(target), this.delayMs);
@@ -230,6 +254,7 @@ export class SettingsWriteQueue {
     const entry: Open = {
       batch: { ...target, patch: patch as SettingsPatch },
       patch,
+      reset: new Set(),
       settled,
       resolve,
       reject,

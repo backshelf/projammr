@@ -172,7 +172,7 @@ app.post(
 app.patch(
   "/:scope/:id",
   describe(
-    "Writes settings at one scope: `{[key]: value}`, `null` clearing the key there so it inherits again. A key the scope does not accept is a 400; one the caller's role may not write, a 403, as is clearing a row locked at this scope by a caller who may not lock there (clearing lifts the lock); a value for one the instance locks, a 409 `setting_locked` with the scope and the lock in `details`, and nothing is written (clearing it is allowed: the row is inert under the lock). Answers with the hub's view of the keys written.",
+    "Writes settings at one scope: `{[key]: value, reset?: [key, ...]}`. `reset` deletes the scope's override rows so those keys inherit again, while explicit `null` stores `null` for nullable settings. A key the scope does not accept is a 400; one the caller's role may not write, a 403, as is resetting a row locked at this scope by a caller who may not lock there (resetting lifts the lock); a value for one the instance locks, a 409 `setting_locked` with the scope and the lock in `details`, and nothing is written (resetting it is allowed: the row is inert under the lock). Answers with the hub's view of the keys written.",
     { schema: changedHubRowsSchema, description: "Settings written" },
     400,
     403,

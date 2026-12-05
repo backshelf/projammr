@@ -1,7 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { SETTINGS } from "@workspace/settings";
-import { RACK_DEFAULT } from "@workspace/settings/groups/lab";
 import { LabSpeedRangeControl } from "./lab-speed-range";
 import type { LabRange } from "./lab-range-control";
 
@@ -25,9 +24,9 @@ function renderControl(value: LabRange, onChange = mock()) {
 }
 
 describe("LabSpeedRangeControl", () => {
-  it("expands RACK_DEFAULT to full bounds, writes a clamped range on edit, and resets to RACK_DEFAULT", () => {
+  it("expands null to full bounds, writes a clamped range on edit, and resets to null", () => {
     const onChange = mock();
-    renderControl(RACK_DEFAULT, onChange);
+    renderControl(null, onChange);
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
 
     const minThumb = screen.getByRole("slider", { name: "Minimum speed" });
@@ -41,6 +40,6 @@ describe("LabSpeedRangeControl", () => {
     const onReset = mock();
     renderControl({ min: 0.8, max: 1.5 }, onReset);
     screen.getByRole("button", { name: "Reset" }).click();
-    expect(onReset).toHaveBeenCalledWith(RACK_DEFAULT);
+    expect(onReset).toHaveBeenCalledWith(null);
   });
 });

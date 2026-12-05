@@ -127,7 +127,7 @@ export function useSettingRow(
     reset() {
       const ticket = ++latestRef.current;
       setDraft(null);
-      follow(ticket, write({ [key]: null } as SettingsPatch));
+      follow(ticket, write({ reset: [key] }));
     },
     setLocked(locked) {
       const ticket = ++latestRef.current;

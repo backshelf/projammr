@@ -6,6 +6,7 @@ import {
 import {
   documentAttributes,
   documentProperties,
+  isSettingKey,
   SETTINGS,
   type SettingKey,
   type SettingsValues,
@@ -156,13 +157,16 @@ export class SettingsStore implements SettingsWriteObserver {
   queued(batch: SettingsBatch, patch: SettingsPatch) {
     if (!this.sees(batch)) return;
     let changed = false;
-    for (const key of patchKeys(patch)) {
-      const value = patch[key];
-      if (value !== null && SETTINGS[key].scopes[0] === batch.scope) {
-        this.optimistic.set(key, { value, batch });
+    for (const key of Object.keys(patch)) {
+      if (!isSettingKey(key) || patch[key] === undefined) continue;
+      if (SETTINGS[key].scopes[0] === batch.scope) {
+        this.optimistic.set(key, { value: patch[key], batch });
         changed = true;
-      } else if (this.optimistic.get(key)?.batch === batch) {
-        // Cleared in the same batch it was set in: nothing left to predict.
+      }
+    }
+    for (const key of patch.reset ?? []) {
+      if (this.optimistic.get(key)?.batch === batch) {
+        // Reset in the same batch it was set in: nothing left to predict.
         this.optimistic.delete(key);
         changed = true;
       }

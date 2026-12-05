@@ -42,7 +42,6 @@ import { knownStrips } from "@/components/track-audio/strip-legend";
 import { SETTINGS, type SettingsValues } from "@workspace/settings";
 import { completeArrangedList } from "@workspace/settings/options";
 import type { WeekStart } from "@workspace/settings/groups/formats";
-import { isRackDefault } from "@workspace/settings/groups/lab";
 import type { FormatPrefs } from "@workspace/ui/lib/formatters";
 
 /** A duration a setting holds in seconds, as the milliseconds a policy reads. */
@@ -74,7 +73,7 @@ function labRange(
   range: SettingsValues["lab.speedRange"],
   bounds: LabRange
 ): LabRange {
-  if (isRackDefault(range)) return bounds;
+  if (range === null) return bounds;
   return {
     min: clampToRange(range.min, bounds),
     max: clampToRange(range.max, bounds),
@@ -85,14 +84,14 @@ function labRange(
 function labCompressor(
   compressor: SettingsValues["lab.compressor"]
 ): LabSettings["rack"]["comp"] {
-  return isRackDefault(compressor) ? DEFAULT_LAB.rack.comp : compressor;
+  return compressor === null ? DEFAULT_LAB.rack.comp : compressor;
 }
 
 /** A stored reverb, or the rack's own when the setting holds the rack default or it names a preset the chain does not know. */
 function labReverb(
   reverb: SettingsValues["lab.reverb"]
 ): LabSettings["rack"]["reverb"] {
-  if (isRackDefault(reverb) || !isReverbPreset(reverb.preset)) {
+  if (reverb === null || !isReverbPreset(reverb.preset)) {
     return DEFAULT_LAB.rack.reverb;
   }
   return { ...reverb, preset: reverb.preset } satisfies ReverbSettings;
@@ -103,7 +102,7 @@ function labReverb(
  * when it is not one band per chain band, each of a filter the chain knows.
  */
 function labEq(eq: SettingsValues["lab.eqPreset"]): LabSettings["rack"]["eq"] {
-  if (isRackDefault(eq) || eq.bands.length !== EQ_BANDS) {
+  if (eq === null || eq.bands.length !== EQ_BANDS) {
     return DEFAULT_LAB.rack.eq;
   }
   const bands: LabSettings["rack"]["eq"]["bands"] = [];

@@ -11,22 +11,6 @@ export const group = defineGroup({
   order: 40,
 });
 
-/**
- * "The rack's own default" (the Lab's whole range, its own compressor, reverb
- * or EQ) as a stored value. It cannot be `null`: `null` in a settings patch
- * clears the row, which hands the choice back to an instance default. A
- * member who picks the rack default holds this literal instead.
- */
-const rackDefault = z.strictObject({ rack: z.literal(true) });
-
-export type RackDefault = z.infer<typeof rackDefault>;
-
-export const RACK_DEFAULT: RackDefault = { rack: true };
-
-/** Whether a Lab setting's value is the rack default rather than a value of its own. */
-export const isRackDefault = (value: unknown): value is RackDefault =>
-  rackDefault.safeParse(value).success;
-
 /** DSP parameter domain bounds aligned with `@workspace/dsp/params`. */
 const SPEED_MIN = 0.5;
 const SPEED_MAX = 2;
@@ -44,42 +28,38 @@ const EQ_FILTER_KINDS = new Set([
 const REVERB_PRESETS = new Set(["booth", "room", "hall", "club"]);
 
 const boundedRange = (min: number, max: number) =>
-  z.union([
-    rackDefault,
-    z
-      .object({
-        min: z.number().min(min).max(max),
-        max: z.number().min(min).max(max),
-      })
-      .refine(
-        ({ min: low, max: high }) => low <= high,
-        "The low end is above the high end."
-      ),
-  ]);
+  z
+    .object({
+      min: z.number().min(min).max(max),
+      max: z.number().min(min).max(max),
+    })
+    .refine(
+      ({ min: low, max: high }) => low <= high,
+      "The low end is above the high end."
+    )
+    .nullable();
 
 const speedRange = boundedRange(SPEED_MIN, SPEED_MAX);
 const pitchRange = boundedRange(PITCH_MIN, PITCH_MAX);
 
 /**
  * The rack parts a fresh browser's Lab starts with, validated against the
- * chain's DSP parameter bounds (`@workspace/dsp/params`). The rack default is
- * the rack's own.
+ * chain's DSP parameter bounds (`@workspace/dsp/params`). `null` is the
+ * rack's own default.
  */
-const compressor = z.union([
-  rackDefault,
-  z.object({
+const compressor = z
+  .object({
     on: z.boolean(),
     thresholdDb: z.number().min(-60).max(0),
     ratio: z.number().min(1).max(20),
     attackMs: z.number().min(0.1).max(200),
     releaseMs: z.number().min(5).max(2000),
     makeupDb: z.number().min(0).max(24),
-  }),
-]);
+  })
+  .nullable();
 
-const reverb = z.union([
-  rackDefault,
-  z.object({
+const reverb = z
+  .object({
     on: z.boolean(),
     preset: z
       .string()
@@ -87,12 +67,11 @@ const reverb = z.union([
       .refine((value) => REVERB_PRESETS.has(value), "Unknown reverb preset."),
     wet: z.number().min(0).max(1),
     preDelayMs: z.number().min(0).max(100),
-  }),
-]);
+  })
+  .nullable();
 
-const eq = z.union([
-  rackDefault,
-  z.object({
+const eq = z
+  .object({
     on: z.boolean(),
     bands: z
       .array(
@@ -110,8 +89,8 @@ const eq = z.union([
         })
       )
       .max(EQ_MAX_BANDS),
-  }),
-]);
+  })
+  .nullable();
 
 export const settings = [
   defineSetting({
@@ -142,7 +121,7 @@ export const settings = [
     keywords: ["tempo", "slow", "fast"],
     scopes: ["user", "instance"],
     schema: speedRange,
-    default: RACK_DEFAULT,
+    default: null,
     control: { kind: "custom", component: "lab-speed-range" },
     audience: "all",
   }),
@@ -154,7 +133,7 @@ export const settings = [
     keywords: ["semitones", "transpose"],
     scopes: ["user", "instance"],
     schema: pitchRange,
-    default: RACK_DEFAULT,
+    default: null,
     control: { kind: "custom", component: "lab-pitch-range" },
     audience: "all",
   }),
@@ -217,7 +196,7 @@ export const settings = [
     keywords: ["comp", "dynamics", "rack"],
     scopes: ["user", "instance"],
     schema: compressor,
-    default: RACK_DEFAULT,
+    default: null,
     control: { kind: "custom", component: "lab-compressor" },
     audience: "all",
   }),
@@ -229,7 +208,7 @@ export const settings = [
     keywords: ["verb", "room", "space", "rack"],
     scopes: ["user", "instance"],
     schema: reverb,
-    default: RACK_DEFAULT,
+    default: null,
     control: { kind: "custom", component: "lab-reverb" },
     audience: "all",
   }),
@@ -241,7 +220,7 @@ export const settings = [
     keywords: ["equaliser", "bands", "filter", "rack"],
     scopes: ["user", "instance"],
     schema: eq,
-    default: RACK_DEFAULT,
+    default: null,
     control: { kind: "custom", component: "lab-eq" },
     audience: "all",
   }),

@@ -80,9 +80,7 @@ export function ResetGroupButton({ group }: { group: HubGroupEntry }) {
   const cleared = confirming ?? own;
 
   const reset = async () => {
-    const patch = Object.fromEntries(
-      resettableKeys(group).map((key) => [key, null])
-    ) as SettingsPatch;
+    const patch: SettingsPatch = { reset: resettableKeys(group) };
     try {
       const rows = await hub.write(target.scope, target.id, patch);
       await store.landed(target, rows);

@@ -275,10 +275,10 @@ describe("SettingsProvider writes", () => {
 
     PATCH.mockResolvedValueOnce(ok({ [RHYME]: row("\\") }));
     start(() => writer.write("user", "u1", { [RHYME]: "?" }));
-    start(() => writer.write("user", "u1", { [RHYME]: null }));
+    start(() => writer.write("user", "u1", { reset: [RHYME] }));
     expect(shown("rhyme")).toBe("!");
     await settle();
-    expect(sent(1).body).toEqual({ [RHYME]: null });
+    expect(sent(1).body).toEqual({ reset: [RHYME] });
     expect(shown("rhyme")).toBe("\\");
   });
 

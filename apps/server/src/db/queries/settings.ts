@@ -141,6 +141,14 @@ export interface SettingTarget {
 const onlyKeys = (column: Column, keys?: readonly string[]) =>
   keys === undefined ? undefined : inArray(column, [...keys]);
 
+/**
+ * Stores JavaScript `null` as JSONB `'null'` rather than SQL `NULL`, so
+ * `NOT NULL` jsonb columns preserve explicit `null` values for nullable
+ * settings while missing rows continue to mean "inherit from lower scope".
+ */
+const storedJsonb = (value: unknown) =>
+  value === null ? sql`'null'::jsonb` : value;
+
 /** A user's own rows. The route only ever addresses the caller's. */
 export function userTarget(userId: string): SettingTarget {
   const owned = eq(userSettings.userId, userId);
@@ -164,12 +172,13 @@ export function userTarget(userId: string): SettingTarget {
     },
     async write(executor, { key, value }) {
       const updatedAt = new Date();
+      const stored = storedJsonb(value);
       await executor
         .insert(userSettings)
-        .values({ userId, key, value, updatedAt })
+        .values({ userId, key, value: stored, updatedAt })
         .onConflictDoUpdate({
           target: [userSettings.userId, userSettings.key],
-          set: { value, updatedAt },
+          set: { value: stored, updatedAt },
         });
     },
     async remove(executor, key) {
@@ -220,13 +229,14 @@ export function projectTarget(projectId: number): SettingTarget {
     },
     async write(executor, { key, value, locked }, updatedBy) {
       const updatedAt = new Date();
+      const stored = storedJsonb(value);
       await executor
         .insert(projectSettings)
-        .values({ projectId, key, value, locked, updatedAt, updatedBy })
+        .values({ projectId, key, value: stored, locked, updatedAt, updatedBy })
         .onConflictDoUpdate({
           target: [projectSettings.projectId, projectSettings.key],
           set: {
-            value,
+            value: stored,
             updatedAt,
             updatedBy,
             ...(locked === undefined ? {} : { locked }),
@@ -300,13 +310,14 @@ export const instanceTarget: SettingTarget = {
   },
   async write(executor, { key, value, locked }, updatedBy) {
     const updatedAt = new Date();
+    const stored = storedJsonb(value);
     await executor
       .insert(instanceSettingValues)
-      .values({ key, value, locked, updatedAt, updatedBy })
+      .values({ key, value: stored, locked, updatedAt, updatedBy })
       .onConflictDoUpdate({
         target: instanceSettingValues.key,
         set: {
-          value,
+          value: stored,
           updatedAt,
           updatedBy,
           ...(locked === undefined ? {} : { locked }),
@@ -833,10 +844,11 @@ async function recordAudit(
 }
 
 /**
- * Writes each value (`null` clears the key's row) and returns what changed. A
- * value equal to the stored one changes nothing and is not recorded; clearing
- * a locked row lifts its lock with it, since a lock is a flag on the row, and
- * is refused (403) unless `mayLift`: the writer may lock at this target. A key
+ * Writes each value in `set` (including explicit `null` for nullable settings)
+ * and deletes each key in `reset`, returning what changed. A value equal to
+ * the stored one changes nothing and is not recorded; resetting a locked row
+ * lifts its lock with it, since a lock is a flag on the row, and is refused
+ * (403) unless `mayLift`: the writer may lock at this target. A key
  * `preconditions` names is checked against the current row before anything is
  * written (409, nothing written): the caller never sends one it does not
  * carry, so only they narrow what this checks.
@@ -844,20 +856,19 @@ async function recordAudit(
 async function applyValues(
   executor: Executor,
   target: SettingTarget,
-  changes: readonly (readonly [string, unknown])[],
+  changes: {
+    set: readonly (readonly [string, unknown])[];
+    reset: readonly string[];
+  },
   actorId: string | null,
   mayLift = false,
   preconditions: ReadonlyMap<string, string | null> = new Map()
 ): Promise<AuditEntry[]> {
+  const allKeys = [...changes.set.map(([key]) => key), ...changes.reset];
   const current = new Map(
-    (
-      await target.rows(
-        executor,
-        changes.map(([key]) => key)
-      )
-    ).map((row) => [row.key, row])
+    (await target.rows(executor, allKeys)).map((row) => [row.key, row])
   );
-  for (const [key] of changes) {
+  for (const key of allKeys) {
     if (!preconditions.has(key)) continue;
     const expected = preconditions.get(key) ?? null;
     if (!matchesPrecondition(current.get(key), expected)) {
@@ -865,21 +876,21 @@ async function applyValues(
     }
   }
   const entries: AuditEntry[] = [];
-  for (const [key, value] of changes) {
+  for (const key of changes.reset) {
     const row = current.get(key);
-    if (value === null) {
-      if (!row) continue;
-      if (row.locked && !mayLift) throw lockForbidden(key);
-      await target.remove(executor, key);
-      entries.push({
-        key,
-        old: row.value,
-        new: null,
-        lockedBefore: row.locked,
-        lockedAfter: false,
-      });
-      continue;
-    }
+    if (!row) continue;
+    if (row.locked && !mayLift) throw lockForbidden(key);
+    await target.remove(executor, key);
+    entries.push({
+      key,
+      old: row.value,
+      new: null,
+      lockedBefore: row.locked,
+      lockedAfter: false,
+    });
+  }
+  for (const [key, value] of changes.set) {
+    const row = current.get(key);
     if (row && isDeepStrictEqual(row.value, value)) continue;
     await target.write(executor, { key, value }, actorId);
     entries.push({
@@ -910,60 +921,81 @@ function requireWritable(
 }
 
 /**
- * A write's body: `valuesSchema`'s patch, plus each key's optional
- * precondition — the `updatedAt` the writer last saw at this scope for it, or
- * `null` for "no row yet". A key the patch does not name one for is written
- * unconditionally; the route's validator and `writeSettings` share this one
+ * A write's body: `valuesSchema`'s patch, `reset` naming keys whose override
+ * rows at this scope are deleted so they inherit again, plus each key's
+ * optional precondition — the `updatedAt` the writer last saw at this scope
+ * for it, or `null` for "no row yet". A key cannot be both set and reset in
+ * the same patch; the route's validator and `writeSettings` share this one
  * schema, scoped to the caller's whole registry and then to the target.
  */
-export const patchSchema = (definitions: readonly SettingDefinition[]) =>
-  valuesSchema(definitions).extend({
-    ifUnmodifiedSince: z
-      .object(
-        Object.fromEntries(
-          definitions.map((definition) => [
-            definition.key,
-            z.iso.datetime().nullable().optional(),
-          ])
+export const patchSchema = (definitions: readonly SettingDefinition[]) => {
+  const keys = definitions.map((definition) => definition.key);
+  const resetItem =
+    keys.length > 0 ? z.enum(keys as [string, ...string[]]) : z.never();
+  return valuesSchema(definitions)
+    .extend({
+      reset: z.array(resetItem).optional(),
+      ifUnmodifiedSince: z
+        .object(
+          Object.fromEntries(
+            definitions.map((definition) => [
+              definition.key,
+              z.iso.datetime().nullable().optional(),
+            ])
+          )
         )
-      )
-      .optional(),
-  });
+        .optional(),
+    })
+    .superRefine((body, ctx) => {
+      const reset = body.reset;
+      if (!reset?.length) return;
+      for (const [index, key] of reset.entries()) {
+        if ((body as Record<string, unknown>)[key] !== undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["reset", index],
+            message: `${key} cannot be both set and reset in the same patch`,
+          });
+        }
+      }
+    });
+};
 
 /**
- * Writes a patch of values to one target: `{[key]: value | null}`, `null`
- * clearing the key's row. The patch is checked against the keys the target's
- * scope accepts (a 400 for any other), each key against what the actor may
- * write there (403), and each value against the instance's locks (409
- * `setting_locked`, nothing written); then every row changes in one
- * transaction, with an audit row per change at a scope that records them,
- * unless the target's `check` refuses the rows the patch leaves (400, nothing
- * written). Clearing a key the instance locks is allowed: the row is inert
- * under the lock, so deleting it changes no effective value. Clearing a row
- * locked at this target lifts the lock, so it needs `mayLock` (403 otherwise).
- * A key `ifUnmodifiedSince` names is checked against the row's own `updatedAt`
- * before anything is written (409 `setting_modified`, nothing written): a key
- * the patch does not carry a precondition for is written exactly as before.
- * Returns the keys the patch named, once the target's `committed` has run.
+ * Writes a patch of values to one target: `{[key]: value, reset?: key[]}`,
+ * where `reset` deletes the scope's override row so it inherits again and
+ * explicit `null` stores `null` for nullable settings. The patch is checked
+ * against the keys the target's scope accepts (a 400 for any other), each key
+ * against what the actor may write there (403), and each value write against
+ * the instance's locks (409 `setting_locked`, nothing written); then every row
+ * changes in one transaction, with an audit row per change at a scope that
+ * records them, unless the target's `check` refuses the rows the patch leaves
+ * (400, nothing written). Resetting a key the instance locks is allowed: the
+ * row is inert under the lock, so deleting it changes no effective value.
+ * Resetting a row locked at this target lifts the lock, so it needs `mayLock`
+ * (403 otherwise). A key `ifUnmodifiedSince` names is checked against the
+ * row's own `updatedAt` before anything is written (409 `setting_modified`,
+ * nothing written). Returns the keys the patch named, once the target's
+ * `committed` has run.
  */
 export async function writeSettings(
   target: SettingTarget,
   patch: unknown,
   actor: SettingsActor
 ): Promise<string[]> {
-  const { ifUnmodifiedSince, ...values } = parseRequest(
-    patchSchema(settingsFor(target.scope)),
-    patch
-  );
-  const changes = Object.entries(values).filter(
+  const {
+    ifUnmodifiedSince,
+    reset = [],
+    ...values
+  } = parseRequest(patchSchema(settingsFor(target.scope)), patch);
+  const set = Object.entries(values).filter(
     ([, value]) => value !== undefined
   );
-  const keys = changes.map(([key]) => key);
+  const resetKeys = [...new Set(reset)];
+  const setting = set.map(([key]) => key);
+  const keys = [...setting, ...resetKeys];
   if (keys.length === 0) return keys;
   requireWritable(target, keys, actor);
-  const setting = changes
-    .filter(([, value]) => value !== null)
-    .map(([key]) => key);
   const preconditions = new Map(
     Object.entries(ifUnmodifiedSince ?? {}).filter(
       (entry): entry is [string, string | null] => entry[1] !== undefined
@@ -977,7 +1009,7 @@ export async function writeSettings(
     const entries = await applyValues(
       tx,
       target,
-      changes,
+      { set, reset: resetKeys },
       actor.userId,
       target.mayLock(actor),
       preconditions
@@ -1152,7 +1184,9 @@ export async function importUserSettings(
       changes.push([key, parsed.data]);
     }
 
-    if (!dryRun) await applyValues(tx, target, changes, userId);
+    if (!dryRun) {
+      await applyValues(tx, target, { set: changes, reset: [] }, userId);
+    }
     return found;
   });
   if (!dryRun) await target.committed?.();

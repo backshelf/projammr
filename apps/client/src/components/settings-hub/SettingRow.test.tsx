@@ -280,7 +280,7 @@ describe("SettingRow's changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset Cascade" }));
     await settle();
 
-    expect(sent(PATCH).body).toEqual({ [CASCADE.key]: null });
+    expect(sent(PATCH).body).toEqual({ reset: [CASCADE.key] });
     expect(GET.mock.calls[0]?.[1]).toEqual({
       params: { query: { project: "5" } },
     });

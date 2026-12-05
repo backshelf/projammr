@@ -154,8 +154,7 @@ describe("ResetGroupButton", () => {
     expect(PATCH).toHaveBeenCalledTimes(1);
     expect(written().params.path).toEqual({ scope: "user", id: "u1" });
     expect(written().body).toEqual({
-      "editor.rhymePrefix": null,
-      "editor.synonymPrefix": null,
+      reset: ["editor.rhymePrefix", "editor.synonymPrefix"],
     });
     // The rows repaint from the server's answer, with no read of the page.
     expect(
@@ -207,8 +206,7 @@ describe("ResetGroupButton", () => {
     await confirmReset("2 settings");
 
     expect(written().body).toEqual({
-      "editor.rhymePrefix": null,
-      "editor.synonymPrefix": null,
+      reset: ["editor.rhymePrefix", "editor.synonymPrefix"],
     });
   });
 

@@ -8,11 +8,6 @@ import {
   paramRange,
   type CompSettings,
 } from "@/lib/dsp/lab-settings";
-import {
-  isRackDefault,
-  RACK_DEFAULT,
-  type RackDefault,
-} from "@workspace/settings/groups/lab";
 import { Button } from "@workspace/ui/components/button";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 import {
@@ -35,8 +30,8 @@ export function LabCompressorControl({
   disabled,
   id,
 }: SettingControlProps<unknown, ControlOf<"custom">>) {
-  const value = rawValue as CompSettings | RackDefault;
-  const isDefault = isRackDefault(value);
+  const value = rawValue as CompSettings | null;
+  const isDefault = value === null;
   const effective = isDefault ? DEFAULT_LAB.rack.comp : value;
   const patch = (next: Partial<CompSettings>) =>
     onChange({ ...effective, ...next });
@@ -66,7 +61,7 @@ export function LabCompressorControl({
             variant="ghost"
             size="xs"
             disabled={disabled}
-            onClick={() => onChange(RACK_DEFAULT)}
+            onClick={() => onChange(null)}
           >
             Reset
           </Button>

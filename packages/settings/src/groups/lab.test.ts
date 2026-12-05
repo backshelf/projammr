@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { resolve } from "../resolve.js";
 import { SETTINGS } from "../registry.js";
 import { valuesSchema } from "../values.js";
-import { isRackDefault, RACK_DEFAULT, settings } from "./lab.js";
+import { settings } from "./lab.js";
 
 const RACK_KEYS: (keyof typeof OWN_VALUES)[] = [
   "lab.speedRange",
@@ -33,36 +33,29 @@ const OWN_VALUES = {
 };
 
 describe("lab rack defaults", () => {
-  it("recognizes only the exact RACK_DEFAULT sentinel and distinguishes it from null in patches", () => {
-    expect(isRackDefault(RACK_DEFAULT)).toBe(true);
-    expect(isRackDefault({ rack: false })).toBe(false);
-    expect(isRackDefault({ rack: true, on: true })).toBe(false);
-    expect(isRackDefault(null)).toBe(false);
-    expect(isRackDefault(compressor)).toBe(false);
-
+  it("accepts null as the rack default in schemas and value patches", () => {
     const patch = valuesSchema(settings);
-    expect(patch.parse({ "lab.compressor": RACK_DEFAULT })).toEqual({
-      "lab.compressor": RACK_DEFAULT,
-    });
     expect(patch.parse({ "lab.compressor": null })).toEqual({
       "lab.compressor": null,
     });
+    expect(patch.parse({ "lab.compressor": compressor })).toEqual({
+      "lab.compressor": compressor,
+    });
   });
 
-  it("stores RACK_DEFAULT distinctly so user-level rack default overrides instance values, while clearing inherits them", () => {
+  it("stores null distinctly so user-level rack default overrides instance values, while absence inherits them", () => {
     for (const key of RACK_KEYS) {
       const def = SETTINGS[key];
-      expect(def.schema.safeParse(RACK_DEFAULT).success, key).toBe(true);
-      expect(def.schema.safeParse(null).success, key).toBe(false);
+      expect(def.schema.safeParse(null).success, key).toBe(true);
       expect(def.schema.safeParse(OWN_VALUES[key]).success, key).toBe(true);
 
       expect(
         resolve({
-          user: { [key]: RACK_DEFAULT },
+          user: { [key]: null },
           instance: { [key]: OWN_VALUES[key] },
         })[key],
         `${key} user override`
-      ).toEqual({ value: RACK_DEFAULT, source: "user" });
+      ).toEqual({ value: null, source: "user" });
 
       const inherited = resolve({
         user: {},

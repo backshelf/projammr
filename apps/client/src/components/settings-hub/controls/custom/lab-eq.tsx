@@ -8,11 +8,6 @@ import { RackBand } from "@/components/lab/RackBand";
 import { RACK_PILL_WIDTH } from "@/components/lab/rack-columns";
 import { SPECTRUM_DRAWING_HEIGHT } from "@/components/spectrum/SpectrumScale";
 import { DEFAULT_LAB, type EqBand } from "@/lib/dsp/lab-settings";
-import {
-  isRackDefault,
-  RACK_DEFAULT,
-  type RackDefault,
-} from "@workspace/settings/groups/lab";
 import { ChevronRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
@@ -27,7 +22,7 @@ import {
   type SettingControlProps,
 } from "../types";
 
-type EqValue = { on: boolean; bands: EqBand[] } | RackDefault;
+type EqValue = { on: boolean; bands: EqBand[] } | null;
 
 /** The EQ a fresh browser's rack starts with: the rack default is the rack's
  *  own, shown as its values with a "Rack default" marker; the first edit
@@ -47,7 +42,7 @@ export function LabEqControl({
   const isMobile = useIsMobile();
   const [bandsOpen, setBandsOpen] = useState(false);
   const value = rawValue as EqValue;
-  const isDefault = isRackDefault(value);
+  const isDefault = value === null;
   const effective = isDefault ? DEFAULT_LAB.rack.eq : value;
   const patch = (next: Partial<{ on: boolean; bands: EqBand[] }>) =>
     onChange({ ...effective, ...next });
@@ -99,7 +94,7 @@ export function LabEqControl({
             variant="ghost"
             size="xs"
             disabled={disabled}
-            onClick={() => onChange(RACK_DEFAULT)}
+            onClick={() => onChange(null)}
             className="phone:min-h-11 phone:min-w-11 coarse:min-w-11"
           >
             Reset

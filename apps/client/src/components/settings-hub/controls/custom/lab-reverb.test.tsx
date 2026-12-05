@@ -1,7 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { SETTINGS } from "@workspace/settings";
-import { RACK_DEFAULT, type RackDefault } from "@workspace/settings/groups/lab";
 import { DEFAULT_LAB, type ReverbSettings } from "@/lib/dsp/lab-settings";
 import { LabReverbControl } from "./lab-reverb";
 
@@ -12,7 +11,7 @@ const definition = SETTINGS["lab.reverb"] as unknown as Parameters<
 >[0]["definition"];
 
 function renderControl(
-  value: ReverbSettings | RackDefault,
+  value: ReverbSettings | null,
   onChange = mock(),
   disabled = false
 ) {
@@ -29,9 +28,9 @@ function renderControl(
 }
 
 describe("LabReverbControl", () => {
-  it("writes the whole object on first edit from rack default and resets to RACK_DEFAULT", () => {
+  it("writes the whole object on first edit from rack default and resets to null", () => {
     const onChange = mock();
-    renderControl(RACK_DEFAULT, onChange);
+    renderControl(null, onChange);
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
 
     const wet = screen.getByRole("slider", { name: "Reverb amount" });
@@ -48,7 +47,7 @@ describe("LabReverbControl", () => {
     const onReset = mock();
     renderControl({ ...DEFAULT_LAB.rack.reverb, on: true }, onReset);
     screen.getByRole("button", { name: "Reset" }).click();
-    expect(onReset).toHaveBeenCalledWith(RACK_DEFAULT);
+    expect(onReset).toHaveBeenCalledWith(null);
   });
 
   it("renders no enabled control and ignores clicks while disabled", () => {

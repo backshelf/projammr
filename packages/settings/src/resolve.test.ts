@@ -208,4 +208,52 @@ describe("resolve", () => {
       source: "user",
     });
   });
+
+  it("lets an explicit null override a non-null instance default on multi-scope nullable settings", () => {
+    const withNullOverrides = resolve({
+      user: { "navigation.defaultProject": null },
+      project: {
+        "project-audio.storageCapGb": null,
+        "project-sharing.shareExpiresDays": null,
+      },
+      instance: {
+        "navigation.defaultProject": 42,
+        "project-audio.storageCapGb": 10,
+        "project-sharing.shareExpiresDays": 30,
+      },
+    });
+
+    expect(withNullOverrides["navigation.defaultProject"]).toEqual({
+      value: null,
+      source: "user",
+    });
+    expect(withNullOverrides["project-audio.storageCapGb"]).toEqual({
+      value: null,
+      source: "project",
+    });
+    expect(withNullOverrides["project-sharing.shareExpiresDays"]).toEqual({
+      value: null,
+      source: "project",
+    });
+
+    const inherited = resolve({
+      instance: {
+        "navigation.defaultProject": 42,
+        "project-audio.storageCapGb": 10,
+        "project-sharing.shareExpiresDays": 30,
+      },
+    });
+    expect(inherited["navigation.defaultProject"]).toEqual({
+      value: 42,
+      source: "instance",
+    });
+    expect(inherited["project-audio.storageCapGb"]).toEqual({
+      value: 10,
+      source: "instance",
+    });
+    expect(inherited["project-sharing.shareExpiresDays"]).toEqual({
+      value: 30,
+      source: "instance",
+    });
+  });
 });

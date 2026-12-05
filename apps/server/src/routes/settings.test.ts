@@ -201,7 +201,7 @@ describe("GET /settings/effective", () => {
     });
 
     // Without the project in view, its layer drops out.
-    await write(editor, mine(editor), { "fixture.layered": null });
+    await write(editor, mine(editor), { reset: ["fixture.layered"] });
     expect((await effective(editor)).values["fixture.layered"]).toBe(
       "instance's"
     );
@@ -220,7 +220,7 @@ describe("GET /settings/effective", () => {
     const written = await effective(editor);
     expect(written.version).not.toBe(before.version);
 
-    await write(editor, mine(editor), { "fixture.layered": null });
+    await write(editor, mine(editor), { reset: ["fixture.layered"] });
     const reset = await effective(editor);
     expect(reset.version).not.toBe(written.version);
     expect(reset.version).toBe(before.version);
@@ -367,7 +367,7 @@ describe("GET /settings", () => {
 });
 
 describe("PATCH /settings/:scope/:id", () => {
-  it("upserts a value and clears it with null", async () => {
+  it("upserts a value and clears it with reset", async () => {
     suite.requireProject();
 
     const written = await write(owner, project(), { "fixture.projectOnly": 3 });
@@ -388,7 +388,7 @@ describe("PATCH /settings/:scope/:id", () => {
     expect(rewritten["fixture.projectOnly"]).toMatchObject({ effective: 4 });
 
     const cleared = await write(owner, project(), {
-      "fixture.projectOnly": null,
+      reset: ["fixture.projectOnly"],
     });
     expect(cleared["fixture.projectOnly"]).toMatchObject({
       effective: 0,
@@ -400,6 +400,85 @@ describe("PATCH /settings/:scope/:id", () => {
       .from(projectSettings)
       .where(eq(projectSettings.projectId, suite.projectId));
     expect(rows).toHaveLength(0);
+  });
+
+  it("overrides non-null instance defaults to explicit null and restores inheritance with reset", async () => {
+    suite.requireProject();
+
+    await write(admin, INSTANCE, {
+      "project-audio.storageCapGb": 10,
+      "project-sharing.shareExpiresDays": 30,
+      "navigation.defaultProject": suite.projectId,
+    });
+
+    // Project/user explicit null overrides the non-null instance default.
+    const projectCleared = await write(owner, project(), {
+      "project-audio.storageCapGb": null,
+      "project-sharing.shareExpiresDays": null,
+    });
+    expect(projectCleared["project-audio.storageCapGb"]).toMatchObject({
+      effective: null,
+      source: "project",
+      values: { project: null, instance: 10 },
+    });
+    expect(projectCleared["project-sharing.shareExpiresDays"]).toMatchObject({
+      effective: null,
+      source: "project",
+      values: { project: null, instance: 30 },
+    });
+
+    const userCleared = await write(editor, mine(editor), {
+      "navigation.defaultProject": null,
+    });
+    expect(userCleared["navigation.defaultProject"]).toMatchObject({
+      effective: null,
+      source: "user",
+      values: { user: null, instance: suite.projectId },
+    });
+
+    // Resetting deletes the override row so resolution inherits the instance default again.
+    const projectReset = await write(owner, project(), {
+      reset: [
+        "project-audio.storageCapGb",
+        "project-sharing.shareExpiresDays",
+      ],
+    });
+    expect(projectReset["project-audio.storageCapGb"]).toMatchObject({
+      effective: 10,
+      source: "instance",
+      values: { instance: 10 },
+    });
+    expect(projectReset["project-sharing.shareExpiresDays"]).toMatchObject({
+      effective: 30,
+      source: "instance",
+      values: { instance: 30 },
+    });
+
+    const userReset = await write(editor, mine(editor), {
+      reset: ["navigation.defaultProject"],
+    });
+    expect(userReset["navigation.defaultProject"]).toMatchObject({
+      effective: suite.projectId,
+      source: "instance",
+      values: { instance: suite.projectId },
+    });
+
+    // Rejects setting and resetting the same key in one patch, and null on non-nullable keys.
+    expect(
+      (
+        await send(owner, "PATCH", project(), {
+          "project-audio.storageCapGb": null,
+          reset: ["project-audio.storageCapGb"],
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await send(owner, "PATCH", project(), {
+          "fixture.projectOnly": null,
+        })
+      ).status
+    ).toBe(400);
   });
 
   it("refuses a key the scope does not accept, an unknown key and an invalid value", async () => {
@@ -484,7 +563,7 @@ describe("PATCH /settings/:scope/:id", () => {
     await write(editor, mine(editor), { "fixture.layered": "mine" });
     await lock(admin, INSTANCE, { "fixture.layered": true });
 
-    await write(editor, mine(editor), { "fixture.layered": null });
+    await write(editor, mine(editor), { reset: ["fixture.layered"] });
     expect(
       await db
         .select()
@@ -618,7 +697,7 @@ describe("PUT /settings/:scope/:id/locks", () => {
 
     // The key's minRole lets an editor write the locked row, never clear it.
     const refused = await send(editor, "PATCH", project(), {
-      "fixture.layered": null,
+      reset: ["fixture.layered"],
     });
     expect(refused.status).toBe(403);
     await write(editor, project(), { "fixture.layered": "house, again" });
@@ -626,7 +705,7 @@ describe("PUT /settings/:scope/:id/locks", () => {
       (await hub(editor, suite.projectId))["fixture.layered"]
     ).toMatchObject({ effective: "house, again", lockedBy: "project" });
 
-    await write(owner, project(), { "fixture.layered": null });
+    await write(owner, project(), { reset: ["fixture.layered"] });
     const cleared = (await hub(editor, suite.projectId))["fixture.layered"];
     expect(cleared?.lockedBy).toBeUndefined();
     expect(cleared?.values.project).toBeUndefined();

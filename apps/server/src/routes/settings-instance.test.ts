@@ -160,7 +160,7 @@ describe("the env layer", () => {
     });
     expect(instancePolicy().limits.maxUploadMb).toBe(64);
 
-    const reset = await write({ "instance-limits.maxUploadMb": null });
+    const reset = await write({ reset: ["instance-limits.maxUploadMb"] });
     expect(reset["instance-limits.maxUploadMb"]).toMatchObject({
       effective: 40,
       source: "env",
@@ -228,14 +228,16 @@ describe("an instance write", () => {
     );
   });
 
-  it("clears every advanced key it names in one patch of nulls", async () => {
+  it("clears every advanced key it names in one reset patch", async () => {
     suite.requireProject();
     await write({ "instance-rate-limits.auth-signin.burst": 4 });
 
     const rows = await write({
-      "instance-rate-limits.auth-signin.burst": null,
-      "instance-rate-limits.auth-signin.perMinute": null,
-      "instance-rate-limits.mcp.burst": null,
+      reset: [
+        "instance-rate-limits.auth-signin.burst",
+        "instance-rate-limits.auth-signin.perMinute",
+        "instance-rate-limits.mcp.burst",
+      ],
     });
 
     expect(rows["instance-rate-limits.auth-signin.burst"]).toMatchObject({

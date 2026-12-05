@@ -1,13 +1,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { SETTINGS } from "@workspace/settings";
-import { RACK_DEFAULT, type RackDefault } from "@workspace/settings/groups/lab";
 import { DEFAULT_LAB, type EqBand } from "@/lib/dsp/lab-settings";
 import { LabEqControl } from "./lab-eq";
 
 afterEach(cleanup);
 
-type EqValue = { on: boolean; bands: EqBand[] } | RackDefault;
+type EqValue = { on: boolean; bands: EqBand[] } | null;
 
 const definition = SETTINGS["lab.eqPreset"] as unknown as Parameters<
   typeof LabEqControl
@@ -27,9 +26,9 @@ function renderControl(value: EqValue, onChange = mock(), disabled = false) {
 }
 
 describe("LabEqControl", () => {
-  it("materializes the full bands object on first edit from rack default, and resets to RACK_DEFAULT", () => {
+  it("materializes the full bands object on first edit from rack default, and resets to null", () => {
     const onChange = mock();
-    renderControl(RACK_DEFAULT, onChange);
+    renderControl(null, onChange);
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
 
     const band2 = screen.getByRole("slider", { name: "EQ band 2" });
@@ -49,7 +48,7 @@ describe("LabEqControl", () => {
     const onReset = mock();
     renderControl({ ...DEFAULT_LAB.rack.eq, on: true }, onReset);
     screen.getByRole("button", { name: "Reset" }).click();
-    expect(onReset).toHaveBeenCalledWith(RACK_DEFAULT);
+    expect(onReset).toHaveBeenCalledWith(null);
   });
 
   it("renders no enabled input or drag handle and ignores interaction while disabled", () => {

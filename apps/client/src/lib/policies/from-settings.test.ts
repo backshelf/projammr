@@ -15,7 +15,6 @@ import {
 } from "@/lib/policies/from-settings";
 import { DEFAULT_SETTINGS } from "@/lib/settings/effective";
 import { SETTINGS, type SettingsValues } from "@workspace/settings";
-import { RACK_DEFAULT } from "@workspace/settings/groups/lab";
 
 const stored = (changes: Partial<SettingsValues>): SettingsValues => ({
   ...DEFAULT_SETTINGS,
@@ -37,7 +36,7 @@ describe("from-settings", () => {
 
   it("resolves rack defaults and clamps Lab speed/pitch ranges within bounds", () => {
     const defaults = labFrom(
-      stored({ "lab.speedRange": RACK_DEFAULT, "lab.pitchRange": RACK_DEFAULT })
+      stored({ "lab.speedRange": null, "lab.pitchRange": null })
     );
     expect(defaults.speedRange).toEqual({ min: SPEED_MIN, max: SPEED_MAX });
     expect(defaults.pitchRange).toEqual({ min: PITCH_MIN, max: PITCH_MAX });

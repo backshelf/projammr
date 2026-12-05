@@ -9,11 +9,6 @@ import {
   type ReverbSettings,
 } from "@/lib/dsp/lab-settings";
 import { Param } from "@workspace/dsp/params";
-import {
-  isRackDefault,
-  RACK_DEFAULT,
-  type RackDefault,
-} from "@workspace/settings/groups/lab";
 import { Button } from "@workspace/ui/components/button";
 import { SegmentedPill } from "@workspace/ui/components/segmented-pill";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
@@ -37,8 +32,8 @@ export function LabReverbControl({
   disabled,
   id,
 }: SettingControlProps<unknown, ControlOf<"custom">>) {
-  const value = rawValue as ReverbSettings | RackDefault;
-  const isDefault = isRackDefault(value);
+  const value = rawValue as ReverbSettings | null;
+  const isDefault = value === null;
   const effective = isDefault ? DEFAULT_LAB.rack.reverb : value;
   const patch = (next: Partial<ReverbSettings>) =>
     onChange({ ...effective, ...next });
@@ -77,7 +72,7 @@ export function LabReverbControl({
             variant="ghost"
             size="xs"
             disabled={disabled}
-            onClick={() => onChange(RACK_DEFAULT)}
+            onClick={() => onChange(null)}
           >
             Reset
           </Button>

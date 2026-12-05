@@ -23,17 +23,27 @@ const mode = defineSetting({
   default: "fast",
 });
 
-const patch = valuesSchema([name, mode]);
+const cap = defineSetting({
+  ...FIXTURE,
+  key: "fixture.cap",
+  group: "fixture",
+  scopes: ["user"],
+  schema: z.number().nonnegative().nullable(),
+  default: null,
+});
+
+const patch = valuesSchema([name, mode, cap]);
 
 describe("valuesSchema", () => {
-  it("accepts partial patches and null clears without backfilling defaults", () => {
+  it("accepts partial patches and explicit null only for nullable settings", () => {
     expect(patch.parse({})).toEqual({});
     expect(patch.parse({ "fixture.mode": "slow" })).toEqual({
       "fixture.mode": "slow",
     });
-    expect(patch.parse({ "fixture.mode": null })).toEqual({
-      "fixture.mode": null,
+    expect(patch.parse({ "fixture.cap": null })).toEqual({
+      "fixture.cap": null,
     });
+    expect(patch.safeParse({ "fixture.mode": null }).success).toBe(false);
   });
 
   it("rejects unrecognized keys and invalid values", () => {

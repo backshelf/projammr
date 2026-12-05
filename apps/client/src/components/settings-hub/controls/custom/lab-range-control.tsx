@@ -1,15 +1,10 @@
 "use client";
 
 import { Button } from "@workspace/ui/components/button";
-import {
-  isRackDefault,
-  RACK_DEFAULT,
-  type RackDefault,
-} from "@workspace/settings/groups/lab";
 import { Slider } from "@workspace/ui/components/slider";
 import { describedByOf, labelIdOf } from "../types";
 
-export type LabRange = { min: number; max: number } | RackDefault;
+export type LabRange = { min: number; max: number } | null;
 
 /**
  * `lab-speed-range` and `lab-pitch-range`'s shared shape: a two-thumb slider
@@ -39,7 +34,7 @@ export function LabRangeControl({
   /** What the thumbs are ranging over, e.g. "speed" or "pitch". */
   thumbLabel: string;
 }) {
-  const current = isRackDefault(value) ? bounds : value;
+  const current = value === null ? bounds : value;
 
   return (
     <div
@@ -62,13 +57,13 @@ export function LabRangeControl({
             onChange({ min: nextMin, max: nextMax });
           }}
         />
-        {!isRackDefault(value) && (
+        {value !== null && (
           <Button
             type="button"
             variant="ghost"
             size="xs"
             disabled={disabled}
-            onClick={() => onChange(RACK_DEFAULT)}
+            onClick={() => onChange(null)}
           >
             Reset
           </Button>
