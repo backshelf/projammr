@@ -4,9 +4,17 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { useState, type ReactNode } from "react";
+import {
+  createElement,
+  lazy,
+  Suspense,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 
 import {
   defineCommands,
@@ -27,8 +35,30 @@ import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 
 // The bar's prompt reaches the prefix commands, which import server actions
 // that load `server-only`; `mock.module` is not hoisted, so it runs before the
-// dynamic import.
+// dynamic import. Also resolve `next/dynamic` via `React.lazy` + `Suspense` so
+// `ActiveCommandBarPrompt` actually mounts in tests (matching the browser).
 mock.module("server-only", () => ({}));
+mock.module("next/dynamic", () => ({
+  __esModule: true,
+  default: (
+    loader: () => Promise<
+      | { default: ComponentType<Record<string, unknown>> }
+      | ComponentType<Record<string, unknown>>
+    >
+  ) => {
+    const Lazy = lazy(async () => {
+      const mod = await loader();
+      return typeof mod === "function" ? { default: mod } : mod;
+    });
+    return function DynamicTestWrapper(props: Record<string, unknown>) {
+      return createElement(
+        Suspense,
+        { fallback: null },
+        createElement(Lazy, props)
+      );
+    };
+  },
+}));
 const { ClientCommandBar } =
   await import("@/components/command-bar/ClientCommandBar");
 
@@ -300,6 +330,45 @@ describe("ClientCommandBar", () => {
       render(<Harness />);
       press(":");
       expect(promptInput()).toBeNull();
+    });
+
+    it("mounts ActiveCommandBarPrompt when `:` opens without triggering an infinite render loop", async () => {
+      const errors: unknown[][] = [];
+      const originalError = console.error;
+      console.error = (...args: unknown[]) => {
+        errors.push(args);
+      };
+      try {
+        render(<Harness />);
+        press(":");
+
+        const input = promptInput() as HTMLInputElement;
+        expect(input).not.toBeNull();
+
+        // Type a partial prefix and wait for the dynamically imported
+        // ActiveCommandBarPrompt to mount and populate suggestions.
+        fireEvent.change(input, { target: { value: "the" } });
+
+        await waitFor(() => {
+          expect(screen.getByText("theme")).toBeTruthy();
+        });
+
+        // Flush any trailing effects to confirm rendering has settled.
+        await act(async () => {
+          await Promise.resolve();
+        });
+
+        const depthErrors = errors.filter((args) =>
+          args.some(
+            (arg) =>
+              typeof arg === "string" &&
+              arg.includes("Maximum update depth exceeded")
+          )
+        );
+        expect(depthErrors).toEqual([]);
+      } finally {
+        console.error = originalError;
+      }
     });
   });
 

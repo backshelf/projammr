@@ -77,4 +77,22 @@ describe("useBarPrompt", () => {
     });
     expect(complete.close).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps onClose and suggestions referentially stable across unchanged re-renders", () => {
+    const ctx = makeCtx();
+    const aliases = {};
+    const setValue = mock();
+    const close = mock();
+    const { result, rerender } = renderHook(
+      ({ value }) => useBarPrompt({ value, setValue, close, ctx, aliases }),
+      { initialProps: { value: "the" } }
+    );
+    const firstSuggestions = result.current.suggestions;
+    const firstOnClose = result.current.onClose;
+
+    rerender({ value: "the" });
+
+    expect(result.current.suggestions).toBe(firstSuggestions);
+    expect(result.current.onClose).toBe(firstOnClose);
+  });
 });
