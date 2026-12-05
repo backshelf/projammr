@@ -61,7 +61,7 @@ import {
 } from "@workspace/ui/lib/password-rule";
 import { useRouter } from "next/navigation";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -84,6 +84,9 @@ function resolveImageUrl(path?: string | null): string | undefined {
 function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
   const router = useRouter();
   const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const removingRef = useRef(false);
+  const busy = uploading || removing;
 
   const handleUpload = async (file: File) => {
     setUploading(true);
@@ -116,18 +119,28 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
   };
 
   const handleRemove = async () => {
-    const { data, error } = await authClient.updateUser({ image: null });
-    if (error || !data?.status) {
-      toast.error(error?.message ?? "Failed to remove profile image");
-      return;
+    if (removingRef.current || uploading) return;
+    removingRef.current = true;
+    setRemoving(true);
+    try {
+      const { data, error } = await authClient.updateUser({ image: null });
+      if (error || !data?.status) {
+        toast.error(error?.message ?? "Failed to remove profile image");
+        return;
+      }
+      toast.success("Profile image removed");
+      router.refresh();
+    } catch {
+      toast.error("Failed to remove profile image");
+    } finally {
+      removingRef.current = false;
+      setRemoving(false);
     }
-    toast.success("Profile image removed");
-    router.refresh();
   };
 
   const { rootProps, inputProps, open } = useFileDrop({
     onFiles: ([file]) => file && void handleUpload(file),
-    disabled: uploading,
+    disabled: busy,
   });
 
   const displayUrl = resolveImageUrl(currentImage);
@@ -178,7 +191,7 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
         size="sm"
         className="h-auto p-0 text-small"
         onClick={open}
-        disabled={uploading}
+        disabled={busy}
       >
         Change photo
       </Button>
@@ -190,9 +203,9 @@ function AvatarUploader({ currentImage }: { currentImage?: string | null }) {
           size="sm"
           className="h-auto p-0 text-small text-danger"
           onClick={handleRemove}
-          disabled={uploading}
+          disabled={busy}
         >
-          <Trash className="size-3" /> Remove
+          <Trash className="size-3" /> {removing ? "Removing…" : "Remove"}
         </Button>
       ) : null}
     </div>

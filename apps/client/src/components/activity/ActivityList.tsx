@@ -1,5 +1,8 @@
 import { CustomFieldChange } from "@/components/activity/CustomFieldChange";
+import { AppLink } from "@/components/navigation/AppLink";
+import { entityModule } from "@/entities";
 import { customFieldIdOf, isCustomFieldKey } from "@/fields/custom-field";
+import { hrefFromParsedRoute } from "@/lib/utils";
 import { formatTimecode } from "@workspace/ui/lib/format";
 import type { Formatters } from "@workspace/ui/lib/formatters";
 import type { Activity, CustomField } from "@workspace/api/api";
@@ -147,18 +150,72 @@ function detail(
   );
 }
 
-function headline(entry: Activity): string {
+const ACTIVITY_LINK_CLASS =
+  "underline decoration-rule-strong underline-offset-2 motion-ink hover:text-ink hover:decoration-ink";
+
+function entityHrefFor(
+  entry: Activity,
+  projectId?: number
+): string | undefined {
+  if (entry.action === "deleted" || !entry.entityName) return undefined;
+  const targetProjectId = projectId ?? entry.projectId;
+  if (!targetProjectId) return undefined;
+  const mod = entityModule(entry.entityType);
+  return hrefFromParsedRoute(
+    mod.pageRoute(entry.entityId, {}),
+    targetProjectId
+  );
+}
+
+function headline(entry: Activity, projectId?: number): ReactNode {
   const who = entry.user?.name ?? "Someone";
-  // A deleted entity has no row left to name, so it falls back to its type.
-  const what = entry.entityName
-    ? `${entry.entityType} ${entry.entityName}`
-    : `${entry.entityType} #${entry.entityId}`;
-  // A comment pinned to a point in an audio says where: "at 1:52".
-  const at =
-    entry.comment?.positionMs != null
-      ? ` at ${formatTimecode(entry.comment.positionMs)}`
-      : "";
-  return `${who} ${ACTION_VERB[entry.action]} ${what}${at}`;
+  const href = entityHrefFor(entry, projectId);
+  // A deleted entity has no row left to name, so it stays plain text.
+  const what: ReactNode = entry.entityName ? (
+    <>
+      {entry.entityType}{" "}
+      {href ? (
+        <AppLink href={href} className={ACTIVITY_LINK_CLASS}>
+          {entry.entityName}
+        </AppLink>
+      ) : (
+        entry.entityName
+      )}
+    </>
+  ) : (
+    `${entry.entityType} #${entry.entityId}`
+  );
+
+  // A comment pinned to a point in an audio says where: "at 1:52", linking to
+  // the comment when the target entity still exists.
+  const at: ReactNode =
+    entry.comment?.positionMs != null ? (
+      <>
+        {" "}
+        at{" "}
+        {href ? (
+          <AppLink
+            href={
+              entry.commentId != null
+                ? `${href}?comment=${entry.commentId}`
+                : href
+            }
+            className={ACTIVITY_LINK_CLASS}
+          >
+            {formatTimecode(entry.comment.positionMs)}
+          </AppLink>
+        ) : (
+          formatTimecode(entry.comment.positionMs)
+        )}
+      </>
+    ) : null;
+
+  return (
+    <>
+      {who} {ACTION_VERB[entry.action]} {what}
+      {at}
+    </>
+  );
 }
 
 /**
@@ -172,17 +229,19 @@ function headline(entry: Activity): string {
 export function ActivityList({
   rows,
   format,
+  projectId,
   vocabularies = {},
 }: {
   rows: Activity[];
   format: Formatters;
+  projectId?: number;
   vocabularies?: ActivityVocabularies;
 }) {
   return (
     <Chronology>
       {rows.map((entry) => (
         <ChronologyEntry key={entry.id} at={entry.createdAt} format={format}>
-          {headline(entry)}
+          {headline(entry, projectId)}
           {detail(entry, vocabularies)}
         </ChronologyEntry>
       ))}

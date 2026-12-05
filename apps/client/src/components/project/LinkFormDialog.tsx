@@ -45,7 +45,7 @@ export function LinkFormDialog({
   const handleSave = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!name.trim() || !url.trim()) return;
+      if (saving || !name.trim() || !url.trim()) return;
 
       const link = { name: name.trim(), url: normaliseUrl(url) };
 
@@ -71,7 +71,7 @@ export function LinkFormDialog({
         setSaving(false);
       }
     },
-    [name, url, links, edit, projectId]
+    [saving, name, url, links, edit, projectId]
   );
 
   const submitLabel = edit
@@ -87,7 +87,7 @@ export function LinkFormDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="bg-paper">
-        <form onSubmit={handleSave}>
+        <form onSubmit={handleSave} noValidate>
           <DialogTitle>{edit ? "Edit link" : "Add Link"}</DialogTitle>
           <div className="mt-3 flex flex-col gap-3">
             <div className="grid gap-1.5">

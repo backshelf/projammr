@@ -166,18 +166,25 @@ function PriorityEditor({
   };
   const levels = levelsOf(config);
   return (
-    <PriorityMenu
-      defaultOpen
-      levels={levels}
-      value={
-        matchSeed(seed, levels, (level) => level.name) ??
-        levelOf(value, config) ??
-        defaultOf(levels)
-      }
-      className="h-6 md:text-small"
-      onChange={(level) => settleOnce(() => onCommit(level.id))}
-      onClose={() => settleOnce(onCancel)}
-    />
+    // The popup is portaled but stays within this element in React's tree:
+    // stop keydown propagation so menu navigation never leaks to the table grid.
+    <div
+      className="flex w-full flex-col"
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <PriorityMenu
+        defaultOpen
+        levels={levels}
+        value={
+          matchSeed(seed, levels, (level) => level.name) ??
+          levelOf(value, config) ??
+          defaultOf(levels)
+        }
+        className="h-6 md:text-small"
+        onChange={(level) => settleOnce(() => onCommit(level.id))}
+        onClose={() => settleOnce(onCancel)}
+      />
+    </div>
   );
 }
 

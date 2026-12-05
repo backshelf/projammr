@@ -266,10 +266,13 @@ export default async function SessionPage({
     { kind: "session-history", sessionId, trackId, collectionId },
     projectId
   );
-  const historyHref =
+  const branchHistoryHref =
     branches.length > 0
       ? withBranchHref(baseHistoryHref, activeBranchName)
       : baseHistoryHref;
+  const historyHref = standalone
+    ? `${branchHistoryHref}${branchHistoryHref.includes("?") ? "&" : "?"}standalone=1`
+    : branchHistoryHref;
 
   const uncommitted = uncommittedSaves({
     commits,

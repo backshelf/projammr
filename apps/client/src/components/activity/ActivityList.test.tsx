@@ -25,9 +25,18 @@ const row = (overrides: Partial<Activity>): Activity => ({
 
 const format = defaultFormatters("UTC");
 
-const render = (rows: Activity[], vocabularies?: ActivityVocabularies) =>
+const render = (
+  rows: Activity[],
+  vocabularies?: ActivityVocabularies,
+  projectId?: number
+) =>
   renderToStaticMarkup(
-    <ActivityList rows={rows} format={format} vocabularies={vocabularies} />
+    <ActivityList
+      rows={rows}
+      format={format}
+      projectId={projectId}
+      vocabularies={vocabularies}
+    />
   );
 
 const VOCABULARIES: ActivityVocabularies = {
@@ -85,15 +94,48 @@ describe("ActivityList", () => {
     );
   });
 
-  it("shows a comment row's excerpt and formatted position", () => {
-    const html = render([
-      row({
-        action: "commented",
-        comment: { excerpt: "Too quiet here", positionMs: 112_000 },
-      }),
-    ]);
+  it("shows a comment row's excerpt and links entity names and formatted timestamps while leaving deleted rows as plain text", () => {
+    const html = render(
+      [
+        row({
+          action: "commented",
+          commentId: 42,
+          comment: { excerpt: "Too quiet here", positionMs: 112_000 },
+        }),
+        row({
+          id: 2,
+          entityType: "collection",
+          entityId: 9,
+          entityName: "Night Drive",
+          action: "updated",
+        }),
+        row({
+          id: 3,
+          entityType: "session",
+          entityId: 12,
+          entityName: "Final.als",
+          action: "created",
+        }),
+        row({
+          id: 4,
+          entityType: "track",
+          entityId: 99,
+          entityName: "Gone Track",
+          action: "deleted",
+        }),
+      ],
+      undefined,
+      5
+    );
     expect(html).toContain("Too quiet here");
-    expect(html).toContain("commented on track Intro at 1:52");
+    expect(html).toContain('href="/project/5/track/7"');
+    expect(html).toContain(">Intro<");
+    expect(html).toContain('href="/project/5/track/7?comment=42"');
+    expect(html).toContain(">1:52<");
+    expect(html).toContain('href="/project/5/collection/9"');
+    expect(html).toContain('href="/project/5/session/12"');
+    expect(html).not.toContain("/project/5/track/99");
+    expect(html).toContain("deleted track Gone Track");
   });
 
   describe("a custom field's change", () => {

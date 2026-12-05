@@ -6,8 +6,10 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { TrackForm } from "@/components/forms/TrackForm";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
-import { loaded } from "@/lib/loaded";
+import { loaded, loadedInProject } from "@/lib/loaded";
+import { roleSatisfies } from "@/lib/roles";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
+import { notFound } from "next/navigation";
 
 export default async function NewTrack({
   projectId,
@@ -26,7 +28,10 @@ export default async function NewTrack({
   ]);
 
   const project = loaded(projectResult);
-  const collection = collectionResult ? loaded(collectionResult) : undefined;
+  if (!roleSatisfies(project.role, "editor")) notFound();
+  const collection = collectionResult
+    ? loadedInProject(collectionResult, projectId)
+    : undefined;
 
   return (
     <ScrollRoot className={PAGE}>

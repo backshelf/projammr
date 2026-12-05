@@ -9,9 +9,12 @@ import { isActionError } from "@workspace/api/lib/action-result";
 
 export const sessionRoutes = {
   session: routeModule<"session">({
-    loadTitle: async ({ sessionId }) => {
+    loadTitle: async ({ projectId, sessionId }) => {
       const session = await cachedSession(sessionId);
-      return isActionError(session) ? undefined : session.name;
+      if (isActionError(session) || session.projectId !== projectId) {
+        return undefined;
+      }
+      return session.name;
     },
     Page: ({ route, searchParams }) => (
       <SessionPage {...route} searchParams={searchParams} />
@@ -35,9 +38,12 @@ export const sessionRoutes = {
     ),
   }),
   "session-history": routeModule<"session-history">({
-    loadTitle: async ({ sessionId }) => {
+    loadTitle: async ({ projectId, sessionId }) => {
       const session = await cachedSession(sessionId);
-      return isActionError(session) ? undefined : `${session.name} · History`;
+      if (isActionError(session) || session.projectId !== projectId) {
+        return undefined;
+      }
+      return `${session.name} · History`;
     },
     Page: ({ route, searchParams }) => (
       <SessionHistoryPage {...route} searchParams={searchParams} />

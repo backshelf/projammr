@@ -42,6 +42,7 @@ export async function ActivityFeed({
         <ActivityList
           rows={result}
           format={format}
+          projectId={projectId}
           vocabularies={vocabularies}
         />
       </CollapsibleSection>

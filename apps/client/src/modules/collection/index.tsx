@@ -8,9 +8,12 @@ import { isActionError } from "@workspace/api/lib/action-result";
 
 export const collectionRoutes = {
   collection: routeModule<"collection">({
-    loadTitle: async ({ collectionId }) => {
+    loadTitle: async ({ projectId, collectionId }) => {
       const collection = await cachedCollection(collectionId);
-      return isActionError(collection) ? undefined : collection.title;
+      if (isActionError(collection) || collection.projectId !== projectId) {
+        return undefined;
+      }
+      return collection.title;
     },
     Page: ({ route, searchParams }) => (
       <CollectionPage {...route} query={parseTableQuery(searchParams)} />

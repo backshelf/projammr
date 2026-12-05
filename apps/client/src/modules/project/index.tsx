@@ -28,9 +28,12 @@ export const projectRoutes = {
     ),
   }),
   repo: routeModule<"repo">({
-    loadTitle: async ({ repoId }) => {
+    loadTitle: async ({ projectId, repoId }) => {
       const repo = await cachedRepo(repoId);
-      return isActionError(repo) ? undefined : repo.name;
+      if (isActionError(repo) || repo.projectId !== projectId) {
+        return undefined;
+      }
+      return repo.name;
     },
     Page: ({ route }) => (
       <RepoPage projectId={route.projectId} repoId={route.repoId} />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { createBreadcrumbs, imageUrl } from "./utils";
+import { createBreadcrumbs, imageUrl, mediaDownloadUrl } from "./utils";
 
 describe("imageUrl", () => {
   it("routes stored paths through the media proxy with optional width", () => {
@@ -18,6 +18,18 @@ describe("imageUrl", () => {
     expect(imageUrl("blob:abc", 64)).toBe("blob:abc");
     expect(imageUrl(null, 64)).toBe("");
     expect(imageUrl(undefined)).toBe("");
+  });
+
+  it("appends & instead of ? when imageUrl or mediaDownloadUrl already has query params", () => {
+    expect(imageUrl("/share/tok/cover?v=2", 256)).toBe(
+      "/share/tok/cover?v=2&w=256"
+    );
+    expect(mediaDownloadUrl("/share/tok/audio?v=2")).toBe(
+      "/share/tok/audio?v=2&download"
+    );
+    expect(mediaDownloadUrl("assets/demo.wav")).toBe(
+      "/media/assets/demo.wav?download"
+    );
   });
 });
 

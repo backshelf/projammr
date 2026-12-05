@@ -10,6 +10,7 @@ import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { WIDEST_PASSWORD_RULE } from "@workspace/ui/lib/password-rule";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -19,6 +20,9 @@ const getApi = mock<(path: string) => Promise<ApiReply>>(async () => ({
   data: { deleted: [], blocking: [] },
 }));
 const deleteUser = mock(async (): Promise<ApiReply> => ({ data: {} }));
+const updateUser = mock(async (): Promise<ApiReply> => ({
+  data: { status: true },
+}));
 const clearImageCacheMock = mock(async () => {});
 
 mock.module("next/navigation", () => ({
@@ -35,6 +39,7 @@ mock.module("@/lib/browser-api", () => ({
 mock.module("@workspace/api/lib/auth-client", () => ({
   authClient: {
     deleteUser,
+    updateUser,
     useSession: () => ({ data: null }),
     listSessions: mock(async () => ({ data: [] })),
     oauth2: { getConsents: mock(async () => ({ data: [] })) },
@@ -72,6 +77,8 @@ beforeEach(() => {
   getApi.mockReset();
   deleteUser.mockReset();
   deleteUser.mockResolvedValue({ data: {} });
+  updateUser.mockReset();
+  updateUser.mockResolvedValue({ data: { status: true } });
   clearImageCacheMock.mockClear();
 });
 
@@ -166,5 +173,42 @@ describe("ProfilePage DeleteAccountSection", () => {
     expect(deleteUser).toHaveBeenCalledTimes(1);
     expect(clearImageCacheMock).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("ProfilePage AvatarUploader", () => {
+  it("prevents duplicate avatar removal calls on rapid double-click", async () => {
+    let resolveRemove!: (reply: ApiReply) => void;
+    updateUser.mockImplementation(
+      () =>
+        new Promise<ApiReply>((resolve) => {
+          resolveRemove = resolve;
+        })
+    );
+
+    render(
+      <ProfilePage
+        user={{ ...USER, image: "/media/images/avatar.png" }}
+        hasSaves={false}
+        emailEnabled={false}
+        passwordRule={WIDEST_PASSWORD_RULE}
+        selfDeletion={false}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const removeBtn = screen.getByRole("button", { name: /Remove/i });
+    fireEvent.click(removeBtn);
+    fireEvent.click(removeBtn);
+
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    expect((removeBtn as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      resolveRemove({ data: { status: true } });
+      await Promise.resolve();
+    });
+
+    expect((removeBtn as HTMLButtonElement).disabled).toBe(false);
   });
 });

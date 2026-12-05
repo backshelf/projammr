@@ -73,7 +73,9 @@ export function toastActionResult(
     toastId: `undo-${nextToastId++}`,
     run() {
       closeEntry(entry);
-      void undo().then((undone) => toastActionResult(undone, undoWindowMs));
+      void undo()
+        .then((undone) => toastActionResult(undone, undoWindowMs))
+        .catch(() => toast.error("Failed to undo"));
     },
   };
   const close = () => closeEntry(entry);

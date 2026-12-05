@@ -168,14 +168,16 @@ export const imageUrl = (
   if (!url || width === undefined || /^(https?:|data:|blob:)/.test(url)) {
     return url;
   }
-  return `${url}?w=${width}`;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}w=${width}`;
 };
 
 /** As `mediaProxyUrl`, but asks the API to send the file as an attachment. */
 export const mediaDownloadUrl = (storedPath: string | null | undefined) => {
   const url = mediaProxyUrl(storedPath);
   if (!url || url.startsWith("http") || url.startsWith("data:")) return url;
-  return `${url}?download`;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}download`;
 };
 
 export const collectionSorter = (

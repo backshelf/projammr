@@ -8,9 +8,11 @@ import { Loading } from "@workspace/ui/components/layout/loading";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded } from "@/lib/loaded";
+import { loaded, loadedInProject } from "@/lib/loaded";
+import { roleSatisfies } from "@/lib/roles";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
+import { notFound } from "next/navigation";
 
 export default async function NewSession({
   projectId,
@@ -32,8 +34,13 @@ export default async function NewSession({
     await Promise.all([projectProm, collectionProm, trackProm, dawsProm]);
 
   const project = loaded(projectResult);
-  const collection = collectionResult ? loaded(collectionResult) : undefined;
-  const track = trackResult ? loaded(trackResult) : undefined;
+  if (!roleSatisfies(project.role, "editor")) notFound();
+  const collection = collectionResult
+    ? loadedInProject(collectionResult, projectId)
+    : undefined;
+  const track = trackResult
+    ? loadedInProject(trackResult, projectId, { collectionId })
+    : undefined;
 
   return (
     <ScrollRoot className={PAGE}>

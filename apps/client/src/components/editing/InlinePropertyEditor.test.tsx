@@ -51,3 +51,46 @@ describe("InlinePropertyEditor checkbox", () => {
     expect(patchField).toHaveBeenCalledWith("track", 12, "cf_1", true);
   });
 });
+
+describe("InlinePropertyEditor number", () => {
+  it("uses text+decimal input and rejects invalid numbers via fieldKind without clearing the field", async () => {
+    render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <InlinePropertyEditor
+            label="BPM"
+            value={120}
+            type="number"
+            clearable
+            entityType="track"
+            entityId={12}
+            fieldName="cf_2"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /120 — Edit BPM/i }));
+    });
+
+    const input = screen.getByLabelText("BPM") as HTMLInputElement;
+    expect(input.type).toBe("text");
+    expect(input.inputMode).toBe("decimal");
+
+    fireEvent.change(input, { target: { value: "not-a-number" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+
+    expect(patchField).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Must be a number");
+
+    fireEvent.change(input, { target: { value: "128" } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+
+    expect(patchField).toHaveBeenCalledWith("track", 12, "cf_2", 128);
+  });
+});
