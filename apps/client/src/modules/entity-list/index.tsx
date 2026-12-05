@@ -104,16 +104,22 @@ export default async function EntityList<K extends TableEntityKind>({
     if (target && target !== plainListTarget) redirect(target);
   }
 
-  const projectResult = await cachedProject(projectId);
+  const [projectResult, settings] = await Promise.all([
+    cachedProject(projectId),
+    cachedEffectiveSettings(projectId),
+  ]);
   const project = loaded(projectResult);
 
   // The head paints as soon as the project resolves; the table's own fetches
-  // stream in behind the boundary below.
+  // stream in behind the boundary below. Board columns fetch their own pages
+  // per status on the client, so skip the paginated list query in board mode.
+  const view = showsBoard && query.view === "board" ? "board" : "list";
   const archived = scope === "archived" ? ("only" as const) : undefined;
-  const rowsPerLoad = (await cachedEffectiveSettings(projectId)).values[
-    "tables.rowsPerLoad"
-  ];
-  const pagePromise = config.loadPage(projectId, query, archived, rowsPerLoad);
+  const rowsPerLoad = settings.values["tables.rowsPerLoad"];
+  const pagePromise =
+    view === "board"
+      ? undefined
+      : config.loadPage(projectId, query, archived, rowsPerLoad);
   const archivedCountPromise = archived
     ? config.archived?.count(projectId)
     : undefined;
@@ -136,7 +142,6 @@ export default async function EntityList<K extends TableEntityKind>({
   const newHref = entity.newRoute
     ? hrefFromParsedRoute(entity.newRoute, projectId)
     : undefined;
-  const view = showsBoard && query.view === "board" ? "board" : "list";
   const newButton = newHref && (
     <Button size="lg" asChild>
       <AppLink href={newHref}>
@@ -159,15 +164,19 @@ export default async function EntityList<K extends TableEntityKind>({
         crumbs={<Breadcrumbs crumbs={crumbs} />}
         title={headCopy.title}
         lede={
-          <Suspense fallback={headCopy.lede}>
-            <EntityListLede
-              kind={kind}
-              config={config}
-              scope={scope}
-              projectName={project.name}
-              pagePromise={pagePromise}
-            />
-          </Suspense>
+          pagePromise ? (
+            <Suspense fallback={headCopy.lede}>
+              <EntityListLede
+                kind={kind}
+                config={config}
+                scope={scope}
+                projectName={project.name}
+                pagePromise={pagePromise}
+              />
+            </Suspense>
+          ) : (
+            headCopy.lede
+          )
         }
         action={
           archived ? undefined : entity.hasStatus || archivedLink ? (
@@ -335,7 +344,7 @@ async function EntityListBody<K extends TableEntityKind>({
   view: "list" | "board";
   projectId: number;
   query: TableSearchParams;
-  pagePromise: ReturnType<PageLoader[K]>;
+  pagePromise: ReturnType<PageLoader[K]> | undefined;
   archivedCountPromise: Promise<number> | undefined;
   empty: string;
 }) {
@@ -355,7 +364,7 @@ async function EntityListBody<K extends TableEntityKind>({
       </Arrive>
     );
   }
-  if (body === "board") {
+  if (body === "board" || !pagePromise) {
     return (
       <EntityListBoard
         kind={kind}

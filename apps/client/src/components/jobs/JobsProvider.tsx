@@ -134,12 +134,14 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     });
 
     streamRef.current = stream;
-    stream.start();
 
     const onVisibilityChange = () =>
       stream.setVisible(document.visibilityState === "visible");
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    // Apply initial visibility before starting so a hidden background tab does
+    // not open and immediately tear down a throwaway EventSource.
     onVisibilityChange();
+    stream.start();
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);

@@ -18,7 +18,19 @@ mock.module("next/navigation", () => ({
 
 const cachedEffectiveSettings = mock();
 const cachedSavedViews = mock(async () => []);
+const getTracksPageForProject = mock(async () => ({
+  rows: [],
+  rowCount: 0,
+  page: 1,
+  pageSize: 50,
+}));
 
+const realTracks = await import("@/actions/tracks");
+mock.module("@/actions/tracks", () => ({
+  ...realTracks,
+  getTracksPageForProject,
+  getTrackSummaries: mock(async () => []),
+}));
 mock.module("@/lib/settings/server", () => ({ cachedEffectiveSettings }));
 mock.module("@/lib/server-data", () => ({
   cachedCustomFields: mock(async () => []),
@@ -31,13 +43,14 @@ mock.module("@/lib/server-data", () => ({
   cachedStatuses: mock(async () => []),
 }));
 
-const { defaultViewTarget } = await import("./index");
+const { default: EntityList, defaultViewTarget } = await import("./index");
 const { ENTITY_LISTS } = await import("./lists");
 
 beforeEach(() => {
   cachedEffectiveSettings.mockReset();
   cachedSavedViews.mockReset();
   cachedSavedViews.mockResolvedValue([]);
+  getTracksPageForProject.mockClear();
 });
 
 describe("EntityList defaultViewTarget", () => {
@@ -106,5 +119,25 @@ describe("EntityList defaultViewTarget", () => {
     expect(sessionTarget).toBe(
       "/project/7/session/all?sort=updatedAt.desc&view=list"
     );
+  });
+
+  it("skips the paginated list query when view=board and runs it when view=list", async () => {
+    cachedEffectiveSettings.mockResolvedValue(effectiveSettings({}, "v1"));
+
+    await EntityList({
+      kind: "track",
+      projectId: 7,
+      query: { view: "board" },
+      searchParams: { view: "board" },
+    });
+    expect(getTracksPageForProject).not.toHaveBeenCalled();
+
+    await EntityList({
+      kind: "track",
+      projectId: 7,
+      query: { view: "list" },
+      searchParams: { view: "list" },
+    });
+    expect(getTracksPageForProject).toHaveBeenCalledTimes(1);
   });
 });
