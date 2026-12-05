@@ -290,4 +290,22 @@ describe("EditorAccessoryBar", () => {
     expect(fireEvent.pointerDown(bold)).toBe(false);
     expect(fireEvent.pointerDown(rhymes)).toBe(false);
   });
+
+  it("does not throw when Add section or Checklist is clicked without an active text cursor", () => {
+    const { editor } = makeEditor();
+    editor.getTextCursorPosition = mock(() => {
+      throw new Error("no active text selection");
+    }) as unknown as typeof editor.getTextCursorPosition;
+
+    render(<EditorAccessoryBar editor={editor} editable />);
+
+    expect(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Add section" }))
+    ).not.toThrow();
+    expect(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Checklist" }))
+    ).not.toThrow();
+    expect(editor.updateBlock).not.toHaveBeenCalled();
+    expect(editor.insertBlocks).not.toHaveBeenCalled();
+  });
 });

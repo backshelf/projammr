@@ -23,10 +23,28 @@ HTMLCanvasElement.prototype.getContext = function (kind: string) {
 } as unknown as HTMLCanvasElement["getContext"];
 
 let reducedMotion = false;
+let popoverExitCompletions = 0;
 const motion = await import("@workspace/ui/lib/motion");
+const RealAnimatePresence = motion.AnimatePresence;
 mock.module("@workspace/ui/lib/motion", () => ({
   ...motion,
   useReducedMotion: () => reducedMotion,
+  AnimatePresence: ({
+    onExitComplete,
+    ...rest
+  }: Parameters<typeof RealAnimatePresence>[0]) => (
+    <RealAnimatePresence
+      {...rest}
+      onExitComplete={
+        onExitComplete
+          ? () => {
+              popoverExitCompletions += 1;
+              onExitComplete();
+            }
+          : undefined
+      }
+    />
+  ),
 }));
 
 type Handler = (payload: unknown) => void;
@@ -34,6 +52,7 @@ type Handler = (payload: unknown) => void;
 class FakeSigma {
   handlers = new Map<string, Set<Handler>>();
   settings: Record<string, unknown> = {};
+  refreshCalls: unknown[] = [];
   canvas = document.createElement("canvas");
   mouse = { isMouseDown: false };
   camera = {
@@ -75,7 +94,9 @@ class FakeSigma {
   setSettings(settings: Record<string, unknown>) {
     Object.assign(this.settings, settings);
   }
-  refresh() {}
+  refresh(options?: unknown) {
+    this.refreshCalls.push(options);
+  }
   getCamera() {
     return this.camera;
   }
@@ -135,6 +156,7 @@ function FakeContainer({
 mock.module("@react-sigma/core", () => ({ SigmaContainer: FakeContainer }));
 
 const { Constellation } = await import("./constellation");
+const { MotionProvider } = await import("../motion-provider");
 
 const DATA: ConstellationData = {
   nodes: [
@@ -195,7 +217,8 @@ function renderWeb(highlight = "") {
       data={DATA}
       label="4 devices across 2 sets"
       highlight={highlight}
-    />
+    />,
+    { wrapper: MotionProvider }
   );
   return {
     ...result,
@@ -485,5 +508,50 @@ describe("Constellation", () => {
     );
     expect(drawn).toHaveLength(1);
     expect(drawn[0]!.text).toBe("Colliding Sample.wav");
+  });
+
+  it("resets pinned/hovered/lit graph state when data.key changes so partialGraph never references stale nodes", async () => {
+    const { rerender } = renderWeb();
+
+    sigma.emit("clickNode", { node: "2" });
+    await waitFor(() => expect(popover()).not.toBeNull());
+    expect(sigma.node("0")).toMatchObject({ zIndex: 2 });
+
+    sigma.refreshCalls.length = 0;
+    const smaller: ConstellationData = {
+      key: "web-smaller",
+      nodes: [DATA.nodes[0]!],
+      edges: [],
+    };
+    rerender(<Constellation data={smaller} label="x" />);
+
+    await waitFor(() => expect(popover()).toBeNull());
+    expect(sigma.node("0")).toMatchObject({ zIndex: 1 });
+
+    // Subsequent hover on the new graph must never include stale node/edge keys
+    // from the previous dataset in sigma.refresh({ partialGraph }).
+    sigma.refreshCalls.length = 0;
+    mouseOver("0");
+    for (const call of sigma.refreshCalls) {
+      const partial = (
+        call as { partialGraph?: { nodes?: string[]; edges?: string[] } }
+      )?.partialGraph;
+      if (partial) {
+        expect(partial.nodes ?? []).not.toContain("2");
+        expect(partial.edges ?? []).toEqual([]);
+      }
+    }
+  });
+
+  it("keeps PopoverContent mounted across close so AnimatePresence completes Base UI unmount", async () => {
+    popoverExitCompletions = 0;
+    renderWeb();
+
+    sigma.emit("clickNode", { node: "2" });
+    await waitFor(() => expect(popover()).not.toBeNull());
+
+    sigma.emit("clickStage");
+    await waitFor(() => expect(popover()).toBeNull());
+    expect(popoverExitCompletions).toBe(1);
   });
 });

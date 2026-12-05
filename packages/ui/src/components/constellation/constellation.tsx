@@ -295,7 +295,7 @@ export type ConstellationProps = {
 };
 
 /** What the note is about, and whether it is pinned (and so holds a link). */
-type Note = { index: number; pinned: boolean };
+type Note = { key: string; index: number; pinned: boolean };
 
 /**
  * A pannable, zoomable node-link web in WebGL: sets as circles, the items
@@ -372,6 +372,11 @@ function Stage({
   onLost: () => void;
 }) {
   const [sigma, setSigma] = useState<Web | null>(null);
+  const sigmaRef = useRef<Web | null>(null);
+  const mountSigma = useCallback((next: Web | null) => {
+    sigmaRef.current = next;
+    setSigma(next);
+  }, []);
   const labelDrawer = useMemo(() => createLabelDrawer(), []);
   const settings = useMemo<Partial<Settings<NodeAttributes, EdgeAttributes>>>(
     () => ({
@@ -394,7 +399,11 @@ function Stage({
   const reducedMotion = useReducedMotion() ?? false;
   const [palette, setPalette] = useState<Palette | null>(null);
   const [note, setNote] = useState<Note | null>(null);
+  const [pinnedNode, setPinnedNode] = useState<ConstellationNode | null>(null);
   const [exploring, setExploring] = useState(false);
+  if (note && note.key !== data.key) {
+    setNote(null);
+  }
   const scrollGuarded = coarse && !exploring;
 
   const adjacency = useMemo(() => adjacencyOf(data), [data]);
@@ -459,16 +468,22 @@ function Stage({
     const hovered = hoveredRef.current;
     const next: Note | null =
       pinned !== null
-        ? { index: pinned, pinned: true }
+        ? { key: data.key, index: pinned, pinned: true }
         : hovered !== null
-          ? { index: hovered, pinned: false }
+          ? { key: data.key, index: hovered, pinned: false }
           : null;
     const prev = noteRef.current;
-    if (prev?.index === next?.index && prev?.pinned === next?.pinned) return;
+    if (
+      prev?.key === next?.key &&
+      prev?.index === next?.index &&
+      prev?.pinned === next?.pinned
+    ) {
+      return;
+    }
     noteRef.current = next;
     placeAnchor(next?.index ?? null);
     setNote(next);
-  }, [placeAnchor]);
+  }, [data.key, placeAnchor]);
 
   /** Relights the drawing: only what changed, unless the whole room goes from
    *  lit to unlit or back. */
@@ -617,6 +632,18 @@ function Stage({
     };
   }, [sigma, coarse, paint, syncNote, placeAnchor, onLost, labelDrawer]);
 
+  // Reset interaction refs whenever the graph dataset changes so indices from
+  // the previous graph never bleed into reducers or partialGraph refreshes.
+  useEffect(() => {
+    const hadLit = litRef.current !== null;
+    pinnedRef.current = null;
+    hoveredRef.current = null;
+    litRef.current = null;
+    noteRef.current = null;
+    if (canvasRef.current) canvasRef.current.style.cursor = "";
+    if (hadLit) sigmaRef.current?.refresh();
+  }, [data.key]);
+
   // The search lights its matches and brings them into frame.
   useEffect(() => {
     if (!sigma) return;
@@ -691,7 +718,12 @@ function Stage({
     run();
   };
 
-  const noted = note ? data.nodes[note.index] : undefined;
+  const noted =
+    note && note.key === data.key ? data.nodes[note.index] : undefined;
+  const pinnedOpen = Boolean(note?.pinned && noted);
+  if (note?.pinned && noted && pinnedNode !== noted) {
+    setPinnedNode(noted);
+  }
 
   return (
     <>
@@ -708,7 +740,7 @@ function Stage({
         )}
       >
         <SigmaContainer<NodeAttributes, EdgeAttributes>
-          ref={setSigma}
+          ref={mountSigma}
           graph={graph}
           settings={settings}
           // The library's stylesheet is not loaded: it paints the container
@@ -770,7 +802,7 @@ function Stage({
         </IconButton>
       </div>
       <Popover
-        open={note?.pinned === true}
+        open={pinnedOpen}
         onOpenChange={(open, details) => {
           if (open) return;
           // A press on the canvas is the renderer's to read: it pins another
@@ -780,33 +812,34 @@ function Stage({
             details.event.target instanceof Node &&
             canvasRef.current?.contains(details.event.target)
           ) {
+            details.cancel();
             return;
           }
           unpin();
         }}
       >
-        {note?.pinned && noted && (
-          <PopoverContent
-            anchor={anchor}
-            aria-label={noted.label}
-            initialFocus={false}
-            finalFocus={false}
-            side="right"
-            align="start"
-            className="w-auto max-w-72 gap-0 p-0"
-          >
-            <NoteBody node={noted}>
-              {noted.link && (
+        <PopoverContent
+          anchor={anchor}
+          aria-label={pinnedNode?.label}
+          initialFocus={false}
+          finalFocus={false}
+          side="right"
+          align="start"
+          className="w-auto max-w-72 gap-0 p-0"
+        >
+          {pinnedNode && (
+            <NoteBody node={pinnedNode}>
+              {pinnedNode.link && (
                 <Link
-                  href={noted.link.href}
+                  href={pinnedNode.link.href}
                   className="mt-1 self-start text-micro text-ink underline-offset-2 hover:text-art hover:underline focus-visible:underline coarse:inline-flex coarse:min-h-11 coarse:items-center"
                 >
-                  {noted.link.label}
+                  {pinnedNode.link.label}
                 </Link>
               )}
             </NoteBody>
-          </PopoverContent>
-        )}
+          )}
+        </PopoverContent>
       </Popover>
       <AnimatePresence>
         {note && !note.pinned && noted && (

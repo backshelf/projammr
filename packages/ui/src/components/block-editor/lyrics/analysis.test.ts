@@ -336,4 +336,112 @@ describe("the analysis plugin", () => {
         .some((a) => a["data-syllables"] === "2")
     ).toBe(true);
   });
+
+  const appendWord = (current: EditorState, extra: string) => {
+    let insertPos = 0;
+    current.doc.descendants((node, pos) => {
+      if (node.type.name === "paragraph") {
+        insertPos = pos + node.nodeSize - 1;
+        return false;
+      }
+      return true;
+    });
+    return current.apply(current.tr.insertText(` ${extra}`, insertPos));
+  };
+
+  it("caches unresolved dictionary misses so subsequent edits do not re-fetch them", async () => {
+    const analyze = mock(async (ws: string[]) =>
+      ws.filter((w) => w === "cat").map((w) => word(w, 1, "at"))
+    );
+    const plugin = createAnalysisPlugin({
+      analyze,
+    } as unknown as LyricsDictionary);
+    let state = EditorState.create({
+      doc: docOf([line("cat zzzblorf")]),
+      plugins: [plugin],
+    });
+    const view = {
+      get state() {
+        return state;
+      },
+      isDestroyed: false,
+      dispatch: (tr: ReturnType<typeof state.tr.setMeta>) => {
+        state = state.apply(tr);
+      },
+    } as unknown as EditorView;
+
+    const handle = plugin.spec.view!(view);
+    await advanceTimersByTimeAsync(300);
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect(analyze).toHaveBeenLastCalledWith(["cat", "zzzblorf"]);
+    expect(analysisKey.getState(state)!.unknown).toEqual([]);
+
+    // Edit the document to add a new word; the previously unresolved word must
+    // not be requested again.
+    const prevState = state;
+    state = appendWord(state, "hat");
+    handle.update?.(view, prevState);
+    await advanceTimersByTimeAsync(300);
+    expect(analyze).toHaveBeenCalledTimes(2);
+    expect(analyze).toHaveBeenLastCalledWith(["hat"]);
+    handle.destroy?.();
+  });
+
+  it("handles dictionary.analyze rejections without unhandled rejections and backs off before retrying", async () => {
+    let shouldFail = true;
+    const analyze = mock(async (ws: string[]) => {
+      if (shouldFail) {
+        throw new Error("503 service unavailable");
+      }
+      return ws.map((w) => word(w, 1, "at"));
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      const plugin = createAnalysisPlugin({
+        analyze,
+      } as unknown as LyricsDictionary);
+      let state = EditorState.create({
+        doc: docOf([line("cat")]),
+        plugins: [plugin],
+      });
+      const view = {
+        get state() {
+          return state;
+        },
+        isDestroyed: false,
+        dispatch: (tr: ReturnType<typeof state.tr.setMeta>) => {
+          state = state.apply(tr);
+        },
+      } as unknown as EditorView;
+
+      const handle = plugin.spec.view!(view);
+      await advanceTimersByTimeAsync(300);
+      expect(analyze).toHaveBeenCalledTimes(1);
+      expect(unhandled).toEqual([]);
+
+      // Editing during the failure cooldown must not hammer the backend.
+      const prev1 = state;
+      state = appendWord(state, "hat");
+      handle.update?.(view, prev1);
+      await advanceTimersByTimeAsync(300);
+      expect(analyze).toHaveBeenCalledTimes(1);
+
+      // Once cooldown elapses, the next edit retries and resolves cleanly.
+      shouldFail = false;
+      await advanceTimersByTimeAsync(5_000);
+      const prev2 = state;
+      state = appendWord(state, "bat");
+      handle.update?.(view, prev2);
+      await advanceTimersByTimeAsync(300);
+      expect(analyze).toHaveBeenCalledTimes(2);
+      expect(analysisKey.getState(state)!.unknown).toEqual([]);
+      expect(unhandled).toEqual([]);
+      handle.destroy?.();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });

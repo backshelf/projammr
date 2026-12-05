@@ -118,17 +118,19 @@ export function EditorAccessoryBar<
     return () => observer.disconnect();
   }, [visible, syncScrollHint]);
 
+  const readCursorBlock = (current: typeof editor) => {
+    try {
+      return current.getTextCursorPosition().block;
+    } catch {
+      return null;
+    }
+  };
+
   const state = useEditorState({
     editor,
     selector: ({ editor: current }) => {
       const styles = current.getActiveStyles();
-      let isChecklist: boolean;
-      try {
-        isChecklist =
-          current.getTextCursorPosition().block.type === "checkListItem";
-      } catch {
-        isChecklist = false;
-      }
+      const isChecklist = readCursorBlock(current)?.type === "checkListItem";
       const history = current.getExtension("history") as
         { undoCommand?: Command; redoCommand?: Command } | undefined;
       return {
@@ -160,8 +162,20 @@ export function EditorAccessoryBar<
   const rhymePrefix = lyricsPrefixes?.rhyme ?? null;
   const synonymPrefix = lyricsPrefixes?.synonym ?? null;
 
+  const activeCursorBlock = () => {
+    const existing = readCursorBlock(editor);
+    if (existing) return existing;
+    try {
+      editor.focus();
+      return editor.getTextCursorPosition().block;
+    } catch {
+      return null;
+    }
+  };
+
   const insertSection = () => {
-    const { block } = editor.getTextCursorPosition();
+    const block = activeCursorBlock();
+    if (!block) return;
     if (block.type === "paragraph" && isBlockEmpty(block)) {
       editor.updateBlock(block, { type: "section" } as PartialBlock<B, I, S>);
       editor.setTextCursorPosition(block.id, "end");
@@ -177,7 +191,8 @@ export function EditorAccessoryBar<
   };
 
   const toggleChecklist = () => {
-    const { block } = editor.getTextCursorPosition();
+    const block = activeCursorBlock();
+    if (!block) return;
     editor.updateBlock(block, {
       type: block.type === "checkListItem" ? "paragraph" : "checkListItem",
     } as PartialBlock<B, I, S>);
