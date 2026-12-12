@@ -1,5 +1,6 @@
 "use client";
 
+import { ApiDownloadLink } from "@/components/download/ApiDownloadLink";
 import { AppLink } from "@/components/navigation/AppLink";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -76,9 +77,12 @@ export function SaveRowActions({
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="xs" asChild>
-              <a href={`/api/saves/${save.id}/set`} download>
+              <ApiDownloadLink
+                href={`/api/saves/${save.id}/set`}
+                fallbackFilename={`save-${save.id}.als`}
+              >
                 Download set
-              </a>
+              </ApiDownloadLink>
             </Button>
           </TooltipTrigger>
           <TooltipContent>{saveDownloadTip(save)}</TooltipContent>

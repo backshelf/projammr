@@ -4,6 +4,7 @@ import { setSessionMain } from "@/actions/sessions";
 import { TRACK_STUDIO_SCOPE } from "@/components/commands/entity";
 import { useCommandScope } from "@/components/commands/provider";
 import { useOpenDeepLink } from "@/components/deep-link/DeepLinkProvider";
+import { ApiDownloadLink } from "@/components/download/ApiDownloadLink";
 import { AppLink } from "@/components/navigation/AppLink";
 import { SessionPicker } from "@/components/product-linking/pickers";
 import { LastPushLine } from "@/components/repo/LastPush";
@@ -1291,21 +1292,21 @@ export function TrackStudioDrawer({
                           <div className="flex flex-wrap gap-2 pt-1">
                             {sessionCommits[0] && (
                               <Button variant="outline" size="sm" asChild>
-                                <a
+                                <ApiDownloadLink
                                   href={`/api/commits/${sessionCommits[0].id}/set`}
-                                  download
+                                  fallbackFilename={`${session.name}.als`}
                                 >
                                   Download set
-                                </a>
+                                </ApiDownloadLink>
                               </Button>
                             )}
                             <Button variant="ghost" size="sm" asChild>
-                              <a
+                              <ApiDownloadLink
                                 href={`/api/repos/${activeRepo.id}/archive`}
-                                download
+                                fallbackFilename={`${activeRepo.name}.zip`}
                               >
                                 Download repo
-                              </a>
+                              </ApiDownloadLink>
                             </Button>
                           </div>
                         </section>
