@@ -20,6 +20,16 @@ export function downloadBlob(blob: Blob, fileName: string) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), REVOKE_DELAY_MS);
 }
 
+/** Replaces path separators and ASCII control characters with `_`. */
+function sanitizeFileName(raw: string): string {
+  let out = "";
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0);
+    out += ch === "/" || ch === "\\" || code < 0x20 ? "_" : ch;
+  }
+  return out.trim();
+}
+
 /**
  * Extracts a safe filename from a `Content-Disposition` header, preferring
  * RFC 6266 `filename*` over `filename`. Returns `null` when absent or empty.
@@ -34,8 +44,10 @@ export function filenameFromContentDisposition(
   );
   if (starMatch?.[1]) {
     try {
-      const decoded = decodeURIComponent(starMatch[1].trim().replace(/^"|"$/g, ""));
-      const cleaned = decoded.replace(/[/\\\x00-\x1f]/g, "_").trim();
+      const decoded = decodeURIComponent(
+        starMatch[1].trim().replace(/^"|"$/g, "")
+      );
+      const cleaned = sanitizeFileName(decoded);
       if (cleaned) return cleaned;
     } catch {
       // Fall through to plain `filename=` when percent-encoding is malformed.
@@ -46,7 +58,7 @@ export function filenameFromContentDisposition(
     header
   );
   const raw = (plainMatch?.[1] ?? plainMatch?.[2] ?? "").trim();
-  const cleaned = raw.replace(/[/\\\x00-\x1f]/g, "_").trim();
+  const cleaned = sanitizeFileName(raw);
   return cleaned || null;
 }
 
