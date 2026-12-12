@@ -19,3 +19,63 @@ export function downloadBlob(blob: Blob, fileName: string) {
   triggerDownload(objectUrl, fileName);
   setTimeout(() => URL.revokeObjectURL(objectUrl), REVOKE_DELAY_MS);
 }
+
+/**
+ * Extracts a safe filename from a `Content-Disposition` header, preferring
+ * RFC 6266 `filename*` over `filename`. Returns `null` when absent or empty.
+ */
+export function filenameFromContentDisposition(
+  header: string | null
+): string | null {
+  if (!header) return null;
+
+  const starMatch = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i.exec(
+    header
+  );
+  if (starMatch?.[1]) {
+    try {
+      const decoded = decodeURIComponent(starMatch[1].trim().replace(/^"|"$/g, ""));
+      const cleaned = decoded.replace(/[/\\\x00-\x1f]/g, "_").trim();
+      if (cleaned) return cleaned;
+    } catch {
+      // Fall through to plain `filename=` when percent-encoding is malformed.
+    }
+  }
+
+  const plainMatch = /filename\s*=\s*(?:"([^"\r\n]*)"|([^;\r\n]+))/i.exec(
+    header
+  );
+  const raw = (plainMatch?.[1] ?? plainMatch?.[2] ?? "").trim();
+  const cleaned = raw.replace(/[/\\\x00-\x1f]/g, "_").trim();
+  return cleaned || null;
+}
+
+/**
+ * Fetches an authenticated API download endpoint and saves the response as a
+ * file. Non-2xx responses (such as 409 when a save's content is not stored or
+ * 500 on rebuild failure) throw with the server's `error` message instead of
+ * letting `<a download>` save an error payload as `set.txt` / `archive.txt`.
+ */
+export async function downloadFromApi(
+  url: string,
+  fallbackFileName: string
+): Promise<void> {
+  const res = await fetch(url, { credentials: "include" });
+  if (!res.ok) {
+    let message = `Download failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { error?: unknown };
+      if (typeof body?.error === "string" && body.error.trim()) {
+        message = body.error;
+      }
+    } catch {
+      // Non-JSON error response; keep status-based message.
+    }
+    throw new Error(message);
+  }
+
+  const fileName =
+    filenameFromContentDisposition(res.headers.get("content-disposition")) ??
+    fallbackFileName;
+  downloadBlob(await res.blob(), fileName);
+}

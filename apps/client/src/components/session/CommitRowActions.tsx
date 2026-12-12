@@ -1,5 +1,6 @@
 "use client";
 
+import { ApiDownloadLink } from "@/components/download/ApiDownloadLink";
 import { AppLink } from "@/components/navigation/AppLink";
 import { useCopied } from "@/hooks/use-copied";
 import { Check, DotsHorizontal } from "@backshelf/icons";
@@ -178,23 +179,23 @@ export function CommitRowActions({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem asChild>
-              <a
+              <ApiDownloadLink
                 href={`/api/commits/${commit.id}/set`}
-                download
+                fallbackFilename={`commit-${commit.shortId}.als`}
                 aria-label={`Download set as of commit ${commit.shortId}`}
               >
                 Download set
-              </a>
+              </ApiDownloadLink>
             </DropdownMenuItem>
             {hasSamplesZip && (
               <DropdownMenuItem asChild>
-                <a
+                <ApiDownloadLink
                   href={`/api/commits/${commit.id}/archive`}
-                  download
+                  fallbackFilename={`commit-${commit.shortId}.zip`}
                   aria-label={`Download commit ${commit.shortId} with samples, ${samplesIncluded(commit.samplesHeld, commit.samplesReferenced)}`}
                 >
                   Download with samples
-                </a>
+                </ApiDownloadLink>
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
@@ -232,13 +233,13 @@ export function CommitRowActions({
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" size="xs" asChild>
-            <a
+            <ApiDownloadLink
               href={`/api/commits/${commit.id}/set`}
-              download
+              fallbackFilename={`commit-${commit.shortId}.als`}
               aria-label={`Download set as of commit ${commit.shortId}`}
             >
               Download set
-            </a>
+            </ApiDownloadLink>
           </Button>
         </TooltipTrigger>
         <TooltipContent>{commitDownloadTip(commit)}</TooltipContent>
@@ -247,13 +248,13 @@ export function CommitRowActions({
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="xs" asChild>
-              <a
+              <ApiDownloadLink
                 href={`/api/commits/${commit.id}/archive`}
-                download
+                fallbackFilename={`commit-${commit.shortId}.zip`}
                 aria-label={`Download commit ${commit.shortId} with samples, ${samplesIncluded(commit.samplesHeld, commit.samplesReferenced)}`}
               >
                 Download with samples
-              </a>
+              </ApiDownloadLink>
             </Button>
           </TooltipTrigger>
           <TooltipContent>

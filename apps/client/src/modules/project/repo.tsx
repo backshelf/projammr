@@ -1,3 +1,4 @@
+import { ApiDownloadLink } from "@/components/download/ApiDownloadLink";
 import { AppLink } from "@/components/navigation/AppLink";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { LastPushLine } from "@/components/repo/LastPush";
@@ -100,13 +101,13 @@ export default async function RepoPage({
                 )
               ) ? (
                 <Button variant="ghost" size="sm" asChild>
-                  <a
+                  <ApiDownloadLink
                     href={`/api/repos/${repo.id}/archive`}
-                    download
+                    fallbackFilename={`${repo.name}.zip`}
                     aria-label={`Download repository ${repo.name}`}
                   >
                     Download repository
-                  </a>
+                  </ApiDownloadLink>
                 </Button>
               ) : undefined
             }
@@ -157,13 +158,13 @@ export default async function RepoPage({
                           </RowMain>
                           {branch.tip && (
                             <Button variant="ghost" size="sm" asChild>
-                              <a
+                              <ApiDownloadLink
                                 href={`/api/commits/${branch.tip.commitId}/set`}
-                                download
+                                fallbackFilename={`${set.sessionName}.als`}
                                 aria-label={`Download set, ${branch.name} of ${set.sessionName}`}
                               >
                                 Download set
-                              </a>
+                              </ApiDownloadLink>
                             </Button>
                           )}
                         </li>
