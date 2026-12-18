@@ -112,10 +112,12 @@ silently. Root devDeps: knip 6.51.0, prettier ^3.10.2, prettier-plugin-astro ^1.
 
 ## Licence and notices
 
-The project is AGPL-3.0-only: the text is the root `LICENSE`, declared as `"license": "AGPL-3.0-only"` in every
-tracked `package.json` and as `license` in `packages/dsp/rust/Cargo.toml`. A new workspace's `package.json` carries
-the same field. `THIRD_PARTY_NOTICES.md` holds the notices for bundled data, binaries and fonts. The licences of
-every third-party package in the dit app's bundle are listed in the app's own notices.
+Projammr is AGPL-3.0-only: the text is the root `LICENSE`, declared as `"license": "AGPL-3.0-only"` in the root,
+`apps/*`, `extensions/ableton`, and Projammr `packages/*` manifests (including `packages/dsp/rust/Cargo.toml`).
+`packages/dit` (`@workspace/dit`, its Cargo workspace crates, and its Ableton Live control-surface script) is
+Apache-2.0, with its own `packages/dit/LICENSE` and `packages/dit/NOTICE`. A new Projammr workspace's `package.json`
+carries `"license": "AGPL-3.0-only"`. `THIRD_PARTY_NOTICES.md` holds the notices for bundled data, binaries and
+fonts. The licences of every third-party package in the dit app's bundle are listed in the app's own notices.
 
 ## Formatting / linting
 

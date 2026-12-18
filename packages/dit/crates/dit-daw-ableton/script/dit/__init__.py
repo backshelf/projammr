@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 backshelf
+
 """dit's control surface: tells the dit app which set Live has open.
 
 Enable it once in Live > Settings > Link, Tempo & MIDI > Control Surface > dit. It only ever connects out to the

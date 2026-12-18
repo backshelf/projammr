@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 backshelf
+
 """The dit script's wire: newline-delimited JSON to the dit app over loopback TCP.
 
 Everything here is pure (no Live, no sockets opened) so `python3 -m unittest` covers it. Python 3.9 compatible.

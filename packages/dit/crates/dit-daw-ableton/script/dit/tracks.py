@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 backshelf
+
 """What the set holds, read from Live's object model into the plain dicts the wire carries.
 
 Pure over duck-typed objects (anything with Live's attribute names), so the tests need no Live.

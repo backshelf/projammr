@@ -6,9 +6,11 @@ its own lock and release profile. The root `packages/*` glob makes it a Bun work
 
 ```
 Cargo.toml              [workspace] resolver 3, members = ["crates/*"] (a glob: a new crate needs no edit here);
-                        [workspace.package] version (the repo version), edition 2024, license AGPL-3.0-only;
+                        [workspace.package] version (the repo version), edition 2024, license Apache-2.0;
                         [workspace.dependencies] shared dependency versions
 Cargo.lock              committed
+LICENSE                 Apache-2.0
+NOTICE                  copyright notice for backshelf
 rust-toolchain.toml     channel 1.97.1, target wasm32-unknown-unknown, clippy + rustfmt, profile minimal
 package.json            @workspace/dit: build, typecheck, lint, test, format scripts
 scripts/lint.ts         cargo fmt --check, cargo clippy --workspace --all-targets -- -D warnings, then eslint
