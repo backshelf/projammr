@@ -111,6 +111,8 @@ pub struct DeepMixerDiff {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pan: Option<DeepValueChange<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan_display: Option<DeepValueChange<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muted: Option<DeepValueChange<bool>>,
     pub sends: Vec<DeepSendDiff>,
 }
@@ -119,6 +121,7 @@ impl DeepMixerDiff {
     pub fn is_empty(&self) -> bool {
         self.volume_db.is_none()
             && self.pan.is_none()
+            && self.pan_display.is_none()
             && self.muted.is_none()
             && self.sends.is_empty()
     }
@@ -183,6 +186,10 @@ pub struct DeepMidiSummary {
     pub note_count_after: usize,
     pub min_key: Option<u8>,
     pub max_key: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_key_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_key_name: Option<String>,
     pub max_polyphony: usize,
 }
 
@@ -219,6 +226,8 @@ pub struct DeepAutomationDiff {
 #[serde(rename_all = "camelCase")]
 pub struct DeepSectionDiff {
     pub tag: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
     pub status: DeepChangeStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mixer: Option<DeepMixerDiff>,
@@ -569,8 +578,11 @@ fn deep_diff_inner(
                 }
             };
             cap_part_diff(&mut part_diff, &mut truncated);
+            let tag = section_name(entry.part);
+            let display_name = daw.section_display_name(&tag).map(str::to_owned);
             sections.push(DeepSectionDiff {
-                tag: section_name(entry.part),
+                tag,
+                display_name,
                 status,
                 mixer: part_diff.mixer.filter(|m| !m.is_empty()),
                 devices: part_diff.devices,
@@ -630,8 +642,11 @@ fn deep_diff_inner(
                 daw.diff_part(entry.part.tag.as_deref(), &before_bytes, &[], &part_ctx);
             part_diff.mixer = None;
             cap_part_diff(&mut part_diff, &mut truncated);
+            let tag = section_name(entry.part);
+            let display_name = daw.section_display_name(&tag).map(str::to_owned);
             sections.push(DeepSectionDiff {
-                tag: section_name(entry.part),
+                tag,
+                display_name,
                 status: DeepChangeStatus::Removed,
                 mixer: None,
                 devices: part_diff.devices,

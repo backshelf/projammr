@@ -67,6 +67,11 @@ pub trait Daw: Send + Sync {
     fn infer_track_kind(&self, _tag: Option<&str>) -> crate::meta::TrackKind {
         crate::meta::TrackKind::Other
     }
+    /// Human-readable display label for a DAW-specific non-track section tag (e.g. `"MainTrack"` -> `"Main track"`).
+    /// Defaults to `None` (consumers fall back to the raw tag).
+    fn section_display_name(&self, _tag: &str) -> Option<&'static str> {
+        None
+    }
     /// Whether two paired track names differ solely because the track shifted position and the
     /// DAW updated its auto-numbered/lettered prefix. Defaults to `false`.
     fn is_track_renumber(

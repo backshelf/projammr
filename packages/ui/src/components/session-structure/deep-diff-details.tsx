@@ -4,6 +4,7 @@ import {
   formatDbTransition,
   formatMidiSummary,
   formatPanTransition,
+  formatSectionLabel,
   type DeepAutomationDiff,
   type DeepChangeStatus,
   type DeepClipDiff,
@@ -79,25 +80,6 @@ const STATUS_META: Record<
   },
 };
 
-const SECTION_LABELS: Record<string, string> = {
-  MasterTrack: "Master track",
-  MainTrack: "Main track",
-  Locators: "Locators",
-  Scenes: "Scenes",
-  Transport: "Transport",
-};
-
-function formatSectionTag(tag: string): string {
-  const known = SECTION_LABELS[tag];
-  if (known) return known;
-  const spaced = tag
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim();
-  if (!spaced) return "Section";
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
-}
-
 function StatusMark({ status }: { status: DeepChangeStatus }) {
   const meta = STATUS_META[status];
   return (
@@ -166,6 +148,7 @@ function hasMixerChanges(mixer: DeepMixerDiff | null | undefined): boolean {
   return (
     mixer.volumeDb != null ||
     mixer.pan != null ||
+    mixer.panDisplay != null ||
     mixer.muted != null ||
     mixer.sends.length > 0
   );
@@ -218,15 +201,11 @@ function MixerAndRoutingGrid({
     });
   }
 
-  if (mixer?.pan != null) {
+  if (mixer?.panDisplay != null || mixer?.pan != null) {
     entries.push({
       key: "pan",
       label: "Pan",
-      value: (
-        <FormattedTransition
-          value={formatPanTransition(mixer.pan.from, mixer.pan.to)}
-        />
-      ),
+      value: <FormattedTransition value={formatPanTransition(mixer)} />,
     });
   }
 
@@ -601,7 +580,7 @@ export function DeepSectionDetails({
       <header className="flex items-baseline gap-2">
         <StatusMark status={section.status} />
         <h4 className={cn("text-small", STATUS_META[section.status].textTone)}>
-          {formatSectionTag(section.tag)}
+          {formatSectionLabel(section)}
         </h4>
       </header>
 

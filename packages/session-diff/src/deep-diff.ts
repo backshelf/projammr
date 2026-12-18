@@ -31,6 +31,7 @@ export type DeepTrackDiff = {
 export type DeepMixerDiff = {
   volumeDb?: { from: number | null; to: number | null } | null;
   pan?: { from: number | null; to: number | null } | null;
+  panDisplay?: { from: string | null; to: string | null } | null;
   muted?: { from: boolean | null; to: boolean | null } | null;
   sends: DeepSendDiff[];
 };
@@ -74,6 +75,8 @@ export type DeepMidiSummary = {
   noteCountAfter: number;
   minKey: number | null;
   maxKey: number | null;
+  minKeyName?: string | null;
+  maxKeyName?: string | null;
   maxPolyphony: number;
 };
 
@@ -99,6 +102,7 @@ export type DeepAutomationDiff = {
 /** Deep changes on a non-track set section (such as Master/Main or transport). */
 export type DeepSectionDiff = {
   tag: string;
+  displayName?: string | null;
   status: DeepChangeStatus;
   mixer?: DeepMixerDiff | null;
   devices: DeepDeviceDiff[];
@@ -122,21 +126,6 @@ const TRACK_KINDS = new Set<DeepTrackDiff["kind"]>([
 ]);
 
 const CLIP_KINDS = new Set<DeepClipDiff["kind"]>(["audio", "midi"]);
-
-const MIDI_NOTE_NAMES = [
-  "C",
-  "C#",
-  "D",
-  "D#",
-  "E",
-  "F",
-  "F#",
-  "G",
-  "G#",
-  "A",
-  "A#",
-  "B",
-] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -196,6 +185,7 @@ const isDeepMixerDiff = (value: unknown): value is DeepMixerDiff =>
   isRecord(value) &&
   isOptionalTransition(value.volumeDb, isFiniteNumber) &&
   isOptionalTransition(value.pan, isFiniteNumber) &&
+  isOptionalTransition(value.panDisplay, isString) &&
   isOptionalTransition(value.muted, isBoolean) &&
   Array.isArray(value.sends) &&
   value.sends.every(isDeepSendDiff);
@@ -233,6 +223,8 @@ const isDeepMidiSummary = (value: unknown): value is DeepMidiSummary =>
   value.noteCountAfter >= 0 &&
   isNullable(value.minKey, isFiniteNumber) &&
   isNullable(value.maxKey, isFiniteNumber) &&
+  isOptionalNullable(value.minKeyName, isString) &&
+  isOptionalNullable(value.maxKeyName, isString) &&
   isFiniteNumber(value.maxPolyphony) &&
   value.maxPolyphony >= 0;
 
@@ -278,6 +270,7 @@ const isDeepTrackDiff = (value: unknown): value is DeepTrackDiff =>
 const isDeepSectionDiff = (value: unknown): value is DeepSectionDiff =>
   isRecord(value) &&
   isString(value.tag) &&
+  isOptionalNullable(value.displayName, isString) &&
   isChangeStatus(value.status) &&
   isOptionalNullable(value.mixer, isDeepMixerDiff) &&
   Array.isArray(value.devices) &&
@@ -331,42 +324,35 @@ export function formatDbTransition(
   return `${formatDb(from)} → ${formatDb(to)}`;
 }
 
-/**
- * Formats a normalized pan value (`-1..1`) in Ableton's 50L..C..50R scale.
- * Returns `"—"` when `pan` is `null` or non-finite.
- */
-export function formatPan(pan: number | null): string {
+function formatNormalizedPan(pan: number | null): string {
   if (pan === null || !Number.isFinite(pan)) return "—";
   const clamped = Math.max(-1, Math.min(1, pan));
-  const pct = Math.round(clamped * 50);
+  const pct = Math.round(clamped * 100);
   if (pct === 0) return "C";
-  return pct < 0 ? `${-pct}L` : `${pct}R`;
-}
-
-/** Formats a pan change as `"from → to"`. */
-export function formatPanTransition(
-  from: number | null,
-  to: number | null
-): string {
-  return `${formatPan(from)} → ${formatPan(to)}`;
+  return pct < 0 ? `${-pct}% L` : `${pct}% R`;
 }
 
 /**
- * Converts a MIDI key number (`0..127`) to its Ableton Live note name (`60 -> "C3"`,
- * `0 -> "C-2"`, `127 -> "G8"`), matching `dit-daw-ableton`'s `diff_detail.rs`.
+ * Formats a mixer pan change as `"from → to"`, using the DAW-supplied
+ * `panDisplay` labels when present and falling back to a generic normalized
+ * percentage (`100% L..C..100% R`) when only numeric `pan` (`-1..1`) is carried.
  */
-export function midiKeyToNoteName(key: number): string {
-  if (!Number.isFinite(key)) return "—";
-  const clamped = Math.max(0, Math.min(127, Math.round(key)));
-  const note = MIDI_NOTE_NAMES[clamped % 12]!;
-  const octave = Math.floor(clamped / 12) - 2;
-  return `${note}${octave}`;
+export function formatPanTransition(
+  mixer: Pick<DeepMixerDiff, "pan" | "panDisplay">
+): string {
+  if (mixer.panDisplay != null) {
+    return `${mixer.panDisplay.from ?? "—"} → ${mixer.panDisplay.to ?? "—"}`;
+  }
+  if (mixer.pan != null) {
+    return `${formatNormalizedPan(mixer.pan.from)} → ${formatNormalizedPan(mixer.pan.to)}`;
+  }
+  return "— → —";
 }
 
 /**
  * Formats a MIDI clip summary into a concise musical readout: note delta
  * (`+4 notes` / `-2 notes`), texture (`chords`, `monophonic bassline`, or
- * `monophonic line`), and pitch range (`C2–G4`).
+ * `monophonic line`), and DAW-supplied pitch range (`C2–G4`).
  */
 export function formatMidiSummary(
   summary: DeepMidiSummary,
@@ -409,18 +395,41 @@ export function formatMidiSummary(
       parts.push("monophonic line");
     }
 
-    if (summary.minKey !== null && summary.maxKey !== null) {
-      const lo = Math.min(summary.minKey, summary.maxKey);
-      const hi = Math.max(summary.minKey, summary.maxKey);
-      parts.push(
-        lo === hi
-          ? midiKeyToNoteName(lo)
-          : `${midiKeyToNoteName(lo)}–${midiKeyToNoteName(hi)}`
-      );
+    const minLabel = summary.minKeyName?.trim() || null;
+    const maxLabel = summary.maxKeyName?.trim() || null;
+    if (minLabel && maxLabel) {
+      const reversed =
+        summary.minKey !== null &&
+        summary.maxKey !== null &&
+        summary.minKey > summary.maxKey;
+      const lo = reversed ? maxLabel : minLabel;
+      const hi = reversed ? minLabel : maxLabel;
+      parts.push(lo === hi ? lo : `${lo}–${hi}`);
+    } else if (minLabel) {
+      parts.push(minLabel);
+    } else if (maxLabel) {
+      parts.push(maxLabel);
     }
   }
 
   return parts.join(" · ");
+}
+
+/**
+ * Returns the DAW-supplied section display label when present, falling back
+ * to splitting a CamelCase or delimited tag into sentence case.
+ */
+export function formatSectionLabel(
+  section: Pick<DeepSectionDiff, "tag" | "displayName">
+): string {
+  const explicit = section.displayName?.trim();
+  if (explicit) return explicit;
+  const spaced = section.tag
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim();
+  if (!spaced) return "Section";
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
 }
 
 function formatBarNumber(value: number): string {
@@ -505,7 +514,7 @@ function countMixerChanges(mixer: DeepMixerDiff | null | undefined): number {
   if (!mixer) return 0;
   return (
     (mixer.volumeDb != null ? 1 : 0) +
-    (mixer.pan != null ? 1 : 0) +
+    (mixer.pan != null || mixer.panDisplay != null ? 1 : 0) +
     (mixer.muted != null ? 1 : 0) +
     mixer.sends.length
   );
@@ -520,7 +529,7 @@ function countRoutingChanges(
 
 function singleMixerLabel(mixer: DeepMixerDiff): string {
   if (mixer.volumeDb != null) return "volume";
-  if (mixer.pan != null) return "pan";
+  if (mixer.pan != null || mixer.panDisplay != null) return "pan";
   if (mixer.muted != null) {
     if (mixer.muted.to === true) return "muted";
     if (mixer.muted.to === false) return "unmuted";

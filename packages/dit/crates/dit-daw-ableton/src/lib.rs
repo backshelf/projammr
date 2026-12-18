@@ -47,6 +47,18 @@ impl Daw for Ableton {
         }
     }
 
+    fn section_display_name(&self, tag: &str) -> Option<&'static str> {
+        match tag {
+            "MasterTrack" => Some("Master track"),
+            "MainTrack" => Some("Main track"),
+            "PreHearTrack" => Some("Cue / Pre-hear"),
+            "Scenes" => Some("Scenes"),
+            "Locators" => Some("Locators"),
+            "Transport" => Some("Transport"),
+            _ => None,
+        }
+    }
+
     fn is_track_renumber(
         &self,
         earlier: &StructureTrack,
@@ -318,5 +330,25 @@ mod tests {
         );
         assert_eq!(Ableton.title_hint("Live Server", "Song"), None);
         assert_eq!(Ableton.title_hint("Finder", "Song"), None);
+    }
+
+    #[test]
+    fn maps_ableton_section_tags_to_display_names() {
+        assert_eq!(
+            Ableton.section_display_name("MasterTrack"),
+            Some("Master track")
+        );
+        assert_eq!(
+            Ableton.section_display_name("MainTrack"),
+            Some("Main track")
+        );
+        assert_eq!(
+            Ableton.section_display_name("PreHearTrack"),
+            Some("Cue / Pre-hear")
+        );
+        assert_eq!(Ableton.section_display_name("Scenes"), Some("Scenes"));
+        assert_eq!(Ableton.section_display_name("Locators"), Some("Locators"));
+        assert_eq!(Ableton.section_display_name("Transport"), Some("Transport"));
+        assert_eq!(Ableton.section_display_name("UnknownSection"), None);
     }
 }

@@ -61,6 +61,13 @@ fn reports_mixer_volume_pan_mute_and_named_send_changes() {
         })
     );
     assert_eq!(
+        mixer.pan_display,
+        Some(DeepValueChange {
+            from: Some("C".to_string()),
+            to: Some("25R".to_string()),
+        })
+    );
+    assert_eq!(
         mixer.sends,
         vec![DeepSendDiff {
             target: "A Reverb".to_string(),
@@ -240,6 +247,8 @@ fn reports_midi_chord_shape_locators_and_resolved_automation_targets() {
             note_count_after: 3,
             min_key: Some(60),
             max_key: Some(67),
+            min_key_name: Some("C3".to_string()),
+            max_key_name: Some("G3".to_string()),
             max_polyphony: 3,
         })
     );
@@ -411,4 +420,30 @@ fn extracts_vst2_plug_name_and_skips_source_context_for_audio_clip_sample_name()
         structured.clips[0].sample_name.as_deref(),
         Some("real-kick.wav")
     );
+}
+
+#[test]
+fn formats_ableton_midi_note_names_and_pan_display_across_full_range() {
+    use super::format::{format_pan, midi_note_name};
+
+    assert_eq!(midi_note_name(0), "C-2");
+    assert_eq!(midi_note_name(11), "B-2");
+    assert_eq!(midi_note_name(12), "C-1");
+    assert_eq!(midi_note_name(24), "C0");
+    assert_eq!(midi_note_name(36), "C1");
+    assert_eq!(midi_note_name(48), "C2");
+    assert_eq!(midi_note_name(60), "C3");
+    assert_eq!(midi_note_name(61), "C#3");
+    assert_eq!(midi_note_name(69), "A3");
+    assert_eq!(midi_note_name(79), "G4");
+    assert_eq!(midi_note_name(127), "G8");
+
+    assert_eq!(format_pan(0.0), "C");
+    assert_eq!(format_pan(-0.009), "C");
+    assert_eq!(format_pan(-0.48), "24L");
+    assert_eq!(format_pan(-1.0), "50L");
+    assert_eq!(format_pan(-1.4), "50L");
+    assert_eq!(format_pan(0.5), "25R");
+    assert_eq!(format_pan(1.0), "50R");
+    assert_eq!(format_pan(1.4), "50R");
 }

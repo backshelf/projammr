@@ -34,6 +34,7 @@ const richDiff: DeepDiff = {
       mixer: {
         volumeDb: { from: -6.0, to: -3.5 },
         pan: { from: 0, to: -0.2 },
+        panDisplay: { from: "C", to: "10L" },
         muted: { from: false, to: true },
         sends: [{ target: "Reverb", fromDb: null, toDb: -12.0 }],
       },
@@ -76,6 +77,8 @@ const richDiff: DeepDiff = {
             noteCountAfter: 8,
             minKey: 36,
             maxKey: 48,
+            minKeyName: "C1",
+            maxKeyName: "C2",
             maxPolyphony: 1,
           },
         },
@@ -104,6 +107,7 @@ const richDiff: DeepDiff = {
   sections: [
     {
       tag: "MainTrack",
+      displayName: "Main track",
       status: "changed",
       devices: [],
       automation: [],
@@ -175,7 +179,7 @@ describe("DeepDiffTracks", () => {
     expect(argsOf(calls, "get_deep_diff")).toHaveLength(1);
 
     // Expanding the section row shows its details.
-    const sectionButton = screen.getByRole("button", { name: /MainTrack/ });
+    const sectionButton = screen.getByRole("button", { name: /Main track/ });
     fireEvent.click(sectionButton);
     expect(screen.getByText("Limiter ceiling -0.3 dB")).toBeTruthy();
   });

@@ -112,11 +112,8 @@ function MixerLines({ mixer }: { mixer: DeepMixerDiff }): JSX.Element {
             value={formatDbTransition(mixer.volumeDb.from, mixer.volumeDb.to)}
           />
         )}
-        {mixer.pan != null && (
-          <KeyValueLine
-            label="Pan"
-            value={formatPanTransition(mixer.pan.from, mixer.pan.to)}
-          />
+        {(mixer.panDisplay != null || mixer.pan != null) && (
+          <KeyValueLine label="Pan" value={formatPanTransition(mixer)} />
         )}
         {mixer.muted != null && (
           <KeyValueLine

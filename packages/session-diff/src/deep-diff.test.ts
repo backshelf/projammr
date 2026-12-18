@@ -8,12 +8,11 @@ import {
   formatDb,
   formatDbTransition,
   formatMidiSummary,
-  formatPan,
   formatPanTransition,
+  formatSectionLabel,
   hasDeepTrackDetails,
   indexDeepDiffByTrack,
   isDeepDiff,
-  midiKeyToNoteName,
   normalizeTrackName,
   parseDeepDiff,
   summarizeTrackDeepDiff,
@@ -67,59 +66,57 @@ describe("formatDb & formatDbTransition", () => {
   });
 });
 
-describe("formatPan & formatPanTransition", () => {
-  it("formats center, left, right, clamped hard pan, and null", () => {
-    expect(formatPan(0)).toBe("C");
-    expect(formatPan(-0)).toBe("C");
-    expect(formatPan(0.009)).toBe("C");
-    expect(formatPan(-0.009)).toBe("C");
-
-    expect(formatPan(-0.48)).toBe("24L");
-    expect(formatPan(-1)).toBe("50L");
-    expect(formatPan(-1.4)).toBe("50L");
-
-    expect(formatPan(0.5)).toBe("25R");
-    expect(formatPan(1)).toBe("50R");
-    expect(formatPan(1.2)).toBe("50R");
-
-    expect(formatPan(null)).toBe("—");
-    expect(formatPan(Number.NaN)).toBe("—");
-    expect(formatPan(Infinity)).toBe("—");
+describe("formatPanTransition", () => {
+  it("prefers DAW-supplied panDisplay labels when present", () => {
+    expect(
+      formatPanTransition({
+        pan: { from: 0, to: 0.5 },
+        panDisplay: { from: "C", to: "25R" },
+      })
+    ).toBe("C → 25R");
+    expect(
+      formatPanTransition({
+        pan: { from: -0.48, to: 1 },
+        panDisplay: { from: "24L", to: "50R" },
+      })
+    ).toBe("24L → 50R");
+    expect(
+      formatPanTransition({
+        panDisplay: { from: null, to: "-32" },
+      })
+    ).toBe("— → -32");
   });
 
-  it("formats pan transitions", () => {
-    expect(formatPanTransition(0, 0.5)).toBe("C → 25R");
-    expect(formatPanTransition(-0.48, 1)).toBe("24L → 50R");
-    expect(formatPanTransition(null, -0.5)).toBe("— → 25L");
+  it("falls back to generic normalized percentages when panDisplay is absent", () => {
+    expect(formatPanTransition({ pan: { from: 0, to: 0.5 } })).toBe(
+      "C → 50% R"
+    );
+    expect(formatPanTransition({ pan: { from: -1, to: 1 } })).toBe(
+      "100% L → 100% R"
+    );
+    expect(formatPanTransition({ pan: { from: -1.4, to: 1.2 } })).toBe(
+      "100% L → 100% R"
+    );
+    expect(formatPanTransition({ pan: { from: null, to: -0.25 } })).toBe(
+      "— → 25% L"
+    );
+    expect(formatPanTransition({ pan: { from: Number.NaN, to: 0 } })).toBe(
+      "— → C"
+    );
+    expect(formatPanTransition({})).toBe("— → —");
   });
 });
 
-describe("midiKeyToNoteName & formatMidiSummary", () => {
-  it("matches Ableton Live MIDI octave naming (C3 = 60) across full 0..127 range", () => {
-    expect(midiKeyToNoteName(0)).toBe("C-2");
-    expect(midiKeyToNoteName(11)).toBe("B-2");
-    expect(midiKeyToNoteName(12)).toBe("C-1");
-    expect(midiKeyToNoteName(24)).toBe("C0");
-    expect(midiKeyToNoteName(36)).toBe("C1");
-    expect(midiKeyToNoteName(48)).toBe("C2");
-    expect(midiKeyToNoteName(60)).toBe("C3");
-    expect(midiKeyToNoteName(61)).toBe("C#3");
-    expect(midiKeyToNoteName(69)).toBe("A3");
-    expect(midiKeyToNoteName(79)).toBe("G4");
-    expect(midiKeyToNoteName(127)).toBe("G8");
-
-    expect(midiKeyToNoteName(-10)).toBe("C-2");
-    expect(midiKeyToNoteName(200)).toBe("G8");
-    expect(midiKeyToNoteName(Number.NaN)).toBe("—");
-  });
-
-  it("formats polyphonic chords, monophonic lines, basslines, deltas, and pitch ranges", () => {
+describe("formatMidiSummary", () => {
+  it("formats polyphonic chords, monophonic lines, basslines, deltas, and DAW-supplied note names", () => {
     expect(
       formatMidiSummary({
         noteCountBefore: 4,
         noteCountAfter: 8,
         minKey: 48,
         maxKey: 79,
+        minKeyName: "C2",
+        maxKeyName: "G4",
         maxPolyphony: 4,
       })
     ).toBe("+4 notes · chords · C2–G4");
@@ -130,6 +127,8 @@ describe("midiKeyToNoteName & formatMidiSummary", () => {
         noteCountAfter: 8,
         minKey: 60,
         maxKey: 72,
+        minKeyName: "C3",
+        maxKeyName: "C4",
         maxPolyphony: 1,
       })
     ).toBe("-2 notes · monophonic line · C3–C4");
@@ -140,6 +139,8 @@ describe("midiKeyToNoteName & formatMidiSummary", () => {
         noteCountAfter: 8,
         minKey: 36,
         maxKey: 48,
+        minKeyName: "C1",
+        maxKeyName: "C2",
         maxPolyphony: 1,
       })
     ).toBe("+1 note · monophonic bassline · C1–C2");
@@ -150,19 +151,48 @@ describe("midiKeyToNoteName & formatMidiSummary", () => {
         noteCountAfter: 4,
         minKey: 60,
         maxKey: 60,
+        minKeyName: "C3",
+        maxKeyName: "C3",
         maxPolyphony: 2,
       })
     ).toBe("-1 note · C3");
 
+    // Supports non-Ableton DAW octave conventions (e.g. FL Studio C5 = MIDI 60) verbatim.
+    expect(
+      formatMidiSummary({
+        noteCountBefore: 0,
+        noteCountAfter: 4,
+        minKey: 60,
+        maxKey: 67,
+        minKeyName: "C5",
+        maxKeyName: "G5",
+        maxPolyphony: 3,
+      })
+    ).toBe("+4 notes · chords · C5–G5");
+
+    // Reversed min/max keys swap labels cleanly.
     expect(
       formatMidiSummary({
         noteCountBefore: 6,
         noteCountAfter: 6,
         minKey: 67,
         maxKey: 60,
+        minKeyName: "G3",
+        maxKeyName: "C3",
         maxPolyphony: 3,
       })
     ).toBe("6 notes · chords · C3–G3");
+
+    // Omits pitch range when DAW did not supply note names.
+    expect(
+      formatMidiSummary({
+        noteCountBefore: 2,
+        noteCountAfter: 5,
+        minKey: 60,
+        maxKey: 67,
+        maxPolyphony: 3,
+      })
+    ).toBe("+3 notes · chords");
 
     expect(
       formatMidiSummary({
@@ -183,6 +213,8 @@ describe("midiKeyToNoteName & formatMidiSummary", () => {
           noteCountAfter: 12,
           minKey: 60,
           maxKey: 76,
+          minKeyName: "C3",
+          maxKeyName: "E4",
           maxPolyphony: 3,
         },
         "added"
@@ -196,11 +228,27 @@ describe("midiKeyToNoteName & formatMidiSummary", () => {
           noteCountAfter: 0,
           minKey: 48,
           maxKey: 60,
+          minKeyName: "C2",
+          maxKeyName: "C3",
           maxPolyphony: 1,
         },
         "removed"
       )
     ).toBe("-6 notes · monophonic line · C2–C3");
+  });
+});
+
+describe("formatSectionLabel", () => {
+  it("uses DAW-supplied displayName and falls back to splitting CamelCase tags", () => {
+    expect(
+      formatSectionLabel({ tag: "PreHearTrack", displayName: "Cue / Pre-hear" })
+    ).toBe("Cue / Pre-hear");
+    expect(
+      formatSectionLabel({ tag: "MainTrack", displayName: "Main track" })
+    ).toBe("Main track");
+    expect(formatSectionLabel({ tag: "MasterTrack" })).toBe("Master track");
+    expect(formatSectionLabel({ tag: "custom_bus-1" })).toBe("Custom bus 1");
+    expect(formatSectionLabel({ tag: "   " })).toBe("Section");
   });
 });
 
@@ -271,9 +319,15 @@ describe("summarizeTrackDeepDiff & hasDeepTrackDetails", () => {
 
     expect(
       summarizeTrackDeepDiff(
-        trackDiff({ mixer: { pan: { from: 0, to: 0.5 }, sends: [] } })
-      ).label
-    ).toBe("pan");
+        trackDiff({
+          mixer: {
+            pan: { from: 0, to: 0.5 },
+            panDisplay: { from: "C", to: "25R" },
+            sends: [],
+          },
+        })
+      )
+    ).toMatchObject({ total: 1, label: "pan" });
 
     expect(
       summarizeTrackDeepDiff(
@@ -533,6 +587,7 @@ describe("isDeepDiff & parseDeepDiff", () => {
           mixer: {
             volumeDb: { from: -6, to: -3.5 },
             pan: { from: 0, to: -0.25 },
+            panDisplay: { from: "C", to: "13L" },
             muted: { from: false, to: false },
             sends: [{ target: "A Reverb", fromDb: null, toDb: -12 }],
           },
@@ -569,6 +624,8 @@ describe("isDeepDiff & parseDeepDiff", () => {
                 noteCountAfter: 8,
                 minKey: 48,
                 maxKey: 79,
+                minKeyName: "C2",
+                maxKeyName: "G4",
                 maxPolyphony: 3,
               },
             },
@@ -579,6 +636,7 @@ describe("isDeepDiff & parseDeepDiff", () => {
       sections: [
         {
           tag: "MainTrack",
+          displayName: "Main track",
           status: "changed",
           mixer: null,
           devices: [],
@@ -671,6 +729,66 @@ describe("isDeepDiff & parseDeepDiff", () => {
               },
             ],
           }),
+        ],
+      })
+    ).toBe(false);
+
+    // Non-string panDisplay transition value
+    expect(
+      isDeepDiff({
+        ...emptyDiff(),
+        tracks: [
+          trackDiff({
+            mixer: {
+              panDisplay: { from: 0 as unknown as string, to: "25R" },
+              sends: [],
+            },
+          }),
+        ],
+      })
+    ).toBe(false);
+
+    // Non-string minKeyName in midiSummary
+    expect(
+      isDeepDiff({
+        ...emptyDiff(),
+        tracks: [
+          trackDiff({
+            clips: [
+              {
+                kind: "midi",
+                name: "Clip",
+                status: "changed",
+                contentChanged: true,
+                midiSummary: {
+                  noteCountBefore: 1,
+                  noteCountAfter: 2,
+                  minKey: 60,
+                  maxKey: 64,
+                  minKeyName: 60 as unknown as string,
+                  maxKeyName: "E3",
+                  maxPolyphony: 1,
+                },
+              },
+            ],
+          }),
+        ],
+      })
+    ).toBe(false);
+
+    // Non-string section displayName
+    expect(
+      isDeepDiff({
+        ...emptyDiff(),
+        sections: [
+          {
+            tag: "MainTrack",
+            displayName: 42 as unknown as string,
+            status: "changed",
+            devices: [],
+            automation: [],
+            details: [],
+          },
         ],
       })
     ).toBe(false);

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState, type JSX } from "react";
 import { ChevronRight } from "@backshelf/icons";
 import {
+  formatSectionLabel,
   indexDeepDiffByTrack,
   summarizeTrackDeepDiff,
   type DeepDiff,
@@ -357,7 +358,7 @@ export function DeepDiffTracks({
                     ).map(({ key, item: section }) => (
                       <div key={key} className="flex flex-col gap-1">
                         <p className={cn(LABEL, "text-ink-soft")}>
-                          {section.tag}
+                          {formatSectionLabel(section)}
                         </p>
                         <DeepSectionDetails section={section} />
                       </div>
@@ -416,7 +417,7 @@ export function DeepDiffTracks({
                       <span className="sr-only">Changed</span>
                     </span>
                     <span className="min-w-0 truncate text-small text-ink">
-                      {section.tag}
+                      {formatSectionLabel(section)}
                     </span>
                     <span className="ml-auto shrink-0 text-micro text-ink-soft">
                       section

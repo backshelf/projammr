@@ -72,6 +72,13 @@ impl Daw for StubDaw {
     fn display_name(&self) -> &'static str {
         "Stub"
     }
+    fn section_display_name(&self, tag: &str) -> Option<&'static str> {
+        match tag {
+            "MainTrack" => Some("Main track"),
+            "Scenes" => Some("Scenes"),
+            _ => None,
+        }
+    }
     fn set_extensions(&self) -> &'static [&'static str] {
         &["stub"]
     }
@@ -148,6 +155,7 @@ impl Daw for StubDaw {
             part.mixer = Some(DeepMixerDiff {
                 volume_db: None,
                 pan: None,
+                pan_display: None,
                 muted: None,
                 sends: vec![DeepSendDiff {
                     target: target.clone(),
@@ -173,6 +181,8 @@ impl Daw for StubDaw {
                     note_count_after: 4,
                     min_key: Some(60),
                     max_key: Some(67),
+                    min_key_name: Some("C3".into()),
+                    max_key_name: Some("G3".into()),
                     max_polyphony: 3,
                 }),
             });
@@ -376,6 +386,10 @@ fn json_serialization_matches_frozen_camel_case_contract() {
                     from: Some(0.0),
                     to: Some(0.5),
                 }),
+                pan_display: Some(DeepValueChange {
+                    from: Some("C".into()),
+                    to: Some("25R".into()),
+                }),
                 muted: Some(DeepValueChange {
                     from: Some(false),
                     to: Some(true),
@@ -432,6 +446,8 @@ fn json_serialization_matches_frozen_camel_case_contract() {
                     note_count_after: 3,
                     min_key: Some(60),
                     max_key: Some(67),
+                    min_key_name: Some("C3".into()),
+                    max_key_name: Some("G3".into()),
                     max_polyphony: 3,
                 }),
             }],
@@ -442,6 +458,7 @@ fn json_serialization_matches_frozen_camel_case_contract() {
         }],
         sections: vec![DeepSectionDiff {
             tag: "MainTrack".into(),
+            display_name: Some("Main track".into()),
             status: DeepChangeStatus::Changed,
             mixer: None,
             devices: vec![],
@@ -463,6 +480,7 @@ fn json_serialization_matches_frozen_camel_case_contract() {
             "mixer": {
                 "volumeDb": { "from": 0.0, "to": -6.0 },
                 "pan": { "from": 0.0, "to": 0.5 },
+                "panDisplay": { "from": "C", "to": "25R" },
                 "muted": { "from": false, "to": true },
                 "sends": [{ "target": "A Reverb", "fromDb": null, "toDb": -8.0 }]
             },
@@ -494,6 +512,8 @@ fn json_serialization_matches_frozen_camel_case_contract() {
                     "noteCountAfter": 3,
                     "minKey": 60,
                     "maxKey": 67,
+                    "minKeyName": "C3",
+                    "maxKeyName": "G3",
                     "maxPolyphony": 3
                 }
             }],
@@ -501,6 +521,7 @@ fn json_serialization_matches_frozen_camel_case_contract() {
         }],
         "sections": [{
             "tag": "MainTrack",
+            "displayName": "Main track",
             "status": "changed",
             "devices": [],
             "automation": [],
@@ -514,4 +535,83 @@ fn json_serialization_matches_frozen_camel_case_contract() {
     assert_eq!(value, expected);
     let roundtrip: DeepDiff = serde_json::from_value(value).unwrap();
     assert_eq!(roundtrip, diff);
+}
+
+#[test]
+fn populates_section_display_names_from_daw_for_changed_and_removed_sections() {
+    let mut store = SpyObjects::new();
+    let before_main = store.put_text(b"<MainTrack>a</MainTrack>");
+    let after_main = store.put_text(b"<MainTrack>b</MainTrack>");
+    let removed_scenes = store.put_text(b"<Scenes>old</Scenes>");
+    let unknown_before = store.put_text(b"<CustomSection>1</CustomSection>");
+    let unknown_after = store.put_text(b"<CustomSection>2</CustomSection>");
+
+    let from_tree = store.put_tree(&TreeObject {
+        parts: vec![
+            PartEntry {
+                kind: PartKind::Section,
+                tag: Some("MainTrack".into()),
+                id: None,
+                leaves: vec![LeafEntry {
+                    kind: LeafKind::Text,
+                    tag: None,
+                    object: before_main,
+                }],
+            },
+            PartEntry {
+                kind: PartKind::Section,
+                tag: Some("Scenes".into()),
+                id: None,
+                leaves: vec![LeafEntry {
+                    kind: LeafKind::Text,
+                    tag: None,
+                    object: removed_scenes,
+                }],
+            },
+            PartEntry {
+                kind: PartKind::Section,
+                tag: Some("CustomSection".into()),
+                id: None,
+                leaves: vec![LeafEntry {
+                    kind: LeafKind::Text,
+                    tag: None,
+                    object: unknown_before,
+                }],
+            },
+        ],
+    });
+    let to_tree = store.put_tree(&TreeObject {
+        parts: vec![
+            PartEntry {
+                kind: PartKind::Section,
+                tag: Some("MainTrack".into()),
+                id: None,
+                leaves: vec![LeafEntry {
+                    kind: LeafKind::Text,
+                    tag: None,
+                    object: after_main,
+                }],
+            },
+            PartEntry {
+                kind: PartKind::Section,
+                tag: Some("CustomSection".into()),
+                id: None,
+                leaves: vec![LeafEntry {
+                    kind: LeafKind::Text,
+                    tag: None,
+                    object: unknown_after,
+                }],
+            },
+        ],
+    });
+
+    let diff = deep_diff(&store, &StubDaw, from_tree, None, to_tree, None, vec![]).unwrap();
+    assert_eq!(diff.sections.len(), 3);
+    assert_eq!(diff.sections[0].tag, "MainTrack");
+    assert_eq!(diff.sections[0].display_name.as_deref(), Some("Main track"));
+    assert_eq!(diff.sections[1].tag, "CustomSection");
+    assert_eq!(diff.sections[1].display_name, None);
+    assert_eq!(diff.sections[2].tag, "Scenes");
+    assert_eq!(diff.sections[2].status, DeepChangeStatus::Removed);
+    assert_eq!(diff.sections[2].display_name.as_deref(), Some("Scenes"));
 }

@@ -9,10 +9,12 @@ use dit_core::{
 };
 
 use super::format::{
-    bar_range, clean_param_name, format_param_value, linear_to_db, locator_for_beat, round_3,
-    send_label,
+    bar_range, clean_param_name, format_pan, format_param_value, linear_to_db, locator_for_beat,
+    midi_note_name, round_3, send_label,
 };
-use super::snapshot::{ClipKind, ClipSnapshot, DeviceSnapshot, PartSnapshot, parse_part};
+use super::snapshot::{
+    ClipKind, ClipSnapshot, DeviceSnapshot, MidiSummary, PartSnapshot, parse_part,
+};
 
 fn deep_clip_kind(kind: ClipKind) -> DeepClipKind {
     match kind {
@@ -57,20 +59,27 @@ pub(crate) fn diff_part(
     } else {
         None
     };
-    let pan = if let (Some(pa), Some(pb)) = (a.mixer.pan, b.mixer.pan)
+    let (pan, pan_display) = if let (Some(pa), Some(pb)) = (a.mixer.pan, b.mixer.pan)
         && (pa - pb).abs() >= 0.02
     {
-        Some(DeepValueChange {
-            from: Some(round_3(pa)),
-            to: Some(round_3(pb)),
-        })
+        (
+            Some(DeepValueChange {
+                from: Some(round_3(pa)),
+                to: Some(round_3(pb)),
+            }),
+            Some(DeepValueChange {
+                from: Some(format_pan(pa)),
+                to: Some(format_pan(pb)),
+            }),
+        )
     } else {
-        None
+        (None, None)
     };
     let sends = diff_sends(&a.mixer.sends, &b.mixer.sends, &context.return_names);
     let mixer_raw = DeepMixerDiff {
         volume_db,
         pan,
+        pan_display,
         muted,
         sends,
     };
@@ -263,6 +272,22 @@ fn keyed_clips(clips: &[ClipSnapshot]) -> Vec<((ClipKind, &str, usize), &ClipSna
         .collect()
 }
 
+fn build_midi_summary(
+    note_count_before: usize,
+    note_count_after: usize,
+    midi: &MidiSummary,
+) -> DeepMidiSummary {
+    DeepMidiSummary {
+        note_count_before,
+        note_count_after,
+        min_key: midi.min_key,
+        max_key: midi.max_key,
+        min_key_name: midi.min_key.map(midi_note_name),
+        max_key_name: midi.max_key.map(midi_note_name),
+        max_polyphony: midi.max_polyphony,
+    }
+}
+
 fn diff_clips(
     before: &[ClipSnapshot],
     after: &[ClipSnapshot],
@@ -286,13 +311,8 @@ fn diff_clips(
                 locator: locator_for_beat(clip.start, locators).map(str::to_owned),
                 disabled: None,
                 content_changed: false,
-                midi_summary: (clip.kind == ClipKind::Midi).then_some(DeepMidiSummary {
-                    note_count_before: 0,
-                    note_count_after: clip.midi.note_count,
-                    min_key: clip.midi.min_key,
-                    max_key: clip.midi.max_key,
-                    max_polyphony: clip.midi.max_polyphony,
-                }),
+                midi_summary: (clip.kind == ClipKind::Midi)
+                    .then(|| build_midi_summary(0, clip.midi.note_count, &clip.midi)),
             }),
             Some(earlier) => {
                 let content_changed = earlier.content_hash != clip.content_hash;
@@ -311,12 +331,12 @@ fn diff_clips(
                         locator: locator_for_beat(clip.start, locators).map(str::to_owned),
                         disabled,
                         content_changed,
-                        midi_summary: (clip.kind == ClipKind::Midi).then_some(DeepMidiSummary {
-                            note_count_before: earlier.midi.note_count,
-                            note_count_after: clip.midi.note_count,
-                            min_key: clip.midi.min_key,
-                            max_key: clip.midi.max_key,
-                            max_polyphony: clip.midi.max_polyphony,
+                        midi_summary: (clip.kind == ClipKind::Midi).then(|| {
+                            build_midi_summary(
+                                earlier.midi.note_count,
+                                clip.midi.note_count,
+                                &clip.midi,
+                            )
                         }),
                     });
                 }
@@ -334,13 +354,8 @@ fn diff_clips(
                 locator: locator_for_beat(clip.start, locators).map(str::to_owned),
                 disabled: None,
                 content_changed: false,
-                midi_summary: (clip.kind == ClipKind::Midi).then_some(DeepMidiSummary {
-                    note_count_before: clip.midi.note_count,
-                    note_count_after: 0,
-                    min_key: clip.midi.min_key,
-                    max_key: clip.midi.max_key,
-                    max_polyphony: clip.midi.max_polyphony,
-                }),
+                midi_summary: (clip.kind == ClipKind::Midi)
+                    .then(|| build_midi_summary(clip.midi.note_count, 0, &clip.midi)),
             });
         }
     }

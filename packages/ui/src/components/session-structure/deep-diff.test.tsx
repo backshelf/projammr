@@ -49,6 +49,7 @@ const FULL_TRACK_DIFF: DeepTrackDiff = {
   mixer: {
     volumeDb: { from: -6, to: -3.5 },
     pan: { from: 0, to: -0.5 },
+    panDisplay: { from: "C", to: "25L" },
     muted: { from: false, to: true },
     sends: [{ target: "A Reverb", fromDb: null, toDb: -12 }],
   },
@@ -123,6 +124,8 @@ const FULL_TRACK_DIFF: DeepTrackDiff = {
         noteCountAfter: 12,
         minKey: 48,
         maxKey: 79,
+        minKeyName: "C2",
+        maxKeyName: "G4",
         maxPolyphony: 4,
       },
     },
@@ -139,6 +142,7 @@ const FULL_DEEP_DIFF: DeepDiff = {
   sections: [
     {
       tag: "MasterTrack",
+      displayName: "Master track",
       status: "changed",
       mixer: {
         volumeDb: { from: 0, to: -0.5 },
@@ -253,6 +257,7 @@ describe("DeepSectionDetails", () => {
   it("renders MasterTrack, MainTrack, Locators, and Scenes sections cleanly", () => {
     const mainTrack: DeepSectionDiff = {
       tag: "MainTrack",
+      displayName: "Main track",
       status: "changed",
       mixer: { volumeDb: { from: -1, to: 0 }, sends: [] },
       devices: [],
@@ -508,7 +513,11 @@ describe("StructureOutline deep-diff integration", () => {
           name: "Hit 3",
           kind: "audio",
           status: "changed",
-          mixer: { pan: { from: 0, to: 0.4 }, sends: [] },
+          mixer: {
+            pan: { from: 0, to: 0.4 },
+            panDisplay: { from: "C", to: "20R" },
+            sends: [],
+          },
           devices: [],
           clips: [],
           automation: [],

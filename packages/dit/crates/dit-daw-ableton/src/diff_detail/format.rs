@@ -50,9 +50,13 @@ fn format_db_opt(db: Option<f64>) -> String {
     }
 }
 
-/// Formats an Ableton pan value (`-1.0..=1.0`) as `25L`, `C`, or `30R`.
-fn format_pan(pan: f64) -> String {
-    let pct = (pan * 50.0).round() as i32;
+/// Formats an Ableton pan value (`-1.0..=1.0`) in Live's `50L..C..50R` scale.
+pub(super) fn format_pan(pan: f64) -> String {
+    if !pan.is_finite() {
+        return "\u{2014}".to_string();
+    }
+    let clamped = pan.clamp(-1.0, 1.0);
+    let pct = (clamped * 50.0).round() as i32;
     if pct == 0 {
         "C".to_string()
     } else if pct < 0 {
@@ -79,8 +83,8 @@ pub(super) fn format_param_value(raw: &str) -> String {
     raw.to_string()
 }
 
-/// Ableton note name (C3 = MIDI 60).
-fn midi_note_name(key: u8) -> String {
+/// Ableton Live MIDI note name (C3 = MIDI 60, C-2 = MIDI 0, G8 = MIDI 127).
+pub(super) fn midi_note_name(key: u8) -> String {
     let note = NOTE_NAMES[(key % 12) as usize];
     let octave = (key as i32 / 12) - 2;
     format!("{note}{octave}")
@@ -188,6 +192,12 @@ fn format_part_diff(tag: Option<&str>, part: &DeepPartDiff, context: &PartDiffCo
             ));
         }
         if let Some(DeepValueChange {
+            from: Some(pa),
+            to: Some(pb),
+        }) = &mixer.pan_display
+        {
+            out.push(format!("pan {pa} -> {pb}"));
+        } else if let Some(DeepValueChange {
             from: Some(pa),
             to: Some(pb),
         }) = &mixer.pan
@@ -326,11 +336,19 @@ fn describe_midi_shape(
         } else if summary.max_polyphony == 1 {
             notes.push("monophonic line".to_string());
         }
-        if let (Some(lo), Some(hi)) = (summary.min_key, summary.max_key) {
+        let min_name = summary
+            .min_key_name
+            .clone()
+            .or_else(|| summary.min_key.map(midi_note_name));
+        let max_name = summary
+            .max_key_name
+            .clone()
+            .or_else(|| summary.max_key.map(midi_note_name));
+        if let (Some(lo), Some(hi)) = (min_name, max_name) {
             if lo == hi {
-                notes.push(midi_note_name(lo));
+                notes.push(lo);
             } else {
-                notes.push(format!("{}-{}", midi_note_name(lo), midi_note_name(hi)));
+                notes.push(format!("{lo}-{hi}"));
             }
         }
     }
@@ -435,6 +453,14 @@ fn format_clips(clips: &[DeepClipDiff], out: &mut Vec<String>) {
                 (None, None) => out.push("edited MIDI notes".to_string()),
             }
         } else {
+            let min_key = edited_midi
+                .iter()
+                .filter_map(|c| c.midi_summary.as_ref()?.min_key)
+                .min();
+            let max_key = edited_midi
+                .iter()
+                .filter_map(|c| c.midi_summary.as_ref()?.max_key)
+                .max();
             let combined = DeepMidiSummary {
                 note_count_before: edited_midi
                     .iter()
@@ -446,14 +472,10 @@ fn format_clips(clips: &[DeepClipDiff], out: &mut Vec<String>) {
                     .filter_map(|c| c.midi_summary.as_ref())
                     .map(|s| s.note_count_after)
                     .sum(),
-                min_key: edited_midi
-                    .iter()
-                    .filter_map(|c| c.midi_summary.as_ref()?.min_key)
-                    .min(),
-                max_key: edited_midi
-                    .iter()
-                    .filter_map(|c| c.midi_summary.as_ref()?.max_key)
-                    .max(),
+                min_key,
+                max_key,
+                min_key_name: min_key.map(midi_note_name),
+                max_key_name: max_key.map(midi_note_name),
                 max_polyphony: edited_midi
                     .iter()
                     .filter_map(|c| c.midi_summary.as_ref())

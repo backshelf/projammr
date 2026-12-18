@@ -1474,10 +1474,11 @@ tempo?})` builds one (and `formattersFor` builds its own `number`/`tempo`/`key` 
 - `src/ruler.ts` — `RulerConfig`, `RulerMark`, `tempoRuler(format)`: the tempo readout's ruler, the shape
   `RulerScale` draws.
 - `src/deep-diff.ts` — structured deep-diff types matching `dit-core`'s camelCase JSON (`DeepDiff`, `DeepTrackDiff`,
-  `DeepMixerDiff`, `DeepSendDiff`, `DeepRoutingDiff`, `DeepDeviceDiff`, `DeepDeviceParamDiff`, `DeepClipDiff`,
-  `DeepMidiSummary`, `DeepAutomationDiff`, `DeepSectionDiff`, `DeepChangeStatus`), runtime guards (`isDeepDiff`,
-  `parseDeepDiff`), musical formatters (`formatDb`, `formatDbTransition`, `formatPan`, `formatPanTransition`,
-  `formatBarRange`, `formatMidiSummary`, `midiKeyToNoteName`, `formatAutomationLabel`), and track indexing/summary
+  `DeepMixerDiff` with DAW-supplied `panDisplay`, `DeepSendDiff`, `DeepRoutingDiff`, `DeepDeviceDiff`,
+  `DeepDeviceParamDiff`, `DeepClipDiff`, `DeepMidiSummary` with DAW-supplied `minKeyName`/`maxKeyName`,
+  `DeepAutomationDiff`, `DeepSectionDiff` with DAW-supplied `displayName`, `DeepChangeStatus`), runtime guards
+  (`isDeepDiff`, `parseDeepDiff`), display formatters (`formatDb`, `formatDbTransition`, `formatPanTransition`,
+  `formatBarRange`, `formatMidiSummary`, `formatSectionLabel`, `formatAutomationLabel`), and track indexing/summary
   helpers (`indexDeepDiffByTrack`, `normalizeTrackName`, `summarizeTrackDeepDiff`, `hasDeepTrackDetails`,
   `countDeepChanges`), shared by `@workspace/ui`'s `DeepTrackDisclosure`/`DeepTrackDetails`, `apps/client`, and
   `apps/dit-app`.
