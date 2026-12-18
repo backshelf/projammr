@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use dit_core::remote::{Remote, RemoteError};
-use dit_daemon::backfill::{
+use dit_projammr::daemon::backfill::{
     BackfillControl, BackfillError, Config, Control, Driver, Event, Owner, Plan, Recorder,
     RunStatus, Summary,
 };
@@ -75,7 +75,7 @@ impl Engine for Real {
     }
 
     fn plan(&self) -> Result<Option<Plan>, BackfillError> {
-        let state = dit_daemon::backfill::State::load(&self.state)
+        let state = dit_projammr::daemon::backfill::State::load(&self.state)
             .map_err(|error| BackfillError::State(error.to_string()))?;
         Ok((!state.plan.folders.is_empty()).then_some(state.plan))
     }

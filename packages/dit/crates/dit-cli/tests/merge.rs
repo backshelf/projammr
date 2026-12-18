@@ -430,7 +430,7 @@ impl Harness {
             argv: args.iter().map(|s| s.to_string()).collect(),
         };
         let mut stderr = Vec::new();
-        let done = dit_cli::handle(run, &mut stderr, &self.source, None, None);
+        let done = dit_cli::handle(run, &mut stderr, &self.source);
         (done, String::from_utf8(stderr).unwrap())
     }
 

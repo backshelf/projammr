@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::reducer::HubSet;
 use crate::snapshot::{Artwork, OpenTrack, TrackChoice};
-use dit_daemon::backfill::propose;
+use dit_projammr::daemon::backfill::propose;
 
 /// The `propose_track` value that makes a new track, titled as the proposal said.
 const NEW_TRACK: &str = "new";

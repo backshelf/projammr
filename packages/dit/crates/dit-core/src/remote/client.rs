@@ -12,10 +12,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::typestate::WithBody;
 use ureq::{Agent, Body, RequestBuilder};
 
-use super::{
-    Machine, NOT_REGISTERED_CODE, RemoteError, TokenStore, UserConfig, is_machine_id, platform,
-    register,
-};
+use super::{RemoteError, TokenStore, UserConfig, is_machine_id};
 
 /// The documentation page on serving a remote hub over HTTPS, including how to install a self-hosted CA.
 pub const HTTPS_DOCS_URL: &str = "https://github.com/backshelf/dit#https";
@@ -534,16 +531,42 @@ fn is_untrusted_certificate(error: &ureq::Error) -> bool {
     matches!(rustls_error, Some(rustls::Error::InvalidCertificate(_)))
 }
 
+/// The longest machine name a hub accepts, in UTF-16 code units.
+const HUB_NAME_UNITS: usize = 64;
+
+/// `name` trimmed and truncated to the longest prefix of whole Unicode scalar values that fits
+/// within [`HUB_NAME_UNITS`] UTF-16 code units, so non-BMP characters are never split.
+pub fn hub_name(name: &str) -> &str {
+    let name = name.trim();
+    let mut units = 0;
+    for (at, character) in name.char_indices() {
+        units += character.len_utf16();
+        if units > HUB_NAME_UNITS {
+            return &name[..at];
+        }
+    }
+    name
+}
+
+/// Optional refusal recovery callback attached to a [`Remote`].
+///
+/// When a request returns an error, the handler may inspect it and perform recovery (such as
+/// registering a machine on a host-specific endpoint). Returning `Ok(true)` retries the original
+/// request once; returning `Ok(false)` leaves the original error intact.
+pub type RefusalHandler =
+    Arc<dyn Fn(&Remote, &RemoteError) -> Result<bool, RemoteError> + Send + Sync>;
+
 /// A signed-in connection: the instance and machine the user config names, and the token stored for that instance,
 /// sent with every request. A 401 on any request is a token the instance no longer accepts.
 pub struct Remote {
     client: Client,
     token: Token,
+    refusal_handler: Option<RefusalHandler>,
 }
 
 impl Remote {
     /// Opens the connection the config describes. The machine's id goes with every request when the config has
-    /// one; `dit login` and the app's first beat are what put it there.
+    /// one; `dit login` puts it there.
     pub fn open(config: &UserConfig, tokens: &dyn TokenStore) -> Result<Self, RemoteError> {
         let instance = config.instance.clone().ok_or(RemoteError::NoInstance)?;
         let token = tokens
@@ -556,13 +579,23 @@ impl Remote {
         Ok(Remote::new(client, token))
     }
 
-    pub(crate) fn new(client: Client, token: Token) -> Self {
-        Remote { client, token }
+    pub fn new(client: Client, token: Token) -> Self {
+        Remote {
+            client,
+            token,
+            refusal_handler: None,
+        }
     }
 
     /// This connection sending `machine_id` with every request from now on.
-    pub(crate) fn with_machine_id(mut self, machine_id: Option<String>) -> Self {
+    pub fn with_machine_id(mut self, machine_id: Option<String>) -> Self {
         self.client = self.client.with_machine_id(machine_id);
+        self
+    }
+
+    /// Attaches a host-specific refusal handler consulted once when a request fails.
+    pub fn with_refusal_handler(mut self, handler: RefusalHandler) -> Self {
+        self.refusal_handler = Some(handler);
         self
     }
 
@@ -628,9 +661,9 @@ impl Remote {
         self.registered(|| self.put_once(path, body))
     }
 
-    /// [`Remote::put`] without registering the machine on a refusal: the beat that does the registering goes
-    /// through it, so a refusal of the beat itself is never answered with another.
-    pub(super) fn put_once<T: DeserializeOwned>(
+    /// [`Remote::put`] without invoking any attached refusal handler: used by recovery calls
+    /// themselves so a refusal of the recovery request never recurses.
+    pub fn put_once<T: DeserializeOwned>(
         &self,
         path: &str,
         body: &impl Serialize,
@@ -717,29 +750,21 @@ impl Remote {
         })
     }
 
-    /// Sends a request through `send`; when the instance answers that it does not know this machine
-    /// ([`NOT_REGISTERED_CODE`]), registers the machine and sends the request once more. A machine with no id has
-    /// nothing to register, and the refusal stands.
+    /// Sends a request through `send`; when an error occurs and a [`RefusalHandler`] is attached,
+    /// invokes the handler and retries `send` once if it returns `Ok(true)`.
     fn registered<T>(&self, send: impl Fn() -> Result<T, RemoteError>) -> Result<T, RemoteError> {
         let result = send();
-        let unregistered = matches!(
-            &result,
-            Err(RemoteError::Refused { status: 409, code: Some(code), .. })
-                if code == NOT_REGISTERED_CODE
-        );
-        let Some(id) = self.client.machine_id().filter(|_| unregistered) else {
+        let Err(ref error) = result else {
             return result;
         };
-        register(
-            self,
-            &Machine {
-                id: id.to_string(),
-                name: self.client.machine().to_string(),
-                platform: platform().to_string(),
-                app_version: env!("CARGO_PKG_VERSION").to_string(),
-            },
-        )?;
-        send()
+        let Some(handler) = &self.refusal_handler else {
+            return result;
+        };
+        if handler(self, error)? {
+            send()
+        } else {
+            result
+        }
     }
 
     /// The body of a 2xx answer, at most `max_bytes` long, with the answer's status; a 401 is a sign-out and any

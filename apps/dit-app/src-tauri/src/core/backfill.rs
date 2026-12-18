@@ -4,7 +4,7 @@
 use std::sync::Weak;
 
 use dit_core::remote::Remote;
-use dit_daemon::backfill::{BackfillControl, Owner, Recorder, State};
+use dit_projammr::daemon::backfill::{BackfillControl, Owner, Recorder, State};
 
 use super::*;
 use crate::backfill::{self, Backfill, Connect, Host, Real};

@@ -11,12 +11,10 @@ use super::backend::{
     RemoteCommitInfo, RemoteRepoInfo, RemoteSetInfo,
 };
 use super::fetch_objects::{
-    FetchError, MAX_FETCH_BYTES, OBJECTS_MISSING_CODE, Object, learn_http_ancestors,
-    missing_hashes, read_records,
+    FetchError, MAX_FETCH_BYTES, OBJECTS_MISSING_CODE, Object, missing_hashes, read_records,
 };
 use super::hub::{self, CommitItem, Held, HubRepo, Stored};
-use super::machines::hub_name;
-use super::{Instance, Remote as HttpSession, RemoteError};
+use super::{Instance, Remote as HttpSession, RemoteError, hub_name};
 use crate::repo::{PushSamples, RemoteBinding, Repo, RepoError, Save, Segment};
 use crate::store::{ObjectId, Store};
 
@@ -215,11 +213,11 @@ impl RemoteBackend for HttpRemote<'_> {
     fn commit_ancestry(
         &self,
         _set_id: &str,
-        session_id: i64,
-        tips: &[ObjectId],
-        local_store: Option<&Store>,
+        _session_id: i64,
+        _tips: &[ObjectId],
+        _local_store: Option<&Store>,
     ) -> Result<Option<Vec<CommitAncestryEntry>>, FetchError> {
-        learn_http_ancestors(self.session, session_id, tips, local_store).map(Some)
+        Ok(None)
     }
 
     fn lookup_commit(&self, selector: &CommitSelector) -> Result<RemoteCommitInfo, FetchError> {

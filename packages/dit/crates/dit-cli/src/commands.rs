@@ -4,7 +4,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use dit_core::remote::{self, AssignedTrack, Bound, Pending, PushOptions};
+use dit_core::remote::{self, Pending, PushOptions};
 use dit_core::{
     Commit, CommitKind, DiffSummary, ObjectId, PendingHubOp, Repo, RepoError, RepoList, Save,
     summary_line_for_daw,
@@ -60,10 +60,6 @@ pub struct InitResult {
     pub root: String,
     pub daw: String,
     pub sets: Vec<WorkingFile>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bound: Option<Bound>,
-    #[serde(skip)]
-    pub host: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -134,12 +130,6 @@ pub struct CommitResult {
     /// The old repo-relative file path when `--rename-of` renamed this set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub renamed_from: Option<String>,
-    /// The hub track this set's session was linked to when `--track` was passed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub track: Option<AssignedTrack>,
-    /// Why `--track` could not link the session on the hub, when linking failed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub track_error: Option<String>,
     /// The push after the commit; `None` with `--no-push` or when it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pushed: Option<PushResult>,
@@ -152,9 +142,6 @@ pub struct CommitResult {
     /// The push sent the commit but not its samples, which the repo's setting asks for: `dit push` sends them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub samples_pending: bool,
-    /// Non-zero refusal line (e.g. explicit `--track` failed after the commit was recorded).
-    #[serde(skip)]
-    pub refusal: Option<String>,
 }
 
 /// Options for [`commit`].
@@ -163,7 +150,6 @@ pub struct CommitOptions<'a> {
     pub ai: bool,
     pub set: Option<&'a str>,
     pub no_push: bool,
-    pub track: Option<&'a str>,
     pub rename_of: Option<&'a str>,
 }
 
@@ -215,9 +201,8 @@ pub struct TimeResult {
 
 /// Makes the current folder, or its parent when that is the project folder, a
 /// repo and records a save of every set in it. Safe to run again: it opens the
-/// repo that is there and records what changed. When `project` is given, binds
-/// the repo to that project on the signed-in instance.
-pub fn init(cx: &mut Context, cwd: &Path, project: Option<&str>) -> Result<InitResult, CliError> {
+/// repo that is there and records what changed.
+pub fn init(cx: &mut Context, cwd: &Path) -> Result<InitResult, CliError> {
     let registry = registry();
     let (dir, daw) = std::iter::once(cwd)
         .chain(cwd.parent())
@@ -227,27 +212,16 @@ pub fn init(cx: &mut Context, cwd: &Path, project: Option<&str>) -> Result<InitR
     for path in daw.find_sets(repo.root())? {
         record(cx, &repo, &path)?;
     }
-    // The dit app tracks the repos in this list. A list that cannot be written must not fail `init`.
+    // The daemon tracks the repos in this list. A list that cannot be written must not fail `init`.
     if let Ok(config) = cx.remote.config_path() {
         let _ = RepoList::update(&config.with_file_name("repos.toml"), |list| {
             list.add(repo.root())
         });
     }
-    let (bound, host) = match project {
-        Some(project_name) => {
-            let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
-            let host = remote.client().instance().host().to_string();
-            let bound = remote::bind_to_project(&repo, &remote, Some(project_name))?;
-            (Some(bound), Some(host))
-        }
-        None => (None, None),
-    };
     Ok(InitResult {
         root: repo.root().display().to_string(),
         daw: daw.id().to_string(),
         sets: working_files(&repo)?,
-        bound,
-        host,
     })
 }
 
@@ -477,7 +451,6 @@ pub fn commit(
     if !options.no_push {
         let push_opts = PushOptions {
             set: Some(file.set_id.clone()),
-            project: None,
             // The commit is what the push is for; its samples can take a long time.
             skip_samples: true,
             saves_only: false,
@@ -496,49 +469,16 @@ pub fn commit(
         }
     }
 
-    let (mut track, mut track_error, mut refusal) = (None, None, None);
-    if let Some(title) = options.track {
-        if options.no_push {
-            let err =
-                "Cannot link --track with --no-push (omit --no-push to sync and link on the hub)."
-                    .to_string();
-            refusal = Some(err.clone());
-            track_error = Some(err);
-        } else if let Some(err) = &push_error {
-            refusal = Some(err.clone());
-            track_error = Some(err.clone());
-        } else {
-            let linked = cx
-                .remote
-                .open()
-                .map_err(|e| e.to_string())
-                .and_then(|remote| {
-                    remote::link_set_track(&repo, &remote, &file.set_id, title)
-                        .map_err(|e| e.to_string())
-                });
-            match linked {
-                Ok(assigned) => track = Some(assigned),
-                Err(err) => {
-                    refusal = Some(err.clone());
-                    track_error = Some(err);
-                }
-            }
-        }
-    }
-
     Ok(CommitResult {
         id: id.to_string(),
         message,
         diff,
         branch: file.branch,
         renamed_from: renamed_from.map(|(old, _)| old),
-        track,
-        track_error,
         pushed,
         push_error,
         push_error_needs_note,
         samples_pending,
-        refusal,
     })
 }
 
@@ -690,12 +630,12 @@ pub fn time(cx: &Context, cwd: &Path, set: Option<&str>) -> Result<TimeResult, C
     Ok(TimeResult { sets })
 }
 
-pub(crate) fn open(cx: &Context, cwd: &Path) -> Result<Repo, CliError> {
+pub fn open(cx: &Context, cwd: &Path) -> Result<Repo, CliError> {
     Ok(Repo::open(cwd, &registry())?.with_machine(cx.saving_machine()))
 }
 
 /// Every working file the repo knows, sorted by file.
-pub(crate) fn working_files(repo: &Repo) -> Result<Vec<WorkingFile>, CliError> {
+pub fn working_files(repo: &Repo) -> Result<Vec<WorkingFile>, CliError> {
     let mut files = Vec::new();
     for (set_id, file) in repo.sets()? {
         for (branch, file) in repo.branch_files(&set_id)? {
@@ -716,7 +656,7 @@ pub(crate) fn working_files(repo: &Repo) -> Result<Vec<WorkingFile>, CliError> {
 }
 
 /// The working file `name` names: its file name with or without the extension.
-pub(crate) fn resolve(files: &[WorkingFile], name: &str) -> Result<WorkingFile, CliError> {
+pub fn resolve(files: &[WorkingFile], name: &str) -> Result<WorkingFile, CliError> {
     let mut matches = files.iter().filter(|file| {
         let path = Path::new(&file.file);
         path.file_name().is_some_and(|full| full == name)
@@ -1094,7 +1034,7 @@ fn record_working(cx: &mut Context, repo: &Repo, file: &WorkingFile) -> Result<(
 /// Records a save of the file. A file that is missing or that Live is still
 /// writing is a warning on stderr, so the command can go on with the saves
 /// already recorded.
-pub(crate) fn record(cx: &mut Context, repo: &Repo, path: &Path) -> Result<(), CliError> {
+pub fn record(cx: &mut Context, repo: &Repo, path: &Path) -> Result<(), CliError> {
     let name = path.strip_prefix(repo.root()).unwrap_or(path).display();
     if !path.is_file() {
         cx.say(format_args!("warning: {name}: file is missing"));

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use dit_daemon::backfill::{FolderState, RunStatus, SetTarget, Summary, Totals};
+use dit_projammr::daemon::backfill::{FolderState, RunStatus, SetTarget, Summary, Totals};
 use serde::{Deserialize, Serialize};
 
 /// The event the window listens for; its payload is the whole [`View`].

@@ -318,34 +318,41 @@ try {
     );
   });
 
-  await step("dit init binds project and records initial save", async () => {
-    await runDit(["init", "--project", projectName, "--json"], {
+  await step("dit init records initial save locally", async () => {
+    await runDit(["init", "--json"], {
       cwd: projectDir,
       configDir,
     });
   });
 
   await step(
-    "dit commit pushes commit and objects to apps/server",
+    "dit commit and `dit projammr push --project` bind and push to apps/server",
     async () => {
+      await runDit(
+        ["commit", "-m", "Initial integration commit", "--no-push", "--json"],
+        {
+          cwd: projectDir,
+          configDir,
+        }
+      );
       const { stdout } = await runDit(
-        ["commit", "-m", "Initial integration commit", "--json"],
+        ["projammr", "push", "--project", projectName, "--json"],
         {
           cwd: projectDir,
           configDir,
         }
       );
       const result = JSON.parse(stdout) as {
-        pushed?: unknown;
-        pushError?: string;
+        bound?: { project: string; repoId: number };
+        refused?: string;
       };
       assert(
-        !result.pushError,
-        `initial dit commit failed to push: ${result.pushError}`
+        !result.refused,
+        `initial dit projammr push was refused: ${result.refused}`
       );
       assert(
-        result.pushed !== undefined,
-        `initial dit commit reported no push result: ${stdout}`
+        result.bound !== undefined,
+        `initial dit projammr push reported no binding: ${stdout}`
       );
     }
   );

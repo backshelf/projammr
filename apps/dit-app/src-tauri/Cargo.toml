@@ -19,6 +19,7 @@ dit-core = { path = "../../../packages/dit/crates/dit-core" }
 dit-daemon = { path = "../../../packages/dit/crates/dit-daemon" }
 dit-daws = { path = "../../../packages/dit/crates/dit-daws" }
 dit-ipc = { path = "../../../packages/dit/crates/dit-ipc" }
+dit-projammr = { path = "../../../packages/dit/crates/dit-projammr" }
 # The artwork scheme's requests carry the token; the same TLS stack and provider `dit-core`'s client uses.
 rustls = { version = "0.23.45", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde = { version = "1.0.229", features = ["derive"] }

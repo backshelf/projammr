@@ -12,8 +12,8 @@
 //!   time/<set_id>/<machine_id>/<branch> JSONL time segments partitioned per machine
 //! ```
 //!
-//! Works with local drives, NAS shares, or cloud-synced folders with zero HTTP or Projammr
-//! involvement. All mutable files use atomic temp-file-then-rename under `lock`, and all objects
+//! Works with local drives, NAS shares, or cloud-synced folders with zero HTTP or external
+//! server involvement. All mutable files use atomic temp-file-then-rename under `lock`, and all objects
 //! are flushed via `Store::batch().finish()` before any ref, log, or `sets.toml` update.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

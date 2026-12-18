@@ -100,12 +100,7 @@ pub fn push_to_hub(
 }
 
 /// Pushes everything pending, or the one set `set` names (any of its files).
-pub fn push(
-    cx: &mut Context,
-    cwd: &Path,
-    set: Option<&str>,
-    project: Option<&str>,
-) -> Result<PushResult, CliError> {
+pub fn push(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<PushResult, CliError> {
     let repo = open(cx, cwd)?;
     let set = match set {
         Some(name) => Some(resolve(&working_files(&repo)?, name)?.set_id),
@@ -113,7 +108,6 @@ pub fn push(
     };
     let options = PushOptions {
         set,
-        project: project.map(str::to_string),
         skip_samples: false,
         saves_only: false,
     };

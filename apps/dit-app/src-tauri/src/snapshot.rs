@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 
 use dit_core::{Clause, SetMeta, StructureTrack, TrackConflict, TrackPick};
-use dit_daemon::RenderEvent;
-use dit_daemon::bar::{BarState, bar_label, bar_title, waiting_renders};
+use dit_projammr::daemon::renders::{RenderEvent, RenderState};
 use serde::{Deserialize, Serialize};
+
+use crate::bar::{BarState, bar_label, bar_title, waiting_renders};
 
 /// Operating system hosting the dit app, sent to the panel so copy and shortcuts adapt to the platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -609,7 +610,7 @@ impl Snapshot {
         if self
             .renders
             .iter()
-            .any(|card| card.render.state == dit_daemon::RenderState::Uploading)
+            .any(|card| card.render.state == RenderState::Uploading)
         {
             return false;
         }
@@ -824,7 +825,7 @@ mod tests {
         snapshot.adopting = None;
         assert!(snapshot.is_idle());
 
-        let render = |state: dit_daemon::RenderState| RenderCard {
+        let render = |state: RenderState| RenderCard {
             render: RenderEvent {
                 id: 1,
                 name: "mix.wav".to_string(),
@@ -847,12 +848,12 @@ mod tests {
             web_path: None,
         };
 
-        snapshot.renders = vec![render(dit_daemon::RenderState::Uploading)];
+        snapshot.renders = vec![render(RenderState::Uploading)];
         assert!(!snapshot.is_idle());
         snapshot.renders = vec![
-            render(dit_daemon::RenderState::Proposed),
-            render(dit_daemon::RenderState::QueuedOffline),
-            render(dit_daemon::RenderState::Added),
+            render(RenderState::Proposed),
+            render(RenderState::QueuedOffline),
+            render(RenderState::Added),
         ];
         assert!(snapshot.is_idle());
     }

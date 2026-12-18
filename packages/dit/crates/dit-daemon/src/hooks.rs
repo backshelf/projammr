@@ -1,9 +1,8 @@
 //! Host-application extension hooks for `dit-daemon`.
 //!
-//! [`DaemonHooks`] lets an embedding host (such as Projammr Desktop / `dit-projammr`) react to the
-//! daemon's lifecycle events — saves recorded, commits, sets opened and closed, candidate renders
-//! found, and periodic heartbeat ticks — without coupling the generic daemon loop to any specific
-//! host service (heartbeat, render scoring/upload, tray bar, or hub backfill).
+//! [`DaemonHooks`] lets an embedding host react to the daemon's lifecycle events — saves
+//! recorded, commits, sets opened and closed, candidate renders found, and periodic heartbeat
+//! ticks — without coupling the generic daemon loop to any specific host service.
 //!
 //! Headless callers (`ditd`, tests) use [`NoopHooks`].
 

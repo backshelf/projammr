@@ -653,7 +653,6 @@ dependencies = [
  "dit-daw-ableton",
  "dit-daws",
  "dit-ipc",
- "libc",
  "serde",
  "serde_json",
  "tempfile",
@@ -718,12 +717,9 @@ dependencies = [
  "dit-ipc",
  "getrandom 0.4.3",
  "libc",
- "lofty",
  "notify",
  "serde",
  "serde_json",
- "sha2",
- "strsim",
  "tempfile",
  "windows-sys 0.61.2",
 ]
@@ -760,6 +756,30 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
+ "thiserror",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "dit-projammr"
+version = "1.0.0"
+dependencies = [
+ "clap",
+ "dirs",
+ "dit-cli",
+ "dit-core",
+ "dit-daemon",
+ "dit-daw-ableton",
+ "dit-daws",
+ "dit-ipc",
+ "getrandom 0.4.3",
+ "libc",
+ "lofty",
+ "serde",
+ "serde_json",
+ "sha2",
+ "strsim",
  "tempfile",
  "thiserror",
  "windows-sys 0.61.2",

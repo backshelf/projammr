@@ -1,42 +1,40 @@
-//! `dit`: a git-shaped command line over a Live project folder's saves and commits.
+//! `dit`: a git-shaped command line over a DAW project folder's saves and commits.
 //!
-//! The command line is a library so the dit app can run it in its own process: [`run`] takes the environment, the
-//! stderr stream and the source of signed-in connections as a [`Context`], and nothing in a command reaches for
-//! the process's own. The terminal's `dit` is [`main_process`]: it hands the command line to a running app over
-//! the socket and runs it itself only when none answers.
+//! The command line is a library so an embedding app can run it in its own process: [`run`] takes
+//! the environment, the stderr stream and the source of signed-in connections as a [`Context`],
+//! and nothing in a command reaches for the process's own. The terminal's `dit` is
+//! [`main_process`]: external subcommands (`dit <foo>`) dispatch git-style to `dit-<foo>` next to
+//! the running binary or on `PATH`; built-in commands hand off to a running daemon over the local
+//! socket or run locally when none answers.
 
 mod active_set;
-mod adopt;
-mod backfill;
+pub mod backfill;
 mod branch;
-mod commands;
-mod comments;
+pub mod commands;
 mod config;
 mod context;
-mod cover;
-mod interrupt;
+pub mod external;
 mod login;
 mod merge;
-mod output;
-mod push;
+pub mod output;
+pub mod push;
 mod remote;
-mod renders;
 mod restore;
 mod script;
 mod sync;
 
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
-use dit_core::remote::{CoverTarget, SetTarget};
-use dit_daemon::backfill::{BackfillControl, TrackMatchPolicy};
-use dit_daemon::renders::RenderControl;
+use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
-use commands::CliError;
-pub use context::{Context, Env, IsOpenFn, OpenInDawFn, OpenSetPathFn, RemoteSource, SystemRemote};
+pub use commands::CliError;
+pub use context::{
+    Context, Env, IsOpenFn, OpenInDawFn, OpenSetPathFn, RemoteSource, SystemRemote, home_dir,
+};
 
 #[derive(Parser)]
 #[command(
@@ -55,28 +53,7 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Make the current project folder a repo and record a save of every set.
-    Init {
-        /// Bind this repo to the named project on the instance.
-        #[arg(long)]
-        project: Option<String>,
-    },
-    /// Adopt this repo and its sets onto the instance.
-    Adopt {
-        /// A set file name, with or without its extension; every set when left out.
-        set: Option<String>,
-        /// The project to adopt into; your only project (or the repo's bound project) when left out.
-        #[arg(long)]
-        project: Option<String>,
-        /// Adopt the set into this existing hub session id.
-        #[arg(long, value_name = "ID", conflicts_with_all = ["track", "new_track"])]
-        session: Option<i64>,
-        /// Adopt into a new session on this existing hub track id.
-        #[arg(long, value_name = "ID", conflicts_with_all = ["session", "new_track"])]
-        track: Option<i64>,
-        /// Create a new track with this title and adopt into it.
-        #[arg(long, value_name = "TITLE", conflicts_with_all = ["session", "track"])]
-        new_track: Option<String>,
-    },
+    Init,
     /// Record a save of each set that changed and report what is waiting to be committed.
     Status {
         /// A set file name, with or without its extension.
@@ -98,12 +75,9 @@ pub enum Command {
         /// Generate the commit message from the diff with your configured LLM.
         #[arg(long, conflicts_with = "message")]
         ai: bool,
-        /// Keep the commit here: do not push it to the instance afterwards.
+        /// Keep the commit here: do not push it to the remote afterwards.
         #[arg(long)]
         no_push: bool,
-        /// Link this set's hub session to the track with this title (creating it when absent).
-        #[arg(long, value_name = "TITLE")]
-        track: Option<String>,
         /// Record this set as a rename of an existing tracked set file, preserving lineage.
         #[arg(long = "rename-of", value_name = "FILE")]
         rename_of: Option<String>,
@@ -138,7 +112,7 @@ pub enum Command {
         /// Create the new branch from this commit id prefix instead of `main`'s head.
         #[arg(long, value_name = "COMMIT", conflicts_with_all = ["delete", "rename"])]
         from: Option<String>,
-        /// Keep the branch's `.als` file on disk when deleting the branch.
+        /// Keep the branch's set file on disk when deleting the branch.
         #[arg(long, requires = "delete")]
         keep_file: bool,
     },
@@ -191,12 +165,12 @@ pub enum Command {
         /// Destination folder; `<Repo Name> Project` inside the current directory when omitted.
         dir: Option<PathBuf>,
     },
-    /// Fetch remote branch refs and missing objects from the instance without modifying working files.
+    /// Fetch remote branch refs and missing objects from the remote without modifying working files.
     Fetch {
         /// A set file name, with or without its extension; every set when left out.
         set: Option<String>,
     },
-    /// Fetch updates from the instance and apply them safely without overwriting local work.
+    /// Fetch updates from the remote and apply them safely without overwriting local work.
     Pull {
         /// A set file name, with or without its extension; every set when left out.
         set: Option<String>,
@@ -204,23 +178,20 @@ pub enum Command {
         #[arg(short, long, value_name = "NAME")]
         branch: Option<String>,
     },
-    /// Send a set's saves and commits to the instance; every set when none is named.
+    /// Send a set's saves and commits to the bound remote; every set when none is named.
     Push {
         /// A set file name, with or without its extension.
         set: Option<String>,
-        /// The project to create this repo in on its first push.
-        #[arg(long)]
-        project: Option<String>,
     },
-    /// Show or update the instance this repo pushes to.
+    /// Show or update the remote this repo pushes to.
     Remote {
-        /// Show the bound instance URL and hub repo id.
+        /// Show the bound remote URL/path and hub repo id.
         #[arg(short = 'v', long = "verbose")]
         verbose: bool,
         #[command(subcommand)]
         command: Option<RemoteCommand>,
     },
-    /// This repo's settings on its instance.
+    /// This repo's settings on its remote.
     Config {
         #[command(subcommand)]
         command: ConfigCommand,
@@ -242,9 +213,9 @@ pub enum Command {
         /// A set file name, with or without its extension.
         set: Option<String>,
     },
-    /// Open an existing branch in Live, or with `-b <name>` write a commit out as a new branch.
+    /// Open an existing branch in the DAW, or with `-b <name>` write a commit out as a new branch.
     Checkout {
-        /// An existing branch name to open in Live, or a commit id prefix when `-b` is given.
+        /// An existing branch name to open in the DAW, or a commit id prefix when `-b` is given.
         target: String,
         /// Create a new branch with this name from the given commit id prefix.
         #[arg(short = 'b', value_name = "NAME")]
@@ -252,7 +223,7 @@ pub enum Command {
         /// Target set file name when opening an existing branch.
         #[arg(long, value_name = "SET", conflicts_with = "branch")]
         set: Option<String>,
-        /// Print the branch file path without launching Live.
+        /// Print the branch file path without launching the DAW.
         #[arg(long, conflicts_with = "branch")]
         no_open: bool,
     },
@@ -271,217 +242,36 @@ pub enum Command {
         /// A set file name, with or without its extension.
         set: Option<String>,
     },
-    /// The control-surface script that tells the dit app which set the DAW has open.
+    /// The control-surface script that tells dit which set the DAW has open.
     Script {
         #[command(subcommand)]
         command: ScriptCommand,
     },
-    /// Sign this machine in to an instance: approve it once in the browser, and the session token goes to the
+    /// Sign this machine in to a remote: approve it once in the browser, and the session token goes to the
     /// system keyring.
     Login {
-        /// The instance's address, such as https://projammr.example.com. The last instance signed in to when left
-        /// out.
+        /// The remote's address, such as https://hub.example.com. The last remote signed in to when left out.
         url: Option<String>,
     },
-    /// End this machine's session on its instance and remove the token.
+    /// End this machine's session on its remote and remove the token.
     Logout,
     /// Show who this machine is signed in as.
     Whoami,
-    /// The audio renders the dit app found beside your projects: with no subcommand, the list.
-    Renders {
-        #[command(subcommand)]
-        command: Option<RendersCommand>,
-    },
-    /// Upload and set cover artwork on a track, collection or project.
-    Cover {
-        #[command(subcommand)]
-        command: CoverCommand,
-    },
     /// Report the currently open DAW set and its `.dit` repository metadata.
     ActiveSet {
         /// Optional audio sample file paths from the open set, used as fallback hints.
         #[arg(long = "sample", value_name = "PATH")]
         samples: Vec<PathBuf>,
     },
-    /// Read and post Projammr comments for a bound session through dit's hub connection.
-    Comments {
-        #[command(subcommand)]
-        command: CommentsCommand,
-    },
-    /// Bring the Live projects you already have into dit, oldest saves and all. With no folder, list the project
-    /// folders found; with folders, bring them in.
+    /// Discover DAW project folders on this machine.
     Backfill {
-        /// The project folders to bring in.
-        folders: Vec<PathBuf>,
-        /// The folders to search for projects when listing, instead of Live's own and Music. Repeat it to search
-        /// several.
-        #[arg(long = "in", value_name = "ROOT", conflicts_with = "folders")]
+        /// The folders to search for projects, instead of the DAW's own and Music. Repeat it to search several.
+        #[arg(long = "in", value_name = "ROOT")]
         roots: Vec<PathBuf>,
-        /// The project on the instance to bring them into: the last one used, or your only one, when left out.
-        #[arg(long, value_name = "ID")]
-        project: Option<i64>,
-        /// Match existing tracks only by exact title (case-insensitive) instead of fuzzy matching.
-        #[arg(
-            long,
-            conflicts_with_all = ["create_new", "match_threshold", "roots"]
-        )]
-        no_fuzzy_match: bool,
-        /// Always create a fresh track for each folder's unmatched sets rather than attaching to an existing track.
-        #[arg(
-            long,
-            conflicts_with_all = ["no_fuzzy_match", "match_threshold", "roots"]
-        )]
-        create_new: bool,
-        /// Custom fuzzy track-matching threshold in 0..1 (default 0.6).
-        #[arg(
-            long,
-            value_name = "SCORE",
-            conflicts_with_all = ["no_fuzzy_match", "create_new", "roots"]
-        )]
-        match_threshold: Option<f64>,
-        /// Number of independent project folders to push concurrently (1..=4, default 1).
-        #[arg(long, default_value_t = 1, value_name = "N", conflicts_with = "roots")]
-        concurrency: usize,
     },
-}
-
-#[derive(Subcommand)]
-pub enum CoverCommand {
-    /// Stream a local image file to the instance and pin it on a track, collection or project.
-    Set {
-        /// The local image file to upload.
-        file: PathBuf,
-        #[command(flatten)]
-        target: CoverTargetArgs,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum CommentsCommand {
-    /// Resolve the preferred comment target (`track_audio` or `session`) for a hub session id.
-    Target {
-        /// The bound hub session id.
-        #[arg(long, value_name = "ID")]
-        session: i64,
-    },
-    /// Resolve the preferred comment target for a hub session id and fetch its comments.
-    List {
-        /// The bound hub session id.
-        #[arg(long, value_name = "ID")]
-        session: i64,
-    },
-    /// Post a comment on a track audio version or session.
-    Add {
-        /// Target type (`track_audio` or `session`).
-        #[arg(long = "target-type")]
-        target_type: CommentTargetArg,
-        /// Target entity id.
-        #[arg(long = "target-id", value_name = "ID")]
-        target_id: i64,
-        /// Comment body text.
-        #[arg(long)]
-        content: String,
-        /// Optional waveform timestamp in milliseconds.
-        #[arg(long = "position-ms", value_name = "MS")]
-        position_ms: Option<i64>,
-    },
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum CommentTargetArg {
-    #[value(name = "track_audio")]
-    TrackAudio,
-    #[value(name = "session")]
-    Session,
-}
-
-impl From<CommentTargetArg> for comments::CommentTargetType {
-    fn from(arg: CommentTargetArg) -> Self {
-        match arg {
-            CommentTargetArg::TrackAudio => comments::CommentTargetType::TrackAudio,
-            CommentTargetArg::Session => comments::CommentTargetType::Session,
-        }
-    }
-}
-
-#[derive(Args)]
-#[group(required = true, multiple = false)]
-pub struct CoverTargetArgs {
-    /// Pin the cover on this track id.
-    #[arg(long, value_name = "ID")]
-    track: Option<i64>,
-    /// Pin the cover on this collection id.
-    #[arg(long, value_name = "ID")]
-    collection: Option<i64>,
-    /// Pin the cover on this project id.
-    #[arg(long, value_name = "ID")]
-    project: Option<i64>,
-}
-
-impl CoverTargetArgs {
-    fn into_target(self) -> CoverTarget {
-        if let Some(id) = self.track {
-            CoverTarget::Track(id)
-        } else if let Some(id) = self.collection {
-            CoverTarget::Collection(id)
-        } else {
-            CoverTarget::Project(self.project.expect("clap group requires one target"))
-        }
-    }
-}
-
-#[derive(Subcommand)]
-pub enum RendersCommand {
-    /// Add a render to the instance as a version of its session's track.
-    Accept {
-        /// The render's id, as `dit renders` lists it.
-        id: u64,
-        /// The instance's session to add it to, when not the one it was proposed for.
-        #[arg(long, value_name = "SESSION")]
-        set: Option<i64>,
-    },
-    /// Say a render is not a bounce: it is never proposed again, whatever it is renamed or moved to.
-    Reject {
-        /// The render's id, as `dit renders` lists it.
-        id: u64,
-        /// Also propose nothing from the folder it is in.
-        #[arg(long)]
-        never_here: bool,
-    },
-    /// Stream a local audio file to the instance and attach it as a version of a track.
-    Add {
-        /// The local audio file to upload.
-        file: PathBuf,
-        /// The track id to attach the audio version to.
-        #[arg(long, value_name = "ID")]
-        track: i64,
-        /// Optional session id to record as the bounce's source session.
-        #[arg(long, value_name = "ID")]
-        session: Option<i64>,
-        /// Pin the uploaded version as the track's primary audio.
-        #[arg(long)]
-        primary: bool,
-    },
-    /// Scan a directory of historical bounces, score them against pushed sessions, and optionally upload them.
-    Scan {
-        /// Directory to scan recursively for audio bounces.
-        dir: PathBuf,
-        /// Preview proposed matches without uploading (default when --apply is not passed).
-        #[arg(long, conflicts_with = "apply")]
-        dry_run: bool,
-        /// Upload and attach all matched renders that pass the confidence threshold.
-        #[arg(long, conflicts_with = "dry_run")]
-        apply: bool,
-        /// Minimum confidence score in 0..=1 (default 0.45).
-        #[arg(long, value_name = "SCORE")]
-        min_confidence: Option<f64>,
-        /// Maximum file size to upload in MiB (0 for no limit; defaults to user config).
-        #[arg(long, value_name = "MB")]
-        max_upload_mb: Option<u64>,
-        /// Treat this directory as an authoritative DAW export folder for locality scoring (repeatable).
-        #[arg(long = "export-dir", value_name = "DIR")]
-        export_dirs: Vec<PathBuf>,
-    },
+    /// External subcommand (`dit <foo> [args...]` -> `dit-<foo>` next to `dit` or on `PATH`).
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
 }
 
 #[derive(Subcommand)]
@@ -502,7 +292,7 @@ pub enum RemoteCommand {
     /// Point this repo at the address its remote moved to, keeping the hub repo it pushes to. Run dit login with
     /// that address first.
     Set {
-        /// The remote's new address, such as https://projammr.example.com.
+        /// The remote's new address, such as https://hub.example.com.
         url: String,
     },
 }
@@ -510,9 +300,9 @@ pub enum RemoteCommand {
 #[derive(Subcommand)]
 pub enum ConfigCommand {
     /// Whether this repo's sample objects are pushed with its commits. Alone, prints the setting as last heard from
-    /// the instance.
+    /// the remote.
     PushSamples {
-        /// Set it on the instance: on or off.
+        /// Set it on the remote: on or off.
         value: Option<Toggle>,
     },
 }
@@ -535,34 +325,7 @@ pub struct Done {
 pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
     let mut refusal = None;
     let text = match cli.command {
-        Command::Init { project } => render(
-            cli.json,
-            &commands::init(cx, cwd, project.as_deref())?,
-            output::init,
-        ),
-        Command::Adopt {
-            set,
-            project,
-            session,
-            track,
-            new_track,
-        } => {
-            let target = session
-                .map(SetTarget::Session)
-                .or_else(|| track.map(SetTarget::Track))
-                .or_else(|| new_track.map(SetTarget::NewTrack));
-            let result = adopt::adopt(
-                cx,
-                cwd,
-                adopt::AdoptOptions {
-                    set: set.as_deref(),
-                    project: project.as_deref(),
-                    target,
-                },
-            )?;
-            refusal = result.refusal.clone();
-            render(cli.json, &result, output::adopt)
-        }
+        Command::Init => render(cli.json, &commands::init(cx, cwd)?, output::init),
         Command::Status { set } => render(
             cli.json,
             &commands::status(cx, cwd, set.as_deref())?,
@@ -577,7 +340,6 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
             message,
             ai,
             no_push,
-            track,
             rename_of,
             set,
         } => {
@@ -589,11 +351,9 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
                     ai,
                     set: set.as_deref(),
                     no_push,
-                    track: track.as_deref(),
                     rename_of: rename_of.as_deref(),
                 },
             )?;
-            refusal = result.refusal.clone();
             render(cli.json, &result, output::commit)
         }
         Command::Branch {
@@ -691,8 +451,8 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
             &sync::pull(cx, cwd, set.as_deref(), branch.as_deref())?,
             output::pull,
         ),
-        Command::Push { set, project } => {
-            let result = push::push(cx, cwd, set.as_deref(), project.as_deref())?;
+        Command::Push { set } => {
+            let result = push::push(cx, cwd, set.as_deref())?;
             refusal = result.refused.as_deref().map(output::push_refusal);
             render(cli.json, &result, output::push)
         }
@@ -765,124 +525,24 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
         ),
         Command::Logout => render(cli.json, &login::logout(cx)?, output::logout),
         Command::Whoami => render(cli.json, &login::whoami(cx)?, output::signed_in),
-        Command::Renders { command } => match command {
-            None => {
-                let listed = renders::list(cx)?;
-                if cli.json && listed.stale {
-                    cx.say(renders::STALE_LINE);
-                }
-                render(cli.json, &listed, output::renders)
-            }
-            Some(RendersCommand::Accept { id, set }) => {
-                let accepted = renders::accept(cx, id, set)?;
-                refusal = output::render_refusal(&accepted);
-                render(cli.json, &accepted, output::render_accepted)
-            }
-            Some(RendersCommand::Reject { id, never_here }) => render(
-                cli.json,
-                &renders::reject(cx, id, never_here)?,
-                output::render_rejected,
-            ),
-            Some(RendersCommand::Add {
-                file,
-                track,
-                session,
-                primary,
-            }) => render(
-                cli.json,
-                &renders::add(cx, cwd, &file, track, session, primary)?,
-                output::render_added,
-            ),
-            Some(RendersCommand::Scan {
-                dir,
-                dry_run: _,
-                apply,
-                min_confidence,
-                max_upload_mb,
-                export_dirs,
-            }) => {
-                let scanned = renders::scan(
-                    cx,
-                    cwd,
-                    &dir,
-                    apply,
-                    min_confidence,
-                    max_upload_mb,
-                    &export_dirs,
-                )?;
-                refusal = output::render_scan_refusal(&scanned);
-                render(cli.json, &scanned, output::render_scan)
-            }
-        },
-        Command::Cover {
-            command: CoverCommand::Set { file, target },
-        } => render(
-            cli.json,
-            &cover::set(cx, cwd, &file, target.into_target())?,
-            output::cover_set,
-        ),
         Command::ActiveSet { samples } => render(
             cli.json,
             &active_set::resolve(cx, &samples)?,
             output::active_set,
         ),
-        Command::Comments { command } => match command {
-            CommentsCommand::Target { session } => render(
-                cli.json,
-                &comments::resolve_target(cx, session)?,
-                output::comment_target,
-            ),
-            CommentsCommand::List { session } => render(
-                cli.json,
-                &comments::list(cx, session)?,
-                output::comment_list,
-            ),
-            CommentsCommand::Add {
-                target_type,
-                target_id,
-                content,
-                position_ms,
-            } => render(
-                cli.json,
-                &comments::add(cx, target_type.into(), target_id, &content, position_ms)?,
-                output::comment_added,
-            ),
-        },
-        Command::Backfill { folders, roots, .. } if folders.is_empty() => render(
+        Command::Backfill { roots } => render(
             cli.json,
             &backfill::list(cx, cwd, &roots)?,
             output::backfill_list,
         ),
-        Command::Backfill {
-            folders,
-            project,
-            no_fuzzy_match,
-            create_new,
-            match_threshold,
-            concurrency,
-            ..
-        } => {
-            let match_policy = if create_new {
-                TrackMatchPolicy::CreateNew
-            } else if no_fuzzy_match {
-                TrackMatchPolicy::Exact
-            } else if let Some(threshold) = match_threshold {
-                TrackMatchPolicy::Fuzzy(threshold)
-            } else {
-                TrackMatchPolicy::default()
-            };
-            let result = backfill::run(
-                cx,
-                cwd,
-                &folders,
-                backfill::RunOptions {
-                    project,
-                    match_policy,
-                    concurrency,
-                },
-            )?;
-            refusal = result.refusal.clone();
-            render(cli.json, &result, output::backfill_result)
+        Command::External(args) => {
+            let subcmd = args
+                .first()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            return Err(CliError(format!(
+                "dit: '{subcmd}' is not a dit command. See 'dit --help'."
+            )));
         }
     };
     Ok(Done { text, refusal })
@@ -899,7 +559,7 @@ fn render<T: Serialize>(json: bool, result: &T, human: fn(&T) -> String) -> Stri
 /// How a command ended, as the terminal shows it and as the socket carries it: its text and a newline on stdout,
 /// then its refusal or error on stderr, with a failing exit code for either. A refused push with nothing sent
 /// before it has nothing to show above the refusal.
-fn finish(result: Result<Done, CliError>) -> dit_ipc::Done {
+pub fn finish(result: Result<Done, CliError>) -> dit_ipc::Done {
     match result {
         Ok(Done {
             text,
@@ -929,18 +589,11 @@ fn finish(result: Result<Done, CliError>) -> dit_ipc::Done {
     }
 }
 
-/// Runs the command line a client sent, as the app does for the cli: the same text, JSON and exit code a local run
-/// gives, with `run`'s environment and the app's own `remote`. What the command writes to stderr goes to `err`.
-/// `renders` is the app's render engine, which `dit renders` asks instead of reading the ledger.
-/// `backfill` is the app's backfill run, which `dit backfill` brings folders in through instead of running one here.
-pub fn handle(
-    run: dit_ipc::Run,
-    err: &mut dyn Write,
-    remote: &dyn RemoteSource,
-    renders: Option<&dyn RenderControl>,
-    backfill: Option<&dyn BackfillControl>,
-) -> dit_ipc::Done {
-    handle_with_open_set(run, err, remote, renders, backfill, None)
+/// Runs the command line a client sent, as an embedding app does for the cli: the same text, JSON
+/// and exit code a local run gives, with `run`'s environment and the app's own `remote`. What the
+/// command writes to stderr goes to `err`.
+pub fn handle(run: dit_ipc::Run, err: &mut dyn Write, remote: &dyn RemoteSource) -> dit_ipc::Done {
+    handle_with_open_set(run, err, remote, None)
 }
 
 /// Like [`handle`], additionally providing the running app's live open-set path for `dit active-set`.
@@ -948,8 +601,6 @@ pub fn handle_with_open_set(
     run: dit_ipc::Run,
     err: &mut dyn Write,
     remote: &dyn RemoteSource,
-    renders: Option<&dyn RenderControl>,
-    backfill: Option<&dyn BackfillControl>,
     open_set_path: Option<&OpenSetPathFn<'_>>,
 ) -> dit_ipc::Done {
     let argv = std::iter::once("dit".to_string()).chain(run.argv);
@@ -972,17 +623,18 @@ pub fn handle_with_open_set(
         }
     };
     let mut cx = Context::new(run.env, err, remote);
-    cx.renders = renders;
-    cx.backfill = backfill;
     cx.open_set_path = open_set_path;
     finish(self::run(cli, &run.cwd, &mut cx))
 }
 
-/// The terminal's `dit`: parses the process's arguments, then has the running app run the command or, with none
-/// listening, runs it here. A running app that cannot take the command (another protocol version) is an error,
-/// never a reason to run it here: the app holds the Keychain and the repos.
+/// The terminal's `dit`: parses the process's arguments; dispatches external subcommands git-style
+/// to `dit-<cmd>` next to `dit` or on `PATH`; for built-in commands, hands off to a running app
+/// over the local socket or runs locally when none answers.
 pub fn main_process() -> ExitCode {
     let cli = Cli::parse();
+    if let Command::External(args) = cli.command {
+        return external::exec(&args, cli.json);
+    }
     let done = match std::env::current_dir() {
         Ok(cwd) => match served(&cwd) {
             Ok(Some(done)) => done,

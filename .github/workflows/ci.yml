@@ -93,7 +93,7 @@ jobs:
           set -euo pipefail
           bun -e 'import { SQL } from "bun"; const sql = new SQL(process.env.ADMIN_DATABASE_URL!); await sql.unsafe("DROP DATABASE IF EXISTS projammr_dit_e2e WITH (FORCE)"); await sql.unsafe("CREATE DATABASE projammr_dit_e2e"); await sql.close();'
           (cd apps/server && bun run migrate)
-          cargo build --manifest-path packages/dit/Cargo.toml --bin dit
+          cargo build --manifest-path packages/dit/Cargo.toml --bin dit --bin dit-projammr
           DIT_BIN=packages/dit/target/debug/dit bun apps/e2e/src/dit-integration.ts
       - name: Build dit-conformance and run hub protocol conformance suite
         env:

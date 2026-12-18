@@ -5,15 +5,10 @@
 //! A sign-in holds a session token and never a password. The token lives in the token store alone: it never reaches
 //! the user config, an error message or any output.
 
-#[cfg(feature = "store")]
-mod adopt;
-#[cfg(all(test, feature = "store"))]
-mod adopt_tests;
 mod auth;
 #[cfg(feature = "store")]
 pub mod backend;
 mod client;
-pub mod cover;
 #[cfg(feature = "store")]
 mod fetch_objects;
 #[cfg(feature = "store")]
@@ -30,9 +25,6 @@ mod keychain;
 mod keyring_linux;
 #[cfg(target_os = "windows")]
 mod keyring_windows;
-mod machines;
-#[cfg(test)]
-mod machines_tests;
 pub mod multipart;
 #[cfg(feature = "store")]
 mod pack;
@@ -66,8 +58,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[cfg(feature = "store")]
-pub use adopt::{Adoption, SetAdoption, SetTarget, adopt_sets, adopt_standalone_set};
 pub use auth::{
     Clock, DeviceCode, Logout, SessionUser, SignedIn, SystemClock, TokenStore, login, logout,
     system_tokens, system_tokens_for, whoami,
@@ -78,7 +68,8 @@ pub use backend::{
     RemoteCommitInfo, RemoteRepoInfo, RemoteSetInfo,
 };
 pub use client::{
-    Client, HTTPS_DOCS_URL, Instance, Remote, Token, download_timeout, upload_timeout,
+    Client, HTTPS_DOCS_URL, Instance, RefusalHandler, Remote, Token, download_timeout, hub_name,
+    upload_timeout,
 };
 #[cfg(feature = "store")]
 pub use fetch_objects::{FetchError, Object};
@@ -95,18 +86,11 @@ pub use http::HttpRemote;
 pub fn tls_provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
-pub use cover::{CoverError, CoverImage, CoverTarget, set_cover};
 #[cfg(feature = "store")]
 pub use hub::{
-    AdoptedSet, AssignedTrack, CommitItem, CommitSave, Held, HubBranchTip, HubCommitRecord,
-    HubRenamedBranch, HubRenamedSet, HubRepoBranch, HubSessionCommit, HubTrack, Project,
-    RepoWithSets, Stored, assign_session_track, assign_track_by_title, create_track, delete_branch,
-    get_commit, list_session_commits, project_tracks, projects, rename_branch, rename_set,
-    repo as get_repo,
-};
-pub use machines::{
-    MAX_REPOS_PER_BEAT, Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat,
-    beat_without_repos, platform, register, remove as remove_machine, sync_repos,
+    AdoptedSet, CommitItem, CommitSave, Held, HubBranchTip, HubCommitRecord, HubRenamedBranch,
+    HubRenamedSet, HubRepoBranch, RepoWithSets, Stored, delete_branch, encode_uri_component,
+    get_commit, rename_branch, rename_set, repo as get_repo,
 };
 pub use multipart::MultipartError;
 #[cfg(feature = "store")]
@@ -117,8 +101,8 @@ pub use pack::{
 #[cfg(feature = "store")]
 pub use push::{
     Bound, BranchPush, Pending, PushError, PushOptions, PushProgress, PushReport, SamplesPush,
-    bind_to_project, link_set_track, pending, push, push_observed, push_to, push_to_observed,
-    pushes_samples, resolve_project, set_push_samples, set_push_samples_on,
+    pending, push, push_observed, push_to, push_to_observed, pushes_samples, set_push_samples,
+    set_push_samples_on, signed_in_to,
 };
 #[cfg(feature = "store")]
 pub use rebind::{RebindError, Rebound, rebind};
@@ -244,7 +228,7 @@ fn config_error(path: &Path, error: impl std::fmt::Display) -> RemoteError {
 const MACHINE_ID_BYTES: usize = 16;
 
 /// Whether `id` has the shape the instance accepts for a machine id: 16 to 64 letters, digits, `_` or `-`.
-fn is_machine_id(id: &str) -> bool {
+pub fn is_machine_id(id: &str) -> bool {
     (16..=64).contains(&id.len())
         && id
             .bytes()

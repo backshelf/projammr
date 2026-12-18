@@ -199,7 +199,7 @@ pub fn install_script(core: Shared) -> Answer {
         argv: vec!["script".to_string(), "install".to_string()],
     };
     let mut stderr = Vec::new();
-    let done = dit_cli::handle(run, &mut stderr, &core.remote, None, None);
+    let done = dit_cli::handle(run, &mut stderr, &core.remote);
     core.refresh_script();
     match done.code {
         0 => Ok(()),

@@ -57,6 +57,12 @@ impl RemoteSource for AppRemote {
             secrets: self.secrets.clone(),
         }))
     }
+
+    fn open(&self) -> Result<dit_core::remote::Remote, RemoteError> {
+        let config = dit_core::remote::UserConfig::load(&self.config)?;
+        let tokens = self.tokens()?;
+        dit_projammr::remote::open_remote(&config, &*tokens)
+    }
 }
 
 /// The Keychain with what it has said remembered.

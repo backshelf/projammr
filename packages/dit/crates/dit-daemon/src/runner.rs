@@ -6,10 +6,8 @@
 //! observe into [`Input`]s. Every helper thread wakes at least every 100 ms to see whether it
 //! should stop.
 //!
-//! Host-specific extensions (such as Projammr's heartbeat and render engine) plug in via
-//! [`DaemonHooks`]; [`start_core`] and [`CoreRunning`] have zero coupling to Projammr modules.
-//! For backwards compatibility with `apps/dit-app`, the Projammr adapter's [`Hub`], [`Options`],
-//! [`Running`], and [`start`] are re-exported from [`crate::projammr`].
+//! Host-specific extensions plug in via [`DaemonHooks`]; [`start_core`] and [`CoreRunning`] stay
+//! completely generic.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -32,8 +30,6 @@ use crate::queue::{Phase, Queue, QueueOptions};
 use crate::route::{Link, Router, Tracking};
 use crate::script::{ScriptEvent, ScriptServer};
 use crate::title;
-
-pub use crate::projammr::{Hub, Options, Running, start};
 
 /// Runtime options for the generic, hook-driven daemon runner ([`start_core`]).
 pub struct CoreOptions {
@@ -68,7 +64,7 @@ impl Default for CoreOptions {
 }
 
 /// Thread-safe push-queue lifecycle coordinator shared by [`CoreRunning`] methods and host adapters.
-pub(crate) struct RemoteLifecycle {
+pub struct RemoteLifecycle {
     lifecycle: Mutex<()>,
     queue: Mutex<Option<Arc<Queue>>>,
     wiring: RemoteWiring,
@@ -92,23 +88,23 @@ impl RemoteLifecycle {
         drop(queue);
     }
 
-    pub(crate) fn attach(&self, remote: Arc<Remote>) {
+    pub fn attach(&self, remote: Arc<Remote>) {
         let _guard = self.lock_lifecycle();
         self.detach_locked();
         let queue = self.wiring.build(remote);
         *self.queue() = Some(queue);
     }
 
-    pub(crate) fn detach(&self) {
+    pub fn detach(&self) {
         let _guard = self.lock_lifecycle();
         self.detach_locked();
     }
 
-    pub(crate) fn has_remote(&self) -> bool {
+    pub fn has_remote(&self) -> bool {
         self.queue().is_some()
     }
 
-    pub(crate) fn hold(&self, repo: &Path) {
+    pub fn hold(&self, repo: &Path) {
         let _guard = self.lock_lifecycle();
         self.wiring
             .held
@@ -120,7 +116,7 @@ impl RemoteLifecycle {
         }
     }
 
-    pub(crate) fn release(&self, repo: &Path) {
+    pub fn release(&self, repo: &Path) {
         let _guard = self.lock_lifecycle();
         self.wiring
             .held
@@ -132,7 +128,7 @@ impl RemoteLifecycle {
         }
     }
 
-    pub(crate) fn held(&self) -> BTreeSet<PathBuf> {
+    pub fn held(&self) -> BTreeSet<PathBuf> {
         self.wiring
             .held
             .lock()
@@ -140,13 +136,13 @@ impl RemoteLifecycle {
             .clone()
     }
 
-    pub(crate) fn push(&self, repo: &Path, phase: Phase) {
+    pub fn push(&self, repo: &Path, phase: Phase) {
         if let Some(queue) = &*self.queue() {
             queue.want(repo, phase);
         }
     }
 
-    pub(crate) fn sign_in(&self, remote: Arc<Remote>) {
+    pub fn sign_in(&self, remote: Arc<Remote>) {
         if let Some(queue) = &*self.queue() {
             queue.resume(remote);
         }
@@ -196,7 +192,7 @@ impl RemoteWiring {
 /// A running generic daemon (with any [`DaemonHooks`] implementation). Dropping it stops it cleanly.
 pub struct CoreRunning {
     inputs: Sender<Input>,
-    events: Receiver<DaemonEvent>,
+    events: Option<Receiver<DaemonEvent>>,
     fswatch: Arc<Fswatch>,
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
@@ -214,7 +210,13 @@ impl CoreRunning {
 
     /// What the daemon reports.
     pub fn events(&self) -> &Receiver<DaemonEvent> {
-        &self.events
+        self.events.as_ref().expect("events receiver already taken")
+    }
+
+    /// Takes ownership of the daemon's event receiver, e.g. to multiplex it with host-specific
+    /// extension events in a wrapper runner.
+    pub fn take_events(&mut self) -> Option<Receiver<DaemonEvent>> {
+        self.events.take()
     }
 
     /// The shared filesystem watcher.
@@ -264,7 +266,7 @@ impl CoreRunning {
     }
 
     /// Shared push-queue coordinator for adapters that serialize hub transitions across threads.
-    pub(crate) fn remote_lifecycle(&self) -> Arc<RemoteLifecycle> {
+    pub fn remote_lifecycle(&self) -> Arc<RemoteLifecycle> {
         self.remote.clone()
     }
 
@@ -450,7 +452,7 @@ pub fn start_core(
     }
     Ok(CoreRunning {
         inputs,
-        events,
+        events: Some(events),
         fswatch,
         stop,
         threads,

@@ -1250,22 +1250,9 @@ fn opening_a_remote_reads_the_configs_machine_id() {
     assert_eq!(malformed.client().machine_id(), None);
 }
 
-fn machine_view() -> (u16, String) {
-    let body = json!({
-        "id": "any",
-        "name": "Studio iMac",
-        "platform": "macOS",
-        "appVersion": "0.9.0",
-        "lastSeenAt": "2026-10-21T09:00:00.000Z",
-        "online": true,
-        "openSessionId": null,
-    });
-    (200, body.to_string())
-}
-
 #[test]
-fn a_cli_only_login_mints_the_machine_id_names_it_on_every_request_and_registers_it() {
-    let server = MockServer::start(vec![code(1800, 5), token(), session(), machine_view()]);
+fn a_cli_only_login_mints_the_machine_id_and_names_it_on_every_request() {
+    let server = MockServer::start(vec![code(1800, 5), token(), session()]);
     let config = ConfigFile::empty();
 
     login(
@@ -1284,7 +1271,7 @@ fn a_cli_only_login_mints_the_machine_id_names_it_on_every_request_and_registers
         .expect("login keeps the machine id");
     assert_eq!(id.len(), 32);
     let requests = server.requests();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 3);
     for request in requests.iter() {
         assert_eq!(
             request.header("X-Machine-Id"),
@@ -1293,17 +1280,6 @@ fn a_cli_only_login_mints_the_machine_id_names_it_on_every_request_and_registers
             request.path
         );
     }
-    assert_eq!(requests[3].method, "PUT");
-    assert_eq!(requests[3].path, format!("/api/machines/{id}"));
-    assert_eq!(
-        requests[3].header("Authorization"),
-        Some(format!("Bearer {TOKEN}").as_str())
-    );
-    assert_eq!(
-        requests[3].json()["name"],
-        json!(crate::machine::name(None))
-    );
-    assert_eq!(requests[3].json()["platform"], json!(platform()));
 }
 
 #[test]
@@ -1311,7 +1287,7 @@ fn a_second_login_keeps_the_machine_id() {
     let config = ConfigFile::empty();
     let mut ids = Vec::new();
     for _ in 0..2 {
-        let server = MockServer::start(vec![code(1800, 5), token(), session(), machine_view()]);
+        let server = MockServer::start(vec![code(1800, 5), token(), session()]);
         login(
             &config.path,
             &MemoryTokens::default(),
@@ -1325,63 +1301,6 @@ fn a_second_login_keeps_the_machine_id() {
     }
 
     assert_eq!(ids[0], ids[1]);
-}
-
-#[test]
-fn login_keeps_the_sign_in_and_returns_the_refusal_when_the_name_is_taken() {
-    let taken = json!({ "error": "That name is taken", "code": NAME_TAKEN_CODE }).to_string();
-    let server = MockServer::start(vec![code(1800, 5), token(), session(), (409, taken)]);
-    let config = ConfigFile::empty();
-    let tokens = MemoryTokens::default();
-
-    let error = login(
-        &config.path,
-        &tokens,
-        &FakeClock::new(),
-        Some(&server.url),
-        |_| {},
-        |_| {},
-    )
-    .unwrap_err();
-
-    assert!(matches!(
-        &error,
-        RemoteError::Refused { status: 409, code: Some(code), .. } if code == NAME_TAKEN_CODE
-    ));
-    assert_eq!(tokens.stored().len(), 1);
-    assert_eq!(config.load().instance.unwrap().url(), server.url);
-}
-
-#[test]
-fn login_takes_a_new_machine_id_when_the_instance_refuses_the_stored_one_to_a_new_session() {
-    let removed = "0123456789abcdef0123456789abcdef".to_string();
-    let config = ConfigFile::with(&UserConfig {
-        machine_id: Some(removed.clone()),
-        ..Default::default()
-    });
-    let server = MockServer::start(vec![
-        code(1800, 5),
-        token(),
-        session(),
-        (401, "{}".to_string()),
-        machine_view(),
-    ]);
-
-    login(
-        &config.path,
-        &MemoryTokens::default(),
-        &FakeClock::new(),
-        Some(&server.url),
-        |_| {},
-        |_| {},
-    )
-    .unwrap();
-
-    let renewed = config.load().machine_id.unwrap();
-    assert_ne!(renewed, removed);
-    let requests = server.requests();
-    assert_eq!(requests[3].path, format!("/api/machines/{removed}"));
-    assert_eq!(requests[4].path, format!("/api/machines/{renewed}"));
 }
 
 #[test]

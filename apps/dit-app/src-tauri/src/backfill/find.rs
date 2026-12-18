@@ -1,7 +1,7 @@
 //! Find: the roots the person chose and the project folders found under them, listed as the walk finds them.
 
 use dit_core::RepoList;
-use dit_daemon::backfill::{find_projects, project_facts};
+use dit_daemon::discover::{find_projects, project_facts};
 
 use super::*;
 

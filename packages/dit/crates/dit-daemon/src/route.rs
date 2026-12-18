@@ -2,7 +2,7 @@
 //!
 //! Tracks the set of active repos and the currently open set, and forwards save, commit, and repo
 //! lifecycle events to the optional push [`Queue`]. Host-specific presence / heartbeat logic lives
-//! behind [`crate::hooks::DaemonHooks`] (for example [`crate::projammr::ProjammrHooks`]).
+//! behind [`crate::hooks::DaemonHooks`].
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

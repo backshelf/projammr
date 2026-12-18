@@ -7,10 +7,7 @@ use std::time::{Duration, Instant};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
-use super::{
-    Client, Instance, Machine, Remote, RemoteError, Token, UserConfig, forget_machine_id,
-    machine_id_at, platform, register,
-};
+use super::{Client, Instance, Remote, RemoteError, Token, UserConfig, forget_machine_id};
 
 /// The client id the remote knows dit by.
 const CLIENT_ID: &str = "dit";
@@ -206,15 +203,8 @@ pub struct Logout {
 /// person the code and where to confirm it; the remote is then polled until they approve or deny it or it
 /// expires. The token goes to `tokens`, the remote to the config; the config's machine name stays as it was, so
 /// only a name someone configured is ever in it. The machine's id is made at the first sign-in and saved with the
-/// remote, sent with every request, and registered with the remote once the session is known: a
-/// machine that only ever runs the cli is a machine too. A session this sign-in
-/// replaces is ended on the remote; when that cannot be done `on_previous_session_error` is told why as soon as it is
-/// known, whatever the rest of the login comes to.
-///
-/// The sign-in stands when the remote refuses the registration, as with a name another machine of the account
-/// has; the refusal is the error returned. A registration the remote could not be asked for is left to the
-/// first request, which registers the machine. A machine the remote removed answers its id with a 401 even to a new
-/// session: the sign-in then makes the machine a new id.
+/// remote, sent with every request. A session this sign-in replaces is ended on the remote; when that cannot be done
+/// `on_previous_session_error` is told why as soon as it is known, whatever the rest of the login comes to.
 pub fn login(
     config_path: &Path,
     tokens: &dyn TokenStore,
@@ -230,8 +220,7 @@ pub fn login(
         None => config.instance.clone().ok_or(RemoteError::NoInstance)?,
     };
     let machine = config.machine();
-    let client =
-        Client::new(instance.clone(), machine.clone()).with_machine_id(Some(machine_id.clone()));
+    let client = Client::new(instance.clone(), machine.clone()).with_machine_id(Some(machine_id));
     let code = request_code(&client)?;
     on_code(&code);
     let token = poll_token(&client, &code, clock)?;
@@ -255,24 +244,6 @@ pub fn login(
     config.instance = Some(instance.clone());
     config.save(config_path)?;
     let user = user?;
-    let machine_with = |id: String| Machine {
-        id,
-        name: machine.clone(),
-        platform: platform().to_string(),
-        app_version: env!("CARGO_PKG_VERSION").to_string(),
-    };
-    let mut registration = register(&remote, &machine_with(machine_id));
-    if let Err(RemoteError::SignedOut { .. }) = registration {
-        // The session is the one just checked, so the remote refuses the id itself: the machine was removed. It
-        // registers again under a new id.
-        forget_machine_id(config_path)?;
-        let machine_id = machine_id_at(config_path)?;
-        let remote = remote.with_machine_id(Some(machine_id.clone()));
-        registration = register(&remote, &machine_with(machine_id));
-    }
-    if let Err(error @ RemoteError::Refused { .. }) = registration {
-        return Err(error);
-    }
     Ok(SignedIn {
         instance,
         machine,

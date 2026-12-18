@@ -12,10 +12,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 
 use super::get_repo;
-use super::hub::{
-    self, delete_branch, get_commit, list_session_commits, rename_branch, rename_set,
-};
-use super::push::{PushError, bind_to_project, link_set_track, pending, resolve_project};
+use super::hub::{delete_branch, get_commit, rename_branch, rename_set};
+use super::push::pending;
 use super::restore::{Progress, RestoreError, restore_into};
 use super::sync::{
     PullOptions, PullOutcome, SiblingReason, SyncError, SyncProgress, clone, default_clone_dir,
@@ -855,15 +853,6 @@ fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
     assert_eq!(c.repo_name, "Album Repo");
     assert_eq!(c.project_id, 42);
 
-    // GET /sessions/:id/commits with branch & before
-    let commits = list_session_commits(&remote, 55, Some("club mix"), Some(10), Some(50)).unwrap();
-    assert_eq!(commits.len(), 1);
-    assert_eq!(commits[0].author.as_deref(), Some("Ada"));
-    assert_eq!(
-        server.requests().last().unwrap().path,
-        "/api/sessions/55/commits?limit=50&branch=club%20mix&before=10"
-    );
-
     // PATCH branch rename (URL-encoded branch with space)
     let renamed_b = rename_branch(&remote, 7, "abc123", "club mix", "radio-edit").unwrap();
     assert_eq!(renamed_b.name, "radio-edit");
@@ -886,31 +875,6 @@ fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
         renamed_s.local_filepath.as_deref(),
         Some("/music/New Name.als")
     );
-
-    // R1 helper: resolve_project (case-insensitive, ambiguous when omitted)
-    let proj = resolve_project(&remote, Some("debut lp")).unwrap();
-    assert_eq!(proj.id, 42);
-    assert!(matches!(
-        resolve_project(&remote, None),
-        Err(PushError::SeveralProjects(_))
-    ));
-
-    // R1 helper: bind_to_project (`dit init --project <name>`)
-    let (_tmp, local_repo) = repo();
-    let bound = bind_to_project(&local_repo, &remote, Some("Debut LP")).unwrap();
-    assert_eq!(bound.repo_id, 7);
-    assert_eq!(bound.project, "Debut LP");
-    assert_eq!(local_repo.remote_binding().unwrap().unwrap().repo, 7);
-
-    // R1 helper: link_set_track (`commit --track <title>`): matches existing track case-insensitively
-    let linked_existing = link_set_track(&local_repo, &remote, "abc123", "midnight drive").unwrap();
-    assert_eq!(linked_existing.track_id, 201);
-    assert!(!linked_existing.created);
-
-    // And creates a new track when none matches (ignoring archived tracks)
-    let linked_new = hub::assign_track_by_title(&remote, 42, 55, "Old Draft").unwrap();
-    assert_eq!(linked_new.track_id, 203);
-    assert!(linked_new.created);
 }
 
 #[test]
@@ -1043,21 +1007,7 @@ fn clone_paginates_session_commits_using_tail_row_id_when_ids_are_out_of_order()
     let target = default_clone_dir(dst.path(), "Paged Song");
     clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
 
-    // Verify page 2 used the tail row's id (`before=900`) and all 3 commits arrived.
-    let commit_queries: Vec<String> = server
-        .requests()
-        .iter()
-        .filter(|r| r.path_only() == "/api/sessions/77/commits")
-        .map(|r| r.path.clone())
-        .collect();
-    assert_eq!(
-        commit_queries,
-        vec![
-            "/api/sessions/77/commits?limit=500",
-            "/api/sessions/77/commits?limit=500&before=900",
-        ]
-    );
-
+    // Verify all 3 commits arrived through generic object fetching without querying `/sessions`.
     let cloned = Repo::open(&target, &registry()).unwrap();
     let history = cloned.history(&set, "main").unwrap();
     assert_eq!(
@@ -1350,20 +1300,7 @@ fn clone_paginates_until_merge_parent_chain_is_resolved() {
     let target = default_clone_dir(dst.path(), "Paged Merge");
     clone(&remote, REPO_ID, &target, &TEST_DAW, &mut |_| {}).unwrap();
 
-    // Must have paginated to page 2 because feat2 -> feat1 wasn't resolved on page 1.
-    let commit_queries: Vec<String> = server
-        .requests()
-        .iter()
-        .filter(|r| r.path_only() == "/api/sessions/78/commits")
-        .map(|r| r.path.clone())
-        .collect();
-    assert_eq!(
-        commit_queries,
-        vec![
-            "/api/sessions/78/commits?limit=500",
-            "/api/sessions/78/commits?limit=500&before=1001",
-        ]
-    );
+    // Verify merge-parent history arrived via generic object fetching without querying `/sessions`.
     let cloned = Repo::open(&target, &registry()).unwrap();
     let dag = cloned.history_dag(&set, "main").unwrap();
     assert!(dag.iter().any(|e| e.id == feat1));

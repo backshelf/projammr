@@ -6,15 +6,14 @@
 //! anything is persisted, and walks commit lineages and save trees in minimal
 //! layered rounds.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 use thiserror::Error;
 
+use super::RemoteError;
 use super::backend::Remote as RemoteBackend;
-use super::hub;
 use super::pack::MAX_OBJECT_BYTES;
-use super::{Remote, RemoteError};
 use crate::repo::{Commit, Save};
 use crate::store::{
     ObjectId, ObjectKind, ObjectRead, Store, StoreError, decode_chunked, read_tree_object,
@@ -31,13 +30,6 @@ pub(super) const OBJECTS_MISSING_CODE: &str = "objects_missing";
 
 /// Bytes before each frame: 32-byte id, 1-byte kind, 4-byte LE frame length.
 const RECORD_HEADER: usize = 32 + 1 + 4;
-
-/// Rows requested per `GET /sessions/:id/commits` page.
-const HISTORY_PAGE: usize = 500;
-
-/// Maximum pages walked for one session's commit list, guarding against a
-/// malformed server repeating the same cursor.
-const MAX_HISTORY_PAGES: usize = 100;
 
 /// An object decoded from a fetch answer: its kind and raw uncompressed body.
 pub type Object = (ObjectKind, Vec<u8>);
@@ -390,146 +382,6 @@ impl<'a> ObjectFetcher<'a> {
             .copied()
             .collect()
     }
-}
-
-/// Queries `GET /sessions/:id/commits` (paginating via `before` when full
-/// pages come back) and walks ancestor links (both `parent` and
-/// `merge_parent`) from `tips` back to commits already present in `store`.
-pub(super) fn learn_http_ancestors(
-    remote: &Remote,
-    session_id: i64,
-    tips: &[ObjectId],
-    store: Option<&Store>,
-) -> Result<Vec<(ObjectId, Option<ObjectId>)>, FetchError> {
-    let mut by_hash: HashMap<ObjectId, CommitAncestry> = HashMap::new();
-    let mut before: Option<i64> = None;
-    for _ in 0..MAX_HISTORY_PAGES {
-        let rows = hub::list_session_commits(remote, session_id, None, before, Some(HISTORY_PAGE))?;
-        let count = rows.len();
-        let last_id = rows.last().map(|row| row.id);
-        for row in rows {
-            if let Ok(id) = row.hash.parse() {
-                let parent = row.parent_hash.as_deref().and_then(|p| p.parse().ok());
-                let merge_parent = row
-                    .merge_parent_hash
-                    .as_deref()
-                    .and_then(|p| p.parse().ok());
-                let save = row.save_hash.as_deref().and_then(|s| s.parse().ok());
-                by_hash.insert(
-                    id,
-                    CommitAncestry {
-                        parent,
-                        merge_parent,
-                        save,
-                    },
-                );
-            }
-        }
-        if count < HISTORY_PAGE {
-            break;
-        }
-        let Some(next_before) = last_id else {
-            break;
-        };
-        if before == Some(next_before) {
-            break;
-        }
-        before = Some(next_before);
-        // Stop paginating once every tip's DAG reaches root or stored commits.
-        if all_tips_resolved(tips, &by_hash, store) {
-            break;
-        }
-    }
-
-    // Iterative 3-color DFS over the DAG so merge diamonds are visited once
-    // without false-positive cycle errors while true cycles are rejected.
-    let mut out = Vec::new();
-    let mut emitted = HashSet::new();
-    let mut in_stack = HashSet::new();
-    let mut done = HashSet::new();
-    let mut stack: Vec<(ObjectId, bool)> = Vec::new();
-    for &tip in tips {
-        if done.contains(&tip) || store.is_some_and(|s| s.contains(&tip)) {
-            continue;
-        }
-        stack.push((tip, false));
-        while let Some((node, exiting)) = stack.pop() {
-            if exiting {
-                in_stack.remove(&node);
-                done.insert(node);
-                continue;
-            }
-            if done.contains(&node) {
-                continue;
-            }
-            if !in_stack.insert(node) {
-                return Err(FetchError::BadAnswer(
-                    "commit history contains a cycle".to_string(),
-                ));
-            }
-            stack.push((node, true));
-            let Some(info) = by_hash.get(&node) else {
-                continue;
-            };
-            if emitted.insert(node) {
-                out.push((node, info.save));
-            }
-            for parent in info.parent.into_iter().chain(info.merge_parent) {
-                if in_stack.contains(&parent) {
-                    return Err(FetchError::BadAnswer(
-                        "commit history contains a cycle".to_string(),
-                    ));
-                }
-                if done.contains(&parent) || store.is_some_and(|s| s.contains(&parent)) {
-                    continue;
-                }
-                if by_hash.contains_key(&parent) {
-                    stack.push((parent, false));
-                } else {
-                    if emitted.insert(parent) {
-                        out.push((parent, None));
-                    }
-                    done.insert(parent);
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
-#[derive(Debug, Clone, Copy)]
-struct CommitAncestry {
-    parent: Option<ObjectId>,
-    merge_parent: Option<ObjectId>,
-    save: Option<ObjectId>,
-}
-
-fn all_tips_resolved(
-    tips: &[ObjectId],
-    by_hash: &HashMap<ObjectId, CommitAncestry>,
-    store: Option<&Store>,
-) -> bool {
-    let mut visited = HashSet::new();
-    let mut queue: VecDeque<ObjectId> = tips.iter().copied().collect();
-    while let Some(at) = queue.pop_front() {
-        if !visited.insert(at) {
-            continue;
-        }
-        if store.is_some_and(|s| s.contains(&at)) {
-            continue;
-        }
-        match by_hash.get(&at) {
-            Some(info) => {
-                for parent in info.parent.into_iter().chain(info.merge_parent) {
-                    if !visited.contains(&parent) {
-                        queue.push_back(parent);
-                    }
-                }
-            }
-            None => return false,
-        }
-    }
-    true
 }
 
 /// The hashes named in a `409 objects_missing` error's `details.hashes`.

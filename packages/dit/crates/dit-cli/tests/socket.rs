@@ -117,7 +117,7 @@ impl RemoteSource for App {
 impl Handler for App {
     fn run(&self, run: Run, stderr: &mut dyn Write) -> Done {
         self.runs.fetch_add(1, Ordering::SeqCst);
-        dit_cli::handle(run, stderr, self, None, None)
+        dit_cli::handle(run, stderr, self)
     }
 
     fn show_panel(&self) {}

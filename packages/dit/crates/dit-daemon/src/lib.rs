@@ -6,9 +6,6 @@
 //! a worker thread beside the filesystem watcher, DAW script listener, pollers, and generic push
 //! queue using any [`hooks::DaemonHooks`] implementation (defaulting to [`hooks::NoopHooks`] for
 //! headless use in `ditd`).
-//!
-//! Projammr-specific services ([`beat`], [`renders`], [`bar`], and the hub-binding half of
-//! [`backfill`]) are isolated behind the [`projammr`] adapter layer (`ProjammrHooks`).
 
 pub mod backoff;
 pub mod catchup;
@@ -20,7 +17,7 @@ pub mod exclude;
 pub mod fswatch;
 pub mod headless;
 pub mod hooks;
-mod jsonfile;
+pub mod jsonfile;
 pub mod openset;
 pub mod queue;
 pub mod rename;
@@ -30,14 +27,6 @@ pub mod script;
 pub mod segments;
 pub mod settle;
 pub mod title;
-
-// Projammr host adapter layer (kept compiling here for `apps/dit-app` and `dit-cli`, ready to
-// move verbatim into `dit-projammr` in Stage B).
-pub mod backfill;
-pub mod bar;
-pub mod beat;
-pub mod projammr;
-pub mod renders;
 
 #[cfg(test)]
 mod test_support;
@@ -51,7 +40,6 @@ pub use hooks::{
     RenderFound, SaveEvent,
 };
 pub use rename::RenameProposal;
-pub use renders::{RenderEvent, RenderState};
 pub use runner::{CoreOptions, CoreRunning, start_core};
 
 /// Milliseconds since the epoch. Injected so tests own the time.

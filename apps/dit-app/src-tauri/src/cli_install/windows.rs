@@ -49,6 +49,10 @@ pub fn install(sidecar: &Path) -> Result<(), String> {
         .parent()
         .ok_or_else(|| "Could not determine dit CLI folder.".to_string())?;
     install_binary(sidecar, &dest)?;
+    let projammr_sidecar = sidecar.with_file_name("dit-projammr.exe");
+    if projammr_sidecar.is_file() {
+        install_binary(&projammr_sidecar, &bin_dir.join("dit-projammr.exe"))?;
+    }
     ensure_user_path_contains(bin_dir)?;
     Ok(())
 }

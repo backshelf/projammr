@@ -16,20 +16,21 @@ package.json            @workspace/dit: build, typecheck, lint, test, format scr
 scripts/lint.ts         cargo fmt --check, cargo clippy --workspace --all-targets -- -D warnings, then eslint
 scripts/build-wasm.ts   builds pkg/dit.wasm (see "Loader and build")
 src/                    the Bun host for dit.wasm (`@workspace/dit/wasm`)
-crates/dit-core/        the DAW-agnostic core
+crates/dit-core/        the DAW-agnostic core (`Remote` trait, `HttpRemote`, `FolderRemote`, generic store/repo/sync)
 crates/dit-daw-ableton/ the Ableton Live module; depends on dit-core by path
 crates/dit-daws/        the DAW registry, the contract suite and the real-set sweep
-crates/dit-cli/         the `dit` library and binary
-crates/dit-ipc/         the local socket between `dit` and the dit app
-crates/dit-daemon/      the generic daemon core (`DaemonHooks`, `discover`, `runner::start_core`), headless `ditd` binary, and the `projammr` adapter layer
+crates/dit-cli/         the generic `dit` library and binary (plus git-style external subcommand dispatch)
+crates/dit-ipc/         the local socket between `dit` and the dit app / `ditd`
+crates/dit-daemon/      the generic daemon core (`DaemonHooks`, `discover`, `runner::start_core`) and headless `ditd` binary
 crates/dit-wasm/        dit.wasm
 crates/dit-conformance/ black-box HTTP hub protocol conformance runner (`dit-conformance`)
+crates/dit-projammr/    Projammr-specific library + `dit-projammr` binary (AGPL-3.0-only: hub binding, adopt, beat, renders, comments, cover, hub backfill)
 docs/protocol.md        normative object, pack, folder-remote, HTTP hub, and `dit-ipc` protocol spec
 ```
 
-The dit app, `apps/dit-app`, is outside this workspace and depends on these crates by path ("The app").
+The dit app, `apps/dit-app`, is outside this workspace and depends on these crates by path (including `dit-projammr`, and hosts `bar.rs` in `apps/dit-app/src-tauri/src/bar.rs`).
 
-Crates inherit `version`, `edition` and `license` with `.workspace = true` and set `publish = false`.
+The 8 generic dit crates inherit `version`, `edition` and `license` (`Apache-2.0`) with `.workspace = true` and set `publish = false`. `dit-projammr` explicitly sets `license = "AGPL-3.0-only"` (never `license.workspace = true`) and depends one-way on the generic crates; boundary tests in `dit-core/tests/boundary.rs` and `dit-daemon/tests/boundary.rs` enforce that zero Projammr routes or branding leak back into generic crates.
 
 ## Crates
 
@@ -64,9 +65,7 @@ feature pulls in C code the wasm build must not reach.
 - `fingerprint.rs`: `file_fingerprint`, the retired scanner's `<size>:<sha1 of the first and last 64 KiB>` match string (see
   "The repo"'s "The match fingerprint"); behind `store` or `remote`.
 - `repo/`: `Repo`, `.dit/` and recording saves, behind the `store` feature (see "The repo").
-- `remote/`: the user config, the HTTP client, the token store and the device grant, behind the `remote` feature
-  (see "Signing in"). `store` and `remote` are both default features; the wasm build and the DAW crates turn both
-  off with `default-features = false`.
+- `remote/`: the `Remote` transport trait, `HttpRemote`, `FolderRemote` (bare folder remotes via `dit remote add <path>`), the user config, the generic HTTP client (`RefusalHandler` retry hook), the token store, OAuth 2.0 device grant, pack/push/fetch/sync/restore/rebind, behind the `remote` feature (see "Signing in"). `store` and `remote` are both default features; the wasm build and the DAW crates turn both off with `default-features = false`. Zero Projammr-specific endpoints (`/projects`, `/tracks`, `/collections`, `/sessions`, `/me/projects`, `/images`, `/covers`, `/comments`, `/renders`, `/machines`) live in `dit-core` (enforced by `dit-core/tests/boundary.rs`).
 
 **`dit-daw-ableton`** has `Ableton`, the `Daw` for `als` sets (managed subfolders `Samples`, `Backup`, `Freeze`,
 `Recorded`, `Ableton Project Info`) (see "The Ableton module").
@@ -74,26 +73,41 @@ feature pulls in C code the wasm build must not reach.
 **`dit-daws`** holds `registry()`, the one place the DAW modules are listed, and the contract suite and sweep
 (see "Adding a DAW").
 
-**`dit-cli`** is the `dit` command line as a library (`lib.rs`) with a thin `main.rs`, over `dit-core`,
-`dit-daws`, `dit-ipc` and `dit-daemon` (for `dit renders`: the ledger, the upload driver and the card; see "The cli"
-and "Renders").
+**`dit-cli`** is the generic `dit` command line as a library (`lib.rs`) with a thin `main.rs`, over `dit-core`,
+`dit-daws`, `dit-ipc` and `dit-daemon` (for generic folder-discovery `dit backfill [--in <ROOT>...]`). It implements
+git-style external subcommand dispatch (`external.rs`): `dit <foo> [args...]` resolves `dit-<foo>` (`.exe` on Windows)
+next to the running `dit` binary or on `PATH`, execs it passing arguments (and leading `--json`) through, and returns
+its exit code.
 
 **`dit-ipc`** is the socket protocol, its client and its server skeleton (see "The local socket"); it depends on
 nothing else in the workspace.
 
-**`dit-daemon`** holds the generic daemon core, the headless `ditd` binary (`src/bin/ditd.rs`, `src/headless.rs`), and
-the `projammr` adapter layer, written so tests drive it with no Live, screen or network: the daemon state machine
-(`daemon.rs`), lifecycle hooks (`hooks.rs`: `DaemonHooks`, `NoopHooks`, `HookContext`, `SaveEvent`, `CommitEvent`,
-`RenderFound`, `HeartbeatTick`), the watcher, settle rules, catch-up, checkpoints, the segment tracker, the script
-listener, the window list, the open-set chain, generic folder discovery (`discover.rs`), shared exclusion and backoff
-helpers (`exclude.rs`, `backoff.rs`), the generic push queue (`queue.rs`), and the hook-driven runner
-(`runner::start_core` / `CoreRunning`). Projammr-specific services — the machine beat (`beat.rs`), the render engine
-(`renders/`), the menu bar readout (`bar.rs`), and the hub-binding half of backfill (`backfill/hub/`) — sit behind the
-`projammr` adapter (`projammr/mod.rs`: `ProjammrHooks` implementing `DaemonHooks`, plus `runner::{Hub, Options, Running,
-start}` compatibility exports). `ditd` runs `start_core` with `NoopHooks`, optional stored-remote push queue, and a
-local `dit-ipc` server (`daemon status|add|push|stop`, `init`) with no window or Projammr extensions. `dit-daemon`
-depends on `dit-core`, `dit-daws`, `dit-ipc`, `clap`, `dirs`, `notify`, `lofty`, `sha2` and `strsim`, plus
-`core-graphics` and `core-foundation` on macOS, `libc` on Unix, and `windows-sys` on Windows.
+**`dit-daemon`** holds the generic daemon core and the headless `ditd` binary (`src/bin/ditd.rs`, `src/headless.rs`),
+written so tests drive it with no Live, screen or network: the daemon state machine (`daemon.rs`), lifecycle hooks
+(`hooks.rs`: `DaemonHooks`, `NoopHooks`, `HookContext`, `SaveEvent`, `CommitEvent`, `RenderFound`, `HeartbeatTick`),
+the watcher, settle rules, catch-up, checkpoints, the segment tracker, the script listener, the window list, the
+open-set chain, generic folder discovery (`discover.rs`), shared exclusion and backoff helpers (`exclude.rs`,
+`backoff.rs`), atomic JSON file helpers (`jsonfile.rs`), the generic push queue (`queue.rs`), and the hook-driven
+runner (`runner::start_core` / `CoreRunning` / `RemoteLifecycle`). `ditd` runs `start_core` with `NoopHooks`,
+optional stored-remote push queue, and a local `dit-ipc` server (`daemon status|add|push|stop`, `init`) with no window
+or Projammr extensions. `dit-daemon` depends on `dit-core`, `dit-daws`, `dit-ipc`, `clap`, `dirs`, and `notify`, plus
+`core-graphics` and `core-foundation` on macOS, `libc` on Unix, and `windows-sys` on Windows. Zero Projammr routes or
+imports live in `dit-daemon` (enforced by `dit-daemon/tests/boundary.rs`).
+
+**`dit-projammr`** (explicitly `AGPL-3.0-only`, one-way dependency on `dit-core`, `dit-daws`, `dit-daemon`, `dit-ipc`,
+`dit-cli`) holds all Projammr-specific Rust code as a library plus the `dit-projammr` binary (invoked directly or via
+`dit projammr <cmd>`):
+- `remote/`: Projammr hub endpoints (`/me/projects`, `/projects/:id/repos`, `/projects/:id/tracks/summary`, `/tracks`,
+  `/sessions/:id`), project resolution/binding (`resolve_project`, `bind_to_project`, `link_set_track`,
+  `push_to_project`), set adoption (`adopt.rs`), cover upload (`cover.rs`), and machine registration/heartbeat
+  (`machines.rs`, `attach_machine_registration` wired onto `dit-core`'s `RefusalHandler`).
+- `daemon/`: `ProjammrHooks` implementing `dit_daemon::DaemonHooks`, `ProjammrEvent`, `beat.rs` (presence heartbeat),
+  `renders/` (whole-home bounce watcher, ledger, scoring, upload driver, rejections), and `backfill/` (hub-binding
+  backfill proposal, storage check, driver, and state).
+- `cli/`: Projammr subcommands (`adopt`, `link-track`, `push --project`, `comments`, `cover`, `renders`, hub-binding
+  `backfill`), plus `is_projammr_command` / `handle` for `apps/dit-app`'s IPC router. The menu bar readout (`bar.rs`)
+  lives in `apps/dit-app/src-tauri/src/bar.rs`, and `apps/dit-app/src-tauri/build.rs` bundles both `dit` and
+  `dit-projammr` sidecars.
 
 **`dit-wasm`** is the `cdylib` (and `rlib`, for native tests) behind `dit.wasm`: `dit-core` and `dit-daws` with
 default features off, so no C code (see "The wasm module").

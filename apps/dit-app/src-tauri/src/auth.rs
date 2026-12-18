@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use dit_core::remote::{
-    Remote, RemoteError, TokenStore, UserConfig, forget_machine_id, machine_id_at, remove_machine,
+    Remote, RemoteError, TokenStore, UserConfig, forget_machine_id, machine_id_at,
 };
+use dit_projammr::remote::remove_machine;
 
 use crate::snapshot::{Auth, AuthState};
 

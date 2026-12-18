@@ -35,7 +35,7 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
-    "externalBin": ["binaries/dit"],
+    "externalBin": ["binaries/dit", "binaries/dit-projammr"],
     "macOS": {
       "minimumSystemVersion": "14.0",
       "signingIdentity": "-"

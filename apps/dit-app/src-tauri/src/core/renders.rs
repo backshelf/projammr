@@ -2,9 +2,9 @@
 //! and the notification in step with what it says, and the decisions the panel sends back ("Add as version", the
 //! turn-downs, and taking a remembered turn-down away).
 
-use dit_daemon::renders::ledger::Ledger;
-use dit_daemon::renders::rejections;
-use dit_daemon::renders::{RenderEvent, RenderState};
+use dit_projammr::daemon::renders::ledger::Ledger;
+use dit_projammr::daemon::renders::rejections;
+use dit_projammr::daemon::renders::{RenderEvent, RenderState};
 use serde::Deserialize;
 
 use super::*;

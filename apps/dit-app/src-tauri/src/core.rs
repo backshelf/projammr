@@ -14,15 +14,16 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use dit_cli::RemoteSource;
-use dit_core::remote::{self, DeviceCode, Instance, Machine, RemoteError, UserConfig};
+use dit_core::remote::{self, DeviceCode, Instance, RemoteError, UserConfig};
 use dit_core::{Registry, RepoList, ScriptKit};
 use dit_daemon::event::{DaemonEvent, Input};
 use dit_daemon::queue::{Phase, PushEvent};
-use dit_daemon::renders::ledger::Ledger;
-use dit_daemon::renders::{RenderControl, RenderOptions};
-use dit_daemon::runner::{Hub, Options, Running, start};
 use dit_daemon::{Config, SystemClock};
 use dit_ipc::{Run, Serving};
+use dit_projammr::daemon::renders::ledger::Ledger;
+use dit_projammr::daemon::renders::{RenderControl, RenderOptions};
+use dit_projammr::daemon::{Hub, Options, ProjammrEvent, Running, start};
+use dit_projammr::remote::Machine;
 use tauri::{AppHandle, Emitter};
 
 use crate::auth::{auth_after, failure_line, forget_sign_in};
@@ -551,7 +552,7 @@ impl Core {
             remote::machine_id_at(&self.paths.config).map(|id| Machine {
                 id,
                 name,
-                platform: remote::platform().to_string(),
+                platform: dit_projammr::remote::platform().to_string(),
                 app_version: self.app_version.clone(),
             })
         });
@@ -645,34 +646,40 @@ impl Core {
         let mut refreshed = Instant::now();
         while !stop.load(Ordering::SeqCst) {
             match running.events().recv_timeout(Duration::from_millis(250)) {
-                Ok(DaemonEvent::Adopted { folder }) => {
+                Ok(ProjammrEvent::Daemon(DaemonEvent::Adopted { folder })) => {
                     // Clean up any unclaimed project binding if adoption ended without `RepoTracked`.
                     lock(&self.binds).remove(&folder);
                     self.with_reducer(|reducer| reducer.finish_adopting(&folder));
                 }
-                Ok(DaemonEvent::Launched) => self.launched(),
+                Ok(ProjammrEvent::Daemon(DaemonEvent::Launched)) => self.launched(),
                 Ok(event) => {
                     let needs_projects = self.with_reducer(|reducer| {
-                        reducer.apply(&event);
+                        reducer.apply_projammr(&event);
                         reducer.needs_projects()
                     });
                     match &event {
-                        DaemonEvent::AdoptOffer { folder, .. } => {
+                        ProjammrEvent::Daemon(DaemonEvent::AdoptOffer { folder, .. }) => {
                             self.offer_projects(folder.clone())
                         }
-                        DaemonEvent::RepoTracked { repo } => self.bind_if_chosen(repo),
-                        DaemonEvent::Render(card) => self.render_changed(card),
-                        DaemonEvent::Push(_) if needs_projects => self.learn_repo_projects(),
-                        DaemonEvent::RejectionsSynced => self.publish_remembered(),
-                        DaemonEvent::SignedOut { .. } => art::clear_cache(),
+                        ProjammrEvent::Daemon(DaemonEvent::RepoTracked { repo }) => {
+                            self.bind_if_chosen(repo)
+                        }
+                        ProjammrEvent::Render(card) => self.render_changed(card),
+                        ProjammrEvent::Daemon(DaemonEvent::Push(_)) if needs_projects => {
+                            self.learn_repo_projects()
+                        }
+                        ProjammrEvent::RejectionsSynced => self.publish_remembered(),
+                        ProjammrEvent::Daemon(DaemonEvent::SignedOut { .. }) => art::clear_cache(),
                         _ => {}
                     }
                     // What the hub says of the open set changes with the set, a commit and a push.
                     if matches!(
                         event,
-                        DaemonEvent::OpenSet(_)
-                            | DaemonEvent::Committed { .. }
-                            | DaemonEvent::Push(PushEvent::Pushed { .. })
+                        ProjammrEvent::Daemon(
+                            DaemonEvent::OpenSet(_)
+                                | DaemonEvent::Committed { .. }
+                                | DaemonEvent::Push(PushEvent::Pushed { .. })
+                        )
                     ) {
                         self.learn_set();
                     }
@@ -785,21 +792,25 @@ impl Core {
     ) -> dit_ipc::Done {
         let verb = run.argv.iter().find(|arg| !arg.starts_with('-')).cloned();
         let cwd = run.cwd.clone();
-        let control = self.render_control();
-        let backfill: &dyn dit_daemon::backfill::BackfillControl = self.backfill.as_ref();
-        let open_set_path = || {
-            self.snapshot()
-                .open
-                .map(|open| std::path::PathBuf::from(open.path))
+        let done = if dit_projammr::cli::is_projammr_command(&run.argv) {
+            let control = self.render_control();
+            let backfill: &dyn dit_projammr::daemon::backfill::BackfillControl =
+                self.backfill.as_ref();
+            dit_projammr::cli::handle(
+                run,
+                stderr,
+                &self.remote,
+                control.as_deref(),
+                Some(backfill),
+            )
+        } else {
+            let open_set_path = || {
+                self.snapshot()
+                    .open
+                    .map(|open| std::path::PathBuf::from(open.path))
+            };
+            dit_cli::handle_with_open_set(run, stderr, &self.remote, Some(&open_set_path))
         };
-        let done = dit_cli::handle_with_open_set(
-            run,
-            stderr,
-            &self.remote,
-            control.as_deref(),
-            Some(backfill),
-            Some(&open_set_path),
-        );
         match verb.as_deref() {
             Some("login" | "logout") => self.reconcile(),
             Some("init") if done.code == 0 => {
@@ -877,7 +888,7 @@ impl Core {
 
     fn log_in(&self, host: Option<&str>, attempt: u64) -> Result<(), RemoteError> {
         let tokens = self.remote.tokens()?;
-        remote::login(
+        dit_projammr::remote::login(
             &self.paths.config,
             tokens.as_ref(),
             &remote::SystemClock,
@@ -1103,7 +1114,7 @@ mod tests {
                 .events()
                 .recv_timeout(Duration::from_secs(30))
                 .expect("the daemon emits Launched");
-            if matches!(event, DaemonEvent::Launched) {
+            if matches!(event, ProjammrEvent::Daemon(DaemonEvent::Launched)) {
                 break;
             }
             before.push(event);
@@ -1111,18 +1122,19 @@ mod tests {
         running.stop();
 
         assert!(
-            before
-                .iter()
-                .any(|event| matches!(event, DaemonEvent::RepoTracked { .. })),
+            before.iter().any(|event| matches!(
+                event,
+                ProjammrEvent::Daemon(DaemonEvent::RepoTracked { .. })
+            )),
             "the repo was tracked before Launched"
         );
         assert!(
             before.iter().any(|event| matches!(
                 event,
-                DaemonEvent::SaveRecorded {
+                ProjammrEvent::Daemon(DaemonEvent::SaveRecorded {
                     origin: dit_daemon::event::Origin::CatchUp,
                     ..
-                }
+                })
             )),
             "its catch-up save was recorded before Launched"
         );
@@ -1176,20 +1188,20 @@ mod tests {
                 .events()
                 .recv_timeout(Duration::from_secs(30))
                 .expect("the daemon emits Adopted");
-            if let DaemonEvent::Adopted { folder } = &event {
+            if let ProjammrEvent::Daemon(DaemonEvent::Adopted { folder }) = &event {
                 assert_eq!(folder, &tracked);
                 break;
             }
             if matches!(
                 &event,
-                DaemonEvent::SaveRecorded {
+                ProjammrEvent::Daemon(DaemonEvent::SaveRecorded {
                     origin: dit_daemon::event::Origin::Adopt,
                     ..
-                }
+                })
             ) {
                 landed += 1;
             }
-            reducer.apply(&event);
+            reducer.apply_projammr(&event);
         }
         running.stop();
 

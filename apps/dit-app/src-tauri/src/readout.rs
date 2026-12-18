@@ -444,7 +444,7 @@ impl Readout for RepoReadout {
     }
 
     fn duration_ms(&self, file: &Path) -> Option<u64> {
-        dit_daemon::renders::probe::probe(file).duration_ms
+        dit_projammr::daemon::renders::probe::probe(file).duration_ms
     }
 
     fn folder(&self, folder: &Path) -> FolderFacts {
@@ -459,7 +459,7 @@ impl Readout for RepoReadout {
             .collect();
         FolderFacts {
             sets,
-            synced_by: dit_daemon::backfill::synced_by(folder).map(str::to_string),
+            synced_by: dit_daemon::discover::synced_by(folder).map(str::to_string),
         }
     }
 }

@@ -6,9 +6,8 @@
 use std::path::Path;
 
 use dit_core::Registry;
-use dit_daemon::renders::ledger::{Ledger, ProposalState};
-use dit_daemon::renders::{EXCLUDED_NAMES, RenderFile};
-use dit_daemon::{RenderEvent, RenderState};
+use dit_projammr::daemon::renders::ledger::{Ledger, ProposalState};
+use dit_projammr::daemon::renders::{EXCLUDED_NAMES, RenderEvent, RenderFile, RenderState};
 
 use crate::snapshot::RememberedFile;
 
@@ -171,8 +170,8 @@ impl Announced {
 mod tests {
     use std::path::PathBuf;
 
-    use dit_daemon::renders::ledger::ProposalFile;
-    use dit_daemon::renders::rules::Exclusions;
+    use dit_projammr::daemon::renders::ledger::ProposalFile;
+    use dit_projammr::daemon::renders::rules::Exclusions;
 
     use super::*;
 

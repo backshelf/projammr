@@ -10,7 +10,7 @@ use super::pack::{packs, save_objects};
 use super::push::{Batching, push_batched};
 use super::test_support::*;
 use super::{
-    Bound, BranchPush, Client, Instance, Pending, PushError, PushOptions, PushProgress, PushReport,
+    BranchPush, Client, Instance, Pending, PushError, PushOptions, PushProgress, PushReport,
     Remote, RemoteError, Token, pending, push, push_observed,
 };
 use crate::repo::test_support::*;
@@ -156,24 +156,16 @@ fn paths(server: &MockServer) -> Vec<String> {
         .collect()
 }
 
-fn projects(names: &[&str]) -> (u16, String) {
-    let projects = names
-        .iter()
-        .enumerate()
-        .map(|(at, name)| json!({ "id": at + 1, "name": name, "trackCount": 0 }))
-        .collect::<Vec<_>>();
-    ok(json!(projects))
-}
-
-fn for_project(project: &str) -> PushOptions {
-    PushOptions {
-        project: Some(project.to_string()),
-        ..Default::default()
-    }
+fn bind_repo(repo: &Repo, server: &MockServer, repo_id: i64) {
+    repo.bind_remote(&RemoteBinding {
+        instance: server.url.clone(),
+        repo: repo_id,
+    })
+    .unwrap();
 }
 
 #[test]
-fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
+fn a_first_push_adopts_the_set_and_sends_the_saves_objects_and_commit() {
     let (_root, repo) = repo();
     let save = save_main(&repo, &xml(1, 2, "first"));
     let set = set_id(&repo);
@@ -183,8 +175,6 @@ fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
     let pack = packs_of(&repo, &objects, max_bytes);
     assert_eq!(pack.len(), 1);
     let server = MockServer::start(vec![
-        projects(&["Album"]),
-        (201, json!({ "id": REPO_ID, "sets": [] }).to_string()),
         repo_state(),
         (201, json!({ "ditSetId": set, "sessionId": 11 }).to_string()),
         ok(json!({ "saved": 1 })),
@@ -195,14 +185,13 @@ fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
         missing(&[]),
         ok(json!({ "inserted": 1 })),
     ]);
+    bind_repo(&repo, &server, REPO_ID);
 
     let report = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
 
     assert_eq!(
         paths(&server),
         [
-            "GET /api/me/projects",
-            "POST /api/projects/1/repos",
             "GET /api/repos/3",
             "POST /api/repos/3/sets",
             "POST /api/repos/3/saves",
@@ -217,13 +206,6 @@ fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
     assert_eq!(
         body(&server, 1),
         json!({
-            "name": "Song Project",
-            "localPath": repo.root().to_string_lossy(),
-        })
-    );
-    assert_eq!(
-        body(&server, 3),
-        json!({
             "ditSetId": set,
             "fileName": "Song.tset",
             "localPath": repo.root().to_string_lossy(),
@@ -231,7 +213,7 @@ fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
         })
     );
     let recorded = repo.read_save(&save).unwrap();
-    let saves = body(&server, 4);
+    let saves = body(&server, 2);
     assert_eq!(saves["ditSetId"], json!(set));
     assert_eq!(saves["branch"], json!("main"));
     assert_eq!(saves["localPath"], json!(repo.root().to_string_lossy()));
@@ -255,20 +237,20 @@ fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
         }])
     );
     assert_eq!(
-        body(&server, 5),
+        body(&server, 3),
         json!({ "hashes": hexes(&ids_of(&objects)) })
     );
     {
         let requests = server.requests();
         assert_eq!(
-            requests[7].header("content-type"),
+            requests[5].header("content-type"),
             Some("application/octet-stream")
         );
-        assert_eq!(requests[7].body, pack[0]);
+        assert_eq!(requests[5].body, pack[0]);
     }
     let made = repo.read_commit(&commit).unwrap();
     assert_eq!(
-        body(&server, 8),
+        body(&server, 6),
         json!({
             "ditSetId": set,
             "branch": "main",
@@ -286,8 +268,8 @@ fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
         })
     );
     let lineage = lineage_ids(&repo, &[commit]);
-    assert_eq!(body(&server, 9), json!({ "hashes": hexes(&lineage) }));
-    let reposted = body(&server, 10);
+    assert_eq!(body(&server, 7), json!({ "hashes": hexes(&lineage) }));
+    let reposted = body(&server, 8);
     assert_eq!(reposted["commits"].as_array().unwrap().len(), 1);
     assert_eq!(reposted["commits"][0]["hash"], json!(commit.to_string()));
     assert_eq!(
@@ -298,10 +280,7 @@ fn a_first_push_binds_the_repo_and_sends_the_saves_objects_and_commit() {
     assert_eq!(
         report,
         PushReport {
-            bound: Some(Bound {
-                project: "Album".into(),
-                repo_id: REPO_ID,
-            }),
+            bound: None,
             branches: vec![BranchPush {
                 set_id: set.clone(),
                 branch: "main".into(),
@@ -387,8 +366,6 @@ fn a_second_push_sends_only_the_new_saves_and_the_objects_the_hub_lacks() {
     let first_objects = objects_of(&repo, &[first]);
     let max_bytes = 1 << 20;
     let first_hub = MockServer::start(vec![
-        projects(&["Album"]),
-        ok(json!({ "id": REPO_ID })),
         repo_state(),
         ok(json!({ "ditSetId": set, "sessionId": 11 })),
         ok(json!({ "saved": 1 })),
@@ -399,6 +376,7 @@ fn a_second_push_sends_only_the_new_saves_and_the_objects_the_hub_lacks() {
         missing(&[]),
         ok(json!({ "inserted": 1 })),
     ]);
+    bind_repo(&repo, &first_hub, REPO_ID);
     push(&repo, &remote_to(&first_hub), &PushOptions::default()).unwrap();
 
     let between = save_main(&repo, &xml(1, 2, "second"));
@@ -543,11 +521,14 @@ fn an_unreachable_hub_stops_the_push_with_nothing_recorded() {
         .local_addr()
         .unwrap()
         .port();
+    let url = format!("http://127.0.0.1:{port}");
+    repo.bind_remote(&RemoteBinding {
+        instance: url.clone(),
+        repo: REPO_ID,
+    })
+    .unwrap();
     let remote = Remote::new(
-        Client::new(
-            Instance::parse(&format!("http://127.0.0.1:{port}")).unwrap(),
-            "Studio iMac".to_string(),
-        ),
+        Client::new(Instance::parse(&url).unwrap(), "Studio iMac".to_string()),
         Token::new(TOKEN.to_string()),
     );
 
@@ -557,7 +538,6 @@ fn an_unreachable_hub_stops_the_push_with_nothing_recorded() {
         error.to_string(),
         format!("Can't reach 127.0.0.1:{port}. Saved here; dit push when it's back.")
     );
-    assert_eq!(repo.remote_binding().unwrap(), None);
     assert_eq!(repo.pushed(&set).unwrap(), None);
 }
 
@@ -1252,6 +1232,7 @@ fn a_set_the_repo_does_not_have_is_refused_before_any_request() {
     let (_root, repo) = repo();
     save_main(&repo, &xml(1, 2, "first"));
     let server = MockServer::start(vec![]);
+    bind_repo(&repo, &server, REPO_ID);
     let options = PushOptions {
         set: Some("nope".into()),
         ..Default::default()
@@ -1264,63 +1245,14 @@ fn a_set_the_repo_does_not_have_is_refused_before_any_request() {
 }
 
 #[test]
-fn a_first_push_without_a_project_needs_exactly_one() {
-    for (names, message) in [
-        (
-            &["Album", "EP"][..],
-            "You're in several projects (Album, EP). Run dit push --project <name>.",
-        ),
-        (&[][..], "You have no projects on {host}."),
-    ] {
-        let (_root, repo) = repo();
-        let server = MockServer::start(vec![projects(names)]);
-
-        let error = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap_err();
-
-        assert_eq!(error.to_string(), message.replace("{host}", server.host()));
-        assert_eq!(repo.remote_binding().unwrap(), None);
-    }
-}
-
-#[test]
-fn a_first_push_names_its_project_exactly_or_else_ignoring_case() {
-    for (name, id, chosen) in [("Album", 2, "Album"), ("ALBUM", 1, "album")] {
-        let (_root, repo) = repo();
-        let server = MockServer::start(vec![
-            projects(&["album", "Album", "EP"]),
-            ok(json!({ "id": REPO_ID })),
-            repo_state(),
-        ]);
-
-        let report = push(&repo, &remote_to(&server), &for_project(name)).unwrap();
-
-        assert_eq!(path(&server, 1), format!("/api/projects/{id}/repos"));
-        assert_eq!(
-            report,
-            PushReport {
-                bound: Some(Bound {
-                    project: chosen.into(),
-                    repo_id: REPO_ID,
-                }),
-                branches: vec![],
-            }
-        );
-        assert!(repo.remote_binding().unwrap().is_some());
-    }
-}
-
-#[test]
-fn a_first_push_naming_no_project_of_the_user_is_refused() {
+fn pushing_an_unbound_repo_is_refused_without_talking_to_the_hub() {
     let (_root, repo) = repo();
-    let server = MockServer::start(vec![projects(&["Album"])]);
+    let server = MockServer::start(vec![]);
 
-    let error = push(&repo, &remote_to(&server), &for_project("Single")).unwrap_err();
+    let error = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap_err();
 
-    assert_eq!(
-        error.to_string(),
-        format!("No project named Single on {}.", server.host())
-    );
-    assert_eq!(repo.remote_binding().unwrap(), None);
+    assert!(matches!(error, PushError::NotBound), "{error:?}");
+    assert!(server.requests().is_empty());
 }
 
 #[test]
@@ -1442,8 +1374,6 @@ fn a_set_the_first_push_to_a_new_hub_repo_did_not_adopt_is_adopted_by_the_next()
     let max_bytes = 1 << 20;
     let objects_b = objects_of(&repo, &[save_b]);
     let new_hub = MockServer::start(vec![
-        projects(&["Album"]),
-        ok(json!({ "id": REPO_ID + 1 })),
         repo_state(),
         ok(json!({ "ditSetId": set_a, "sessionId": 21 })),
         ok(json!({ "saved": 1 })),
@@ -1463,6 +1393,7 @@ fn a_set_the_first_push_to_a_new_hub_repo_did_not_adopt_is_adopted_by_the_next()
         missing(&[]),
         ok(json!({ "inserted": 1 })),
     ]);
+    bind_repo(&repo, &new_hub, REPO_ID + 1);
     let only_a = PushOptions {
         set: Some(set_a.clone()),
         ..Default::default()
@@ -1484,7 +1415,7 @@ fn a_set_the_first_push_to_a_new_hub_repo_did_not_adopt_is_adopted_by_the_next()
     let report = push(&repo, &remote_to(&new_hub), &PushOptions::default()).unwrap();
 
     assert_eq!(
-        paths(&new_hub)[11..],
+        paths(&new_hub)[9..],
         [
             "GET /api/repos/4",
             "POST /api/repos/4/sets",
@@ -1518,12 +1449,8 @@ fn a_push_failing_after_a_rebind_leaves_every_set_pending() {
     let old_hub = MockServer::start(vec![]);
     pushed_in_full(&repo, &old_hub, &[&set_a, &set_b]);
     unbind(&repo);
-    let new_hub = MockServer::start(vec![
-        projects(&["Album"]),
-        ok(json!({ "id": REPO_ID + 1 })),
-        repo_state(),
-        refused(500, "boom"),
-    ]);
+    let new_hub = MockServer::start(vec![repo_state(), refused(500, "boom")]);
+    bind_repo(&repo, &new_hub, REPO_ID + 1);
 
     push(&repo, &remote_to(&new_hub), &PushOptions::default()).unwrap_err();
 
@@ -1601,8 +1528,6 @@ fn a_save_with_sample_refs_sends_them_with_null_objects_and_sizes() {
     let objects = objects_of(&repo, &[save]);
     let max_bytes = 1 << 20;
     let server = MockServer::start(vec![
-        projects(&["Album"]),
-        (201, json!({ "id": REPO_ID, "sets": [] }).to_string()),
         repo_state(),
         (201, json!({ "ditSetId": set, "sessionId": 11 }).to_string()),
         ok(json!({ "saved": 1 })),
@@ -1613,11 +1538,12 @@ fn a_save_with_sample_refs_sends_them_with_null_objects_and_sizes() {
         missing(&[]),
         ok(json!({ "inserted": 1 })),
     ]);
+    bind_repo(&repo, &server, REPO_ID);
 
-    push(&repo, &remote_to(&server), &for_project("Album")).unwrap();
+    push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
 
     assert_eq!(
-        body(&server, 4)["saves"][0]["samples"],
+        body(&server, 2)["saves"][0]["samples"],
         json!([
             { "path": "/p/Samples/k.wav", "kind": "project", "relative": "Samples/k.wav", "object": null, "size": null },
             { "path": "/lib/s.wav", "kind": "library", "object": null, "size": null },
@@ -2285,8 +2211,6 @@ fn an_unreadable_save_is_pushed_as_its_raw_leaf_with_no_document_fields() {
     );
     let max_bytes = 1 << 20;
     let server = MockServer::start(vec![
-        projects(&["Album"]),
-        (201, json!({ "id": REPO_ID, "sets": [] }).to_string()),
         repo_state(),
         (201, json!({ "ditSetId": set, "sessionId": 11 }).to_string()),
         ok(json!({ "saved": 1 })),
@@ -2297,11 +2221,12 @@ fn an_unreadable_save_is_pushed_as_its_raw_leaf_with_no_document_fields() {
         missing(&[]),
         ok(json!({ "inserted": 1 })),
     ]);
+    bind_repo(&repo, &server, REPO_ID);
 
     push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
 
     assert_eq!(
-        body(&server, 4)["saves"],
+        body(&server, 2)["saves"],
         json!([{
             "hash": save.to_string(),
             "xmlHash": null,
@@ -3040,7 +2965,7 @@ fn push_uploads_merge_parent_lineage_even_when_source_branch_was_deleted() {
 
 #[test]
 fn hub_commit_records_deserialize_merge_parent_hash() {
-    use super::{HubCommitRecord, HubSessionCommit};
+    use super::HubCommitRecord;
 
     let record: HubCommitRecord = serde_json::from_value(json!({
         "id": 7,
@@ -3060,19 +2985,6 @@ fn hub_commit_records_deserialize_merge_parent_hash() {
         record.merge_parent_hash.as_deref(),
         Some("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
     );
-
-    let row: HubSessionCommit = serde_json::from_value(json!({
-        "id": 8,
-        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "parentHash": null,
-        "mergeParentHash": null,
-        "branch": "main",
-        "message": "root",
-        "kind": "user",
-        "committedAt": "2026-01-01T00:00:00Z",
-    }))
-    .unwrap();
-    assert_eq!(row.merge_parent_hash, None);
 }
 
 #[test]

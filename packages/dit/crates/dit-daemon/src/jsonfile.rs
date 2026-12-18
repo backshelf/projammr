@@ -55,7 +55,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// The value at `path`; the default when there is no file yet. A file that does not parse is an `InvalidData`
 /// error naming the file, and is left as it is.
-pub(crate) fn load<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+pub fn load<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     match fs::read(path) {
         // serde would read a JSON array as the fields of a struct, in order; the file is always an object.
         Ok(bytes) if bytes.trim_ascii_start().first() != Some(&b'{') => {
@@ -70,7 +70,7 @@ pub(crate) fn load<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> 
 /// Reads the value at `path`, lets `change` edit it and writes it back, all under the lock file beside it (the same
 /// name with the extension `lock`), so two processes never lose each other's change. Returns what `change` returns.
 /// When the file cannot be read or parsed, `change` does not run and nothing is written.
-pub(crate) fn update<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> io::Result<R>
+pub fn update<T, R>(path: &Path, change: impl FnOnce(&mut T) -> R) -> io::Result<R>
 where
     T: DeserializeOwned + Default + Serialize,
 {

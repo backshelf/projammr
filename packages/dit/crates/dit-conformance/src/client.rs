@@ -7,11 +7,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dit_core::remote::{Instance, NOT_REGISTERED_CODE, tls_provider};
+use dit_core::remote::{Instance, tls_provider};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::{Agent, Body};
+
+/// Error code returned by Wave 0 hubs when `X-Machine-Id` has not yet been registered.
+const NOT_REGISTERED_CODE: &str = "machine_not_registered";
 
 /// Protocol version advertised by `dit-conformance`.
 pub const PROTOCOL_VERSION: &str = "1";
@@ -317,7 +320,15 @@ impl HubClient {
             &path,
             &Beat {
                 name: &self.machine_name,
-                platform: dit_core::remote::platform(),
+                platform: if cfg!(target_os = "macos") {
+                    "macOS"
+                } else if cfg!(target_os = "windows") {
+                    "Windows"
+                } else if cfg!(target_os = "linux") {
+                    "Linux"
+                } else {
+                    std::env::consts::OS
+                },
                 app_version: env!("CARGO_PKG_VERSION"),
                 open_session_id: None,
                 repo_ids: Vec::new(),

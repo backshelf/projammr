@@ -8,6 +8,7 @@ mod art;
 mod auth;
 mod backfill;
 mod backfill_window;
+mod bar;
 mod cli_install;
 mod commands;
 mod commit;

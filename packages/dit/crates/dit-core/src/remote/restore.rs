@@ -379,11 +379,11 @@ fn locate(
 
 #[cfg(test)]
 mod shapes {
-    use super::super::hub::{HubCommitRecord, HubSessionCommit};
+    use super::super::hub::HubCommitRecord;
 
-    /// `GET /commits/:id` and a row of `GET /sessions/:id/commits`, as the hub answered them (extra fields kept).
+    /// `GET /commits/:id`, as the hub answered it (extra fields kept).
     #[test]
-    fn the_hubs_commit_and_history_bodies_parse() {
+    fn the_hubs_commit_body_parses() {
         let view: HubCommitRecord = serde_json::from_str(
             r#"{"id":3,"hash":"6a5798d5591ff85f31d07689492014ad755c0bfd9508bbabdb9669d0717cff1e","parentHash":"0aa2e1b2159480990873d9c55c4a3792d3ef350dbd532a8132efd8715fd7c0b3","saveHash":"eede44dfc5ac8f98c05e7bcba5cefb101345cb97ebe566fe96dfc9185cf342cb","message":"faster still","kind":"user","committedAt":"2026-10-21T06:13:09.604Z","branch":"main","ditSetId":"5b021f3004dcfce3","repoId":1,"repoName":"Arranged Project","projectId":42,"sessionId":1,"sessionName":"Arranged Set"}"#,
         )
@@ -399,12 +399,5 @@ mod shapes {
             (1, "Arranged Project", 42, 1, "main")
         );
         assert!(view.save_hash.is_some());
-
-        let rows: Vec<HubSessionCommit> = serde_json::from_str(
-            r#"[{"id":3,"hash":"6a5798d5591ff85f31d07689492014ad755c0bfd9508bbabdb9669d0717cff1e","message":"faster still","kind":"user","committedAt":"2026-10-21T06:13:09.604Z","machineName":"e2e-a","authorId":"x","branch":"main","parentHash":"0aa2e1b2159480990873d9c55c4a3792d3ef350dbd532a8132efd8715fd7c0b3","saveHash":"eede44dfc5ac8f98c05e7bcba5cefb101345cb97ebe566fe96dfc9185cf342cb","authorName":"E2E Tester","saves":[{"id":3,"fileUpdatedAt":"2026-10-21T06:13:09.576Z"}]}]"#,
-        )
-        .unwrap();
-        assert_eq!(rows[0].parent_hash.as_deref().map(str::len), Some(64));
-        assert_eq!(rows[0].author.as_deref(), Some("E2E Tester"));
     }
 }

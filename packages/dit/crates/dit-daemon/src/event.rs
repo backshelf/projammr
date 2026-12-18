@@ -6,7 +6,6 @@ use dit_core::{CommitKind, LogState, ObjectId, Signal};
 
 use crate::fswatch::{FsError, FsEvent};
 use crate::queue::PushEvent;
-use crate::renders::RenderEvent;
 use crate::script::ScriptEvent;
 use crate::title::Window;
 
@@ -143,15 +142,6 @@ pub enum DaemonEvent {
     Push(PushEvent),
     /// The hub refused the stored sign-in: nothing more is sent to `host` until the app signs in again.
     SignedOut { host: String },
-    /// The hub refused this machine's beat for a reason waiting does not mend (a name another of the account's
-    /// machines has, an id that is another account's), in the hub's words.
-    MachineRefused { message: String },
-    /// A render's card changed: it was found, proposed, is uploading (its progress about four times a second),
-    /// queued for the hub, added, over the size limit or rejected.
-    Render(RenderEvent),
-    /// The remembered turn-downs were brought in step with the hub's after a hub was attached: the files and
-    /// folders listed in the settings may have changed.
-    RejectionsSynced,
     /// `Daemon::launch` has finished tracking and catching up every configured repo.
     Launched,
     /// `Daemon::adopt` has finished processing `folder` (whether it succeeded or reported a `RepoError`).

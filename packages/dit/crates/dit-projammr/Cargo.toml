@@ -1,0 +1,37 @@
+[package]
+name = "dit-projammr"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "dit-projammr"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+dirs.workspace = true
+dit-cli = { path = "../dit-cli" }
+dit-core = { path = "../dit-core" }
+dit-daemon = { path = "../dit-daemon" }
+dit-daws = { path = "../dit-daws" }
+dit-ipc = { path = "../dit-ipc" }
+getrandom.workspace = true
+lofty = "0.25.4"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+strsim = "0.11"
+thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
+
+[dev-dependencies]
+dit-core = { path = "../dit-core", features = ["test-support"] }
+dit-daw-ableton = { path = "../dit-daw-ableton" }
+tempfile.workspace = true

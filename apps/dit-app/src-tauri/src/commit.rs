@@ -101,14 +101,25 @@ fn resolve_branch(repo: &Repo, relative: &str) -> Option<(String, String)> {
 }
 
 /// The first push of the repo at `root`, which creates its hub repo in the project named `project`, as
-/// `dit push --project <name>` does: the project a person picked for a folder they just began tracking.
+/// `dit projammr push --project <name>` does: the project a person picked for a folder they just began tracking.
 pub fn push_to_project(
     remote: &dyn RemoteSource,
     root: &Path,
     project: &str,
 ) -> Result<(), String> {
-    let argv = ["push", "--project", project].map(str::to_string).to_vec();
-    run_cli(remote, root, argv)
+    let run = Run {
+        cwd: root.to_path_buf(),
+        env: Env::from_process(),
+        argv: ["push", "--project", project].map(str::to_string).to_vec(),
+    };
+    let mut stderr = Vec::new();
+    let done = dit_projammr::cli::handle(run, &mut stderr, remote, None, None);
+    if done.code != 0 {
+        return Err(done
+            .refusal
+            .unwrap_or_else(|| String::from_utf8_lossy(&stderr).trim().to_string()));
+    }
+    Ok(())
 }
 
 /// Runs the cli with `argv` in `cwd`, in this process; the cli's own words when it refuses.
@@ -119,7 +130,7 @@ fn run_cli(remote: &dyn RemoteSource, cwd: &Path, argv: Vec<String>) -> Result<(
         argv,
     };
     let mut stderr = Vec::new();
-    let done = dit_cli::handle(run, &mut stderr, remote, None, None);
+    let done = dit_cli::handle(run, &mut stderr, remote);
     if done.code != 0 {
         return Err(done
             .refusal
@@ -164,7 +175,7 @@ mod tests {
                 env: Env::from_process(),
                 argv: vec!["init".to_string()],
             };
-            let done = dit_cli::handle(run, &mut Vec::new(), &remote, None, None);
+            let done = dit_cli::handle(run, &mut Vec::new(), &remote);
             assert_eq!(done.code, 0, "{:?}", done.refusal);
             Project {
                 dir,

@@ -42,7 +42,7 @@ impl OfflineSource {
             argv: args.iter().map(|s| s.to_string()).collect(),
         };
         let mut stderr = Vec::new();
-        let done = dit_cli::handle(run, &mut stderr, self, None, None);
+        let done = dit_cli::handle(run, &mut stderr, self);
         (done, String::from_utf8_lossy(&stderr).into_owned())
     }
 

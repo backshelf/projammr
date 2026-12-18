@@ -16,9 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dit_core::{Clause, SetMeta, StructureTrack, TrackKind};
-use dit_daemon::RenderEvent;
 use dit_daemon::event::{DaemonEvent, OpenSetInfo, Origin, UntrackedReason};
 use dit_daemon::script::{ScriptEvent, ScriptMessage, ScriptTrack};
+use dit_projammr::daemon::ProjammrEvent;
+use dit_projammr::daemon::renders::RenderEvent;
 
 use crate::snapshot::{
     Artwork, Auth, BackfillState, BranchRow, Connection, HeadCommit, LastCommit,
@@ -394,12 +395,6 @@ impl Reducer {
                 self.snapshot.connection = Connection::Refused;
                 self.waits.clear();
             }
-            DaemonEvent::MachineRefused { message } => {
-                self.snapshot.connection = Connection::Refused;
-                self.snapshot.machine.refused = self.snapshot.machine.name.take();
-                self.notice(message.clone());
-            }
-            DaemonEvent::Render(card) => self.render(card),
             DaemonEvent::RenameProposal {
                 repo,
                 old_set_id,
@@ -407,10 +402,28 @@ impl Reducer {
                 new_file,
                 confidence,
             } => self.rename_proposal(repo, old_set_id, old_file, new_file, *confidence),
-            DaemonEvent::RejectionsSynced | DaemonEvent::Launched | DaemonEvent::Adopted { .. } => {
-            }
+            DaemonEvent::Launched | DaemonEvent::Adopted { .. } => {}
         }
         self.derive();
+    }
+
+    /// Folds an event from the Projammr-extended daemon (generic daemon events plus heartbeat
+    /// refusals and render cards) into the snapshot.
+    pub fn apply_projammr(&mut self, event: &ProjammrEvent) {
+        match event {
+            ProjammrEvent::Daemon(daemon) => self.apply(daemon),
+            ProjammrEvent::MachineRefused { message } => {
+                self.snapshot.connection = Connection::Refused;
+                self.snapshot.machine.refused = self.snapshot.machine.name.take();
+                self.notice(message.clone());
+                self.derive();
+            }
+            ProjammrEvent::Render(card) => {
+                self.render(card);
+                self.derive();
+            }
+            ProjammrEvent::RejectionsSynced => {}
+        }
     }
 
     /// Reads the open set's repo again: what a commit made outside the daemon, or the passing of time, changed.

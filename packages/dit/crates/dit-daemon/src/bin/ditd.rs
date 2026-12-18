@@ -2,7 +2,7 @@
 //!
 //! Runs the generic `dit-daemon` core with [`dit_daemon::NoopHooks`]: watches configured projects,
 //! runs launch catch-up, records saves, time segments, and checkpoints, optionally runs the push
-//! queue, and listens on the local IPC socket — with no window, tray bar, or Projammr extensions.
+//! queue, and listens on the local IPC socket — with no window, tray bar, or host extensions.
 
 use std::process::ExitCode;
 use std::sync::Arc;

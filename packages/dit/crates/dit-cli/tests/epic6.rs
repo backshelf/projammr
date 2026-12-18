@@ -1,8 +1,6 @@
-//! Integration tests for R1 loose ends (`init --project`, `adopt`, `commit --track`,
-//! `commit --rename-of`, `log --branch`) and Epic 6 CLI commands (`branch`, `checkout <branch>`,
-//! `clone`, `fetch`, `pull`, `remote` / `remote -v`).
+//! Integration tests for `commit --rename-of`, `log --branch`, and Epic 6 CLI commands
+//! (`branch`, `checkout <branch>`, `clone`, `fetch`, `pull`, `remote` / `remote -v`).
 
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -21,7 +19,6 @@ use tempfile::TempDir;
 
 const PROJECT: &str = "Contract Fixtures Project";
 const EMPTY: &str = "Empty Set.als";
-const ARRANGED: &str = "Arranged Set.als";
 const REPO_ID: i64 = 7;
 const PROJECT_ID: i64 = 42;
 
@@ -87,7 +84,7 @@ impl MockSource {
             argv: args.iter().map(|s| s.to_string()).collect(),
         };
         let mut stderr = Vec::new();
-        let done = dit_cli::handle(run, &mut stderr, self, None, None);
+        let done = dit_cli::handle(run, &mut stderr, self);
         (done, String::from_utf8(stderr).unwrap())
     }
 
@@ -150,7 +147,6 @@ impl RemoteSource for MockSource {
 struct SyncHubState {
     repo_name: String,
     sets: Vec<Value>,
-    commits_by_session: std::collections::HashMap<i64, Vec<Value>>,
     stores: Vec<Store>,
 }
 
@@ -159,7 +155,6 @@ impl SyncHubState {
         let mut state = SyncHubState {
             repo_name: repo_name.to_string(),
             sets: Vec::new(),
-            commits_by_session: std::collections::HashMap::new(),
             stores: vec![repo.store().clone()],
         };
         state.sync_from_repo(repo);
@@ -169,8 +164,6 @@ impl SyncHubState {
     fn sync_from_repo(&mut self, repo: &Repo) {
         self.stores.push(repo.store().clone());
         self.sets.clear();
-        self.commits_by_session.clear();
-        let mut next_cid = 1000i64;
         for (sid, (set_id, main_rel)) in (100i64..).zip(repo.sets().unwrap()) {
             let session_name = Path::new(&main_rel)
                 .file_stem()
@@ -178,41 +171,7 @@ impl SyncHubState {
                 .unwrap_or("Set")
                 .to_string();
             let mut branches = Vec::new();
-            let mut commit_rows = Vec::new();
-            let mut seen = HashSet::new();
             for info in repo.list_branches(&set_id).unwrap() {
-                let history = repo.history(&set_id, &info.name).unwrap();
-                let mut tip_id = 0i64;
-                let mut tip_msg = String::new();
-                for entry in &history {
-                    if seen.insert(entry.id) {
-                        let cid = next_cid;
-                        next_cid += 1;
-                        if info.head == Some(entry.id) {
-                            tip_id = cid;
-                            tip_msg = entry.commit.message.clone();
-                        }
-                        commit_rows.push(json!({
-                            "id": cid,
-                            "hash": entry.id.to_string(),
-                            "parentHash": entry.commit.parent.map(|p| p.to_string()),
-                            "saveHash": entry.commit.save.to_string(),
-                            "branch": entry.commit.branch,
-                            "message": entry.commit.message,
-                            "kind": entry.commit.kind,
-                            "committedAt": "2026-11-29T00:00:00.000Z",
-                            "author": entry.commit.author,
-                            "machineName": "studio-mac",
-                        }));
-                    } else if info.head == Some(entry.id)
-                        && let Some(row) = commit_rows
-                            .iter()
-                            .find(|r| r["hash"] == entry.id.to_string())
-                    {
-                        tip_id = row["id"].as_i64().unwrap_or(0);
-                        tip_msg = row["message"].as_str().unwrap_or_default().to_string();
-                    }
-                }
                 let tip_save = info
                     .head
                     .map(|h| repo.read_commit(&h).unwrap().save)
@@ -221,14 +180,8 @@ impl SyncHubState {
                     "name": info.name,
                     "headCommitHash": info.head.map(|h| h.to_string()),
                     "saveHash": tip_save.map(|s| s.to_string()),
-                    "tip": info.head.map(|_| json!({
-                        "commitId": tip_id,
-                        "message": tip_msg,
-                        "committedAt": "2026-11-29T00:00:00.000Z",
-                    })),
                 }));
             }
-            self.commits_by_session.insert(sid, commit_rows);
             self.sets.push(json!({
                 "ditSetId": set_id,
                 "sessionId": sid,
@@ -255,17 +208,6 @@ impl SyncHubState {
                 })
                 .to_string(),
             );
-        }
-        if let Some(rest) = path.strip_prefix("/api/sessions/")
-            && let Some(id_str) = rest.strip_suffix("/commits")
-        {
-            let sid: i64 = id_str.parse().unwrap();
-            let rows = self
-                .commits_by_session
-                .get(&sid)
-                .cloned()
-                .unwrap_or_default();
-            return Reply::json(200, json!(rows).to_string());
         }
         if path == format!("/api/repos/{REPO_ID}/objects/fetch") {
             let body = req.json();
@@ -316,246 +258,8 @@ impl SyncHubState {
 }
 
 // ============================================================================
-// 1. R1 LOOSE ENDS
+// 1. RENAME-OF & LOG --BRANCH
 // ============================================================================
-
-#[test]
-fn init_with_project_resolves_by_name_and_binds_repo() {
-    let root = tempfile::tempdir().unwrap();
-    let project_dir = copy_fixture_project(root.path(), "Midnight Project", &[EMPTY]);
-    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
-    let seen_cb = seen.clone();
-
-    let server = MockServer::route(move |req| {
-        seen_cb
-            .lock()
-            .unwrap()
-            .push(format!("{} {}", req.method, req.path_only()));
-        match (req.method.as_str(), req.path_only()) {
-            ("GET", "/api/me/projects") => Reply::json(
-                200,
-                json!([
-                    {"id": 10, "name": "Sketches"},
-                    {"id": PROJECT_ID, "name": "Midnight EP"}
-                ])
-                .to_string(),
-            ),
-            ("POST", "/api/projects/42/repos") => {
-                let name = req.json()["name"].as_str().unwrap().to_string();
-                assert!(
-                    name == "Midnight Project" || name == "Dawn Project",
-                    "unexpected repo name {name}"
-                );
-                Reply::json(201, json!({"id": REPO_ID}).to_string())
-            }
-            other => panic!("unexpected request {other:?}"),
-        }
-    });
-    let source = MockSource::new(server);
-
-    let parsed = source.json(&project_dir, &["init", "--project", "midnight ep"]);
-    assert_eq!(parsed["bound"]["project"], "Midnight EP");
-    assert_eq!(parsed["bound"]["repoId"], REPO_ID);
-
-    let repo = Repo::open(&project_dir, &registry()).unwrap();
-    let binding = repo.remote_binding().unwrap().expect("bound");
-    assert_eq!(binding.repo, REPO_ID);
-    assert_eq!(binding.instance, source.url());
-
-    // Text output on a fresh folder mentions the binding.
-    let project_dir2 = copy_fixture_project(root.path(), "Dawn Project", &[EMPTY]);
-    let (done, _) = source.run(&project_dir2, &["init", "--project", "Midnight EP"]);
-    assert_eq!(done.code, 0, "{:?}", done.refusal);
-    assert!(
-        done.stdout.contains("Bound this repo to Midnight EP on "),
-        "{}",
-        done.stdout
-    );
-
-    // Unknown project fails cleanly.
-    let project_dir3 = copy_fixture_project(root.path(), "Unknown Project", &[EMPTY]);
-    let (bad, _) = source.run(&project_dir3, &["init", "--project", "Does Not Exist"]);
-    assert_eq!(bad.code, 1);
-    assert!(
-        bad.refusal
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Does Not Exist"),
-        "{:?}",
-        bad.refusal
-    );
-}
-
-#[test]
-fn adopt_binds_and_adopts_sets_cleanly_in_json_and_text() {
-    let root = tempfile::tempdir().unwrap();
-    let project_dir = copy_fixture_project(root.path(), "Adopt Project", &[EMPTY, ARRANGED]);
-
-    let next_sid = Arc::new(Mutex::new(500i64));
-    let next_sid_cb = next_sid.clone();
-    let adopted_bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
-    let adopted_cb = adopted_bodies.clone();
-
-    let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/me/projects") => Reply::json(
-            200,
-            json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
-        ),
-        ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
-        ("GET", "/api/repos/7") => Reply::json(
-            200,
-            json!({
-                "id": REPO_ID,
-                "projectId": PROJECT_ID,
-                "name": "Adopt Project",
-                "sets": [],
-                "pushSamples": false,
-                "pushSamplesForced": false,
-            })
-            .to_string(),
-        ),
-        ("POST", "/api/repos/7/sets") => {
-            adopted_cb.lock().unwrap().push(req.json());
-            let mut sid = next_sid_cb.lock().unwrap();
-            let out = *sid;
-            *sid += 1;
-            Reply::json(200, json!({"sessionId": out}).to_string())
-        }
-        ("POST", "/api/tracks") => Reply::json(201, json!({"id": 77}).to_string()),
-        other => panic!("unexpected request {other:?}"),
-    });
-    let source = MockSource::new(server);
-
-    // Initialize locally first.
-    let (init_done, _) = source.run(&project_dir, &["init"]);
-    assert_eq!(init_done.code, 0, "{:?}", init_done.refusal);
-
-    // Bare `dit adopt` binds repo and adopts every set cleanly.
-    let parsed = source.json(&project_dir, &["adopt"]);
-    assert_eq!(parsed["repoId"], REPO_ID);
-    assert_eq!(parsed["project"], "Album");
-    assert_eq!(parsed["sets"].as_array().unwrap().len(), 2);
-    assert!(
-        parsed["sets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|s| s["status"] == "adopted" && s["sessionId"].is_i64())
-    );
-    assert_eq!(adopted_bodies.lock().unwrap().len(), 2);
-
-    // Second run is idempotent and prints text showing already adopted.
-    let (again, _) = source.run(&project_dir, &["adopt"]);
-    assert_eq!(again.code, 0, "{:?}", again.refusal);
-    assert!(again.stdout.contains("already adopted"), "{}", again.stdout);
-    assert_eq!(
-        adopted_bodies.lock().unwrap().len(),
-        2,
-        "idempotent adopt sends no extra POST /sets"
-    );
-
-    // Targeted `--new-track` adoption on a fresh project works too.
-    let dir2 = copy_fixture_project(root.path(), "Adopt Track Project", &[EMPTY]);
-    source.run(&dir2, &["init"]);
-    let (text, _) = source.run(&dir2, &["adopt", EMPTY, "--new-track", "Solaris"]);
-    assert_eq!(text.code, 0, "{:?}", text.refusal);
-    assert!(
-        text.stdout.contains("Bound this repo to Album"),
-        "{}",
-        text.stdout
-    );
-    assert!(
-        text.stdout.contains("adopted as session #"),
-        "{}",
-        text.stdout
-    );
-}
-
-#[test]
-fn commit_with_track_links_existing_and_creates_new_track_by_title() {
-    let root = tempfile::tempdir().unwrap();
-    let project_dir = copy_fixture_project(root.path(), "Track Link Project", &[EMPTY]);
-
-    let tracks = Arc::new(Mutex::new(vec![json!({"id": 11, "title": "Midnight Sun"})]));
-    let tracks_cb = tracks.clone();
-    let patched = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
-    let patched_cb = patched.clone();
-
-    let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/me/projects") => Reply::json(
-            200,
-            json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
-        ),
-        ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
-        ("GET", "/api/repos/7") => Reply::json(
-            200,
-            json!({
-                "id": REPO_ID,
-                "projectId": PROJECT_ID,
-                "name": "Track Link Project",
-                "sets": [],
-                "pushSamples": false,
-                "pushSamplesForced": false,
-            })
-            .to_string(),
-        ),
-        ("POST", "/api/repos/7/sets") => Reply::json(200, json!({"sessionId": 301}).to_string()),
-        ("POST", "/api/repos/7/saves") => Reply::json(200, json!({"ok": true}).to_string()),
-        ("POST", "/api/repos/7/objects/missing") => {
-            Reply::json(200, json!({"missing": [], "claimed": []}).to_string())
-        }
-        ("POST", "/api/repos/7/commits") => Reply::json(200, json!({"ok": true}).to_string()),
-        ("GET", "/api/projects/42/tracks/summary") => {
-            Reply::json(200, json!(*tracks_cb.lock().unwrap()).to_string())
-        }
-        ("POST", "/api/tracks") => {
-            let title = req.json()["title"].as_str().unwrap().to_string();
-            let id = 12;
-            tracks_cb
-                .lock()
-                .unwrap()
-                .push(json!({"id": id, "title": title}));
-            Reply::json(201, json!({"id": id}).to_string())
-        }
-        ("PATCH", "/api/sessions/301") => {
-            patched_cb
-                .lock()
-                .unwrap()
-                .push((req.path_only().to_string(), req.json()));
-            Reply::json(200, json!({"id": 301}).to_string())
-        }
-        other => panic!("unexpected request {other:?}"),
-    });
-    let source = MockSource::new(server);
-
-    source.run(&project_dir, &["init"]);
-
-    // Existing track match (case-insensitive).
-    let first = source.json(
-        &project_dir,
-        &["commit", "-m", "initial", "--track", "midnight sun", EMPTY],
-    );
-    assert_eq!(first["track"]["trackId"], 11);
-    assert_eq!(first["track"]["title"], "Midnight Sun");
-    assert_eq!(first["track"]["created"], false);
-    assert_eq!(patched.lock().unwrap().last().unwrap().1["trackId"], 11);
-
-    // Edit and commit with a brand-new track title (text output).
-    set_tempo(&project_dir.join(EMPTY), "128");
-    let (second, _) = source.run(
-        &project_dir,
-        &["commit", "-m", "faster", "--track", "Brand New Song", EMPTY],
-    );
-    assert_eq!(second.code, 0, "{:?}", second.refusal);
-    assert!(
-        second
-            .stdout
-            .contains("Created and linked to track 'Brand New Song' (#12)."),
-        "{}",
-        second.stdout
-    );
-    assert_eq!(patched.lock().unwrap().last().unwrap().1["trackId"], 12);
-}
 
 #[test]
 fn commit_with_rename_of_keeps_lineage_and_syncs_rename_to_hub() {
@@ -566,11 +270,6 @@ fn commit_with_rename_of_keeps_lineage_and_syncs_rename_to_hub() {
     let rename_cb = rename_calls.clone();
 
     let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/me/projects") => Reply::json(
-            200,
-            json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
-        ),
-        ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
         ("GET", "/api/repos/7") => Reply::json(
             200,
             json!({
@@ -611,6 +310,13 @@ fn commit_with_rename_of_keeps_lineage_and_syncs_rename_to_hub() {
     let source = MockSource::new(server);
 
     source.run(&project_dir, &["init"]);
+    Repo::open(&project_dir, &registry())
+        .unwrap()
+        .bind_remote(&RemoteBinding {
+            instance: source.url(),
+            repo: REPO_ID,
+        })
+        .unwrap();
     let first = source.json(&project_dir, &["commit", "-m", "v1", EMPTY]);
     let repo_before = Repo::open(&project_dir, &registry()).unwrap();
     let original_set_id = repo_before.sets().unwrap().into_keys().next().unwrap();
@@ -1132,52 +838,6 @@ fn remote_shows_unbound_bound_verbose_and_rebinds_with_set() {
 }
 
 #[test]
-fn adopt_handles_taken_session_and_refuses_multi_set_session_flag() {
-    let root = tempfile::tempdir().unwrap();
-    let project_dir = copy_fixture_project(root.path(), "Taken Project", &[EMPTY, ARRANGED]);
-
-    let server = MockServer::route(|req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/me/projects") => Reply::json(
-            200,
-            json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
-        ),
-        ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
-        ("POST", "/api/repos/7/sets") => Reply::json(
-            409,
-            json!({"error": "Session 99 already belongs to another repo"}).to_string(),
-        ),
-        other => panic!("unexpected request {other:?}"),
-    });
-    let source = MockSource::new(server);
-    source.run(&project_dir, &["init"]);
-
-    // Passing --session with multiple sets is refused before touching the hub.
-    let (multi, _) = source.run(&project_dir, &["adopt", "--session", "99"]);
-    assert_eq!(multi.code, 1);
-    assert!(
-        multi
-            .refusal
-            .as_deref()
-            .unwrap_or_default()
-            .contains("--session"),
-        "{:?}",
-        multi.refusal
-    );
-
-    // Passing --session for one set reports `taken` and exits 1 with refusal.
-    let (taken, _) = source.run(&project_dir, &["adopt", EMPTY, "--session", "99", "--json"]);
-    assert_eq!(taken.code, 1);
-    let parsed: Value = serde_json::from_str(&taken.stdout).unwrap();
-    assert_eq!(parsed["sets"][0]["status"], "taken");
-    assert!(
-        parsed["sets"][0]["error"]
-            .as_str()
-            .unwrap()
-            .contains("another repo")
-    );
-}
-
-#[test]
 fn commit_with_rename_of_auto_detects_untracked_renamed_file() {
     let root = tempfile::tempdir().unwrap();
     let project_dir = copy_fixture_project(root.path(), "Auto Rename Project", &[EMPTY]);
@@ -1265,7 +925,7 @@ fn branch_delete_keep_file_and_clone_mismatched_instance_url() {
 }
 
 #[test]
-fn commit_rename_of_rolls_back_on_commit_error_and_track_respects_no_push() {
+fn commit_rename_of_rolls_back_on_commit_error() {
     let root = tempfile::tempdir().unwrap();
     let project_dir = copy_fixture_project(root.path(), "Rollback Project", &[EMPTY]);
     let server = MockServer::route(|req| {
@@ -1302,30 +962,6 @@ fn commit_rename_of_rolls_back_on_commit_error_and_track_respects_no_push() {
         sets_after.contains(EMPTY) && !sets_after.contains("Renamed.als"),
         "sets.toml must roll back on commit failure: {sets_after}"
     );
-
-    // Restore original filename, edit tempo, and run `commit --no-push --track "My Track"`:
-    // must NOT make any network calls (MockServer panics if called) and must exit 1 with track_error visible.
-    fs::copy(project_dir.join("Renamed.als"), project_dir.join(EMPTY)).unwrap();
-    set_tempo(&project_dir.join(EMPTY), "135");
-    let (no_push_track, _) = source.run(
-        &project_dir,
-        &[
-            "commit",
-            "--no-push",
-            "--track",
-            "My Track",
-            "-m",
-            "local edit",
-            EMPTY,
-        ],
-    );
-    assert_eq!(no_push_track.code, 1);
-    assert!(
-        no_push_track.stdout.contains("Could not link track:")
-            && no_push_track.stdout.contains("--no-push"),
-        "text output must surface track_error: {}",
-        no_push_track.stdout
-    );
 }
 
 #[test]
@@ -1347,11 +983,6 @@ fn offline_branch_and_set_mutations_queue_and_replay_on_next_push() {
             return Reply::json(503, r#"{"error":"hub offline"}"#);
         }
         match (req.method.as_str(), req.path_only()) {
-            ("GET", "/api/me/projects") => Reply::json(200, r#"[{"id":1,"name":"Studio"}]"#),
-            ("POST", "/api/projects/1/repos") => Reply::json(
-                201,
-                r#"{"id":7,"projectId":1,"name":"Offline Sync Project","pushSamples":false,"pushSamplesForced":false,"sets":[]}"#,
-            ),
             ("GET", "/api/repos/7") => Reply::json(
                 200,
                 r#"{"id":7,"projectId":1,"name":"Offline Sync Project","pushSamples":false,"pushSamplesForced":false,"sets":[]}"#,
@@ -1388,9 +1019,16 @@ fn offline_branch_and_set_mutations_queue_and_replay_on_next_push() {
         }
     });
 
-    // 1. Online init, commit, branch, and push.
+    // 1. Online init, bind, commit, branch, and push.
     let source = MockSource::new(server);
     source.run(&project_dir, &["init"]);
+    Repo::open(&project_dir, &registry())
+        .unwrap()
+        .bind_remote(&RemoteBinding {
+            instance: source.url(),
+            repo: REPO_ID,
+        })
+        .unwrap();
     source.json(&project_dir, &["commit", "-m", "initial", EMPTY]);
     source.json(&project_dir, &["branch", "feat"]);
     source.json(&project_dir, &["branch", "trash"]);

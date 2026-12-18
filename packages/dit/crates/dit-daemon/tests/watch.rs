@@ -14,14 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use dit_core::remote::Machine;
 use dit_core::remote::test_support::{MockServer, Recorded, Reply, remote_to};
 use dit_core::{Daw, Registry, RemoteBinding, Repo, RepoList};
 use dit_daemon::event::{DaemonEvent, Origin};
 use dit_daemon::fswatch::{FsEvent, Fswatch};
 use dit_daemon::queue::QueueOptions;
-use dit_daemon::runner::{Hub, Options, start};
-use dit_daemon::{Config, SystemClock};
+use dit_daemon::runner::{CoreOptions, start_core};
+use dit_daemon::{Config, NoopHooks, SystemClock};
 use dit_daw_ableton::Ableton;
 use serde_json::json;
 
@@ -131,12 +130,12 @@ fn a_save_live_makes_is_recorded_by_the_running_daemon() {
     }
     let (_temp, dir, repo, config, _root) = fixture();
     let set = dir.join(SET);
-    let options = Options {
+    let options = CoreOptions {
         tick: Duration::from_millis(250),
         poll: Duration::from_secs(3600),
-        ..Options::default()
+        ..CoreOptions::default()
     };
-    let Ok(running) = start(config, options) else {
+    let Ok(running) = start_core(config, options, Arc::new(NoopHooks)) else {
         eprintln!("skipped: this platform cannot start a watcher here");
         return;
     };
@@ -176,16 +175,13 @@ fn a_save_live_makes_is_recorded_by_the_running_daemon() {
     running.stop();
 }
 
-/// A hub that takes what a push and a beat send, answering by path.
+/// A hub that takes what a generic push sends, answering by path.
 fn hub() -> MockServer {
     MockServer::route(|request: &Recorded| {
         let body = match request.path_only() {
             "/api/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
             "/api/repos/3/saves" => json!({"saved": 1}),
             "/api/repos/3/segments" => json!({"recorded": 0}),
-            path if path.starts_with("/api/machines/") => {
-                json!({"id": "m", "name": "Studio", "online": true, "openSessionId": null})
-            }
             other => return Reply::json(404, json!({"error": other}).to_string()),
         };
         Reply::json(200, body.to_string())
@@ -193,7 +189,7 @@ fn hub() -> MockServer {
 }
 
 #[test]
-fn a_save_live_makes_reaches_the_hub_and_the_beat_names_the_repo() {
+fn a_save_live_makes_reaches_the_hub() {
     if skip() {
         return;
     }
@@ -205,22 +201,14 @@ fn a_save_live_makes_reaches_the_hub_and_the_beat_names_the_repo() {
     })
     .unwrap();
     let set = dir.join(SET);
-    let options = Options {
+    let options = CoreOptions {
         tick: Duration::from_millis(250),
         poll: Duration::from_secs(3600),
-        hub: Some(Hub {
-            remote: Arc::new(remote_to(&server)),
-            machine: Machine {
-                id: "mach-1234567890abcdef".into(),
-                name: "Studio".into(),
-                platform: "macOS".into(),
-                app_version: "0.0.0".into(),
-            },
-        }),
+        remote: Some(Arc::new(remote_to(&server))),
         queue: QueueOptions { debounce_ms: 200 },
-        ..Options::default()
+        ..CoreOptions::default()
     };
-    let Ok(running) = start(config, options) else {
+    let Ok(running) = start_core(config, options, Arc::new(NoopHooks)) else {
         eprintln!("skipped: this platform cannot start a watcher here");
         return;
     };
@@ -244,19 +232,6 @@ fn a_save_live_makes_reaches_the_hub_and_the_beat_names_the_repo() {
         }
     }
     assert!(saves(&server) >= 2, "the save never reached the hub");
-
-    let beat_with_repo = Instant::now() + Duration::from_secs(30);
-    loop {
-        let named = server
-            .requests()
-            .iter()
-            .any(|request| request.method == "PUT" && request.json()["repoIds"] == json!([3]));
-        if named {
-            break;
-        }
-        assert!(Instant::now() < beat_with_repo, "no beat named the repo");
-        std::thread::sleep(Duration::from_millis(100));
-    }
     assert!(
         repo.log(&repo.sets().unwrap().into_keys().next().unwrap(), "main")
             .unwrap()

@@ -23,12 +23,14 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use dit_core::Registry;
-use dit_core::remote::{Remote, RemoteError, SetTarget};
-use dit_daemon::backfill::propose::Hub;
-use dit_daemon::backfill::{
-    BackfillControl, BackfillError, Checked, Event, FolderState, Plan, ProjectFacts, Recorder,
-    RunStatus, Summary, discard,
+use dit_core::remote::{Remote, RemoteError};
+use dit_daemon::discover::ProjectFacts;
+use dit_projammr::daemon::backfill::propose::Hub;
+use dit_projammr::daemon::backfill::{
+    BackfillControl, BackfillError, Checked, Event, FolderState, Plan, Recorder, RunStatus,
+    Summary, discard,
 };
+use dit_projammr::remote::SetTarget;
 
 pub use engine::{Connect, Engine, Real};
 pub use view::{EVENT, Target, View};
@@ -588,7 +590,7 @@ impl Backfill {
                 folders: plan
                     .folders
                     .iter()
-                    .map(|folder| dit_daemon::backfill::FolderStatus {
+                    .map(|folder| dit_projammr::daemon::backfill::FolderStatus {
                         path: folder.path.clone(),
                         state: FolderState::Waiting,
                         totals: None,
@@ -722,8 +724,8 @@ impl Backfill {
         };
         let project = plan.folders[at].project_id;
         let remote = self.host.remote().map_err(BackfillError::Remote)?;
-        let hub =
-            dit_daemon::backfill::propose::read(&remote, project).map_err(BackfillError::Remote)?;
+        let hub = dit_projammr::daemon::backfill::propose::read(&remote, project)
+            .map_err(BackfillError::Remote)?;
         check::free_sessions(&mut plan.folders[at], &hub);
         Ok(plan)
     }

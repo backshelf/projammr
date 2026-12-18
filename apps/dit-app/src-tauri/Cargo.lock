@@ -1091,6 +1091,7 @@ dependencies = [
  "dit-daemon",
  "dit-daws",
  "dit-ipc",
+ "dit-projammr",
  "minisign",
  "objc2",
  "objc2-app-kit",
@@ -1124,10 +1125,8 @@ dependencies = [
  "dit-daemon",
  "dit-daws",
  "dit-ipc",
- "libc",
  "serde",
  "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1168,12 +1167,9 @@ dependencies = [
  "dit-ipc",
  "getrandom 0.4.3",
  "libc",
- "lofty",
  "notify",
  "serde",
  "serde_json",
- "sha2 0.11.3",
- "strsim",
  "windows-sys 0.61.2",
 ]
 
@@ -1207,6 +1203,28 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "dit-projammr"
+version = "1.0.0"
+dependencies = [
+ "clap",
+ "dirs 7.0.0",
+ "dit-cli",
+ "dit-core",
+ "dit-daemon",
+ "dit-daws",
+ "dit-ipc",
+ "getrandom 0.4.3",
+ "libc",
+ "lofty",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "strsim",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]

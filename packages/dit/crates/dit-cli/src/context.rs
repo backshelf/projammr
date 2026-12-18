@@ -10,13 +10,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use dit_core::remote::{self, Remote, RemoteError, TokenStore, UserConfig};
 use dit_core::{Daw, machine};
-use dit_daemon::backfill::BackfillControl;
-use dit_daemon::renders::RenderControl;
 pub use dit_ipc::Env;
 
 /// The user's home folder, or `DIT_HOME` when set (used by tests on Windows where `dirs::home_dir`
 /// queries `SHGetKnownFolderPath` rather than `HOME`).
-pub(crate) fn home_dir() -> Option<PathBuf> {
+pub fn home_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("DIT_HOME").filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir));
     }
@@ -74,12 +72,6 @@ pub struct Context<'a> {
     /// Where warnings and what a person reads mid-command go; stdout stays the result alone.
     pub err: &'a mut dyn Write,
     pub remote: &'a dyn RemoteSource,
-    /// The dit app's render engine, when the command is being run by the app: `dit renders` asks it rather than the
-    /// ledger.
-    pub renders: Option<&'a dyn RenderControl>,
-    /// The dit app's backfill run, when the command is being run by the app: `dit backfill` brings folders in through
-    /// it, so the app's window and the terminal are one run. With none, the run is the terminal's own.
-    pub backfill: Option<&'a dyn BackfillControl>,
     /// Optional override for detecting whether a set file is currently open in the DAW (used by tests).
     /// When `None`, falls back to reading the DAW's own log under [`home_dir`].
     pub is_open: Option<&'a IsOpenFn<'a>>,
@@ -99,8 +91,6 @@ impl<'a> Context<'a> {
             env,
             err,
             remote,
-            renders: None,
-            backfill: None,
             is_open: None,
             open_set_path: None,
             open_in_daw: None,
@@ -145,23 +135,23 @@ impl<'a> Context<'a> {
     }
 
     /// A line on stderr. A stderr that cannot be written to is not a reason to fail the command.
-    pub(crate) fn say(&mut self, line: impl std::fmt::Display) {
+    pub fn say(&mut self, line: impl std::fmt::Display) {
         self.tell(line);
     }
 
     /// A line on stderr, and whether it was written. A command that runs on after its reader has gone (a backfill
     /// the terminal started) learns from this that nobody is watching.
-    pub(crate) fn tell(&mut self, line: impl std::fmt::Display) -> bool {
+    pub fn tell(&mut self, line: impl std::fmt::Display) -> bool {
         writeln!(self.err, "{line}").is_ok()
     }
 
     /// Probes whether the stderr sink (for example an IPC client stream) is still connected.
-    pub(crate) fn err_alive(&mut self) -> bool {
+    pub fn err_alive(&mut self) -> bool {
         self.err.flush().is_ok()
     }
 
     /// Who commits: `DIT_AUTHOR`, else `USER` (falling back to `USERNAME` on Windows), else `unknown`.
-    pub(crate) fn author(&self) -> String {
+    pub fn author(&self) -> String {
         [&self.env.author, &self.env.user]
             .into_iter()
             .flatten()
@@ -174,7 +164,7 @@ impl<'a> Context<'a> {
     /// when the first save of the repo is recorded: a command that records none never reads the user config. A
     /// config that does not load leaves the config out, with one note for [`Context::flush_notes`], so no local
     /// command fails on it.
-    pub(crate) fn saving_machine(&self) -> impl Fn() -> String + Send + Sync + 'static {
+    pub fn saving_machine(&self) -> impl Fn() -> String + Send + Sync + 'static {
         let name = OnceLock::new();
         let from_env = self.env.machine.clone();
         let config = self.remote.config_path().ok();
@@ -186,7 +176,7 @@ impl<'a> Context<'a> {
     }
 
     /// Writes the notes a machine-name lookup left. Call after anything that records a save.
-    pub(crate) fn flush_notes(&mut self) {
+    pub fn flush_notes(&mut self) {
         let notes = std::mem::take(&mut *self.notes.lock().unwrap_or_else(|e| e.into_inner()));
         for note in notes {
             self.say(note);

@@ -1,6 +1,6 @@
 //! Render-card state and derivation for [`Reducer`].
 
-use dit_daemon::{RenderEvent, RenderState};
+use dit_projammr::daemon::renders::{RenderEvent, RenderState};
 
 use crate::renders::shown_file;
 use crate::snapshot::{RenderCard, RenderSet};

@@ -3,7 +3,7 @@
 //! Runs the generic [`crate::runner::start_core`] daemon with [`NoopHooks`] — watching configured
 //! projects, running launch catch-up, recording saves, segments, and checkpoints, optionally
 //! running the generic push queue, and serving the local `dit-ipc` socket — with no window, no
-//! tray bar, and no Projammr-specific heartbeat or render engine.
+//! tray bar, and no host-specific heartbeat or render engine.
 
 use std::collections::BTreeSet;
 use std::io::Write;

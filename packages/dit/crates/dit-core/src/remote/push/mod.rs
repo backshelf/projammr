@@ -36,12 +36,8 @@ mod bind;
 mod order;
 mod status;
 
-use bind::{adopt, bind, replay_pending_hub_ops};
-pub(super) use bind::{bind_project, signed_in_to};
-pub use bind::{
-    bind_to_project, link_set_track, pushes_samples, resolve_project, set_push_samples,
-    set_push_samples_on,
-};
+use bind::{adopt, replay_pending_hub_ops};
+pub use bind::{pushes_samples, set_push_samples, set_push_samples_on, signed_in_to};
 use order::{branch_order, ensure_commit_pushed, is_commit_pushed, pending_commits};
 pub use status::pending;
 use status::sample_leaves;
@@ -54,8 +50,6 @@ const SEGMENTS_PER_POST: usize = 500;
 pub struct PushOptions {
     /// One set, by id; every set when `None`.
     pub set: Option<String>,
-    /// The project an unbound repo is created in, by name; ignored once the repo is bound.
-    pub project: Option<String>,
     /// Stop after the sets and commits: send no sample objects, whatever the hub repo's setting. What `dit commit`'s
     /// push does, so a slow or refused sample never holds a commit back.
     pub skip_samples: bool,
@@ -280,9 +274,8 @@ pub fn push_to_observed(
     push_backend_batched(repo, remote, options, &BATCHING, observer, None)
 }
 
-/// Pushes the repo's sets, or the one `options.set` names, to its hub repo. An unbound repo is first bound to a new
-/// repo in the project `options.project` names, or the user's only project. Stops at the first error; what the hub
-/// confirmed before it stays recorded.
+/// Pushes the repo's sets, or the one `options.set` names, to its bound hub repo. Stops at the
+/// first error; what the hub confirmed before it stays recorded.
 pub fn push(repo: &Repo, remote: &Remote, options: &PushOptions) -> Result<PushReport, PushError> {
     push_observed(repo, remote, options, &mut |_| ControlFlow::Continue(()))
 }
@@ -319,15 +312,7 @@ fn push_observed_batched(
     batching: &Batching,
     observer: &mut dyn FnMut(PushProgress) -> ControlFlow<()>,
 ) -> Result<PushReport, PushError> {
-    let binding = repo.remote_binding()?;
-    let Some(binding) = binding else {
-        // Validate set & branch order before binding on the hub so an unpushable fork
-        // fails without creating a hub repo.
-        let _ = plan_push_sets(repo, options.set.as_deref())?;
-        let (bound, binding) = bind(repo, remote, options.project.as_deref())?;
-        let http = HttpRemote::new(remote, binding.repo);
-        return push_backend_batched(repo, &http, options, batching, observer, Some(bound));
-    };
+    let binding = repo.remote_binding()?.ok_or(PushError::NotBound)?;
     let bound_instance = signed_in_to(remote, &binding)?;
     let http = HttpRemote::new(remote, binding.repo);
     push_backend_batched(repo, &http, options, batching, observer, None).map_err(

@@ -16,10 +16,7 @@ dit-core = { path = "../dit-core" }
 dit-daws = { path = "../dit-daws" }
 dit-ipc = { path = "../dit-ipc" }
 getrandom.workspace = true
-lofty = "0.25.4"
 notify = "9.0.0"
-sha2.workspace = true
-strsim = "0.11"
 serde.workspace = true
 serde_json.workspace = true
 

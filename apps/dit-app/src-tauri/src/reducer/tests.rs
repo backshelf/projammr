@@ -1,9 +1,9 @@
 use std::sync::Mutex;
 
 use dit_core::{CommitKind, ObjectId, ObjectKind, Signal};
-use dit_daemon::RenderState;
 use dit_daemon::event::Origin;
 use dit_daemon::queue::{Phase, PushEvent};
+use dit_projammr::daemon::renders::RenderState;
 
 use super::*;
 use crate::snapshot::{
@@ -369,7 +369,7 @@ fn a_refused_machine_name_is_a_notice_and_unnames_the_machine() {
     let fake = Arc::new(Fake::default());
     let mut reducer = reducer_with(&fake);
 
-    reducer.apply(&DaemonEvent::MachineRefused {
+    reducer.apply_projammr(&ProjammrEvent::MachineRefused {
         message: "Another of your machines is called Studio.".to_string(),
     });
 
@@ -1332,13 +1332,13 @@ fn a_render_card_carries_what_the_daemon_says_of_why_it_was_offered() {
     let mut reducer = reducer_with(&fake);
     let mut card = render(1, RenderState::Proposed, &[("/Music/x.wav", 10)]);
     card.bounced_after_ms = Some(240_000);
-    card.reason_kinds = dit_daemon::renders::score::ReasonKinds {
+    card.reason_kinds = dit_projammr::daemon::renders::score::ReasonKinds {
         named: true,
         in_folder: false,
         near_save: true,
     };
 
-    reducer.apply(&DaemonEvent::Render(card.clone()));
+    reducer.apply_projammr(&ProjammrEvent::Render(card.clone()));
 
     let shown = &reducer.snapshot().renders[0];
     assert_eq!(shown.render.bounced_after_ms, Some(240_000));
@@ -1352,7 +1352,7 @@ fn render(id: u64, state: RenderState, files: &[(&str, u64)]) -> RenderEvent {
         state,
         files: files
             .iter()
-            .map(|(path, size)| dit_daemon::renders::RenderFile {
+            .map(|(path, size)| dit_projammr::daemon::renders::RenderFile {
                 path: PathBuf::from(path),
                 size: *size,
             })
@@ -1400,12 +1400,12 @@ fn a_render_takes_its_place_by_id_through_every_state() {
     for state in states {
         let mut event = wav(7, state);
         if state == RenderState::Uploading {
-            event.progress = Some(dit_daemon::renders::RenderProgress {
+            event.progress = Some(dit_projammr::daemon::renders::RenderProgress {
                 sent: 10,
                 total: 40,
             });
         }
-        reducer.apply(&DaemonEvent::Render(event));
+        reducer.apply_projammr(&ProjammrEvent::Render(event));
         assert_eq!(cards(&reducer), [(7, state)], "{state:?}");
     }
     // The card carries what the daemon said of it, flattened.
@@ -1415,7 +1415,7 @@ fn a_render_takes_its_place_by_id_through_every_state() {
         ["Named like \u{201c}science123\u{201d}"]
     );
 
-    reducer.apply(&DaemonEvent::Render(wav(8, RenderState::Proposed)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(8, RenderState::Proposed)));
     assert_eq!(
         cards(&reducer),
         [(7, RenderState::Added), (8, RenderState::Proposed)],
@@ -1427,13 +1427,13 @@ fn a_render_takes_its_place_by_id_through_every_state() {
 fn a_rejected_render_has_no_card() {
     let fake = Arc::new(Fake::default());
     let mut reducer = reducer_with(&fake);
-    reducer.apply(&DaemonEvent::Render(wav(1, RenderState::Proposed)));
-    reducer.apply(&DaemonEvent::Render(wav(2, RenderState::Proposed)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(1, RenderState::Proposed)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(2, RenderState::Proposed)));
 
-    reducer.apply(&DaemonEvent::Render(wav(1, RenderState::Rejected)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(1, RenderState::Rejected)));
 
     assert_eq!(cards(&reducer), [(2, RenderState::Proposed)]);
-    reducer.apply(&DaemonEvent::Render(wav(9, RenderState::Rejected)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(9, RenderState::Rejected)));
     assert_eq!(cards(&reducer), [(2, RenderState::Proposed)]);
 }
 
@@ -1453,7 +1453,7 @@ fn renders_added_before_this_run_are_not_cards_and_those_added_during_it_are_the
     );
 
     for id in [10, 11, 12, 13] {
-        reducer.apply(&DaemonEvent::Render(wav(id, RenderState::Added)));
+        reducer.apply_projammr(&ProjammrEvent::Render(wav(id, RenderState::Added)));
     }
     assert_eq!(
         cards(&reducer),
@@ -1486,16 +1486,16 @@ fn the_bar_shows_the_note_for_renders_that_wait_for_a_decision_and_for_no_others
     reducer.apply(&DaemonEvent::OpenSet(Some(open_info())));
     assert!(!reducer.snapshot().bar_title.contains('\u{266a}'));
 
-    reducer.apply(&DaemonEvent::Render(wav(1, RenderState::Waiting)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(1, RenderState::Waiting)));
     assert!(!reducer.snapshot().bar_title.contains('\u{266a}'), "held");
-    reducer.apply(&DaemonEvent::Render(wav(1, RenderState::Proposed)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(1, RenderState::Proposed)));
     assert!(
         reducer.snapshot().bar_title.contains('\u{266a}'),
         "proposed"
     );
-    reducer.apply(&DaemonEvent::Render(wav(1, RenderState::Uploading)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(1, RenderState::Uploading)));
     assert!(!reducer.snapshot().bar_title.contains('\u{266a}'), "taken");
-    reducer.apply(&DaemonEvent::Render(wav(1, RenderState::OverLimit)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(1, RenderState::OverLimit)));
     assert!(
         reducer.snapshot().bar_title.contains('\u{266a}'),
         "over limit"
@@ -1540,7 +1540,7 @@ fn a_card_names_its_set_and_offers_the_other_sets_of_its_repo_on_this_instance()
         )
     };
 
-    reducer.apply(&DaemonEvent::Render(wav(1, RenderState::Proposed)));
+    reducer.apply_projammr(&ProjammrEvent::Render(wav(1, RenderState::Proposed)));
     assert_eq!(
         sets(&reducer),
         (
@@ -1552,7 +1552,7 @@ fn a_card_names_its_set_and_offers_the_other_sets_of_its_repo_on_this_instance()
     // A render with no session of its own can be added to any set of the account's repos.
     let mut unmatched = wav(1, RenderState::Proposed);
     unmatched.session_id = None;
-    reducer.apply(&DaemonEvent::Render(unmatched));
+    reducer.apply_projammr(&ProjammrEvent::Render(unmatched));
     assert_eq!(
         sets(&reducer),
         (
@@ -1564,7 +1564,7 @@ fn a_card_names_its_set_and_offers_the_other_sets_of_its_repo_on_this_instance()
     // A session that is not one of this repo's does not name itself either.
     let mut stranger = wav(1, RenderState::Proposed);
     stranger.session_id = Some(999);
-    reducer.apply(&DaemonEvent::Render(stranger));
+    reducer.apply_projammr(&ProjammrEvent::Render(stranger));
     assert_eq!(sets(&reducer).0, None);
 }
 
@@ -1583,17 +1583,17 @@ fn a_cards_length_is_read_once_for_the_file_it_shows_and_not_while_held() {
         &[("/Music/out/Mix.mp3", 10), ("/Music/out/Mix.wav", 90)],
     );
 
-    reducer.apply(&DaemonEvent::Render(pair.clone()));
+    reducer.apply_projammr(&ProjammrEvent::Render(pair.clone()));
     assert_eq!(fake.3.lock().unwrap().1, 0, "held renders are not read");
     assert_eq!(reducer.snapshot().renders[0].duration_ms, None);
 
     let mut proposed = pair.clone();
     proposed.state = RenderState::Proposed;
-    reducer.apply(&DaemonEvent::Render(proposed.clone()));
+    reducer.apply_projammr(&ProjammrEvent::Render(proposed.clone()));
     assert_eq!(reducer.snapshot().renders[0].duration_ms, Some(222_000));
     proposed.state = RenderState::Uploading;
     proposed.uploaded_file = Some(1);
-    reducer.apply(&DaemonEvent::Render(proposed));
+    reducer.apply_projammr(&ProjammrEvent::Render(proposed));
     assert_eq!(fake.3.lock().unwrap().1, 1, "the same file is read once");
     assert_eq!(reducer.snapshot().renders[0].duration_ms, Some(222_000));
 }

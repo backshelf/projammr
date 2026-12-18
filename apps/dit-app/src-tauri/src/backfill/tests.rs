@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant, SystemTime};
 
 use dit_core::remote::test_support::{MockServer, Recorded, Reply, remote_to};
-use dit_daemon::backfill::{FolderPlan, FolderStatus, SetPlan, Totals};
+use dit_projammr::daemon::backfill::{FolderPlan, FolderStatus, SetPlan, Totals};
 use serde_json::json;
 
 use super::*;

@@ -4,9 +4,11 @@
 use std::collections::HashSet;
 
 use dit_core::ObjectId;
-use dit_daemon::backfill::propose::{self, Hub};
-use dit_daemon::backfill::run::instance_pushes_samples;
-use dit_daemon::backfill::{CheckError, FolderPlan, SetPlan, check as read_folder, storage};
+use dit_projammr::daemon::backfill::propose::{self, Hub};
+use dit_projammr::daemon::backfill::run::instance_pushes_samples;
+use dit_projammr::daemon::backfill::{
+    CheckError, FolderPlan, SetPlan, check as read_folder, storage,
+};
 use serde::Deserialize;
 
 use super::*;
@@ -740,8 +742,8 @@ pub(super) fn plan_of(inner: &Inner) -> Result<(Plan, Vec<PathBuf>), String> {
 #[cfg(test)]
 mod tests {
     use dit_core::{ObjectId, ObjectKind};
-    use dit_daemon::backfill::propose::Candidate;
-    use dit_daemon::backfill::run::CheckedSet;
+    use dit_projammr::daemon::backfill::propose::Candidate;
+    use dit_projammr::daemon::backfill::run::CheckedSet;
 
     use super::*;
 

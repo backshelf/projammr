@@ -45,7 +45,7 @@ type ErrorListeners = Arc<Mutex<Vec<Sender<FsError>>>>;
 
 /// Removes the Windows verbatim prefix (`\\?\` or `\\?\UNC\`) that `std::fs::canonicalize`
 /// adds, so canonical prefixes match the ordinary paths `notify` emits.
-pub(crate) fn strip_verbatim(path: &Path) -> PathBuf {
+pub fn strip_verbatim(path: &Path) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path.to_path_buf();
     };
@@ -59,7 +59,7 @@ pub(crate) fn strip_verbatim(path: &Path) -> PathBuf {
 }
 
 /// Path components stripped of Windows verbatim prefixes, case-folded on Windows/macOS and exact on Linux.
-pub(crate) fn path_components(path: &Path) -> Vec<String> {
+pub fn path_components(path: &Path) -> Vec<String> {
     strip_verbatim(path)
         .components()
         .map(|component| {
@@ -77,12 +77,12 @@ pub(crate) fn path_components(path: &Path) -> Vec<String> {
 }
 
 /// Platform-aware path equality (case-insensitive + verbatim-stripped on Windows/macOS, exact on Linux).
-pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
+pub fn same_path(a: &Path, b: &Path) -> bool {
     path_components(a) == path_components(b)
 }
 
 /// Platform-aware prefix check: whether `path` is `root` or inside it.
-pub(crate) fn is_under(path: &Path, root: &Path) -> bool {
+pub fn is_under(path: &Path, root: &Path) -> bool {
     path_components(path).starts_with(&path_components(root))
 }
 

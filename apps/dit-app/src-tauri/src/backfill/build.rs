@@ -3,7 +3,8 @@
 //! Pure over [`Inner`]: any folder facts or set lists not yet cached are discovered by [`missing_facts`] and
 //! [`missing_sets`] so [`Backfill::view`] reads them from disk outside the state lock.
 
-use dit_daemon::backfill::{Doubt, ProjectFacts};
+use dit_daemon::discover::ProjectFacts;
+use dit_projammr::daemon::backfill::Doubt;
 
 use super::check::ready;
 use super::view::{
@@ -156,7 +157,7 @@ fn folder(
     Folder {
         path: display(&facts.path),
         name: name_of(&facts.path),
-        title: dit_daemon::backfill::propose::track_name(&facts.path),
+        title: dit_projammr::daemon::backfill::propose::track_name(&facts.path),
         sets: facts.sets,
         bytes: facts.bytes,
         newest: facts.newest,
@@ -330,7 +331,7 @@ fn chosen(inner: &Inner, path: &Path) -> Chosen {
         project,
         tracks,
         sessions,
-        new_track: dit_daemon::backfill::propose::track_name(path),
+        new_track: dit_projammr::daemon::backfill::propose::track_name(path),
         sets,
     }
 }
