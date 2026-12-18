@@ -58,6 +58,6 @@ windows-sys = { version = "0.61.2", features = [
 base64 = "0.23"
 # The scripted instance on a loopback port, for the sign-out's test.
 dit-core = { workspace = true, features = ["test-support"] }
-minisign = "0.10"
+minisign = "0.11"
 tauri = { version = "2.13", features = ["test"] }
 tempfile.workspace = true
