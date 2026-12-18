@@ -23,6 +23,8 @@ crates/dit-cli/         the `dit` library and binary
 crates/dit-ipc/         the local socket between `dit` and the dit app
 crates/dit-daemon/      the app's watching, counting and deciding parts, tested without a window
 crates/dit-wasm/        dit.wasm
+crates/dit-conformance/ black-box HTTP hub protocol conformance runner (`dit-conformance`)
+docs/protocol.md        normative object, pack, folder-remote, HTTP hub, and `dit-ipc` protocol spec
 ```
 
 The dit app, `apps/dit-app`, is outside this workspace and depends on these crates by path ("The app").
@@ -91,6 +93,12 @@ length and container), `sha2` (its fingerprint) and `strsim` (the score's name m
 
 **`dit-wasm`** is the `cdylib` (and `rlib`, for native tests) behind `dit.wasm`: `dit-core` and `dit-daws` with
 default features off, so no C code (see "The wasm module").
+
+**`dit-conformance`** is the standalone black-box hub protocol conformance CLI (`dit-conformance <hub-url> --token-file
+<path>`) exercising auth, repository bootstrap, object negotiation, pack upload/validation, saves/commits/segments push,
+error semantics, object fetch, branch lifecycle, restore DAG + layered fetch, and raw unreadable saves against any hub
+implementing `packages/dit/docs/protocol.md`. Its `tests/conformance.rs` integration suite tests the runner against an
+in-process mock hub, and CI runs the compiled binary live against `apps/server` via `apps/e2e/src/dit-conformance.ts`.
 
 ## Objects
 

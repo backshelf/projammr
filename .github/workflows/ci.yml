@@ -95,6 +95,17 @@ jobs:
           (cd apps/server && bun run migrate)
           cargo build --manifest-path packages/dit/Cargo.toml --bin dit
           DIT_BIN=packages/dit/target/debug/dit bun apps/e2e/src/dit-integration.ts
+      - name: Build dit-conformance and run hub protocol conformance suite
+        env:
+          ADMIN_DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/postgres
+          DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/projammr_dit_conformance
+          MIGRATE_BACKUP: "0"
+        run: |
+          set -euo pipefail
+          bun -e 'import { SQL } from "bun"; const sql = new SQL(process.env.ADMIN_DATABASE_URL!); await sql.unsafe("DROP DATABASE IF EXISTS projammr_dit_conformance WITH (FORCE)"); await sql.unsafe("CREATE DATABASE projammr_dit_conformance"); await sql.close();'
+          (cd apps/server && bun run migrate)
+          cargo build --manifest-path packages/dit/Cargo.toml --bin dit-conformance
+          DIT_CONFORMANCE_BIN=packages/dit/target/debug/dit-conformance bun apps/e2e/src/dit-conformance.ts
 
   dit-app-rust:
     runs-on: ubuntu-latest

@@ -661,6 +661,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "dit-conformance"
+version = "1.0.0"
+dependencies = [
+ "clap",
+ "dit-core",
+ "getrandom 0.4.3",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "ureq",
+ "zstd",
+]
+
+[[package]]
 name = "dit-core"
 version = "1.0.0"
 dependencies = [

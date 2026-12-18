@@ -9,8 +9,9 @@ it on a tag (it declares `workflow_call`; the caller passes `secrets: inherit` o
 Concurrency uses `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}`
 so PR pushes cancel stale runs while pushes to `master` finish. Every run — pull requests, pushes to `master`, and
 releases — executes all six jobs: `test-build` (the build, every workspace suite, Ableton Python Remote Script
-`unittest`, Ableton extension non-SDK typecheck and unit tests, the server suite on Postgres 17, and the live
-`dit`-to-`server` integration script `apps/e2e/src/dit-integration.ts`), `dit-app-rust` (`apps/dit-app` panel build,
+`unittest`, Ableton extension non-SDK typecheck and unit tests, the server suite on Postgres 17, the live
+`dit`-to-`server` integration script `apps/e2e/src/dit-integration.ts`, and the live `dit-conformance` hub protocol
+conformance suite `apps/e2e/src/dit-conformance.ts`), `dit-app-rust` (`apps/dit-app` panel build,
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` on Linux), `lint`, `format`,
 `typecheck` (including `enums.ts` drift and `knip`), and `audit`. All third-party actions across `.github/workflows/` and
 `.github/actions/` are pinned by full 40-character commit SHA with the tag/branch as a trailing comment. The images
@@ -50,7 +51,9 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
   (`extensions/ableton/src/`), the `static/{assets,images,analysis}` skeleton (`storeUpload`
   writes with flag `wx` and never creates the directory), `bun run migrate`, the server's `bun run test`, and a live
   `dit`-to-`server` integration check (`apps/e2e/src/dit-integration.ts` against a fresh `projammr_dit_e2e` database
-  with the compiled `dit` CLI binary). Needs
+  with the compiled `dit` CLI binary), and the live `dit-conformance` hub protocol conformance suite
+  (`apps/e2e/src/dit-conformance.ts` against a fresh `projammr_dit_conformance` database with the compiled
+  `dit-conformance` binary). Needs
   `DATABASE_URL` (built from the DB password secret), `BETTER_AUTH_SECRET` and `NOTES_MASTER_KEY` (typegen imports
   the Hono app, whose env module throws without them, and turbo runs `server#typegen` ahead of the build).
 - `dit-app-rust`: installs Linux Tauri system libraries on `ubuntu-latest`, runs `bun run typegen` and
