@@ -79,8 +79,11 @@ fn records_of(store: &Store, save: &Save) -> Records {
             let (kind, body) = store.get(&leaf.object).unwrap();
             if kind == ObjectKind::Chunked {
                 ids.extend(
-                    body.chunks_exact(ID_LEN)
-                        .map(|chunk| ObjectId::from_bytes(chunk.try_into().unwrap())),
+                    body.as_chunks::<ID_LEN>()
+                        .0
+                        .iter()
+                        .copied()
+                        .map(ObjectId::from_bytes),
                 );
             }
         }
@@ -354,8 +357,11 @@ fn text_only_records_of(store: &Store, save: &Save) -> Records {
             let (kind, body) = store.get(&leaf.object).unwrap();
             if kind == ObjectKind::Chunked {
                 ids.extend(
-                    body.chunks_exact(ID_LEN)
-                        .map(|chunk| ObjectId::from_bytes(chunk.try_into().unwrap())),
+                    body.as_chunks::<ID_LEN>()
+                        .0
+                        .iter()
+                        .copied()
+                        .map(ObjectId::from_bytes),
                 );
             }
         }
