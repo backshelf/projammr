@@ -12,7 +12,7 @@ import {
 } from "../db/queries/storage-usage.js";
 import { objects, repoObjects } from "../db/schema/objects.js";
 import { REQUEST_BODY_CAP_BYTES } from "../lib/instance-policy.js";
-import type { ObjectKindValue } from "@workspace/dit/wasm";
+import type { ObjectKindValue } from "@backshelf/dit-wasm/wasm";
 import { type PackRecord } from "../lib/object-pack.js";
 import { objectKey, storedFileExists } from "../lib/storage.js";
 import { readZstdFrame } from "../lib/zstd-frame.js";

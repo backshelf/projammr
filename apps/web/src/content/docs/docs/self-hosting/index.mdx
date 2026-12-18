@@ -46,7 +46,7 @@ instance's certificate like any other device: see [HTTPS and your devices](/docs
 - **A 64-bit x86 or ARM machine.** The published images cover `amd64` and `arm64`.
 - **To build from source only:** BuildKit, which Compose uses by default (the `Dockerfile`'s cache mounts need it),
   and network access for the build. The `Dockerfile` pulls the base images, installs a Rust toolchain to compile the
-  audio analysis (`@workspace/dsp`) and DAW parser (`@workspace/dit`) modules to WebAssembly, and installs the
+  audio analysis (`@workspace/dsp`) and DAW parser (`@backshelf/dit-wasm`) modules to WebAssembly, and installs the
   JavaScript dependencies. It fetches `wasm-opt`, which optimises those modules, from binaryen's release on `amd64`
   and from Debian's package on `arm64`.
 - **Ports 80 and 443 free on the host.** The proxy publishes both, and 443 over UDP as well. Served through

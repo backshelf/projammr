@@ -8,7 +8,7 @@ sidebar:
 import { Aside } from "@astrojs/starlight/components";
 
 Run these checks yourself before you open a pull request; a change is ready when they are all clean. GitHub Actions
-runs the full static, build, unit, `dit-app` Rust and live integration CI suite on every pull request and push to
+runs the full static, build, unit, desktop Rust and live integration CI suite on every pull request and push to
 `master`, and adds the Docker smoke, Playwright + axe browser suite and desktop packaging for every release.
 
 ## The checks
@@ -20,7 +20,7 @@ runs the full static, build, unit, `dit-app` Rust and live integration CI suite 
 | `bun run format`                 | Formats everything with Prettier (and sorts Tailwind classes) and `cargo fmt`                  |
 | `bun run knip`                   | Unused files, exports, types and dependencies across workspaces (run after `typecheck`)        |
 | `bun run version:check`          | Every workspace manifest, Rust crate and lockfile carries the root `package.json` version      |
-| `bun run test`                   | Every test suite except the API's (includes `cargo test` in `packages/dsp` and `packages/dit`) |
+| `bun run test`                   | Every test suite except the API's (includes `cargo test` in `packages/dsp` and `dit/`) |
 | `cd apps/server && bun run test` | The API's suite, which needs a database                                                        |
 | `bun run build`                  | Builds every workspace: the WASM crates first, then the API types, then the apps               |
 | `bun run audit`                  | `bun audit` for known vulnerabilities at the `high` level                                      |
@@ -70,12 +70,12 @@ build also validates every link between docs pages and fails on a broken one.
 In `.github/workflows/ci.yml`, every pull request, push to `master` and release tag runs all six jobs below. Release
 tags (`.github/workflows/release.yml`) additionally run the multi-arch Docker image build, the Docker Compose boot
 smoke check (`smoke`), the full Playwright + axe browser suite on Chromium and WebKit (`e2e`), and the macOS, Windows
-and Linux dit installers (`dit-app-package.yml`).
+and Linux Projammr Desktop installers (`desktop-package.yml`).
 
 | Job            | When                        | What it runs                                                                                                                    |
 | -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `test-build`   | PRs, `master` & releases    | `bun run build`, `bun run test:ci`, Ableton Python script & extension tests, server suite on PostgreSQL 17, live `dit`↔`server` |
-| `dit-app-rust` | PRs, `master` & releases    | `apps/dit-app` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on `apps/dit-app/src-tauri`    |
+| `desktop-rust` | PRs, `master` & releases    | `apps/desktop` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on the root Cargo workspace (`dit-projammr` + `apps/desktop/src-tauri`) |
 | `lint`         | PRs, `master` & releases    | `bun run lint:ci` (`--max-warnings 0`) and `bun run version:check`                                                              |
 | `format`       | PRs, `master` & releases    | `bun run format`, then fails if any file changed                                                                                |
 | `typecheck`    | PRs, `master` & releases    | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                                                |

@@ -1,4 +1,4 @@
-import { type ObjectKindValue, loadDit } from "@workspace/dit/wasm";
+import { type ObjectKindValue, loadDit } from "@backshelf/dit-wasm/wasm";
 import { Hono } from "hono";
 import type { AuthedEnv } from "../auth.js";
 import {

@@ -50,7 +50,7 @@ GitHub pre-fills the pull request body from `.github/PULL_REQUEST_TEMPLATE.md`:
 ## Checks on the pull request
 
 GitHub Actions runs the full [CI suite](/docs/contributing/checks/#what-ci-runs) — build, tests (including live
-`dit`-to-`server` integration, Ableton extension and Python Remote Script tests), `dit-app` Rust checks, lint, format,
+`dit`-to-`server` integration, Ableton extension and Python Remote Script tests), desktop Rust checks, lint, format,
 typecheck, `knip` and audit — on every pull request and push to `master`. Release tags also run the multi-arch Docker
 image build, boot smoke check, Playwright + axe browser suite (Chromium and WebKit), and desktop app packaging. Run
 the local checks yourself before pushing so nothing fails in CI.

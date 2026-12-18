@@ -1379,7 +1379,7 @@ zip by its central directory and runs `unzip -t` when the tool exists, which the
 (`projectIdForSave`); both routes answer through `lib/set-download.ts`'s `setFile`. `saveFile(saveId)` gives the save's `.als` as dit writes it on checkout. A save with a `raw` object (a file the reader could not decode) is that file verbatim, never gzipped again: `sampleLeaves`/`sampleBytes` (`lib/sample-objects.ts`) reassemble it, since a raw file over 256 KiB is stored as a Chunked object (an index of Blob chunk ids) rather than as the file. Any other save is rebuilt: `saveFile` reads the save's `tree` and `side` and the objects
 linked through `save_objects` (`saveContent`), reads each object's stored file (zstd of `kind byte ‖ body`), checks the
 kind byte against `objects.kind`, strips it, and lays the `[id][kind][length][body]` records out in one buffer of the
-exact pack length for `@workspace/dit/wasm`'s `materialise`. Each call takes a fresh `Dit` from `loadDit()` (the
+exact pack length for `@backshelf/dit-wasm/wasm`'s `materialise`. Each call takes a fresh `Dit` from `loadDit()` (the
 module is compiled once per process, the instance is per call) and lets it go, so the memory one large set grows the
 instance to is reclaimed with it instead of staying as the process's footprint. The rebuilt XML is gzipped whole
 before answering, so a failure at any step (a file gone, a kind mismatch, `Corrupt` from the module) is a logged 500

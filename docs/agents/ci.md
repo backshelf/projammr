@@ -11,8 +11,8 @@ so PR pushes cancel stale runs while pushes to `master` finish. Every run — pu
 releases — executes all six jobs: `test-build` (the build, every workspace suite, Ableton Python Remote Script
 `unittest`, Ableton extension non-SDK typecheck and unit tests, the server suite on Postgres 17, the live
 `dit`-to-`server` integration script `apps/e2e/src/dit-integration.ts`, and the live `dit-conformance` hub protocol
-conformance suite `apps/e2e/src/dit-conformance.ts`), `dit-app-rust` (`apps/dit-app` panel build,
-`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` on Linux), `lint`, `format`,
+conformance suite `apps/e2e/src/dit-conformance.ts`), `desktop-rust` (`apps/desktop` panel build,
+`cargo fmt --manifest-path Cargo.toml --all --check`, `cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings`, and `cargo test --manifest-path Cargo.toml --workspace` on Linux), `lint`, `format`,
 `typecheck` (including `enums.ts` drift and `knip`), and `audit`. All third-party actions across `.github/workflows/` and
 `.github/actions/` are pinned by full 40-character commit SHA with the tag/branch as a trailing comment. The images
 are not built there; a Dockerfile or compose change is checked locally with
@@ -22,7 +22,7 @@ are not built there; a Dockerfile or compose change is checked locally with
 restores the Bun cache, installs Rust 1.97.1 with the wasm32 target, clippy and rustfmt through
 `dtolnay/rust-toolchain` pinned to a `master` commit SHA (the `toolchain` input needs the `master` line), restores
 `Swatinem/rust-cache`
-for the Rust workspaces, `packages/dsp/rust`, `packages/dit` and `apps/dit-app/src-tauri` (after the toolchain,
+for the Rust workspaces, `.` (root: `dit-projammr` + `apps/desktop`), `dit` and `packages/dsp/rust` (after the toolchain,
 because its key includes the rustc version), puts binaryen `version_116`'s `wasm-opt` on `PATH` unless the
 `wasm-opt` input is `"false"`, and runs `bun install --frozen-lockfile`).
 The workflow adds three root `package.json` scripts: `lint:ci`, `test:ci` and `audit`. Dependabot updates the dit
@@ -37,8 +37,8 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
 - `lint`: `bun run lint:ci` (root script `turbo lint -- --max-warnings 0`) — the shared config's
   `eslint-plugin-only-warn` downgrades every rule to a warning locally, so this is the only place a lint
   finding fails anything. `@workspace/dsp`'s lint script runs `cargo clippy -- -D warnings` first, so clippy
-  findings fail it too. A second step, `bun run version:check`, fails when any workspace manifest or the Rust
-  crate is not at the root `package.json`'s version.
+  findings fail it too. Two more steps run here: `bun run version:check`, which fails when any workspace manifest or Rust
+  crate is not at the root `package.json`'s version, and `bun run check:dit-boundary`, which enforces `dit/` isolation and Apache-2.0 licensing.
 - `format`: `bun run format` then `git diff --exit-code`. The gate is that running the real formatter changes
   nothing, rather than a separate `prettier --check` pass: `turbo format` only reaches workspaces that declare
   the script, so a check over a different file set would miss exactly the drift it is there to catch.
@@ -47,7 +47,7 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
   needs and, running outside turbo, cannot build for itself), `bun run test:ci` (every suite but the server's, one
   package at a time: each already runs `bun test --parallel` across the runner's cores and the Rust packages
   compile, so side by side they starve each other), Ableton Python Remote Script `unittest`
-  (`packages/dit/crates/dit-daw-ableton/script/tests`), Ableton extension non-SDK typecheck and tests
+  (`dit/crates/dit-daw-ableton/script/tests`), Ableton extension non-SDK typecheck and tests
   (`extensions/ableton/src/`), the `static/{assets,images,analysis}` skeleton (`storeUpload`
   writes with flag `wx` and never creates the directory), `bun run migrate`, the server's `bun run test`, and a live
   `dit`-to-`server` integration check (`apps/e2e/src/dit-integration.ts` against a fresh `projammr_dit_e2e` database
@@ -56,9 +56,10 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
   `dit-conformance` binary). Needs
   `DATABASE_URL` (built from the DB password secret), `BETTER_AUTH_SECRET` and `NOTES_MASTER_KEY` (typegen imports
   the Hono app, whose env module throws without them, and turbo runs `server#typegen` ahead of the build).
-- `dit-app-rust`: installs Linux Tauri system libraries on `ubuntu-latest`, runs `bun run typegen` and
-  `apps/dit-app` `bun run build`, then `cargo fmt --check`, `bun run lint:rust` (`clippy -D warnings`), and
-  `cargo test` on `apps/dit-app/src-tauri`.
+- `desktop-rust`: installs Linux Tauri system libraries on `ubuntu-latest`, runs `bun run typegen` and
+  `apps/desktop` `bun run build`, then `cargo fmt --manifest-path Cargo.toml --all --check`,
+  `cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings`, and
+  `cargo test --manifest-path Cargo.toml --workspace` (covering both `dit-projammr` and `projammr-desktop`).
 - `typecheck`: `bun run typecheck`, then a drift check (`git diff --exit-code packages/api/src/enums.ts`) against
   the enums typegen just regenerated, then `bun run knip`, which sits here rather than in `lint` because it
   resolves imports of the gitignored `v1.d.ts` that step writes. Needs `BETTER_AUTH_SECRET`/`NOTES_MASTER_KEY`.
@@ -75,7 +76,7 @@ migrates: a step finds the newest dump in `apps/server/src/db/baselines/` and ev
 its output, so with no dump committed the job prints that no baseline exists and passes; committing the first dump at
 the 1.0 tag is what turns it on. With one it restores the dump into a `postgres:17` service through `docker cp` and
 the container's own `pg_restore` (the runner's is 16 and refuses a dump written by 17), runs `bun run migrate` with
-`MIGRATE_BACKUP=0`, builds `@workspace/dsp` and `@workspace/dit`, and runs `bun run test:smoke` in `apps/server`: eight files from the
+`MIGRATE_BACKUP=0`, builds `@workspace/dsp` and `@backshelf/dit-wasm`, and runs `bun run test:smoke` in `apps/server`: eight files from the
 parallel half of the server suite (auth, `/me`, projects, collections, tracks, track audios, comments, sessions) that
 sign up and read and write the core entities over HTTP. Same secrets and `ffmpeg`/`static/` setup as `test-build`.
 
@@ -93,7 +94,7 @@ ends updates for every installed dit app**: the public half is baked into each i
 GitHub.
 
 `.github/dependabot.yml` watches the root `bun` ecosystem (covers every workspace through the one
-`bun.lock`), `cargo` for `/packages/dit`, `/packages/dsp/rust`, and `/apps/dit-app/src-tauri`, `docker` and
+`bun.lock`), `cargo` for `/`, `/dit`, and `/packages/dsp/rust`, `docker` and
 `docker-compose` at `/`, and `github-actions`, all monthly.
 Minor/patch `bun` and `cargo` bumps group into one PR; every action update groups into one PR; major `bun` bumps
 open individually. `tauri*` and `@tauri-apps/*` ignore minor and major updates in both ecosystems: the crate and
@@ -101,15 +102,15 @@ the npm packages must share a minor or `tauri build` refuses, so they are bumped
 
 ## Packaging, release & Pages
 
-`.github/workflows/dit-app-package.yml` builds the dit desktop app across a three-platform matrix (`darwin-aarch64` on
+`.github/workflows/desktop-package.yml` builds Projammr Desktop across a three-platform matrix (`darwin-aarch64` on
 `macos-15`/`macos-latest`, `windows-x86_64` on `windows-latest`, and `linux-x86_64` on `ubuntu-22.04`) on
 `workflow_dispatch` and when `release.yml` calls it (`workflow_call`), never for a pull request; both take a `release`
 input, default false. It installs Linux Tauri system libraries on Ubuntu, calls the setup action with
 `wasm-opt: "false"` (the input, default `"true"`, gates only the x86_64 Linux binaryen download, so the Rust toolchain
-and the `apps/dit-app/src-tauri` cache stay), generates throwaway secrets and runs `bun run typegen`, then in
-`apps/dit-app`: `bun run build`, `cargo fmt --check`, `bun run lint:rust` (clippy `-D warnings`), `cargo test`, and
+and the root Cargo workspace cache stay), generates throwaway secrets and runs `bun run typegen`, then in
+`apps/desktop`: `bun run build`, `cargo fmt --manifest-path Cargo.toml --all --check`, `bun run lint:rust` (clippy `-D warnings`), `cargo test --manifest-path Cargo.toml --workspace`, and
 `tauri build --bundles <matrix.bundles>` (`app,dmg` on macOS, `nsis` on Windows, `appimage,deb` on Linux). On macOS it
-asserts `Contents/MacOS/dit-app`, `LSUIElement`, and `CFBundleURLTypes` (`projammr` scheme) in `Info.plist`; on Windows
+asserts `Contents/MacOS/projammr-desktop`, `LSUIElement`, and `CFBundleURLTypes` (`projammr` scheme) in `Info.plist`; on Windows
 it asserts the NSIS `*-setup.exe`; on Linux it asserts both `.AppImage` and `.deb`. Non-release runs upload
 `dit-package-<target>`. With `release: true`, macOS runs on pinned `macos-15` and imports `DIT_SIGNING_P12` into a
 temporary keychain (`security import -f pkcs12`, `set-key-partition-list`, deleted under `always()`), and all three
@@ -132,7 +133,7 @@ provenance (`mode=max`), an SBOM, `APP_VERSION` on the api target (what `/api/he
 and version labels, uploading each digest as `digest-{api,web}-{amd64,arm64}`. `images` downloads both arch digests for
 each image, merges them into the multi-arch `x.y.z` manifest list with `docker buildx imagetools create`, inspects the
 merged manifest digest, and attests it when `PUBLIC_REPO` is `true`; `app` runs in parallel with the image jobs and
-calls `dit-app-package.yml` with `release: true`. `smoke` pulls the pushed images through `apps/e2e/src/stack.ts up`
+calls `desktop-package.yml` with `release: true`. `smoke` pulls the pushed images through `apps/e2e/src/stack.ts up`
 (no `--build`) and runs `apps/e2e/src/smoke.ts` with `E2E_EXPECT_VERSION`, which asserts `/api/health` reports the
 tag's version; in parallel, `e2e` installs Playwright's Chromium and WebKit browsers, brings up a fresh stack from the
 same pushed images, and runs `bun run --cwd apps/e2e test:e2e` (the full Playwright + axe suite, uploading reports and

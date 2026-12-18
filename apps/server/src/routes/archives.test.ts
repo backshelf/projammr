@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { constants, zstdCompressSync } from "node:zlib";
 import { eq } from "drizzle-orm";
-import { buildObjects } from "@workspace/dit/test-pack";
+import { buildObjects } from "@backshelf/dit-wasm/test-pack";
 import { db } from "../db/index.js";
 import { objects, repoObjects } from "../db/schema/objects.js";
 import { commits } from "../db/schema/repos.js";
@@ -36,7 +36,7 @@ const { owner, requireProject, request, expectAccess } = suite;
 const T0 = Date.UTC(2026, 5, 1);
 
 const FIXTURE_DIR =
-  "../../packages/dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project";
+  "../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project";
 const arrangedSetXml = new Uint8Array(
   Bun.gunzipSync(
     new Uint8Array(readFileSync(`${FIXTURE_DIR}/Arranged Set.als`))

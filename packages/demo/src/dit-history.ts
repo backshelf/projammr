@@ -6,7 +6,7 @@ import {
   objectRecord,
   packOf,
   type PackRecord,
-} from "@workspace/dit/test-pack";
+} from "@backshelf/dit-wasm/test-pack";
 import { must } from "./api";
 import type { HistoricSave } from "./session-history";
 

@@ -12,8 +12,10 @@ in `docs/agents/`; contribution process is in `CONTRIBUTING.md`.
 - **`apps/client`** — Next.js 16 (App Router, RSC-first, React 19, Tailwind v4). Uses `@workspace/api` (`openapi-fetch`).
   `/project/*` routes are guarded by `src/proxy.ts` and dispatched via `src/lib/route-parser.ts` → `src/modules/`
   (no file-based routes under `/project/[projectId]`).
-- **`apps/dit-app` & `packages/dit`** — dit DAW version control: Tauri 2 menu bar app over a Rust workspace
-  (`dit-core`, `dit-daws`, `dit-daw-ableton`, `dit-cli`, `dit-ipc`, `dit-daemon`, `dit-wasm`).
+- **`dit/`** — Standalone Apache-2.0 `dit` DAW version control workspace (`dit-core`, `dit-daws`, `dit-daw-ableton`,
+  `dit-cli`, `dit-ipc`, `dit-daemon`, `dit-wasm`, `dit-conformance`, plus `@backshelf/dit-wasm` in `dit/packages/wasm`).
+- **`apps/desktop` & `crates/dit-projammr`** — Projammr Desktop (Tauri 2 menu bar app) and Projammr's `dit-projammr`
+  extension crate in the root Cargo workspace (`Cargo.toml`, AGPL-3.0-only), path-depending on `dit/crates/*`.
 - **`apps/web`** — Static Astro + Starlight marketing site and docs deployed to GitHub Pages; reads committed OpenAPI
   specs in `apps/web/openapi/` at build time.
 - **`apps/e2e`** — Docker Compose smoke check and Playwright + axe suite.

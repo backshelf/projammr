@@ -1,0 +1,63 @@
+[package]
+name = "projammr-desktop"
+version.workspace = true
+description = "Projammr Desktop: the menu bar item, panel, and daemon behind your DAW sets"
+edition.workspace = true
+license = "AGPL-3.0-only"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+dirs.workspace = true
+dit-cli.workspace = true
+dit-core.workspace = true
+dit-daemon.workspace = true
+dit-daws.workspace = true
+dit-ipc.workspace = true
+dit-projammr.workspace = true
+# The artwork scheme's requests carry the token; the same TLS stack and provider `dit-core`'s client uses.
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# `macos-private-api` is a no-op off macOS, and `tauri-build::manifest::check` requires it on the top-level
+# `tauri` entry whenever `app.macOSPrivateApi` is enabled in `tauri.conf.json`.
+tauri = { version = "2.13", features = ["tray-icon", "image-png", "macos-private-api", "protocol-asset"] }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-deep-link = "2.6.3"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-global-shortcut = "2.4.1"
+tauri-plugin-notification = "2.8.1"
+tauri-plugin-updater = "2.14.1"
+ureq.workspace = true
+url = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+core-graphics = "0.25.0"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", features = ["NSAccessibilityProtocols", "NSButton", "NSControl", "NSResponder", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", features = ["NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
+tauri-nspanel = "2.1.1"
+
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.4.5"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+base64 = "0.23"
+# The scripted instance on a loopback port, for the sign-out's test.
+dit-core = { workspace = true, features = ["test-support"] }
+minisign = "0.10"
+tauri = { version = "2.13", features = ["test"] }
+tempfile.workspace = true

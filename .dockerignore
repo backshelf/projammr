@@ -24,16 +24,19 @@ apps/server/deps
 # Local @workspace/dsp build output; the build-dsp stage produces its own.
 packages/dsp/pkg
 packages/dsp/rust/target
-# Same for @workspace/dit; the build-dit stage produces its own.
-packages/dit/pkg
-packages/dit/target
+# Same for @backshelf/dit-wasm; the build-dit stage produces its own.
+dit/packages/wasm/pkg
+dit/target
+target
 # Uploaded files belong in a volume, not the build context.
 apps/server/static
 static
 
-# The dit app is released separately, and its Tauri crate never builds in the
-# image. Bun skips a workspace the lockfile lists but the checkout lacks.
-apps/dit-app
+# Projammr Desktop and its Rust workspace crates are released separately, and
+# Tauri never builds in the image. Bun skips a workspace the lockfile lists but
+# the checkout lacks.
+apps/desktop
+crates
 
 # The marketing site is a static build hosted on its own (GitHub Pages),
 # never part of the self-hosted stack.

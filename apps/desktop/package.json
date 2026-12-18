@@ -1,0 +1,49 @@
+{
+  "name": "desktop",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "description": "Projammr Desktop: the menu bar item, panel, and daemon behind your DAW sets",
+  "homepage": "https://github.com/backshelf/projammr",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev -c src-tauri/tauri.dev.conf.json",
+    "dev:web": "vite",
+    "build": "vite build && bun run typecheck",
+    "typecheck": "bun check",
+    "lint": "bun --bun eslint --cache .",
+    "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "test": "bun test --parallel --timeout=30000",
+    "format": "bun --bun prettier --write . && cargo fmt --manifest-path ../../Cargo.toml --all",
+    "package": "tauri build --bundles app,dmg"
+  },
+  "dependencies": {
+    "@backshelf/icons": "github:backshelf/icons#v0.1.0",
+    "@tauri-apps/api": "~2.13.0",
+    "@tauri-apps/plugin-dialog": "~2.9.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tauri-apps/cli": "~2.13.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/session-diff": "workspace:*",
+    "@workspace/test": "workspace:*",
+    "@workspace/typescript-config": "workspace:*",
+    "@workspace/ui": "workspace:*",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "^7.1.0-dev.20261202.1",
+    "vite": "^8.4.1"
+  }
+}

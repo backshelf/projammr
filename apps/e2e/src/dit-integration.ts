@@ -8,25 +8,37 @@
  * `dit clone` round-trip, and `dit logout`.
  *
  * Usage:
- *   DIT_BIN=packages/dit/target/debug/dit bun apps/e2e/src/dit-integration.ts
+ *   DIT_BIN=dit/target/debug/dit DIT_PROJAMMR_BIN=target/debug/dit-projammr bun apps/e2e/src/dit-integration.ts
  *
  * Environment:
- *   DIT_API_URL  Use an already running server instead of spawning apps/server.
- *   DIT_BIN      Path to the compiled `dit` CLI binary.
- *   DIT_API_PORT Port to bind when spawning apps/server (default: 18088).
+ *   DIT_API_URL      Use an already running server instead of spawning apps/server.
+ *   DIT_BIN          Path to the compiled `dit` CLI binary.
+ *   DIT_PROJAMMR_BIN Path to the compiled `dit-projammr` external subcommand binary.
+ *   DIT_API_PORT     Port to bind when spawning apps/server (default: 18088).
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const repoRoot = resolve(import.meta.dir, "../../..");
 const defaultBin = join(
   repoRoot,
-  "packages/dit/target/debug",
+  "dit/target/debug",
   process.platform === "win32" ? "dit.exe" : "dit"
 );
+const defaultProjammrBin = join(
+  repoRoot,
+  "target/debug",
+  process.platform === "win32" ? "dit-projammr.exe" : "dit-projammr"
+);
 const ditBin = resolve(process.env.DIT_BIN ?? defaultBin);
+const ditProjammrBin = resolve(
+  process.env.DIT_PROJAMMR_BIN ?? defaultProjammrBin
+);
+const ditPath = [dirname(ditProjammrBin), process.env.PATH ?? ""]
+  .filter(Boolean)
+  .join(delimiter);
 const spawnedPort = Number(process.env.DIT_API_PORT ?? 18088);
 const externalApiUrl = process.env.DIT_API_URL?.replace(/\/$/, "");
 const apiUrl = externalApiUrl ?? `http://127.0.0.1:${spawnedPort}`;
@@ -130,6 +142,7 @@ async function runDit(
     cwd: options.cwd,
     env: {
       ...process.env,
+      PATH: ditPath,
       DIT_CONFIG_DIR: options.configDir,
       DIT_MACHINE: "ci-integration-machine",
     },
@@ -225,7 +238,12 @@ async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
 
 if (!(await Bun.file(ditBin).exists())) {
   throw new Error(
-    `dit binary not found at ${ditBin}; build it first with: cargo build --manifest-path packages/dit/Cargo.toml --bin dit`
+    `dit binary not found at ${ditBin}; build it first with: cargo build --manifest-path dit/Cargo.toml --bin dit`
+  );
+}
+if (!(await Bun.file(ditProjammrBin).exists())) {
+  throw new Error(
+    `dit-projammr binary not found at ${ditProjammrBin}; build it first with: cargo build --manifest-path Cargo.toml --bin dit-projammr`
   );
 }
 

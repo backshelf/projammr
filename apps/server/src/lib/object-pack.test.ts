@@ -6,7 +6,7 @@ import {
   objectRecord,
   packOf,
   recordBytes,
-} from "@workspace/dit/test-pack";
+} from "@backshelf/dit-wasm/test-pack";
 import { packRecords, type PackRecord } from "./object-pack.js";
 
 function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {

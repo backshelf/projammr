@@ -2,8 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const RUST_DIR = "packages/dsp/rust";
-const DIT_DIR = "packages/dit";
-const DIT_APP_DIR = "apps/dit-app/src-tauri";
+const DIT_DIR = "dit";
 const CRATE_NAME = "projammr_dsp";
 
 /** The repository root, found from this file's location (`packages/release/src`). */
@@ -66,9 +65,21 @@ export function setCargoLockVersions(
   );
 }
 
-/** Sets the version of every `dit-*` crate in a Cargo.lock: the members of the dit workspace and of the app. */
+/** Sets the version of every `dit-*` crate in `dit/Cargo.lock`. */
 function setDitCargoLockVersions(text: string, version: string): string {
   return setCargoLockVersions(text, version, (name) => name.startsWith("dit-"));
+}
+
+/**
+ * Sets the version of every Projammr workspace crate and local `dit-*` path dependency in
+ * the root `Cargo.lock` (`projammr-desktop`, `dit-projammr`, and `dit-*`).
+ */
+function setRootCargoLockVersions(text: string, version: string): string {
+  return setCargoLockVersions(
+    text,
+    version,
+    (name) => name === "projammr-desktop" || name.startsWith("dit-")
+  );
 }
 
 /**
@@ -141,10 +152,10 @@ function managedFiles(
     [`${RUST_DIR}/Cargo.lock`, setCargoLockVersion],
     [`${DIT_DIR}/Cargo.toml`, setCargoWorkspaceVersion],
     [`${DIT_DIR}/Cargo.lock`, setDitCargoLockVersions],
-    // The app's own Cargo workspace: its crate and the dit-* path dependencies it
-    // locks all carry the product version; tauri's crates do not start with `dit-`.
-    [`${DIT_APP_DIR}/Cargo.toml`, setCargoTomlVersion],
-    [`${DIT_APP_DIR}/Cargo.lock`, setDitCargoLockVersions],
+    // Projammr's root Cargo workspace (`crates/dit-projammr` and `apps/desktop/src-tauri`,
+    // plus their local `dit-*` path dependencies).
+    ["Cargo.toml", setCargoWorkspaceVersion],
+    ["Cargo.lock", setRootCargoLockVersions],
     ["bun.lock", (text, v) => setBunLockVersions(text, v, dirs)],
   ];
 }

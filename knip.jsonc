@@ -12,7 +12,7 @@
       // knip's bun-test plugin only discovers the explicit paths in `test:serial`).
       "entry": ["scripts/*.{ts,mjs}", "src/**/*.test.ts"],
     },
-    "apps/dit-app": {
+    "apps/desktop": {
       // The theme script index.html loads before React. knip finds the Vite config,
       // index.html's module script and the tests itself.
       "entry": ["public/*.js"],

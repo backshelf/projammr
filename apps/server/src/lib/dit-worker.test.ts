@@ -9,13 +9,13 @@ import {
   concatBytes,
   encodeTree,
   objectRecord,
-} from "@workspace/dit/test-pack";
+} from "@backshelf/dit-wasm/test-pack";
 import {
   DitError,
   DitErrorCode,
   ObjectKind,
   loadDit,
-} from "@workspace/dit/wasm";
+} from "@backshelf/dit-wasm/wasm";
 import { loadTextOnlyPack } from "./dit.js";
 import {
   deepDiffInWorker,

@@ -7,7 +7,7 @@
  * `dit-conformance` binary against the server.
  *
  * Usage:
- *   DIT_CONFORMANCE_BIN=packages/dit/target/debug/dit-conformance bun apps/e2e/src/dit-conformance.ts
+ *   DIT_CONFORMANCE_BIN=dit/target/debug/dit-conformance bun apps/e2e/src/dit-conformance.ts
  *
  * Environment:
  *   DIT_API_URL          Use an already running server instead of spawning apps/server.
@@ -21,7 +21,7 @@ import { join, resolve } from "node:path";
 const repoRoot = resolve(import.meta.dir, "../../..");
 const defaultBin = join(
   repoRoot,
-  "packages/dit/target/debug",
+  "dit/target/debug",
   process.platform === "win32" ? "dit-conformance.exe" : "dit-conformance"
 );
 const conformanceBin = resolve(process.env.DIT_CONFORMANCE_BIN ?? defaultBin);
@@ -145,7 +145,7 @@ async function mintBearerToken(owner: Session): Promise<string> {
 
 if (!(await Bun.file(conformanceBin).exists())) {
   throw new Error(
-    `dit-conformance binary not found at ${conformanceBin}; build it first with: cargo build --manifest-path packages/dit/Cargo.toml --bin dit-conformance`
+    `dit-conformance binary not found at ${conformanceBin}; build it first with: cargo build --manifest-path dit/Cargo.toml --bin dit-conformance`
   );
 }
 

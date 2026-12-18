@@ -2,7 +2,7 @@ import {
   type ObjectKindValue,
   PACK_HEADER_BYTES,
   loadDit,
-} from "@workspace/dit/wasm";
+} from "@backshelf/dit-wasm/wasm";
 import { HTTPException } from "hono/http-exception";
 import { byteReader } from "./byte-reader.js";
 import {

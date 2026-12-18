@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { encodeChunked, encodeTree } from "@workspace/dit/test-pack";
+import { encodeChunked, encodeTree } from "@backshelf/dit-wasm/test-pack";
 import {
   DitError,
   DitErrorCode,
   ObjectKind,
   loadDit,
-} from "@workspace/dit/wasm";
+} from "@backshelf/dit-wasm/wasm";
 import {
   dawFileExtension,
   decodeTreeTextLeafIds,

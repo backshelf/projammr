@@ -1,7 +1,7 @@
 /**
  * Client for `dit`'s local IPC endpoint (Unix domain socket on macOS/Linux,
  * deterministic named pipe `\\.\pipe\dit-<sha256>` on Windows),
- * speaking protocol v1 as defined in `packages/dit/crates/dit-ipc/src/protocol.rs`.
+ * speaking protocol v1 as defined in `dit/crates/dit-ipc/src/protocol.rs`.
  */
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -123,7 +123,7 @@ function normalizeWindowsSocketPath(
 /**
  * Maps a Windows socket file path to the deterministic named pipe address
  * (`\\.\pipe\dit-<first 16 SHA-256 bytes as 32 hex chars>`) derived by
- * `packages/dit/crates/dit-ipc/src/transport_windows.rs::pipe_name`.
+ * `dit/crates/dit-ipc/src/transport_windows.rs::pipe_name`.
  */
 export function windowsPipeName(
   socketPath: string,

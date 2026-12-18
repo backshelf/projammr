@@ -25,7 +25,7 @@ API at `http://localhost:8080`.
 - **PostgreSQL.** 17 is the version the Docker stack runs.
 - **ffmpeg**, on the machine that runs the API, to decode and transcode audio.
 - **Rust 1.97.1** through rustup, with the `wasm32-unknown-unknown` target, for the `@workspace/dsp` audio analysis
-  and `@workspace/dit` DAW parser WebAssembly modules. `packages/dsp/rust/rust-toolchain.toml` pins the version, so
+  and `@backshelf/dit-wasm` DAW parser WebAssembly modules. `packages/dsp/rust/rust-toolchain.toml` pins the version, so
   rustup installs the toolchain, the target, clippy and rustfmt on the first build.
 - **`wasm-opt` 116 or later** on your `PATH`, from `cargo install wasm-opt` or your distribution's `binaryen`
   package.
@@ -58,7 +58,7 @@ path. Everything else has a default; `apps/server/README.md` and `apps/client/RE
    ```sh
    bun install
    bun run --filter @workspace/dsp build
-   bun run --filter @workspace/dit build
+   bun run --filter @backshelf/dit-wasm build
    bun run typegen
    ```
 

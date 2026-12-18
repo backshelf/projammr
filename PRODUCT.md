@@ -3,7 +3,7 @@
 <!-- impeccable:product-schema 1 -->
 
 Shared by every surface in the monorepo: the web client (`apps/client`), dit, the desktop DAW reader
-(`apps/dit-app`), the public site and docs (`apps/web`) and the shared component library (`packages/ui`). They are
+(`apps/desktop`), the public site and docs (`apps/web`) and the shared component library (`packages/ui`). They are
 one product and must read as one.
 
 ## Platform

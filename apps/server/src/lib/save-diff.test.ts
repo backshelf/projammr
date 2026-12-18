@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ObjectKind, loadDit } from "@workspace/dit/wasm";
+import { ObjectKind, loadDit } from "@backshelf/dit-wasm/wasm";
 import { saveMetaSchema } from "../db/schema/save-schemas.js";
 import { LruCache } from "./lru.js";
 import { replacedSamples, toDitSetMeta } from "./save-diff.js";

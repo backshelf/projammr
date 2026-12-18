@@ -178,7 +178,7 @@ describe("preferredFirst", () => {
     const rustRules = readFileSync(
       path.resolve(
         import.meta.dirname,
-        "../../dit/crates/dit-projammr/src/daemon/renders/rules.rs"
+        "../../../crates/dit-projammr/src/daemon/renders/rules.rs"
       ),
       "utf8"
     );

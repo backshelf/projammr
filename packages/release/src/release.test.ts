@@ -110,21 +110,15 @@ describe("release", () => {
       "packages/dsp/rust/Cargo.lock",
       `[[package]]\nname = "projammr_dsp"\nversion = "0.9.0"\n`
     );
+    write("dit/Cargo.toml", `[workspace.package]\nversion = "0.9.0"\n`);
     write(
-      "packages/dit/Cargo.toml",
-      `[workspace.package]\nversion = "0.9.0"\n`
-    );
-    write(
-      "packages/dit/Cargo.lock",
+      "dit/Cargo.lock",
       `[[package]]\nname = "dit-core"\nversion = "0.9.0"\n`
     );
+    write("Cargo.toml", `[workspace.package]\nversion = "0.9.0"\n`);
     write(
-      "apps/dit-app/src-tauri/Cargo.toml",
-      `[package]\nname = "dit-app"\nversion = "0.9.0"\n`
-    );
-    write(
-      "apps/dit-app/src-tauri/Cargo.lock",
-      `[[package]]\nname = "dit-app"\nversion = "0.9.0"\n`
+      "Cargo.lock",
+      `[[package]]\nname = "projammr-desktop"\nversion = "0.9.0"\n`
     );
     write(
       "bun.lock",
@@ -149,13 +143,13 @@ describe("release", () => {
       git(dir, "show", "--name-only", "--format=", "HEAD").split("\n").sort()
     ).toEqual([
       "CHANGELOG.md",
-      "apps/dit-app/src-tauri/Cargo.lock",
-      "apps/dit-app/src-tauri/Cargo.toml",
+      "Cargo.lock",
+      "Cargo.toml",
       "bun.lock",
+      "dit/Cargo.lock",
+      "dit/Cargo.toml",
       "package.json",
       "packages/a/package.json",
-      "packages/dit/Cargo.lock",
-      "packages/dit/Cargo.toml",
       "packages/dsp/rust/Cargo.lock",
       "packages/dsp/rust/Cargo.toml",
     ]);

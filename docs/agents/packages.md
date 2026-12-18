@@ -87,7 +87,7 @@ Test devDeps:
 shadcn set (mostly stock, `data-slot="..."`, CVA variants, `cn()`, with `coarse:min-h-11 coarse:text-base` touch sizing on `input`, `select`, `combobox`, `tabs` (`TabsList` `coarse:h-auto`), and `slider` (`bg-paper` thumb + `coarse:after:-inset-4`)): alert-dialog, avatar,
 badge, breadcrumb, button, card, chart, checkbox (native input tinted `--art`; the table select column and
 checkbox cells use it), collapsible, combobox, command, context-menu, dialog,
-dropdown-menu, empty, field, input-group, input, item, label, popover, progress (used by `apps/dit-app` render cards and backfill window), select,
+dropdown-menu, empty, field, input-group, input, item, label, popover, progress (used by `apps/desktop` render cards and backfill window), select,
 separator, sheet, sidebar, skeleton, slider, sonner, spinner, switch, table, tabs
 (`tabsListVariants` default|line), textarea, tooltip.
 
@@ -1275,18 +1275,16 @@ max }`). Every decimal is re-rounded (`decimal`) because an `f32` rounded in Rus
 returns ms or `null`, `diffFeatures` returns `{ change, loudnessDelta, summary: { changedSeconds, changedShare,
 loudestChange }, fingerprintSimilarity }`. `Dsp` gained `withU8`/`readU8` beside `withF32`/`readF32`.
 
-## packages/dit (`@workspace/dit`)
+## dit/packages/wasm (`@backshelf/dit-wasm`)
 
-A Rust workspace (`Cargo.toml`, crates under `crates/`) for dit, with its own lock and toolchain pin, plus the Bun
-host for `dit.wasm` (`@workspace/dit/wasm`, server-only, **ABI v2** exporting `parse`, `materialise`, and `deepDiff`
-over Text-leaf-only packs alongside `DeepDiff` types) and its build into `pkg/`; see `dit.md`.
+Standalone Apache-2.0 Bun host for `dit.wasm` inside the self-contained `dit/` Rust workspace (`dit/Cargo.toml`, 8 generic crates under `dit/crates/`), with zero `@workspace/*` dependencies, exporting `.`, `./wasm`, and `./test-pack` (**ABI v4**: `parse`, `materialise`, `deepDiff`, and object-pack codecs) and its build into `pkg/`; see `dit.md`.
 
 ## packages/demo (`@workspace/demo`)
 
 **The demo world every product screenshot is taken from**, as data plus the scripts that build it. Not a runtime
 dependency of anything; `apps/web/scripts/screenshots/capture.ts` imports its `seed-result` type. Consumed as source
 through `"./*": "./src/*.ts"`; scripts `typecheck`, `lint`, `test`, and the five below. It depends on `@workspace/api`
-(the typed client the seed calls) and `@workspace/dit` (the pack builder, the stand-in set's objects, the set parser).
+(the typed client the seed calls) and `@backshelf/dit-wasm` (the pack builder, the stand-in set's objects, the set parser).
 
 `demo-env`, `seed`, `snapshot` and `restore` start with `assertNotMainCheckout()` (`snapshot-io.ts`): the main
 checkout, the parent of `git rev-parse --git-common-dir`, holds the owner's own env, database and media, so they
@@ -1305,7 +1303,7 @@ copies the main env, so until `demo-env` runs the worktree holds the owner's rea
   repo: demo file → the owner's file in `--source-dir`, and per session the owner's `.als` plus text replacements
   for its track names and sample paths), copies each file's audio stream with ffmpeg (no re-encode, tags and
   embedded art dropped), and writes `sets/<session>.json`: the set parsed by dit itself (`loadDit().parse` of
-  `@workspace/dit/wasm`, so `bun run --filter @workspace/dit build` has to have made `pkg/dit.wasm`; only this
+  `@backshelf/dit-wasm/wasm`, so `bun run --filter @backshelf/dit-wasm build` has to have made `pkg/dit.wasm`; only this
   script loads it, never `seed`, `restore` or `bun test`), rebased onto the demo producer's home (each sample
   path), renamed, and checked that no replaced name survives. `spreadSamples` (`sample-spread.ts`) then gives the
   paths a `kind` by position (seven in ten `project`, two `library`, one `outside`) and a `status` (a `library`
@@ -1332,7 +1330,7 @@ copies the main env, so until `demo-env` runs the worktree holds the owner's rea
 - `dit-history.ts`: `planPush` turns the session's saves into what the hub takes, and `pushHistory` sends it:
   the objects the hub lacks as one pack (`objects/missing`, then `objects`), the saves (200 a request), the
   commits, and the time spans. Every save stands on **one stand-in set**, the committed contract fixture
-  `Arranged Set.als` of `dit-daw-ableton`, split into three leaves and laid out by `@workspace/dit/test-pack`
+  `Arranged Set.als` of `dit-daw-ableton`, split into three leaves and laid out by `@backshelf/dit-wasm/test-pack`
   (the owner's real set never enters the repository), and every save has a hash of its own (a label's SHA-256).
   A save's `meta` is the demo set's, so the diffs, chips and skyline are the demo's, while a set download,
   `restore` or archive gives back that fixture: a real, openable `.als` that does not match the demo's tracks.
@@ -1340,7 +1338,7 @@ copies the main env, so until `demo-env` runs the worktree holds the owner's rea
   before, has the milestone's `message`, and is dated a millisecond after its save; no `lineageObjects` are sent,
   whose content holds absolute times a restore cannot shift. Each save ends a sitting (40 to 150 minutes,
   clipped to start after the save before), pushed as a `saves` segment, which gives each commit its time in set.
-  The wasm-backed pack builder (`objectRecord`, `recordBytes`, `packOf`) is `@workspace/dit/test-pack`, shared with
+  The wasm-backed pack builder (`objectRecord`, `recordBytes`, `packOf`) is `@backshelf/dit-wasm/test-pack`, shared with
   `apps/server/src/test/dit-objects.ts`.
 - `demo-set.ts`: the types of `sets/<session>.json` (`DemoSet`, `DemoSample`, `DemoStructure`) and `setFacts` /
   `saveMeta`, which turn a set into a session's create fields and a save's `meta`.
@@ -1389,7 +1387,7 @@ resolve instantly, repoints `EventTarget` at the class happy-dom's nodes actuall
 **The version sync and the release script**, private, exports nothing; scripts `format`, `typecheck`, `lint`,
 `test`. The root `package.json` `version` is the product version. `src/sync-version.ts` resolves the root
 `workspaces` globs at run time and sets that version in every workspace manifest, in `packages/dsp/rust/Cargo.toml`
-in the `projammr_dsp` entry of `Cargo.lock`, in the `[workspace.package]` version of `packages/dit/Cargo.toml` (its `[workspace.dependencies]` versions are left alone; a manifest without the section throws), in every `dit-*` member entry of `packages/dit/Cargo.lock` (registry packages are left alone) and in each workspace's entry under `"workspaces"` in `bun.lock` (which
+in the `projammr_dsp` entry of `Cargo.lock`, in the `[workspace.package]` version of `dit/Cargo.toml` and root `Cargo.toml` (their `[workspace.dependencies]` versions are left alone; a manifest without the section throws), in every `dit-*` and `projammr-desktop` member entry of `dit/Cargo.lock` and root `Cargo.lock` (registry packages are left alone) and in each workspace's entry under `"workspaces"` in `bun.lock` (which
 `bun install` rewrites otherwise; its `"packages"` entries are never touched), replacing only the version value textually so Prettier's
 formatting survives; `syncVersion(root, { check })` takes the root as a parameter and returns the files that
 differed. `src/release.ts` holds the pure decisions (`parseReleaseVersion`, `hasUnreleasedSection`,
@@ -1481,7 +1479,7 @@ tempo?})` builds one (and `formattersFor` builds its own `number`/`tempo`/`key` 
   `formatBarRange`, `formatMidiSummary`, `formatSectionLabel`, `formatAutomationLabel`), and track indexing/summary
   helpers (`indexDeepDiffByTrack`, `normalizeTrackName`, `summarizeTrackDeepDiff`, `hasDeepTrackDetails`,
   `countDeepChanges`), shared by `@workspace/ui`'s `DeepTrackDisclosure`/`DeepTrackDetails`, `apps/client`, and
-  `apps/dit-app`.
+  `apps/desktop`.
 - `src/musical-key.ts` — `parseMusicalKey`, `keyParts(key)` (the two halves as written),
   `CIRCLE_OF_FIFTHS_MAJORS`, `circleOfFifthsPosition`, `KeyNotation`, `spellKey(tonic, scale, notation)`
   (sharps is the key as written; flats renames a sharp tonic; Camelot `8B`/`8A` and Open Key `1d`/`1m` number
@@ -1699,7 +1697,7 @@ config that needs typescript-eslint imports it from here, never from a package t
   both plain string literals and template-literal segments (so it catches `cn()` calls built from a
   template string too). A consumer spreads it under a `files` glob rather than the flat config array.
 - Consumers: `apps/client` → `nextJsConfig`; `packages/ui` → `react-internal`'s `config`; `apps/server` →
-  `base`'s `config` directly (own eslint.config.js, own extra rule); `apps/dit-app` → its own
+  `base`'s `config` directly (own eslint.config.js, own extra rule); `apps/desktop` → its own
   `eslint.config.mjs` built from `./typescript`, `./react`, `./react-hooks` and `./design-tokens` (no
   only-warn, so its errors fail lint).
 

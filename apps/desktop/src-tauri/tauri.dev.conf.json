@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Projammr Desktop Dev",
+  "identifier": "com.projammr.desktop.dev",
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": [] }
+    }
+  }
+}

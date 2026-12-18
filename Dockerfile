@@ -3,7 +3,7 @@
 # Two images from one build graph: `api` (the Hono API on Bun, with ffmpeg,
 # migrating before it listens) and `web` (the Next.js standalone server on
 # Bun). Both grow from the same dependency stage and take @workspace/dsp's
-# WebAssembly module from `build-dsp`; `api` alone also takes @workspace/dit's
+# WebAssembly module from `build-dsp`; `api` alone also takes @backshelf/dit-wasm's
 # from `build-dit`;
 # docker-compose.build.yml picks the target per service when building from
 # source (docker-compose.yml alone runs the published images).
@@ -62,18 +62,20 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     bun scripts/build.ts && cp -r pkg /pkg
 
 # ---- dit (Rust → WebAssembly) ------------------------------------------------
-# packages/dit is a Cargo workspace, so every member's manifest is copied (the
-# whole crates tree) for the workspace to resolve, even though only dit-wasm is
-# built.
+# `dit/` is a self-contained Cargo workspace, so every member's manifest is
+# copied (`dit/crates`) for the workspace to resolve, even though only dit-wasm
+# is built.
 FROM rust-wasm AS build-dit
-WORKDIR /app/packages/dit
-COPY packages/dit/rust-toolchain.toml ./
+WORKDIR /app/dit
+COPY dit/rust-toolchain.toml ./
 RUN rustup toolchain install --no-self-update
-COPY packages/dit/package.json packages/dit/Cargo.toml packages/dit/Cargo.lock ./
-COPY packages/dit/scripts ./scripts
-COPY packages/dit/crates ./crates
+COPY dit/Cargo.toml dit/Cargo.lock ./
+COPY dit/crates ./crates
+COPY dit/packages/wasm/package.json packages/wasm/
+COPY dit/packages/wasm/scripts packages/wasm/scripts
+WORKDIR /app/dit/packages/wasm
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/packages/dit/target \
+    --mount=type=cache,target=/app/dit/target \
     bun scripts/build-wasm.ts && cp -r pkg /pkg
 
 # ---- Dependencies -----------------------------------------------------------
@@ -85,7 +87,7 @@ COPY package.json bun.lock ./
 COPY apps/client/package.json apps/client/
 COPY apps/server/package.json apps/server/
 COPY packages/api/package.json packages/api/
-COPY packages/dit/package.json packages/dit/
+COPY dit/packages/wasm/package.json dit/packages/wasm/
 COPY packages/dsp/package.json packages/dsp/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/media/package.json packages/media/
@@ -120,7 +122,7 @@ COPY packages/api packages/api
 COPY packages/dsp/package.json packages/dsp/package.json
 COPY packages/dsp/src packages/dsp/src
 COPY --from=build-dsp /pkg packages/dsp/pkg
-COPY packages/dit/src packages/dit/src
+COPY dit/packages/wasm/src dit/packages/wasm/src
 COPY packages/media packages/media
 COPY packages/security-headers packages/security-headers
 COPY packages/session-diff packages/session-diff
@@ -181,7 +183,7 @@ FROM base AS prod-deps
 COPY package.json bun.lock ./
 COPY apps/server/package.json apps/server/
 COPY apps/server/scripts/ensure-wordnet-index.mjs apps/server/scripts/
-COPY packages/dit/package.json packages/dit/
+COPY dit/packages/wasm/package.json dit/packages/wasm/
 COPY packages/dsp/package.json packages/dsp/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/media/package.json packages/media/
@@ -241,11 +243,11 @@ COPY --from=prod-deps --chown=bun:bun /app/apps/server/node_modules ./node_modul
 COPY --chown=bun:bun packages/dsp/package.json /app/packages/dsp/package.json
 COPY --chown=bun:bun packages/dsp/src /app/packages/dsp/src
 COPY --from=build-dsp --chown=bun:bun /pkg /app/packages/dsp/pkg
-# `@workspace/dit` is the same: its source, and pkg/dit.wasm from `build-dit`.
+# `@backshelf/dit-wasm` is the same: its source, and pkg/dit.wasm from `build-dit`.
 # Its Rust workspace and scripts stay out of the image.
-COPY --chown=bun:bun packages/dit/package.json /app/packages/dit/package.json
-COPY --chown=bun:bun packages/dit/src /app/packages/dit/src
-COPY --from=build-dit --chown=bun:bun /pkg /app/packages/dit/pkg
+COPY --chown=bun:bun dit/packages/wasm/package.json /app/dit/packages/wasm/package.json
+COPY --chown=bun:bun dit/packages/wasm/src /app/dit/packages/wasm/src
+COPY --from=build-dit --chown=bun:bun /pkg /app/dit/packages/wasm/pkg
 COPY --chown=bun:bun packages/media /app/packages/media
 COPY --chown=bun:bun packages/security-headers /app/packages/security-headers
 COPY --chown=bun:bun packages/session-diff /app/packages/session-diff

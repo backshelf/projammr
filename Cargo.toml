@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/dit-projammr",
+    "apps/desktop/src-tauri",
+]
+exclude = [
+    "dit",
+    "packages/dsp/rust",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+# Generic dit crates (path deps during monorepo extraction; Wave 4 switches these to git tag).
+dit-cli = { path = "dit/crates/dit-cli" }
+dit-core = { path = "dit/crates/dit-core" }
+dit-daemon = { path = "dit/crates/dit-daemon" }
+dit-daw-ableton = { path = "dit/crates/dit-daw-ableton" }
+dit-daws = { path = "dit/crates/dit-daws" }
+dit-ipc = { path = "dit/crates/dit-ipc" }
+
+# Projammr internal crates.
+dit-projammr = { path = "crates/dit-projammr" }
+
+# Shared dependencies.
+clap = { version = "4.6.7", features = ["derive"] }
+dirs = "7.0.0"
+getrandom = "0.4.3"
+libc = "0.2.189"
+rustls = { version = "0.23.45", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+sha2 = "0.11.0"
+tempfile = "3"
+thiserror = "2.0.21"
+ureq = { version = "3.4.2", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+
+# Without `--target`, a release build strips the debug info of the proc-macro dylibs it loads, and macOS's dyld
+# refuses the result ("mis-aligned LINKEDIT string pool").
+[profile.release.build-override]
+strip = "none"

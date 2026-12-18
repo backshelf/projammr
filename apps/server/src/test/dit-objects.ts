@@ -18,7 +18,7 @@ import {
   type PackRecord,
   packOf,
   recordBytes,
-} from "@workspace/dit/test-pack";
+} from "@backshelf/dit-wasm/test-pack";
 import { objectKey, storedFilePath } from "../lib/storage.js";
 
 export {

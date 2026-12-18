@@ -10,6 +10,7 @@
         "DIT_BIN",
         "DIT_CONFORMANCE_BIN",
         "DIT_CONFORMANCE_PORT",
+        "DIT_PROJAMMR_BIN",
         "E2E_BASE_URL",
         "E2E_EXPECT_VERSION",
         "E2E_CA_FILE",

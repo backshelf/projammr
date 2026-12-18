@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { gzipSync, zstdDecompressSync } from "node:zlib";
-import { DitError, loadDit } from "@workspace/dit/wasm";
+import { DitError, loadDit } from "@backshelf/dit-wasm/wasm";
 import type {
   DitWorkerError,
   DitWorkerRequest,

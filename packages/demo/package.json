@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@workspace/api": "workspace:*",
-    "@workspace/dit": "workspace:*"
+    "@backshelf/dit-wasm": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

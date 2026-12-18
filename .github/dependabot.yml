@@ -20,7 +20,7 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: cargo
-    directory: /packages/dit
+    directory: /dit
     schedule:
       interval: monthly
     commit-message:
@@ -29,7 +29,7 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: cargo
-    directory: /apps/dit-app/src-tauri
+    directory: /
     schedule:
       interval: monthly
     # tauri's crates and @tauri-apps' packages must share a minor, or `tauri

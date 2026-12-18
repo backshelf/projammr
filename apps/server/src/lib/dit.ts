@@ -7,7 +7,7 @@ import {
   type ObjectKindValue,
   type SetMeta,
   loadDit,
-} from "@workspace/dit/wasm";
+} from "@backshelf/dit-wasm/wasm";
 import { db } from "../db/index.js";
 import { saveContent } from "../db/queries/commits.js";
 import { objects as objectsTable, saveObjects } from "../db/schema/objects.js";

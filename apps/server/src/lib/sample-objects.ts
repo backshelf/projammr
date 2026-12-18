@@ -1,4 +1,4 @@
-import { type Dit, ObjectKind, loadDit } from "@workspace/dit/wasm";
+import { type Dit, ObjectKind, loadDit } from "@backshelf/dit-wasm/wasm";
 import { inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { objects } from "../db/schema/objects.js";

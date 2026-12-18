@@ -1,4 +1,4 @@
-import { type SetMeta, loadDit } from "@workspace/dit/wasm";
+import { type SetMeta, loadDit } from "@backshelf/dit-wasm/wasm";
 import { type DeepDiff, diffSave } from "@workspace/session-diff";
 import { eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";

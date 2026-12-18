@@ -620,7 +620,7 @@ describe("repo history", () => {
     });
 
     // The same fixture as `each_commit_is_charged_the_time_between_the_previous_commits_save_and_its_own` in
-    // `packages/dit/crates/dit-core/src/repo/tests.rs`: dit time and this route must read one window,
+    // `dit/crates/dit-core/src/repo/tests.rs`: dit time and this route must read one window,
     // `(parent commit's save file time, own save file time]`, so the numbers are the same on both sides.
     it("charges each commit the window after its parent's save up to its own, as dit time does", async () => {
       requireProject();

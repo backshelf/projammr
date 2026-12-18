@@ -26,7 +26,7 @@
     "@mjackson/multipart-parser": "^0.10.1",
     "@modelcontextprotocol/server": "^2.4.0",
     "@scalar/hono-api-reference": "^0.12.29",
-    "@workspace/dit": "workspace:*",
+    "@backshelf/dit-wasm": "workspace:*",
     "@workspace/dsp": "workspace:*",
     "@workspace/media": "workspace:*",
     "@workspace/security-headers": "workspace:*",

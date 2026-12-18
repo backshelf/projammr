@@ -27,11 +27,11 @@ const cargoLock = (version: string) =>
 const ditToml = (version: string) =>
   `[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "${version}"\nedition = "2024"\n\n[workspace.dependencies]\nclap = { version = "0.0.0", features = ["derive"] }\nhex = "0.0.0"\n\n[profile.release]\nlto = true\n`;
 
-const appToml = (version: string) =>
-  `[package]\nname = "dit-app"\nversion = "${version}"\nedition = "2024"\n\n[dependencies]\ntauri = { version = "2.12.4" }\n`;
+const rootWorkspaceToml = (version: string) =>
+  `[workspace]\nresolver = "3"\nmembers = ["crates/dit-projammr", "apps/desktop/src-tauri"]\n\n[workspace.package]\nversion = "${version}"\nedition = "2024"\n\n[workspace.dependencies]\ndit-core = { path = "dit/crates/dit-core" }\n`;
 
-const appLock = (version: string) =>
-  `[[package]]\nname = "dit-app"\nversion = "${version}"\ndependencies = [\n "dit-core",\n "tauri",\n]\n\n[[package]]\nname = "dit-core"\nversion = "${version}"\n\n[[package]]\nname = "tauri"\nversion = "2.12.4"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "abc"\n`;
+const rootWorkspaceLock = (version: string) =>
+  `[[package]]\nname = "projammr-desktop"\nversion = "${version}"\ndependencies = [\n "dit-core",\n "dit-projammr",\n "tauri",\n]\n\n[[package]]\nname = "dit-projammr"\nversion = "${version}"\n\n[[package]]\nname = "dit-core"\nversion = "${version}"\n\n[[package]]\nname = "tauri"\nversion = "2.12.4"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "abc"\n`;
 
 const ditLock = (version: string) =>
   `[[package]]\nname = "dit-cli"\nversion = "${version}"\ndependencies = [\n "dit-core",\n]\n\n[[package]]\nname = "dit-core"\nversion = "${version}"\n\n[[package]]\nname = "hex"\nversion = "0.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "abc"\n`;
@@ -60,10 +60,10 @@ beforeEach(() => {
   write("packages/dsp/package.json", manifest("dsp", "0.0.0"));
   write("packages/dsp/rust/Cargo.toml", cargoToml("0.0.0"));
   write("packages/dsp/rust/Cargo.lock", cargoLock("0.0.0"));
-  write("packages/dit/Cargo.toml", ditToml("0.0.0"));
-  write("packages/dit/Cargo.lock", ditLock("0.0.0"));
-  write("apps/dit-app/src-tauri/Cargo.toml", appToml("0.0.0"));
-  write("apps/dit-app/src-tauri/Cargo.lock", appLock("0.0.0"));
+  write("dit/Cargo.toml", ditToml("0.0.0"));
+  write("dit/Cargo.lock", ditLock("0.0.0"));
+  write("Cargo.toml", rootWorkspaceToml("0.0.0"));
+  write("Cargo.lock", rootWorkspaceLock("0.0.0"));
   write("bun.lock", bunLock("0.0.1", "1.0.0"));
 });
 
@@ -75,10 +75,10 @@ describe("syncVersion", () => {
     const changed = syncVersion(root);
     expect(changed).toHaveLength(10);
     expect(read("package.json")).toBe(rootBefore);
-    expect(read("packages/dit/Cargo.toml")).toBe(ditToml("0.9.0"));
-    expect(read("packages/dit/Cargo.lock")).toBe(ditLock("0.9.0"));
-    expect(read("apps/dit-app/src-tauri/Cargo.toml")).toBe(appToml("0.9.0"));
-    expect(read("apps/dit-app/src-tauri/Cargo.lock")).toBe(appLock("0.9.0"));
+    expect(read("dit/Cargo.toml")).toBe(ditToml("0.9.0"));
+    expect(read("dit/Cargo.lock")).toBe(ditLock("0.9.0"));
+    expect(read("Cargo.toml")).toBe(rootWorkspaceToml("0.9.0"));
+    expect(read("Cargo.lock")).toBe(rootWorkspaceLock("0.9.0"));
     expect(read("bun.lock")).toBe(bunLock("0.9.0", "0.9.0"));
     expect(read("apps/b/package.json")).toBe(manifest("b", "0.9.0"));
     expect(read("packages/dsp/rust/Cargo.toml")).toBe(cargoToml("0.9.0"));

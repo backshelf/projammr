@@ -61,7 +61,7 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     }
   });
 
-  it("runs static gates on pull requests and covers dit-app Rust, Ableton, Python, and live dit-to-server integration in ci.yml (SEAM-11)", async () => {
+  it("runs static gates on pull requests and covers desktop Rust, Ableton, Python, dit boundary, and live dit-to-server integration in ci.yml (SEAM-11)", async () => {
     const rawCi = await read(".github/workflows/ci.yml");
     const ci = Bun.YAML.parse(rawCi) as WorkflowFile;
     const jobs = ci.jobs ?? {};
@@ -74,20 +74,27 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
       ).not.toContain("pull_request");
     }
 
-    expect(jobs["dit-app-rust"]).toBeDefined();
-    const ditAppRuns = (jobs["dit-app-rust"]?.steps ?? [])
+    const lintRuns = (jobs.lint?.steps ?? [])
       .map((step) => step.run ?? "")
       .join("\n");
-    expect(ditAppRuns).toContain(
-      "cargo test --manifest-path src-tauri/Cargo.toml"
+    expect(lintRuns).toContain("bun run check:dit-boundary");
+
+    expect(jobs["desktop-rust"]).toBeDefined();
+    const desktopRuns = (jobs["desktop-rust"]?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .join("\n");
+    expect(desktopRuns).toContain(
+      "cargo test --manifest-path Cargo.toml --workspace"
     );
-    expect(ditAppRuns).toContain("bun run lint:rust");
+    expect(desktopRuns).toContain(
+      "cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings"
+    );
 
     const testBuildRuns = (jobs["test-build"]?.steps ?? [])
       .map((step) => step.run ?? "")
       .join("\n");
     expect(testBuildRuns).toContain(
-      "python3 -m unittest discover -s packages/dit/crates/dit-daw-ableton/script/tests"
+      "python3 -m unittest discover -s dit/crates/dit-daw-ableton/script/tests"
     );
     expect(testBuildRuns).toContain("bun test extensions/ableton/src");
     expect(testBuildRuns).toContain("apps/e2e/src/dit-integration.ts");
@@ -300,14 +307,31 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     }
     expect(missingSources).toEqual([]);
 
-    // Dockerfile must copy every runtime `@workspace/*` server dependency in
+    // Dockerfile must copy every runtime workspace server dependency in
     // `prod-deps` and `api`, and copy workspace `node_modules` generically.
     const serverPkg = JSON.parse(await read("apps/server/package.json")) as {
       dependencies: Record<string, string>;
     };
+    const rootPkg = JSON.parse(await read("package.json")) as {
+      workspaces: string[];
+    };
+    const workspaceDirsByName = new Map<string, string>();
+    for (const pattern of rootPkg.workspaces) {
+      for (const manifest of new Bun.Glob(`${pattern}/package.json`).scanSync({
+        cwd: repoRoot,
+      })) {
+        const normalized = manifest.replaceAll("\\", "/");
+        const pkg = JSON.parse(await read(normalized)) as { name: string };
+        workspaceDirsByName.set(pkg.name, dirname(normalized));
+      }
+    }
     const runtimeWorkspaces = Object.entries(serverPkg.dependencies)
       .filter(([, version]) => version.startsWith("workspace:"))
-      .map(([name]) => name.replace(/^@workspace\//, ""))
+      .map(([name]) => {
+        const dir = workspaceDirsByName.get(name);
+        if (!dir) throw new Error(`unknown workspace dependency ${name}`);
+        return dir;
+      })
       .sort();
 
     const dockerfile = await read("Dockerfile");
@@ -316,18 +340,29 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     const apiStage =
       dockerfile.match(/FROM base AS api[\s\S]*?(?=^# ----)/m)?.[0] ?? "";
 
-    for (const pkg of runtimeWorkspaces) {
-      expect(prodDepsStage, `prod-deps missing packages/${pkg}`).toContain(
-        `packages/${pkg}/package.json`
+    for (const dir of runtimeWorkspaces) {
+      expect(prodDepsStage, `prod-deps missing ${dir}`).toContain(
+        `${dir}/package.json`
       );
-      expect(apiStage, `api stage missing packages/${pkg}`).toContain(
-        `packages/${pkg}`
-      );
+      expect(apiStage, `api stage missing ${dir}`).toContain(dir);
     }
     expect(prodDepsStage).toContain("/workspace-deps/packages");
     expect(apiStage).toContain(
       "COPY --from=prod-deps --chown=bun:bun /workspace-deps/packages /app/packages"
     );
+  });
+
+  it("keeps docs/agents/dit.md in sync with dit remote ref paths, notify version, and ABI_VERSION", async () => {
+    const doc = await read("docs/agents/dit.md");
+    const wasmLib = await read("dit/crates/dit-wasm/src/lib.rs");
+    const abiMatch = /pub const ABI_VERSION: u32 = (\d+);/.exec(wasmLib);
+    expect(abiMatch).not.toBeNull();
+    expect(doc).not.toContain("refs/remotes/hub/");
+    expect(doc).toContain("refs/remotes/<set id>/<branch>");
+    expect(doc).toContain("refs/remote/<set id>.json");
+    expect(doc).not.toContain("notify 8.");
+    expect(doc).toContain("notify 9.0.0");
+    expect(doc).toContain(`ABI_VERSION\` (${abiMatch![1]})`);
   });
 
   it("removes dead Cloudflare Pages config and ships static GitHub Pages redirects (web-e2e-and-infra-09)", async () => {

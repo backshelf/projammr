@@ -185,7 +185,7 @@ components:
 # Design System: Projammr
 
 The canonical reference for how Projammr looks and why, across all four surfaces: the web client
-(`apps/client`), dit's menu bar panel (`apps/dit-app`), the public share page (`apps/client/src/app/share`) and
+(`apps/client`), Projammr Desktop's menu bar panel (`apps/desktop`), the public share page (`apps/client/src/app/share`) and
 the public website's marketing pages (`apps/web`).
 It describes the system **as implemented** in `packages/ui/src/styles/globals.css`,
 `apps/client/src/app/layout.tsx`, `packages/ui/src/lib/shell.ts` and the components named below. When code and
@@ -358,7 +358,7 @@ canvas, because the server stores one accent and the field needs a handful.
 **Body & Chrome Font:** IBM Plex Sans Variable (normal + italic self-hosted WOFF2, with ui-sans-serif)
 **Studio Data & Code Font:** IBM Plex Mono 400, 500 and 600 (with ui-monospace)
 
-**Character:** a halftone serif display voice paired with engineered `IBM Plex Sans` chrome/prose and matching `IBM Plex Mono` studio readouts. All five faces are self-hosted with no external font requests: `next/font/local` in `apps/client/src/app/layout.tsx` loads `apps/client/public/fonts/`, and `packages/ui/src/styles/fonts.css` serves a matching copy from `packages/ui/src/styles/fonts/` to dit's menu bar app (`apps/dit-app`) and the public website (`apps/web`).
+**Character:** a halftone serif display voice paired with engineered `IBM Plex Sans` chrome/prose and matching `IBM Plex Mono` studio readouts. All five faces are self-hosted with no external font requests: `next/font/local` in `apps/client/src/app/layout.tsx` loads `apps/client/public/fonts/`, and `packages/ui/src/styles/fonts.css` serves a matching copy from `packages/ui/src/styles/fonts/` to Projammr Desktop (`apps/desktop`) and the public website (`apps/web`).
 
 ### Hierarchy
 
@@ -513,13 +513,13 @@ one number every phone-width scroll container pads by (`PAGE`, `PAGE_WIDE`, `CAN
 
 ### The panel (dit)
 
-The fourth surface is dit's menu bar panel (`apps/dit-app`): a 400px-wide popover under the bar item, one screen
+The fourth surface is Projammr Desktop's menu bar panel (`apps/desktop`): a 400px-wide popover under the bar item, one screen
 at a time, never a window with a rail. It borrows the room's tokens and nothing of the page grid: `--column`,
 `--rail` and `--gutter` are not in use, the panel pads 16px, and its height follows its content (rAF-coalesced in `usePanelHeight`) up to `MAX_HEIGHT` (600px) within the monitor's working area. The set screen reads top to bottom as the commit motion runs: the song-first masthead (the panel's one bold element, lit by the set's track artwork), the skyline right under it as the instrument, the commit box under that, then waiting bounces (`RenderBand`), then saves (`SavesList`, capped at 5 rows with an expand toggle). Every other screen (sign-in, repos, adopt, restore, 3-tab sticky settings) is a plain stack under a sticky `PanelHead`, with no art band. The panel closes on Esc and on losing focus; its buttons are the default, `lg` and icon sizes only.
 
 ### The backfill window (dit)
 
-dit's one window (`apps/dit-app/backfill.html`, opened from the panel menu's "Bring in projects…" and the repos
+Projammr Desktop's one window (`apps/desktop/backfill.html`, opened from the panel menu's "Bring in projects…" and the repos
 screen's first-run button) is the panel's exception to "one 400px screen": hundreds of sets in tens of folders do not
 fit a popover, so the window is resizable (it reads down to 800 × 520) and keeps the folder as the unit you move
 between. It is the panel's tokens and type at a larger size, still with no rail, no page grid, no art band and no

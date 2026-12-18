@@ -85,20 +85,20 @@ describe("verifyTag", () => {
         `[[package]]\nname = "projammr_dsp"\nversion = "${vFor("packages/dsp/rust/Cargo.lock")}"\n`,
       ],
       [
-        "packages/dit/Cargo.toml",
-        `[workspace.package]\nversion = "${vFor("packages/dit/Cargo.toml")}"\n`,
+        "dit/Cargo.toml",
+        `[workspace.package]\nversion = "${vFor("dit/Cargo.toml")}"\n`,
       ],
       [
-        "packages/dit/Cargo.lock",
-        `[[package]]\nname = "dit-core"\nversion = "${vFor("packages/dit/Cargo.lock")}"\n`,
+        "dit/Cargo.lock",
+        `[[package]]\nname = "dit-core"\nversion = "${vFor("dit/Cargo.lock")}"\n`,
       ],
       [
-        "apps/dit-app/src-tauri/Cargo.toml",
-        `[package]\nname = "dit-app"\nversion = "${vFor("apps/dit-app/src-tauri/Cargo.toml")}"\n`,
+        "Cargo.toml",
+        `[workspace.package]\nversion = "${vFor("Cargo.toml")}"\n`,
       ],
       [
-        "apps/dit-app/src-tauri/Cargo.lock",
-        `[[package]]\nname = "dit-app"\nversion = "${vFor("apps/dit-app/src-tauri/Cargo.lock")}"\n`,
+        "Cargo.lock",
+        `[[package]]\nname = "projammr-desktop"\nversion = "${vFor("Cargo.lock")}"\n`,
       ],
       [
         "bun.lock",
@@ -135,11 +135,11 @@ describe("verifyTag", () => {
     expect(() =>
       verifyTag(
         root("1.0.0", changelog, {
-          drift: { file: "packages/dit/Cargo.toml", version: "0.9.0" },
+          drift: { file: "dit/Cargo.toml", version: "0.9.0" },
         }),
         "v1.0.0"
       )
-    ).toThrow("packages/dit/Cargo.toml");
+    ).toThrow("dit/Cargo.toml");
     expect(() =>
       verifyTag(
         root("1.0.0", changelog, { omit: "packages/dsp/rust/Cargo.toml" }),

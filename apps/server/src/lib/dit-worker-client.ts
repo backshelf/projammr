@@ -6,7 +6,7 @@ import {
   type DeepDiff,
   type DeepDiffOptions,
   DitError,
-} from "@workspace/dit/wasm";
+} from "@backshelf/dit-wasm/wasm";
 
 /** Default idle lifetime before an unused dit worker is retired to reclaim memory. */
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;

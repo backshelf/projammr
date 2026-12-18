@@ -26,6 +26,9 @@ dist
 # turbo
 .turbo
 
+# Rust workspace build artifacts
+/target/
+
 # misc
 .DS_Store
 *.pem

@@ -4,7 +4,8 @@ name: CI
 # executes all static gates (`lint`, `format`, `typecheck`, `audit`), the
 # monorepo build and test suites (`test-build`, including Ableton extension,
 # Ableton Python Remote Script, and live `dit`-to-`server` integration tests),
-# and the `dit-app` Rust shell checks (`dit-app-rust`).
+# and Projammr's root Cargo workspace checks (`desktop-rust`: `dit-projammr` +
+# `apps/desktop`).
 on:
   push:
     branches: [master]
@@ -59,7 +60,7 @@ jobs:
       # packages side by side starves the rest.
       - run: bun run test:ci
       - name: Test Ableton Python Remote Script
-        run: python3 -m unittest discover -s packages/dit/crates/dit-daw-ableton/script/tests -v
+        run: python3 -m unittest discover -s dit/crates/dit-daw-ableton/script/tests -v
       - name: Typecheck and test Ableton extension
         run: |
           set -euo pipefail
@@ -93,8 +94,9 @@ jobs:
           set -euo pipefail
           bun -e 'import { SQL } from "bun"; const sql = new SQL(process.env.ADMIN_DATABASE_URL!); await sql.unsafe("DROP DATABASE IF EXISTS projammr_dit_e2e WITH (FORCE)"); await sql.unsafe("CREATE DATABASE projammr_dit_e2e"); await sql.close();'
           (cd apps/server && bun run migrate)
-          cargo build --manifest-path packages/dit/Cargo.toml --bin dit --bin dit-projammr
-          DIT_BIN=packages/dit/target/debug/dit bun apps/e2e/src/dit-integration.ts
+          cargo build --manifest-path dit/Cargo.toml --bin dit
+          cargo build --manifest-path Cargo.toml --bin dit-projammr
+          DIT_BIN=dit/target/debug/dit DIT_PROJAMMR_BIN=target/debug/dit-projammr bun apps/e2e/src/dit-integration.ts
       - name: Build dit-conformance and run hub protocol conformance suite
         env:
           ADMIN_DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/postgres
@@ -104,10 +106,10 @@ jobs:
           set -euo pipefail
           bun -e 'import { SQL } from "bun"; const sql = new SQL(process.env.ADMIN_DATABASE_URL!); await sql.unsafe("DROP DATABASE IF EXISTS projammr_dit_conformance WITH (FORCE)"); await sql.unsafe("CREATE DATABASE projammr_dit_conformance"); await sql.close();'
           (cd apps/server && bun run migrate)
-          cargo build --manifest-path packages/dit/Cargo.toml --bin dit-conformance
-          DIT_CONFORMANCE_BIN=packages/dit/target/debug/dit-conformance bun apps/e2e/src/dit-conformance.ts
+          cargo build --manifest-path dit/Cargo.toml --bin dit-conformance
+          DIT_CONFORMANCE_BIN=dit/target/debug/dit-conformance bun apps/e2e/src/dit-conformance.ts
 
-  dit-app-rust:
+  desktop-rust:
     runs-on: ubuntu-latest
     env:
       BETTER_AUTH_SECRET: ${{ secrets.CI_BETTER_AUTH_SECRET }}
@@ -141,18 +143,15 @@ jobs:
             echo "NOTES_MASTER_KEY=$(bun -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))')" >> "$GITHUB_ENV"
           fi
       - run: bun run typegen
-      - name: Build dit panel assets
-        working-directory: apps/dit-app
+      - name: Build desktop panel assets
+        working-directory: apps/desktop
         run: bun run build
-      - name: Check Rust formatting
-        working-directory: apps/dit-app
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - name: Lint dit-app Rust shell
-        working-directory: apps/dit-app
-        run: bun run lint:rust
-      - name: Test dit-app Rust shell
-        working-directory: apps/dit-app
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Check root Cargo workspace formatting
+        run: cargo fmt --manifest-path Cargo.toml --all --check
+      - name: Lint root Cargo workspace (dit-projammr + projammr-desktop)
+        run: cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Test root Cargo workspace (dit-projammr + projammr-desktop)
+        run: cargo test --manifest-path Cargo.toml --workspace
 
   lint:
     runs-on: ubuntu-latest
@@ -162,8 +161,10 @@ jobs:
       # only-warn turns every rule into a warning locally; lint:ci passes
       # --max-warnings 0 through turbo so any of them fails the job.
       - run: bun run lint:ci
-      # Every workspace manifest and the Rust crate carry the root package.json's version.
+      # Every workspace manifest and the Rust crates carry the root package.json's version.
       - run: bun run version:check
+      # Enforce self-containment and Apache-2.0 isolation of top-level `dit/`.
+      - run: bun run check:dit-boundary
 
   format:
     runs-on: ubuntu-latest

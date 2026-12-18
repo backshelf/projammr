@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import type { ObjectKindValue } from "@workspace/dit/wasm";
+import type { ObjectKindValue } from "@backshelf/dit-wasm/wasm";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { recordRevisions } from "../db/queries/saves.js";

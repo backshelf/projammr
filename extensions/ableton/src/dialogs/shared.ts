@@ -201,7 +201,7 @@ export function renderDialog<T>(options: {
       color: var(--ink-soft);
     }
 
-    /* Matches dit-app StatusLines: quiet note beside a hairline, never a boxed card. */
+    /* Matches apps/desktop StatusLines: quiet note beside a hairline, never a boxed card. */
     .status-line {
       border-left: 1px solid var(--rule-strong);
       padding-left: 12px;
