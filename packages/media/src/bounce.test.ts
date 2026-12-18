@@ -174,11 +174,11 @@ describe("preferredFirst", () => {
     ).toEqual(["/m/b.flac", "/m/c.wav", "/m/a.aif", "/m/a.mp3"]);
   });
 
-  test("stays in parity with dit-daemon LOSSLESS_EXTENSIONS", () => {
+  test("stays in parity with dit-projammr LOSSLESS_EXTENSIONS", () => {
     const rustRules = readFileSync(
       path.resolve(
         import.meta.dirname,
-        "../../dit/crates/dit-daemon/src/renders/rules.rs"
+        "../../dit/crates/dit-projammr/src/daemon/renders/rules.rs"
       ),
       "utf8"
     );
