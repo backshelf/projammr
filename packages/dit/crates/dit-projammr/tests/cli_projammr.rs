@@ -135,7 +135,7 @@ fn adopt_binds_and_adopts_sets_cleanly_in_json_and_text() {
             json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
         ),
         ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
-        ("GET", "/api/repos/7") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
             200,
             json!({
                 "id": REPO_ID,
@@ -147,7 +147,7 @@ fn adopt_binds_and_adopts_sets_cleanly_in_json_and_text() {
             })
             .to_string(),
         ),
-        ("POST", "/api/repos/7/sets") => {
+        ("POST", "/api/dit/v1/repos/7/sets") => {
             adopted_cb.lock().unwrap().push(req.json());
             let mut sid = next_sid_cb.lock().unwrap();
             let out = *sid;
@@ -210,7 +210,7 @@ fn adopt_handles_taken_session_and_refuses_multi_set_session_flag() {
             json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
         ),
         ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
-        ("POST", "/api/repos/7/sets") => Reply::json(
+        ("POST", "/api/dit/v1/repos/7/sets") => Reply::json(
             409,
             json!({"error": "Session 99 already belongs to another repo"}).to_string(),
         ),
@@ -259,7 +259,7 @@ fn push_project_and_link_track_bind_and_assign_tracks_by_title() {
             json!([{"id": PROJECT_ID, "name": "Album"}]).to_string(),
         ),
         ("POST", "/api/projects/42/repos") => Reply::json(201, json!({"id": REPO_ID}).to_string()),
-        ("GET", "/api/repos/7") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
             200,
             json!({
                 "id": REPO_ID,
@@ -271,12 +271,16 @@ fn push_project_and_link_track_bind_and_assign_tracks_by_title() {
             })
             .to_string(),
         ),
-        ("POST", "/api/repos/7/sets") => Reply::json(200, json!({"sessionId": 301}).to_string()),
-        ("POST", "/api/repos/7/saves") => Reply::json(200, json!({"ok": true}).to_string()),
-        ("POST", "/api/repos/7/objects/missing") => {
+        ("POST", "/api/dit/v1/repos/7/sets") => {
+            Reply::json(200, json!({"sessionId": 301}).to_string())
+        }
+        ("POST", "/api/dit/v1/repos/7/saves") => Reply::json(200, json!({"ok": true}).to_string()),
+        ("POST", "/api/dit/v1/repos/7/objects/missing") => {
             Reply::json(200, json!({"missing": [], "claimed": []}).to_string())
         }
-        ("POST", "/api/repos/7/commits") => Reply::json(200, json!({"ok": true}).to_string()),
+        ("POST", "/api/dit/v1/repos/7/commits") => {
+            Reply::json(200, json!({"ok": true}).to_string())
+        }
         ("GET", "/api/projects/42/tracks/summary") => {
             Reply::json(200, json!(*tracks_cb.lock().unwrap()).to_string())
         }

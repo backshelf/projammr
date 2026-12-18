@@ -3,9 +3,9 @@
  *
  * Exercises the real `dit` binary against a live `apps/server` process backed
  * by PostgreSQL: OAuth 2.0 device login, `dit whoami`, `dit init`, `dit commit`
- * (including push to `/api/repos/:id/commits`), server persistence checks,
- * `/api/uploads/limits` contract verification, `dit clone` round-trip, and
- * `dit logout`.
+ * (including push to `/api/dit/v1/repos/:id/commits`), server persistence checks,
+ * `/api/dit/v1/limits` and `/api/uploads/limits` contract verification,
+ * `dit clone` round-trip, and `dit logout`.
  *
  * Usage:
  *   DIT_BIN=packages/dit/target/debug/dit bun apps/e2e/src/dit-integration.ts
@@ -283,21 +283,47 @@ try {
     return ((await response.json()) as { id: number }).id;
   });
 
-  await step("verify /api/uploads/limits contract", async () => {
-    const response = await expectStatus(
-      await owner.request("/api/uploads/limits"),
-      200
-    );
-    const limits = (await response.json()) as {
-      maxBytes: number;
-      audioTypes: string[];
-    };
-    assert(limits.maxBytes > 0, `invalid maxBytes: ${limits.maxBytes}`);
-    assert(
-      Array.isArray(limits.audioTypes) && limits.audioTypes.length > 0,
-      `invalid audioTypes: ${JSON.stringify(limits.audioTypes)}`
-    );
-  });
+  await step(
+    "verify /api/dit/v1/limits and /api/uploads/limits contracts",
+    async () => {
+      const hubResp = await expectStatus(
+        await owner.request("/api/dit/v1/limits", {
+          headers: { "X-Dit-Protocol-Version": "1" },
+        }),
+        200
+      );
+      assert(
+        hubResp.headers.get("X-Dit-Protocol-Version") === "1",
+        `expected X-Dit-Protocol-Version: 1, got ${hubResp.headers.get("X-Dit-Protocol-Version")}`
+      );
+      const hubLimits = (await hubResp.json()) as {
+        protocolVersion: number;
+        maxBytes: number;
+      };
+      assert(
+        hubLimits.protocolVersion === 1,
+        `invalid protocolVersion: ${hubLimits.protocolVersion}`
+      );
+      assert(
+        hubLimits.maxBytes > 0,
+        `invalid hub maxBytes: ${hubLimits.maxBytes}`
+      );
+
+      const response = await expectStatus(
+        await owner.request("/api/uploads/limits"),
+        200
+      );
+      const limits = (await response.json()) as {
+        maxBytes: number;
+        audioTypes: string[];
+      };
+      assert(limits.maxBytes > 0, `invalid maxBytes: ${limits.maxBytes}`);
+      assert(
+        Array.isArray(limits.audioTypes) && limits.audioTypes.length > 0,
+        `invalid audioTypes: ${JSON.stringify(limits.audioTypes)}`
+      );
+    }
+  );
 
   await Bun.write(join(projectDir, "Demo.als"), minimalAls(124));
 

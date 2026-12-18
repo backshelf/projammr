@@ -79,7 +79,7 @@ fn answer(
     control: &Control,
 ) -> Reply {
     let path = request.path_only();
-    if let Some(id) = path.strip_prefix("/api/commits/") {
+    if let Some(id) = path.strip_prefix("/api/dit/v1/commits/") {
         let id: i64 = id.parse().unwrap();
         return match views.iter().find(|(known, _)| *known == id) {
             Some((_, view)) => {
@@ -92,11 +92,11 @@ fn answer(
             None => Reply::json(404, json!({"error": "No such commit."}).to_string()),
         };
     }
-    if path == "/api/sessions/11/commits" {
+    if path.starts_with("/api/dit/v1/repos/3/sets/") && path.ends_with("/commits") {
         let rows: Vec<Value> = views.iter().rev().map(|(_, view)| view.clone()).collect();
         return Reply::json(200, json!(rows).to_string());
     }
-    if path == "/api/repos/3/objects/fetch" {
+    if path == "/api/dit/v1/repos/3/objects/fetch" {
         let body = request.json();
         let mut asked = Vec::new();
         for hash in body["hashes"].as_array().unwrap() {
@@ -142,15 +142,15 @@ fn answer(
         return Reply::bytes(200, out);
     }
     let body = match path {
-        "/api/repos/3" => {
+        "/api/dit/v1/repos/3" => {
             json!({"id": REPO_ID, "sets": [], "pushSamples": false, "pushSamplesForced": false})
         }
-        "/api/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
-        "/api/repos/3/saves" => json!({"saved": 1}),
-        "/api/repos/3/segments" => json!({"recorded": 0}),
-        "/api/repos/3/objects/missing" => json!({"missing": []}),
-        "/api/repos/3/commits" => json!({"inserted": 1}),
-        "/api/uploads/limits" => json!({"maxBytes": 1 << 20}),
+        "/api/dit/v1/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
+        "/api/dit/v1/repos/3/saves" => json!({"saved": 1}),
+        "/api/dit/v1/repos/3/segments" => json!({"recorded": 0}),
+        "/api/dit/v1/repos/3/objects/missing" => json!({"missing": []}),
+        "/api/dit/v1/repos/3/commits" => json!({"inserted": 1}),
+        "/api/dit/v1/limits" => json!({"maxBytes": 1 << 20}),
         other => return Reply::json(404, json!({"error": other}).to_string()),
     };
     Reply::json(200, body.to_string())
@@ -304,7 +304,7 @@ fn a_commit_made_elsewhere_is_fetched_and_checked_out_with_its_ancestors() {
     // A few requests for the whole chain, never one per object.
     let fetches = paths(&world.server)
         .into_iter()
-        .filter(|path| path == "POST /api/repos/3/objects/fetch")
+        .filter(|path| path == "POST /api/dit/v1/repos/3/objects/fetch")
         .count();
     assert_eq!(fetches, restored.requests);
     assert!(
@@ -313,7 +313,7 @@ fn a_commit_made_elsewhere_is_fetched_and_checked_out_with_its_ancestors() {
         restored.requests,
         restored.fetched
     );
-    assert_eq!(paths(&world.server)[0], "GET /api/commits/12");
+    assert_eq!(paths(&world.server)[0], "GET /api/dit/v1/commits/12");
 
     let fetching: Vec<usize> = progress
         .iter()
@@ -336,7 +336,7 @@ fn only_the_ancestors_this_computer_lacks_are_fetched() {
 
     assert_eq!(restored.branch, "from-elsewhere");
     let objects: Vec<_> = paths(&world.server);
-    assert!(objects.contains(&"POST /api/repos/3/objects/fetch".to_string()));
+    assert!(objects.contains(&"POST /api/dit/v1/repos/3/objects/fetch".to_string()));
     let history = world.here.history(&world.set, "from-elsewhere").unwrap();
     assert_eq!(history.len(), 3);
     // The commit it forks from is this computer's own and was not fetched again.
@@ -350,7 +350,7 @@ fn a_commit_already_here_needs_no_fetch() {
     let (restored, progress) = run(&world, 11, Some("back"));
     let restored = restored.unwrap();
 
-    assert_eq!(paths(&world.server), ["GET /api/commits/11"]);
+    assert_eq!(paths(&world.server), ["GET /api/dit/v1/commits/11"]);
     assert_eq!((restored.fetched, restored.requests), (0, 0));
     assert_eq!(
         world.here.read_ref(&world.set, "back").unwrap(),
@@ -499,7 +499,7 @@ fn a_commit_of_a_branch_this_computer_lacks_is_refused_before_any_fetch() {
         restored,
         Err(RestoreError::BranchNotHere(branch)) if branch == "elsewhere"
     ));
-    assert_eq!(paths(&world.server), ["GET /api/commits/12"]);
+    assert_eq!(paths(&world.server), ["GET /api/dit/v1/commits/12"]);
 }
 
 #[test]
@@ -638,7 +638,7 @@ fn the_new_branch_pushes_after_its_fork() {
     let requests = world.server.requests();
     let posted: Vec<Value> = requests[before..]
         .iter()
-        .filter(|request| request.path_only() == "/api/repos/3/commits")
+        .filter(|request| request.path_only() == "/api/dit/v1/repos/3/commits")
         .flat_map(|request| request.json()["commits"].as_array().unwrap().clone())
         .collect();
     assert!(
@@ -716,7 +716,7 @@ fn restore_validates_branch_name_and_local_collisions_before_fetching_objects() 
         bad,
         Err(RestoreError::Repo(crate::RepoError::BadBranchName(_)))
     ));
-    assert_eq!(paths(&world.server), ["GET /api/commits/12"]);
+    assert_eq!(paths(&world.server), ["GET /api/dit/v1/commits/12"]);
 
     fs::write(world.here.root().join("Song @taken.tset"), b"mine").unwrap();
     let (collided, _) = run(&world, 12, Some("taken"));
@@ -726,7 +726,7 @@ fn restore_validates_branch_name_and_local_collisions_before_fetching_objects() 
     ));
     assert_eq!(
         paths(&world.server),
-        ["GET /api/commits/12", "GET /api/commits/12"],
+        ["GET /api/dit/v1/commits/12", "GET /api/dit/v1/commits/12"],
         "no object fetch requests when target file already exists"
     );
 }

@@ -4,7 +4,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use dit_core::CommitKind;
-use dit_core::remote::{Remote, RemoteError, encode_uri_component};
+use dit_core::remote::{HUB_PREFIX, Remote, RemoteError, encode_uri_component};
 
 fn deserialize_flexible_timestamp<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
@@ -240,7 +240,7 @@ pub fn adopt_set_into(
         session_id: i64,
     }
     let adopted: Adopted = remote.post(
-        &format!("/repos/{repo_id}/sets"),
+        &format!("{HUB_PREFIX}/repos/{repo_id}/sets"),
         &Body {
             dit_set_id: set_id,
             file_name,

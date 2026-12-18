@@ -116,7 +116,7 @@ async function commitOf(label: string, leaves: Uint8Array[]) {
   return { ...row!, hashes };
 }
 
-describe("GET /commits/:id", () => {
+describe("GET /dit/v1/commits/:id", () => {
   it("exposes mergeParentHash on a commit record (null for linear, hash for merge)", async () => {
     requireProject();
     const set = await adoptNewSet(suite, "Commit record merge");
@@ -148,7 +148,7 @@ describe("GET /commits/:id", () => {
 
     const linearRes = await request(
       "viewer",
-      `/commits/${idByHash.get(cBase.hash)}`
+      `/dit/v1/commits/${idByHash.get(cBase.hash)}`
     );
     expect(linearRes.status).toBe(200);
     expect(await linearRes.json()).toMatchObject({
@@ -160,7 +160,7 @@ describe("GET /commits/:id", () => {
 
     const mergeRes = await request(
       "viewer",
-      `/commits/${idByHash.get(cMerge.hash)}`
+      `/dit/v1/commits/${idByHash.get(cMerge.hash)}`
     );
     expect(mergeRes.status).toBe(200);
     expect(await mergeRes.json()).toMatchObject({

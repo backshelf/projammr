@@ -1,14 +1,10 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AuthedEnv } from "../auth.js";
-import {
-  commitDownload,
-  commitRecord,
-  commitRecordSchema,
-} from "../db/queries/commits.js";
+import { commitDownload } from "../db/queries/commits.js";
 import { archiveEntries } from "../lib/archive.js";
 import { dawFileExtension } from "../lib/dit.js";
-import { describer, errors, idParam, json, respond } from "../lib/http.js";
+import { describer, errors, idParam } from "../lib/http.js";
 import { contentDisposition } from "../lib/serve-file.js";
 import {
   SET_FILE_RESPONSE,
@@ -21,35 +17,13 @@ import { zipChunks } from "../lib/zip.js";
 const { route } = describer("Repos");
 
 /**
- * A commit's own routes. `resolveCommitRoute` gates the `/commits` mount on the
- * project of the commit's repo, so a member of any role may download and
- * anyone else gets a 404.
+ * Projammr-specific commit download routes (`/api/commits/:id/{set,archive}`).
+ * `resolveCommitRoute` gates the `/commits` mount on the project of the
+ * commit's repo, so a member of any role may download and anyone else gets 404.
+ * Generic commit metadata lookup lives at `GET /api/dit/v1/commits/:id`.
  */
 export function commitRoutes(): Hono<AuthedEnv> {
   const app = new Hono<AuthedEnv>({ strict: false });
-
-  app.get(
-    "/:id",
-    route({
-      description:
-        "A commit's own record: its hash and its parent's, the hash of the " +
-        "save it names, its message, kind and time, the branch it is on, and " +
-        "the repo, project, set and session it belongs to. `ditSetId` is the " +
-        "set's identity in dit, null when the session has none.",
-      responses: {
-        200: json(commitRecordSchema, "The commit"),
-        ...errors(400, 404),
-      },
-    }),
-    idParam(),
-    async (c) => {
-      const { id } = c.req.valid("param");
-      const commit = await commitRecord(id);
-      if (!commit)
-        throw new HTTPException(404, { message: "Commit not found" });
-      return respond(c, commitRecordSchema, commit);
-    }
-  );
 
   app.get(
     "/:id/set",

@@ -52,7 +52,7 @@ fn now_epoch_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Executes the local `Repo::rename_set` and best-effort hub `POST /repos/:id/sets/:setId/rename` for an accepted
+/// Executes the local `Repo::rename_set` and best-effort hub `POST /dit/v1/repos/:id/sets/:setId/rename` for an accepted
 /// rename proposal. Returns an optional notice when local rename succeeded but the hub couldn't be updated.
 pub fn accept_rename_work(
     registry: &Registry,
@@ -297,13 +297,13 @@ mod tests {
             Some("Song v2.als")
         );
 
-        // Hub received POST /api/repos/7/sets/<set_id>/rename with newFileName + localFilepath.
+        // Hub received POST /api/dit/v1/repos/7/sets/<set_id>/rename with newFileName + localFilepath.
         let requests = server.requests();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].method, "POST");
         assert_eq!(
             requests[0].path,
-            format!("/api/repos/7/sets/{set_id}/rename")
+            format!("/api/dit/v1/repos/7/sets/{set_id}/rename")
         );
         let body = requests[0].json();
         assert_eq!(body["newFileName"], "Song v2.als");

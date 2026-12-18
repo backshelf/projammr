@@ -115,7 +115,7 @@ export const uploadBodyLimit = createMiddleware(async (c, next) => {
 });
 
 /**
- * The pack upload (`POST /repos/:id/objects`) reads at most the instance's
+ * The pack upload (`POST /dit/v1/repos/:id/objects`) reads at most the instance's
  * upload limit, and only a body that declares its length: a pack with no
  * `Content-Length` is a 411 before a byte is read, and one over the limit is a
  * 413 `pack_too_large` rather than the file uploads' `too_big` on a `file`

@@ -236,7 +236,7 @@ pub fn sample_object_sizes(
 /// while the pack stays within the smaller of `max_bytes` and `PACK_TARGET_BYTES`; the next record starts the next
 /// pack. A record larger than that goes alone in its pack, as long as it is within `max_bytes`.
 ///
-/// `max_bytes` is the instance's upload limit (`GET /api/uploads/limits`). A pack over it would be refused, or cut
+/// `max_bytes` is the instance's upload limit (`GET /api/dit/v1/limits`). A pack over it would be refused, or cut
 /// short by the instance's proxy, which is why packs are split under it. An object whose record alone is over
 /// `max_bytes`, or whose frame or decompressed content is over `MAX_OBJECT_BYTES`, is a `PackError::TooBig` and ends
 /// the iteration.

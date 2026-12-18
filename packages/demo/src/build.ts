@@ -628,7 +628,7 @@ export class Builder {
       `repo of ${session.key}`
     );
     must(
-      await owner.api.POST("/api/repos/{id}/sets", {
+      await owner.api.POST("/api/dit/v1/repos/{id}/sets", {
         params: path(repo.id),
         body: {
           ditSetId: session.key,

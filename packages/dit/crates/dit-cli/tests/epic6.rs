@@ -195,7 +195,7 @@ impl SyncHubState {
 
     fn serve(&self, req: &Recorded) -> Reply {
         let path = req.path_only();
-        if path == format!("/api/repos/{REPO_ID}") {
+        if path == format!("/api/dit/v1/repos/{REPO_ID}") {
             return Reply::json(
                 200,
                 json!({
@@ -209,7 +209,7 @@ impl SyncHubState {
                 .to_string(),
             );
         }
-        if path == format!("/api/repos/{REPO_ID}/objects/fetch") {
+        if path == format!("/api/dit/v1/repos/{REPO_ID}/objects/fetch") {
             let body = req.json();
             let mut out = Vec::new();
             let mut missing = Vec::new();
@@ -270,7 +270,7 @@ fn commit_with_rename_of_keeps_lineage_and_syncs_rename_to_hub() {
     let rename_cb = rename_calls.clone();
 
     let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/repos/7") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
             200,
             json!({
                 "id": REPO_ID,
@@ -282,13 +282,17 @@ fn commit_with_rename_of_keeps_lineage_and_syncs_rename_to_hub() {
             })
             .to_string(),
         ),
-        ("POST", "/api/repos/7/sets") => Reply::json(200, json!({"sessionId": 401}).to_string()),
-        ("POST", "/api/repos/7/saves") => Reply::json(200, json!({"ok": true}).to_string()),
-        ("POST", "/api/repos/7/objects/missing") => {
+        ("POST", "/api/dit/v1/repos/7/sets") => {
+            Reply::json(200, json!({"sessionId": 401}).to_string())
+        }
+        ("POST", "/api/dit/v1/repos/7/saves") => Reply::json(200, json!({"ok": true}).to_string()),
+        ("POST", "/api/dit/v1/repos/7/objects/missing") => {
             Reply::json(200, json!({"missing": [], "claimed": []}).to_string())
         }
-        ("POST", "/api/repos/7/commits") => Reply::json(200, json!({"ok": true}).to_string()),
-        ("POST", p) if p.starts_with("/api/repos/7/sets/") && p.ends_with("/rename") => {
+        ("POST", "/api/dit/v1/repos/7/commits") => {
+            Reply::json(200, json!({"ok": true}).to_string())
+        }
+        ("POST", p) if p.starts_with("/api/dit/v1/repos/7/sets/") && p.ends_with("/rename") => {
             let body = req.json();
             rename_cb
                 .lock()
@@ -298,7 +302,7 @@ fn commit_with_rename_of_keeps_lineage_and_syncs_rename_to_hub() {
                 200,
                 json!({
                     "sessionId": 401,
-                    "ditSetId": p.trim_start_matches("/api/repos/7/sets/").trim_end_matches("/rename"),
+                    "ditSetId": p.trim_start_matches("/api/dit/v1/repos/7/sets/").trim_end_matches("/rename"),
                     "name": body["newFileName"],
                     "localFilepath": body["localFilepath"],
                 })
@@ -360,7 +364,7 @@ fn commit_with_rename_of_keeps_lineage_and_syncs_rename_to_hub() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0].0,
-        format!("/api/repos/7/sets/{original_set_id}/rename")
+        format!("/api/dit/v1/repos/7/sets/{original_set_id}/rename")
     );
     assert_eq!(calls[0].1["newFileName"], renamed_file);
 }
@@ -541,13 +545,13 @@ fn branch_list_create_rename_delete_with_hub_sync_and_open_guards() {
     assert_eq!(calls[0].0, "PATCH");
     assert_eq!(
         calls[0].1,
-        format!("/api/repos/7/sets/{set_id}/branches/groove")
+        format!("/api/dit/v1/repos/7/sets/{set_id}/branches/groove")
     );
     assert_eq!(calls[0].2.as_ref().unwrap()["name"], "funky");
     assert_eq!(calls[1].0, "DELETE");
     assert_eq!(
         calls[1].1,
-        format!("/api/repos/7/sets/{set_id}/branches/funky")
+        format!("/api/dit/v1/repos/7/sets/{set_id}/branches/funky")
     );
 }
 
@@ -759,7 +763,7 @@ fn remote_shows_unbound_bound_verbose_and_rebinds_with_set() {
     let project_dir = copy_fixture_project(root.path(), "Remote Project", &[EMPTY]);
 
     let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/repos/7") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
             200,
             json!({
                 "id": REPO_ID,
@@ -983,30 +987,30 @@ fn offline_branch_and_set_mutations_queue_and_replay_on_next_push() {
             return Reply::json(503, r#"{"error":"hub offline"}"#);
         }
         match (req.method.as_str(), req.path_only()) {
-            ("GET", "/api/repos/7") => Reply::json(
+            ("GET", "/api/dit/v1/repos/7") => Reply::json(
                 200,
                 r#"{"id":7,"projectId":1,"name":"Offline Sync Project","pushSamples":false,"pushSamplesForced":false,"sets":[]}"#,
             ),
-            ("POST", "/api/repos/7/sets") => Reply::json(200, r#"{"sessionId":11}"#),
-            ("POST", "/api/repos/7/saves") => Reply::json(200, r#"{"saved":1}"#),
-            ("POST", "/api/repos/7/objects/missing") => {
+            ("POST", "/api/dit/v1/repos/7/sets") => Reply::json(200, r#"{"sessionId":11}"#),
+            ("POST", "/api/dit/v1/repos/7/saves") => Reply::json(200, r#"{"saved":1}"#),
+            ("POST", "/api/dit/v1/repos/7/objects/missing") => {
                 Reply::json(200, r#"{"missing":[],"claimed":[]}"#)
             }
-            ("POST", "/api/repos/7/commits") => Reply::json(200, r#"{"inserted":1}"#),
-            ("POST", p) if p.starts_with("/api/repos/7/sets/") && p.ends_with("/rename") => {
+            ("POST", "/api/dit/v1/repos/7/commits") => Reply::json(200, r#"{"inserted":1}"#),
+            ("POST", p) if p.starts_with("/api/dit/v1/repos/7/sets/") && p.ends_with("/rename") => {
                 let body = req.json();
                 Reply::json(
                     200,
                     json!({
                         "sessionId": 11,
-                        "ditSetId": p.trim_start_matches("/api/repos/7/sets/").trim_end_matches("/rename"),
+                        "ditSetId": p.trim_start_matches("/api/dit/v1/repos/7/sets/").trim_end_matches("/rename"),
                         "name": body["newFileName"],
                         "localFilepath": body["localFilepath"],
                     })
                     .to_string(),
                 )
             }
-            ("PATCH", path) if path.starts_with("/api/repos/7/sets/") => {
+            ("PATCH", path) if path.starts_with("/api/dit/v1/repos/7/sets/") => {
                 let body = req.json();
                 let new_name = body["name"].as_str().unwrap_or("renamed");
                 Reply::json(
@@ -1014,7 +1018,9 @@ fn offline_branch_and_set_mutations_queue_and_replay_on_next_push() {
                     json!({"id": 9, "name": new_name, "headCommitHash": null}).to_string(),
                 )
             }
-            ("DELETE", path) if path.starts_with("/api/repos/7/sets/") => Reply::json(204, ""),
+            ("DELETE", path) if path.starts_with("/api/dit/v1/repos/7/sets/") => {
+                Reply::json(204, "")
+            }
             other => panic!("unexpected {other:?}"),
         }
     });
@@ -1080,7 +1086,7 @@ fn offline_branch_and_set_mutations_queue_and_replay_on_next_push() {
     );
     assert!(
         seen.iter().any(|(m, p)| m == "POST"
-            && p.starts_with("/api/repos/7/sets/")
+            && p.starts_with("/api/dit/v1/repos/7/sets/")
             && p.ends_with("/rename")),
         "expected queued set rename replay on push: {seen:?}"
     );

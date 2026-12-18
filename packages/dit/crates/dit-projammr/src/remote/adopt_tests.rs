@@ -186,7 +186,10 @@ fn a_set_adopted_into_a_session_is_pushed_onto_it_and_the_push_adopts_nothing() 
     );
     assert_eq!(
         paths(&server),
-        ["POST /api/projects/4/repos", "POST /api/repos/3/sets"]
+        [
+            "POST /api/projects/4/repos",
+            "POST /api/dit/v1/repos/3/sets"
+        ]
     );
     let expected_root = repo.root().to_string_lossy().into_owned();
     let expected_file = repo.root().join("Song.tset").to_string_lossy().into_owned();
@@ -219,7 +222,10 @@ fn a_set_adopted_into_a_session_is_pushed_onto_it_and_the_push_adopts_nothing() 
     };
     let report = push(&repo, &remote_to(&server), &options).unwrap();
 
-    assert_eq!(paths(&server)[2..], ["POST /api/repos/3/saves".to_string()]);
+    assert_eq!(
+        paths(&server)[2..],
+        ["POST /api/dit/v1/repos/3/saves".to_string()]
+    );
     assert_eq!(server.requests()[2].json()["ditSetId"], json!(set));
     assert_eq!(report.bound, None);
     assert_eq!(report.branches[0].saves, 1);
@@ -288,8 +294,8 @@ fn a_new_track_is_made_first_and_sets_sent_to_the_same_new_track_share_it() {
         [
             "POST /api/projects/4/repos",
             "POST /api/tracks",
-            "POST /api/repos/3/sets",
-            "POST /api/repos/3/sets",
+            "POST /api/dit/v1/repos/3/sets",
+            "POST /api/dit/v1/repos/3/sets",
         ]
     );
     assert_eq!(
@@ -372,7 +378,10 @@ fn a_run_that_goes_again_asks_the_hub_about_the_sets_it_has_not_adopted() {
     let adoption = adopt_sets(&repo, &remote_to(&server), PROJECT, &targets, false).unwrap();
 
     // The repo is bound, so no repo is made again, and the adopted set is not asked about.
-    assert_eq!(paths(&server)[3..], ["POST /api/repos/3/sets".to_string()]);
+    assert_eq!(
+        paths(&server)[3..],
+        ["POST /api/dit/v1/repos/3/sets".to_string()]
+    );
     assert_eq!(
         adoption.sets,
         [

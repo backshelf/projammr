@@ -292,7 +292,9 @@ describe("a repo's last push machine", () => {
     );
     const lastPush = async () =>
       (
-        (await (await request("owner", `/repos/${set.repoId}`)).json()) as {
+        (await (
+          await request("owner", `/dit/v1/repos/${set.repoId}`)
+        ).json()) as {
           lastPushMachine: { id: string; removed: boolean } | null;
         }
       ).lastPushMachine;

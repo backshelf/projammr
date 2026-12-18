@@ -28,7 +28,7 @@ pub struct CloneTarget {
 }
 
 /// Parses a hub repo reference: either a positive numeric repo id (`42`) or an instance URL
-/// naming the repo (`/repos/42`, `/api/repos/42`, `/project/1/repos/42`, `/projects/1/repo/42`).
+/// naming the repo (`/repos/42`, `/api/dit/v1/repos/42`, `/api/repos/42`, `/project/1/repos/42`, `/projects/1/repo/42`).
 pub fn parse_clone_target(raw: &str) -> Result<CloneTarget, CliError> {
     let trimmed = raw.trim();
     if let Some(id) = parse_positive_id(trimmed) {
@@ -52,7 +52,9 @@ pub fn parse_clone_target(raw: &str) -> Result<CloneTarget, CliError> {
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
 
     let id_str = match segments.as_slice() {
-        ["api", "repos", id] | ["repos", id] | ["repo", id] => *id,
+        ["api", "dit", "v1", "repos", id] | ["api", "repos", id] | ["repos", id] | ["repo", id] => {
+            *id
+        }
         ["project", _, "repos", id]
         | ["project", _, "repo", id]
         | ["projects", _, "repos", id]

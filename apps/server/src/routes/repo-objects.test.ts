@@ -66,7 +66,7 @@ const push = (
   caller: Exclude<Caller, "anonymous"> = "owner",
   headers: Record<string, string> = {}
 ) =>
-  suite.request(caller, `/repos/${repoId}/objects`, {
+  suite.request(caller, `/dit/v1/repos/${repoId}/objects`, {
     method: "POST",
     headers: {
       "Content-Type": "application/octet-stream",
@@ -99,7 +99,7 @@ function countedStream(...chunks: Uint8Array[]) {
 }
 
 const askMissing = (repoId: number, hashes: string[]) =>
-  suite.request("owner", `/repos/${repoId}/objects/missing`, {
+  suite.request("owner", `/dit/v1/repos/${repoId}/objects/missing`, {
     method: "POST",
     body: JSON.stringify({ hashes }),
   });
@@ -140,12 +140,12 @@ afterAll(async () => {
   ]);
 });
 
-describe("POST /repos/:id/objects/missing", () => {
+describe("POST /dit/v1/repos/:id/objects/missing", () => {
   it("lets an editor ask and refuses a viewer", async () => {
     const repoId = await newRepo();
     await suite.expectAccess(
       "POST",
-      `/repos/${repoId}/objects/missing`,
+      `/dit/v1/repos/${repoId}/objects/missing`,
       { viewer: 403, editor: 200 },
       { hashes: [hashOf("anything")] }
     );
@@ -209,7 +209,7 @@ describe("POST /repos/:id/objects/missing", () => {
 
     const res = await suite.request(
       "owner",
-      `/repos/${repoId}/objects/missing`,
+      `/dit/v1/repos/${repoId}/objects/missing`,
       {
         method: "POST",
         headers: { "content-length": String(REQUEST_BODY_CAP_BYTES + 1) },
@@ -221,10 +221,10 @@ describe("POST /repos/:id/objects/missing", () => {
   });
 });
 
-describe("POST /repos/:id/objects", () => {
+describe("POST /dit/v1/repos/:id/objects", () => {
   it("lets an editor push and refuses a viewer", async () => {
     const repoId = await newRepo();
-    await suite.expectAccess("POST", `/repos/${repoId}/objects`, {
+    await suite.expectAccess("POST", `/dit/v1/repos/${repoId}/objects`, {
       viewer: 403,
       editor: 200,
     });
@@ -474,9 +474,9 @@ describe("POST /repos/:id/objects", () => {
   });
 });
 
-describe("POST /repos/:id/objects/fetch", () => {
+describe("POST /dit/v1/repos/:id/objects/fetch", () => {
   const fetchObjects = (repoId: number, hashes: string[]) =>
-    suite.request("owner", `/repos/${repoId}/objects/fetch`, {
+    suite.request("owner", `/dit/v1/repos/${repoId}/objects/fetch`, {
       method: "POST",
       body: JSON.stringify({ hashes }),
     });
@@ -487,7 +487,7 @@ describe("POST /repos/:id/objects/fetch", () => {
     await push(repoId, packOf(record));
     await suite.expectAccess(
       "POST",
-      `/repos/${repoId}/objects/fetch`,
+      `/dit/v1/repos/${repoId}/objects/fetch`,
       { viewer: 200, editor: 200 },
       { hashes: [record.hash] }
     );

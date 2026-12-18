@@ -301,6 +301,7 @@ pub fn run_suite(config: &SuiteConfig) -> Result<SuiteReport, String> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LimitsResponse {
+    protocol_version: u32,
     max_bytes: usize,
 }
 
@@ -522,7 +523,7 @@ struct PushCommitsBody<'a> {
 fn case_auth_unauthenticated(ctx: &mut Context) -> Result<(), String> {
     let probe = match ctx.repo_id {
         Some(id) => format!("/repos/{id}"),
-        None => "/uploads/limits".to_string(),
+        None => "/limits".to_string(),
     };
     let resp = ctx.client.get_unauthenticated(&probe)?;
     if resp.status != 401 {
@@ -537,19 +538,43 @@ fn case_auth_unauthenticated(ctx: &mut Context) -> Result<(), String> {
 }
 
 fn case_auth_bearer(ctx: &mut Context) -> Result<(), String> {
-    let resp = ctx.client.get("/uploads/limits")?;
+    let resp = ctx.client.get("/limits")?;
     if resp.status != 200 {
         return Err(format!(
-            "GET /uploads/limits answered HTTP {}, expected 200: {}",
+            "GET /limits answered HTTP {}, expected 200: {}",
             resp.status,
             resp.body_preview()
         ));
     }
     let limits: LimitsResponse = resp.json()?;
+    if limits.protocol_version != 1 {
+        return Err(format!(
+            "GET /limits returned protocolVersion={}, expected 1",
+            limits.protocol_version
+        ));
+    }
     if limits.max_bytes == 0 {
-        return Err("GET /uploads/limits returned maxBytes == 0".to_string());
+        return Err("GET /limits returned maxBytes == 0".to_string());
     }
     ctx.max_upload_bytes = limits.max_bytes;
+
+    // Unsupported X-Dit-Protocol-Version must be refused with 426 (or 400)
+    // and code `unsupported_protocol_version`.
+    let bad_ver = ctx.client.get_with_protocol_version("/limits", "999")?;
+    if bad_ver.status != 426 && bad_ver.status != 400 {
+        return Err(format!(
+            "GET /limits with X-Dit-Protocol-Version: 999 answered HTTP {}, expected 426 or 400: {}",
+            bad_ver.status,
+            bad_ver.body_preview()
+        ));
+    }
+    let env = bad_ver.error_envelope()?;
+    if env.code.as_deref() != Some("unsupported_protocol_version") {
+        return Err(format!(
+            "unsupported protocol version returned code={:?}, expected Some(\"unsupported_protocol_version\")",
+            env.code
+        ));
+    }
     Ok(())
 }
 
@@ -568,7 +593,7 @@ fn case_repo_bootstrap(ctx: &mut Context) -> Result<(), String> {
                 name: &'a str,
             }
             let repo_name = format!("dit-conformance-{}", &ctx.set_id[..8]);
-            let resp = ctx.client.post_json(
+            let resp = ctx.client.post_host_json(
                 &format!("/projects/{project_id}/repos"),
                 &CreateRepo { name: &repo_name },
             )?;
@@ -665,7 +690,7 @@ fn case_repo_bootstrap(ctx: &mut Context) -> Result<(), String> {
 }
 
 fn resolve_or_create_project(client: &HubClient) -> Result<i64, String> {
-    let resp = client.get("/me/projects")?;
+    let resp = client.get_host("/me/projects")?;
     if resp.status != 200 {
         return Err(format!(
             "GET /me/projects answered HTTP {} (pass --repo-id or --project-id to skip project discovery): {}",
@@ -683,7 +708,7 @@ fn resolve_or_create_project(client: &HubClient) -> Result<i64, String> {
         name: &'a str,
         links: Vec<String>,
     }
-    let created_resp = client.post_json(
+    let created_resp = client.post_host_json(
         "/projects",
         &CreateProject {
             name: "dit Conformance Project",
@@ -1089,7 +1114,6 @@ fn case_fetch_round_trip_and_missing(ctx: &mut Context) -> Result<(), String> {
 
 fn case_branches_lifecycle(ctx: &mut Context) -> Result<(), String> {
     let repo_id = ctx.repo_id()?;
-    let session_id = ctx.session_id()?;
     let set_seg = encode_uri_component(&ctx.set_id);
 
     // 1. Push forked branch `alt-mix` starting from commit 1.
@@ -1116,13 +1140,13 @@ fn case_branches_lifecycle(ctx: &mut Context) -> Result<(), String> {
         ));
     }
 
-    // 3. Verify GET /repos/:id and GET /sessions/:id/branches list both active branches.
+    // 3. Verify GET /repos/:id/sets/:setId/branches lists both active branches.
     let branches_resp = ctx
         .client
-        .get(&format!("/sessions/{session_id}/branches"))?;
+        .get(&format!("/repos/{repo_id}/sets/{set_seg}/branches"))?;
     if branches_resp.status != 200 {
         return Err(format!(
-            "GET /sessions/{session_id}/branches answered HTTP {}, expected 200: {}",
+            "GET /repos/{repo_id}/sets/{set_seg}/branches answered HTTP {}, expected 200: {}",
             branches_resp.status,
             branches_resp.body_preview()
         ));
@@ -1288,14 +1312,15 @@ fn case_branches_lifecycle(ctx: &mut Context) -> Result<(), String> {
 fn case_restore_layered_fetch(ctx: &mut Context) -> Result<(), String> {
     let repo_id = ctx.repo_id()?;
     let session_id = ctx.session_id()?;
+    let set_seg = encode_uri_component(&ctx.set_id);
 
-    // 1. Discover commit IDs and DAG ancestry from GET /sessions/:id/commits.
-    let list_resp = ctx
-        .client
-        .get(&format!("/sessions/{session_id}/commits?limit=500"))?;
+    // 1. Discover commit IDs and DAG ancestry from GET /repos/:id/sets/:setId/commits.
+    let list_resp = ctx.client.get(&format!(
+        "/repos/{repo_id}/sets/{set_seg}/commits?limit=500"
+    ))?;
     if list_resp.status != 200 {
         return Err(format!(
-            "GET /sessions/{session_id}/commits answered HTTP {}, expected 200: {}",
+            "GET /repos/{repo_id}/sets/{set_seg}/commits answered HTTP {}, expected 200: {}",
             list_resp.status,
             list_resp.body_preview()
         ));
@@ -1305,13 +1330,13 @@ fn case_restore_layered_fetch(ctx: &mut Context) -> Result<(), String> {
     let merge_row = rows
         .iter()
         .find(|r| r.hash == merge_hash_str)
-        .ok_or_else(|| format!("merge commit {merge_hash_str} missing from session commits"))?;
+        .ok_or_else(|| format!("merge commit {merge_hash_str} missing from set commits"))?;
     if merge_row.parent_hash.as_deref() != Some(&ctx.commit2.commit_obj.id.to_string())
         || merge_row.merge_parent_hash.as_deref() != Some(&ctx.alt_commit.commit_obj.id.to_string())
         || merge_row.branch != "main"
     {
         return Err(format!(
-            "GET /sessions/{session_id}/commits merge row had parent={:?} mergeParent={:?} branch={}",
+            "GET /repos/{repo_id}/sets/{set_seg}/commits merge row had parent={:?} mergeParent={:?} branch={}",
             merge_row.parent_hash, merge_row.merge_parent_hash, merge_row.branch
         ));
     }

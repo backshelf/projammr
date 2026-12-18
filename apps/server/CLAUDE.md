@@ -25,10 +25,13 @@ bun run typegen          # rebuild packages/api types from the in-process OpenAP
 - `src/entities/<entity>/` — schema refs, queries, routes and registration for project, collection, track,
   session, track-audio. Entity-specific routers mount **before** the generic `/:id` routes so static paths
   are not swallowed. A new entity is a new directory plus an entry in `src/entities/index.ts`.
+- `src/hub/` — generic dit HTTP hub protocol sub-app mounted at `/api/dit/v1` (`index.ts`, `protocol.ts`,
+  `queries.ts`, `limits.ts`, `repos.ts`, `objects.ts`, `history.ts`, `commits.ts`), enforcing
+  `X-Dit-Protocol-Version: 1` (426 on mismatch).
 - `src/routes/` — non-entity routers (activity-log, admin, assets, auth, comments, commits, custom-fields,
   entities, generic, images, instance, invites, jobs, lyrics, machines, me, notes, repo-archive, repo-history,
-  repo-objects, repos, samples, saves, session-renders, settings, share-guest, sharelinks, statuses,
-  track-audios, uploads). Every route is declared with `hono-openapi`.
+  repos, samples, saves, session-renders, settings, share-guest, sharelinks, statuses, track-audios, uploads).
+  Every route is declared with `hono-openapi`.
 - `src/mcp/` — OAuth-protected Model Context Protocol endpoint (`/api/mcp`), actor/authorization, and tool
   registrations (outside `/api/openapi`).
 - `src/middleware/` — `session` (global), `authenticated`, `authorizeProject` (role gate, one project per

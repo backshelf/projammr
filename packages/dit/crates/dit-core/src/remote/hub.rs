@@ -3,7 +3,7 @@
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{Remote, RemoteError, upload_timeout};
+use super::{HUB_PREFIX, Remote, RemoteError, upload_timeout};
 use crate::meta::{SampleRef, SetMeta};
 use crate::repo::{CommitKind, PushSamples, Save, Segment, Source};
 use crate::store::ObjectId;
@@ -172,6 +172,45 @@ pub struct HubCommitRecord {
     pub session_name: String,
 }
 
+/// One commit row returned by `GET /dit/v1/repos/:id/sets/:setId/commits`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubSetCommit {
+    pub id: i64,
+    pub hash: String,
+    #[serde(default)]
+    pub parent_hash: Option<String>,
+    #[serde(default)]
+    pub merge_parent_hash: Option<String>,
+    #[serde(default)]
+    pub save_hash: Option<String>,
+    pub branch: String,
+    pub message: String,
+    pub kind: CommitKind,
+    #[serde(default, deserialize_with = "deserialize_flexible_timestamp")]
+    pub committed_at: String,
+    #[serde(default, alias = "authorName")]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub machine_name: Option<String>,
+}
+
+/// One active branch row returned by `GET /dit/v1/repos/:id/sets/:setId/branches`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubSetBranch {
+    pub id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub head_commit_hash: Option<String>,
+    #[serde(default)]
+    pub is_current: bool,
+    #[serde(default)]
+    pub commit_count: i64,
+    #[serde(default)]
+    pub save_count: i64,
+}
+
 /// Sets the hub repo `id`'s push-samples switch; the answer is the repo as `repo` reads it. A viewer, or an instance
 /// that will not show the repo, is refused.
 pub(super) fn set_push_samples(
@@ -184,22 +223,69 @@ pub(super) fn set_push_samples(
     struct Body {
         push_samples: bool,
     }
-    remote.patch(&format!("/repos/{id}"), &Body { push_samples: on })
+    remote.patch(
+        &format!("{HUB_PREFIX}/repos/{id}"),
+        &Body { push_samples: on },
+    )
 }
 
-/// Asks for the hub repo `id` and the sets it has adopted (`GET /repos/:id`);
+/// Asks for the hub repo `id` and the sets it has adopted (`GET /dit/v1/repos/:id`);
 /// an instance that does not hold it, or will not show it to the signed-in
 /// user, refuses.
 pub fn repo(remote: &Remote, id: i64) -> Result<RepoWithSets, RemoteError> {
-    remote.get(&format!("/repos/{id}"))
+    remote.get(&format!("{HUB_PREFIX}/repos/{id}"))
 }
 
-/// Fetches a commit record by id (`GET /commits/:id`).
+/// Fetches a commit record by id (`GET /dit/v1/commits/:id`).
 pub fn get_commit(remote: &Remote, commit_id: i64) -> Result<HubCommitRecord, RemoteError> {
-    remote.get(&format!("/commits/{commit_id}"))
+    remote.get(&format!("{HUB_PREFIX}/commits/{commit_id}"))
 }
 
-/// Renames an active branch on the hub (`PATCH /repos/:id/sets/:setId/branches/:branch`).
+/// Lists active branches of `(repo_id, set_id)` (`GET /dit/v1/repos/:id/sets/:setId/branches`).
+pub fn list_set_branches(
+    remote: &Remote,
+    repo_id: i64,
+    set_id: &str,
+) -> Result<Vec<HubSetBranch>, RemoteError> {
+    remote.get(&format!(
+        "{HUB_PREFIX}/repos/{repo_id}/sets/{}/branches",
+        encode_uri_component(set_id),
+    ))
+}
+
+/// Lists commits of `(repo_id, set_id)` (`GET /dit/v1/repos/:id/sets/:setId/commits`),
+/// optionally filtered to `branch`, paginated before `before` (commit id cursor), and capped at `limit`.
+pub fn list_set_commits(
+    remote: &Remote,
+    repo_id: i64,
+    set_id: &str,
+    branch: Option<&str>,
+    before: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Vec<HubSetCommit>, RemoteError> {
+    let mut params = Vec::new();
+    if let Some(limit) = limit {
+        params.push(format!("limit={limit}"));
+    }
+    if let Some(branch) = branch {
+        params.push(format!("branch={}", encode_uri_component(branch)));
+    }
+    if let Some(before) = before {
+        params.push(format!("before={before}"));
+    }
+    let base = format!(
+        "{HUB_PREFIX}/repos/{repo_id}/sets/{}/commits",
+        encode_uri_component(set_id),
+    );
+    let path = if params.is_empty() {
+        base
+    } else {
+        format!("{base}?{}", params.join("&"))
+    };
+    remote.get(&path)
+}
+
+/// Renames an active branch on the hub (`PATCH /dit/v1/repos/:id/sets/:setId/branches/:branch`).
 pub fn rename_branch(
     remote: &Remote,
     repo_id: i64,
@@ -213,7 +299,7 @@ pub fn rename_branch(
     }
     remote.patch(
         &format!(
-            "/repos/{repo_id}/sets/{}/branches/{}",
+            "{HUB_PREFIX}/repos/{repo_id}/sets/{}/branches/{}",
             encode_uri_component(set_id),
             encode_uri_component(branch),
         ),
@@ -221,7 +307,7 @@ pub fn rename_branch(
     )
 }
 
-/// Soft-deletes a branch on the hub (`DELETE /repos/:id/sets/:setId/branches/:branch`).
+/// Soft-deletes a branch on the hub (`DELETE /dit/v1/repos/:id/sets/:setId/branches/:branch`).
 pub fn delete_branch(
     remote: &Remote,
     repo_id: i64,
@@ -229,13 +315,13 @@ pub fn delete_branch(
     branch: &str,
 ) -> Result<(), RemoteError> {
     remote.delete_ok(&format!(
-        "/repos/{repo_id}/sets/{}/branches/{}",
+        "{HUB_PREFIX}/repos/{repo_id}/sets/{}/branches/{}",
         encode_uri_component(set_id),
         encode_uri_component(branch),
     ))
 }
 
-/// Renames a set on the hub (`POST /repos/:id/sets/:setId/rename`), keeping its
+/// Renames a set on the hub (`POST /dit/v1/repos/:id/sets/:setId/rename`), keeping its
 /// session, `ditSetId`, and lineage intact.
 pub fn rename_set(
     remote: &Remote,
@@ -253,7 +339,7 @@ pub fn rename_set(
     }
     remote.post(
         &format!(
-            "/repos/{repo_id}/sets/{}/rename",
+            "{HUB_PREFIX}/repos/{repo_id}/sets/{}/rename",
             encode_uri_component(set_id),
         ),
         &Body {
@@ -263,14 +349,16 @@ pub fn rename_set(
     )
 }
 
-/// The most bytes one upload may carry on this instance.
+/// The most bytes one pack upload may carry on this hub (`GET /dit/v1/limits`).
 pub(super) fn upload_limit(remote: &Remote) -> Result<usize, RemoteError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Limits {
         max_bytes: usize,
     }
-    Ok(remote.get::<Limits>("/uploads/limits")?.max_bytes)
+    Ok(remote
+        .get::<Limits>(&format!("{HUB_PREFIX}/limits"))?
+        .max_bytes)
 }
 
 /// What a pack upload did: objects the repo now holds that it did not, and objects it already held.
@@ -531,6 +619,6 @@ impl HubRepo<'_> {
     }
 
     fn path(&self, rest: &str) -> String {
-        format!("/repos/{}/{rest}", self.id)
+        format!("{HUB_PREFIX}/repos/{}/{rest}", self.id)
     }
 }

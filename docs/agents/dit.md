@@ -65,7 +65,7 @@ feature pulls in C code the wasm build must not reach.
 - `fingerprint.rs`: `file_fingerprint`, the retired scanner's `<size>:<sha1 of the first and last 64 KiB>` match string (see
   "The repo"'s "The match fingerprint"); behind `store` or `remote`.
 - `repo/`: `Repo`, `.dit/` and recording saves, behind the `store` feature (see "The repo").
-- `remote/`: the `Remote` transport trait, `HttpRemote`, `FolderRemote` (bare folder remotes via `dit remote add <path>`), the user config, the generic HTTP client (`RefusalHandler` retry hook), the token store, OAuth 2.0 device grant, pack/push/fetch/sync/restore/rebind, behind the `remote` feature (see "Signing in"). `store` and `remote` are both default features; the wasm build and the DAW crates turn both off with `default-features = false`. Zero Projammr-specific endpoints (`/projects`, `/tracks`, `/collections`, `/sessions`, `/me/projects`, `/images`, `/covers`, `/comments`, `/renders`, `/machines`) live in `dit-core` (enforced by `dit-core/tests/boundary.rs`).
+- `remote/`: the `Remote` transport trait, `HttpRemote` (speaking `/api/dit/v1/*` with `X-Dit-Protocol-Version: 1`), `FolderRemote` (bare folder remotes via `dit remote add <path>`), the user config, the generic HTTP client (`RefusalHandler` retry hook), the token store, OAuth 2.0 device grant, pack/push/fetch/sync/restore/rebind, behind the `remote` feature (see "Signing in"). `store` and `remote` are both default features; the wasm build and the DAW crates turn both off with `default-features = false`. Zero Projammr-specific endpoints (`/projects`, `/tracks`, `/collections`, `/sessions`, `/me/projects`, `/images`, `/covers`, `/comments`, `/renders`, `/machines`) live in `dit-core` (enforced by `dit-core/tests/boundary.rs`).
 
 **`dit-daw-ableton`** has `Ableton`, the `Daw` for `als` sets (managed subfolders `Samples`, `Backup`, `Freeze`,
 `Recorded`, `Ableton Project Info`) (see "The Ableton module").
@@ -113,10 +113,11 @@ imports live in `dit-daemon` (enforced by `dit-daemon/tests/boundary.rs`).
 default features off, so no C code (see "The wasm module").
 
 **`dit-conformance`** is the standalone black-box hub protocol conformance CLI (`dit-conformance <hub-url> --token-file
-<path>`) exercising auth, repository bootstrap, object negotiation, pack upload/validation, saves/commits/segments push,
-error semantics, object fetch, branch lifecycle, restore DAG + layered fetch, and raw unreadable saves against any hub
-implementing `packages/dit/docs/protocol.md`. Its `tests/conformance.rs` integration suite tests the runner against an
-in-process mock hub, and CI runs the compiled binary live against `apps/server` via `apps/e2e/src/dit-conformance.ts`.
+<path>`, default `--api-prefix /api/dit/v1`) exercising auth, `X-Dit-Protocol-Version: 1` negotiation/426 rejection,
+repository bootstrap, object negotiation, pack upload/validation, saves/commits/segments push, error semantics, object
+fetch, branch lifecycle, restore DAG + layered fetch, and raw unreadable saves against any hub implementing
+`packages/dit/docs/protocol.md`. Its `tests/conformance.rs` integration suite tests the runner against an in-process
+mock hub, and CI runs the compiled binary live against `apps/server` via `apps/e2e/src/dit-conformance.ts`.
 
 ## Objects
 

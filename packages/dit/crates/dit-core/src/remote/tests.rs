@@ -1323,3 +1323,27 @@ fn logout_forgets_the_machine_id() {
 
     assert_eq!(config.load().machine_id, None);
 }
+
+#[test]
+fn client_sends_and_checks_dit_protocol_version_header() {
+    let ok_server = MockServer::start_replies(vec![
+        Reply::json(200, r#"{"maxBytes":1048576}"#).with_header(PROTOCOL_VERSION_HEADER, "1"),
+    ]);
+    let value: Value = remote_to(&ok_server).get("/dit/v1/limits").unwrap();
+    assert_eq!(value["maxBytes"], 1_048_576);
+    assert_eq!(
+        ok_server.requests()[0].header(PROTOCOL_VERSION_HEADER),
+        Some(PROTOCOL_VERSION)
+    );
+
+    let bad_server = MockServer::start_replies(vec![
+        Reply::json(200, r#"{"maxBytes":1048576}"#).with_header(PROTOCOL_VERSION_HEADER, "2"),
+    ]);
+    let err = remote_to(&bad_server)
+        .get::<Value>("/dit/v1/limits")
+        .unwrap_err();
+    assert!(
+        matches!(&err, RemoteError::Unexpected { detail, .. } if detail.contains(PROTOCOL_VERSION_HEADER)),
+        "expected unsupported protocol header error, got {err:?}"
+    );
+}

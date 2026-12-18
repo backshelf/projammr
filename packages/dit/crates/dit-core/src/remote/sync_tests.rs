@@ -180,7 +180,7 @@ impl MockHubState {
 
     fn serve(&self, req: &Recorded) -> Reply {
         let path = req.path_only();
-        if path == format!("/api/repos/{REPO_ID}") {
+        if path == format!("/api/dit/v1/repos/{REPO_ID}") {
             let sets: Vec<Value> = self
                 .sets
                 .iter()
@@ -225,7 +225,7 @@ impl MockHubState {
             );
         }
 
-        if let Some(id_str) = path.strip_prefix("/api/commits/") {
+        if let Some(id_str) = path.strip_prefix("/api/dit/v1/commits/") {
             let id: i64 = id_str.parse().unwrap();
             return match self.commit_records.get(&id) {
                 Some(rec) => Reply::json(200, rec.to_string()),
@@ -243,7 +243,7 @@ impl MockHubState {
             return Reply::json(404, json!({"error": "Session not found"}).to_string());
         }
 
-        if path == format!("/api/repos/{REPO_ID}/objects/fetch") {
+        if path == format!("/api/dit/v1/repos/{REPO_ID}/objects/fetch") {
             let body = req.json();
             let mut asked = Vec::new();
             for h in body["hashes"].as_array().unwrap() {
@@ -719,7 +719,7 @@ fn restore_into_clones_untracked_repo_and_checks_out_restore_branch() {
 fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
     let server = MockServer::route(|req| {
         match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/repos/7") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
             200,
             json!({
                 "id": 7,
@@ -747,7 +747,7 @@ fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
             })
             .to_string(),
         ),
-        ("GET", "/api/commits/9") => Reply::json(
+        ("GET", "/api/dit/v1/commits/9") => Reply::json(
             200,
             json!({
                 "id": 9,
@@ -767,7 +767,7 @@ fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
             })
             .to_string(),
         ),
-        ("GET", "/api/sessions/55/commits") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7/sets/abc123/commits") => Reply::json(
             200,
             json!([{
                 "id": 9,
@@ -782,7 +782,7 @@ fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
             }])
             .to_string(),
         ),
-        ("PATCH", "/api/repos/7/sets/abc123/branches/club%20mix") => {
+        ("PATCH", "/api/dit/v1/repos/7/sets/abc123/branches/club%20mix") => {
             let body = req.json();
             Reply::json(
                 200,
@@ -794,10 +794,10 @@ fn hub_client_wire_contracts_and_r1_helpers_match_frozen_spec() {
                 .to_string(),
             )
         }
-        ("DELETE", "/api/repos/7/sets/abc123/branches/club%20mix") => {
+        ("DELETE", "/api/dit/v1/repos/7/sets/abc123/branches/club%20mix") => {
             Reply::bytes(204, Vec::new())
         }
-        ("POST", "/api/repos/7/sets/abc123/rename") => {
+        ("POST", "/api/dit/v1/repos/7/sets/abc123/rename") => {
             let body = req.json();
             Reply::json(
                 200,
@@ -945,7 +945,7 @@ fn clone_paginates_session_commits_using_tail_row_id_when_ids_are_out_of_order()
     let store = src.store().clone();
     let set_clone = set.clone();
     let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/repos/7") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
             200,
             json!({
                 "id": REPO_ID,
@@ -973,7 +973,7 @@ fn clone_paginates_session_commits_using_tail_row_id_when_ids_are_out_of_order()
             })
             .to_string(),
         ),
-        ("GET", "/api/sessions/77/commits") => {
+        ("GET", path) if path == format!("/api/dit/v1/repos/7/sets/{set_clone}/commits") => {
             if req.path.contains("before=900") {
                 Reply::json(200, json!(page2).to_string())
             } else if !req.path.contains("before=") {
@@ -985,7 +985,7 @@ fn clone_paginates_session_commits_using_tail_row_id_when_ids_are_out_of_order()
                 )
             }
         }
-        ("POST", "/api/repos/7/objects/fetch") => {
+        ("POST", "/api/dit/v1/repos/7/objects/fetch") => {
             let body = req.json();
             let mut out = Vec::new();
             for h in body["hashes"].as_array().unwrap() {
@@ -1251,7 +1251,7 @@ fn clone_paginates_until_merge_parent_chain_is_resolved() {
     let set_clone = set.clone();
     let server = MockServer::route(move |req| {
         match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/repos/7") => Reply::json(
+        ("GET", "/api/dit/v1/repos/7") => Reply::json(
             200,
             json!({
                 "id": REPO_ID, "projectId": PROJECT_ID, "name": "Paged Merge",
@@ -1268,7 +1268,7 @@ fn clone_paginates_until_merge_parent_chain_is_resolved() {
             })
             .to_string(),
         ),
-        ("GET", "/api/sessions/78/commits") => {
+        ("GET", path) if path.starts_with("/api/dit/v1/repos/7/sets/") && path.ends_with("/commits") => {
             if req.path.contains("before=1001") {
                 Reply::json(200, json!(page2).to_string())
             } else if !req.path.contains("before=") {
@@ -1277,7 +1277,7 @@ fn clone_paginates_until_merge_parent_chain_is_resolved() {
                 Reply::json(400, json!({"error": req.path}).to_string())
             }
         }
-        ("POST", "/api/repos/7/objects/fetch") => {
+        ("POST", "/api/dit/v1/repos/7/objects/fetch") => {
             let body = req.json();
             let mut out = Vec::new();
             for h in body["hashes"].as_array().unwrap() {

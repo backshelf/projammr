@@ -17,6 +17,15 @@ use super::{RemoteError, TokenStore, UserConfig, is_machine_id};
 /// The documentation page on serving a remote hub over HTTPS, including how to install a self-hosted CA.
 pub const HTTPS_DOCS_URL: &str = "https://github.com/backshelf/dit#https";
 
+/// The HTTP header carrying the dit hub protocol version on requests and responses.
+pub const PROTOCOL_VERSION_HEADER: &str = "X-Dit-Protocol-Version";
+
+/// The generic dit hub protocol version spoken by this client.
+pub const PROTOCOL_VERSION: &str = "1";
+
+/// Path prefix (under `/api`) of the generic dit hub protocol.
+pub const HUB_PREFIX: &str = "/dit/v1";
+
 /// Names the machine on every request; the instance labels the session a device code is redeemed for with it.
 const DEVICE_NAME_HEADER: &str = "X-Device-Name";
 
@@ -385,11 +394,30 @@ impl Client {
             .map_err(|error| self.failure(error))
     }
 
+    /// Verifies that if the hub echoed [`PROTOCOL_VERSION_HEADER`], it matches [`PROTOCOL_VERSION`].
+    pub(crate) fn check_protocol_header(
+        &self,
+        response: &Response<Body>,
+    ) -> Result<(), RemoteError> {
+        if let Some(raw) = response.headers().get(PROTOCOL_VERSION_HEADER) {
+            let version = raw.to_str().map_err(|_| {
+                self.unexpected(format!("non-UTF-8 {PROTOCOL_VERSION_HEADER} header"))
+            })?;
+            if version.trim() != PROTOCOL_VERSION {
+                return Err(self.unexpected(format!(
+                    "unsupported {PROTOCOL_VERSION_HEADER}: {version:?} (expected {PROTOCOL_VERSION:?})"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// The JSON body of a 2xx answer; any other status is the error [`Client::refusal`] makes of it.
     pub(crate) fn read<T: DeserializeOwned>(
         &self,
         response: Response<Body>,
     ) -> Result<T, RemoteError> {
+        self.check_protocol_header(&response)?;
         let status = response.status();
         if status.is_success() {
             return self.json(response);
@@ -455,6 +483,7 @@ impl Client {
     }
 
     fn prepare<B>(&self, request: RequestBuilder<B>, token: Option<&Token>) -> RequestBuilder<B> {
+        let request = request.header(PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION);
         let device_name = sanitize_device_name_header(&self.machine);
         let request = if device_name.is_empty() {
             request
@@ -774,6 +803,7 @@ impl Remote {
         mut response: Response<Body>,
         max_bytes: usize,
     ) -> Result<(Vec<u8>, StatusCode), RemoteError> {
+        self.client.check_protocol_header(&response)?;
         if response.status() == StatusCode::UNAUTHORIZED {
             return Err(self.signed_out());
         }

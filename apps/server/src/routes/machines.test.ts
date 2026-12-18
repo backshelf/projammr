@@ -524,22 +524,26 @@ describe("GET /machines: the set open and the repos pushed", () => {
       })
     ).json();
     const adopted = await (
-      await send(project.owner, "POST", `/repos/${repo.id}/sets`, {
+      await send(project.owner, "POST", `/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-left",
         fileName: "left.als",
       })
     ).json();
     const name = `Leaver ${randomUUID().slice(0, 8)}`;
     const id = await mkMachine(project.editor, { name });
-    const pushed = await requestAs(project.editor, `/repos/${repo.id}/saves`, {
-      method: "POST",
-      headers: { "X-Machine-Id": id },
-      body: JSON.stringify({
-        ditSetId: adopted.ditSetId,
-        branch: "main",
-        saves: [savePayload("left", T0, { machineName: name })],
-      }),
-    });
+    const pushed = await requestAs(
+      project.editor,
+      `/dit/v1/repos/${repo.id}/saves`,
+      {
+        method: "POST",
+        headers: { "X-Machine-Id": id },
+        body: JSON.stringify({
+          ditSetId: adopted.ditSetId,
+          branch: "main",
+          saves: [savePayload("left", T0, { machineName: name })],
+        }),
+      }
+    );
     expect(pushed.status).toBe(200);
 
     expect((await describedBy(project.editor, id)).pushedRepos).toEqual([

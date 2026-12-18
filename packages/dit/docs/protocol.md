@@ -301,20 +301,20 @@ The HTTP hub protocol connects `dit` clients to a remote server over `http://` o
 
 | Header | Direction | Value | Status |
 | --- | --- | --- | --- |
-| `X-Dit-Protocol-Version` | Request & Response | `"1"` (positive integer string) | Wave 0 clients/conformance send `1`; hubs implementing `/api/dit/v1` (Wave 2+) MUST echo `X-Dit-Protocol-Version: 1` on responses and reject unsupported versions with `426 Upgrade Required` (or `400` with `code: "unsupported_protocol_version"`). |
+| `X-Dit-Protocol-Version` | Request & Response | `"1"` (positive integer string) | Every generic hub client (`dit-core`, `dit-conformance`) sends `X-Dit-Protocol-Version: 1` on requests. Hubs implementing `/api/dit/v1` MUST echo `X-Dit-Protocol-Version: 1` on every `/api/dit/v1/*` response (including errors) and reject unsupported versions with `426 Upgrade Required` (or `400`) and `code: "unsupported_protocol_version"`. |
 
-- In Wave 0, `apps/server` serves the hub endpoints at `/api/*` and accepts requests with or without `X-Dit-Protocol-Version`. `dit-conformance` sends `X-Dit-Protocol-Version: 1` on every request and, if the server echoes the header, verifies it equals `"1"`.
-- In Wave 2, the generic hub routes move under `/api/dit/v1/*` and both `dit-core` and `apps/server` exchange `X-Dit-Protocol-Version: 1` (and a capability/version field `protocolVersion: 1` on hub info/repo responses).
+- Generic hub routes live under `/api/dit/v1/*`.
+- Both `dit-core` and `apps/server` exchange `X-Dit-Protocol-Version: 1`, and hub info/repo endpoints (`GET /api/dit/v1/limits`, `GET /api/dit/v1/repos/:id`, `PATCH /api/dit/v1/repos/:id`) include `"protocolVersion": 1`.
 
 #### Standard Request Headers
 
 | Header | Required | Notes |
 | --- | --- | --- |
 | `Authorization` | All authenticated endpoints | `Bearer <token>`. Missing, invalid, or revoked tokens answer `401`. |
-| `X-Dit-Protocol-Version` | Recommended (required in v1) | `"1"`. |
+| `X-Dit-Protocol-Version` | Recommended (`"1"`) | Echoed on every `/api/dit/v1/*` response; unsupported values answer `426` (`code: "unsupported_protocol_version"`). |
 | `X-Device-Name` | Recommended | Printable ASCII machine name (typographic punctuation normalized to ASCII). Stored on sessions at sign-in. |
 | `X-Machine-Id` | Required by Projammr push routes (`saves`, `commits`, `segments`) | 16–64 chars (`^[A-Za-z0-9_-]{16,64}$`). See Section 4.3. |
-| `Content-Type` | Requests with bodies | `application/json` for JSON endpoints; `application/octet-stream` for pack uploads (`POST .../objects`). |
+| `Content-Type` | Requests with bodies | `application/json` for JSON endpoints; `application/octet-stream` for pack uploads (`POST /api/dit/v1/repos/:id/objects`). |
 | `Content-Length` | Required on pack uploads | Missing or chunked (`Transfer-Encoding`) pack uploads are rejected with `411 length_required`. |
 
 **Redirects:** Clients MUST NOT follow `3xx` redirects (replaying requests across origins drops `Authorization: Bearer`). A `3xx` response is treated as a relocation error naming the `Location` header.
@@ -326,35 +326,35 @@ The HTTP hub protocol connects `dit` clients to a remote server over `http://` o
 - Uploads (JSON or packs): `max(30 s, 120 s + ceil(bytes / 65_536) * 1 s)`.
 - Binary downloads (`objects/fetch`): `min(1800 s, 120 s + ceil(max_bytes / 1_048_576) * 1 s)`.
 
-### 4.2 Endpoint Map and Wave 2 Migration (`/api/dit/v1`)
+### 4.2 Endpoint Map (`/api/dit/v1`)
 
-In Wave 0, Projammr serves the hub protocol at `/api/*`. In Wave 2, generic dit protocol endpoints move under `/api/dit/v1/*` while Projammr-specific binding/product endpoints remain under `/api/*`:
+Generic dit hub protocol endpoints are mounted at `/api/dit/v1/*`, while auth (`/api/auth/*`) and Projammr-specific binding/product endpoints remain under `/api/*`:
 
-| Operation | Wave 0 Path (Current) | Wave 2 Generic Hub Path (`/api/dit/v1`) | Scope |
-| --- | --- | --- | --- |
-| Device grant: request code | `POST /api/auth/device/code` | `POST /api/auth/device/code` (RFC 8628) | Auth |
-| Device grant: poll token | `POST /api/auth/device/token` | `POST /api/auth/device/token` (RFC 8628) | Auth |
-| Session identity | `GET /api/auth/get-session` | `GET /api/auth/get-session` | Auth |
-| Sign out | `POST /api/auth/sign-out` | `POST /api/auth/sign-out` | Auth |
-| Upload limits / capabilities | `GET /api/uploads/limits` | `GET /api/dit/v1/limits` | Generic |
-| Get repo + sets + branches | `GET /api/repos/:id` | `GET /api/dit/v1/repos/:id` | Generic |
-| Update repo settings (`pushSamples`) | `PATCH /api/repos/:id` | `PATCH /api/dit/v1/repos/:id` | Generic |
-| Adopt / register set in repo | `POST /api/repos/:id/sets` | `POST /api/dit/v1/repos/:id/sets` | Generic (Projammr adds `sessionId`/`trackId`) |
-| Rename set | `POST /api/repos/:id/sets/:setId/rename` | `POST /api/dit/v1/repos/:id/sets/:setId/rename` | Generic |
-| Negotiate missing objects | `POST /api/repos/:id/objects/missing` | `POST /api/dit/v1/repos/:id/objects/missing` | Generic |
-| Upload object pack | `POST /api/repos/:id/objects` | `POST /api/dit/v1/repos/:id/objects` | Generic |
-| Fetch object pack | `POST /api/repos/:id/objects/fetch` | `POST /api/dit/v1/repos/:id/objects/fetch` | Generic |
-| Push saves (metadata) | `POST /api/repos/:id/saves` | `POST /api/dit/v1/repos/:id/saves` | Generic |
-| Push commits | `POST /api/repos/:id/commits` | `POST /api/dit/v1/repos/:id/commits` | Generic |
-| Push time segments | `POST /api/repos/:id/segments` | `POST /api/dit/v1/repos/:id/segments` | Generic |
-| Rename branch | `PATCH /api/repos/:id/sets/:setId/branches/:branch` | `PATCH /api/dit/v1/repos/:id/sets/:setId/branches/:branch` | Generic |
-| Delete branch | `DELETE /api/repos/:id/sets/:setId/branches/:branch` | `DELETE /api/dit/v1/repos/:id/sets/:setId/branches/:branch` | Generic |
-| Commit lookup (for restore) | `GET /api/commits/:id` | `GET /api/dit/v1/commits/:id` | Generic |
-| Session/set commit list (for DAG walk) | `GET /api/sessions/:id/commits` | `GET /api/dit/v1/repos/:id/sets/:setId/commits` | Generic (Wave 2 decouples from `sessions`) |
-| Session/set branch list | `GET /api/sessions/:id/branches` | `GET /api/dit/v1/repos/:id/sets/:setId/branches` | Generic (Wave 2 decouples from `sessions`) |
-| List projects / create repo in project | `GET /api/me/projects`, `POST /api/projects/:id/repos` | Stays under `/api/*` (`POST /api/dit/v1/repos` for generic hubs) | Projammr binding |
-| Machine heartbeat & presence | `PUT /api/machines/:id`, `DELETE /api/machines/:id` | Stays under `/api/machines/*` | Projammr-only |
-| Renders, covers, archives, deep diffs | `/api/sessions/:id/{renders,diff,deep-diff}`, `/api/commits/:id/{set,archive}` | Stays under `/api/*` | Projammr-only |
+| Operation | Canonical Path | Scope |
+| --- | --- | --- |
+| Device grant: request code | `POST /api/auth/device/code` (RFC 8628) | Auth |
+| Device grant: poll token | `POST /api/auth/device/token` (RFC 8628) | Auth |
+| Session identity | `GET /api/auth/get-session` | Auth |
+| Sign out | `POST /api/auth/sign-out` | Auth |
+| Hub limits / capabilities | `GET /api/dit/v1/limits` | Generic |
+| Get repo + sets + branches | `GET /api/dit/v1/repos/:id` | Generic |
+| Update repo settings (`pushSamples`) | `PATCH /api/dit/v1/repos/:id` | Generic |
+| Adopt / register set in repo | `POST /api/dit/v1/repos/:id/sets` | Generic (Projammr adds optional `sessionId`/`trackId`) |
+| Rename set | `POST /api/dit/v1/repos/:id/sets/:setId/rename` | Generic |
+| Negotiate missing objects | `POST /api/dit/v1/repos/:id/objects/missing` | Generic |
+| Upload object pack | `POST /api/dit/v1/repos/:id/objects` | Generic |
+| Fetch object pack | `POST /api/dit/v1/repos/:id/objects/fetch` | Generic |
+| Push saves (metadata) | `POST /api/dit/v1/repos/:id/saves` | Generic |
+| Push commits | `POST /api/dit/v1/repos/:id/commits` | Generic |
+| Push time segments | `POST /api/dit/v1/repos/:id/segments` | Generic |
+| List set commits (for DAG walk) | `GET /api/dit/v1/repos/:id/sets/:setId/commits` | Generic |
+| List set branches | `GET /api/dit/v1/repos/:id/sets/:setId/branches` | Generic |
+| Rename branch | `PATCH /api/dit/v1/repos/:id/sets/:setId/branches/:branch` | Generic |
+| Delete branch | `DELETE /api/dit/v1/repos/:id/sets/:setId/branches/:branch` | Generic |
+| Commit lookup (for restore) | `GET /api/dit/v1/commits/:id` | Generic |
+| List projects / create repo in project / storage check | `GET /api/me/projects`, `POST /api/projects/:id/repos`, `POST /api/projects/:id/repos/storage-check` | Projammr binding |
+| Machine heartbeat & presence | `PUT /api/machines/:id`, `DELETE /api/machines/:id` | Projammr-only |
+| Media upload limits, renders, covers, archives, set downloads, deep diffs | `/api/uploads/limits`, `/api/sessions/:id/{renders,diff,deep-diff}`, `/api/commits/:id/{set,archive}`, `/api/repos/:id/archive` | Projammr-only |
 
 ### 4.3 Authentication and Machine Identity
 
@@ -375,33 +375,32 @@ In Wave 0, Projammr serves the hub protocol at `/api/*`. In Wave 2, generic dit 
 
 #### Machine Registration (Projammr Hub)
 
-On Projammr, `POST /api/repos/:id/{saves,commits,segments}` inspects `X-Machine-Id`:
+On Projammr, `POST /api/dit/v1/repos/:id/{saves,commits,segments}` inspects `X-Machine-Id`:
 
-- Missing, malformed, or unknown ID: `409` with `code: "machine_not_registered"`. Clients respond by registering once via `PUT /api/machines/:id` with `{ "name": string, "platform": "macos"|"windows"|"linux", "appVersion": string, "openSessionId": null, "repoIds": [] }` (200) and retrying the request once.
+- Missing, malformed, or unknown ID: `409` with `code: "machine_not_registered"`. Clients respond by registering once via `PUT /api/machines/:id` with `{ "name": string, "platform": "macOS"|"Windows"|"Linux", "appVersion": string, "openSessionId": null, "repoIds": [] }` (200) and retrying the request once.
 - Machine owned by another user: `403`.
 - Machine previously removed by the user: `401` (client treats as signed out / re-generates machine ID on login).
 - Machine name collision on the same account during `PUT /api/machines/:id`: `409` with `code: "machine_name_taken"`.
 
-Generic Wave 2 hubs that do not track machines ignore `X-Machine-Id` and never return `machine_not_registered`.
+Generic hubs that do not track machines ignore `X-Machine-Id` and never return `machine_not_registered`.
 
 ### 4.4 Object Negotiation, Upload, and Fetch
 
-#### Upload Limits — `GET /api/uploads/limits`
+#### Hub Limits — `GET /api/dit/v1/limits`
 
-Returns instance upload constraints:
+Returns hub protocol capabilities and pack upload constraints:
 
 ```json
 {
+  "protocolVersion": 1,
   "maxBytes": 134217728,
-  "audioTypes": ["wav", "mp3", "flac", "aiff", "m4a", "ogg"],
-  "imageTypes": ["image/jpeg", "image/png", "image/webp"],
   "pushSamplesEverywhere": false
 }
 ```
 
 Clients split packs so each pack stays within `min(maxBytes, PACK_TARGET_BYTES)` (or a single record `<= maxBytes`).
 
-#### Negotiate Missing Objects — `POST /api/repos/:id/objects/missing`
+#### Negotiate Missing Objects — `POST /api/dit/v1/repos/:id/objects/missing`
 
 Determines which objects the client must upload and claims objects already held by other repos the caller has access to.
 
@@ -420,7 +419,7 @@ Determines which objects the client must upload and claims objects already held 
   - Hashes held only by projects the caller is NOT a member of MUST remain in `missing` (preventing cross-tenant existence oracle leaks).
   - Non-members of repo `:id`'s project receive `404`; viewers receive `403`.
 
-#### Upload Object Pack — `POST /api/repos/:id/objects`
+#### Upload Object Pack — `POST /api/dit/v1/repos/:id/objects`
 
 - **Headers:** `Content-Type: application/octet-stream`, `Content-Length: <bytes>` (required; no `Transfer-Encoding`).
 - **Body:** Binary pack (Section 2). An empty body (`Content-Length: 0`) is a valid empty pack (`{ "stored": 0, "known": 0 }`).
@@ -437,7 +436,7 @@ Determines which objects the client must upload and claims objects already held 
   - `413` (`code: "storage_limit"`): storing or linking an object exceeds a project or user storage quota.
   - `413` (plain): an individual object frame or decompressed payload exceeds `64 MiB`.
 
-#### Fetch Object Pack — `POST /api/repos/:id/objects/fetch`
+#### Fetch Object Pack — `POST /api/dit/v1/repos/:id/objects/fetch`
 
 Readable by any project member (including `viewer`).
 
@@ -459,13 +458,13 @@ Readable by any project member (including `viewer`).
 
 #### Repository & Set Setup
 
-- **Get repo** — `GET /api/repos/:id`: returns repo metadata, `pushSamples` (effective boolean), `pushSamplesForced` (instance lock), and `sets[]`: each `{ ditSetId, sessionId, sessionName, relativePath, currentBranch, branches: [{ name, headCommitHash, saveHash, tip: { commitId, message, committedAt } | null }] }`.
-- **Toggle samples** — `PATCH /api/repos/:id` with `{ "pushSamples": boolean }`: returns the updated repo. Refuses turning off with `409` when `pushSamplesForced` is `true`; viewers get `403`.
+- **Get repo** — `GET /api/dit/v1/repos/:id`: returns repo metadata, `protocolVersion: 1`, `pushSamples` (effective boolean), `pushSamplesForced` (instance lock), and `sets[]`: each `{ ditSetId, sessionId, sessionName, relativePath, currentBranch, branches: [{ name, headCommitHash, saveHash, tip: { commitId, message, committedAt } | null }] }`.
+- **Toggle samples** — `PATCH /api/dit/v1/repos/:id` with `{ "pushSamples": boolean }`: returns the updated repo (including `protocolVersion: 1`). Refuses turning off with `409` when `pushSamplesForced` is `true`; viewers get `403`.
 - **Create or get repo** (Projammr) — `POST /api/projects/:projectId/repos` with `{ "name": string, "localPath"?: string }`: `201` if created, `200` if a repo with that name already existed in the project.
-- **Adopt set** — `POST /api/repos/:id/sets` with `{ "ditSetId": string, "fileName": string, "sessionId"?: number, "trackId"?: number, "localPath"?: string, "localFilepath"?: string, "quiet"?: boolean }`: returns `{ "ditSetId": string, "sessionId": number }` (`201` created, `200` already adopted / linked; `409` if `sessionId` is already held by another repo; `400` if both `sessionId` and `trackId` are supplied).
-- **Rename set** — `POST /api/repos/:id/sets/:setId/rename` with `{ "newFileName": string, "localFilepath"?: string }`: returns `{ "sessionId": number, "ditSetId": string, "name": string, "localFilepath": string | null }`.
+- **Adopt set** — `POST /api/dit/v1/repos/:id/sets` with `{ "ditSetId": string, "fileName": string, "sessionId"?: number, "trackId"?: number, "localPath"?: string, "localFilepath"?: string, "quiet"?: boolean }`: returns `{ "ditSetId": string, "sessionId": number }` (`201` created, `200` already adopted / linked; `409` if `sessionId` is already held by another repo; `400` if both `sessionId` and `trackId` are supplied).
+- **Rename set** — `POST /api/dit/v1/repos/:id/sets/:setId/rename` with `{ "newFileName": string, "localFilepath"?: string }`: returns `{ "sessionId": number, "ditSetId": string, "name": string, "localFilepath": string | null }`.
 
-#### Push Saves (Metadata) — `POST /api/repos/:id/saves`
+#### Push Saves (Metadata) — `POST /api/dit/v1/repos/:id/saves`
 
 Records save metadata before or between commits. The first mention of a branch name creates that active branch.
 
@@ -497,7 +496,7 @@ Records save metadata before or between commits. The first mention of a branch n
 - **Response `200`:** `{ "saved": integer }`.
 - **Idempotency:** Upserts by `(session, hash)` (or upgrades an existing content-less save at the same `fileUpdatedAt`). Once a save's content state is `"stored"`, its content-defining columns (`tree`, `side`, `raw`, `xmlHash`) are preserved on re-push.
 
-#### Push Time Segments — `POST /api/repos/:id/segments`
+#### Push Time Segments — `POST /api/dit/v1/repos/:id/segments`
 
 - **Request JSON:**
   ```json
@@ -517,7 +516,7 @@ Records save metadata before or between commits. The first mention of a branch n
 - **Limits:** `1..=500` segments per request; `endedAt >= startedAt`; `source` in `"script" | "log" | "title" | "saves"`.
 - **Response `200`:** `{ "recorded": integer }`. Upserts on `(session, branch, machineName, machineId, startedAt)`, taking `greatest(endedAt)` so growing spans are safe to re-push.
 
-#### Push Commits — `POST /api/repos/:id/commits`
+#### Push Commits — `POST /api/dit/v1/repos/:id/commits`
 
 Records commits on a branch in oldest-first order, linking each covered save's content objects and advancing the branch head.
 
@@ -580,8 +579,8 @@ Valid branch names (enforced identically in `dit-core` and `apps/server`):
 
 #### Branch Endpoints
 
-- **List branches (via repo):** `GET /api/repos/:id` returns active `branches[]` on every adopted set.
-- **List branches (via session):** `GET /api/sessions/:sessionId/branches` returns:
+- **List branches (via repo):** `GET /api/dit/v1/repos/:id` returns active `branches[]` on every adopted set.
+- **List branches (via set):** `GET /api/dit/v1/repos/:id/sets/:setId/branches` returns:
   ```json
   [
     {
@@ -596,11 +595,11 @@ Valid branch names (enforced identically in `dit-core` and `apps/server`):
     }
   ]
   ```
-- **Rename branch:** `PATCH /api/repos/:id/sets/:setId/branches/:branch` (path segments percent-encoded per RFC 3986):
+- **Rename branch:** `PATCH /api/dit/v1/repos/:id/sets/:setId/branches/:branch` (path segments percent-encoded per RFC 3986):
   - Request JSON: `{ "name": "<new-name>" }`
   - Response `200`: `{ "id": number, "name": string, "headCommitHash": string | null }`
   - Errors: `400` if source or target is `"main"` (any case) or invalid; `404` if set or active branch not found; `409` if another active branch matches `new-name` case-insensitively.
-- **Delete branch:** `DELETE /api/repos/:id/sets/:setId/branches/:branch`:
+- **Delete branch:** `DELETE /api/dit/v1/repos/:id/sets/:setId/branches/:branch`:
   - Response `204` (empty body). Soft-deletes the branch (`deletedAt`), preserving commits, saves, and time segments, and recalculates `currentBranch`.
   - Errors: `400` if branch is `"main"` (any case); `404` if set or active branch not found.
 
@@ -608,7 +607,7 @@ Valid branch names (enforced identically in `dit-core` and `apps/server`):
 
 #### Commit & History Read Endpoints
 
-- **Single commit record** — `GET /api/commits/:commitId`:
+- **Single commit record** — `GET /api/dit/v1/commits/:commitId`:
   ```json
   {
     "id": 3,
@@ -628,7 +627,7 @@ Valid branch names (enforced identically in `dit-core` and `apps/server`):
     "sessionName": "My Song"
   }
   ```
-- **Session commit history** — `GET /api/sessions/:sessionId/commits?limit=500&branch=<opt>&before=<opt commitId>`:
+- **Set commit history** — `GET /api/dit/v1/repos/:id/sets/:setId/commits?limit=500&branch=<opt>&before=<opt commitId>`:
   - Returns array of commits newest first (max `limit = 500`), each carrying `id`, `hash`, `parentHash`, `mergeParentHash`, `saveHash`, `branch`, `message`, `kind`, `committedAt`, `authorName`, `machineName`, `samplesReferenced`, `samplesHeld`, `timeInSet`, and `saves[]`.
 
 #### Layered Object Fetch & Restore Flow
@@ -636,10 +635,10 @@ Valid branch names (enforced identically in `dit-core` and `apps/server`):
 When restoring a commit or fetching/cloning a repo:
 
 1. **Discover tips & ancestry:**
-   - `clone` / `fetch` / `pull` reads `GET /api/repos/:id` for branch tips (`headCommitHash`, `saveHash`).
-   - `restore` reads `GET /api/commits/:commitId` to learn `repoId`, `sessionId`, `ditSetId`, `branch`, `hash`, and `saveHash`.
-   - For any tip commit not yet in `.dit/objects/`, the client paginates `GET /api/sessions/:sessionId/commits?limit=500` (with `before=<lastId>`) to learn the full ancestor DAG (`parentHash` and `mergeParentHash`) back to commits already held locally (rejecting cycles).
-2. **Fetch objects in minimal layered rounds** via `POST /api/repos/:id/objects/fetch` (chunks of at most 10,000 hashes, skipping locally held IDs):
+   - `clone` / `fetch` / `pull` reads `GET /api/dit/v1/repos/:id` for branch tips (`headCommitHash`, `saveHash`).
+   - `restore` reads `GET /api/dit/v1/commits/:commitId` to learn `repoId`, `sessionId`, `ditSetId`, `branch`, `hash`, and `saveHash`.
+   - For any tip commit not yet in `.dit/objects/`, the client paginates `GET /api/dit/v1/repos/:id/sets/:setId/commits?limit=500` (with `before=<lastId>`) to learn the full ancestor DAG (`parentHash` and `mergeParentHash`) back to commits already held locally (rejecting cycles).
+2. **Fetch objects in minimal layered rounds** via `POST /api/dit/v1/repos/:id/objects/fetch` (chunks of at most 10,000 hashes, skipping locally held IDs):
    - Round 1: All missing `Commit` (kind `5`) and `Save` (kind `4`) objects in the ancestor chain. (If ancestry extends past the commit listing, additional rounds follow `commit.parent`/`commit.mergeParent`.)
    - Round 2: For saves to materialize, their `tree` (`Tree`, kind `3`) + `side` (`Blob`, kind `1`), or `raw` (`Blob`/`Chunked`).
    - Round 3: All leaf IDs referenced by those `Tree` objects.
@@ -673,7 +672,7 @@ Every non-2xx JSON response uses the shared error envelope:
 | `409 Conflict` | State conflict: `objects_missing` (`details.hashes`), `machine_not_registered`, `machine_name_taken`, non-fast-forward push (`"not a fast-forward"`), missing covered saves/objects (`"Objects not held by this repo: ..."`), branch name collision, locked `pushSamplesForced`, or already-adopted session. |
 | `411 Length Required` | `code: "length_required"` — pack upload missing `Content-Length` or using `Transfer-Encoding`. |
 | `413 Payload Too Large` | `code: "pack_too_large"` (over instance upload limit), `code: "storage_limit"` (project/user storage cap), or single object > 64 MiB. |
-| `426 Upgrade Required` | (Wave 2+) Client `X-Dit-Protocol-Version` is unsupported by this hub. |
+| `426 Upgrade Required` | Client `X-Dit-Protocol-Version` is unsupported by this hub (`code: "unsupported_protocol_version"`). |
 | `429 Too Many Requests` | Rate limit exceeded; carries `Retry-After` (seconds). Clients back off and retry. |
 | `5xx Server Error` | Transient hub failure; clients retry with exponential backoff. |
 

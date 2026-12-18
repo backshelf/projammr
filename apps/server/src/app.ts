@@ -12,17 +12,14 @@ import type { RequestIdVariables } from "hono/request-id";
 import type { AuthType } from "./auth.js";
 import { auth as authHandler, mcpServed } from "./auth.js";
 import { getInvitePreview, invitePreviewSchema } from "./db/queries/invites.js";
+import { hubRoutes } from "./hub/index.js";
 import { checkHealth, healthSchema } from "./lib/health.js";
 import { json, jsonErrorHandler, respond } from "./lib/http.js";
 import { isAllowedOrigin } from "./lib/origin.js";
 import mcp from "./mcp/route.js";
 import { authenticated, guestAccess } from "./middleware/authenticated.js";
 import { authorizeProject } from "./middleware/authorize-project.js";
-import {
-  packBodyLimit,
-  requestBodyCap,
-  uploadBodyLimit,
-} from "./middleware/body-limit.js";
+import { requestBodyCap, uploadBodyLimit } from "./middleware/body-limit.js";
 import {
   resolveAssetRoute,
   resolveCommentRoute,
@@ -61,16 +58,8 @@ import { commitRoutes } from "./routes/commits.js";
 import { repoArchiveRoutes } from "./routes/repo-archive.js";
 import { sampleRoutes } from "./routes/samples.js";
 import { saveRoutes } from "./routes/saves.js";
-import {
-  repoHistoryRoutes,
-  sessionHistoryRoutes,
-} from "./routes/repo-history.js";
-import { repoObjectRoutes } from "./routes/repo-objects.js";
-import {
-  entityRepoRoutes,
-  projectRepoRoutes,
-  repoRoutes,
-} from "./routes/repos.js";
+import { sessionHistoryRoutes } from "./routes/repo-history.js";
+import { entityRepoRoutes, projectRepoRoutes } from "./routes/repos.js";
 import settings from "./routes/settings.js";
 import shareGuest from "./routes/share-guest.js";
 import sharelinks from "./routes/sharelinks.js";
@@ -103,7 +92,7 @@ const UPLOAD_PATHS = new Set([
   "/api/images/instance",
 ]);
 /** A repo's pack upload; the negotiation beside it keeps the fixed cap. */
-const REPO_PACK_PATH = /^\/api\/repos\/\d+\/objects$/;
+const REPO_PACK_PATH = /^\/api\/dit\/v1\/repos\/\d+\/objects$/;
 const isUploadPost = (c: Context) =>
   c.req.method === "POST" &&
   (UPLOAD_PATHS.has(c.req.path) || REPO_PACK_PATH.test(c.req.path));
@@ -391,31 +380,14 @@ app.use("/saves/*", authorizeProject(resolveSaveRoute));
 app.route("/saves", saveRoutes());
 
 app.use("/repos/*", authenticated);
-app.use(
-  "/repos/*",
-  authorizeProject(resolveRepoRoute, (c) =>
-    // A fetch only reads the objects a repo holds, so a viewer may send them.
-    // Every other path falls back to the method map, so a write still needs an
-    // editor.
-    c.req.method === "POST" && c.req.path.endsWith("/objects/fetch")
-      ? "viewer"
-      : undefined
-  )
-);
-// The pack's length is checked after the gate, so a caller outside the project
-// is a 404 before any byte is read. A push of a big set is several packs, so
-// the upload is metered like the other uploads: against a runaway client, not
-// a legitimate push.
-app.on("POST", "/repos/:id/objects", packBodyLimit);
-app.on("POST", "/repos/:id/objects", rateLimit("repo-objects"));
+app.use("/repos/*", authorizeProject(resolveRepoRoute));
 app.on("GET", "/repos/:id/archive", rateLimit("repo-archive"));
-// A fetch reads up to 10,000 stored objects into one body, metered beside the
-// archive.
-app.on("POST", "/repos/:id/objects/fetch", rateLimit("repo-archive"));
-app.route("/repos", repoRoutes());
 app.route("/repos", repoArchiveRoutes());
-app.route("/repos", repoHistoryRoutes());
-app.route("/repos", repoObjectRoutes());
+
+// Generic dit HTTP hub protocol (`/api/dit/v1/*`), self-contained with its own
+// protocol version header check, auth, project resolvers, pack body cap, and
+// rate limits.
+app.route("/dit/v1", hubRoutes());
 
 // Not project-gated: a machine belongs to its user, and every
 // route checks the path's machine against the caller.

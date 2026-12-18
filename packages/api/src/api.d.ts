@@ -351,7 +351,7 @@ export type Asset =
 
 /** A dit repo with its sets, each set's session and its branches' tip commits. */
 export type Repo =
-  operations["getApiReposById"]["responses"][200]["content"]["application/json"];
+  operations["getApiProjectsByIdRepos"]["responses"][200]["content"]["application/json"][number];
 
 /** What a project is holding, and the cap it is measured against where there is one. */
 export type ProjectStorage =

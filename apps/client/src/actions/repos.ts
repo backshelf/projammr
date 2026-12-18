@@ -6,7 +6,7 @@ import { written } from "@/lib/write-action";
 import { toActionResult } from "@workspace/api/lib/action-result";
 
 export async function getRepo(repoId: number): Promise<Repo | ActionError> {
-  const res = await serverApi.GET("/api/repos/{id}", {
+  const res = await serverApi.GET("/api/dit/v1/repos/{id}", {
     params: { path: { id: String(repoId) } },
   });
 
@@ -27,7 +27,7 @@ export async function setRepoPushSamples(
   repoId: number,
   pushSamples: boolean
 ): Promise<Repo | ActionError> {
-  const res = await serverApi.PATCH("/api/repos/{id}", {
+  const res = await serverApi.PATCH("/api/dit/v1/repos/{id}", {
     params: { path: { id: String(repoId) } },
     body: { pushSamples },
   });

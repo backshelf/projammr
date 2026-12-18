@@ -192,15 +192,15 @@ fn a_first_push_adopts_the_set_and_sends_the_saves_objects_and_commit() {
     assert_eq!(
         paths(&server),
         [
-            "GET /api/repos/3",
-            "POST /api/repos/3/sets",
-            "POST /api/repos/3/saves",
-            "POST /api/repos/3/objects/missing",
-            "GET /api/uploads/limits",
-            "POST /api/repos/3/objects",
-            "POST /api/repos/3/commits",
-            "POST /api/repos/3/objects/missing",
-            "POST /api/repos/3/commits",
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/sets",
+            "POST /api/dit/v1/repos/3/saves",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "GET /api/dit/v1/limits",
+            "POST /api/dit/v1/repos/3/objects",
+            "POST /api/dit/v1/repos/3/commits",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "POST /api/dit/v1/repos/3/commits",
         ]
     );
     assert_eq!(
@@ -407,14 +407,14 @@ fn a_second_push_sends_only_the_new_saves_and_the_objects_the_hub_lacks() {
     assert_eq!(
         paths(&server),
         [
-            "GET /api/repos/3",
-            "POST /api/repos/3/saves",
-            "POST /api/repos/3/objects/missing",
-            "GET /api/uploads/limits",
-            "POST /api/repos/3/objects",
-            "POST /api/repos/3/commits",
-            "POST /api/repos/3/objects/missing",
-            "POST /api/repos/3/commits",
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/saves",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "GET /api/dit/v1/limits",
+            "POST /api/dit/v1/repos/3/objects",
+            "POST /api/dit/v1/repos/3/commits",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "POST /api/dit/v1/repos/3/commits",
         ]
     );
     let saves = body(&server, 1)["saves"]
@@ -590,7 +590,7 @@ fn a_checked_out_branch_goes_up_after_main_with_its_fork_as_the_first_parent() {
     let report = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
 
     assert_eq!(server.requests().len(), 14);
-    assert_eq!(path(&server, 5), "/api/repos/3/commits");
+    assert_eq!(path(&server, 5), "/api/dit/v1/repos/3/commits");
     assert_eq!(body(&server, 5)["branch"], json!("main"));
     let commits = body(&server, 11);
     assert_eq!(commits["branch"], json!("idea"));
@@ -675,11 +675,13 @@ fn a_branch_checked_out_from_a_deleted_branch_uploads_fork_lineage_and_succeeds(
 
     let mut known_commits: HashSet<String> = HashSet::new();
     let server = MockServer::route(move |request| match request.path_only() {
-        "/api/repos/3" => Reply::json(200, repo_state().1),
-        "/api/repos/3/saves" => Reply::json(200, json!({ "saved": 1 }).to_string()),
-        "/api/repos/3/objects/missing" => Reply::json(200, json!({ "missing": [] }).to_string()),
-        "/api/uploads/limits" => Reply::json(200, limits(1 << 20).1),
-        "/api/repos/3/commits" => {
+        "/api/dit/v1/repos/3" => Reply::json(200, repo_state().1),
+        "/api/dit/v1/repos/3/saves" => Reply::json(200, json!({ "saved": 1 }).to_string()),
+        "/api/dit/v1/repos/3/objects/missing" => {
+            Reply::json(200, json!({ "missing": [] }).to_string())
+        }
+        "/api/dit/v1/limits" => Reply::json(200, limits(1 << 20).1),
+        "/api/dit/v1/repos/3/commits" => {
             let body = request.json();
             for commit in body["commits"].as_array().unwrap() {
                 let hash = commit["hash"].as_str().unwrap().to_string();
@@ -769,10 +771,10 @@ fn a_refusal_for_objects_not_held_asks_again_once_then_gives_up() {
     assert_eq!(
         paths(&server)[5..],
         [
-            "POST /api/repos/3/commits",
-            "POST /api/repos/3/objects/missing",
-            "POST /api/repos/3/objects",
-            "POST /api/repos/3/commits",
+            "POST /api/dit/v1/repos/3/commits",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "POST /api/dit/v1/repos/3/objects",
+            "POST /api/dit/v1/repos/3/commits",
         ]
     );
     assert_eq!(
@@ -845,7 +847,7 @@ fn a_small_upload_limit_splits_the_objects_into_several_packs() {
     let requests = server.requests();
     let uploaded = requests
         .iter()
-        .filter(|request| request.path == "/api/repos/3/objects")
+        .filter(|request| request.path == "/api/dit/v1/repos/3/objects")
         .map(|request| request.body.clone())
         .collect::<Vec<_>>();
     assert_eq!(uploaded, sent);
@@ -902,7 +904,7 @@ fn an_observer_is_told_each_pack_the_hub_stored_after_a_step_begins() {
     let received: Vec<u64> = server
         .requests()
         .iter()
-        .filter(|request| request.path == "/api/repos/3/objects")
+        .filter(|request| request.path == "/api/dit/v1/repos/3/objects")
         .map(|request| request.body.len() as u64)
         .collect();
     let lengths: Vec<u64> = sent.iter().map(|pack| pack.len() as u64).collect();
@@ -973,7 +975,7 @@ fn an_observer_that_stops_after_a_pack_leaves_it_on_the_hub_and_the_next_push_se
     assert!(matches!(error, PushError::Stopped), "{error:?}");
     assert_eq!(error.to_string(), "The push was stopped.");
     assert_eq!(server.requests().len(), 5);
-    assert_eq!(path(&server, 4), "/api/repos/3/objects");
+    assert_eq!(path(&server, 4), "/api/dit/v1/repos/3/objects");
     assert_eq!(server.requests()[4].body, sent[0]);
     assert_eq!(
         repo.pushed(&set).unwrap().unwrap().branches["main"],
@@ -986,7 +988,7 @@ fn an_observer_that_stops_after_a_pack_leaves_it_on_the_hub_and_the_next_push_se
 
     let report = push(&repo, &remote, &PushOptions::default()).unwrap();
 
-    assert_eq!(path(&server, 6), "/api/repos/3/objects/missing");
+    assert_eq!(path(&server, 6), "/api/dit/v1/repos/3/objects/missing");
     assert_eq!(
         body(&server, 6),
         json!({ "hashes": hexes(&ids_of(&objects)) })
@@ -995,7 +997,7 @@ fn an_observer_that_stops_after_a_pack_leaves_it_on_the_hub_and_the_next_push_se
         .requests()
         .iter()
         .skip(5)
-        .filter(|request| request.path == "/api/repos/3/objects")
+        .filter(|request| request.path == "/api/dit/v1/repos/3/objects")
         .map(|request| request.body.clone())
         .collect();
     assert_eq!(uploaded, resent);
@@ -1055,7 +1057,7 @@ fn an_object_over_the_upload_limit_fails_the_push_naming_its_save_and_set() {
         "{message}"
     );
     assert!(
-        !paths(&server).contains(&"POST /api/repos/3/objects".to_string()),
+        !paths(&server).contains(&"POST /api/dit/v1/repos/3/objects".to_string()),
         "nothing was uploaded"
     );
 }
@@ -1190,7 +1192,7 @@ fn a_bound_instance_that_redirects_names_the_commands_that_move_the_repo() {
     save_main(&repo, &xml(1, 2, "first"));
     let server = MockServer::start_with([(
         301,
-        Some("https://hub.example.com/api/repos/3/sessions".to_string()),
+        Some("https://hub.example.com/api/dit/v1/repos/3/sessions".to_string()),
         String::new(),
     )]);
     bind_to(&repo, &server);
@@ -1417,15 +1419,15 @@ fn a_set_the_first_push_to_a_new_hub_repo_did_not_adopt_is_adopted_by_the_next()
     assert_eq!(
         paths(&new_hub)[9..],
         [
-            "GET /api/repos/4",
-            "POST /api/repos/4/sets",
-            "POST /api/repos/4/saves",
-            "POST /api/repos/4/objects/missing",
-            "GET /api/uploads/limits",
-            "POST /api/repos/4/objects",
-            "POST /api/repos/4/commits",
-            "POST /api/repos/4/objects/missing",
-            "POST /api/repos/4/commits",
+            "GET /api/dit/v1/repos/4",
+            "POST /api/dit/v1/repos/4/sets",
+            "POST /api/dit/v1/repos/4/saves",
+            "POST /api/dit/v1/repos/4/objects/missing",
+            "GET /api/dit/v1/limits",
+            "POST /api/dit/v1/repos/4/objects",
+            "POST /api/dit/v1/repos/4/commits",
+            "POST /api/dit/v1/repos/4/objects/missing",
+            "POST /api/dit/v1/repos/4/commits",
         ]
     );
     assert_eq!(report.bound, None);
@@ -1677,12 +1679,12 @@ mod samples {
         assert_eq!(
             paths(&server)[5..],
             [
-                "POST /api/repos/3/commits",
-                "POST /api/repos/3/objects/missing",
-                "POST /api/repos/3/commits",
-                "POST /api/repos/3/objects/missing",
-                "POST /api/repos/3/objects",
-                "POST /api/repos/3/commits",
+                "POST /api/dit/v1/repos/3/commits",
+                "POST /api/dit/v1/repos/3/objects/missing",
+                "POST /api/dit/v1/repos/3/commits",
+                "POST /api/dit/v1/repos/3/objects/missing",
+                "POST /api/dit/v1/repos/3/objects",
+                "POST /api/dit/v1/repos/3/commits",
             ]
         );
         assert_eq!(
@@ -1875,11 +1877,11 @@ mod samples {
         assert_eq!(
             paths(&on),
             [
-                "GET /api/repos/3",
-                "POST /api/repos/3/objects/missing",
-                "GET /api/uploads/limits",
-                "POST /api/repos/3/objects",
-                "POST /api/repos/3/commits"
+                "GET /api/dit/v1/repos/3",
+                "POST /api/dit/v1/repos/3/objects/missing",
+                "GET /api/dit/v1/limits",
+                "POST /api/dit/v1/repos/3/objects",
+                "POST /api/dit/v1/repos/3/commits"
             ]
         );
         assert_eq!(
@@ -1969,7 +1971,7 @@ mod samples {
             }
         );
         assert_eq!(s.repo.push_samples().unwrap(), Some(setting));
-        assert_eq!(paths(&server), ["PATCH /api/repos/3"]);
+        assert_eq!(paths(&server), ["PATCH /api/dit/v1/repos/3"]);
         assert_eq!(body(&server, 0), json!({ "pushSamples": true }));
     }
 
@@ -2276,7 +2278,10 @@ fn a_saves_only_push_sends_the_adopt_and_the_saves_and_leaves_the_commits_for_th
 
     assert_eq!(
         paths(&server),
-        ["POST /api/repos/3/sets", "POST /api/repos/3/saves"]
+        [
+            "POST /api/dit/v1/repos/3/sets",
+            "POST /api/dit/v1/repos/3/saves"
+        ]
     );
     assert_eq!(report.branches.len(), 1);
     let sent = &report.branches[0];
@@ -2308,13 +2313,13 @@ fn a_saves_only_push_sends_the_adopt_and_the_saves_and_leaves_the_commits_for_th
     assert_eq!(
         paths(&server)[2..],
         [
-            "GET /api/repos/3",
-            "POST /api/repos/3/objects/missing",
-            "GET /api/uploads/limits",
-            "POST /api/repos/3/objects",
-            "POST /api/repos/3/commits",
-            "POST /api/repos/3/objects/missing",
-            "POST /api/repos/3/commits",
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "GET /api/dit/v1/limits",
+            "POST /api/dit/v1/repos/3/objects",
+            "POST /api/dit/v1/repos/3/commits",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "POST /api/dit/v1/repos/3/commits",
         ]
     );
     let sent = &report.branches[0];
@@ -2369,9 +2374,9 @@ fn time_spans_go_up_after_the_saves_and_only_those_ending_after_the_cursor_go_ag
     assert_eq!(
         paths(&server),
         [
-            "GET /api/repos/3",
-            "POST /api/repos/3/saves",
-            "POST /api/repos/3/segments",
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/saves",
+            "POST /api/dit/v1/repos/3/segments",
         ]
     );
     assert_eq!(
@@ -2403,7 +2408,10 @@ fn time_spans_go_up_after_the_saves_and_only_those_ending_after_the_cursor_go_ag
 
     assert_eq!(
         paths(&server)[3..],
-        ["GET /api/repos/3", "POST /api/repos/3/segments"]
+        [
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/segments"
+        ]
     );
     assert_eq!(
         body(&server, 4),
@@ -2423,7 +2431,7 @@ fn time_spans_go_up_after_the_saves_and_only_those_ending_after_the_cursor_go_ag
 
     push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
 
-    assert_eq!(paths(&server)[5..], ["GET /api/repos/3"]);
+    assert_eq!(paths(&server)[5..], ["GET /api/dit/v1/repos/3"]);
 }
 
 #[test]
@@ -2454,7 +2462,7 @@ fn a_branch_whose_saves_are_not_on_the_hub_yet_sends_no_time_spans_before_them()
     push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
 
     assert!(
-        !paths(&server).contains(&"POST /api/repos/3/segments".to_string()),
+        !paths(&server).contains(&"POST /api/dit/v1/repos/3/segments".to_string()),
         "{:?}",
         paths(&server)
     );
@@ -2474,9 +2482,9 @@ fn a_branch_whose_saves_are_not_on_the_hub_yet_sends_no_time_spans_before_them()
     assert_eq!(
         paths(&server)[8..],
         [
-            "GET /api/repos/3",
-            "POST /api/repos/3/saves",
-            "POST /api/repos/3/segments",
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/saves",
+            "POST /api/dit/v1/repos/3/segments",
         ]
     );
     assert_eq!(body(&server, 9)["branch"], json!("idea"));
@@ -2588,11 +2596,11 @@ fn a_repo_pushed_before_lineage_existed_sends_the_lineage_of_every_commit_once()
     assert_eq!(
         paths(&server),
         [
-            "GET /api/repos/3",
-            "POST /api/repos/3/objects/missing",
-            "GET /api/uploads/limits",
-            "POST /api/repos/3/objects",
-            "POST /api/repos/3/commits",
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/objects/missing",
+            "GET /api/dit/v1/limits",
+            "POST /api/dit/v1/repos/3/objects",
+            "POST /api/dit/v1/repos/3/commits",
         ]
     );
     assert_eq!(
@@ -2643,7 +2651,7 @@ fn a_repo_pushed_before_lineage_existed_sends_the_lineage_of_every_commit_once()
 
     let report = push(&repo, &remote_to(&server), &PushOptions::default()).unwrap();
 
-    assert_eq!(paths(&server)[5..], ["GET /api/repos/3"]);
+    assert_eq!(paths(&server)[5..], ["GET /api/dit/v1/repos/3"]);
     assert_eq!(report.branches, []);
 }
 
@@ -2685,8 +2693,8 @@ fn a_lineage_the_hub_refuses_fails_the_push_and_leaves_the_cursor_unset() {
 fn hub_refusing_saves_that_share_a_time() -> MockServer {
     let mut held = HashSet::new();
     MockServer::route(move |request| match request.path_only() {
-        "/api/repos/3" => Reply::json(200, repo_state().1),
-        "/api/repos/3/saves" => {
+        "/api/dit/v1/repos/3" => Reply::json(200, repo_state().1),
+        "/api/dit/v1/repos/3/saves" => {
             let body = request.json();
             let saves = body["saves"].as_array().unwrap();
             if saves
@@ -2697,8 +2705,10 @@ fn hub_refusing_saves_that_share_a_time() -> MockServer {
             }
             Reply::json(200, json!({ "saved": saves.len() }).to_string())
         }
-        "/api/repos/3/objects/missing" => Reply::json(200, json!({ "missing": [] }).to_string()),
-        "/api/uploads/limits" => Reply::json(200, limits(1 << 20).1),
+        "/api/dit/v1/repos/3/objects/missing" => {
+            Reply::json(200, json!({ "missing": [] }).to_string())
+        }
+        "/api/dit/v1/limits" => Reply::json(200, limits(1 << 20).1),
         _ => Reply::json(200, json!({ "inserted": 1 }).to_string()),
     })
 }
@@ -2733,7 +2743,7 @@ fn backfilled_copies_that_shared_a_time_push_without_a_409() {
     let sent: Vec<i64> = server
         .requests()
         .iter()
-        .filter(|request| request.path_only() == "/api/repos/3/saves")
+        .filter(|request| request.path_only() == "/api/dit/v1/repos/3/saves")
         .flat_map(|request| {
             request.json()["saves"]
                 .as_array()
@@ -2790,8 +2800,8 @@ fn push_uploads_both_parent_lineages_and_merge_parent_hash_in_order() {
     let mut known_saves: HashSet<String> = HashSet::new();
     let mut known_commits: HashSet<String> = HashSet::new();
     let server = MockServer::route(move |request| match request.path_only() {
-        "/api/repos/3" => Reply::json(200, repo_state().1),
-        "/api/repos/3/saves" => {
+        "/api/dit/v1/repos/3" => Reply::json(200, repo_state().1),
+        "/api/dit/v1/repos/3/saves" => {
             let body = request.json();
             let saves = body["saves"].as_array().unwrap();
             for save in saves {
@@ -2799,9 +2809,11 @@ fn push_uploads_both_parent_lineages_and_merge_parent_hash_in_order() {
             }
             Reply::json(200, json!({ "saved": saves.len() }).to_string())
         }
-        "/api/repos/3/objects/missing" => Reply::json(200, json!({ "missing": [] }).to_string()),
-        "/api/uploads/limits" => Reply::json(200, limits(1 << 20).1),
-        "/api/repos/3/commits" => {
+        "/api/dit/v1/repos/3/objects/missing" => {
+            Reply::json(200, json!({ "missing": [] }).to_string())
+        }
+        "/api/dit/v1/limits" => Reply::json(200, limits(1 << 20).1),
+        "/api/dit/v1/repos/3/commits" => {
             let body = request.json();
             let commits = body["commits"].as_array().unwrap();
             for commit in commits {
@@ -2840,7 +2852,7 @@ fn push_uploads_both_parent_lineages_and_merge_parent_hash_in_order() {
     let commit_posts: Vec<Value> = server
         .requests()
         .iter()
-        .filter(|r| r.path_only() == "/api/repos/3/commits")
+        .filter(|r| r.path_only() == "/api/dit/v1/repos/3/commits")
         .map(|r| r.json())
         .collect();
     let merge_post = commit_posts
@@ -2919,11 +2931,13 @@ fn push_uploads_merge_parent_lineage_even_when_source_branch_was_deleted() {
 
     let mut known_commits: HashSet<String> = HashSet::new();
     let server = MockServer::route(move |request| match request.path_only() {
-        "/api/repos/3" => Reply::json(200, repo_state().1),
-        "/api/repos/3/saves" => Reply::json(200, json!({ "saved": 1 }).to_string()),
-        "/api/repos/3/objects/missing" => Reply::json(200, json!({ "missing": [] }).to_string()),
-        "/api/uploads/limits" => Reply::json(200, limits(1 << 20).1),
-        "/api/repos/3/commits" => {
+        "/api/dit/v1/repos/3" => Reply::json(200, repo_state().1),
+        "/api/dit/v1/repos/3/saves" => Reply::json(200, json!({ "saved": 1 }).to_string()),
+        "/api/dit/v1/repos/3/objects/missing" => {
+            Reply::json(200, json!({ "missing": [] }).to_string())
+        }
+        "/api/dit/v1/limits" => Reply::json(200, limits(1 << 20).1),
+        "/api/dit/v1/repos/3/commits" => {
             let body = request.json();
             for commit in body["commits"].as_array().unwrap() {
                 let hash = commit["hash"].as_str().unwrap().to_string();
@@ -3021,15 +3035,15 @@ fn push_splits_over_500_commits_into_batches_within_server_cap() {
     let batch_sizes = Arc::new(Mutex::new(Vec::<usize>::new()));
     let batch_sizes_srv = batch_sizes.clone();
     let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/repos/3") => Reply::json(200, repo_state().1),
-        ("POST", "/api/repos/3/saves") => {
+        ("GET", "/api/dit/v1/repos/3") => Reply::json(200, repo_state().1),
+        ("POST", "/api/dit/v1/repos/3/saves") => {
             let n = req.json()["saves"].as_array().unwrap().len();
             Reply::json(200, json!({ "saved": n }).to_string())
         }
-        ("POST", "/api/repos/3/objects/missing") => {
+        ("POST", "/api/dit/v1/repos/3/objects/missing") => {
             Reply::json(200, json!({ "missing": [], "claimed": [] }).to_string())
         }
-        ("POST", "/api/repos/3/commits") => {
+        ("POST", "/api/dit/v1/repos/3/commits") => {
             let commits = req.json()["commits"].as_array().unwrap().clone();
             if commits.len() > 500 {
                 return Reply::json(
@@ -3103,15 +3117,15 @@ fn push_enforces_saves_and_sample_object_caps_per_batch_and_commit() {
     let max_seen_samples_srv = max_seen_samples.clone();
 
     let server = MockServer::route(move |req| match (req.method.as_str(), req.path_only()) {
-        ("GET", "/api/repos/3") => Reply::json(200, repo_state_with(true, false).1),
-        ("POST", "/api/repos/3/saves") => {
+        ("GET", "/api/dit/v1/repos/3") => Reply::json(200, repo_state_with(true, false).1),
+        ("POST", "/api/dit/v1/repos/3/saves") => {
             let n = req.json()["saves"].as_array().unwrap().len();
             Reply::json(200, json!({ "saved": n }).to_string())
         }
-        ("POST", "/api/repos/3/objects/missing") => {
+        ("POST", "/api/dit/v1/repos/3/objects/missing") => {
             Reply::json(200, json!({ "missing": [], "claimed": [] }).to_string())
         }
-        ("POST", "/api/repos/3/commits") => {
+        ("POST", "/api/dit/v1/repos/3/commits") => {
             let commits = req.json()["commits"].as_array().unwrap().clone();
             let batch_saves: usize = commits
                 .iter()

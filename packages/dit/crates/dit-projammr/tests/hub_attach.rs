@@ -20,14 +20,17 @@ const SET: &str = "Empty Set.als";
 fn hub() -> MockServer {
     MockServer::route(|request: &Recorded| {
         let body = match request.path_only() {
-            "/api/repos/3" => {
+            "/api/dit/v1/repos/3" => {
                 json!({"id": 3, "sets": [], "pushSamples": false, "pushSamplesForced": false})
             }
-            "/api/repos/3/objects/missing" => json!({"missing": []}),
-            "/api/repos/3/commits" => json!({"inserted": 1}),
-            "/api/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
-            "/api/repos/3/saves" => json!({"saved": 1}),
-            "/api/repos/3/segments" => json!({"recorded": 0}),
+            "/api/dit/v1/repos/3/objects/missing" => json!({"missing": []}),
+            "/api/dit/v1/repos/3/commits" => json!({"inserted": 1}),
+            "/api/dit/v1/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
+            "/api/dit/v1/repos/3/saves" => json!({"saved": 1}),
+            "/api/dit/v1/repos/3/segments" => json!({"recorded": 0}),
+            "/api/dit/v1/limits" => {
+                json!({"protocolVersion": 1, "maxBytes": 1 << 20, "pushSamplesEverywhere": false})
+            }
             path if path.starts_with("/api/machines/") => {
                 json!({"id": "m", "name": "Studio", "online": true, "openSessionId": null})
             }
@@ -141,14 +144,14 @@ fn the_app_signs_in_and_out_without_restarting_the_daemon() {
     };
     assert!(!running.has_hub());
     wait_for_launched(&running);
-    assert_eq!(count(&first, "POST", "/api/repos/3/saves"), 0);
+    assert_eq!(count(&first, "POST", "/api/dit/v1/repos/3/saves"), 0);
 
     running.attach_hub(hub_for(&first)).unwrap();
     assert!(running.has_hub());
     wait(
         "the tracked repo's save and a beat at the first hub",
         || {
-            count(&first, "POST", "/api/repos/3/saves") >= 1
+            count(&first, "POST", "/api/dit/v1/repos/3/saves") >= 1
                 && count(&first, "PUT", "/api/machines/") >= 1
         },
     );
@@ -227,11 +230,11 @@ fn a_held_repo_is_not_pushed_when_a_hub_is_attached_until_released() {
     wait("a beat at the hub", || {
         count(&server, "PUT", "/api/machines/") >= 1
     });
-    assert_eq!(count(&server, "POST", "/api/repos/3/saves"), 0);
+    assert_eq!(count(&server, "POST", "/api/dit/v1/repos/3/saves"), 0);
 
     running.release(&dir);
     wait("the released repo's save", || {
-        count(&server, "POST", "/api/repos/3/saves") >= 1
+        count(&server, "POST", "/api/dit/v1/repos/3/saves") >= 1
     });
     running.stop();
 }

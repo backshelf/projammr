@@ -2,15 +2,6 @@ import { type ObjectKindValue, loadDit } from "@workspace/dit/wasm";
 import { Hono } from "hono";
 import type { AuthedEnv } from "../auth.js";
 import {
-  acceptObjects,
-  fetchObjectsBodySchema,
-  heldObjects,
-  missingObjects,
-  missingObjectsBodySchema,
-  missingObjectsSchema,
-  objectsUploadedSchema,
-} from "../db/queries/objects.js";
-import {
   ApiError,
   describer,
   errors,
@@ -22,17 +13,27 @@ import {
 import { packRecords } from "../lib/object-pack.js";
 import { objectKey, readStoredBytes } from "../lib/storage.js";
 import { streamOf } from "../lib/stream.js";
+import {
+  acceptObjects,
+  fetchObjectsBodySchema,
+  heldObjects,
+  missingObjects,
+  missingObjectsBodySchema,
+  missingObjectsSchema,
+  objectsUploadedSchema,
+} from "./queries.js";
 
-const { describe, describeRaw, route } = describer("Repos");
+const { describe, describeRaw, route } = describer("Dit Hub");
 
 /**
- * How dit uploads a push's objects: it asks which the repo lacks, then sends
- * those in packs. `resolveRepoRoute` gates the `/repos` mount on the repo's
- * project, so an editor pushes and a non-member gets a 404. A pack is held to
- * the instance's upload limit rather than the fixed body cap, and must declare
- * its length (`packBodyLimit`, mounted in `app.ts` after the gate).
+ * Content-addressed object negotiation, pack upload, and pack fetch under
+ * `/api/dit/v1/repos/:id/objects*`.
+ *
+ * Mounted behind `resolveHubRepoRoute` so editors upload, viewers fetch, and
+ * non-members get 404. Pack uploads are held to `packBodyLimit` instead of the
+ * default request body cap.
  */
-export function repoObjectRoutes(): Hono<AuthedEnv> {
+export function hubObjectRoutes(): Hono<AuthedEnv> {
   const app = new Hono<AuthedEnv>({ strict: false });
 
   app.post(
@@ -46,8 +47,10 @@ export function repoObjectRoutes(): Hono<AuthedEnv> {
         "the caller is not in, it stays missing.",
       { schema: missingObjectsSchema, description: "The objects to upload" },
       400,
+      401,
       403,
-      404
+      404,
+      426
     ),
     idParam(),
     validator("json", missingObjectsBodySchema),
@@ -90,7 +93,7 @@ export function repoObjectRoutes(): Hono<AuthedEnv> {
       },
       responses: {
         200: json(objectsUploadedSchema, "Pack taken"),
-        ...errors(400, 403, 404, 411, 413),
+        ...errors(400, 401, 403, 404, 411, 413, 426),
       },
     }),
     idParam(),
@@ -116,9 +119,11 @@ export function repoObjectRoutes(): Hono<AuthedEnv> {
         "stranger gets a 404.",
       { description: "The objects as pack records" },
       400,
+      401,
       403,
       404,
-      409
+      409,
+      426
     ),
     idParam(),
     validator("json", fetchObjectsBodySchema),

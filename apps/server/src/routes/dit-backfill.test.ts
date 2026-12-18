@@ -243,7 +243,7 @@ describe("a quiet adopt", () => {
       await post(`/projects/${suite.projectId}/repos`, { name: "Quiet" })
     ).json();
 
-    const quiet = await post(`/repos/${repo.id}/sets`, {
+    const quiet = await post(`/dit/v1/repos/${repo.id}/sets`, {
       ditSetId: "set-quiet",
       fileName: "Quiet.als",
       quiet: true,
@@ -251,7 +251,7 @@ describe("a quiet adopt", () => {
     expect(quiet.status).toBe(201);
     expect(await activityOf((await quiet.json()).sessionId)).toEqual([]);
 
-    const loud = await post(`/repos/${repo.id}/sets`, {
+    const loud = await post(`/dit/v1/repos/${repo.id}/sets`, {
       ditSetId: "set-loud",
       fileName: "Loud.als",
     });

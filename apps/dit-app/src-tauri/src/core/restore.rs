@@ -22,7 +22,7 @@ pub(super) struct Restoring {
     closed: Arc<AtomicBool>,
 }
 
-/// The hub's commit (`GET /commits/:id`), as far as the screen reads it.
+/// The hub's commit (`GET /dit/v1/commits/:id`), as far as the screen reads it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CommitView {
@@ -189,7 +189,10 @@ impl Core {
     fn commit_view(&self, commit_id: i64) -> Result<(CommitView, Option<rules::Home>), String> {
         let remote = self.remote.open().map_err(|error| error.to_string())?;
         let view: CommitView = remote
-            .get(&format!("/commits/{commit_id}"))
+            .get(&format!(
+                "{}/commits/{commit_id}",
+                dit_core::remote::HUB_PREFIX
+            ))
             .map_err(|error| view_problem(&error))?;
         let repos = RepoList::load(&self.paths.repos)
             .map(|list| list.repos)

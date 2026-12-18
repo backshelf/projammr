@@ -579,7 +579,7 @@ describe("GET /repos/:id/archive", () => {
 
 /** A second set in a repo that already has one. */
 async function adoptNewSetIn(repoId: number, label: string): Promise<DitSet> {
-  const adopted = await suite.request("owner", `/repos/${repoId}/sets`, {
+  const adopted = await suite.request("owner", `/dit/v1/repos/${repoId}/sets`, {
     method: "POST",
     body: JSON.stringify({
       ditSetId: `set-${label}`,

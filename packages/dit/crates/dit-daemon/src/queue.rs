@@ -521,15 +521,15 @@ mod tests {
     fn hub() -> MockServer {
         MockServer::route(|request: &Recorded| {
             let body = match request.path_only() {
-                "/api/repos/3" => {
+                "/api/dit/v1/repos/3" => {
                     json!({"id": REPO_ID, "sets": [], "pushSamples": false, "pushSamplesForced": false})
                 }
-                "/api/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
-                "/api/repos/3/saves" => json!({"saved": 1}),
-                "/api/repos/3/segments" => json!({"recorded": 0}),
-                "/api/repos/3/objects/missing" => json!({"missing": []}),
-                "/api/repos/3/commits" => json!({"inserted": 1}),
-                "/api/uploads/limits" => json!({"maxBytes": 1 << 20}),
+                "/api/dit/v1/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
+                "/api/dit/v1/repos/3/saves" => json!({"saved": 1}),
+                "/api/dit/v1/repos/3/segments" => json!({"recorded": 0}),
+                "/api/dit/v1/repos/3/objects/missing" => json!({"missing": []}),
+                "/api/dit/v1/repos/3/commits" => json!({"inserted": 1}),
+                "/api/dit/v1/limits" => json!({"maxBytes": 1 << 20}),
                 other => return Reply::json(404, json!({"error": other}).to_string()),
             };
             Reply::json(200, body.to_string())
@@ -602,11 +602,11 @@ mod tests {
         assert_eq!(repo, dir);
         assert_eq!(report.branches[0].saves, 1);
         let paths = paths(&server);
-        assert!(paths.contains(&"POST /api/repos/3/saves".to_string()));
+        assert!(paths.contains(&"POST /api/dit/v1/repos/3/saves".to_string()));
         assert!(
             !paths.iter().any(|path| path.contains("commits")
                 || path.contains("missing")
-                || path == "GET /api/repos/3"),
+                || path == "GET /api/dit/v1/repos/3"),
             "{paths:?}"
         );
         assert!(queue.is_idle());
@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(
             requests
                 .iter()
-                .filter(|path| *path == "GET /api/repos/3")
+                .filter(|path| *path == "GET /api/dit/v1/repos/3")
                 .count(),
             1,
             "without pending samples, Phase::Commits must not trigger a redundant Phase::Everything: {requests:?}"
@@ -783,7 +783,7 @@ mod tests {
                     return Reply::json(503, json!({"error": "busy"}).to_string());
                 }
                 match request.path_only() {
-                    "/api/repos/3/sets" => {
+                    "/api/dit/v1/repos/3/sets" => {
                         Reply::json(200, json!({"ditSetId": "x", "sessionId": 11}).to_string())
                     }
                     _ => Reply::json(200, json!({"saved": 1}).to_string()),
@@ -826,7 +826,7 @@ mod tests {
                     return Reply::json(401, json!({"error": "no"}).to_string());
                 }
                 match request.path_only() {
-                    "/api/repos/3/sets" => {
+                    "/api/dit/v1/repos/3/sets" => {
                         Reply::json(200, json!({"ditSetId": "x", "sessionId": 11}).to_string())
                     }
                     _ => Reply::json(200, json!({"saved": 1}).to_string()),

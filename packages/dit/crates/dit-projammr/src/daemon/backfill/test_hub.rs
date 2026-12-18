@@ -135,7 +135,7 @@ fn answer(hub: &mut Hub, request: &Recorded) -> Reply {
     let body = || -> Value { request.json() };
     let ok = |value: Value| Reply::json(200, value.to_string());
     match (request.method.as_str(), path.as_str()) {
-        ("GET", "/uploads/limits") => ok(json!({"maxBytes": hub.max_bytes})),
+        ("GET", "/uploads/limits" | "/dit/v1/limits") => ok(json!({"maxBytes": hub.max_bytes})),
         ("POST", "/tracks") => {
             hub.tracks += 1;
             ok(json!({"id": 500 + hub.tracks}))
@@ -162,15 +162,15 @@ fn answer(hub: &mut Hub, request: &Recorded) -> Reply {
             let id = *hub.repos.entry(name).or_insert(next);
             ok(json!({"id": id}))
         }
-        ("GET", p) if p.starts_with("/repos/") => ok(json!({
-            "id": id_in(p, "/repos/").unwrap(),
+        ("GET", p) if p.starts_with("/dit/v1/repos/") => ok(json!({
+            "id": id_in(p, "/dit/v1/repos/").unwrap(),
             "sets": [],
             "pushSamples": false,
             "pushSamplesForced": false,
         })),
         ("POST", p) if p.ends_with("/sets") && hub.fail_adopt => {
             hub.adopts.push(Adopt {
-                repo: id_in(p, "/repos/").unwrap(),
+                repo: id_in(p, "/dit/v1/repos/").unwrap(),
                 set: String::new(),
                 session: None,
                 track: None,
@@ -179,7 +179,7 @@ fn answer(hub: &mut Hub, request: &Recorded) -> Reply {
             Reply::json(400, json!({"error": "Adopting is refused"}).to_string())
         }
         ("POST", p) if p.ends_with("/sets") => {
-            let repo = id_in(p, "/repos/").unwrap();
+            let repo = id_in(p, "/dit/v1/repos/").unwrap();
             let body = body();
             let set = body["ditSetId"].as_str().unwrap().to_string();
             let session = body["sessionId"].as_i64();
@@ -212,7 +212,7 @@ fn answer(hub: &mut Hub, request: &Recorded) -> Reply {
             ok(json!({"ditSetId": set, "sessionId": id}))
         }
         ("POST", p) if p.ends_with("/saves") => {
-            let repo = id_in(p, "/repos/").unwrap();
+            let repo = id_in(p, "/dit/v1/repos/").unwrap();
             let set = body()["ditSetId"].as_str().unwrap().to_string();
             hub.saves.push((repo, set));
             ok(json!({"saved": 1}))
@@ -229,7 +229,7 @@ fn answer(hub: &mut Hub, request: &Recorded) -> Reply {
             ok(json!({"missing": missing, "claimed": []}))
         }
         ("POST", p) if p.ends_with("/objects") => {
-            let repo = id_in(p, "/repos/").unwrap();
+            let repo = id_in(p, "/dit/v1/repos/").unwrap();
             if hub
                 .repo_name(repo)
                 .is_some_and(|name| hub.full.contains(name))

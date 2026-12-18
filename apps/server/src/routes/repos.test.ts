@@ -109,7 +109,7 @@ describe("repos", () => {
     it("lists the project's repos with each adopted set's session", async () => {
       requireProject();
       const repo = await mkRepo("Listed");
-      const adopted = await post(`/repos/${repo.id}/sets`, {
+      const adopted = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-listed",
         fileName: "Listed.als",
       });
@@ -142,7 +142,7 @@ describe("repos", () => {
     it("names the repo on the session detail, null for a session in none", async () => {
       requireProject();
       const repo = await mkRepo("Named");
-      const adopted = await post(`/repos/${repo.id}/sets`, {
+      const adopted = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-named",
         fileName: "Named.als",
       });
@@ -182,13 +182,13 @@ describe("repos", () => {
     });
   });
 
-  describe("GET /repos/:id", () => {
+  describe("GET /dit/v1/repos/:id", () => {
     it("returns the repo to every member and 404s a stranger", async () => {
       requireProject();
       const repo = await mkRepo("Fetched");
       await expectAccess(
         "GET",
-        `/repos/${repo.id}`,
+        `/dit/v1/repos/${repo.id}`,
         { viewer: 200, editor: 200, owner: 200 },
         undefined,
         (body) => expect(body).toMatchObject({ id: repo.id, name: "Fetched" })
@@ -205,22 +205,28 @@ describe("repos", () => {
       );
       const { id } = await foreign.json();
 
-      expect((await request("owner", `/repos/${id}`)).status).toBe(404);
-      expect((await request("owner", "/repos/999999999")).status).toBe(404);
+      expect((await request("owner", `/dit/v1/repos/${id}`)).status).toBe(404);
+      expect((await request("owner", "/dit/v1/repos/999999999")).status).toBe(
+        404
+      );
       expect(
-        (await post(`/repos/${id}/sets`, { ditSetId: "s", fileName: "S.als" }))
-          .status
+        (
+          await post(`/dit/v1/repos/${id}/sets`, {
+            ditSetId: "s",
+            fileName: "S.als",
+          })
+        ).status
       ).toBe(404);
     });
   });
 
-  describe("POST /repos/:id/sets", () => {
+  describe("POST /dit/v1/repos/:id/sets", () => {
     it("creates a session named after the file, on the track, and logs it", async () => {
       requireProject();
       const repo = await mkRepo("Creating");
       const trackId = await mkTrack("Creating track");
 
-      const res = await post(`/repos/${repo.id}/sets`, {
+      const res = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-a",
         fileName: "My Song.als",
         trackId,
@@ -259,22 +265,22 @@ describe("repos", () => {
       const repo = await mkRepo("Idempotent");
       const body = { ditSetId: "set-a", fileName: "Again.als" };
 
-      const first = await post(`/repos/${repo.id}/sets`, body);
+      const first = await post(`/dit/v1/repos/${repo.id}/sets`, body);
       expect(first.status).toBe(201);
       const { sessionId } = await first.json();
 
-      const second = await post(`/repos/${repo.id}/sets`, body);
+      const second = await post(`/dit/v1/repos/${repo.id}/sets`, body);
       expect(second.status).toBe(200);
       expect((await second.json()).sessionId).toBe(sessionId);
 
-      const named = await post(`/repos/${repo.id}/sets`, {
+      const named = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ...body,
         sessionId,
       });
       expect(named.status).toBe(200);
 
       const other = await mkSession({ name: "Other" });
-      const different = await post(`/repos/${repo.id}/sets`, {
+      const different = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ...body,
         sessionId: other.id,
       });
@@ -288,9 +294,9 @@ describe("repos", () => {
       const body = { ditSetId: "set-race", fileName: "Race.als" };
 
       const results = await Promise.all([
-        post(`/repos/${repo.id}/sets`, body),
-        post(`/repos/${repo.id}/sets`, body),
-        post(`/repos/${repo.id}/sets`, body),
+        post(`/dit/v1/repos/${repo.id}/sets`, body),
+        post(`/dit/v1/repos/${repo.id}/sets`, body),
+        post(`/dit/v1/repos/${repo.id}/sets`, body),
       ]);
       expect(results.map((res) => res.status).sort()).toEqual([200, 200, 201]);
       const ids = await Promise.all(
@@ -304,7 +310,7 @@ describe("repos", () => {
       const repo = await mkRepo("Linking");
       const existing = await mkSession({ name: "Existing" });
 
-      const res = await post(`/repos/${repo.id}/sets`, {
+      const res = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-link",
         fileName: "Existing.als",
         sessionId: existing.id,
@@ -326,20 +332,20 @@ describe("repos", () => {
       const repo = await mkRepo("Conflicts");
       const rival = await mkRepo("Rival");
       const held = await mkSession({ name: "Held" });
-      await post(`/repos/${rival.id}/sets`, {
+      await post(`/dit/v1/repos/${rival.id}/sets`, {
         ditSetId: "set-rival",
         fileName: "Held.als",
         sessionId: held.id,
       });
 
-      const elsewhere = await post(`/repos/${repo.id}/sets`, {
+      const elsewhere = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-x",
         fileName: "Held.als",
         sessionId: held.id,
       });
       expect(elsewhere.status).toBe(409);
 
-      const underAnotherSet = await post(`/repos/${rival.id}/sets`, {
+      const underAnotherSet = await post(`/dit/v1/repos/${rival.id}/sets`, {
         ditSetId: "set-y",
         fileName: "Held.als",
         sessionId: held.id,
@@ -372,21 +378,21 @@ describe("repos", () => {
         }),
       });
 
-      const linked = await post(`/repos/${repo.id}/sets`, {
+      const linked = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-f1",
         fileName: "F.als",
         sessionId: (await foreignSession.json()).id,
       });
       expect(linked.status).toBe(404);
 
-      const created = await post(`/repos/${repo.id}/sets`, {
+      const created = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-f2",
         fileName: "F.als",
         trackId: (await foreignTrack.json()).id,
       });
       expect(created.status).toBe(404);
 
-      const missing = await post(`/repos/${repo.id}/sets`, {
+      const missing = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "set-f3",
         fileName: "F.als",
         sessionId: 999999999,
@@ -397,7 +403,7 @@ describe("repos", () => {
     it("rejects a body that names both a session and a track, or no file", async () => {
       requireProject();
       const repo = await mkRepo("Bad bodies");
-      const both = await post(`/repos/${repo.id}/sets`, {
+      const both = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "s",
         fileName: "S.als",
         sessionId: 1,
@@ -405,7 +411,7 @@ describe("repos", () => {
       });
       expect(both.status).toBe(400);
 
-      const bare = await post(`/repos/${repo.id}/sets`, {
+      const bare = await post(`/dit/v1/repos/${repo.id}/sets`, {
         ditSetId: "s",
         fileName: ".als",
       });
@@ -417,19 +423,19 @@ describe("repos", () => {
       const repo = await mkRepo("Roles");
       await expectAccess(
         "POST",
-        `/repos/${repo.id}/sets`,
+        `/dit/v1/repos/${repo.id}/sets`,
         { viewer: 403, editor: 201 },
         { ditSetId: "set-roles", fileName: "Roles.als" }
       );
     });
   });
 
-  describe("PATCH /repos/:id", () => {
+  describe("PATCH /dit/v1/repos/:id", () => {
     it("lets an editor switch push-samples on and off, and answers the repo shape", async () => {
       requireProject();
       const repo = await mkRepo("Switch");
       expect(
-        await (await request("owner", `/repos/${repo.id}`)).json()
+        await (await request("owner", `/dit/v1/repos/${repo.id}`)).json()
       ).toMatchObject({
         pushSamples: false,
         pushSamplesForced: false,
@@ -437,7 +443,7 @@ describe("repos", () => {
       });
 
       const on = await patch(
-        `/repos/${repo.id}`,
+        `/dit/v1/repos/${repo.id}`,
         { pushSamples: true },
         "editor"
       );
@@ -448,10 +454,13 @@ describe("repos", () => {
         pushSamplesForced: false,
       });
       expect(
-        (await (await request("owner", `/repos/${repo.id}`)).json()).pushSamples
+        (await (await request("owner", `/dit/v1/repos/${repo.id}`)).json())
+          .pushSamples
       ).toBe(true);
 
-      const off = await patch(`/repos/${repo.id}`, { pushSamples: false });
+      const off = await patch(`/dit/v1/repos/${repo.id}`, {
+        pushSamples: false,
+      });
       expect((await off.json()).pushSamples).toBe(false);
     });
 
@@ -460,13 +469,13 @@ describe("repos", () => {
       const repo = await mkRepo("Switch roles");
       await expectAccess(
         "PATCH",
-        `/repos/${repo.id}`,
+        `/dit/v1/repos/${repo.id}`,
         { viewer: 403, editor: 200, owner: 200 },
         { pushSamples: true }
       );
-      expect((await patch(`/repos/${repo.id}`, {})).status).toBe(400);
+      expect((await patch(`/dit/v1/repos/${repo.id}`, {})).status).toBe(400);
       expect(
-        (await patch(`/repos/${repo.id}`, { pushSamples: "yes" })).status
+        (await patch(`/dit/v1/repos/${repo.id}`, { pushSamples: "yes" })).status
       ).toBe(400);
     });
 
@@ -475,15 +484,19 @@ describe("repos", () => {
       const repo = await mkRepo("Forced");
       stubInstancePolicy({ limits: { pushSamplesEverywhere: true } });
 
-      const read = await (await request("owner", `/repos/${repo.id}`)).json();
+      const read = await (
+        await request("owner", `/dit/v1/repos/${repo.id}`)
+      ).json();
       expect(read).toMatchObject({
         pushSamples: true,
         pushSamplesForced: true,
       });
 
-      const off = await patch(`/repos/${repo.id}`, { pushSamples: false });
+      const off = await patch(`/dit/v1/repos/${repo.id}`, {
+        pushSamples: false,
+      });
       expect(off.status).toBe(409);
-      const on = await patch(`/repos/${repo.id}`, { pushSamples: true });
+      const on = await patch(`/dit/v1/repos/${repo.id}`, { pushSamples: true });
       expect(on.status).toBe(200);
       expect(await on.json()).toMatchObject({
         pushSamples: true,
@@ -493,7 +506,7 @@ describe("repos", () => {
       restoreInstancePolicy();
       // The switch kept its own value once the instance stopped forcing it.
       expect(
-        await (await request("owner", `/repos/${repo.id}`)).json()
+        await (await request("owner", `/dit/v1/repos/${repo.id}`)).json()
       ).toMatchObject({ pushSamples: true, pushSamplesForced: false });
     });
   });
@@ -545,7 +558,7 @@ describe("repo reads with branches and tips", () => {
     requireProject();
     const { set, c2 } = await seedSet("Tips");
 
-    const res = await request("viewer", `/repos/${set.repoId}`);
+    const res = await request("viewer", `/dit/v1/repos/${set.repoId}`);
     expect(res.status).toBe(200);
     const repo = (await res.json()) as RepoRead;
     const [only] = repo.sets;
@@ -562,7 +575,7 @@ describe("repo reads with branches and tips", () => {
     requireProject();
     const bare = await adoptNewSet(suite, "No commits");
     const repo = (await (
-      await request("owner", `/repos/${bare.repoId}`)
+      await request("owner", `/dit/v1/repos/${bare.repoId}`)
     ).json()) as RepoRead;
     expect(repo.sets[0]?.branches).toEqual([]);
   });
@@ -685,7 +698,7 @@ describe("repo reads with branches and tips", () => {
       },
     ]);
 
-    const adopted = await request("owner", `/repos/${repo.id}/sets`, {
+    const adopted = await request("owner", `/dit/v1/repos/${repo.id}/sets`, {
       method: "POST",
       headers: { "X-Machine-Id": mac },
       body: JSON.stringify({
@@ -707,7 +720,7 @@ describe("repo reads with branches and tips", () => {
     const save = savePayload("tasmania-laptop", Date.UTC(2026, 6, 1), {
       machineName: "Laptop Paths",
     });
-    const pushed = await request("owner", `/repos/${repo.id}/saves`, {
+    const pushed = await request("owner", `/dit/v1/repos/${repo.id}/saves`, {
       method: "POST",
       headers: { "X-Machine-Id": laptop },
       body: JSON.stringify({
@@ -721,7 +734,7 @@ describe("repo reads with branches and tips", () => {
     expect(pushed.status).toBe(200);
 
     const detail = (await (
-      await request("owner", `/repos/${repo.id}`)
+      await request("owner", `/dit/v1/repos/${repo.id}`)
     ).json()) as {
       localPath: string | null;
       localPaths: { machineId: string; machineName: string; path: string }[];
@@ -763,7 +776,7 @@ describe("repo reads with branches and tips", () => {
       }
     );
     const repo = (await created.json()) as { id: number };
-    const adopted = await request("owner", `/repos/${repo.id}/sets`, {
+    const adopted = await request("owner", `/dit/v1/repos/${repo.id}/sets`, {
       method: "POST",
       headers: { "X-Machine-Id": win },
       body: JSON.stringify({
@@ -790,7 +803,7 @@ describe("repo reads with branches and tips", () => {
     const cMain = commitPayload("cm-c1", null, [sMain]);
     await pushCommits(suite, set, "main", [cMain], "owner", win);
 
-    const res = await request("viewer", `/repos/${repo.id}`);
+    const res = await request("viewer", `/dit/v1/repos/${repo.id}`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       sets: {
@@ -833,7 +846,7 @@ describe("repo reads with branches and tips", () => {
       .set({ contentState: "stored" })
       .where(and(eq(saves.sessionId, sessionId), eq(saves.hash, sIdea.hash)));
     const afterStored = (await (
-      await request("viewer", `/repos/${repo.id}`)
+      await request("viewer", `/dit/v1/repos/${repo.id}`)
     ).json()) as typeof body;
     expect(
       afterStored.sets[0]?.branches.find((b) => b.name === "idea")
@@ -871,7 +884,7 @@ describe("repo reads with branches and tips", () => {
     requireProject();
     const trackId = await mkTrack("Rename Track");
     const repo = await mkRepo("Rename Set Repo");
-    const adopted = await request("owner", `/repos/${repo.id}/sets`, {
+    const adopted = await request("owner", `/dit/v1/repos/${repo.id}/sets`, {
       method: "POST",
       body: JSON.stringify({
         ditSetId: "set-rename-1",
@@ -899,32 +912,44 @@ describe("repo reads with branches and tips", () => {
     // Viewer refused, invalid stem refused, unknown set 404s.
     expect(
       (
-        await request("viewer", `/repos/${repo.id}/sets/set-rename-1/rename`, {
-          method: "POST",
-          body: JSON.stringify({ newFileName: "New Name.als" }),
-        })
+        await request(
+          "viewer",
+          `/dit/v1/repos/${repo.id}/sets/set-rename-1/rename`,
+          {
+            method: "POST",
+            body: JSON.stringify({ newFileName: "New Name.als" }),
+          }
+        )
       ).status
     ).toBe(403);
     expect(
       (
-        await request("editor", `/repos/${repo.id}/sets/set-rename-1/rename`, {
-          method: "POST",
-          body: JSON.stringify({ newFileName: ".als" }),
-        })
+        await request(
+          "editor",
+          `/dit/v1/repos/${repo.id}/sets/set-rename-1/rename`,
+          {
+            method: "POST",
+            body: JSON.stringify({ newFileName: ".als" }),
+          }
+        )
       ).status
     ).toBe(400);
     expect(
       (
-        await request("editor", `/repos/${repo.id}/sets/no-such-set/rename`, {
-          method: "POST",
-          body: JSON.stringify({ newFileName: "New Name.als" }),
-        })
+        await request(
+          "editor",
+          `/dit/v1/repos/${repo.id}/sets/no-such-set/rename`,
+          {
+            method: "POST",
+            body: JSON.stringify({ newFileName: "New Name.als" }),
+          }
+        )
       ).status
     ).toBe(404);
 
     const renamed = await request(
       "editor",
-      `/repos/${repo.id}/sets/set-rename-1/rename`,
+      `/dit/v1/repos/${repo.id}/sets/set-rename-1/rename`,
       {
         method: "POST",
         body: JSON.stringify({

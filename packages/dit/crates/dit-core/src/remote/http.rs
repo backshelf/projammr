@@ -1,7 +1,7 @@
 //! [`HttpRemote`]: [`super::backend::Remote`] implementation backed by an HTTP dit hub
 //! (`hub.rs` / `client.rs`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde::Serialize;
@@ -14,7 +14,7 @@ use super::fetch_objects::{
     FetchError, MAX_FETCH_BYTES, OBJECTS_MISSING_CODE, Object, missing_hashes, read_records,
 };
 use super::hub::{self, CommitItem, Held, HubRepo, Stored};
-use super::{Instance, Remote as HttpSession, RemoteError, hub_name};
+use super::{HUB_PREFIX, Instance, Remote as HttpSession, RemoteError, hub_name};
 use crate::repo::{PushSamples, RemoteBinding, Repo, RepoError, Save, Segment};
 use crate::store::{ObjectId, Store};
 
@@ -190,7 +190,7 @@ impl RemoteBackend for HttpRemote<'_> {
 
     fn fetch_objects(&self, ids: &[ObjectId]) -> Result<HashMap<ObjectId, Object>, FetchError> {
         let bytes = match self.session.post_for_bytes(
-            &format!("/repos/{}/objects/fetch", self.repo_id()),
+            &format!("{HUB_PREFIX}/repos/{}/objects/fetch", self.repo_id()),
             &FetchBody { hashes: ids },
             MAX_FETCH_BYTES,
         ) {
@@ -212,12 +212,85 @@ impl RemoteBackend for HttpRemote<'_> {
 
     fn commit_ancestry(
         &self,
-        _set_id: &str,
+        set_id: &str,
         _session_id: i64,
-        _tips: &[ObjectId],
-        _local_store: Option<&Store>,
+        tips: &[ObjectId],
+        local_store: Option<&Store>,
     ) -> Result<Option<Vec<CommitAncestryEntry>>, FetchError> {
-        Ok(None)
+        const PAGE_LIMIT: usize = 500;
+        let repo_id = self.repo_id();
+        if repo_id <= 0 || set_id.is_empty() || tips.is_empty() {
+            return Ok(None);
+        }
+
+        let mut by_hash: HashMap<ObjectId, AncestryLink> = HashMap::new();
+        let mut before: Option<i64> = None;
+        let mut seen_cursors: HashSet<i64> = HashSet::new();
+
+        loop {
+            let page = match hub::list_set_commits(
+                self.session,
+                repo_id,
+                set_id,
+                None,
+                before,
+                Some(PAGE_LIMIT),
+            ) {
+                Ok(rows) => rows,
+                Err(RemoteError::Refused { status: 404, .. }) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            let count = page.len();
+            let tail_id = page.last().map(|row| row.id);
+            for row in page {
+                let Ok(hash) = row.hash.parse::<ObjectId>() else {
+                    continue;
+                };
+                let parent = row
+                    .parent_hash
+                    .as_deref()
+                    .and_then(|raw| raw.parse::<ObjectId>().ok());
+                let merge_parent = row
+                    .merge_parent_hash
+                    .as_deref()
+                    .and_then(|raw| raw.parse::<ObjectId>().ok());
+                let save = row
+                    .save_hash
+                    .as_deref()
+                    .and_then(|raw| raw.parse::<ObjectId>().ok());
+                by_hash.entry(hash).or_insert((parent, merge_parent, save));
+            }
+
+            if ancestry_complete(&by_hash, tips, local_store) || count < PAGE_LIMIT {
+                break;
+            }
+            let Some(cursor) = tail_id else {
+                break;
+            };
+            if !seen_cursors.insert(cursor) {
+                break;
+            }
+            before = Some(cursor);
+        }
+
+        let mut out = Vec::new();
+        let mut visited: HashSet<ObjectId> = HashSet::new();
+        let mut stack: Vec<ObjectId> = tips.to_vec();
+        while let Some(id) = stack.pop() {
+            if !visited.insert(id) || local_store.is_some_and(|s| s.contains(&id)) {
+                continue;
+            }
+            if let Some(&(parent, merge_parent, save)) = by_hash.get(&id) {
+                out.push((id, save));
+                if let Some(p) = parent {
+                    stack.push(p);
+                }
+                if let Some(mp) = merge_parent {
+                    stack.push(mp);
+                }
+            }
+        }
+        Ok(Some(out))
     }
 
     fn lookup_commit(&self, selector: &CommitSelector) -> Result<RemoteCommitInfo, FetchError> {
@@ -304,4 +377,33 @@ impl RemoteBackend for HttpRemote<'_> {
         let bound = Instance::parse(&binding.instance).ok();
         binding.repo == self.repo_id() && bound.as_ref() == Some(self.session.client().instance())
     }
+}
+
+/// `(parent, merge_parent, save)` pointers indexed by commit `ObjectId`.
+type AncestryLink = (Option<ObjectId>, Option<ObjectId>, Option<ObjectId>);
+
+/// Returns `true` when every ancestor reachable from `tips` (stopping at commits
+/// already held in `local_store`) is present in `by_hash`.
+fn ancestry_complete(
+    by_hash: &HashMap<ObjectId, AncestryLink>,
+    tips: &[ObjectId],
+    local_store: Option<&Store>,
+) -> bool {
+    let mut visited: HashSet<ObjectId> = HashSet::new();
+    let mut stack: Vec<ObjectId> = tips.to_vec();
+    while let Some(id) = stack.pop() {
+        if !visited.insert(id) || local_store.is_some_and(|s| s.contains(&id)) {
+            continue;
+        }
+        let Some(&(parent, merge_parent, _)) = by_hash.get(&id) else {
+            return false;
+        };
+        if let Some(p) = parent {
+            stack.push(p);
+        }
+        if let Some(mp) = merge_parent {
+            stack.push(mp);
+        }
+    }
+    true
 }

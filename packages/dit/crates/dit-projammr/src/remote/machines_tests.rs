@@ -483,7 +483,7 @@ fn an_unregistered_machine_registers_and_the_request_goes_again() {
     let remote = remote_as(&server, &id);
 
     let answer: Value = remote
-        .post("/repos/3/sets", &json!({ "ditSetId": "a" }))
+        .post("/dit/v1/repos/3/sets", &json!({ "ditSetId": "a" }))
         .unwrap();
 
     assert_eq!(answer, json!({ "ok": true }));
@@ -495,9 +495,9 @@ fn an_unregistered_machine_registers_and_the_request_goes_again() {
     assert_eq!(
         seen,
         [
-            ("POST", "/api/repos/3/sets"),
+            ("POST", "/api/dit/v1/repos/3/sets"),
             ("PUT", register_path.as_str()),
-            ("POST", "/api/repos/3/sets"),
+            ("POST", "/api/dit/v1/repos/3/sets"),
         ]
     );
     assert_eq!(requests[1].json()["name"], json!("Studio iMac"));

@@ -79,16 +79,19 @@ impl RawResponse {
         }
     }
 
-    /// Asserts that if the hub echoed `X-Dit-Protocol-Version`, it matches `1`.
-    pub fn check_protocol_header(&self) -> Result<(), String> {
-        if let Some(version) = &self.protocol_version
-            && version.trim() != PROTOCOL_VERSION
-        {
-            return Err(format!(
+    /// Asserts that `X-Dit-Protocol-Version` equals `1`. When `require_present` is `true`
+    /// (all generic `/api/dit/v1/*` hub routes), a missing header is also rejected.
+    pub fn check_protocol_header(&self, require_present: bool) -> Result<(), String> {
+        match &self.protocol_version {
+            Some(version) if version.trim() == PROTOCOL_VERSION => Ok(()),
+            Some(version) => Err(format!(
                 "hub echoed unsupported {PROTOCOL_VERSION_HEADER}: {version:?} (expected {PROTOCOL_VERSION:?})"
-            ));
+            )),
+            None if require_present => Err(format!(
+                "hub omitted required {PROTOCOL_VERSION_HEADER} response header (expected {PROTOCOL_VERSION:?})"
+            )),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -164,6 +167,17 @@ impl HubClient {
         format!("{}{}{}", self.origin, self.api_prefix, suffix)
     }
 
+    /// URL for optional host-specific bootstrap/machine routes mounted at `/api`
+    /// outside the generic `/api/dit/v1` hub prefix (e.g. Projammr projects & machines).
+    fn host_url(&self, path: &str) -> String {
+        let suffix = if path.starts_with('/') {
+            path.to_string()
+        } else {
+            format!("/{path}")
+        };
+        format!("{}/api{}", self.origin, suffix)
+    }
+
     /// Sends a raw GET without `Authorization` (for testing 401 enforcement).
     pub fn get_unauthenticated(&self, path: &str) -> Result<RawResponse, String> {
         let response = self
@@ -173,7 +187,92 @@ impl HubClient {
             .header(DEVICE_NAME_HEADER, &self.machine_name)
             .call()
             .map_err(|err| format!("GET {path} (unauthenticated): {err}"))?;
-        read_raw(response)
+        let raw = read_raw(response)?;
+        raw.check_protocol_header(true)?;
+        Ok(raw)
+    }
+
+    /// Sends an authenticated GET with an explicit `X-Dit-Protocol-Version` header
+    /// (used to verify unsupported protocol versions are rejected with 426/400).
+    pub fn get_with_protocol_version(
+        &self,
+        path: &str,
+        version: &str,
+    ) -> Result<RawResponse, String> {
+        let response = self
+            .agent
+            .get(self.url(path))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header(PROTOCOL_VERSION_HEADER, version)
+            .header(DEVICE_NAME_HEADER, &self.machine_name)
+            .header(MACHINE_ID_HEADER, &self.machine_id)
+            .call()
+            .map_err(|err| format!("GET {path} (protocol {version}): {err}"))?;
+        let raw = read_raw(response)?;
+        raw.check_protocol_header(true)?;
+        Ok(raw)
+    }
+
+    /// GET against a host-specific `/api` route (e.g. `/me/projects`).
+    pub fn get_host(&self, path: &str) -> Result<RawResponse, String> {
+        let response = self
+            .agent
+            .get(self.host_url(path))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header(PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(DEVICE_NAME_HEADER, &self.machine_name)
+            .header(MACHINE_ID_HEADER, &self.machine_id)
+            .call()
+            .map_err(|err| format!("GET /api{path}: {err}"))?;
+        let raw = read_raw(response)?;
+        raw.check_protocol_header(false)?;
+        Ok(raw)
+    }
+
+    /// POST JSON against a host-specific `/api` route (e.g. `/projects/:id/repos`).
+    pub fn post_host_json<B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<RawResponse, String> {
+        let bytes =
+            serde_json::to_vec(body).map_err(|err| format!("serialize POST /api{path}: {err}"))?;
+        let response = self
+            .agent
+            .post(self.host_url(path))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header(PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(DEVICE_NAME_HEADER, &self.machine_name)
+            .header(MACHINE_ID_HEADER, &self.machine_id)
+            .header("Content-Type", "application/json")
+            .send(&bytes)
+            .map_err(|err| format!("POST /api{path}: {err}"))?;
+        let raw = read_raw(response)?;
+        raw.check_protocol_header(false)?;
+        Ok(raw)
+    }
+
+    /// PUT JSON against a host-specific `/api` route (e.g. `/machines/:id`).
+    pub fn put_host_json_once<B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<RawResponse, String> {
+        let bytes =
+            serde_json::to_vec(body).map_err(|err| format!("serialize PUT /api{path}: {err}"))?;
+        let response = self
+            .agent
+            .put(self.host_url(path))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header(PROTOCOL_VERSION_HEADER, PROTOCOL_VERSION)
+            .header(DEVICE_NAME_HEADER, &self.machine_name)
+            .header(MACHINE_ID_HEADER, &self.machine_id)
+            .header("Content-Type", "application/json")
+            .send(&bytes)
+            .map_err(|err| format!("PUT /api{path}: {err}"))?;
+        let raw = read_raw(response)?;
+        raw.check_protocol_header(false)?;
+        Ok(raw)
     }
 
     pub fn get(&self, path: &str) -> Result<RawResponse, String> {
@@ -247,7 +346,7 @@ impl HubClient {
             .call()
             .map_err(|err| format!("GET {path}: {err}"))?;
         let raw = read_raw(response)?;
-        raw.check_protocol_header()?;
+        raw.check_protocol_header(true)?;
         Ok(raw)
     }
 
@@ -262,7 +361,7 @@ impl HubClient {
             .call()
             .map_err(|err| format!("DELETE {path}: {err}"))?;
         let raw = read_raw(response)?;
-        raw.check_protocol_header()?;
+        raw.check_protocol_header(true)?;
         Ok(raw)
     }
 
@@ -283,7 +382,7 @@ impl HubClient {
             .send(bytes)
             .map_err(|err| format!("{method} {path}: {err}"))?;
         let raw = read_raw(response)?;
-        raw.check_protocol_header()?;
+        raw.check_protocol_header(true)?;
         Ok(raw)
     }
 
@@ -316,7 +415,7 @@ impl HubClient {
             repo_ids: Vec<i64>,
         }
         let path = format!("/machines/{}", encode_uri_component(&self.machine_id));
-        let response = self.put_json_once(
+        let response = self.put_host_json_once(
             &path,
             &Beat {
                 name: &self.machine_name,

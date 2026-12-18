@@ -85,7 +85,7 @@ async function repoRow(id: number) {
 }
 
 describe("repo history", () => {
-  describe("POST /repos/:id/saves", () => {
+  describe("POST /dit/v1/repos/:id/saves", () => {
     it("records a save on a branch it creates and stamps the repo", async () => {
       requireProject();
       const set = await adoptNewSet(suite, "Save records");
@@ -356,7 +356,7 @@ describe("repo history", () => {
       const set = await adoptNewSet(suite, "Save access");
       await expectAccess(
         "POST",
-        `/repos/${set.repoId}/saves`,
+        `/dit/v1/repos/${set.repoId}/saves`,
         { viewer: 403, editor: 200 },
         {
           ditSetId: set.ditSetId,
@@ -390,7 +390,7 @@ describe("repo history", () => {
     return (await res.json()).history.timeInSet;
   };
 
-  describe("POST /repos/:id/segments", () => {
+  describe("POST /dit/v1/repos/:id/segments", () => {
     it("records spans, creates a branch on first mention and answers the count", async () => {
       requireProject();
       const set = await adoptNewSet(suite, "Segments record");
@@ -513,7 +513,7 @@ describe("repo history", () => {
       const set = await adoptNewSet(suite, "Segments unadopted");
       const res = await suite.request(
         "owner",
-        `/repos/${set.repoId}/segments`,
+        `/dit/v1/repos/${set.repoId}/segments`,
         {
           method: "POST",
           body: JSON.stringify({
@@ -530,7 +530,7 @@ describe("repo history", () => {
       const set = await adoptNewSet(suite, "Segments access");
       await expectAccess(
         "POST",
-        `/repos/${set.repoId}/segments`,
+        `/dit/v1/repos/${set.repoId}/segments`,
         { viewer: 403, editor: 200 },
         {
           ditSetId: set.ditSetId,
@@ -684,7 +684,7 @@ describe("repo history", () => {
     });
   });
 
-  describe("POST /repos/:id/commits", () => {
+  describe("POST /dit/v1/repos/:id/commits", () => {
     it("stores the content of the saves it covers, links their objects and moves the branch head", async () => {
       requireProject();
       const set = await adoptNewSet(suite, "Commit stores");
@@ -1403,7 +1403,7 @@ describe("repo history", () => {
 
       await expectAccess(
         "POST",
-        `/repos/${set.repoId}/commits`,
+        `/dit/v1/repos/${set.repoId}/commits`,
         { viewer: 403, editor: 201 },
         {
           ditSetId: set.ditSetId,
@@ -2282,7 +2282,7 @@ describe("lineage objects and the commit read", () => {
       .from(commits)
       .where(eq(commits.hash, commit.hash));
 
-    const res = await request("viewer", `/commits/${row!.id}`);
+    const res = await request("viewer", `/dit/v1/commits/${row!.id}`);
 
     const repo = await repoRow(set.repoId);
     expect(res.status).toBe(200);
@@ -2303,7 +2303,7 @@ describe("lineage objects and the commit read", () => {
       sessionId: set.sessionId,
       sessionName: expect.any(String),
     });
-    await expectAccess("GET", `/commits/${row!.id}`, {
+    await expectAccess("GET", `/dit/v1/commits/${row!.id}`, {
       viewer: 200,
       editor: 200,
       owner: 200,
@@ -2334,7 +2334,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
     ) =>
       request(
         role,
-        `/repos/${set.repoId}/sets/${set.ditSetId}/branches/${encodeURIComponent(branch)}`,
+        `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/${encodeURIComponent(branch)}`,
         {
           method: "PATCH",
           body: JSON.stringify({ name }),
@@ -2425,7 +2425,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
       (
         await request(
           "viewer",
-          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
+          `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
           { method: "DELETE" }
         )
       ).status
@@ -2434,7 +2434,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
       (
         await request(
           "editor",
-          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/main`,
+          `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/main`,
           { method: "DELETE" }
         )
       ).status
@@ -2443,7 +2443,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
       (
         await request(
           "editor",
-          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/Main`,
+          `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/Main`,
           { method: "DELETE" }
         )
       ).status
@@ -2452,7 +2452,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
       (
         await request(
           "editor",
-          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/nope`,
+          `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/nope`,
           { method: "DELETE" }
         )
       ).status
@@ -2461,7 +2461,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
     // Soft-delete `experiment`.
     const del = await request(
       "editor",
-      `/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
+      `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
       { method: "DELETE" }
     );
     expect(del.status).toBe(204);
@@ -2471,7 +2471,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
       (
         await request(
           "editor",
-          `/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
+          `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/experiment`,
           { method: "DELETE" }
         )
       ).status
@@ -2498,7 +2498,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
     // Historical commit is still directly readable by id, and session timeInSet preserves its segments.
     const commitRead = await request(
       "viewer",
-      `/commits/${preservedCommits[0]!.id}`
+      `/dit/v1/commits/${preservedCommits[0]!.id}`
     );
     expect(commitRead.status).toBe(200);
     const sessionDetail = await (
@@ -2535,7 +2535,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
       ).json()
     ).toEqual([]);
     const repoDetail = await (
-      await request("viewer", `/repos/${set.repoId}`)
+      await request("viewer", `/dit/v1/repos/${set.repoId}`)
     ).json();
     expect(repoDetail.sets[0].currentBranch).toBe("main");
     expect(
@@ -2672,7 +2672,7 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
     // Soft-delete `feature` -> skipped cleanly.
     const del = await request(
       "editor",
-      `/repos/${set.repoId}/sets/${set.ditSetId}/branches/feature`,
+      `/dit/v1/repos/${set.repoId}/sets/${set.ditSetId}/branches/feature`,
       { method: "DELETE" }
     );
     expect(del.status).toBe(204);

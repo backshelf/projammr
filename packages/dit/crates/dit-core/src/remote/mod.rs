@@ -68,8 +68,8 @@ pub use backend::{
     RemoteCommitInfo, RemoteRepoInfo, RemoteSetInfo,
 };
 pub use client::{
-    Client, HTTPS_DOCS_URL, Instance, RefusalHandler, Remote, Token, download_timeout, hub_name,
-    upload_timeout,
+    Client, HTTPS_DOCS_URL, HUB_PREFIX, Instance, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER,
+    RefusalHandler, Remote, Token, download_timeout, hub_name, upload_timeout,
 };
 #[cfg(feature = "store")]
 pub use fetch_objects::{FetchError, Object};
@@ -89,8 +89,9 @@ pub fn tls_provider() -> rustls::crypto::CryptoProvider {
 #[cfg(feature = "store")]
 pub use hub::{
     AdoptedSet, CommitItem, CommitSave, Held, HubBranchTip, HubCommitRecord, HubRenamedBranch,
-    HubRenamedSet, HubRepoBranch, RepoWithSets, Stored, delete_branch, encode_uri_component,
-    get_commit, rename_branch, rename_set, repo as get_repo,
+    HubRenamedSet, HubRepoBranch, HubSetBranch, HubSetCommit, RepoWithSets, Stored, delete_branch,
+    encode_uri_component, get_commit, list_set_branches, list_set_commits, rename_branch,
+    rename_set, repo as get_repo,
 };
 pub use multipart::MultipartError;
 #[cfg(feature = "store")]

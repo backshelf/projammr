@@ -377,7 +377,7 @@ fn a_folder_is_brought_in_and_the_summary_goes_back_to_the_oldest_save() {
     assert_eq!(hub.adopts[1].session, None);
     assert_eq!(hub.adopts[1].track, Some(501), "a new track, made first");
     assert_eq!(hub.tracks, 1, "two sets sent to one new track share it");
-    assert!(hub.count("/repos/1/commits") >= 1);
+    assert!(hub.count("/dit/v1/repos/1/commits") >= 1);
     assert!(hub.held() > 0);
 
     let repo = Repo::open(&dir, &registry()).unwrap();
@@ -553,7 +553,11 @@ fn pausing_in_the_middle_of_a_push_resumes_without_sending_what_the_hub_holds() 
     assert!(matches!(result, Err(BackfillError::Paused)), "{result:?}");
     let (held_at_pause, packs_at_pause) = {
         let hub = world.hub.lock().unwrap();
-        assert_eq!(hub.count("/repos/1/commits"), 0, "paused before any commit");
+        assert_eq!(
+            hub.count("/dit/v1/repos/1/commits"),
+            0,
+            "paused before any commit"
+        );
         (hub.held(), hub.packs)
     };
     assert!(packs_at_pause >= 1);
@@ -595,7 +599,7 @@ fn pausing_in_the_middle_of_a_push_resumes_without_sending_what_the_hub_holds() 
         hub.objects.values().filter(|times| **times > 1).count()
     );
     assert!(hub.held() >= checked.objects.len());
-    assert!(hub.count("/repos/1/commits") >= 1);
+    assert!(hub.count("/dit/v1/repos/1/commits") >= 1);
     assert_eq!(world.state_of(&dir), FolderState::Done);
 }
 

@@ -161,6 +161,7 @@ const ERROR_DESCRIPTIONS: Record<number, string> = {
   413: "Payload too large",
   415: "Unsupported media type",
   422: "Request could not be processed",
+  426: "Upgrade required",
   429: "Too many requests",
   500: "Internal server error",
 };

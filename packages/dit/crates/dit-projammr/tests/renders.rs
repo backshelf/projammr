@@ -38,9 +38,9 @@ fn skip() -> bool {
 fn hub() -> MockServer {
     MockServer::route(|request: &Recorded| {
         let body = match request.path_only() {
-            "/api/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
-            "/api/repos/3/saves" => json!({"saved": 1}),
-            "/api/repos/3/segments" => json!({"recorded": 0}),
+            "/api/dit/v1/repos/3/sets" => json!({"ditSetId": "x", "sessionId": 11}),
+            "/api/dit/v1/repos/3/saves" => json!({"saved": 1}),
+            "/api/dit/v1/repos/3/segments" => json!({"recorded": 0}),
             path if path.starts_with("/api/machines/") => {
                 json!({"id": "m", "name": "Studio", "online": true, "openSessionId": null})
             }

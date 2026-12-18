@@ -567,7 +567,7 @@ fn http_remote_implements_remote_trait_for_inspect_missing_branch_ops_and_lookup
     let missing_id = ObjectId::of(ObjectKind::Blob, b"missing blob");
 
     let server = MockServer::start(vec![
-        // 1. inspect() -> GET /api/repos/7
+        // 1. inspect() -> GET /api/dit/v1/repos/7
         (
             200,
             json!({
@@ -591,7 +591,7 @@ fn http_remote_implements_remote_trait_for_inspect_missing_branch_ops_and_lookup
             })
             .to_string(),
         ),
-        // 2. missing_objects() -> POST /api/repos/7/objects/missing
+        // 2. missing_objects() -> POST /api/dit/v1/repos/7/objects/missing
         (
             200,
             json!({
@@ -600,9 +600,9 @@ fn http_remote_implements_remote_trait_for_inspect_missing_branch_ops_and_lookup
             })
             .to_string(),
         ),
-        // 3. upload_limit() -> GET /api/uploads/limits
+        // 3. upload_limit() -> GET /api/dit/v1/limits
         (200, json!({ "maxBytes": 67108864 }).to_string()),
-        // 4. set_push_samples(true) -> PATCH /api/repos/7
+        // 4. set_push_samples(true) -> PATCH /api/dit/v1/repos/7
         (
             200,
             json!({
@@ -615,14 +615,14 @@ fn http_remote_implements_remote_trait_for_inspect_missing_branch_ops_and_lookup
             })
             .to_string(),
         ),
-        // 5. rename_branch -> PATCH /api/repos/7/sets/set123/branches/alt
+        // 5. rename_branch -> PATCH /api/dit/v1/repos/7/sets/set123/branches/alt
         (
             200,
             json!({ "id": 1, "name": "v2", "headCommitHash": null }).to_string(),
         ),
-        // 6. delete_branch -> DELETE /api/repos/7/sets/set123/branches/v2
+        // 6. delete_branch -> DELETE /api/dit/v1/repos/7/sets/set123/branches/v2
         (204, String::new()),
-        // 7. lookup_commit(HubId(99)) -> GET /api/commits/99
+        // 7. lookup_commit(HubId(99)) -> GET /api/dit/v1/commits/99
         (
             200,
             json!({

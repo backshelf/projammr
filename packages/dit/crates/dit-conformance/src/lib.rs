@@ -28,8 +28,8 @@ pub struct Cli {
     #[arg(long = "token-file", value_name = "PATH")]
     pub token_file: PathBuf,
 
-    /// API base prefix on the hub (default `/api`; use `/api/dit/v1` for v1 hubs).
-    #[arg(long = "api-prefix", default_value = "/api")]
+    /// API base prefix on the hub (default `/api/dit/v1`).
+    #[arg(long = "api-prefix", default_value = "/api/dit/v1")]
     pub api_prefix: String,
 
     /// Existing hub project ID to create the conformance repository in (optional).

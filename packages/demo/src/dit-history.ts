@@ -166,7 +166,7 @@ export function planPush(
   return { saves: pushed, commits, segments };
 }
 
-/** The request body of `POST /repos/:id/saves` is cut into runs of this many. */
+/** The request body of `POST /dit/v1/repos/:id/saves` is cut into runs of this many. */
 const SAVES_PER_PUSH = 200;
 
 /**
@@ -186,7 +186,7 @@ export async function pushHistory(
   const headers = { "X-Machine-Id": machineId };
 
   const { missing } = must(
-    await api.POST("/api/repos/{id}/objects/missing", {
+    await api.POST("/api/dit/v1/repos/{id}/objects/missing", {
       params,
       body: { hashes: set.objects },
     }),
@@ -196,7 +196,7 @@ export async function pushHistory(
     const wanted = new Set(missing);
     const pack = packOf(...set.records.filter((r) => wanted.has(r.hash)));
     must(
-      await api.POST("/api/repos/{id}/objects", {
+      await api.POST("/api/dit/v1/repos/{id}/objects", {
         params,
         body: pack as unknown as string,
         bodySerializer: () => pack,
@@ -208,7 +208,7 @@ export async function pushHistory(
 
   for (let i = 0; i < plan.saves.length; i += SAVES_PER_PUSH) {
     must(
-      await api.POST("/api/repos/{id}/saves", {
+      await api.POST("/api/dit/v1/repos/{id}/saves", {
         params,
         headers,
         body: {
@@ -221,7 +221,7 @@ export async function pushHistory(
     );
   }
   must(
-    await api.POST("/api/repos/{id}/commits", {
+    await api.POST("/api/dit/v1/repos/{id}/commits", {
       params,
       headers,
       body: { ditSetId, branch: "main", commits: plan.commits },
@@ -229,7 +229,7 @@ export async function pushHistory(
     "commits"
   );
   must(
-    await api.POST("/api/repos/{id}/segments", {
+    await api.POST("/api/dit/v1/repos/{id}/segments", {
       params,
       headers,
       body: { ditSetId, segments: plan.segments },

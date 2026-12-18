@@ -140784,193 +140784,6 @@
         ]
       }
     },
-    "/api/commits/{id}": {
-      "get": {
-        "operationId": "getApiCommitsById",
-        "tags": [
-          "Repos"
-        ],
-        "summary": "A commit's own record",
-        "description": "A commit's own record: its hash and its parent's, the hash of the save it names, its message, kind and time, the branch it is on, and the repo, project, set and session it belongs to. `ditSetId` is the set's identity in dit, null when the session has none.",
-        "responses": {
-          "200": {
-            "description": "The commit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "hash": {
-                      "type": "string"
-                    },
-                    "parentHash": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "mergeParentHash": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "saveHash": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "user",
-                        "checkpoint"
-                      ]
-                    },
-                    "committedAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "branch": {
-                      "type": "string"
-                    },
-                    "ditSetId": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "repoId": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "repoName": {
-                      "type": "string"
-                    },
-                    "projectId": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "sessionId": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "sessionName": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "hash",
-                    "parentHash",
-                    "mergeParentHash",
-                    "saveHash",
-                    "message",
-                    "kind",
-                    "committedAt",
-                    "branch",
-                    "ditSetId",
-                    "repoId",
-                    "repoName",
-                    "projectId",
-                    "sessionId",
-                    "sessionName"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d+$"
-            },
-            "required": true
-          }
-        ]
-      }
-    },
     "/api/commits/{id}/set": {
       "get": {
         "operationId": "getApiCommitsByIdSet",
@@ -141499,13 +141312,281 @@
         ]
       }
     },
-    "/api/repos/{id}": {
+    "/api/repos/{id}/archive": {
       "get": {
-        "operationId": "getApiReposById",
+        "operationId": "getApiReposByIdArchive",
         "tags": [
           "Repos"
         ],
-        "summary": "Get a repo with its adopted sets",
+        "summary": "Download a repository as a zip",
+        "description": "Download a repository as a zip. It is in the project folder's layout: every set at the tip of its `main` branch, every sample the hub holds at its path under `Samples/`, and `MANIFEST.txt` last. A set is rebuilt when its turn comes, one in memory at a time, so a set that cannot be rebuilt ends the response as a failed download. 409 when no set has a `main` commit yet or a tip's content is not stored.",
+        "responses": {
+          "200": {
+            "description": "The zip",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/dit/v1/limits": {
+      "get": {
+        "operationId": "getApiDitV1Limits",
+        "tags": [
+          "Dit Hub"
+        ],
+        "summary": "Get dit hub protocol capabilities and pack upload limits",
+        "description": "Get dit hub protocol capabilities and pack upload limits. Clients split object packs to stay within `maxBytes`.",
+        "responses": {
+          "200": {
+            "description": "Dit hub limits and protocol version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "protocolVersion": {
+                      "type": "number",
+                      "const": 1
+                    },
+                    "maxBytes": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "pushSamplesEverywhere": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "protocolVersion",
+                    "maxBytes",
+                    "pushSamplesEverywhere"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dit/v1/repos/{id}": {
+      "get": {
+        "operationId": "getApiDitV1ReposById",
+        "tags": [
+          "Dit Hub"
+        ],
+        "summary": "Get a repo with its adopted sets and active branches",
         "responses": {
           "200": {
             "description": "The repo",
@@ -141746,6 +141827,10 @@
                         "sharedBytes"
                       ],
                       "additionalProperties": false
+                    },
+                    "protocolVersion": {
+                      "type": "number",
+                      "const": 1
                     }
                   },
                   "required": [
@@ -141762,7 +141847,8 @@
                     "localPaths",
                     "sets",
                     "pushSamplesForced",
-                    "storage"
+                    "storage",
+                    "protocolVersion"
                   ],
                   "additionalProperties": false
                 }
@@ -141771,6 +141857,38 @@
           },
           "400": {
             "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -141832,6 +141950,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -141847,9 +141997,9 @@
         ]
       },
       "patch": {
-        "operationId": "patchApiReposById",
+        "operationId": "patchApiDitV1ReposById",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Change a repo's push-samples switch",
         "description": "Change a repo's push-samples switch. Editors only. While the instance pushes samples from every repository the switch is locked on and turning it off is refused with 409. Answers the repo.",
@@ -142093,6 +142243,10 @@
                         "sharedBytes"
                       ],
                       "additionalProperties": false
+                    },
+                    "protocolVersion": {
+                      "type": "number",
+                      "const": 1
                     }
                   },
                   "required": [
@@ -142109,7 +142263,8 @@
                     "localPaths",
                     "sets",
                     "pushSamplesForced",
-                    "storage"
+                    "storage",
+                    "protocolVersion"
                   ],
                   "additionalProperties": false
                 }
@@ -142118,6 +142273,38 @@
           },
           "400": {
             "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -142243,6 +142430,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -142276,11 +142495,11 @@
         }
       }
     },
-    "/api/repos/{id}/sets": {
+    "/api/dit/v1/repos/{id}/sets": {
       "post": {
-        "operationId": "postApiReposByIdSets",
+        "operationId": "postApiDitV1ReposByIdSets",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Adopt a set into a repo",
         "description": "Adopt a set into a repo. Links the named session of the project, or creates one named after the file on the named track, and logs its creation unless `quiet` is true. A set already adopted answers with its session.",
@@ -142367,6 +142586,38 @@
               }
             }
           },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "403": {
             "description": "Insufficient project role",
             "content": {
@@ -142433,6 +142684,38 @@
           },
           "409": {
             "description": "Conflict with the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Upgrade required",
             "content": {
               "application/json": {
                 "schema": {
@@ -142523,14 +142806,14 @@
         }
       }
     },
-    "/api/repos/{id}/sets/{setId}/rename": {
+    "/api/dit/v1/repos/{id}/sets/{setId}/rename": {
       "post": {
-        "operationId": "postApiReposByIdSetsBySetIdRename",
+        "operationId": "postApiDitV1ReposByIdSetsBySetIdRename",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
-        "summary": "Rename an adopted set's session while preserving its lineage and track link",
-        "description": "Rename an adopted set's session while preserving its lineage and track link. Updates the session name to the file stem of `newFileName`, optionally updates `localFilepath`, and clears `missingAt`.",
+        "summary": "Rename an adopted set while preserving its lineage and track link",
+        "description": "Rename an adopted set while preserving its lineage and track link. Updates the set name to the file stem of `newFileName`, optionally updates `localFilepath`, and clears `missingAt`.",
         "responses": {
           "200": {
             "description": "Set renamed",
@@ -142570,6 +142853,38 @@
           },
           "400": {
             "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -142663,6 +142978,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -142710,173 +143057,11 @@
         }
       }
     },
-    "/api/repos/{id}/archive": {
-      "get": {
-        "operationId": "getApiReposByIdArchive",
-        "tags": [
-          "Repos"
-        ],
-        "summary": "Download a repository as a zip",
-        "description": "Download a repository as a zip. It is in the project folder's layout: every set at the tip of its `main` branch, every sample the hub holds at its path under `Samples/`, and `MANIFEST.txt` last. A set is rebuilt when its turn comes, one in memory at a time, so a set that cannot be rebuilt ends the response as a failed download. 409 when no set has a `main` commit yet or a tip's content is not stored.",
-        "responses": {
-          "200": {
-            "description": "The zip",
-            "content": {
-              "application/zip": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict with the current state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    },
-                    "details": {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "additionalProperties": {}
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d+$"
-            },
-            "required": true
-          }
-        ]
-      }
-    },
-    "/api/repos/{id}/saves": {
+    "/api/dit/v1/repos/{id}/saves": {
       "post": {
-        "operationId": "postApiReposByIdSaves",
+        "operationId": "postApiDitV1ReposByIdSaves",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Record the saves dit made on a branch of a set",
         "description": "Record the saves dit made on a branch of a set. A save already recorded has its metadata refreshed; a save recorded at the same time without content is given the content. The first mention of a branch creates it. The `X-Machine-Id` header names the pushing machine, which a save naming that machine's name takes as its own: a 409 `machine_not_registered` when no machine holds the id, a 401 when it was removed.",
@@ -143032,6 +143217,38 @@
           },
           "409": {
             "description": "Conflict with the current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Upgrade required",
             "content": {
               "application/json": {
                 "schema": {
@@ -143483,11 +143700,11 @@
         }
       }
     },
-    "/api/repos/{id}/segments": {
+    "/api/dit/v1/repos/{id}/segments": {
       "post": {
-        "operationId": "postApiReposByIdSegments",
+        "operationId": "postApiDitV1ReposByIdSegments",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Record the spans of time a set was open",
         "description": "Record the spans of time a set was open. A span pushed again keeps its start and takes the later of its ends, so a re-push counts once. The `X-Machine-Id` header names the pushing machine, as for saves.",
@@ -143672,6 +143889,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -143752,11 +144001,11 @@
         }
       }
     },
-    "/api/repos/{id}/commits": {
+    "/api/dit/v1/repos/{id}/commits": {
       "post": {
-        "operationId": "postApiReposByIdCommits",
+        "operationId": "postApiDitV1ReposByIdCommits",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Record commits on a branch of a set, in order",
         "description": "Record commits on a branch of a set, in order. Each continues the branch head, names saves already recorded and objects the repo holds, and marks those saves' content stored. A commit the repo already has changes nothing. The `X-Machine-Id` header names the pushing machine, as for saves.",
@@ -143962,6 +144211,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -144098,11 +144379,968 @@
         }
       }
     },
-    "/api/repos/{id}/sets/{setId}/branches/{branch}": {
-      "patch": {
-        "operationId": "patchApiReposByIdSetsBySetIdBranchesByBranch",
+    "/api/dit/v1/repos/{id}/sets/{setId}/branches": {
+      "get": {
+        "operationId": "getApiDitV1ReposByIdSetsBySetIdBranches",
         "tags": [
-          "Repos"
+          "Dit Hub"
+        ],
+        "summary": "List active branches of an adopted set, each with its head commit hash, current flag, and commit and save stats",
+        "responses": {
+          "200": {
+            "description": "Branches fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "headCommitHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "isCurrent": {
+                        "type": "boolean"
+                      },
+                      "lastCommitAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lastSaveAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "commitCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "saveCount": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "headCommitHash",
+                      "isCurrent",
+                      "lastCommitAt",
+                      "lastSaveAt",
+                      "commitCount",
+                      "saveCount"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "setId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/api/dit/v1/repos/{id}/sets/{setId}/commits": {
+      "get": {
+        "operationId": "getApiDitV1ReposByIdSetsBySetIdCommits",
+        "tags": [
+          "Dit Hub"
+        ],
+        "summary": "List commits of an adopted set across active branches, newest first",
+        "description": "List commits of an adopted set across active branches, newest first. Supports optional `branch` filtering, `before` cursor pagination, and `limit` up to 500.",
+        "responses": {
+          "200": {
+            "description": "Commits fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "hash": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "user",
+                          "checkpoint"
+                        ]
+                      },
+                      "committedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "machineName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "machineId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "authorId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "branch": {
+                        "type": "string"
+                      },
+                      "parentHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "mergeParentHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "saveHash": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "authorName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "samplesReferenced": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "samplesHeld": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "timeInSet": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "saves": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            "createdAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "updatedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "sessionId": {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            "projectId": {
+                              "type": "integer",
+                              "minimum": -2147483648,
+                              "maximum": 2147483647
+                            },
+                            "fileUpdatedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "fingerprint": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "machineName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "machineId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "scan",
+                                "backup",
+                                "app",
+                                "dit"
+                              ]
+                            },
+                            "meta": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "tempo": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "timeSignature": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 16
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "rootNote": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "scale": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "tracksCount": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -2147483648,
+                                          "maximum": 2147483647
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "scenesCount": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -2147483648,
+                                          "maximum": 2147483647
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "dawVersion": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "structure": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "tracks": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "kind": {
+                                                    "default": "other",
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "audio",
+                                                      "midi",
+                                                      "return",
+                                                      "group",
+                                                      "master",
+                                                      "other"
+                                                    ]
+                                                  },
+                                                  "name": {
+                                                    "type": "string"
+                                                  },
+                                                  "devices": {
+                                                    "type": "array",
+                                                    "items": {
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "id": {
+                                                    "type": "number"
+                                                  },
+                                                  "groupId": {
+                                                    "type": "number"
+                                                  },
+                                                  "color": {
+                                                    "type": "string",
+                                                    "pattern": "^#[0-9a-f]{6}$"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "name",
+                                                  "devices"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "clips": {
+                                              "type": "object",
+                                              "properties": {
+                                                "audio": {
+                                                  "type": "number"
+                                                },
+                                                "midi": {
+                                                  "type": "number"
+                                                }
+                                              },
+                                              "required": [
+                                                "audio",
+                                                "midi"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            "scenes": {
+                                              "type": "number"
+                                            },
+                                            "plugins": {
+                                              "type": "object",
+                                              "propertyNames": {
+                                                "type": "string"
+                                              },
+                                              "additionalProperties": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "host": {
+                                                    "type": "string",
+                                                    "pattern": "^[a-z0-9][a-z0-9-]{0,15}$"
+                                                  },
+                                                  "manufacturer": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "host"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "truncated": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "tracks"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "samplePaths": {
+                                      "anyOf": [
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "samples": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "path": {
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "project",
+                                              "outside",
+                                              "library"
+                                            ]
+                                          },
+                                          "relative": {
+                                            "type": "string"
+                                          },
+                                          "object": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "pattern": "^[0-9a-f]{64}$"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "size": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "path",
+                                          "kind",
+                                          "object",
+                                          "size"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "blobDigests": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "tempo",
+                                    "timeSignature",
+                                    "rootNote",
+                                    "scale",
+                                    "tracksCount",
+                                    "scenesCount",
+                                    "dawVersion",
+                                    "structure",
+                                    "samplePaths"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "hash": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "xmlHash": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "tree": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "side": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "raw": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "viewOnly": {
+                              "type": "boolean"
+                            },
+                            "unreadable": {
+                              "type": "boolean"
+                            },
+                            "contentState": {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "stored",
+                                "pruned"
+                              ]
+                            },
+                            "branchId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -2147483648,
+                                  "maximum": 2147483647
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "createdAt",
+                            "updatedAt",
+                            "sessionId",
+                            "projectId",
+                            "fileUpdatedAt",
+                            "fingerprint",
+                            "machineName",
+                            "machineId",
+                            "source",
+                            "meta",
+                            "hash",
+                            "xmlHash",
+                            "tree",
+                            "side",
+                            "raw",
+                            "viewOnly",
+                            "unreadable",
+                            "contentState",
+                            "branchId"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "hash",
+                      "message",
+                      "kind",
+                      "committedAt",
+                      "machineName",
+                      "machineId",
+                      "authorId",
+                      "branch",
+                      "parentHash",
+                      "mergeParentHash",
+                      "saveHash",
+                      "authorName",
+                      "samplesReferenced",
+                      "samplesHeld",
+                      "timeInSet",
+                      "saves"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "setId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ]
+      }
+    },
+    "/api/dit/v1/repos/{id}/sets/{setId}/branches/{branch}": {
+      "patch": {
+        "operationId": "patchApiDitV1ReposByIdSetsBySetIdBranchesByBranch",
+        "tags": [
+          "Dit Hub"
         ],
         "summary": "Rename an active branch of an adopted set",
         "description": "Rename an active branch of an adopted set. Refuses `main` or invalid branch names with 400, active-name collisions with 409, and missing sets or branches with 404.",
@@ -144141,6 +145379,38 @@
           },
           "400": {
             "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -144266,6 +145536,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -144317,9 +145619,9 @@
         }
       },
       "delete": {
-        "operationId": "deleteApiReposByIdSetsBySetIdBranchesByBranch",
+        "operationId": "deleteApiDitV1ReposByIdSetsBySetIdBranchesByBranch",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Soft-delete an active branch of an adopted set",
         "description": "Soft-delete an active branch of an adopted set. Refuses `main` with 400. Preserves all commits, saves and time segments, and recalculates `currentBranchId` when the deleted branch was current.",
@@ -144329,6 +145631,38 @@
           },
           "400": {
             "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -144422,6 +145756,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -144455,11 +145821,11 @@
         ]
       }
     },
-    "/api/repos/{id}/objects/missing": {
+    "/api/dit/v1/repos/{id}/objects/missing": {
       "post": {
-        "operationId": "postApiReposByIdObjectsMissing",
+        "operationId": "postApiDitV1ReposByIdObjectsMissing",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Ask which objects to upload",
         "description": "Ask which objects to upload. `missing` is the given hashes the repo holds no object for, in the order asked and without repeats. An object another repo holds is claimed instead — linked into this repo with no upload, and listed in `claimed` — when that repo's project is one the caller is a member of; held only by a project the caller is not in, it stays missing.",
@@ -144525,6 +145891,38 @@
               }
             }
           },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "403": {
             "description": "Insufficient project role",
             "content": {
@@ -144559,6 +145957,38 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Upgrade required",
             "content": {
               "application/json": {
                 "schema": {
@@ -144626,11 +146056,11 @@
         }
       }
     },
-    "/api/repos/{id}/objects": {
+    "/api/dit/v1/repos/{id}/objects": {
       "post": {
-        "operationId": "postApiReposByIdObjects",
+        "operationId": "postApiDitV1ReposByIdObjects",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Upload a pack of objects into the repo",
         "description": "Upload a pack of objects into the repo. The body is a run of records, `[id 32][kind u8][length u32 LE][zstd frame]`. The frame is the object's file in dit's store: it decompresses to the kind byte and the body, and id is the SHA-256 of those bytes. Records are verified as they arrive and taken into the repo in groups, and a record that fails ends the pack with the records before it kept: a frame or body over 64 MiB is a 413, an unknown kind, a frame that is not exactly one zstd frame, a frame whose first byte is not the header's kind, a hash that does not match or a body that ends inside a record a 400, and a storage cap the 413 `storage_limit`. The body must declare its `Content-Length` (a 411 without one), and a pack over the instance's upload limit is refused before a byte is read with a 413 `pack_too_large`.",
@@ -144675,6 +146105,38 @@
           },
           "400": {
             "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -144832,6 +146294,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -144847,11 +146341,11 @@
         ]
       }
     },
-    "/api/repos/{id}/objects/fetch": {
+    "/api/dit/v1/repos/{id}/objects/fetch": {
       "post": {
-        "operationId": "postApiReposByIdObjectsFetch",
+        "operationId": "postApiDitV1ReposByIdObjectsFetch",
         "tags": [
-          "Repos"
+          "Dit Hub"
         ],
         "summary": "Fetch held objects as pack records",
         "description": "Fetch held objects as pack records. The records are in the layout the upload reads: `[id 32][kind u8][length u32 LE][zstd frame]`, one record per hash, in the order asked and without repeats. When the repo does not hold every hash, nothing is streamed: the answer is a 409 with code `objects_missing` and every missing hash, in the order asked, in `details.hashes`. A viewer of the repo's project may fetch; a stranger gets a 404.",
@@ -144861,6 +146355,38 @@
           },
           "400": {
             "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -144986,6 +146512,38 @@
                 }
               }
             }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -145022,6 +146580,257 @@
             }
           }
         }
+      }
+    },
+    "/api/dit/v1/commits/{id}": {
+      "get": {
+        "operationId": "getApiDitV1CommitsById",
+        "tags": [
+          "Dit Hub"
+        ],
+        "summary": "A commit's own record",
+        "description": "A commit's own record: its hash and its parent's, the hash of the save it names, its message, kind and time, the branch it is on, and the repo, project, set and session it belongs to. `ditSetId` is the set's identity in dit, null when the session has none.",
+        "responses": {
+          "200": {
+            "description": "The commit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "hash": {
+                      "type": "string"
+                    },
+                    "parentHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mergeParentHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "saveHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "checkpoint"
+                      ]
+                    },
+                    "committedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "branch": {
+                      "type": "string"
+                    },
+                    "ditSetId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "repoId": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "repoName": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "sessionId": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "sessionName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "hash",
+                    "parentHash",
+                    "mergeParentHash",
+                    "saveHash",
+                    "message",
+                    "kind",
+                    "committedAt",
+                    "branch",
+                    "ditSetId",
+                    "repoId",
+                    "repoName",
+                    "projectId",
+                    "sessionId",
+                    "sessionName"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Upgrade required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+$"
+            },
+            "required": true
+          }
+        ]
       }
     },
     "/api/machines": {

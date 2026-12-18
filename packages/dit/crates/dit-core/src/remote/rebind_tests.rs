@@ -121,9 +121,9 @@ fn a_rebind_moves_the_config_and_the_set_records_and_the_next_push_goes_to_the_n
     assert_eq!(
         paths,
         [
-            "GET /api/repos/3",
-            "GET /api/repos/3",
-            "POST /api/repos/3/saves"
+            "GET /api/dit/v1/repos/3",
+            "GET /api/dit/v1/repos/3",
+            "POST /api/dit/v1/repos/3/saves"
         ]
     );
     assert_eq!(report.bound, None);

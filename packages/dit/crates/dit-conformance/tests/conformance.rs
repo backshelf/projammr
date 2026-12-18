@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 struct Faults {
     /// Echo an unsupported `X-Dit-Protocol-Version` response header.
     bad_protocol_version: bool,
-    /// Allow unauthenticated `GET /api/uploads/limits`.
+    /// Allow unauthenticated `GET /api/dit/v1/limits`.
     skip_auth_check: bool,
     /// Corrupt one byte of a fetched object pack.
     corrupt_fetch_pack: bool,
@@ -277,6 +277,7 @@ fn write_response(stream: &mut TcpStream, resp: &HttpResponse) -> std::io::Resul
         404 => "Not Found",
         409 => "Conflict",
         413 => "Payload Too Large",
+        426 => "Upgrade Required",
         _ => "Status",
     };
     write!(
@@ -300,35 +301,53 @@ fn dispatch(st: &mut HubState, req: &HttpRequest) -> HttpResponse {
         "1"
     };
 
+    let path_only = req.path.split('?').next().unwrap_or(&req.path);
+    let is_v1 = path_only.starts_with("/api/dit/v1/");
+
+    if is_v1
+        && let Some(req_ver) = req.headers.get("x-dit-protocol-version")
+        && req_ver.trim() != "1"
+    {
+        return HttpResponse::error(
+            426,
+            "Unsupported protocol version",
+            Some("unsupported_protocol_version"),
+            Some(json!({ "supported": [1] })),
+            version,
+        );
+    }
+
     let expected_auth = format!("Bearer {}", st.expected_token);
     let authed = req.headers.get("authorization").map(String::as_str) == Some(&expected_auth);
     if !authed && !st.faults.skip_auth_check {
         return HttpResponse::error(401, "Not signed in", None, None, version);
     }
 
-    let path_only = req.path.split('?').next().unwrap_or(&req.path);
-    let stripped = path_only.strip_prefix("/api").unwrap_or(path_only);
+    let stripped = if is_v1 {
+        path_only.strip_prefix("/api/dit/v1").unwrap_or(path_only)
+    } else {
+        path_only.strip_prefix("/api").unwrap_or(path_only)
+    };
     let segs: Vec<&str> = stripped.trim_start_matches('/').split('/').collect();
 
-    match (req.method.as_str(), segs.as_slice()) {
-        ("GET", ["uploads", "limits"]) => HttpResponse::json(
+    match (req.method.as_str(), is_v1, segs.as_slice()) {
+        ("GET", true, ["limits"]) => HttpResponse::json(
             200,
             json!({
+                "protocolVersion": 1,
                 "maxBytes": 134_217_728u64,
-                "audioTypes": ["wav", "mp3"],
-                "imageTypes": ["image/png"],
                 "pushSamplesEverywhere": false
             }),
             version,
         ),
-        ("GET", ["me", "projects"]) => {
+        ("GET", false, ["me", "projects"]) => {
             HttpResponse::json(200, json!([{ "id": 1, "name": "Mock Project" }]), version)
         }
-        ("PUT", ["machines", id]) => {
+        ("PUT", false, ["machines", id]) => {
             st.registered_machines.insert((*id).to_string());
             HttpResponse::json(200, json!({ "id": id, "online": true }), version)
         }
-        ("POST", ["projects", pid, "repos"]) => {
+        ("POST", false, ["projects", pid, "repos"]) => {
             let project_id: i64 = pid.parse().unwrap_or(1);
             let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
             let name = body["name"].as_str().unwrap_or("repo").to_string();
@@ -346,14 +365,14 @@ fn dispatch(st: &mut HubState, req: &HttpRequest) -> HttpResponse {
             st.repo_objects.insert(id, HashSet::new());
             HttpResponse::json(201, repo_json(st, id), version)
         }
-        ("GET", ["repos", rid]) => {
+        ("GET", true, ["repos", rid]) => {
             let repo_id: i64 = rid.parse().unwrap_or(-1);
             if !st.repos.contains_key(&repo_id) {
                 return HttpResponse::error(404, "Repo not found", None, None, version);
             }
             HttpResponse::json(200, repo_json(st, repo_id), version)
         }
-        ("POST", ["repos", rid, "sets"]) => {
+        ("POST", true, ["repos", rid, "sets"]) => {
             let repo_id: i64 = rid.parse().unwrap_or(-1);
             let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
             let set_id = body["ditSetId"].as_str().unwrap_or("").to_string();
@@ -385,7 +404,7 @@ fn dispatch(st: &mut HubState, req: &HttpRequest) -> HttpResponse {
                 version,
             )
         }
-        ("POST", ["repos", rid, "objects", "missing"]) => {
+        ("POST", true, ["repos", rid, "objects", "missing"]) => {
             let repo_id: i64 = rid.parse().unwrap_or(-1);
             let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
             let held = st.repo_objects.entry(repo_id).or_default();
@@ -402,17 +421,19 @@ fn dispatch(st: &mut HubState, req: &HttpRequest) -> HttpResponse {
             }
             HttpResponse::json(200, json!({ "missing": missing, "claimed": [] }), version)
         }
-        ("POST", ["repos", rid, "objects"]) => handle_pack_upload(st, rid, &req.body, version),
-        ("POST", ["repos", rid, "objects", "fetch"]) => {
+        ("POST", true, ["repos", rid, "objects"]) => {
+            handle_pack_upload(st, rid, &req.body, version)
+        }
+        ("POST", true, ["repos", rid, "objects", "fetch"]) => {
             handle_pack_fetch(st, rid, &req.body, version)
         }
-        ("POST", ["repos", rid, "saves"]) => {
+        ("POST", true, ["repos", rid, "saves"]) => {
             if let Some(err) = check_machine(st, req, version) {
                 return err;
             }
             handle_push_saves(st, rid, &req.body, version)
         }
-        ("POST", ["repos", rid, "segments"]) => {
+        ("POST", true, ["repos", rid, "segments"]) => {
             if let Some(err) = check_machine(st, req, version) {
                 return err;
             }
@@ -421,20 +442,23 @@ fn dispatch(st: &mut HubState, req: &HttpRequest) -> HttpResponse {
             let _ = rid;
             HttpResponse::json(200, json!({ "recorded": count }), version)
         }
-        ("POST", ["repos", rid, "commits"]) => {
+        ("POST", true, ["repos", rid, "commits"]) => {
             if let Some(err) = check_machine(st, req, version) {
                 return err;
             }
             handle_push_commits(st, rid, &req.body, version)
         }
-        ("PATCH", ["repos", rid, "sets", set_id, "branches", branch]) => {
+        ("PATCH", true, ["repos", rid, "sets", set_id, "branches", branch]) => {
             handle_rename_branch(st, rid, set_id, branch, &req.body, version)
         }
-        ("DELETE", ["repos", rid, "sets", set_id, "branches", branch]) => {
+        ("DELETE", true, ["repos", rid, "sets", set_id, "branches", branch]) => {
             handle_delete_branch(st, rid, set_id, branch, version)
         }
-        ("GET", ["sessions", sid, "branches"]) => {
-            let session_id: i64 = sid.parse().unwrap_or(-1);
+        ("GET", true, ["repos", rid, "sets", set_id, "branches"]) => {
+            let repo_id: i64 = rid.parse().unwrap_or(-1);
+            let Some(session_id) = find_session(st, repo_id, set_id) else {
+                return HttpResponse::error(404, "Set not found", None, None, version);
+            };
             let list: Vec<Value> = st
                 .session_branches
                 .get(&session_id)
@@ -455,8 +479,11 @@ fn dispatch(st: &mut HubState, req: &HttpRequest) -> HttpResponse {
                 .collect();
             HttpResponse::json(200, Value::Array(list), version)
         }
-        ("GET", ["sessions", sid, "commits"]) => {
-            let session_id: i64 = sid.parse().unwrap_or(-1);
+        ("GET", true, ["repos", rid, "sets", set_id, "commits"]) => {
+            let repo_id: i64 = rid.parse().unwrap_or(-1);
+            let Some(session_id) = find_session(st, repo_id, set_id) else {
+                return HttpResponse::error(404, "Set not found", None, None, version);
+            };
             let list: Vec<Value> = st
                 .session_commits
                 .get(&session_id)
@@ -485,7 +512,7 @@ fn dispatch(st: &mut HubState, req: &HttpRequest) -> HttpResponse {
                 .collect();
             HttpResponse::json(200, Value::Array(list), version)
         }
-        ("GET", ["commits", cid]) => {
+        ("GET", true, ["commits", cid]) => {
             let commit_id: i64 = cid.parse().unwrap_or(-1);
             let Some(c) = st.commits_by_id.get(&commit_id) else {
                 return HttpResponse::error(404, "Commit not found", None, None, version);
@@ -926,7 +953,7 @@ fn conforming_hub_passes_full_suite_and_cli_binary() {
 
     let report = run_suite(&SuiteConfig {
         hub_url: hub.url.clone(),
-        api_prefix: "/api".to_string(),
+        api_prefix: "/api/dit/v1".to_string(),
         token: "secret-conformance-token".to_string(),
         project_id: None,
         repo_id: None,
@@ -1012,7 +1039,7 @@ fn unsupported_protocol_version_header_fails_suite() {
 
     let report = run_suite(&SuiteConfig {
         hub_url: hub.url.clone(),
-        api_prefix: "/api".to_string(),
+        api_prefix: "/api/dit/v1".to_string(),
         token: "tok".to_string(),
         project_id: None,
         repo_id: None,

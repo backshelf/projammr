@@ -78,7 +78,7 @@ export async function adoptNewSet(
   );
   const { id: repoId } = await repo.json();
 
-  const adopted = await suite.request("owner", `/repos/${repoId}/sets`, {
+  const adopted = await suite.request("owner", `/dit/v1/repos/${repoId}/sets`, {
     method: "POST",
     body: JSON.stringify({
       ditSetId: `set-${label}`,
@@ -179,7 +179,7 @@ export const pushSaves = async (
   caller: Exclude<Caller, "anonymous"> = "owner",
   machine?: string | null
 ) =>
-  suite.request(caller, `/repos/${set.repoId}/saves`, {
+  suite.request(caller, `/dit/v1/repos/${set.repoId}/saves`, {
     method: "POST",
     headers: await machineHeader(suite, caller, machine),
     body: JSON.stringify({ ditSetId: set.ditSetId, branch, saves }),
@@ -201,7 +201,7 @@ export const pushSegments = async (
   caller: Exclude<Caller, "anonymous"> = "owner",
   machine?: string | null
 ) =>
-  suite.request(caller, `/repos/${set.repoId}/segments`, {
+  suite.request(caller, `/dit/v1/repos/${set.repoId}/segments`, {
     method: "POST",
     headers: await machineHeader(suite, caller, machine),
     body: JSON.stringify({ ditSetId: set.ditSetId, segments }),
@@ -215,7 +215,7 @@ export const pushCommits = async (
   caller: Exclude<Caller, "anonymous"> = "owner",
   machine?: string | null
 ) =>
-  suite.request(caller, `/repos/${set.repoId}/commits`, {
+  suite.request(caller, `/dit/v1/repos/${set.repoId}/commits`, {
     method: "POST",
     headers: await machineHeader(suite, caller, machine),
     body: JSON.stringify({ ditSetId: set.ditSetId, branch, commits }),
