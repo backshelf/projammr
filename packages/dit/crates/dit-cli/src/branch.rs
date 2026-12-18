@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use dit_core::remote::{self, Instance, RemoteError};
-use dit_core::{PendingHubOp, Repo, RepoError};
+use dit_core::remote::{self, Instance, RemoteBackend, RemoteError};
+use dit_core::{PendingHubOp, RemoteTarget, Repo, RepoError};
 use serde::Serialize;
 
 use crate::commands::{
@@ -174,14 +174,14 @@ pub fn delete(
         cx.is_file_open(repo.daw(), path)
     })?;
 
-    let (hub_synced, hub_error) = sync_hub_mutation(
+    let (hub_synced, hub_error) = sync_remote_mutation(
         cx,
         &repo,
         PendingHubOp::DeleteBranch {
             set_id: deleted.set_id.clone(),
             branch: deleted.branch.clone(),
         },
-        |remote, repo_id| remote::delete_branch(remote, repo_id, &deleted.set_id, &deleted.branch),
+        |backend| backend.delete_branch(&deleted.set_id, &deleted.branch),
     );
 
     Ok(BranchDeletedResult {
@@ -211,7 +211,7 @@ pub fn rename(
         cx.is_file_open(repo.daw(), path)
     })?;
 
-    let (hub_synced, hub_error) = sync_hub_mutation(
+    let (hub_synced, hub_error) = sync_remote_mutation(
         cx,
         &repo,
         PendingHubOp::RenameBranch {
@@ -219,16 +219,7 @@ pub fn rename(
             old_name: renamed.old_name.clone(),
             new_name: renamed.new_name.clone(),
         },
-        |remote, repo_id| {
-            remote::rename_branch(
-                remote,
-                repo_id,
-                &renamed.set_id,
-                &renamed.old_name,
-                &renamed.new_name,
-            )
-            .map(|_| ())
-        },
+        |backend| backend.rename_branch(&renamed.set_id, &renamed.old_name, &renamed.new_name),
     );
 
     Ok(BranchRenamedResult {
@@ -255,17 +246,17 @@ fn resolve_branch_for_mutation(
     resolve_set_and_branch(cx, repo, set, branch)
 }
 
-/// Runs a hub branch mutation when `repo` is bound. A 404 (branch never pushed) is treated as
-/// cleanly unneeded (`(false, None)`); any other failure queues `pending_op` in local repo state so
-/// the next `dit push` or daemon queue run replays it to the hub without permanent desync.
-fn sync_hub_mutation(
+/// Runs a remote branch mutation when `repo` is bound (HTTP hub or folder remote).
+/// A 404 (branch never pushed) is treated as cleanly unneeded (`(false, None)`); any other failure
+/// queues `pending_op` in local repo state so the next `dit push` replays it without permanent desync.
+fn sync_remote_mutation(
     cx: &mut Context,
     repo: &Repo,
     pending_op: PendingHubOp,
-    op: impl FnOnce(&remote::Remote, i64) -> Result<(), RemoteError>,
+    op: impl FnOnce(&dyn RemoteBackend) -> Result<(), RemoteError>,
 ) -> (bool, Option<String>) {
-    let binding = match repo.remote_binding() {
-        Ok(Some(binding)) => binding,
+    let target = match repo.remote_target() {
+        Ok(Some(target)) => target,
         Ok(None) => return (false, None),
         Err(error) => {
             let msg = error.to_string();
@@ -275,41 +266,69 @@ fn sync_hub_mutation(
             return (false, Some(msg));
         }
     };
-    let remote = match cx.remote.open() {
-        Ok(remote) => remote,
-        Err(error) => {
-            let _ = repo.queue_pending_hub_op(&binding, pending_op);
-            let msg = error.to_string();
-            cx.say(format_args!(
-                "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
-            ));
-            return (false, Some(msg));
-        }
-    };
-    if let Ok(bound) = Instance::parse(&binding.instance)
-        && bound != *remote.client().instance()
-    {
-        let _ = repo.queue_pending_hub_op(&binding, pending_op);
-        let msg = format!(
-            "This repo pushes to {}; dit is signed in to {}.",
-            bound.url(),
-            remote.client().instance().url()
-        );
-        cx.say(format_args!(
-            "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
-        ));
-        return (false, Some(msg));
-    }
-    match op(&remote, binding.repo) {
-        Ok(()) => (true, None),
-        Err(RemoteError::Refused { status: 404, .. }) => (false, None),
-        Err(error) => {
-            let _ = repo.queue_pending_hub_op(&binding, pending_op);
-            let msg = error.to_string();
-            cx.say(format_args!(
-                "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
-            ));
-            (false, Some(msg))
+    let binding = target.binding_key();
+    match target {
+        RemoteTarget::Folder(path) => match crate::remote::open_folder_remote(cx, &path) {
+            Ok(folder) => match op(&folder) {
+                Ok(()) => (true, None),
+                Err(RemoteError::Refused { status: 404, .. }) => (false, None),
+                Err(error) => {
+                    let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                    let msg = error.to_string();
+                    cx.say(format_args!(
+                        "warning: updated locally, but could not sync to remote (queued for next dit push): {msg}"
+                    ));
+                    (false, Some(msg))
+                }
+            },
+            Err(error) => {
+                let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                let msg = error.to_string();
+                cx.say(format_args!(
+                    "warning: updated locally, but could not sync to remote (queued for next dit push): {msg}"
+                ));
+                (false, Some(msg))
+            }
+        },
+        RemoteTarget::Hub(hub_binding) => {
+            let remote = match cx.remote.open() {
+                Ok(remote) => remote,
+                Err(error) => {
+                    let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                    let msg = error.to_string();
+                    cx.say(format_args!(
+                        "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
+                    ));
+                    return (false, Some(msg));
+                }
+            };
+            if let Ok(bound) = Instance::parse(&hub_binding.instance)
+                && bound != *remote.client().instance()
+            {
+                let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                let msg = format!(
+                    "This repo pushes to {}; dit is signed in to {}.",
+                    bound.url(),
+                    remote.client().instance().url()
+                );
+                cx.say(format_args!(
+                    "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
+                ));
+                return (false, Some(msg));
+            }
+            let http = remote::HttpRemote::new(&remote, hub_binding.repo);
+            match op(&http) {
+                Ok(()) => (true, None),
+                Err(RemoteError::Refused { status: 404, .. }) => (false, None),
+                Err(error) => {
+                    let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                    let msg = error.to_string();
+                    cx.say(format_args!(
+                        "warning: updated locally, but could not sync to hub (queued for next dit push): {msg}"
+                    ));
+                    (false, Some(msg))
+                }
+            }
         }
     }
 }

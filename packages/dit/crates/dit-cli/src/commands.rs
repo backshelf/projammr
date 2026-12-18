@@ -414,39 +414,62 @@ pub fn commit(
     let (mut pushed, mut push_error, mut push_error_needs_note) = (None, None, false);
     let mut samples_pending = false;
     if renamed_from.is_some()
-        && let Some(binding) = repo.remote_binding()?
-        && repo.pushed_to(&file.set_id, &binding)?.is_some()
+        && let Some(target) = repo.remote_target()?
     {
-        let file_name = file.file.rsplit('/').next().unwrap_or(&file.file);
-        let local_filepath = repo.root().join(&file.file).to_string_lossy().into_owned();
-        let pending_op = PendingHubOp::RenameSet {
-            set_id: file.set_id.clone(),
-            name: file_name.to_string(),
-            local_filepath: Some(local_filepath.clone()),
-        };
-        if options.no_push {
-            let _ = repo.queue_pending_hub_op(&binding, pending_op);
-        } else {
-            match cx.remote.open() {
-                Ok(remote) => {
-                    if let Err(error) = remote::rename_set(
-                        &remote,
-                        binding.repo,
-                        &file.set_id,
-                        file_name,
-                        Some(&local_filepath),
-                    ) {
-                        let _ = repo.queue_pending_hub_op(&binding, pending_op);
-                        cx.say(format_args!(
-                            "warning: renamed locally, but could not sync rename to hub (queued for next dit push): {error}"
-                        ));
+        let binding = target.binding_key();
+        if repo.pushed_to(&file.set_id, &binding)?.is_some() {
+            let file_name = file.file.rsplit('/').next().unwrap_or(&file.file);
+            let local_filepath = repo.root().join(&file.file).to_string_lossy().into_owned();
+            let pending_op = PendingHubOp::RenameSet {
+                set_id: file.set_id.clone(),
+                name: file_name.to_string(),
+                local_filepath: Some(local_filepath.clone()),
+            };
+            if options.no_push {
+                let _ = repo.queue_pending_hub_op(&binding, pending_op);
+            } else {
+                match target {
+                    dit_core::RemoteTarget::Folder(path) => {
+                        match crate::remote::open_folder_remote(cx, &path).and_then(|folder| {
+                            dit_core::remote::RemoteBackend::rename_set(
+                                &folder,
+                                &file.set_id,
+                                file_name,
+                                &file.file,
+                                Some(&local_filepath),
+                            )
+                        }) {
+                            Ok(()) => {}
+                            Err(error) => {
+                                let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                                cx.say(format_args!(
+                                    "warning: renamed locally, but could not sync rename to remote (queued for next dit push): {error}"
+                                ));
+                            }
+                        }
                     }
-                }
-                Err(error) => {
-                    let _ = repo.queue_pending_hub_op(&binding, pending_op);
-                    cx.say(format_args!(
-                        "warning: renamed locally, but could not sync rename to hub (queued for next dit push): {error}"
-                    ));
+                    dit_core::RemoteTarget::Hub(hub_binding) => match cx.remote.open() {
+                        Ok(remote) => {
+                            if let Err(error) = remote::rename_set(
+                                &remote,
+                                hub_binding.repo,
+                                &file.set_id,
+                                file_name,
+                                Some(&local_filepath),
+                            ) {
+                                let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                                cx.say(format_args!(
+                                    "warning: renamed locally, but could not sync rename to hub (queued for next dit push): {error}"
+                                ));
+                            }
+                        }
+                        Err(error) => {
+                            let _ = repo.queue_pending_hub_op(&binding, pending_op);
+                            cx.say(format_args!(
+                                "warning: renamed locally, but could not sync rename to hub (queued for next dit push): {error}"
+                            ));
+                        }
+                    },
                 }
             }
         }

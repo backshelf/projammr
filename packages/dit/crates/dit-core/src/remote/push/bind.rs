@@ -1,6 +1,7 @@
 //! Project resolution, repo binding, set adoption, and pending hub mutation replay.
 
-use super::super::hub::{self, HubRepo, Project};
+use super::super::backend::Remote as RemoteBackend;
+use super::super::hub::{self, Project};
 use super::super::{Instance, Remote, RemoteError};
 use super::{Bound, PushError};
 use crate::repo::{PendingHubOp, PushSamples, PushedSet, RemoteBinding, Repo};
@@ -21,6 +22,17 @@ pub(crate) fn signed_in_to(
     Ok(bound)
 }
 
+/// Sets `remote`'s push-samples switch to `on` and caches the answer in `repo`'s config.
+pub fn set_push_samples_on(
+    repo: &Repo,
+    remote: &dyn RemoteBackend,
+    on: bool,
+) -> Result<PushSamples, PushError> {
+    let setting = remote.set_push_samples(on)?;
+    repo.cache_push_samples(setting)?;
+    Ok(setting)
+}
+
 /// Sets the bound hub repo's push-samples switch to `on` and caches the answer, the hub's whole setting, in the
 /// repo's config. The hub is the record: nothing is cached until it has answered 2xx. An unbound repo is refused
 /// before `open_remote` is called, so no credential store is touched for it; a remote signed in to another instance
@@ -33,9 +45,8 @@ pub fn set_push_samples(
     let binding = repo.remote_binding()?.ok_or(PushError::NotBound)?;
     let remote = open_remote()?;
     signed_in_to(&remote, &binding)?;
-    let setting = hub::set_push_samples(&remote, binding.repo, on)?.push_samples();
-    repo.cache_push_samples(setting)?;
-    Ok(setting)
+    let http = super::super::HttpRemote::new(&remote, binding.repo);
+    set_push_samples_on(repo, &http, on)
 }
 
 /// Whether a push of `repo` sends sample objects: the hub's answer for the hub repo it is bound to, cached in the
@@ -194,7 +205,7 @@ fn choose_project(
 
 pub(super) fn replay_pending_hub_ops(
     repo: &Repo,
-    remote: &Remote,
+    remote: &dyn RemoteBackend,
     binding: &RemoteBinding,
     set_filter: Option<&str>,
 ) -> Result<(), PushError> {
@@ -202,6 +213,7 @@ pub(super) fn replay_pending_hub_ops(
     if ops.is_empty() {
         return Ok(());
     }
+    let sets = repo.sets()?;
     let mut remaining = Vec::new();
     let mut iter = ops.into_iter();
     while let Some(op) = iter.next() {
@@ -221,22 +233,16 @@ pub(super) fn replay_pending_hub_ops(
                 set_id,
                 name,
                 local_filepath,
-            } => hub::rename_set(
-                remote,
-                binding.repo,
-                set_id,
-                name,
-                local_filepath.as_deref(),
-            )
-            .map(|_| ()),
+            } => {
+                let rel = sets.get(set_id).map_or(name.as_str(), String::as_str);
+                remote.rename_set(set_id, name, rel, local_filepath.as_deref())
+            }
             PendingHubOp::RenameBranch {
                 set_id,
                 old_name,
                 new_name,
-            } => hub::rename_branch(remote, binding.repo, set_id, old_name, new_name).map(|_| ()),
-            PendingHubOp::DeleteBranch { set_id, branch } => {
-                hub::delete_branch(remote, binding.repo, set_id, branch)
-            }
+            } => remote.rename_branch(set_id, old_name, new_name),
+            PendingHubOp::DeleteBranch { set_id, branch } => remote.delete_branch(set_id, branch),
         };
         match result {
             Ok(()) | Err(RemoteError::Refused { status: 404, .. }) => {
@@ -250,10 +256,10 @@ pub(super) fn replay_pending_hub_ops(
     Ok(())
 }
 
-/// Adopts a set into the hub repo `binding` names and records its session, with nothing pushed yet.
+/// Adopts a set into `remote` and records its session, with nothing pushed yet.
 pub(super) fn adopt(
     repo: &Repo,
-    hub: &HubRepo,
+    remote: &dyn RemoteBackend,
     binding: &RemoteBinding,
     set_id: &str,
     main_rel: &str,
@@ -264,9 +270,10 @@ pub(super) fn adopt(
     let pushed = PushedSet {
         instance: binding.instance.clone(),
         repo_id: binding.repo,
-        session_id: hub.adopt_set(
+        session_id: remote.adopt_set(
             set_id,
             file_name,
+            main_rel,
             Some(local_path.as_ref()),
             Some(local_filepath.as_str()),
         )?,

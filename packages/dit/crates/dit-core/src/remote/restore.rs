@@ -3,15 +3,15 @@
 //! repo is not tracked locally yet.
 
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
 use serde::Serialize;
 use thiserror::Error;
 
+use super::backend::{CommitSelector, Remote as RemoteBackend, RemoteCommitInfo};
 use super::fetch_objects::{FetchError, ObjectFetcher, write_objects_to_store};
-use super::hub::{self, HubCommitRecord};
+use super::http::HttpRemote;
 use super::sync::{self, SyncError, SyncProgress};
-use super::{Instance, Remote, RemoteError};
+use super::{Remote, RemoteError};
 use crate::daw::{Daw, Registry};
 use crate::repo::{MAIN_BRANCH, Repo, RepoError};
 use crate::store::{
@@ -104,6 +104,52 @@ impl From<SyncError> for RestoreError {
     }
 }
 
+/// Restores the commit selected by `selector` from any [`RemoteBackend`] as a new branch `name`
+/// of the local repo, among `repos`, that matches `remote` and holds the commit's set.
+pub fn restore_from(
+    repos: &[PathBuf],
+    registry: &Registry,
+    remote: &dyn RemoteBackend,
+    selector: &CommitSelector,
+    name: Option<&str>,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Restored, RestoreError> {
+    let view = remote.lookup_commit(selector)?;
+    let repo = locate(repos, registry, remote, &view.set_id)?;
+    restore_into_open_repo(&repo, remote, &view, name, 0, 0, progress)
+}
+
+/// Restores the commit selected by `selector` from any [`RemoteBackend`] when its repo is not yet
+/// tracked on this computer: clones the remote into `destination` and checks out the restore branch.
+pub fn restore_from_into(
+    destination: &Path,
+    daw: &'static dyn Daw,
+    remote: &dyn RemoteBackend,
+    selector: &CommitSelector,
+    name: Option<&str>,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Restored, RestoreError> {
+    let view = remote.lookup_commit(selector)?;
+
+    let cloned = sync::clone_from(remote, destination, daw, &mut |step| match step {
+        SyncProgress::Fetching { objects } => progress(Progress::Fetching { objects }),
+        SyncProgress::Writing => progress(Progress::Writing),
+    })?;
+
+    let registry = Registry::new(vec![daw])
+        .map_err(|error| RestoreError::BadAnswer(format!("daw registry: {error}")))?;
+    let repo = Repo::open(&cloned.path, &registry)?;
+    restore_into_open_repo(
+        &repo,
+        remote,
+        &view,
+        name,
+        cloned.objects_fetched,
+        cloned.requests,
+        progress,
+    )
+}
+
 /// Restores the hub's commit `commit_id` as a new branch `name` of the repo, among `repos`, that is bound to the
 /// commit's hub repo and has its set. `name` is the branch to make; without one it is `restore-` and the commit's
 /// first seven hex digits, made unique. `progress` hears each step.
@@ -115,14 +161,15 @@ pub fn restore(
     name: Option<&str>,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Restored, RestoreError> {
-    let view = hub::get_commit(remote, commit_id)?;
-    let hash = parse_commit_hash(&view)?;
-    let set_id = view
-        .dit_set_id
-        .clone()
-        .ok_or_else(|| RestoreError::BadAnswer("commit has no ditSetId".to_string()))?;
-    let repo = locate(repos, registry, remote.client().instance(), &view, &set_id)?;
-    restore_into_open_repo(&repo, remote, &view, &set_id, hash, name, 0, 0, progress)
+    let http = HttpRemote::for_commit_lookup(remote);
+    restore_from(
+        repos,
+        registry,
+        &http,
+        &CommitSelector::HubId(commit_id),
+        name,
+        progress,
+    )
 }
 
 /// Restores `commit_id` when its hub repo is not yet tracked on this computer:
@@ -136,36 +183,13 @@ pub fn restore_into(
     name: Option<&str>,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Restored, RestoreError> {
-    let view = hub::get_commit(remote, commit_id)?;
-    let hash = parse_commit_hash(&view)?;
-    let set_id = view
-        .dit_set_id
-        .clone()
-        .ok_or_else(|| RestoreError::BadAnswer("commit has no ditSetId".to_string()))?;
-
-    let cloned = sync::clone(
-        remote,
-        view.repo_id,
+    let http = HttpRemote::for_commit_lookup(remote);
+    restore_from_into(
         destination,
         daw,
-        &mut |step| match step {
-            SyncProgress::Fetching { objects } => progress(Progress::Fetching { objects }),
-            SyncProgress::Writing => progress(Progress::Writing),
-        },
-    )?;
-
-    let registry = Registry::new(vec![daw])
-        .map_err(|error| RestoreError::BadAnswer(format!("daw registry: {error}")))?;
-    let repo = Repo::open(&cloned.path, &registry)?;
-    restore_into_open_repo(
-        &repo,
-        remote,
-        &view,
-        &set_id,
-        hash,
+        &http,
+        &CommitSelector::HubId(commit_id),
         name,
-        cloned.objects_fetched,
-        cloned.requests,
         progress,
     )
 }
@@ -173,28 +197,24 @@ pub fn restore_into(
 #[allow(clippy::too_many_arguments)]
 fn restore_into_open_repo(
     repo: &Repo,
-    remote: &Remote,
-    view: &HubCommitRecord,
-    set_id: &str,
-    hash: ObjectId,
+    remote: &dyn RemoteBackend,
+    view: &RemoteCommitInfo,
     name: Option<&str>,
     prior_fetched: usize,
     prior_requests: usize,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Restored, RestoreError> {
     repo.check_no_operation_in_progress()?;
-    let branch = resolve_branch_name(repo, set_id, &view.hash, name)?;
+    let hash = view.hash;
+    let hash_hex = hash.to_string();
+    let set_id = view.set_id.as_str();
+    let branch = resolve_branch_name(repo, set_id, &hash_hex, name)?;
 
     let mut extra_fetched = 0;
     let mut extra_requests = 0;
 
     if !commit_is_materialisable(repo, &hash) {
-        let save_hash = view
-            .save_hash
-            .as_deref()
-            .ok_or(RestoreError::NoSave)?
-            .parse::<ObjectId>()
-            .map_err(|_| RestoreError::BadAnswer("a save hash that is not a hash".to_string()))?;
+        let save_hash = view.save_hash.ok_or(RestoreError::NoSave)?;
         if !repo.store().contains(&hash)
             && view.branch != MAIN_BRANCH
             && !repo.branch_files(set_id)?.contains_key(&view.branch)
@@ -207,13 +227,18 @@ fn restore_into_open_repo(
                 objects: prior_fetched + objects,
             });
         };
-        let mut fetcher =
-            ObjectFetcher::new(remote, view.repo_id, Some(repo.store()), &mut on_progress);
-        fetcher.fetch_chains_and_saves(view.session_id, &[hash], &[save_hash], &[save_hash])?;
+        let mut fetcher = ObjectFetcher::new(remote, Some(repo.store()), &mut on_progress);
+        fetcher.fetch_chains_and_saves(
+            set_id,
+            view.session_id,
+            &[hash],
+            &[save_hash],
+            &[save_hash],
+        )?;
         let fetched_commit = fetcher.read_commit(&hash)?;
         if fetched_commit.save != save_hash {
             return Err(RestoreError::BadAnswer(
-                "a commit that does not name the save the hub says it does".to_string(),
+                "a commit that does not name the save the remote says it does".to_string(),
             ));
         }
 
@@ -249,11 +274,6 @@ fn restore_into_open_repo(
         fetched: prior_fetched + extra_fetched,
         requests: prior_requests + extra_requests,
     })
-}
-
-fn parse_commit_hash(view: &HubCommitRecord) -> Result<ObjectId, RestoreError> {
-    ObjectId::from_str(&view.hash)
-        .map_err(|_| RestoreError::BadAnswer(format!("`{}` is not a commit hash", view.hash)))
 }
 
 /// Returns `true` when `repo` already holds the commit, its save, and every
@@ -339,26 +359,18 @@ fn suggestion(repo: &Repo, set_id: &str, name: &str) -> String {
         .unwrap_or_else(|_| format!("{name}-2"))
 }
 
-/// The first of `repos` that is bound to the commit's hub repo on the instance signed in to and has its set.
+/// The first of `repos` that is bound to `remote` and has `set_id`.
 fn locate(
     repos: &[PathBuf],
     registry: &Registry,
-    instance: &Instance,
-    view: &HubCommitRecord,
+    remote: &dyn RemoteBackend,
     set_id: &str,
 ) -> Result<Repo, RestoreError> {
     for path in repos {
         let Ok(repo) = Repo::open(path, registry) else {
             continue;
         };
-        let Ok(Some(binding)) = repo.remote_binding() else {
-            continue;
-        };
-        let bound = Instance::parse(&binding.instance).ok();
-        if binding.repo == view.repo_id
-            && bound.as_ref() == Some(instance)
-            && repo.sets().is_ok_and(|sets| sets.contains_key(set_id))
-        {
+        if remote.matches_repo(&repo) && repo.sets().is_ok_and(|sets| sets.contains_key(set_id)) {
             return Ok(repo);
         }
     }
@@ -367,7 +379,7 @@ fn locate(
 
 #[cfg(test)]
 mod shapes {
-    use super::hub::{HubCommitRecord, HubSessionCommit};
+    use super::super::hub::{HubCommitRecord, HubSessionCommit};
 
     /// `GET /commits/:id` and a row of `GET /sessions/:id/commits`, as the hub answered them (extra fields kept).
     #[test]

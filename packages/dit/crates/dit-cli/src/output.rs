@@ -23,7 +23,7 @@ use crate::config::{PushSamplesResult, SamplesMode};
 use crate::cover::CoverSetResult;
 use crate::merge::{MergeOutput, RebaseOutput};
 use crate::push::PushResult;
-use crate::remote::RemoteShowResult;
+use crate::remote::{RemoteAddedResult, RemoteShowResult};
 use crate::renders::{Accepted, Listed, Rejected, STALE_LINE};
 use crate::script::ScriptResult;
 use crate::sync::{FetchResult, PullResult};
@@ -269,18 +269,31 @@ pub fn push_refusal(message: &str) -> String {
 
 pub fn remote_show(result: &RemoteShowResult) -> String {
     if !result.bound {
-        return "No remote configured. Run dit push or dit init --project <name>.".to_string();
+        return "No remote configured. Run dit remote add <path>, dit push, or dit init --project <name>."
+            .to_string();
     }
     let name = result.name.as_deref().unwrap_or("hub");
     if result.verbose {
         let url = result
             .url
             .as_deref()
+            .or(result.path.as_deref())
             .or(result.instance.as_deref())
             .unwrap_or_default();
         format!("{name}\t{url} (fetch)\n{name}\t{url} (push)")
     } else {
         name.to_string()
+    }
+}
+
+pub fn remote_add(result: &RemoteAddedResult) -> String {
+    if result.initialized {
+        format!(
+            "Initialized and added folder remote {}",
+            result.path.display()
+        )
+    } else {
+        format!("Added folder remote {}", result.path.display())
     }
 }
 

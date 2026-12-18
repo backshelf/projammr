@@ -1,17 +1,17 @@
 //! Shared verified object-fetching engine for `restore`, `clone`, `fetch` and
 //! `pull`.
 //!
-//! Fetches missing objects from `POST /repos/:id/objects/fetch` in bounded
-//! chunks, verifies every zstd frame's kind byte, decompressed size limit and
-//! SHA-256 content address before anything is persisted, and walks commit
-//! lineages and save trees in minimal layered rounds.
+//! Fetches missing objects from any [`super::backend::Remote`] in bounded
+//! chunks, verifies every object's kind and SHA-256 content address before
+//! anything is persisted, and walks commit lineages and save trees in minimal
+//! layered rounds.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 
-use serde::Serialize;
 use thiserror::Error;
 
+use super::backend::Remote as RemoteBackend;
 use super::hub;
 use super::pack::MAX_OBJECT_BYTES;
 use super::{Remote, RemoteError};
@@ -21,13 +21,13 @@ use crate::store::{
 };
 
 /// The most a single fetch answer may take, bounding memory held per request.
-const MAX_FETCH_BYTES: usize = 1 << 30;
+pub(super) const MAX_FETCH_BYTES: usize = 1 << 30;
 
 /// The most hashes one `objects/fetch` request may ask for.
 const FETCH_CHUNK: usize = 10_000;
 
 /// The hub's 409 error code when it lacks some requested objects.
-const OBJECTS_MISSING_CODE: &str = "objects_missing";
+pub(super) const OBJECTS_MISSING_CODE: &str = "objects_missing";
 
 /// Bytes before each frame: 32-byte id, 1-byte kind, 4-byte LE frame length.
 const RECORD_HEADER: usize = 32 + 1 + 4;
@@ -40,22 +40,17 @@ const HISTORY_PAGE: usize = 500;
 const MAX_HISTORY_PAGES: usize = 100;
 
 /// An object decoded from a fetch answer: its kind and raw uncompressed body.
-pub(super) type Object = (ObjectKind, Vec<u8>);
+pub type Object = (ObjectKind, Vec<u8>);
 
-#[derive(Serialize)]
-struct FetchBody<'a> {
-    hashes: &'a [ObjectId],
-}
-
-/// Failure while fetching or verifying objects from the hub.
+/// Failure while fetching or verifying objects from a remote.
 #[derive(Debug, Error)]
-pub(super) enum FetchError {
+pub enum FetchError {
     #[error(
-        "The hub does not hold all required objects ({} missing).",
+        "The remote does not hold all required objects ({} missing).",
         .0.len()
     )]
     Incomplete(Vec<ObjectId>),
-    #[error("The hub's answer is not what was asked for: {0}")]
+    #[error("The remote's answer is not what was asked for: {0}")]
     BadAnswer(String),
     #[error(transparent)]
     Remote(#[from] RemoteError),
@@ -83,8 +78,7 @@ impl ObjectRead for CombinedRead<'_> {
 /// Fetches and verifies objects into an in-memory map before committing them
 /// to a [`Store`] in one durable batch.
 pub(super) struct ObjectFetcher<'a> {
-    remote: &'a Remote,
-    hub_repo: i64,
+    remote: &'a dyn RemoteBackend,
     store: Option<&'a Store>,
     pub(super) objects: HashMap<ObjectId, Object>,
     pub(super) requests: usize,
@@ -93,14 +87,12 @@ pub(super) struct ObjectFetcher<'a> {
 
 impl<'a> ObjectFetcher<'a> {
     pub(super) fn new(
-        remote: &'a Remote,
-        hub_repo: i64,
+        remote: &'a dyn RemoteBackend,
         store: Option<&'a Store>,
         on_progress: &'a mut dyn FnMut(usize),
     ) -> Self {
         Self {
             remote,
-            hub_repo,
             store,
             objects: HashMap::new(),
             requests: 0,
@@ -173,34 +165,19 @@ pub(super) fn write_objects_to_store(
 
 impl<'a> ObjectFetcher<'a> {
     /// Fetches every id in `ids` not yet known locally or already fetched.
-    /// A 409 `objects_missing` fails with [`FetchError::Incomplete`].
+    /// Missing objects on the remote fail with [`FetchError::Incomplete`].
     pub(super) fn fetch_required(&mut self, ids: &[ObjectId]) -> Result<(), FetchError> {
         let ask = self.dedup_unknown(ids);
         for hashes in ask.chunks(FETCH_CHUNK) {
-            let bytes = match self.remote.post_for_bytes(
-                &format!("/repos/{}/objects/fetch", self.hub_repo),
-                &FetchBody { hashes },
-                MAX_FETCH_BYTES,
-            ) {
-                Ok(bytes) => bytes,
-                Err(RemoteError::Refused {
-                    status: 409,
-                    code: Some(code),
-                    details,
-                    ..
-                }) if code == OBJECTS_MISSING_CODE => {
-                    return Err(FetchError::Incomplete(missing_hashes(details.as_ref())?));
-                }
-                Err(error) => return Err(error.into()),
-            };
+            let batch = self.remote.fetch_objects(hashes)?;
             self.requests += 1;
-            read_records(&bytes, hashes, &mut self.objects)?;
+            self.objects.extend(batch);
             (self.on_progress)(self.objects.len());
         }
         Ok(())
     }
 
-    /// Fetches as many of `ids` as the hub holds, tolerating `409 objects_missing`
+    /// Fetches as many of `ids` as the remote holds, tolerating [`FetchError::Incomplete`]
     /// by retrying once without the missing hashes. Returns the subset of `ids`
     /// now present in memory or in `self.store`.
     pub(super) fn fetch_best_effort(
@@ -209,24 +186,14 @@ impl<'a> ObjectFetcher<'a> {
     ) -> Result<HashSet<ObjectId>, FetchError> {
         let ask = self.dedup_unknown(ids);
         for hashes in ask.chunks(FETCH_CHUNK) {
-            match self.remote.post_for_bytes(
-                &format!("/repos/{}/objects/fetch", self.hub_repo),
-                &FetchBody { hashes },
-                MAX_FETCH_BYTES,
-            ) {
-                Ok(bytes) => {
+            match self.remote.fetch_objects(hashes) {
+                Ok(batch) => {
                     self.requests += 1;
-                    read_records(&bytes, hashes, &mut self.objects)?;
+                    self.objects.extend(batch);
                     (self.on_progress)(self.objects.len());
                 }
-                Err(RemoteError::Refused {
-                    status: 409,
-                    code: Some(code),
-                    details,
-                    ..
-                }) if code == OBJECTS_MISSING_CODE => {
-                    let missing: HashSet<ObjectId> =
-                        missing_hashes(details.as_ref())?.into_iter().collect();
+                Err(FetchError::Incomplete(missing_ids)) => {
+                    let missing: HashSet<ObjectId> = missing_ids.into_iter().collect();
                     let remaining: Vec<ObjectId> = hashes
                         .iter()
                         .copied()
@@ -236,17 +203,19 @@ impl<'a> ObjectFetcher<'a> {
                         self.fetch_required(&remaining)?;
                     }
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             }
         }
         Ok(ids.iter().copied().filter(|id| self.contains(id)).collect())
     }
 
-    /// Fetches commit chains for all `tip_commits` in `session_id` (learning
-    /// ancestors via `GET /sessions/:id/commits`), plus their saves, plus any
-    /// `extra_saves` and every object needed to materialise `materialise_saves`.
+    /// Fetches commit chains for all `tip_commits` in `(set_id, session_id)` (asking the backend
+    /// for bulk ancestry hints when supported, else walking `parent`/`merge_parent` via
+    /// `fetch_objects`), plus their saves, plus any `extra_saves` and every object needed to
+    /// materialise `materialise_saves`.
     pub(super) fn fetch_chains_and_saves(
         &mut self,
+        set_id: &str,
         session_id: i64,
         tip_commits: &[ObjectId],
         extra_saves: &[ObjectId],
@@ -264,8 +233,11 @@ impl<'a> ObjectFetcher<'a> {
             .filter(|id| !self.contains(id))
             .collect();
 
-        if !commits.is_empty() {
-            let learned = self.learn_ancestors(session_id, &commits)?;
+        if !commits.is_empty()
+            && let Some(learned) = self
+                .remote
+                .commit_ancestry(set_id, session_id, &commits, self.store)?
+        {
             for (commit_id, save_id) in learned {
                 commits.push(commit_id);
                 if let Some(save_id) = save_id {
@@ -411,116 +383,6 @@ impl<'a> ObjectFetcher<'a> {
         }
     }
 
-    /// Queries `GET /sessions/:id/commits` (paginating via `before` when full
-    /// pages come back) and walks ancestor links (both `parent` and
-    /// `merge_parent`) from `tips` back to commits already present locally.
-    fn learn_ancestors(
-        &self,
-        session_id: i64,
-        tips: &[ObjectId],
-    ) -> Result<Vec<(ObjectId, Option<ObjectId>)>, FetchError> {
-        let mut by_hash: HashMap<ObjectId, CommitAncestry> = HashMap::new();
-        let mut before: Option<i64> = None;
-        for _ in 0..MAX_HISTORY_PAGES {
-            let rows = hub::list_session_commits(
-                self.remote,
-                session_id,
-                None,
-                before,
-                Some(HISTORY_PAGE),
-            )?;
-            let count = rows.len();
-            let last_id = rows.last().map(|row| row.id);
-            for row in rows {
-                if let Ok(id) = row.hash.parse() {
-                    let parent = row.parent_hash.as_deref().and_then(|p| p.parse().ok());
-                    let merge_parent = row
-                        .merge_parent_hash
-                        .as_deref()
-                        .and_then(|p| p.parse().ok());
-                    let save = row.save_hash.as_deref().and_then(|s| s.parse().ok());
-                    by_hash.insert(
-                        id,
-                        CommitAncestry {
-                            parent,
-                            merge_parent,
-                            save,
-                        },
-                    );
-                }
-            }
-            if count < HISTORY_PAGE {
-                break;
-            }
-            let Some(next_before) = last_id else {
-                break;
-            };
-            if before == Some(next_before) {
-                break;
-            }
-            before = Some(next_before);
-            // Stop paginating once every tip's DAG reaches root or stored commits.
-            if all_tips_resolved(tips, &by_hash, self.store) {
-                break;
-            }
-        }
-
-        // Iterative 3-color DFS over the DAG so merge diamonds are visited once
-        // without false-positive cycle errors while true cycles are rejected.
-        let mut out = Vec::new();
-        let mut emitted = HashSet::new();
-        let mut in_stack = HashSet::new();
-        let mut done = HashSet::new();
-        let mut stack: Vec<(ObjectId, bool)> = Vec::new();
-        for &tip in tips {
-            if done.contains(&tip) || self.store.is_some_and(|s| s.contains(&tip)) {
-                continue;
-            }
-            stack.push((tip, false));
-            while let Some((node, exiting)) = stack.pop() {
-                if exiting {
-                    in_stack.remove(&node);
-                    done.insert(node);
-                    continue;
-                }
-                if done.contains(&node) {
-                    continue;
-                }
-                if !in_stack.insert(node) {
-                    return Err(FetchError::BadAnswer(
-                        "commit history contains a cycle".to_string(),
-                    ));
-                }
-                stack.push((node, true));
-                let Some(info) = by_hash.get(&node) else {
-                    continue;
-                };
-                if emitted.insert(node) {
-                    out.push((node, info.save));
-                }
-                for parent in info.parent.into_iter().chain(info.merge_parent) {
-                    if in_stack.contains(&parent) {
-                        return Err(FetchError::BadAnswer(
-                            "commit history contains a cycle".to_string(),
-                        ));
-                    }
-                    if done.contains(&parent) || self.store.is_some_and(|s| s.contains(&parent)) {
-                        continue;
-                    }
-                    if by_hash.contains_key(&parent) {
-                        stack.push((parent, false));
-                    } else {
-                        if emitted.insert(parent) {
-                            out.push((parent, None));
-                        }
-                        done.insert(parent);
-                    }
-                }
-            }
-        }
-        Ok(out)
-    }
-
     fn dedup_unknown(&self, ids: &[ObjectId]) -> Vec<ObjectId> {
         let mut seen = HashSet::new();
         ids.iter()
@@ -528,6 +390,111 @@ impl<'a> ObjectFetcher<'a> {
             .copied()
             .collect()
     }
+}
+
+/// Queries `GET /sessions/:id/commits` (paginating via `before` when full
+/// pages come back) and walks ancestor links (both `parent` and
+/// `merge_parent`) from `tips` back to commits already present in `store`.
+pub(super) fn learn_http_ancestors(
+    remote: &Remote,
+    session_id: i64,
+    tips: &[ObjectId],
+    store: Option<&Store>,
+) -> Result<Vec<(ObjectId, Option<ObjectId>)>, FetchError> {
+    let mut by_hash: HashMap<ObjectId, CommitAncestry> = HashMap::new();
+    let mut before: Option<i64> = None;
+    for _ in 0..MAX_HISTORY_PAGES {
+        let rows = hub::list_session_commits(remote, session_id, None, before, Some(HISTORY_PAGE))?;
+        let count = rows.len();
+        let last_id = rows.last().map(|row| row.id);
+        for row in rows {
+            if let Ok(id) = row.hash.parse() {
+                let parent = row.parent_hash.as_deref().and_then(|p| p.parse().ok());
+                let merge_parent = row
+                    .merge_parent_hash
+                    .as_deref()
+                    .and_then(|p| p.parse().ok());
+                let save = row.save_hash.as_deref().and_then(|s| s.parse().ok());
+                by_hash.insert(
+                    id,
+                    CommitAncestry {
+                        parent,
+                        merge_parent,
+                        save,
+                    },
+                );
+            }
+        }
+        if count < HISTORY_PAGE {
+            break;
+        }
+        let Some(next_before) = last_id else {
+            break;
+        };
+        if before == Some(next_before) {
+            break;
+        }
+        before = Some(next_before);
+        // Stop paginating once every tip's DAG reaches root or stored commits.
+        if all_tips_resolved(tips, &by_hash, store) {
+            break;
+        }
+    }
+
+    // Iterative 3-color DFS over the DAG so merge diamonds are visited once
+    // without false-positive cycle errors while true cycles are rejected.
+    let mut out = Vec::new();
+    let mut emitted = HashSet::new();
+    let mut in_stack = HashSet::new();
+    let mut done = HashSet::new();
+    let mut stack: Vec<(ObjectId, bool)> = Vec::new();
+    for &tip in tips {
+        if done.contains(&tip) || store.is_some_and(|s| s.contains(&tip)) {
+            continue;
+        }
+        stack.push((tip, false));
+        while let Some((node, exiting)) = stack.pop() {
+            if exiting {
+                in_stack.remove(&node);
+                done.insert(node);
+                continue;
+            }
+            if done.contains(&node) {
+                continue;
+            }
+            if !in_stack.insert(node) {
+                return Err(FetchError::BadAnswer(
+                    "commit history contains a cycle".to_string(),
+                ));
+            }
+            stack.push((node, true));
+            let Some(info) = by_hash.get(&node) else {
+                continue;
+            };
+            if emitted.insert(node) {
+                out.push((node, info.save));
+            }
+            for parent in info.parent.into_iter().chain(info.merge_parent) {
+                if in_stack.contains(&parent) {
+                    return Err(FetchError::BadAnswer(
+                        "commit history contains a cycle".to_string(),
+                    ));
+                }
+                if done.contains(&parent) || store.is_some_and(|s| s.contains(&parent)) {
+                    continue;
+                }
+                if by_hash.contains_key(&parent) {
+                    stack.push((parent, false));
+                } else {
+                    if emitted.insert(parent) {
+                        out.push((parent, None));
+                    }
+                    done.insert(parent);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -623,6 +590,34 @@ pub(super) fn read_records(
         ));
     }
     Ok(())
+}
+
+/// Reads and verifies every record in a binary pack without an expected-id whitelist
+/// (used by [`super::FolderRemote::push_pack`]).
+pub(super) fn read_pack_any(bytes: &[u8]) -> Result<Vec<(ObjectId, Object)>, FetchError> {
+    let bad = |what: &str| FetchError::BadAnswer(what.to_string());
+    let mut records = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let header = rest
+            .get(..RECORD_HEADER)
+            .ok_or_else(|| bad("a pack that stops inside a record's header"))?;
+        let id = ObjectId::from_bytes(header[..32].try_into().expect("32 bytes"));
+        let kind_byte = header[32];
+        let length = u32::from_le_bytes(header[33..37].try_into().expect("4 bytes")) as usize;
+        if length > MAX_OBJECT_BYTES {
+            return Err(bad("a pack record over the object limit"));
+        }
+        let end = RECORD_HEADER
+            .checked_add(length)
+            .ok_or_else(|| bad("a pack with an overflowing record length"))?;
+        let frame = rest
+            .get(RECORD_HEADER..end)
+            .ok_or_else(|| bad("a pack that stops short of a frame"))?;
+        rest = &rest[end..];
+        records.push((id, open_frame(&id, kind_byte, frame)?));
+    }
+    Ok(records)
 }
 
 /// Verifies a stored zstd frame against `id` and `kind_byte`.

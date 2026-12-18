@@ -10,7 +10,7 @@ use crate::store::ObjectId;
 /// What the next push would send, per branch, from local state alone: of the set `set` names, or of every set. On an
 /// unbound repo, and for a set the bound hub repo has not adopted, everything is pending.
 pub fn pending(repo: &Repo, set: Option<&str>) -> Result<Vec<Pending>, RepoError> {
-    let binding = repo.remote_binding()?;
+    let binding = repo.remote_target()?.map(|target| target.binding_key());
     let sampling = repo
         .push_samples()?
         .is_some_and(|setting| setting.pushing());

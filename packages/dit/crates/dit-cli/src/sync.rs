@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use dit_core::RepoList;
 use dit_core::remote::{
-    self, CloneReport, FetchReport, Instance, PullOptions, PullReport, SyncError, SyncProgress,
+    self, CloneReport, FetchReport, Instance, PullOptions, PullReport, RemoteBackend, SyncError,
+    SyncProgress,
 };
+use dit_core::{RemoteTarget, RepoList};
 use dit_daws::registry;
 use serde::Serialize;
 
@@ -72,13 +73,97 @@ fn parse_positive_id(raw: &str) -> Option<i64> {
     raw.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
-/// Clones a hub repo into `dir` (or `<RepoName> Project` inside `cwd` when `dir` is omitted).
+fn resolve_folder_clone_path(cwd: &Path, raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    let candidate = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    };
+    if candidate.join("dit-remote.toml").is_file() {
+        return Some(candidate);
+    }
+    // Treat explicit filesystem paths (absolute, relative with separator, or existing dir)
+    // as folder remotes rather than HTTP hub URLs, while letting bare numeric IDs fall through.
+    if parse_positive_id(trimmed).is_none()
+        && (candidate.is_dir()
+            || path.is_absolute()
+            || trimmed.starts_with("./")
+            || trimmed.starts_with("../")
+            || trimmed.starts_with(".\\")
+            || trimmed.starts_with("..\\")
+            || trimmed.contains('/')
+            || trimmed.contains('\\'))
+    {
+        return Some(candidate);
+    }
+    None
+}
+
+fn resolve_clone_daw<'a>(
+    registry: &'a dit_core::Registry,
+    daw_id: Option<&str>,
+    mut rel_paths: impl Iterator<Item = &'a str>,
+) -> Result<&'static dyn dit_core::Daw, CliError> {
+    match daw_id {
+        Some(id) => registry
+            .by_id(id)
+            .ok_or_else(|| CliError(format!("Unsupported DAW '{id}' for this repository."))),
+        None => rel_paths
+            .find_map(|rel| {
+                let ext = Path::new(rel).extension()?.to_str()?;
+                registry.all().iter().copied().find(|d| {
+                    d.set_extensions()
+                        .iter()
+                        .any(|e| e.eq_ignore_ascii_case(ext))
+                })
+            })
+            .or_else(|| registry.all().first().copied())
+            .ok_or_else(|| CliError("No DAW modules registered.".to_string())),
+    }
+}
+
+/// Clones a hub repo or bare folder remote into `dir` (or `<RepoName> Project` inside `cwd` when `dir` is omitted).
 pub fn clone(
     cx: &mut Context,
     cwd: &Path,
     url_or_id: &str,
     dir: Option<&Path>,
 ) -> Result<CloneReport, CliError> {
+    if let Some(folder_path) = resolve_folder_clone_path(cwd, url_or_id) {
+        let folder = crate::remote::open_folder_remote(cx, &folder_path)
+            .map_err(|e| CliError(e.to_string()))?;
+        let remote_repo = folder.inspect().map_err(|e| CliError(e.to_string()))?;
+        let destination: PathBuf = match dir {
+            Some(path) if path.is_absolute() => path.to_path_buf(),
+            Some(path) => cwd.join(path),
+            None => remote::default_clone_dir(cwd, &remote_repo.name),
+        };
+        let reg = registry();
+        let daw = resolve_clone_daw(
+            &reg,
+            remote_repo.daw.as_deref(),
+            remote_repo
+                .sets
+                .iter()
+                .filter_map(|s| s.relative_path.as_deref()),
+        )?;
+        let mut last = None;
+        let report = remote::clone_from(&folder, &destination, daw, &mut |step| {
+            emit_progress(cx, &mut last, step, "Writing files…");
+        })?;
+        if let Ok(config) = cx.remote.config_path() {
+            let _ = RepoList::update(&config.with_file_name("repos.toml"), |list| {
+                list.add(&report.path)
+            });
+        }
+        return Ok(report);
+    }
+
     let target = parse_clone_target(url_or_id)?;
     let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
     if let Some(expected) = &target.instance
@@ -100,26 +185,15 @@ pub fn clone(
         None => remote::default_clone_dir(cwd, &hub_repo.name),
     };
 
-    let registry = registry();
-    let daw = match hub_repo.daw.as_deref() {
-        Some(id) => registry
-            .by_id(id)
-            .ok_or_else(|| CliError(format!("Unsupported DAW '{id}' for this repository.")))?,
-        None => hub_repo
+    let reg = registry();
+    let daw = resolve_clone_daw(
+        &reg,
+        hub_repo.daw.as_deref(),
+        hub_repo
             .sets
             .iter()
-            .filter_map(|s| s.relative_path.as_deref())
-            .find_map(|rel| {
-                let ext = Path::new(rel).extension()?.to_str()?;
-                registry.all().iter().copied().find(|d| {
-                    d.set_extensions()
-                        .iter()
-                        .any(|e| e.eq_ignore_ascii_case(ext))
-                })
-            })
-            .or_else(|| registry.all().first().copied())
-            .ok_or_else(|| CliError("No DAW modules registered.".to_string()))?,
-    };
+            .filter_map(|s| s.relative_path.as_deref()),
+    )?;
 
     let mut last = None;
     let report = remote::clone(&remote, target.repo_id, &destination, daw, &mut |step| {
@@ -145,18 +219,27 @@ pub struct FetchResult {
     pub files: BTreeMap<String, String>,
 }
 
-/// Fetches remote refs and missing objects from the hub without touching working files.
+/// Fetches remote refs and missing objects from the repo's remote without touching working files.
 pub fn fetch(cx: &mut Context, cwd: &Path, set: Option<&str>) -> Result<FetchResult, CliError> {
     let repo = open(cx, cwd)?;
     let set_id = match set {
         Some(name) => Some(resolve(&working_files(&repo)?, name)?.set_id),
         None => None,
     };
-    let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
-    let mut last = None;
-    let report = remote::fetch(&repo, &remote, set_id.as_deref(), &mut |step| {
-        emit_progress(cx, &mut last, step, "Writing objects…");
-    })?;
+    let report = if let Some(RemoteTarget::Folder(path)) = repo.remote_target()? {
+        let folder =
+            crate::remote::open_folder_remote(cx, &path).map_err(|e| CliError(e.to_string()))?;
+        let mut last = None;
+        remote::fetch_from(&repo, &folder, set_id.as_deref(), &mut |step| {
+            emit_progress(cx, &mut last, step, "Writing objects…");
+        })?
+    } else {
+        let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
+        let mut last = None;
+        remote::fetch(&repo, &remote, set_id.as_deref(), &mut |step| {
+            emit_progress(cx, &mut last, step, "Writing objects…");
+        })?
+    };
     let files = repo.sets()?;
     Ok(FetchResult { report, files })
 }
@@ -185,7 +268,6 @@ pub fn pull(
         Some(name) => Some(resolve(&working_files(&repo)?, name)?.set_id),
         None => None,
     };
-    let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
     let options = PullOptions {
         set: set_id,
         branch: branch.map(str::to_string),
@@ -208,24 +290,30 @@ pub fn pull(
         None
     };
 
-    let mut last = None;
-    let report = remote::pull(
-        &repo,
-        &remote,
-        &options,
-        |path| {
-            if let Some(check) = is_open_override {
-                check(path)
-            } else {
-                open_path
-                    .as_deref()
-                    .is_some_and(|open| crate::context::paths_match(open, path))
-            }
-        },
-        &mut |step| {
+    let check_open = |path: &Path| {
+        if let Some(check) = is_open_override {
+            check(path)
+        } else {
+            open_path
+                .as_deref()
+                .is_some_and(|open| crate::context::paths_match(open, path))
+        }
+    };
+
+    let report = if let Some(RemoteTarget::Folder(path)) = repo.remote_target()? {
+        let folder =
+            crate::remote::open_folder_remote(cx, &path).map_err(|e| CliError(e.to_string()))?;
+        let mut last = None;
+        remote::pull_from(&repo, &folder, &options, check_open, &mut |step| {
             emit_progress(cx, &mut last, step, "Updating files…");
-        },
-    )?;
+        })?
+    } else {
+        let remote = cx.remote.open().map_err(|e| CliError(e.to_string()))?;
+        let mut last = None;
+        remote::pull(&repo, &remote, &options, check_open, &mut |step| {
+            emit_progress(cx, &mut last, step, "Updating files…");
+        })?
+    };
     let files = repo.sets()?;
     Ok(PullResult {
         report,

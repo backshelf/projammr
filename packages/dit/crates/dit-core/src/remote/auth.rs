@@ -12,7 +12,7 @@ use super::{
     machine_id_at, platform, register,
 };
 
-/// The client id the instance knows dit by.
+/// The client id the remote knows dit by.
 const CLIENT_ID: &str = "dit";
 
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -20,20 +20,20 @@ const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// What a `slow_down` answer adds to the polling interval, for that poll and every later one (RFC 8628 §3.5).
 const SLOW_DOWN: Duration = Duration::from_secs(5);
 
-/// Keeps one session token per instance. A store is shared across threads: the app holds one for every command it
+/// Keeps one session token per remote. A store is shared across threads: the app holds one for every command it
 /// runs for the cli.
 pub trait TokenStore: Send + Sync {
     fn get(&self, instance: &Instance) -> Result<Option<Token>, RemoteError>;
     fn set(&self, instance: &Instance, token: &Token) -> Result<(), RemoteError>;
-    /// Removes the instance's token; there being none is not an error.
+    /// Removes the remote's token; there being none is not an error.
     fn delete(&self, instance: &Instance) -> Result<(), RemoteError>;
 
-    /// Reads a named secret outside any Projammr instance (such as an LLM API key).
+    /// Reads a named secret outside any remote (such as an LLM API key).
     fn get_named(&self, _name: &str) -> Result<Option<Token>, RemoteError> {
         Ok(None)
     }
 
-    /// Stores a named secret outside any Projammr instance.
+    /// Stores a named secret outside any remote.
     fn set_named(&self, _name: &str, _token: &Token) -> Result<(), RemoteError> {
         Err(RemoteError::NoKeyring)
     }
@@ -156,7 +156,7 @@ impl Clock for SystemClock {
     }
 }
 
-/// A code the instance issued for this machine: what the person confirms in the browser, and where.
+/// A code the remote issued for this machine: what the person confirms in the browser, and where.
 #[derive(Deserialize)]
 pub struct DeviceCode {
     device_code: String,
@@ -171,7 +171,7 @@ pub struct DeviceCode {
     pub interval: u64,
 }
 
-/// RFC 8628's interval when the instance names none.
+/// RFC 8628's interval when the remote names none.
 fn default_interval() -> u64 {
     5
 }
@@ -184,7 +184,7 @@ pub struct SessionUser {
     pub email: String,
 }
 
-/// A machine signed in to an instance, and who it is signed in as.
+/// A machine signed in to a remote, and who it is signed in as.
 #[derive(Debug, Serialize)]
 pub struct SignedIn {
     pub instance: Instance,
@@ -195,25 +195,25 @@ pub struct SignedIn {
 /// What logging out did.
 #[derive(Debug, Serialize)]
 pub struct Logout {
-    /// The instance signed out of; `None` when there was no sign-in to end.
+    /// The remote signed out of; `None` when there was no sign-in to end.
     pub instance: Option<Instance>,
-    /// Why the instance did not end the session, when it did not. The token is gone from this machine either way.
+    /// Why the remote did not end the session, when it did not. The token is gone from this machine either way.
     #[serde(skip)]
     pub server_error: Option<RemoteError>,
 }
 
-/// Signs this machine in to `instance`, else to the one the config at `config_path` names. `on_code` shows the
-/// person the code and where to confirm it; the instance is then polled until they approve or deny it or it
-/// expires. The token goes to `tokens`, the instance to the config; the config's machine name stays as it was, so
+/// Signs this machine in to `remote_url`, else to the remote the config at `config_path` names. `on_code` shows the
+/// person the code and where to confirm it; the remote is then polled until they approve or deny it or it
+/// expires. The token goes to `tokens`, the remote to the config; the config's machine name stays as it was, so
 /// only a name someone configured is ever in it. The machine's id is made at the first sign-in and saved with the
-/// instance, sent with every request, and registered with the instance once the session is known: a
+/// remote, sent with every request, and registered with the remote once the session is known: a
 /// machine that only ever runs the cli is a machine too. A session this sign-in
-/// replaces is ended on the instance; when that cannot be done `on_previous_session_error` is told why as soon as it is
+/// replaces is ended on the remote; when that cannot be done `on_previous_session_error` is told why as soon as it is
 /// known, whatever the rest of the login comes to.
 ///
-/// The sign-in stands when the instance refuses the registration, as with a name another machine of the account
-/// has; the refusal is the error returned. A registration the instance could not be asked for is left to the
-/// first request, which registers the machine. A machine the instance removed answers its id with a 401 even to a new
+/// The sign-in stands when the remote refuses the registration, as with a name another machine of the account
+/// has; the refusal is the error returned. A registration the remote could not be asked for is left to the
+/// first request, which registers the machine. A machine the remote removed answers its id with a 401 even to a new
 /// session: the sign-in then makes the machine a new id.
 pub fn login(
     config_path: &Path,
@@ -237,14 +237,14 @@ pub fn login(
     let token = poll_token(&client, &code, clock)?;
     let previous = tokens.get(&instance);
     if let Err(error) = tokens.set(&instance, &token) {
-        // The new session has no token to be found by; ending it leaves the instance as it was.
+        // The new session has no token to be found by; ending it leaves the remote as it was.
         sign_out(&Remote::new(client, token));
         return Err(error);
     }
     if let Some(error) = end_previous_session(previous, &instance, &machine) {
         on_previous_session_error(&error);
     }
-    // The user is asked for before the config is saved: a token the instance does not know is removed again and
+    // The user is asked for before the config is saved: a token the remote does not know is removed again and
     // leaves the config as it was, while a network failure keeps the sign-in.
     let remote = Remote::new(client, token);
     let user = session(&remote);
@@ -263,7 +263,7 @@ pub fn login(
     };
     let mut registration = register(&remote, &machine_with(machine_id));
     if let Err(RemoteError::SignedOut { .. }) = registration {
-        // The session is the one just checked, so the instance refuses the id itself: the machine was removed. It
+        // The session is the one just checked, so the remote refuses the id itself: the machine was removed. It
         // registers again under a new id.
         forget_machine_id(config_path)?;
         let machine_id = machine_id_at(config_path)?;
@@ -281,7 +281,7 @@ pub fn login(
 }
 
 /// Signs the session out that the token `previous`, read from the store for `instance` before a new sign-in replaced
-/// it, belongs to, so it does not stay open on the instance. Why it could not be done is returned, not raised: the
+/// it, belongs to, so it does not stay open on the remote. Why it could not be done is returned, not raised: the
 /// new sign-in stands either way.
 fn end_previous_session(
     previous: Result<Option<Token>, RemoteError>,
@@ -298,7 +298,7 @@ fn end_previous_session(
     }
 }
 
-/// Posts the sign-out of `remote`'s session; the instance already not knowing the token is a success.
+/// Posts the sign-out of `remote`'s session; the remote already not knowing the token is a success.
 fn sign_out(remote: &Remote) -> Option<RemoteError> {
     match remote.post::<IgnoredAny>("/auth/sign-out", &serde_json::Map::new()) {
         Ok(_) | Err(RemoteError::SignedOut { .. }) => None,
@@ -306,7 +306,7 @@ fn sign_out(remote: &Remote) -> Option<RemoteError> {
     }
 }
 
-/// Who this machine is signed in as, asked of the instance.
+/// Who this machine is signed in as, asked of the remote.
 pub fn whoami(config_path: &Path, tokens: &dyn TokenStore) -> Result<SignedIn, RemoteError> {
     let remote = Remote::open(&UserConfig::load(config_path)?, tokens)?;
     let user = session(&remote)?;
@@ -317,8 +317,8 @@ pub fn whoami(config_path: &Path, tokens: &dyn TokenStore) -> Result<SignedIn, R
     })
 }
 
-/// Ends this machine's session on the instance, then removes its token and its machine id, whether or not the instance
-/// could be told. The instance stays in the config, so `login` with no address signs in to it again.
+/// Ends this machine's session on the remote, then removes its token and its machine id, whether or not the remote
+/// could be told. The remote stays in the config, so `login` with no address signs in to it again.
 pub fn logout(config_path: &Path, tokens: &dyn TokenStore) -> Result<Logout, RemoteError> {
     let remote = match Remote::open(&UserConfig::load(config_path)?, tokens) {
         Ok(remote) => remote,
@@ -417,7 +417,7 @@ fn poll_token(client: &Client, code: &DeviceCode, clock: &dyn Clock) -> Result<T
     }
 }
 
-/// The session's user. The instance answers a token it does not know with `null` as well as with a 401.
+/// The session's user. The remote answers a token it does not know with `null` as well as with a 401.
 fn session(remote: &Remote) -> Result<SessionUser, RemoteError> {
     match remote.get::<Option<SessionReply>>("/auth/get-session")? {
         Some(reply) => Ok(reply.user),

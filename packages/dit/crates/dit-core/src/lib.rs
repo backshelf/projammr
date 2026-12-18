@@ -1,4 +1,4 @@
-//! The DAW-agnostic core of dit: the object model, the repository, diffs and signing in to an instance.
+//! The DAW-agnostic core of dit: the object model, the repository, diffs and remotes.
 
 mod atomic;
 pub mod daw;
@@ -49,8 +49,8 @@ pub use openset::{KitStatus, LogState, OpenSet, ScriptKit, Signal, TitleHint};
 pub use repo::{
     BRANCH_NAME_MAX, BROUGHT_IN, BranchInfo, Commit, CommitKind, DeletedBranch, HistoryEntry,
     ImportReport, MergeResult, MergeState, PendingHubOp, PushSamples, RebaseResult, RebaseState,
-    RemoteBinding, RenamedBranch, RenamedSet, Repo, RepoError, Save, Segment, SetOutcome, Source,
-    branch_file_name, check_branch_name, format_span, set_similarity,
+    RemoteBinding, RemoteTarget, RenamedBranch, RenamedSet, Repo, RepoError, Save, Segment,
+    SetOutcome, Source, branch_file_name, check_branch_name, format_span, set_similarity,
 };
 #[cfg(feature = "remote")]
 pub use repos::RepoList;

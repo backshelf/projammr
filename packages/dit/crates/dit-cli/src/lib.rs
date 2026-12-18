@@ -184,9 +184,9 @@ pub enum Command {
         #[arg(long, conflicts_with_all = ["branch", "set", "picks", "continue_op"])]
         abort: bool,
     },
-    /// Clone a repo from the instance into a new local project folder.
+    /// Clone a repo from a remote URL, hub repo id, or bare folder path into a new local project folder.
     Clone {
-        /// Hub repo URL (e.g. https://<host>/repos/<id>) or numeric repo id.
+        /// Remote URL (e.g. https://<host>/repos/<id>), numeric repo id, or path to a folder remote.
         url: String,
         /// Destination folder; `<Repo Name> Project` inside the current directory when omitted.
         dir: Option<PathBuf>,
@@ -256,11 +256,12 @@ pub enum Command {
         #[arg(long, conflicts_with = "branch")]
         no_open: bool,
     },
-    /// Bring a commit the instance holds, such as one made on another computer, in as a new branch of the repo
+    /// Bring a commit a remote holds, such as one made on another computer, in as a new branch of the repo
     /// that tracks it.
     Restore {
-        /// The commit's id on the instance.
-        commit: i64,
+        /// The commit's numeric id on an HTTP remote, or a hex commit hash prefix on a folder remote.
+        #[arg(value_parser = parse_restore_commit_arg)]
+        commit: String,
         /// The new branch's name; `restore-` and the commit's first hex digits when left out.
         #[arg(long, value_name = "BRANCH")]
         name: Option<String>,
@@ -493,10 +494,15 @@ pub enum ScriptCommand {
 
 #[derive(Subcommand)]
 pub enum RemoteCommand {
-    /// Point this repo at the address its instance moved to, keeping the hub repo it pushes to. Run dit login with
+    /// Initialize (if needed) and bind a bare folder remote at `<path>`.
+    Add {
+        /// Filesystem path to the folder remote (local drive, NAS, or synced folder).
+        path: PathBuf,
+    },
+    /// Point this repo at the address its remote moved to, keeping the hub repo it pushes to. Run dit login with
     /// that address first.
     Set {
-        /// The instance's new address, such as https://projammr.example.com.
+        /// The remote's new address, such as https://projammr.example.com.
         url: String,
     },
 }
@@ -696,6 +702,9 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
                 &remote::show(cx, cwd, verbose)?,
                 output::remote_show,
             ),
+            Some(RemoteCommand::Add { path }) => {
+                render(cli.json, &remote::add(cx, cwd, &path)?, output::remote_add)
+            }
             Some(RemoteCommand::Set { url }) => {
                 render(cli.json, &remote::set(cx, cwd, &url)?, output::remote_set)
             }
@@ -736,7 +745,7 @@ pub fn run(cli: Cli, cwd: &Path, cx: &mut Context) -> Result<Done, CliError> {
         },
         Command::Restore { commit, name } => render(
             cli.json,
-            &restore::restore(cx, cwd, commit, name.as_deref())?,
+            &restore::restore(cx, cwd, &commit, name.as_deref())?,
             output::restore,
         ),
         Command::Script { command } => render(
@@ -1022,6 +1031,19 @@ fn served(cwd: &Path) -> Result<Option<dit_ipc::Done>, CliError> {
         .run(run, &mut io::stderr())
         .map(Some)
         .map_err(|e| CliError(e.to_string()))
+}
+
+fn parse_restore_commit_arg(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.parse::<i64>().is_ok() {
+        return Ok(trimmed.to_string());
+    }
+    if (4..=64).contains(&trimmed.len()) && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(trimmed.to_ascii_lowercase());
+    }
+    Err(format!(
+        "`{raw}` is neither a numeric commit id nor a hex commit hash prefix (4 to 64 hex chars)"
+    ))
 }
 
 #[cfg(not(any(unix, windows)))]

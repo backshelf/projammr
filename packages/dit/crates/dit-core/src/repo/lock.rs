@@ -18,20 +18,19 @@ const LOCK_FILE: &str = "lock";
 
 /// How long a writer waits for the lock before giving up with
 /// `RepoError::Locked`.
-pub(super) const LOCK_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const LOCK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a waiting writer sleeps between attempts.
 const LOCK_POLL: Duration = Duration::from_millis(20);
 
 /// Holds the writer lock until it is dropped.
 #[must_use = "the lock is released when the guard is dropped"]
-pub(super) struct RepoLock {
+pub(crate) struct RepoLock {
     _file: File,
 }
 
-/// Takes the lock of the `.dit` directory `dit`, polling until `wait` has
-/// passed.
-pub(super) fn acquire(dit: &Path, wait: Duration) -> Result<RepoLock, RepoError> {
+/// Takes the lock of the directory `dir`, polling until `wait` has passed.
+pub(crate) fn acquire(dit: &Path, wait: Duration) -> Result<RepoLock, RepoError> {
     let path = dit.join(LOCK_FILE);
     let file = OpenOptions::new()
         .read(true)

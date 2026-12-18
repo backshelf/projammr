@@ -1,7 +1,7 @@
 //! Creating and finding the `.dit/` folder.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -24,10 +24,40 @@ pub(super) const PUSHED_DIR: &str = "refs/remote";
 struct Config {
     daw: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    remote: Option<RemoteBinding>,
-    /// The hub's answer about pushing samples, as the last push or `dit config push-samples` heard it.
+    remote: Option<StoredRemote>,
+    /// The remote's answer about pushing samples, as the last push or `dit config push-samples` heard it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     push_samples: Option<PushSamples>,
+}
+
+/// Persisted `[remote]` table in `.dit/config.toml`: either an HTTP hub binding (`instance` + `repo`)
+/// or a bare folder remote (`path`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredRemote {
+    Hub(RemoteBinding),
+    Folder { path: PathBuf },
+}
+
+/// Where a local repo pushes to and fetches from: either an HTTP hub or a bare folder remote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteTarget {
+    Hub(RemoteBinding),
+    Folder(PathBuf),
+}
+
+impl RemoteTarget {
+    /// Stable key used to scope `.dit/refs/remote/<set_id>.json` and `pending-hub.json`
+    /// per remote target.
+    pub fn binding_key(&self) -> RemoteBinding {
+        match self {
+            RemoteTarget::Hub(binding) => binding.clone(),
+            RemoteTarget::Folder(path) => RemoteBinding {
+                instance: format!("folder:{}", path.to_string_lossy()),
+                repo: 0,
+            },
+        }
+    }
 }
 
 /// Whether the bound hub repo takes this repo's sample objects: `[push_samples]` in `.dit/config.toml`, a cache of
@@ -147,9 +177,30 @@ impl Repo {
         self.root.join(DIT_DIR)
     }
 
-    /// The hub repo this repo pushes to, if a push has bound it.
+    /// The hub repo this repo pushes to, if a push has bound it. Returns `None` for unbound repos
+    /// and for repos bound to a folder remote (see [`Repo::remote_target`]).
     pub fn remote_binding(&self) -> Result<Option<RemoteBinding>, RepoError> {
-        Ok(read_config(&self.dit_dir())?.remote)
+        Ok(match read_config(&self.dit_dir())?.remote {
+            Some(StoredRemote::Hub(binding)) => Some(binding),
+            _ => None,
+        })
+    }
+
+    /// The remote this repo pushes to and fetches from: either an HTTP hub or a folder remote.
+    pub fn remote_target(&self) -> Result<Option<RemoteTarget>, RepoError> {
+        Ok(match read_config(&self.dit_dir())?.remote {
+            Some(StoredRemote::Hub(binding)) => Some(RemoteTarget::Hub(binding)),
+            Some(StoredRemote::Folder { path }) => Some(RemoteTarget::Folder(path)),
+            None => None,
+        })
+    }
+
+    /// The folder remote path this repo is bound to, if any.
+    pub fn folder_remote(&self) -> Result<Option<PathBuf>, RepoError> {
+        Ok(match read_config(&self.dit_dir())?.remote {
+            Some(StoredRemote::Folder { path }) => Some(path),
+            _ => None,
+        })
     }
 
     /// The hub's push-samples setting as it was last heard, `None` before any push or `dit config push-samples`.
@@ -180,7 +231,20 @@ impl Repo {
         let _lock = self.lock()?;
         let dit = self.dit_dir();
         let config = Config {
-            remote: Some(binding.clone()),
+            remote: Some(StoredRemote::Hub(binding.clone())),
+            ..read_config(&dit)?
+        };
+        write_config(&dit, &config)
+    }
+
+    /// Records the bare folder remote path this repo pushes to in `config.toml`, keeping the rest of the file.
+    pub fn bind_folder_remote(&self, path: &Path) -> Result<(), RepoError> {
+        let _lock = self.lock()?;
+        let dit = self.dit_dir();
+        let config = Config {
+            remote: Some(StoredRemote::Folder {
+                path: path.to_path_buf(),
+            }),
             ..read_config(&dit)?
         };
         write_config(&dit, &config)
@@ -196,15 +260,15 @@ impl Repo {
         let _lock = self.lock()?;
         let dit = self.dit_dir();
         let config = read_config(&dit)?;
-        if config.remote.as_ref() != Some(from) {
+        if config.remote.as_ref() != Some(&StoredRemote::Hub(from.clone())) {
             return Err(RepoError::RemoteChanged);
         }
         let rewritten = self.repoint_pushed_unlocked(from, instance)?;
         let config = Config {
-            remote: Some(RemoteBinding {
+            remote: Some(StoredRemote::Hub(RemoteBinding {
                 instance: instance.to_string(),
                 repo: from.repo,
-            }),
+            })),
             ..config
         };
         write_config(&dit, &config)?;

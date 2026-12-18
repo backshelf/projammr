@@ -46,7 +46,9 @@ pub use checkout::branch_file_name;
 pub(crate) use checkout::{write_new_file, write_new_file_with};
 pub use commit::{Commit, CommitKind, HistoryEntry};
 pub use import::{BROUGHT_IN, ImportReport, SetOutcome};
-pub use layout::{PushSamples, RemoteBinding};
+pub use layout::{PushSamples, RemoteBinding, RemoteTarget};
+#[cfg(feature = "remote")]
+pub(crate) use lock::{LOCK_TIMEOUT, RepoLock, acquire as acquire_lock};
 pub use merge::{MergeResult, MergeState};
 pub use pushed::{PendingHubOp, PushedBranch, PushedSet};
 pub use rebase::{RebaseResult, RebaseState};

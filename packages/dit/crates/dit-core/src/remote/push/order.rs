@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::super::hub::HubRepo;
+use super::super::backend::Remote as RemoteBackend;
 use super::{
     Batching, BranchPush, LineageBatch, PushError, PushProgress, Run, SamplesPush, Shared,
     branch_state, commit_item, lineage_of, record_branch_push, send_run,
@@ -129,7 +129,7 @@ pub(super) fn is_commit_pushed(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn ensure_commit_pushed(
     repo: &Repo,
-    hub: &HubRepo,
+    remote: &dyn RemoteBackend,
     pushed: &mut PushedSet,
     set_id: &str,
     target_id: ObjectId,
@@ -172,7 +172,7 @@ pub(super) fn ensure_commit_pushed(
     {
         ensure_commit_pushed(
             repo,
-            hub,
+            remote,
             pushed,
             set_id,
             fork_id,
@@ -215,7 +215,8 @@ pub(super) fn ensure_commit_pushed(
     for (chunk_idx, chunk) in needed_saves.chunks(batching.saves.max(1)).enumerate() {
         shared.notify(PushProgress::Between)?;
         let send_paths = chunk_idx == 0;
-        hub.push_saves(
+        remote.push_saves(
+            repo.store(),
             set_id,
             &target_branch,
             chunk,
@@ -238,7 +239,7 @@ pub(super) fn ensure_commit_pushed(
             if !sub_run.commits.items.is_empty() {
                 send_run(
                     repo,
-                    hub,
+                    remote,
                     pushed,
                     &mut sub_push,
                     &std::mem::take(&mut sub_run),
@@ -247,7 +248,7 @@ pub(super) fn ensure_commit_pushed(
             }
             ensure_commit_pushed(
                 repo,
-                hub,
+                remote,
                 pushed,
                 set_id,
                 mp,
@@ -261,7 +262,7 @@ pub(super) fn ensure_commit_pushed(
         if !sub_run.commits.fits(&item, objects.len(), batching) {
             send_run(
                 repo,
-                hub,
+                remote,
                 pushed,
                 &mut sub_push,
                 &std::mem::take(&mut sub_run),
@@ -271,11 +272,11 @@ pub(super) fn ensure_commit_pushed(
         sub_run.add(item, objects);
     }
     if !sub_run.commits.items.is_empty() {
-        send_run(repo, hub, pushed, &mut sub_push, &sub_run, shared)?;
+        send_run(repo, remote, pushed, &mut sub_push, &sub_run, shared)?;
     }
 
     // Also upload lineage for the pushed merge-parent chain so deleted merged
-    // branches still get their Save and Commit objects linked on the hub.
+    // branches still get their Save and Commit objects linked on the remote.
     let lineage_cursor = branch_state(pushed, &target_branch).lineage;
     let start_idx = lineage_cursor
         .and_then(|cursor| chain.iter().position(|e| e.id == cursor).map(|i| i + 1))
@@ -286,13 +287,13 @@ pub(super) fn ensure_commit_pushed(
         let lineage = lineage_of(entry);
         item.lineage_objects = lineage.iter().map(|(id, _)| *id).collect();
         if !lineage_batch.commits.fits(&item, listed.len(), batching) {
-            lineage_batch.flush(repo, hub, pushed, &mut sub_push, shared)?;
+            lineage_batch.flush(repo, remote, pushed, &mut sub_push, shared)?;
         }
         lineage_batch.commits.add(item, listed.len());
         lineage_batch.objects.extend(lineage);
         lineage_batch.last = Some(entry.id);
     }
-    lineage_batch.flush(repo, hub, pushed, &mut sub_push, shared)?;
+    lineage_batch.flush(repo, remote, pushed, &mut sub_push, shared)?;
 
     record_branch_push(extra_branches, sub_push);
     Ok(())

@@ -1,5 +1,6 @@
-//! Signing a machine in to a Projammr instance and talking to it as that machine: the user config naming the
-//! instance and the machine, the HTTP client, the token store and the device grant.
+//! Signing a machine in to a remote and talking to it as that machine: the user config naming the
+//! remote and the machine, the HTTP client, the token store, the device grant, and the generic
+//! [`backend::Remote`] backends ([`HttpRemote`] and [`FolderRemote`]).
 //!
 //! A sign-in holds a session token and never a password. The token lives in the token store alone: it never reaches
 //! the user config, an error message or any output.
@@ -9,10 +10,18 @@ mod adopt;
 #[cfg(all(test, feature = "store"))]
 mod adopt_tests;
 mod auth;
+#[cfg(feature = "store")]
+pub mod backend;
 mod client;
 pub mod cover;
 #[cfg(feature = "store")]
 mod fetch_objects;
+#[cfg(feature = "store")]
+mod folder;
+#[cfg(all(test, feature = "store"))]
+mod folder_tests;
+#[cfg(feature = "store")]
+mod http;
 #[cfg(feature = "store")]
 mod hub;
 #[cfg(target_os = "macos")]
@@ -63,9 +72,20 @@ pub use auth::{
     Clock, DeviceCode, Logout, SessionUser, SignedIn, SystemClock, TokenStore, login, logout,
     system_tokens, system_tokens_for, whoami,
 };
+#[cfg(feature = "store")]
+pub use backend::{
+    CommitAncestryEntry, CommitSelector, Remote as RemoteBackend, RemoteBranchInfo,
+    RemoteCommitInfo, RemoteRepoInfo, RemoteSetInfo,
+};
 pub use client::{
     Client, HTTPS_DOCS_URL, Instance, Remote, Token, download_timeout, upload_timeout,
 };
+#[cfg(feature = "store")]
+pub use fetch_objects::{FetchError, Object};
+#[cfg(feature = "store")]
+pub use folder::{FOLDER_REMOTE_FORMAT, FolderManifest, FolderRemote};
+#[cfg(feature = "store")]
+pub use http::HttpRemote;
 
 /// The rustls crypto provider shared across dit and the dit app.
 ///
@@ -78,10 +98,11 @@ pub fn tls_provider() -> rustls::crypto::CryptoProvider {
 pub use cover::{CoverError, CoverImage, CoverTarget, set_cover};
 #[cfg(feature = "store")]
 pub use hub::{
-    AdoptedSet, AssignedTrack, HubBranchTip, HubCommitRecord, HubRenamedBranch, HubRenamedSet,
-    HubRepoBranch, HubSessionCommit, HubTrack, Project, RepoWithSets, assign_session_track,
-    assign_track_by_title, create_track, delete_branch, get_commit, list_session_commits,
-    project_tracks, projects, rename_branch, rename_set, repo as get_repo,
+    AdoptedSet, AssignedTrack, CommitItem, CommitSave, Held, HubBranchTip, HubCommitRecord,
+    HubRenamedBranch, HubRenamedSet, HubRepoBranch, HubSessionCommit, HubTrack, Project,
+    RepoWithSets, Stored, assign_session_track, assign_track_by_title, create_track, delete_branch,
+    get_commit, list_session_commits, project_tracks, projects, rename_branch, rename_set,
+    repo as get_repo,
 };
 pub use machines::{
     MAX_REPOS_PER_BEAT, Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat,
@@ -96,17 +117,20 @@ pub use pack::{
 #[cfg(feature = "store")]
 pub use push::{
     Bound, BranchPush, Pending, PushError, PushOptions, PushProgress, PushReport, SamplesPush,
-    bind_to_project, link_set_track, pending, push, push_observed, pushes_samples, resolve_project,
-    set_push_samples,
+    bind_to_project, link_set_track, pending, push, push_observed, push_to, push_to_observed,
+    pushes_samples, resolve_project, set_push_samples, set_push_samples_on,
 };
 #[cfg(feature = "store")]
 pub use rebind::{RebindError, Rebound, rebind};
 #[cfg(feature = "store")]
-pub use restore::{Progress, RestoreError, Restored, restore, restore_into};
+pub use restore::{
+    Progress, RestoreError, Restored, restore, restore_from, restore_from_into, restore_into,
+};
 #[cfg(feature = "store")]
 pub use sync::{
     CloneReport, ClonedBranch, ClonedSet, FetchReport, PullOptions, PullOutcome, PullReport,
-    SiblingReason, SyncError, SyncProgress, UpdatedRef, clone, default_clone_dir, fetch, pull,
+    SiblingReason, SyncError, SyncProgress, UpdatedRef, clone, clone_from, default_clone_dir,
+    fetch, fetch_from, pull, pull_from,
 };
 
 /// dit's per-user config: the instance this machine signs in to and the name it signs in as.
@@ -273,19 +297,19 @@ pub fn forget_machine_id(path: &Path) -> Result<(), RemoteError> {
     })
 }
 
-/// A failure talking to an instance or keeping a sign-in. Each message is the one line the cli prints.
+/// A failure talking to a remote or keeping a sign-in. Each message is the one line the cli prints.
 #[derive(Debug, Error)]
 pub enum RemoteError {
-    #[error("`{0}` is not an instance address. Give it as https://<host> or http://<host>:<port>.")]
+    #[error("`{0}` is not a remote address. Give it as https://<host> or http://<host>:<port>.")]
     BadInstance(String),
-    #[error("No instance to sign in to. Run dit login <url>.")]
+    #[error("No remote to sign in to. Run dit login <url>.")]
     NoInstance,
     #[error("Not signed in to {host}. Run dit login.")]
     NotSignedIn { host: String },
-    /// The instance refused the stored token.
+    /// The remote refused the stored token.
     #[error("Signed out of {host}. Run dit login.")]
     SignedOut { host: String },
-    /// The instance's certificate does not chain to a CA in the system trust store.
+    /// The remote's certificate does not chain to a CA in the system trust store.
     #[error(
         "Can't verify {host}'s certificate. Install its CA: {}",
         HTTPS_DOCS_URL
@@ -297,13 +321,13 @@ pub enum RemoteError {
     /// The host was reached and did not finish answering in time.
     #[error("{host} took too long to answer.")]
     TimedOut { host: String },
-    /// The instance answered with a redirect, which dit does not follow: the instance lives at `location`.
+    /// The remote answered with a redirect, which dit does not follow: the remote lives at `location`.
     #[error("Unexpected answer from {host}: redirected to {location}; sign in with that address")]
     Redirected { host: String, location: String },
     /// An answer dit does not expect: a status, or a body that is not the JSON it should be.
     #[error("Unexpected answer from {host}: {detail}")]
     Unexpected { host: String, detail: String },
-    /// The instance answered a request with an error of its own. `message` is the instance's own words, which is
+    /// The remote answered a request with an error of its own. `message` is the remote's own words, which is
     /// the line the cli prints; callers branch on `status` and `code`, and read `details`, the error body's
     /// `details` when it has one.
     #[error("{message}")]
@@ -326,4 +350,7 @@ pub enum RemoteError {
     Config { path: String, reason: String },
     #[error("This system has no user config folder.")]
     NoConfigDir,
+    /// A folder-remote I/O or format failure.
+    #[error("{path}: {reason}")]
+    Folder { path: String, reason: String },
 }

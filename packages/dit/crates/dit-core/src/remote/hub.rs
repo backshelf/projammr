@@ -456,49 +456,49 @@ pub(super) fn upload_limit(remote: &Remote) -> Result<usize, RemoteError> {
 }
 
 /// What a pack upload did: objects the repo now holds that it did not, and objects it already held.
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-pub(super) struct Stored {
-    pub(super) stored: usize,
-    pub(super) known: usize,
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct Stored {
+    pub stored: usize,
+    pub known: usize,
 }
 
 /// The answer of `objects/missing`.
-#[derive(Debug, Default, Deserialize)]
-pub(super) struct Held {
+#[derive(Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Held {
     /// Not held: to upload.
-    pub(super) missing: Vec<ObjectId>,
+    pub missing: Vec<ObjectId>,
     /// Held by a repo of a project the caller is a member of, and now linked to this repo without an upload.
     #[serde(default)]
-    pub(super) claimed: Vec<ObjectId>,
+    pub claimed: Vec<ObjectId>,
 }
 
 /// One commit as `POST /repos/:id/commits` takes it.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct CommitItem {
-    pub(super) hash: ObjectId,
-    pub(super) save_hash: ObjectId,
-    pub(super) parent_hash: Option<ObjectId>,
+pub struct CommitItem {
+    pub hash: ObjectId,
+    pub save_hash: ObjectId,
+    pub parent_hash: Option<ObjectId>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) merge_parent_hash: Option<ObjectId>,
-    pub(super) message: String,
-    pub(super) kind: CommitKind,
-    pub(super) committed_at: i64,
-    pub(super) machine_name: String,
-    pub(super) saves: Vec<CommitSave>,
+    pub merge_parent_hash: Option<ObjectId>,
+    pub message: String,
+    pub kind: CommitKind,
+    pub committed_at: i64,
+    pub machine_name: String,
+    pub saves: Vec<CommitSave>,
     /// The leaf ids of the commit's own save's samples, listed once; the hub says how many of them it holds.
-    pub(super) sample_objects: Vec<ObjectId>,
+    pub sample_objects: Vec<ObjectId>,
     /// The commit's own Save and its Commit object, which the hub links to the repo once it holds them: what lets a
     /// restore rebuild the commit's lineage from the hub. Empty in a commit sent before they were uploaded.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(super) lineage_objects: Vec<ObjectId>,
+    pub lineage_objects: Vec<ObjectId>,
 }
 
 /// A save a commit covers, with the objects it rebuilds from.
 #[derive(Debug, Clone, Serialize)]
-pub(super) struct CommitSave {
-    pub(super) hash: ObjectId,
-    pub(super) objects: Vec<ObjectId>,
+pub struct CommitSave {
+    pub hash: ObjectId,
+    pub objects: Vec<ObjectId>,
 }
 
 /// One save as `POST /repos/:id/saves` takes it: its ids and metadata, never its content. A save that holds its file

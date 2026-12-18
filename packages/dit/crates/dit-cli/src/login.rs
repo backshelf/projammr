@@ -33,7 +33,7 @@ pub fn login(cx: &mut Context, url: Option<&str>) -> Result<SignedIn, CliError> 
         |error| {
             let _ = writeln!(
                 **err.borrow_mut(),
-                "warning: the previous session may still be open on the instance: {error}"
+                "warning: the previous session may still be open on the remote: {error}"
             );
         },
     )?)
@@ -46,7 +46,7 @@ pub fn logout(cx: &mut Context) -> Result<Logout, CliError> {
     let logout = remote::logout(&cx.remote.config_path()?, tokens.as_ref())?;
     if let Some(error) = &logout.server_error {
         cx.say(format_args!(
-            "warning: the session may still be open on the instance: {error}"
+            "warning: the session may still be open on the remote: {error}"
         ));
     }
     Ok(logout)

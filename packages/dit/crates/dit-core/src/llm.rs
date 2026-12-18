@@ -536,7 +536,7 @@ fn send_chat(
     }
     if is_openrouter(provider, url) {
         req = req
-            .header("HTTP-Referer", "https://projammr.com")
+            .header("HTTP-Referer", "https://github.com/backshelf/dit")
             .header("X-Title", "dit");
     }
     let mut response = req

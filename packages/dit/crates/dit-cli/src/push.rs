@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use dit_core::Repo;
-use dit_core::remote::{self, PushError, PushOptions, PushReport, RemoteError};
+use dit_core::remote::{self, PushError, PushOptions, PushReport, RemoteBackend, RemoteError};
+use dit_core::{RemoteTarget, Repo};
 use serde::Serialize;
 
 use crate::commands::{CliError, open, resolve, working_files};
@@ -58,13 +58,30 @@ impl std::fmt::Display for PushFailure {
     }
 }
 
-/// Opens the remote and pushes `options`. A sample the hub refused for its storage cap is not a failure here: what
-/// the push sent is the result, with the refusal beside it, so it prints before the refusal does.
+/// Opens the repo's remote (folder remote or signed-in HTTP hub) and pushes `options`.
+/// A sample the hub refused for its storage cap is not a failure here: what the push sent is
+/// the result, with the refusal beside it, so it prints before the refusal does.
 pub fn push_to_hub(
     cx: &Context,
     repo: &Repo,
     options: &PushOptions,
 ) -> Result<PushResult, PushFailure> {
+    if let Some(RemoteTarget::Folder(path)) = repo
+        .remote_target()
+        .map_err(|e| PushFailure::Push(PushError::Repo(e)))?
+    {
+        let folder = crate::remote::open_folder_remote(cx, &path).map_err(PushFailure::Remote)?;
+        let report = remote::push_to(repo, &folder, options).map_err(PushFailure::Push)?;
+        let files = repo
+            .sets()
+            .map_err(|e| PushFailure::Push(PushError::Repo(e)))?;
+        return Ok(PushResult {
+            report,
+            refused: None,
+            host: folder.label().to_string(),
+            files,
+        });
+    }
     let remote = cx.remote.open().map_err(PushFailure::Remote)?;
     let (report, refused) = match remote::push(repo, &remote, options) {
         Ok(report) => (report, None),

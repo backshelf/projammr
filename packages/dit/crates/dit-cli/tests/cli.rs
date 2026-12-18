@@ -929,7 +929,7 @@ fn push_fails_cleanly_when_signed_in_to_no_instance() {
 }
 
 #[test]
-fn restore_fails_cleanly_when_signed_in_to_no_instance_and_takes_a_numeric_commit_id() {
+fn restore_fails_cleanly_when_signed_in_to_no_instance_and_validates_commit_selector() {
     let fixture = Fixture::new();
     fixture.dit(&["init"]);
 
@@ -938,7 +938,7 @@ fn restore_fails_cleanly_when_signed_in_to_no_instance_and_takes_a_numeric_commi
     assert_eq!(stderr(&output), no_instance());
     assert_eq!(stdout(&output), "");
 
-    let output = fixture.dit(&["restore", "abc123"]);
+    let output = fixture.dit(&["restore", "not-a-commit"]);
     assert_eq!(output.status.code(), Some(2));
 }
 

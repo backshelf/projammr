@@ -24,13 +24,12 @@ use std::ops::ControlFlow;
 use serde::Serialize;
 use thiserror::Error;
 
-use super::hub::{self, CommitItem, CommitSave, HubRepo};
-use super::machines::hub_name;
+use super::backend::Remote as RemoteBackend;
+use super::http::HttpRemote;
+use super::hub::{CommitItem, CommitSave, Stored};
 use super::pack::{LeafObjects, PackError, packs, save_objects_cached};
 use super::{Instance, Remote, RemoteError};
-use crate::repo::{
-    HistoryEntry, MAIN_BRANCH, PushedBranch, PushedSet, RemoteBinding, Repo, RepoError, Segment,
-};
+use crate::repo::{HistoryEntry, MAIN_BRANCH, PushedBranch, PushedSet, Repo, RepoError, Segment};
 use crate::store::{ObjectId, ObjectKind, StoreError};
 
 mod bind;
@@ -41,6 +40,7 @@ use bind::{adopt, bind, replay_pending_hub_ops};
 pub(super) use bind::{bind_project, signed_in_to};
 pub use bind::{
     bind_to_project, link_set_track, pushes_samples, resolve_project, set_push_samples,
+    set_push_samples_on,
 };
 use order::{branch_order, ensure_commit_pushed, is_commit_pushed, pending_commits};
 pub use status::pending;
@@ -261,6 +261,25 @@ pub enum PushProgress {
     Uploaded { bytes: u64 },
 }
 
+/// Pushes the repo's sets, or the one `options.set` names, to any [`RemoteBackend`].
+pub fn push_to(
+    repo: &Repo,
+    remote: &dyn RemoteBackend,
+    options: &PushOptions,
+) -> Result<PushReport, PushError> {
+    push_to_observed(repo, remote, options, &mut |_| ControlFlow::Continue(()))
+}
+
+/// [`push_to`] with a progress observer that can cancel between steps.
+pub fn push_to_observed(
+    repo: &Repo,
+    remote: &dyn RemoteBackend,
+    options: &PushOptions,
+    observer: &mut dyn FnMut(PushProgress) -> ControlFlow<()>,
+) -> Result<PushReport, PushError> {
+    push_backend_batched(repo, remote, options, &BATCHING, observer, None)
+}
+
 /// Pushes the repo's sets, or the one `options.set` names, to its hub repo. An unbound repo is first bound to a new
 /// repo in the project `options.project` names, or the user's only project. Stops at the first error; what the hub
 /// confirmed before it stays recorded.
@@ -302,19 +321,28 @@ fn push_observed_batched(
 ) -> Result<PushReport, PushError> {
     let binding = repo.remote_binding()?;
     let Some(binding) = binding else {
-        return push_sets(repo, remote, options, batching, observer, None);
+        // Validate set & branch order before binding on the hub so an unpushable fork
+        // fails without creating a hub repo.
+        let _ = plan_push_sets(repo, options.set.as_deref())?;
+        let (bound, binding) = bind(repo, remote, options.project.as_deref())?;
+        let http = HttpRemote::new(remote, binding.repo);
+        return push_backend_batched(repo, &http, options, batching, observer, Some(bound));
     };
-    let bound = signed_in_to(remote, &binding)?;
-    push_sets(repo, remote, options, batching, observer, Some(binding)).map_err(|error| match error
-    {
-        PushError::Remote(RemoteError::Redirected { location, .. }) => PushError::BoundRedirected {
-            bound: bound.url().to_string(),
-            moved_to: Instance::parse(&location)
-                .ok()
-                .map(|instance| instance.url().to_string()),
+    let bound_instance = signed_in_to(remote, &binding)?;
+    let http = HttpRemote::new(remote, binding.repo);
+    push_backend_batched(repo, &http, options, batching, observer, None).map_err(
+        |error| match error {
+            PushError::Remote(RemoteError::Redirected { location, .. }) => {
+                PushError::BoundRedirected {
+                    bound: bound_instance.url().to_string(),
+                    moved_to: Instance::parse(&location)
+                        .ok()
+                        .map(|instance| instance.url().to_string()),
+                }
+            }
+            other => other,
         },
-        other => other,
-    })
+    )
 }
 
 fn redirect_advice(moved_to: &Option<String>) -> String {
@@ -326,48 +354,53 @@ fn redirect_advice(moved_to: &Option<String>) -> String {
     }
 }
 
-/// Pushes to the repo's hub repo, `binding`, or first binds it when there is none.
-fn push_sets(
+struct PushPlan {
+    sets: std::collections::BTreeMap<String, String>,
+    orders: Vec<(String, Vec<String>)>,
+}
+
+fn plan_push_sets(repo: &Repo, set_filter: Option<&str>) -> Result<PushPlan, PushError> {
+    let sets = repo.sets()?;
+    let set_ids: Vec<String> = match set_filter {
+        Some(id) => {
+            if !sets.contains_key(id) {
+                return Err(PushError::NoSuchSet(id.to_string()));
+            }
+            vec![id.to_string()]
+        }
+        None => sets.keys().cloned().collect(),
+    };
+    let orders = set_ids
+        .into_iter()
+        .map(|set_id| {
+            let branches = branch_order(repo, &set_id)?;
+            Ok((set_id, branches))
+        })
+        .collect::<Result<Vec<_>, PushError>>()?;
+    Ok(PushPlan { sets, orders })
+}
+
+/// Pushes to `remote` through the generic [`RemoteBackend`] trait.
+fn push_backend_batched(
     repo: &Repo,
-    remote: &Remote,
+    remote: &dyn RemoteBackend,
     options: &PushOptions,
     batching: &Batching,
     observer: &mut dyn FnMut(PushProgress) -> ControlFlow<()>,
-    binding: Option<RemoteBinding>,
+    bound: Option<Bound>,
 ) -> Result<PushReport, PushError> {
-    let sets = repo.sets()?;
-    let set_ids: Vec<&String> = match &options.set {
-        Some(id) => vec![
-            sets.get_key_value(id)
-                .ok_or_else(|| PushError::NoSuchSet(id.clone()))?
-                .0,
-        ],
-        None => sets.keys().collect(),
-    };
+    // Before any request: a branch that cannot be pushed refuses the push while nothing is changed on the remote.
+    let PushPlan { sets, orders } = plan_push_sets(repo, options.set.as_deref())?;
+    let binding = remote.binding_key();
 
-    // Before any request: a branch that cannot be pushed refuses the push while nothing is changed on the hub.
-    let orders = set_ids
-        .into_iter()
-        .map(|set_id| Ok((set_id, branch_order(repo, set_id)?)))
-        .collect::<Result<Vec<_>, PushError>>()?;
-
-    let mut report = PushReport::default();
-    let binding = match binding {
-        Some(binding) => binding,
-        None => {
-            let (bound, binding) = bind(repo, remote, options.project.as_deref())?;
-            report.bound = Some(bound);
-            binding
-        }
-    };
-    let hub = HubRepo {
-        remote,
-        id: binding.repo,
+    let mut report = PushReport {
+        bound,
+        branches: Vec::new(),
     };
     let send_samples = if options.saves_only {
         false
     } else {
-        let setting = hub::repo(remote, binding.repo)?.push_samples();
+        let setting = remote.inspect()?.push_samples;
         repo.cache_push_samples(setting)?;
         setting.pushing() && !options.skip_samples
     };
@@ -376,13 +409,13 @@ fn push_sets(
         replay_pending_hub_ops(repo, remote, &binding, options.set.as_deref())?;
     }
     for (set_id, branches) in orders {
-        let mut pushed = match repo.pushed_to(set_id, &binding)? {
+        let mut pushed = match repo.pushed_to(&set_id, &binding)? {
             Some(pushed) => pushed,
-            None => adopt(repo, &hub, &binding, set_id, &sets[set_id])?,
+            None => adopt(repo, remote, &binding, &set_id, &sets[&set_id])?,
         };
         for branch in branches {
             let mut push = BranchPush {
-                set_id: set_id.to_string(),
+                set_id: set_id.clone(),
                 branch,
                 saves: 0,
                 commits: 0,
@@ -395,7 +428,7 @@ fn push_sets(
             };
             let history = push_branch(
                 repo,
-                &hub,
+                remote,
                 &mut pushed,
                 &mut push,
                 batching,
@@ -406,7 +439,7 @@ fn push_sets(
             if !options.saves_only {
                 push_lineage(
                     repo,
-                    &hub,
+                    remote,
                     &mut pushed,
                     &mut push,
                     &history,
@@ -417,7 +450,7 @@ fn push_sets(
             let refusal = if send_samples {
                 push_samples(
                     repo,
-                    &hub,
+                    remote,
                     &mut pushed,
                     &mut push,
                     &history,
@@ -544,7 +577,7 @@ impl Run {
 #[allow(clippy::too_many_arguments)]
 fn push_branch(
     repo: &Repo,
-    hub: &HubRepo,
+    remote: &dyn RemoteBackend,
     pushed: &mut PushedSet,
     push: &mut BranchPush,
     batching: &Batching,
@@ -556,7 +589,7 @@ fn push_branch(
     let branch = push.branch.clone();
     let (set_id, branch) = (set_id.as_str(), branch.as_str());
     // History before the log: every save a commit in this history covers is then in the log read after it. Read the
-    // other way round, a save and commit recorded in between would reach the hub as a commit of an unsent save.
+    // other way round, a save and commit recorded in between would reach the remote as a commit of an unsent save.
     let history = if saves_only {
         Vec::new()
     } else {
@@ -584,7 +617,8 @@ fn push_branch(
             .map(|id| repo.read_save(id).map(|save| (*id, save)))
             .collect::<Result<Vec<_>, _>>()?;
         let send_paths = chunk_idx == 0;
-        hub.push_saves(
+        remote.push_saves(
+            repo.store(),
             set_id,
             branch,
             &saves,
@@ -600,7 +634,7 @@ fn push_branch(
         push.saves += chunk.len();
     }
 
-    push.segments += push_segments(repo, hub, pushed, set_id, branch)?;
+    push.segments += push_segments(repo, remote, pushed, set_id, branch)?;
     if saves_only {
         return Ok(history);
     }
@@ -612,13 +646,20 @@ fn push_branch(
             && !is_commit_pushed(repo, pushed, &parent_id)?
         {
             if !run.commits.items.is_empty() {
-                send_run(repo, hub, pushed, push, &std::mem::take(&mut run), shared)?;
+                send_run(
+                    repo,
+                    remote,
+                    pushed,
+                    push,
+                    &std::mem::take(&mut run),
+                    shared,
+                )?;
             }
             let mut visiting = HashSet::new();
             visiting.insert(entry.id);
             ensure_commit_pushed(
                 repo,
-                hub,
+                remote,
                 pushed,
                 set_id,
                 parent_id,
@@ -632,13 +673,20 @@ fn push_branch(
             && !is_commit_pushed(repo, pushed, &merge_parent)?
         {
             if !run.commits.items.is_empty() {
-                send_run(repo, hub, pushed, push, &std::mem::take(&mut run), shared)?;
+                send_run(
+                    repo,
+                    remote,
+                    pushed,
+                    push,
+                    &std::mem::take(&mut run),
+                    shared,
+                )?;
             }
             let mut visiting = HashSet::new();
             visiting.insert(entry.id);
             ensure_commit_pushed(
                 repo,
-                hub,
+                remote,
                 pushed,
                 set_id,
                 merge_parent,
@@ -650,21 +698,26 @@ fn push_branch(
         }
         let (item, objects) = commit_item(repo, entry, &mut shared.leaves, batching)?;
         if !run.commits.fits(&item, objects.len(), batching) {
-            send_run(repo, hub, pushed, push, &std::mem::take(&mut run), shared)?;
+            send_run(
+                repo,
+                remote,
+                pushed,
+                push,
+                &std::mem::take(&mut run),
+                shared,
+            )?;
         }
         run.add(item, objects);
     }
     if !run.commits.items.is_empty() {
-        send_run(repo, hub, pushed, push, &run, shared)?;
+        send_run(repo, remote, pushed, push, &run, shared)?;
     }
     Ok(history)
 }
 
-/// Whether `commit_id` is already recorded on the hub according to `pushed`
-/// (cycle-safe walk along `parent` from its branch's pushed cursor).
 fn push_segments(
     repo: &Repo,
-    hub: &HubRepo,
+    remote: &dyn RemoteBackend,
     pushed: &mut PushedSet,
     set_id: &str,
     branch: &str,
@@ -679,10 +732,10 @@ fn push_segments(
         .into_iter()
         .filter(|span| through.is_none_or(|through| span.end > through))
         .collect();
-    let machine = hub_name(hub.remote.client().machine());
+    let machine = remote.machine_name();
     let mut sent = 0;
     for chunk in spans.chunks(SEGMENTS_PER_POST) {
-        hub.push_segments(set_id, branch, machine, chunk)?;
+        remote.push_segments(set_id, branch, machine, chunk)?;
         let newest = chunk.iter().map(|span| span.end).max();
         let state = branch_state(pushed, branch);
         state.segments_through = state.segments_through.max(newest);
@@ -692,7 +745,7 @@ fn push_segments(
     Ok(sent)
 }
 
-/// The commit's own Save and its Commit object: what the hub links to the commit as its lineage.
+/// The commit's own Save and its Commit object: what the remote links to the commit as its lineage.
 pub(super) fn lineage_of(entry: &HistoryEntry) -> [(ObjectId, ObjectKind); 2] {
     [
         (entry.commit.save, ObjectKind::Save),
@@ -709,12 +762,12 @@ pub(super) struct LineageBatch {
 }
 
 impl LineageBatch {
-    /// Asks which of the batch's objects the repo lacks, uploads those in packs, posts the commits again naming them,
+    /// Asks which of the batch's objects the repo lacks, uploads those, posts the commits again naming them,
     /// then moves the cursor past the batch. A failed step leaves the cursor, and the next push redoes the batch.
     pub(super) fn flush(
         &mut self,
         repo: &Repo,
-        hub: &HubRepo,
+        remote: &dyn RemoteBackend,
         pushed: &mut PushedSet,
         push: &mut BranchPush,
         shared: &mut Shared<'_>,
@@ -725,7 +778,8 @@ impl LineageBatch {
         };
         shared.notify(PushProgress::Between)?;
         let ids = batch.objects.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-        let missing: HashSet<ObjectId> = hub.missing(&ids)?.missing.into_iter().collect();
+        let missing: HashSet<ObjectId> =
+            remote.missing_objects(&ids)?.missing.into_iter().collect();
         let wanted = batch
             .objects
             .iter()
@@ -733,17 +787,11 @@ impl LineageBatch {
             .copied()
             .collect::<Vec<_>>();
         if !wanted.is_empty() {
-            let max_bytes = shared.upload_limit(hub)?;
-            for pack in packs(repo.store(), &wanted, max_bytes) {
-                let pack = pack?;
-                shared.notify(PushProgress::Between)?;
-                hub.push_pack(&pack)?;
-                shared.notify(PushProgress::Uploaded {
-                    bytes: pack.len() as u64,
-                })?;
-            }
+            upload_objects(repo, remote, &wanted, shared, |error| error)?;
         }
-        hub.push_commits(&push.set_id, &push.branch, &batch.commits.items)?;
+        if !remote.requires_lineage_before_commits() {
+            remote.push_commits(&push.set_id, &push.branch, &batch.commits.items)?;
+        }
         branch_state(pushed, &push.branch).lineage = Some(last);
         repo.write_pushed(&push.set_id, pushed)?;
         push.lineage += batch.commits.items.len();
@@ -752,11 +800,10 @@ impl LineageBatch {
 }
 
 /// The lineage phase: each commit of the branch after `PushedBranch::lineage`, oldest first, has its own Save and
-/// Commit object asked for, uploaded when the hub lacks them, and the commit posted again naming them. The commits
-/// are on the hub already: the commit phase ran first.
+/// Commit object asked for, uploaded when the remote lacks them, and the commit posted again naming them.
 fn push_lineage(
     repo: &Repo,
-    hub: &HubRepo,
+    remote: &dyn RemoteBackend,
     pushed: &mut PushedSet,
     push: &mut BranchPush,
     history: &[HistoryEntry],
@@ -770,20 +817,20 @@ fn push_lineage(
         let lineage = lineage_of(entry);
         item.lineage_objects = lineage.iter().map(|(id, _)| *id).collect();
         if !batch.commits.fits(&item, listed.len(), batching) {
-            batch.flush(repo, hub, pushed, push, shared)?;
+            batch.flush(repo, remote, pushed, push, shared)?;
         }
         batch.commits.add(item, listed.len());
         batch.objects.extend(lineage);
         batch.last = Some(entry.id);
     }
-    batch.flush(repo, hub, pushed, push, shared)
+    batch.flush(repo, remote, pushed, push, shared)
 }
 
 /// The leaf ids of the samples the commit's own save references, listed once, in reference order. The commit's other
 /// covered saves are not asked: a commit stands for the state of its own save.
 fn push_samples(
     repo: &Repo,
-    hub: &HubRepo,
+    remote: &dyn RemoteBackend,
     pushed: &mut PushedSet,
     push: &mut BranchPush,
     history: &[HistoryEntry],
@@ -808,7 +855,7 @@ fn push_samples(
         }
         if !objects.is_empty() {
             let ids = objects.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-            let held = hub.missing(&ids)?;
+            let held = remote.missing_objects(&ids)?;
             push.samples.objects_claimed += held.claimed.len();
             let missing: HashSet<ObjectId> = held.missing.into_iter().collect();
             let wanted = objects
@@ -817,30 +864,22 @@ fn push_samples(
                 .copied()
                 .collect::<Vec<_>>();
             if !wanted.is_empty() {
-                let max_bytes = shared.upload_limit(hub)?;
-                for pack in packs(repo.store(), &wanted, max_bytes) {
-                    let pack = pack?;
-                    shared.notify(PushProgress::Between)?;
-                    match hub.push_pack(&pack) {
-                        Ok(stored) => {
-                            push.samples.objects_stored += stored.stored;
-                            push.samples.objects_known += stored.known;
-                            shared.notify(PushProgress::Uploaded {
-                                bytes: pack.len() as u64,
-                            })?;
-                        }
-                        Err(RemoteError::Refused {
-                            status: 413,
-                            code: Some(code),
-                            message,
-                            ..
-                        }) if code == STORAGE_LIMIT_CODE => {
-                            // The commits before this one have their samples; they still get their replay.
-                            batch.flush(repo, hub, pushed, push)?;
-                            return Ok(Some(message));
-                        }
-                        Err(error) => return Err(error.into()),
+                match upload_objects(repo, remote, &wanted, shared, |error| error) {
+                    Ok(stored) => {
+                        push.samples.objects_stored += stored.stored;
+                        push.samples.objects_known += stored.known;
                     }
+                    Err(PushError::Remote(RemoteError::Refused {
+                        status: 413,
+                        code: Some(code),
+                        message,
+                        ..
+                    })) if code == STORAGE_LIMIT_CODE => {
+                        // The commits before this one have their samples; they still get their replay.
+                        batch.flush(repo, remote, pushed, push)?;
+                        return Ok(Some(message));
+                    }
+                    Err(error) => return Err(error),
                 }
             }
             let sample_chunk_size = batching.sample_objects.max(1);
@@ -849,7 +888,7 @@ fn push_samples(
                 let mut item = base_item.clone();
                 item.sample_objects = chunk.to_vec();
                 if !batch.commits.fits(&item, listed.len(), batching) {
-                    batch.flush(repo, hub, pushed, push)?;
+                    batch.flush(repo, remote, pushed, push)?;
                 }
                 batch.commits.add(item, listed.len());
             }
@@ -857,11 +896,11 @@ fn push_samples(
         }
         batch.last = Some(entry.id);
     }
-    batch.flush(repo, hub, pushed, push)?;
+    batch.flush(repo, remote, pushed, push)?;
     Ok(None)
 }
 
-/// The commits whose samples are on the hub and are waiting to be posted again, with the newest commit passed (one
+/// The commits whose samples are on the remote and are waiting to be posted again, with the newest commit passed (one
 /// with no sample object included) the cursor moves to once the post succeeds.
 #[derive(Default)]
 struct SampleBatch {
@@ -872,12 +911,12 @@ struct SampleBatch {
 }
 
 impl SampleBatch {
-    /// Posts the batch's commits again, so the hub links the samples that landed, then moves the cursor past the
+    /// Posts the batch's commits again, so the remote links the samples that landed, then moves the cursor past the
     /// batch. A failed post leaves the cursor, and the next push redoes the batch.
     fn flush(
         &mut self,
         repo: &Repo,
-        hub: &HubRepo,
+        remote: &dyn RemoteBackend,
         pushed: &mut PushedSet,
         push: &mut BranchPush,
     ) -> Result<(), PushError> {
@@ -885,8 +924,8 @@ impl SampleBatch {
         if batch.commits.items.is_empty() && batch.last.is_none() {
             return Ok(());
         }
-        if !batch.commits.items.is_empty() {
-            hub.push_commits(&push.set_id, &push.branch, &batch.commits.items)?;
+        if !batch.commits.items.is_empty() && !remote.requires_lineage_before_commits() {
+            remote.push_commits(&push.set_id, &push.branch, &batch.commits.items)?;
         }
         if let Some(last) = batch.last {
             branch_state(pushed, &push.branch).samples = Some(last);
@@ -897,10 +936,10 @@ impl SampleBatch {
     }
 }
 
-/// What a push keeps across its branches: the instance's upload limit, fetched once and only when something is
+/// What a push keeps across its branches: the remote's upload limit, fetched once and only when something is
 /// missing, the leaf objects each save lists, and the observer the push reports to.
 pub(super) struct Shared<'o> {
-    limit: Option<usize>,
+    limit: Option<Option<usize>>,
     leaves: LeafObjects,
     observer: &'o mut dyn FnMut(PushProgress) -> ControlFlow<()>,
 }
@@ -922,13 +961,41 @@ impl<'o> Shared<'o> {
         }
     }
 
-    /// The instance's upload limit, asked of the hub the first time it is needed.
-    fn upload_limit(&mut self, hub: &HubRepo) -> Result<usize, PushError> {
+    /// The remote's upload limit, asked the first time it is needed.
+    fn upload_limit(&mut self, remote: &dyn RemoteBackend) -> Result<Option<usize>, PushError> {
         match self.limit {
             Some(max_bytes) => Ok(max_bytes),
-            None => Ok(*self.limit.insert(hub::upload_limit(hub.remote)?)),
+            None => Ok(*self.limit.insert(remote.upload_limit()?)),
         }
     }
+}
+
+fn upload_objects(
+    repo: &Repo,
+    remote: &dyn RemoteBackend,
+    wanted: &[(ObjectId, ObjectKind)],
+    shared: &mut Shared<'_>,
+    locate_err: impl Fn(PackError) -> PackError,
+) -> Result<Stored, PushError> {
+    if let Some(stored) = remote.push_objects_direct(repo.store(), wanted)? {
+        shared.notify(PushProgress::Between)?;
+        return Ok(stored);
+    }
+    let max_bytes = shared
+        .upload_limit(remote)?
+        .unwrap_or(super::pack::PACK_TARGET_BYTES);
+    let mut total = Stored::default();
+    for pack in packs(repo.store(), wanted, max_bytes) {
+        let pack = pack.map_err(&locate_err)?;
+        shared.notify(PushProgress::Between)?;
+        let stored = remote.push_pack(&pack)?;
+        total.stored += stored.stored;
+        total.known += stored.known;
+        shared.notify(PushProgress::Uploaded {
+            bytes: pack.len() as u64,
+        })?;
+    }
+    Ok(total)
 }
 
 /// The commit as the hub takes it, and every object id its saves list, in the order listed, repeats included.
@@ -1003,39 +1070,49 @@ pub(super) fn commit_item(
 /// objects, uploads them and sends the commits once more, then gives up with the hub's message.
 pub(super) fn send_run(
     repo: &Repo,
-    hub: &HubRepo,
+    remote: &dyn RemoteBackend,
     pushed: &mut PushedSet,
     push: &mut BranchPush,
     run: &Run,
     shared: &mut Shared<'_>,
 ) -> Result<(), PushError> {
     shared.notify(PushProgress::Between)?;
+    let mut run_objects = run.objects.clone();
+    if remote.requires_lineage_before_commits() {
+        let mut seen = run.seen.clone();
+        for item in &run.commits.items {
+            for save in &item.saves {
+                if seen.insert(save.hash) {
+                    run_objects.push((save.hash, ObjectKind::Save));
+                }
+            }
+            if seen.insert(item.save_hash) {
+                run_objects.push((item.save_hash, ObjectKind::Save));
+            }
+            if seen.insert(item.hash) {
+                run_objects.push((item.hash, ObjectKind::Commit));
+            }
+        }
+    }
     let mut asked_again = false;
     loop {
-        let ids = run.objects.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-        let held = hub.missing(&ids)?;
+        let ids = run_objects.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        let held = remote.missing_objects(&ids)?;
         push.objects_claimed += held.claimed.len();
         let missing: HashSet<ObjectId> = held.missing.into_iter().collect();
-        let wanted = run
-            .objects
+        let wanted = run_objects
             .iter()
             .filter(|(id, _)| missing.contains(id))
             .copied()
             .collect::<Vec<_>>();
         if !wanted.is_empty() {
-            let max_bytes = shared.upload_limit(hub)?;
-            for pack in packs(repo.store(), &wanted, max_bytes) {
-                let pack = pack.map_err(|error| run.locate(&push.set_id, error))?;
-                shared.notify(PushProgress::Between)?;
-                let stored = hub.push_pack(&pack)?;
-                push.objects_stored += stored.stored;
-                push.objects_known += stored.known;
-                shared.notify(PushProgress::Uploaded {
-                    bytes: pack.len() as u64,
-                })?;
-            }
+            let stored = upload_objects(repo, remote, &wanted, shared, |error| {
+                run.locate(&push.set_id, error)
+            })?;
+            push.objects_stored += stored.stored;
+            push.objects_known += stored.known;
         }
-        match hub.push_commits(&push.set_id, &push.branch, &run.commits.items) {
+        match remote.push_commits(&push.set_id, &push.branch, &run.commits.items) {
             Ok(()) => break,
             Err(RemoteError::Refused {
                 status: 409,

@@ -9,8 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::backend::{Remote as RemoteBackend, RemoteRepoInfo, RemoteSetInfo};
 use super::fetch_objects::{FetchError, ObjectFetcher, write_objects_to_store};
-use super::hub::{self, AdoptedSet, RepoWithSets};
+use super::http::HttpRemote;
 use super::{Instance, Remote, RemoteError};
 use crate::daw::Daw;
 use crate::meta::SampleKind;
@@ -226,23 +227,21 @@ pub fn default_clone_dir(parent: &Path, repo_name: &str) -> PathBuf {
     parent.join(folder)
 }
 
-/// Clones hub repo `repo_id` into `destination`, creating `.dit/`, binding
-/// `[remote]`, fetching all sets, branches, commits, objects and available
-/// pushed samples, and materialising every set at its branch tips.
+/// Clones any [`RemoteBackend`] into `destination`, creating `.dit/`, binding `[remote]`,
+/// fetching all sets, branches, commits, objects and available pushed samples, and materialising
+/// every set at its branch tips.
 ///
-/// Refuses to write into a non-empty existing `destination` and skips sets
-/// whose relative paths sit inside DAW-managed subfolders (`Backup/`,
-/// `Freeze/`, `Recorded/`).
-pub fn clone(
-    remote: &Remote,
-    repo_id: i64,
+/// Refuses to write into a non-empty existing `destination` and skips sets whose relative paths
+/// sit inside DAW-managed subfolders (`Backup/`, `Freeze/`, `Recorded/`).
+pub fn clone_from(
+    remote: &dyn RemoteBackend,
     destination: &Path,
     daw: &'static dyn Daw,
     progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<CloneReport, SyncError> {
     ensure_empty_destination(destination)?;
 
-    let hub_repo = hub::repo(remote, repo_id)?;
+    let remote_repo = remote.inspect()?;
     let default_ext = daw.set_extensions().first().copied().unwrap_or("als");
 
     struct PlannedBranch {
@@ -251,7 +250,7 @@ pub fn clone(
         tip_save: Option<ObjectId>,
     }
     struct PlannedSet<'a> {
-        set: &'a AdoptedSet,
+        set: &'a RemoteSetInfo,
         main_rel: String,
         branches: Vec<PlannedBranch>,
     }
@@ -259,9 +258,9 @@ pub fn clone(
     let mut planned = Vec::new();
     let mut skipped_sets = Vec::new();
 
-    for set in &hub_repo.sets {
-        if check_set_id(&set.dit_set_id).is_err() {
-            skipped_sets.push(set.dit_set_id.clone());
+    for set in &remote_repo.sets {
+        if check_set_id(&set.set_id).is_err() {
+            skipped_sets.push(set.set_id.clone());
             continue;
         }
         let main_rel = set.effective_relative_path(default_ext);
@@ -285,12 +284,10 @@ pub fn clone(
             if !seen_folded.insert(branch.name.to_lowercase()) {
                 continue;
             }
-            let head = parse_optional_id(branch.head_commit_hash.as_deref())?;
-            let tip_save = parse_optional_id(branch.save_hash.as_deref())?;
             branches.push(PlannedBranch {
                 name: branch.name.clone(),
-                head,
-                tip_save,
+                head: branch.head_commit,
+                tip_save: branch.head_save,
             });
         }
         planned.push(PlannedSet {
@@ -301,13 +298,19 @@ pub fn clone(
     }
 
     let mut fetch_cb = |count| progress(SyncProgress::Fetching { objects: count });
-    let mut fetcher = ObjectFetcher::new(remote, repo_id, None, &mut fetch_cb);
+    let mut fetcher = ObjectFetcher::new(remote, None, &mut fetch_cb);
 
     let mut tip_save_ids = Vec::new();
     for plan in &planned {
         let tip_commits: Vec<ObjectId> = plan.branches.iter().filter_map(|b| b.head).collect();
         let tip_saves: Vec<ObjectId> = plan.branches.iter().filter_map(|b| b.tip_save).collect();
-        fetcher.fetch_chains_and_saves(plan.set.session_id, &tip_commits, &[], &tip_saves)?;
+        fetcher.fetch_chains_and_saves(
+            &plan.set.set_id,
+            plan.set.session_id,
+            &tip_commits,
+            &[],
+            &tip_saves,
+        )?;
         for branch in &plan.branches {
             let save_id = match (branch.tip_save, branch.head) {
                 (Some(s), _) => Some(s),
@@ -316,7 +319,13 @@ pub fn clone(
             };
             if let Some(save_id) = save_id {
                 if !tip_saves.contains(&save_id) {
-                    fetcher.fetch_chains_and_saves(plan.set.session_id, &[], &[], &[save_id])?;
+                    fetcher.fetch_chains_and_saves(
+                        &plan.set.set_id,
+                        plan.set.session_id,
+                        &[],
+                        &[],
+                        &[save_id],
+                    )?;
                 }
                 tip_save_ids.push(save_id);
             }
@@ -345,12 +354,9 @@ pub fn clone(
     progress(SyncProgress::Writing);
     ensure_empty_destination(destination)?;
     let repo = Repo::init_for_clone(destination, daw)?;
-    let binding = RemoteBinding {
-        instance: remote.client().instance().url().to_string(),
-        repo: repo_id,
-    };
-    repo.bind_remote(&binding)?;
-    repo.cache_push_samples(hub_repo.push_samples())?;
+    remote.bind_cloned_repo(&repo)?;
+    let binding = remote.binding_key();
+    repo.cache_push_samples(remote_repo.push_samples)?;
     write_objects_to_store(&fetched_objects, repo.store())?;
 
     let mut cloned_sets = Vec::new();
@@ -384,7 +390,7 @@ pub fn clone(
 
             let branch_rel = (branch.name != MAIN_BRANCH).then_some(rel.as_str());
             repo.record_synced_branch(
-                &plan.set.dit_set_id,
+                &plan.set.set_id,
                 &plan.main_rel,
                 &branch.name,
                 branch_rel,
@@ -393,7 +399,7 @@ pub fn clone(
                 &log_saves,
             )?;
 
-            let samples_synced = (hub_repo.push_samples || hub_repo.push_samples_forced)
+            let samples_synced = remote_repo.push_samples.pushing()
                 && tip_save_samples_available(&repo, tip_save_id, &available_samples)?;
             pushed_branches.insert(
                 branch.name.clone(),
@@ -413,7 +419,7 @@ pub fn clone(
         }
 
         repo.write_pushed(
-            &plan.set.dit_set_id,
+            &plan.set.set_id,
             &PushedSet {
                 instance: binding.instance.clone(),
                 repo_id: binding.repo,
@@ -423,7 +429,7 @@ pub fn clone(
         )?;
 
         cloned_sets.push(ClonedSet {
-            set_id: plan.set.dit_set_id.clone(),
+            set_id: plan.set.set_id.clone(),
             session_id: plan.set.session_id,
             relative_path: plan.main_rel,
             branches: cloned_branches,
@@ -434,14 +440,45 @@ pub fn clone(
 
     Ok(CloneReport {
         path: repo.root().to_path_buf(),
-        repo_id,
-        repo_name: hub_repo.name,
+        repo_id: remote_repo.repo_id,
+        repo_name: remote_repo.name,
         sets: cloned_sets,
         skipped_sets,
         samples_materialized,
         objects_fetched,
         requests,
     })
+}
+
+/// Clones hub repo `repo_id` into `destination`, creating `.dit/`, binding
+/// `[remote]`, fetching all sets, branches, commits, objects and available
+/// pushed samples, and materialising every set at its branch tips.
+///
+/// Refuses to write into a non-empty existing `destination` and skips sets
+/// whose relative paths sit inside DAW-managed subfolders (`Backup/`,
+/// `Freeze/`, `Recorded/`).
+pub fn clone(
+    remote: &Remote,
+    repo_id: i64,
+    destination: &Path,
+    daw: &'static dyn Daw,
+    progress: &mut dyn FnMut(SyncProgress),
+) -> Result<CloneReport, SyncError> {
+    let http = HttpRemote::new(remote, repo_id);
+    clone_from(&http, destination, daw, progress)
+}
+
+/// Fetches remote refs (`.dit/refs/remotes/<set_id>/<branch>`) and missing
+/// commit, save, tree and leaf objects from any [`RemoteBackend`] without touching
+/// working set files or local branch refs.
+pub fn fetch_from(
+    repo: &Repo,
+    remote: &dyn RemoteBackend,
+    set_filter: Option<&str>,
+    progress: &mut dyn FnMut(SyncProgress),
+) -> Result<FetchReport, SyncError> {
+    let (report, _) = fetch_from_inner(repo, remote, set_filter, progress)?;
+    Ok(report)
 }
 
 /// Fetches remote refs (`.dit/refs/remotes/<set_id>/<branch>`) and missing
@@ -453,43 +490,42 @@ pub fn fetch(
     set_filter: Option<&str>,
     progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<FetchReport, SyncError> {
-    let (report, _) = fetch_inner(repo, remote, set_filter, progress)?;
-    Ok(report)
-}
-
-fn fetch_inner(
-    repo: &Repo,
-    remote: &Remote,
-    set_filter: Option<&str>,
-    progress: &mut dyn FnMut(SyncProgress),
-) -> Result<(FetchReport, RepoWithSets), SyncError> {
     let binding = repo.remote_binding()?.ok_or(SyncError::NotBound)?;
     verify_bound_instance(remote, &binding)?;
+    let http = HttpRemote::new(remote, binding.repo);
+    fetch_from(repo, &http, set_filter, progress)
+}
 
-    let hub_repo = hub::repo(remote, binding.repo)?;
-    repo.cache_push_samples(hub_repo.push_samples())?;
+fn fetch_from_inner(
+    repo: &Repo,
+    remote: &dyn RemoteBackend,
+    set_filter: Option<&str>,
+    progress: &mut dyn FnMut(SyncProgress),
+) -> Result<(FetchReport, RemoteRepoInfo), SyncError> {
+    let remote_repo = remote.inspect()?;
+    repo.cache_push_samples(remote_repo.push_samples)?;
 
     if let Some(target_set) = set_filter {
         let local_has = repo.sets()?.contains_key(target_set);
-        let remote_has = hub_repo.sets.iter().any(|s| s.dit_set_id == target_set);
+        let remote_has = remote_repo.sets.iter().any(|s| s.set_id == target_set);
         if !local_has && !remote_has {
             return Err(SyncError::NoSuchSet(target_set.to_string()));
         }
     }
 
     let mut fetch_cb = |count| progress(SyncProgress::Fetching { objects: count });
-    let mut fetcher = ObjectFetcher::new(remote, binding.repo, Some(repo.store()), &mut fetch_cb);
+    let mut fetcher = ObjectFetcher::new(remote, Some(repo.store()), &mut fetch_cb);
 
     let mut sets_checked = 0;
     let mut pending_refs: Vec<(String, String, ObjectId)> = Vec::new();
 
-    for set in &hub_repo.sets {
+    for set in &remote_repo.sets {
         if let Some(filter) = set_filter
-            && set.dit_set_id != filter
+            && set.set_id != filter
         {
             continue;
         }
-        if check_set_id(&set.dit_set_id).is_err() {
+        if check_set_id(&set.set_id).is_err() {
             continue;
         }
         sets_checked += 1;
@@ -500,19 +536,23 @@ fn fetch_inner(
             if check_branch_name(&branch.name).is_err() {
                 continue;
             }
-            let head = parse_optional_id(branch.head_commit_hash.as_deref())?;
-            let save = parse_optional_id(branch.save_hash.as_deref())?;
-            if let Some(head) = head {
-                pending_refs.push((set.dit_set_id.clone(), branch.name.clone(), head));
+            if let Some(head) = branch.head_commit {
+                pending_refs.push((set.set_id.clone(), branch.name.clone(), head));
                 tip_commits.push(head);
             }
-            if let Some(save) = save {
+            if let Some(save) = branch.head_save {
                 tip_saves.push(save);
             }
         }
         if !tip_commits.is_empty() || !tip_saves.is_empty() {
-            fetcher.fetch_chains_and_saves(set.session_id, &tip_commits, &[], &tip_saves)?;
-            // Ensure tip commits whose saveHash was omitted still have their save contents fetched.
+            fetcher.fetch_chains_and_saves(
+                &set.set_id,
+                set.session_id,
+                &tip_commits,
+                &[],
+                &tip_saves,
+            )?;
+            // Ensure tip commits whose save hash was omitted still have their save contents fetched.
             let mut extra_materialise = Vec::new();
             for head in &tip_commits {
                 let save_id = fetcher.read_commit(head)?.save;
@@ -521,7 +561,13 @@ fn fetch_inner(
                 }
             }
             if !extra_materialise.is_empty() {
-                fetcher.fetch_chains_and_saves(set.session_id, &[], &[], &extra_materialise)?;
+                fetcher.fetch_chains_and_saves(
+                    &set.set_id,
+                    set.session_id,
+                    &[],
+                    &[],
+                    &extra_materialise,
+                )?;
             }
         }
     }
@@ -550,34 +596,35 @@ fn fetch_inner(
 
     Ok((
         FetchReport {
-            repo_id: binding.repo,
+            repo_id: remote_repo.repo_id,
             sets_checked,
             updated_refs,
             objects_fetched,
             requests,
         },
-        hub_repo,
+        remote_repo,
     ))
 }
 
-/// Fetches updates from the hub and applies them safely:
+/// Fetches updates from any [`RemoteBackend`] and applies them safely:
 ///
 /// - Fast-forwards and materialises the working file in place **only** when the
 ///   local branch is clean (no uncommitted/unpushed edits, not diverged) AND
 ///   not currently open in the DAW (`is_open`).
-/// - Otherwise preserves local work untouched and writes the hub version to a
+/// - Otherwise preserves local work untouched and writes the remote version to a
 ///   sibling `<stem> @hub-<YYYY-MM-DD>.<ext>` file (adding a numeric suffix if
 ///   needed, created exclusively with `create_new`).
-pub fn pull(
+pub fn pull_from(
     repo: &Repo,
-    remote: &Remote,
+    remote: &dyn RemoteBackend,
     options: &PullOptions,
     is_open: impl Fn(&Path) -> bool,
     progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<PullReport, SyncError> {
     repo.check_no_operation_in_progress()?;
-    let (fetch_report, hub_repo) = fetch_inner(repo, remote, options.set.as_deref(), progress)?;
-    let binding = repo.remote_binding()?.ok_or(SyncError::NotBound)?;
+    let (fetch_report, remote_repo) =
+        fetch_from_inner(repo, remote, options.set.as_deref(), progress)?;
+    let binding = remote.binding_key();
     let default_ext = repo
         .daw()
         .set_extensions()
@@ -593,17 +640,17 @@ pub fn pull(
     let mut sample_refs = Vec::new();
     let mut ff_branches: Vec<(String, i64, String, ObjectId, ObjectId)> = Vec::new();
 
-    for set in &hub_repo.sets {
+    for set in &remote_repo.sets {
         if let Some(filter) = options.set.as_deref()
-            && set.dit_set_id != filter
+            && set.set_id != filter
         {
             continue;
         }
-        if check_set_id(&set.dit_set_id).is_err() {
+        if check_set_id(&set.set_id).is_err() {
             continue;
         }
         let local_sets = repo.sets()?;
-        let local_main_rel = local_sets.get(&set.dit_set_id).cloned();
+        let local_main_rel = local_sets.get(&set.set_id).cloned();
         let main_rel = match &local_main_rel {
             Some(rel) => rel.clone(),
             None => {
@@ -631,13 +678,13 @@ pub fn pull(
             if check_branch_name(&branch.name).is_err() {
                 continue;
             }
-            let Some(remote_head) = parse_optional_id(branch.head_commit_hash.as_deref())? else {
+            let Some(remote_head) = branch.head_commit else {
                 continue;
             };
 
             let remote_commit = repo.read_commit(&remote_head)?;
             let remote_save = repo.read_save(&remote_commit.save)?;
-            let local_branch_rel = repo.branch_file_path(&set.dit_set_id, &branch.name)?;
+            let local_branch_rel = repo.branch_file_path(&set.set_id, &branch.name)?;
 
             match local_branch_rel {
                 None => {
@@ -653,7 +700,7 @@ pub fn pull(
                     if target.exists() {
                         let sibling = write_hub_sibling(repo.root(), &rel, &date, &bytes)?;
                         outcomes.push(PullOutcome::SiblingWritten {
-                            set_id: set.dit_set_id.clone(),
+                            set_id: set.set_id.clone(),
                             branch: branch.name.clone(),
                             file: target,
                             sibling,
@@ -666,7 +713,7 @@ pub fn pull(
                         let log_saves = collect_branch_saves(repo, &remote_head, &branch.name)?;
                         let branch_rel = (branch.name != MAIN_BRANCH).then_some(rel.as_str());
                         repo.record_synced_branch(
-                            &set.dit_set_id,
+                            &set.set_id,
                             &main_rel,
                             &branch.name,
                             branch_rel,
@@ -677,7 +724,7 @@ pub fn pull(
                         record_pushed_branch(
                             repo,
                             &binding,
-                            &set.dit_set_id,
+                            &set.set_id,
                             set.session_id,
                             &branch.name,
                             remote_head,
@@ -685,7 +732,7 @@ pub fn pull(
                             false,
                         )?;
                         ff_branches.push((
-                            set.dit_set_id.clone(),
+                            set.set_id.clone(),
                             set.session_id,
                             branch.name.clone(),
                             remote_head,
@@ -693,7 +740,7 @@ pub fn pull(
                         ));
                         collect_sample_refs(&remote_save, &mut sample_refs);
                         outcomes.push(PullOutcome::Created {
-                            set_id: set.dit_set_id.clone(),
+                            set_id: set.set_id.clone(),
                             branch: branch.name.clone(),
                             file: target,
                             commit: remote_head,
@@ -701,10 +748,10 @@ pub fn pull(
                     }
                 }
                 Some(working_file) => {
-                    let local_head = repo.read_ref(&set.dit_set_id, &branch.name)?;
+                    let local_head = repo.read_ref(&set.set_id, &branch.name)?;
                     if local_head == Some(remote_head) {
                         outcomes.push(PullOutcome::UpToDate {
-                            set_id: set.dit_set_id.clone(),
+                            set_id: set.set_id.clone(),
                             branch: branch.name.clone(),
                             commit: remote_head,
                         });
@@ -714,7 +761,7 @@ pub fn pull(
                         && is_ancestor(repo, &remote_head, &lh)
                     {
                         outcomes.push(PullOutcome::Ahead {
-                            set_id: set.dit_set_id.clone(),
+                            set_id: set.set_id.clone(),
                             branch: branch.name.clone(),
                             local: lh,
                             remote: remote_head,
@@ -726,13 +773,13 @@ pub fn pull(
                         Some(lh) => is_ancestor(repo, &lh, &remote_head),
                         None => {
                             !working_file.exists()
-                                && repo.log(&set.dit_set_id, &branch.name)?.is_empty()
+                                && repo.log(&set.set_id, &branch.name)?.is_empty()
                         }
                     };
                     let is_clean = can_ff
                         && working_file_is_clean(
                             repo,
-                            &set.dit_set_id,
+                            &set.set_id,
                             &branch.name,
                             local_head.as_ref(),
                             &working_file,
@@ -758,7 +805,7 @@ pub fn pull(
                             .then_some(rel.as_deref())
                             .flatten();
                         repo.record_synced_branch(
-                            &set.dit_set_id,
+                            &set.set_id,
                             &main_rel,
                             &branch.name,
                             branch_rel,
@@ -769,7 +816,7 @@ pub fn pull(
                         record_pushed_branch(
                             repo,
                             &binding,
-                            &set.dit_set_id,
+                            &set.set_id,
                             set.session_id,
                             &branch.name,
                             remote_head,
@@ -777,7 +824,7 @@ pub fn pull(
                             false,
                         )?;
                         ff_branches.push((
-                            set.dit_set_id.clone(),
+                            set.set_id.clone(),
                             set.session_id,
                             branch.name.clone(),
                             remote_head,
@@ -785,7 +832,7 @@ pub fn pull(
                         ));
                         collect_sample_refs(&remote_save, &mut sample_refs);
                         outcomes.push(PullOutcome::FastForwarded {
-                            set_id: set.dit_set_id.clone(),
+                            set_id: set.set_id.clone(),
                             branch: branch.name.clone(),
                             file: working_file,
                             from: local_head,
@@ -805,7 +852,7 @@ pub fn pull(
                             .unwrap_or_else(|_| main_rel.clone());
                         let sibling = write_hub_sibling(repo.root(), &working_rel, &date, &bytes)?;
                         outcomes.push(PullOutcome::SiblingWritten {
-                            set_id: set.dit_set_id.clone(),
+                            set_id: set.set_id.clone(),
                             branch: branch.name.clone(),
                             file: working_file,
                             sibling,
@@ -821,7 +868,7 @@ pub fn pull(
 
     let (available_samples, samples_materialized) = if !sample_refs.is_empty() {
         let mut cb = |_| {};
-        let mut fetcher = ObjectFetcher::new(remote, binding.repo, Some(repo.store()), &mut cb);
+        let mut fetcher = ObjectFetcher::new(remote, Some(repo.store()), &mut cb);
         let ids: Vec<ObjectId> = sample_refs.iter().map(|(_, id)| *id).collect();
         let available = fetcher.fetch_sample_leaves(&ids)?;
         fetcher.write_to_store(repo.store())?;
@@ -831,7 +878,7 @@ pub fn pull(
         (HashSet::new(), 0)
     };
 
-    if hub_repo.push_samples || hub_repo.push_samples_forced {
+    if remote_repo.push_samples.pushing() {
         for (set_id, session_id, branch_name, commit, save_id) in ff_branches {
             if tip_save_samples_available(repo, Some(save_id), &available_samples)? {
                 record_pushed_branch(
@@ -853,6 +900,20 @@ pub fn pull(
         outcomes,
         samples_materialized,
     })
+}
+
+/// Fetches updates from the hub and applies them safely.
+pub fn pull(
+    repo: &Repo,
+    remote: &Remote,
+    options: &PullOptions,
+    is_open: impl Fn(&Path) -> bool,
+    progress: &mut dyn FnMut(SyncProgress),
+) -> Result<PullReport, SyncError> {
+    let binding = repo.remote_binding()?.ok_or(SyncError::NotBound)?;
+    verify_bound_instance(remote, &binding)?;
+    let http = HttpRemote::new(remote, binding.repo);
+    pull_from(repo, &http, options, is_open, progress)
 }
 
 fn verify_bound_instance(remote: &Remote, binding: &RemoteBinding) -> Result<(), SyncError> {
@@ -880,16 +941,6 @@ fn ensure_empty_destination(destination: &Path) -> Result<(), SyncError> {
         return Err(SyncError::DestinationExists(destination.to_path_buf()));
     }
     Ok(())
-}
-
-fn parse_optional_id(raw: Option<&str>) -> Result<Option<ObjectId>, SyncError> {
-    match raw {
-        Some(text) if !text.is_empty() => text
-            .parse::<ObjectId>()
-            .map(Some)
-            .map_err(|_| SyncError::BadAnswer(format!("`{text}` is not an object hash"))),
-        _ => Ok(None),
-    }
 }
 
 /// Validates that `rel` is a safe repo-relative path outside `.dit/` and

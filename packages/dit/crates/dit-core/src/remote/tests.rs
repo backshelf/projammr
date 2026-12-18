@@ -372,7 +372,7 @@ fn login_with_no_address_and_no_configured_instance_asks_for_one() {
 
     assert_eq!(
         error.to_string(),
-        "No instance to sign in to. Run dit login <url>."
+        "No remote to sign in to. Run dit login <url>."
     );
 }
 
@@ -609,9 +609,7 @@ fn an_untrusted_certificate_names_the_host_and_the_docs() {
 
     assert_eq!(
         error.to_string(),
-        format!(
-            "Can't verify {host}'s certificate. Install its CA: https://backshelf.github.io/projammr/docs/self-hosting/https/"
-        )
+        format!("Can't verify {host}'s certificate. Install its CA: {HTTPS_DOCS_URL}")
     );
 }
 
