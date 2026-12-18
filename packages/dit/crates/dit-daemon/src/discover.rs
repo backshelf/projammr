@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use dit_core::{Daw, RepoList};
 
-use crate::renders::rules::is_excluded_name;
+use crate::exclude::is_excluded_name;
 
 /// The project folders of `daw` under `root` at any depth, each handed to `on_found` as the walk finds it, then
 /// all of them sorted. A project folder is a result and is not searched inside, so a ` Project` folder nested in

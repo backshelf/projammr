@@ -708,11 +708,16 @@ dependencies = [
 name = "dit-daemon"
 version = "1.0.0"
 dependencies = [
+ "clap",
  "core-foundation",
  "core-graphics",
+ "dirs",
  "dit-core",
  "dit-daw-ableton",
+ "dit-daws",
+ "dit-ipc",
  "getrandom 0.4.3",
+ "libc",
  "lofty",
  "notify",
  "serde",

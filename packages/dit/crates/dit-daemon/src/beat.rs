@@ -21,16 +21,11 @@ use dit_core::remote::{
 };
 
 use crate::Clock;
+pub use crate::backoff::retry_delay_ms;
 use crate::event::DaemonEvent;
 
 /// How often a machine reports in while the hub answers.
 pub const INTERVAL_MS: i64 = 30_000;
-
-/// The wait after a first failed beat; each failure after it doubles the wait.
-const RETRY_MS: i64 = 5_000;
-
-/// The longest wait between beats while the hub does not answer.
-const RETRY_CAP_MS: i64 = 60_000;
 
 /// The wait before the next beat after `failures` beats in a row failed.
 pub fn next_delay_ms(failures: u32) -> i64 {
@@ -39,12 +34,6 @@ pub fn next_delay_ms(failures: u32) -> i64 {
     } else {
         retry_delay_ms(failures)
     }
-}
-
-/// The wait before trying again after `failures` (at least one) attempts in a row failed: 5 s, doubling, to 60 s.
-pub fn retry_delay_ms(failures: u32) -> i64 {
-    let doublings = failures.saturating_sub(1).min(16);
-    (RETRY_MS << doublings).min(RETRY_CAP_MS)
 }
 
 /// How a beat ended, as the state machine needs it.

@@ -49,6 +49,11 @@ pub enum Input {
         old_set_id: String,
         new_file: PathBuf,
     },
+    /// A candidate audio render file was observed by a watcher (whole-home or repo-scoped).
+    RenderFound {
+        path: PathBuf,
+        repo: Option<PathBuf>,
+    },
     /// Stop the worker.
     Stop,
 }

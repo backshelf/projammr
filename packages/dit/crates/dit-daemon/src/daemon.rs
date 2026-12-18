@@ -26,9 +26,14 @@ use crate::Clock;
 use crate::catchup;
 use crate::checkpoint::{self, Outcome};
 use crate::event::{DaemonEvent, Input, OpenSetInfo, Origin, UntrackedReason};
+use crate::exclude::{is_audio_path, is_excluded_name};
 use crate::fswatch::{
     FsError, FsEvent, Fswatch, Subscription, fold_rel, is_under, strip_prefix_folded,
     strip_verbatim,
+};
+use crate::hooks::{
+    CommitEvent, DEFAULT_HEARTBEAT_INTERVAL_MS, DaemonHooks, HeartbeatTick, NoopHooks, RenderFound,
+    SaveEvent,
 };
 use crate::openset::Chain;
 use crate::rename::{MatchOutcome, RenameProposal, RenameTracker};
@@ -113,6 +118,7 @@ enum RenameCheck {
 pub struct Daemon {
     config: Config,
     events: Sender<DaemonEvent>,
+    hooks: Arc<dyn DaemonHooks>,
     watch: Option<Watching>,
     repos: BTreeMap<PathBuf, Tracked>,
     declined: HashSet<PathBuf>,
@@ -126,6 +132,8 @@ pub struct Daemon {
     /// Spans to write that are not written yet (the repo was locked), the latest of each start.
     pending_segments: HashMap<(Key, i64), dit_core::Segment>,
     open_info: Option<OpenSetInfo>,
+    /// The active DAW open set (excluding `Signal::Saves` fallback) last reported to hooks.
+    hook_open: Option<OpenSetInfo>,
     open_key: Option<(Key, Signal)>,
     active_script_conn: Option<u64>,
     script_connected: bool,
@@ -134,16 +142,30 @@ pub struct Daemon {
     windows_running: Option<bool>,
     running: bool,
     last_checkpoint_scan: i64,
+    heartbeat_interval_ms: i64,
+    last_heartbeat: Option<i64>,
     /// The latest save of a branch a checkpoint was declined for, so it is not tried again until another lands.
     declined_checkpoint: HashMap<Key, ObjectId>,
 }
 
 impl Daemon {
-    /// A daemon with no watcher: it records what it is told about. The runner gives it one with [`Daemon::watch`].
+    /// A daemon with no watcher and [`NoopHooks`]: it records what it is told about. The runner gives it a watcher
+    /// with [`Daemon::watch`].
     pub fn new(config: Config, events: Sender<DaemonEvent>) -> Daemon {
+        Self::with_hooks(config, events, Arc::new(NoopHooks))
+    }
+
+    /// A daemon wired to `hooks` for lifecycle callbacks (save recorded, set opened/closed, render found,
+    /// heartbeat tick, repo tracked/unreachable, checkpoint committed).
+    pub fn with_hooks(
+        config: Config,
+        events: Sender<DaemonEvent>,
+        hooks: Arc<dyn DaemonHooks>,
+    ) -> Daemon {
         Daemon {
             config,
             events,
+            hooks,
             watch: None,
             repos: BTreeMap::new(),
             declined: HashSet::new(),
@@ -155,6 +177,7 @@ impl Daemon {
             key_repo: HashMap::new(),
             pending_segments: HashMap::new(),
             open_info: None,
+            hook_open: None,
             open_key: None,
             active_script_conn: None,
             script_connected: false,
@@ -163,8 +186,16 @@ impl Daemon {
             windows_running: None,
             running: false,
             last_checkpoint_scan: 0,
+            heartbeat_interval_ms: DEFAULT_HEARTBEAT_INTERVAL_MS,
+            last_heartbeat: None,
             declined_checkpoint: HashMap::new(),
         }
+    }
+
+    /// Overrides the interval between [`DaemonHooks::on_heartbeat_tick`] calls (in ms; `<= 0` disables ticks).
+    pub fn with_heartbeat_interval_ms(mut self, interval_ms: i64) -> Self {
+        self.heartbeat_interval_ms = interval_ms;
+        self
     }
 
     /// Subscribes every repo, now and later, to `fswatch`, whose events arrive on `sender`.
@@ -249,6 +280,14 @@ impl Daemon {
                 new_file,
             } => {
                 self.decline_rename(&repo, &old_set_id, &new_file);
+            }
+            Input::RenderFound { path, repo } => {
+                let repo = repo.or_else(|| self.repo_of(&path));
+                self.hooks.on_render_found(&RenderFound {
+                    path,
+                    repo,
+                    at: self.now(),
+                });
             }
             Input::Stop => {}
         }
@@ -337,6 +376,20 @@ impl Daemon {
                 self.checkpoint(&key);
             }
         }
+        let heartbeat_due = self.heartbeat_interval_ms > 0
+            && self
+                .last_heartbeat
+                .is_none_or(|last| now.saturating_sub(last) >= self.heartbeat_interval_ms);
+        if heartbeat_due {
+            self.last_heartbeat = Some(now);
+            let tick = HeartbeatTick {
+                now_ms: now,
+                tracked_repos: self.repos.keys().cloned().collect(),
+                open_set: self.hook_open.clone(),
+                live_running: self.running,
+            };
+            self.hooks.on_heartbeat_tick(&tick);
+        }
     }
 
     // ---- repos
@@ -346,10 +399,12 @@ impl Daemon {
         let root = match path.canonicalize() {
             Ok(root) => root,
             Err(error) => {
+                let message = error.to_string();
                 self.emit(DaemonEvent::RepoUnreachable {
                     repo: path.to_path_buf(),
-                    message: error.to_string(),
+                    message: message.clone(),
                 });
+                self.hooks.on_repo_unreachable(path, &message);
                 return;
             }
         };
@@ -359,10 +414,12 @@ impl Daemon {
         let repo = match Repo::open(&root, &self.config.registry) {
             Ok(repo) => repo.with_lock_wait(self.config.lock_wait),
             Err(error) => {
+                let message = error.to_string();
                 self.emit(DaemonEvent::RepoUnreachable {
-                    repo: root,
-                    message: error.to_string(),
+                    repo: root.clone(),
+                    message: message.clone(),
                 });
+                self.hooks.on_repo_unreachable(&root, &message);
                 return;
             }
         };
@@ -376,6 +433,7 @@ impl Daemon {
             },
         );
         self.emit(DaemonEvent::RepoTracked { repo: root.clone() });
+        self.hooks.on_repo_tracked(&root);
         self.resume_tracker(&root);
         if let Some(origin) = catch_up {
             self.catch_up(&root, origin);
@@ -602,6 +660,14 @@ impl Daemon {
                         .any(|known| known.to_lowercase() == ext)
                 });
                 if !is_set || name.starts_with("._") {
+                    if !event.removed && is_audio_path(&canonical_path) && !is_excluded_name(&name)
+                    {
+                        self.hooks.on_render_found(&RenderFound {
+                            path: canonical_path,
+                            repo: Some(root),
+                            at: self.now(),
+                        });
+                    }
                     return;
                 }
                 Kind::Set
@@ -615,6 +681,23 @@ impl Daemon {
                         .join("/"),
                 );
                 if !tracked.samples.contains_key(&relative) {
+                    if !event.removed && is_audio_path(&canonical_path) {
+                        let managed = tracked.repo.daw().managed_subfolders();
+                        let excluded = parts.iter().any(|part| {
+                            let name = part.as_os_str().to_string_lossy();
+                            is_excluded_name(&name)
+                                || managed
+                                    .iter()
+                                    .any(|folder| folder.eq_ignore_ascii_case(&name))
+                        });
+                        if !excluded {
+                            self.hooks.on_render_found(&RenderFound {
+                                path: canonical_path,
+                                repo: Some(root),
+                                at: self.now(),
+                            });
+                        }
+                    }
                     return;
                 }
                 Kind::Sample
@@ -944,6 +1027,16 @@ impl Daemon {
             repo: root.to_path_buf(),
             set_id: set_id.clone(),
             branch: branch.clone(),
+            file: rel.clone(),
+            save: id,
+            at: save.file_updated_at,
+            unreadable: save.unreadable,
+            origin,
+        });
+        self.hooks.on_save_recorded(&SaveEvent {
+            repo: root.to_path_buf(),
+            set_id: set_id.clone(),
+            branch: branch.clone(),
             file: rel,
             save: id,
             at: save.file_updated_at,
@@ -1039,6 +1132,14 @@ impl Daemon {
             }
             Outcome::Committed { commit, message } => {
                 self.emit(DaemonEvent::Committed {
+                    repo: root.clone(),
+                    set_id: key.set_id.clone(),
+                    branch: key.branch.clone(),
+                    commit,
+                    kind: dit_core::CommitKind::Checkpoint,
+                    message: message.clone(),
+                });
+                self.hooks.on_committed(&CommitEvent {
                     repo: root.clone(),
                     set_id: key.set_id.clone(),
                     branch: key.branch.clone(),
@@ -1267,6 +1368,35 @@ impl Daemon {
                     }
                 }
             }
+        }
+        // Notify hooks of active DAW set open/close transitions (excluding `Signal::Saves` fallback).
+        let live_open = info
+            .as_ref()
+            .filter(|open| open.signal != Signal::Saves)
+            .cloned();
+        if live_open != self.hook_open {
+            let prev = self.hook_open.take();
+            match (&prev, &live_open) {
+                (Some(old), None) => {
+                    self.hooks.on_set_closed(old);
+                }
+                (None, Some(new)) => {
+                    self.hooks.on_set_opened(new);
+                }
+                (Some(old), Some(new)) => {
+                    if old.path != new.path {
+                        self.hooks.on_set_closed(old);
+                        self.hooks.on_set_opened(new);
+                    } else if old.repo != new.repo
+                        || old.set_id != new.set_id
+                        || old.branch != new.branch
+                    {
+                        self.hooks.on_set_opened(new);
+                    }
+                }
+                (None, None) => {}
+            }
+            self.hook_open = live_open;
         }
         // Only a signal that says the DAW has the set open counts as open time: not a newest save, and not an
         // answer only held for a moment after the script said the set closed.

@@ -1,26 +1,16 @@
-//! Bringing the projects a producer already has into dit: finding their folders ([`discover`]), reading each into its
-//! `.dit/` and proposing where its sets go on the hub ([`run`], [`propose`]), and the run that records, binds and sends
-//! them folder by folder, resumable and pausable ([`driver`], [`state`]).
+//! Bringing the projects a producer already has into dit.
+//!
+//! Split cleanly into two halves:
+//! - Generic local folder discovery ([`crate::discover`], re-exported here as [`discover`]).
+//! - Hub-binding, track matching, storage check, and resumable batch upload ([`hub`]).
 
-pub mod discover;
-pub mod driver;
-pub mod propose;
-pub mod run;
-pub mod state;
+pub use crate::discover;
+pub mod hub;
 
-#[cfg(test)]
-mod driver_tests;
-#[cfg(test)]
-mod test_hub;
-
-pub use discover::{ProjectFacts, find_projects, project_facts, synced_by};
-pub use dit_core::remote::SetTarget;
-pub use driver::{
-    Alone, BackfillControl, BackfillError, Config, Control, Driver, Event, MAX_CONCURRENCY, Owner,
-};
-pub use propose::TrackMatchPolicy;
-pub use run::{CheckError, Checked, CheckedSet, Doubt, Recorder, Storage, check, discard, storage};
-pub use state::{
-    FolderManifest, FolderPlan, FolderState, FolderStatus, Plan, RunLock, RunStatus, SetPlan,
-    State, Summary, Totals,
+pub use crate::discover::{ProjectFacts, find_projects, project_facts, synced_by};
+pub use hub::{
+    Alone, BackfillControl, BackfillError, CheckError, Checked, CheckedSet, Config, Control, Doubt,
+    Driver, Event, FolderManifest, FolderPlan, FolderState, FolderStatus, MAX_CONCURRENCY, Owner,
+    Plan, Recorder, RunLock, RunStatus, SetPlan, SetTarget, State, Storage, Summary, Totals,
+    TrackMatchPolicy, check, discard, driver, propose, run, state, storage,
 };

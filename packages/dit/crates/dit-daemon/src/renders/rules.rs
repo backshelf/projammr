@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 
 use crate::fswatch::strip_verbatim;
 
-use super::score::normalize_title;
+pub use crate::exclude::{
+    AUDIO_EXTENSIONS, EXCLUDED_NAMES, is_audio_ext, is_audio_path, is_excluded_name, is_stem_name,
+};
 
 /// How long a file must have stayed stable before it is proposed, counted from the moment it became stable.
 pub const HOLD_MS: i64 = 60_000;
@@ -22,25 +24,8 @@ pub const BATCH_WINDOW_MS: i64 = 60_000;
 /// How many renders written within [`BATCH_WINDOW_MS`] of one another make a batch.
 pub const BATCH_MIN: usize = 3;
 
-/// The extensions of the files that are audio, lowercase and without the dot.
-pub const AUDIO_EXTENSIONS: [&str; 8] = ["wav", "mp3", "aiff", "aif", "flac", "m4a", "aac", "ogg"];
-
 /// The formats that keep every sample of the audio they were exported from.
 const LOSSLESS_EXTENSIONS: [&str; 4] = ["wav", "aiff", "aif", "flac"];
-
-/// Whether `extension` (without the dot, any case) is an audio extension.
-pub fn is_audio_ext(extension: &str) -> bool {
-    AUDIO_EXTENSIONS
-        .iter()
-        .any(|known| known.eq_ignore_ascii_case(extension))
-}
-
-/// Whether `path` names an audio file, by its extension alone.
-pub fn is_audio_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(is_audio_ext)
-}
 
 fn is_lossless_path(path: &Path) -> bool {
     path.extension()
@@ -50,54 +35,6 @@ fn is_lossless_path(path: &Path) -> bool {
                 .iter()
                 .any(|known| known.eq_ignore_ascii_case(extension))
         })
-}
-
-/// Whether a file or folder name is one of a stem export: `Stems`, `stemz`, `Drums (Stems)`, `Bass Stem`,
-/// `stem_01`, `BassStem`. It is a match when a word of the name, split as titles are (on punctuation, camelCase and
-/// letter/number boundaries), is `stem`, `stems` or `stemz`. A word merely containing one (`system`, `stemmed`) is
-/// not. The extension of an audio file is not part of the name.
-pub fn is_stem_name(name: &str) -> bool {
-    normalize_title(name)
-        .split_whitespace()
-        .any(|word| matches!(word, "stem" | "stems" | "stemz"))
-}
-
-/// Folders and files nothing is offered from, by exact name (casefolded): version control, OS and sync-client
-/// folders (macOS `Library` and `Application Support`, Windows `AppData`, `$RECYCLE.BIN`, `RECYCLER`,
-/// `System Volume Information`, `ProgramData`, Linux `lost+found`, trash), and the folders Live keeps its own
-/// working files and its library in. Names starting with a dot are excluded as a class ([`is_excluded_name`]),
-/// which covers `.git`, `.Trash`, `.Trash-1000`, `.local`, `.cache`, `.DS_Store`, `.Spotlight-V100`, `.fseventsd`
-/// and the Dropbox folders.
-pub const EXCLUDED_NAMES: [&str; 16] = [
-    "node_modules",
-    "library",
-    "application support",
-    "appdata",
-    "$recycle.bin",
-    "recycler",
-    "system volume information",
-    "programdata",
-    "lost+found",
-    "trash",
-    "backup",
-    "samples",
-    "freeze",
-    "recorded",
-    "ableton project info",
-    "ableton",
-];
-
-/// Whether a single path component is excluded on its own, whatever its folder: a dot name, a sync placeholder or
-/// temporary file (`*.icloud`, `*.dropbox`, `*.tmp`, `*.~tmp`, `~*`), one of [`EXCLUDED_NAMES`], or a stem name.
-pub fn is_excluded_name(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    lower.starts_with('.')
-        || lower.starts_with('~')
-        || [".icloud", ".dropbox", ".tmp", ".~tmp"]
-            .iter()
-            .any(|suffix| lower.ends_with(suffix))
-        || EXCLUDED_NAMES.contains(&lower.as_str())
-        || is_stem_name(name)
 }
 
 /// A path's components, casefolded and stripped of any Windows verbatim prefix (`\\?\`): the form two sources

@@ -21,7 +21,7 @@ crates/dit-daw-ableton/ the Ableton Live module; depends on dit-core by path
 crates/dit-daws/        the DAW registry, the contract suite and the real-set sweep
 crates/dit-cli/         the `dit` library and binary
 crates/dit-ipc/         the local socket between `dit` and the dit app
-crates/dit-daemon/      the app's watching, counting and deciding parts, tested without a window
+crates/dit-daemon/      the generic daemon core (`DaemonHooks`, `discover`, `runner::start_core`), headless `ditd` binary, and the `projammr` adapter layer
 crates/dit-wasm/        dit.wasm
 crates/dit-conformance/ black-box HTTP hub protocol conformance runner (`dit-conformance`)
 docs/protocol.md        normative object, pack, folder-remote, HTTP hub, and `dit-ipc` protocol spec
@@ -81,15 +81,19 @@ and "Renders").
 **`dit-ipc`** is the socket protocol, its client and its server skeleton (see "The local socket"); it depends on
 nothing else in the workspace.
 
-**`dit-daemon`** is what the dit app does that is not a window, written so tests drive it with no Live, screen or
-network: the daemon state machine, the watcher, settle rules, catch-up, checkpoints, the segment tracker, the script
-listener, the window list, the open-set chain, the push queue and the machine beat (see "The daemon", "Time in a
-set", "The open set and the script", "Machines and the push queue" and "Renders"), the render engine included: the
-whole-home watcher subscription, the settle and hold, the pair and batch rules, the score, the ledger and the hub
-steps that add a render, and the backfill (project discovery, Check, proposals, the resumable run; see "The
-backfill"). It depends on `dit-core`, `notify`, `lofty` (a render's
-length and container), `sha2` (its fingerprint) and `strsim` (the score's name measure), plus `core-graphics` and
-`core-foundation` on macOS and `windows-sys` on Windows.
+**`dit-daemon`** holds the generic daemon core, the headless `ditd` binary (`src/bin/ditd.rs`, `src/headless.rs`), and
+the `projammr` adapter layer, written so tests drive it with no Live, screen or network: the daemon state machine
+(`daemon.rs`), lifecycle hooks (`hooks.rs`: `DaemonHooks`, `NoopHooks`, `HookContext`, `SaveEvent`, `CommitEvent`,
+`RenderFound`, `HeartbeatTick`), the watcher, settle rules, catch-up, checkpoints, the segment tracker, the script
+listener, the window list, the open-set chain, generic folder discovery (`discover.rs`), shared exclusion and backoff
+helpers (`exclude.rs`, `backoff.rs`), the generic push queue (`queue.rs`), and the hook-driven runner
+(`runner::start_core` / `CoreRunning`). Projammr-specific services — the machine beat (`beat.rs`), the render engine
+(`renders/`), the menu bar readout (`bar.rs`), and the hub-binding half of backfill (`backfill/hub/`) — sit behind the
+`projammr` adapter (`projammr/mod.rs`: `ProjammrHooks` implementing `DaemonHooks`, plus `runner::{Hub, Options, Running,
+start}` compatibility exports). `ditd` runs `start_core` with `NoopHooks`, optional stored-remote push queue, and a
+local `dit-ipc` server (`daemon status|add|push|stop`, `init`) with no window or Projammr extensions. `dit-daemon`
+depends on `dit-core`, `dit-daws`, `dit-ipc`, `clap`, `dirs`, `notify`, `lofty`, `sha2` and `strsim`, plus
+`core-graphics` and `core-foundation` on macOS, `libc` on Unix, and `windows-sys` on Windows.
 
 **`dit-wasm`** is the `cdylib` (and `rlib`, for native tests) behind `dit.wasm`: `dit-core` and `dit-daws` with
 default features off, so no C code (see "The wasm module").
@@ -1829,12 +1833,13 @@ cli handed an app's controls and a hub.
 
 ## The backfill
 
-Bringing the projects a producer already has into dit, in one batch. `dit-daemon/src/backfill/` holds it: `discover.rs`
-finds the project folders (see "The daemon"), `run.rs` reads a folder into its `.dit/` (Check) and holds the pieces a
-run is made of, `propose.rs` proposes where each set goes on the hub, `state.rs` is the state file and the run lock,
-and `driver.rs` is the run. `dit backfill` (see "The cli") drives it, with the app's `BackfillControl` when the app
-answers the socket and its own `Driver` when none does, and both read one state file, so a run started by either
-shows to the other.
+Bringing the projects a producer already has into dit, in one batch. Generic folder discovery lives in
+`dit-daemon/src/discover.rs` (re-exported as `backfill::discover`), while the hub-binding half lives in
+`dit-daemon/src/backfill/hub/` (re-exported at `dit-daemon/src/backfill/`): `run.rs` reads a folder into its `.dit/`
+(Check) and holds the pieces a run is made of, `propose.rs` proposes where each set goes on the hub, `state.rs` is the
+state file and the run lock, and `driver.rs` is the run. `dit backfill` (see "The cli") drives it, with the app's
+`BackfillControl` when the app answers the socket and its own `Driver` when none does, and both read one state file, so
+a run started by either shows to the other.
 
 **Check** (`run::check(recorder, folder, cancel, progress) -> Result<Checked, CheckError>`). Makes the folder a repo
 when it is not one (`Recorder::repo`: `Repo::init` on the folder the DAW module recognises, which is safe to repeat),

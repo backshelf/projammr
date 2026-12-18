@@ -25,7 +25,7 @@ use dit_core::remote::{PushError, PushOptions, PushReport, Remote, RemoteError, 
 use dit_core::{Registry, Repo, RepoError};
 
 use crate::Clock;
-use crate::beat::retry_delay_ms;
+use crate::backoff::retry_delay_ms;
 use crate::event::DaemonEvent;
 
 /// How much of a push a repo is wanted to send. Later phases include the earlier ones, so wants of one repo merge
