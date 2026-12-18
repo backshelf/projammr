@@ -93,6 +93,7 @@ export interface DeepTrackDiff {
 export interface DeepMixerDiff {
   volumeDb?: { from: number | null; to: number | null } | null;
   pan?: { from: number | null; to: number | null } | null;
+  panDisplay?: { from: string | null; to: string | null } | null;
   muted?: { from: boolean | null; to: boolean | null } | null;
   sends: DeepSendDiff[];
 }
@@ -131,6 +132,8 @@ export interface DeepMidiSummary {
   noteCountAfter: number;
   minKey: number | null;
   maxKey: number | null;
+  minKeyName?: string | null;
+  maxKeyName?: string | null;
   maxPolyphony: number;
 }
 
@@ -153,6 +156,7 @@ export interface DeepAutomationDiff {
 
 export interface DeepSectionDiff {
   tag: string;
+  displayName?: string | null;
   status: DeepChangeStatus;
   mixer?: DeepMixerDiff | null;
   devices: DeepDeviceDiff[];

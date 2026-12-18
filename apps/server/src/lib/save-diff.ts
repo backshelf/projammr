@@ -119,6 +119,7 @@ const deepSendDiffSchema = z.object({
 const deepMixerDiffSchema = z.object({
   volumeDb: deepNumberChangeSchema.nullable().optional(),
   pan: deepNumberChangeSchema.nullable().optional(),
+  panDisplay: deepStringChangeSchema.nullable().optional(),
   muted: deepBooleanChangeSchema.nullable().optional(),
   sends: z.array(deepSendDiffSchema),
 });
@@ -151,6 +152,8 @@ const deepMidiSummarySchema = z.object({
   noteCountAfter: z.number().int().nonnegative(),
   minKey: z.number().int().nullable(),
   maxKey: z.number().int().nullable(),
+  minKeyName: z.string().nullable().optional(),
+  maxKeyName: z.string().nullable().optional(),
   maxPolyphony: z.number().int().nonnegative(),
 });
 
@@ -188,6 +191,7 @@ const deepTrackDiffSchema = z.object({
 
 const deepSectionDiffSchema = z.object({
   tag: z.string(),
+  displayName: z.string().nullable().optional(),
   status: deepChangeStatusSchema,
   mixer: deepMixerDiffSchema.nullable().optional(),
   devices: z.array(deepDeviceDiffSchema),

@@ -38199,6 +38199,35 @@
                                               }
                                             ]
                                           },
+                                          "panDisplay": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "from": {
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  },
+                                                  "to": {
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "to"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
                                           "muted": {
                                             "anyOf": [
                                               {
@@ -38599,6 +38628,18 @@
                                                     }
                                                   ]
                                                 },
+                                                "minKeyName": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "maxKeyName": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
                                                 "maxPolyphony": {
                                                   "type": "integer",
                                                   "minimum": 0,
@@ -38674,6 +38715,12 @@
                                   "tag": {
                                     "type": "string"
                                   },
+                                  "displayName": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "status": {
                                     "type": "string",
                                     "enum": [
@@ -38730,6 +38777,35 @@
                                                   "to": {
                                                     "type": [
                                                       "number",
+                                                      "null"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "from",
+                                                  "to"
+                                                ],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "panDisplay": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "from": {
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  },
+                                                  "to": {
+                                                    "type": [
+                                                      "string",
                                                       "null"
                                                     ]
                                                   }

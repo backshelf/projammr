@@ -1939,6 +1939,7 @@ describe("repo history", () => {
           mixer: {
             volumeDb: { from: 0, to: -6 },
             pan: { from: 0, to: 0.5 },
+            panDisplay: { from: "C", to: "25R" },
             muted: { from: false, to: true },
             sends: [{ target: "A Reverb", fromDb: null, toDb: -8 }],
           },
@@ -1976,6 +1977,8 @@ describe("repo history", () => {
                 noteCountAfter: 3,
                 minKey: 60,
                 maxKey: 67,
+                minKeyName: "C3",
+                maxKeyName: "G3",
                 maxPolyphony: 3,
               },
             },
@@ -1984,6 +1987,7 @@ describe("repo history", () => {
         expect(body.diff.sections).toEqual([
           {
             tag: "MainTrack",
+            displayName: "Main track",
             status: "changed",
             devices: [
               {
