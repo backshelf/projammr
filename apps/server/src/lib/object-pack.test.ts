@@ -6,7 +6,7 @@ import {
   objectRecord,
   packOf,
   recordBytes,
-} from "@workspace/dit/pack";
+} from "@workspace/dit/test-pack";
 import { packRecords, type PackRecord } from "./object-pack.js";
 
 function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
@@ -99,11 +99,9 @@ describe("packRecords", () => {
       }
     };
 
-    await expectStatus(
-      recordBytes(objectRecord("bad kind", 6)),
-      400,
-      /unknown kind/
-    );
+    const badKind = recordBytes(objectRecord("bad kind", 1));
+    badKind[32] = 6;
+    await expectStatus(badKind, 400, /unknown kind/);
 
     const whole = recordBytes(objectRecord("cut", 1));
     await expectStatus(whole.subarray(0, 10), 400, /truncated/);
@@ -151,7 +149,8 @@ describe("packRecords", () => {
 
   it("cancels and unlocks the body stream when rejecting early on a malformed record", async () => {
     let cancelled = false;
-    const badHeader = recordBytes(objectRecord("bad", 6));
+    const badHeader = recordBytes(objectRecord("bad", 1));
+    badHeader[32] = 6;
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(badHeader);

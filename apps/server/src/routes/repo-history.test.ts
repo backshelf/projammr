@@ -33,6 +33,8 @@ import {
 import { setBindParamLimitForTest } from "../lib/chunk.js";
 import {
   acceptRecord,
+  encodeChunked,
+  encodeTree,
   objectRecord,
   removeObjects,
 } from "../test/dit-objects.js";
@@ -1690,52 +1692,6 @@ describe("repo history", () => {
   });
 
   describe("GET /sessions/:id/deep-diff", () => {
-    const enc = new TextEncoder();
-
-    const encodeU32 = (value: number) => {
-      const buf = new Uint8Array(4);
-      new DataView(buf.buffer).setUint32(0, value, true);
-      return buf;
-    };
-
-    const encodeOptStr = (value?: string) => {
-      if (value === undefined) return Uint8Array.of(0);
-      const bytes = enc.encode(value);
-      return Buffer.concat([
-        Uint8Array.of(1),
-        encodeU32(bytes.byteLength),
-        bytes,
-      ]);
-    };
-
-    const encodeTree = (
-      parts: {
-        kind: 0 | 1 | 2;
-        tag?: string;
-        id?: string;
-        leaves: { kind: 0 | 1; tag?: string; hash: string }[];
-      }[]
-    ) =>
-      Buffer.concat([
-        Uint8Array.of(1),
-        encodeU32(parts.length),
-        ...parts.map((part) =>
-          Buffer.concat([
-            Uint8Array.of(part.kind),
-            encodeOptStr(part.tag),
-            encodeOptStr(part.id),
-            encodeU32(part.leaves.length),
-            ...part.leaves.map((leaf) =>
-              Buffer.concat([
-                Uint8Array.of(leaf.kind),
-                encodeOptStr(leaf.tag),
-                Buffer.from(leaf.hash, "hex"),
-              ])
-            ),
-          ])
-        ),
-      ]);
-
     const deepMeta = (trackName: string, kickObjectHash: string) => ({
       tempo: "124",
       timeSignature: "4/4",
@@ -1787,10 +1743,7 @@ describe("repo history", () => {
         1
       );
       const beforeHeadChunked = objectRecord(
-        Buffer.concat([
-          Buffer.from(beforeHeadChunk1.hash, "hex"),
-          Buffer.from(beforeHeadChunk2.hash, "hex"),
-        ]),
+        encodeChunked([beforeHeadChunk1.hash, beforeHeadChunk2.hash]),
         2
       );
       const beforeTail = objectRecord(
@@ -1822,45 +1775,57 @@ describe("repo history", () => {
       const sideAfter = objectRecord("side-after", 1);
 
       const fromTree = objectRecord(
-        encodeTree([
-          { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
-          {
-            kind: 1,
-            tag: "MidiTrack",
-            id: "1",
-            leaves: [
-              { kind: 0, hash: beforeHeadChunked.hash },
-              { kind: 1, tag: "ProcessorState", hash: blobBefore.hash },
-              { kind: 0, hash: beforeTail.hash },
-            ],
-          },
-          {
-            kind: 2,
-            tag: "MainTrack",
-            leaves: [{ kind: 0, hash: masterBefore.hash }],
-          },
-        ]),
+        encodeTree({
+          parts: [
+            { kind: "gap", leaves: [{ kind: "text", object: gap.hash }] },
+            {
+              kind: "track",
+              tag: "MidiTrack",
+              id: "1",
+              leaves: [
+                { kind: "text", object: beforeHeadChunked.hash },
+                {
+                  kind: "blob",
+                  tag: "ProcessorState",
+                  object: blobBefore.hash,
+                },
+                { kind: "text", object: beforeTail.hash },
+              ],
+            },
+            {
+              kind: "section",
+              tag: "MainTrack",
+              leaves: [{ kind: "text", object: masterBefore.hash }],
+            },
+          ],
+        }),
         3
       );
       const toTree = objectRecord(
-        encodeTree([
-          { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
-          {
-            kind: 1,
-            tag: "MidiTrack",
-            id: "1",
-            leaves: [
-              { kind: 0, hash: afterHead.hash },
-              { kind: 1, tag: "ProcessorState", hash: blobAfter.hash },
-              { kind: 0, hash: afterTail.hash },
-            ],
-          },
-          {
-            kind: 2,
-            tag: "MainTrack",
-            leaves: [{ kind: 0, hash: masterAfter.hash }],
-          },
-        ]),
+        encodeTree({
+          parts: [
+            { kind: "gap", leaves: [{ kind: "text", object: gap.hash }] },
+            {
+              kind: "track",
+              tag: "MidiTrack",
+              id: "1",
+              leaves: [
+                { kind: "text", object: afterHead.hash },
+                {
+                  kind: "blob",
+                  tag: "ProcessorState",
+                  object: blobAfter.hash,
+                },
+                { kind: "text", object: afterTail.hash },
+              ],
+            },
+            {
+              kind: "section",
+              tag: "MainTrack",
+              leaves: [{ kind: "text", object: masterAfter.hash }],
+            },
+          ],
+        }),
         3
       );
 

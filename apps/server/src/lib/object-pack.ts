@@ -1,3 +1,8 @@
+import {
+  type ObjectKindValue,
+  PACK_HEADER_BYTES,
+  loadDit,
+} from "@workspace/dit/wasm";
 import { HTTPException } from "hono/http-exception";
 import { byteReader } from "./byte-reader.js";
 import {
@@ -26,32 +31,12 @@ import {
 /** The most bytes an object may take, as its frame or decompressed. */
 const MAX_OBJECT_BYTES = 64 * 1024 * 1024;
 
-const ID_BYTES = 32;
-/** The id, the kind byte and the frame's length. */
-const HEADER_BYTES = ID_BYTES + 1 + 4;
-
-/** dit numbers its object kinds 1 to 5. */
-const isObjectKind = (kind: number) => kind >= 1 && kind <= 5;
-
 /** One verified record: its object's hash, kind, and frame as dit sent it. */
-export type PackRecord = { hash: string; kind: number; frame: Uint8Array };
-
-/**
- * The header of one record of a pack an object is sent in: its id, its kind
- * and the length of its stored frame, in the layout a pack upload reads.
- */
-export function packRecordHeader(
-  hash: string,
-  kind: number,
-  frameLength: number
-): Uint8Array {
-  const header = new Uint8Array(HEADER_BYTES);
-  header.set(Buffer.from(hash, "hex"), 0);
-  const view = new DataView(header.buffer);
-  view.setUint8(ID_BYTES, kind);
-  view.setUint32(ID_BYTES + 1, frameLength, true);
-  return header;
-}
+export type PackRecord = {
+  hash: string;
+  kind: ObjectKindValue;
+  frame: Uint8Array;
+};
 
 const tooLarge = () =>
   new HTTPException(413, {
@@ -116,23 +101,18 @@ export async function* packRecords(
 ): AsyncGenerator<PackRecord> {
   if (!body) return;
   const { read, close } = byteReader(body);
+  const dit = loadDit();
 
   try {
     for (;;) {
-      const header = await read(HEADER_BYTES);
+      const header = await read(PACK_HEADER_BYTES);
       if (header.length === 0) return;
-      if (header.length < HEADER_BYTES) throw truncated();
+      if (header.length < PACK_HEADER_BYTES) throw truncated();
 
-      const hash = Buffer.from(header.subarray(0, ID_BYTES)).toString("hex");
-      const kind = header[ID_BYTES]!;
-      const length = new DataView(
-        header.buffer,
-        header.byteOffset,
-        header.byteLength
-      ).getUint32(ID_BYTES + 1, true);
+      const { hash, kind, validKind, length } = dit.decodePackHeader(header);
 
       if (length > MAX_OBJECT_BYTES) throw tooLarge();
-      if (!isObjectKind(kind)) {
+      if (!validKind) {
         throw new HTTPException(400, {
           message: `Object ${hash} has an unknown kind: ${kind}`,
         });
@@ -143,7 +123,7 @@ export async function* packRecords(
 
       const verifiedFrame = await verifyFrame(hash, kind, frame);
 
-      yield { hash, kind, frame: verifiedFrame };
+      yield { hash, kind: kind as ObjectKindValue, frame: verifiedFrame };
     }
   } finally {
     await close();

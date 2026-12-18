@@ -666,3 +666,209 @@ fn deep_diff_suppresses_volatile_blob_changes_when_meta_blob_digests_match() {
         "matching normalized blob_digests must suppress volatile plugin diff in dit.wasm: {diff:?}"
     );
 }
+
+#[test]
+fn object_id_and_pack_builder_round_trip_with_materialise() {
+    let body = b"hello world";
+    // SAFETY: `body` is valid for reads of `body.len()`.
+    let id_handle = unsafe { dit_object_id(ObjectKind::Blob.as_byte(), body.as_ptr(), body.len()) };
+    assert_ne!(id_handle, 0);
+    assert_eq!(
+        take(id_handle),
+        ObjectId::of(ObjectKind::Blob, body).as_bytes()
+    );
+
+    // Invalid kind -> BadArgument.
+    // SAFETY: `body` is valid for reads of `body.len()`.
+    assert_eq!(unsafe { dit_object_id(0, body.as_ptr(), body.len()) }, 0);
+    assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
+
+    // Pack builder with explicit and auto-computed ids matches `encode_pack`.
+    let Recorded { save, records, .. } = recorded();
+    let builder = dit_pack_new();
+    assert_ne!(builder, 0);
+    for (i, (id, kind, rec_body)) in records.iter().enumerate() {
+        let id_ptr = if i % 2 == 0 {
+            id.as_bytes().as_ptr()
+        } else {
+            std::ptr::null()
+        };
+        // SAFETY: `id_ptr` is null or 32 bytes; `rec_body` is valid for `rec_body.len()`.
+        let ok = unsafe {
+            dit_pack_push(
+                builder,
+                id_ptr,
+                kind.as_byte(),
+                rec_body.as_ptr(),
+                rec_body.len(),
+            )
+        };
+        assert_eq!(ok, 1);
+    }
+    let pack_handle = dit_pack_finish(builder);
+    assert_ne!(pack_handle, 0);
+    let built_pack = take(pack_handle);
+    assert_eq!(built_pack, encode_pack(&records));
+    let mat_handle = materialise_pack(ableton(), &built_pack, &save);
+    assert_ne!(mat_handle, 0);
+    assert_eq!(take(mat_handle), fixture_document());
+
+    // Finished builder handle is consumed; double finish or free fails with BadArgument.
+    assert_eq!(dit_pack_finish(builder), 0);
+    assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
+    assert_eq!(dit_pack_free(builder), 0);
+    assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
+
+    // Discarding an unfinished builder frees cleanly.
+    let abandoned = dit_pack_new();
+    assert_eq!(dit_pack_free(abandoned), 1);
+    assert_eq!(dit_last_error(), 0);
+}
+
+#[test]
+fn pack_record_header_encode_and_decode_round_trip() {
+    let id = ObjectId::of(ObjectKind::Save, b"payload");
+    // SAFETY: `id` is 32 readable bytes.
+    let handle =
+        unsafe { dit_pack_record_header(id.as_bytes().as_ptr(), ObjectKind::Save.as_byte(), 1234) };
+    assert_ne!(handle, 0);
+    let mut header = take(handle);
+    assert_eq!(header.len(), dit_core::PACK_HEADER_LEN);
+
+    // SAFETY: `header` is valid for reads of `header.len()`.
+    let dec_handle = unsafe { dit_decode_pack_header(header.as_ptr(), header.len()) };
+    assert_ne!(dec_handle, 0);
+    let decoded: serde_json::Value = serde_json::from_slice(&take(dec_handle)).unwrap();
+    assert_eq!(
+        decoded,
+        serde_json::json!({
+            "hash": id.to_string(),
+            "kind": 4,
+            "validKind": true,
+            "length": 1234,
+        })
+    );
+
+    // Unknown kind byte decodes with `validKind: false` while encode rejects it.
+    header[ID_LEN] = 6;
+    // SAFETY: `header` is valid for reads of `header.len()`.
+    let unknown_handle = unsafe { dit_decode_pack_header(header.as_ptr(), header.len()) };
+    assert_ne!(unknown_handle, 0);
+    let unknown: serde_json::Value = serde_json::from_slice(&take(unknown_handle)).unwrap();
+    assert_eq!(unknown["kind"], 6);
+    assert_eq!(unknown["validKind"], false);
+
+    // SAFETY: `id` is 32 readable bytes.
+    assert_eq!(
+        unsafe { dit_pack_record_header(id.as_bytes().as_ptr(), 6, 10) },
+        0
+    );
+    assert_eq!(dit_last_error(), ErrorCode::BadArgument as u32);
+
+    // Short header -> Corrupt.
+    // SAFETY: `header` is valid for reads of 10 bytes.
+    assert_eq!(unsafe { dit_decode_pack_header(header.as_ptr(), 10) }, 0);
+    assert_eq!(dit_last_error(), ErrorCode::Corrupt as u32);
+}
+
+#[test]
+fn tree_and_chunked_encode_decode_exports_round_trip() {
+    let text_a = ObjectId::of(ObjectKind::Blob, b"<LiveSet/>");
+    let blob_a = ObjectId::of(ObjectKind::Blob, b"opaque");
+    let text_b = ObjectId::of(ObjectKind::Blob, b"<MidiTrack/>");
+
+    let spec = serde_json::to_vec(&serde_json::json!({
+        "parts": [
+            { "kind": "gap", "leaves": [{ "kind": "text", "object": text_a.to_string() }] },
+            {
+                "kind": "track",
+                "tag": "MidiTrack",
+                "id": "1",
+                "leaves": [
+                    { "kind": "blob", "tag": "ProcessorState", "object": blob_a.to_string() },
+                    { "kind": "text", "object": text_b.to_string() }
+                ]
+            }
+        ]
+    }))
+    .unwrap();
+
+    // SAFETY: `spec` is valid for reads of `spec.len()`.
+    let tree_handle = unsafe { dit_encode_tree(spec.as_ptr(), spec.len()) };
+    assert_ne!(tree_handle, 0);
+    let tree_bytes = take(tree_handle);
+
+    // SAFETY: `tree_bytes` is valid for reads of `tree_bytes.len()`.
+    let leaves_handle =
+        unsafe { dit_decode_tree_text_leaves(tree_bytes.as_ptr(), tree_bytes.len()) };
+    assert_ne!(leaves_handle, 0);
+    let leaf_ids: Vec<String> = serde_json::from_slice(&take(leaves_handle)).unwrap();
+    assert_eq!(leaf_ids, vec![text_a.to_string(), text_b.to_string()]);
+
+    // Truncated tree -> Corrupt.
+    // SAFETY: empty slice with null pointer.
+    assert_eq!(
+        unsafe { dit_decode_tree_text_leaves(std::ptr::null(), 0) },
+        0
+    );
+    assert_eq!(dit_last_error(), ErrorCode::Corrupt as u32);
+
+    // Chunked encode/decode round-trip.
+    let chunk_ids_json = serde_json::to_vec(&vec![text_a.to_string(), text_b.to_string()]).unwrap();
+    // SAFETY: `chunk_ids_json` is valid for reads of its length.
+    let enc_chunked = unsafe { dit_encode_chunked(chunk_ids_json.as_ptr(), chunk_ids_json.len()) };
+    assert_ne!(enc_chunked, 0);
+    let chunked_body = take(enc_chunked);
+    assert_eq!(chunked_body.len(), 64);
+
+    // SAFETY: `chunked_body` is valid for reads of its length.
+    let dec_chunked = unsafe { dit_decode_chunked(chunked_body.as_ptr(), chunked_body.len()) };
+    assert_ne!(dec_chunked, 0);
+    let decoded_ids: Vec<String> = serde_json::from_slice(&take(dec_chunked)).unwrap();
+    assert_eq!(decoded_ids, vec![text_a.to_string(), text_b.to_string()]);
+
+    // Bad length -> Corrupt.
+    // SAFETY: `chunked_body` has >= 31 bytes.
+    assert_eq!(unsafe { dit_decode_chunked(chunked_body.as_ptr(), 31) }, 0);
+    assert_eq!(dit_last_error(), ErrorCode::Corrupt as u32);
+}
+
+#[test]
+fn replaced_samples_export_matches_dit_core() {
+    let h1 = ObjectId::of(ObjectKind::Blob, b"v1").to_string();
+    let h2 = ObjectId::of(ObjectKind::Blob, b"v2").to_string();
+    let earlier = serde_json::to_vec(&serde_json::json!([
+        { "path": "/p/Samples/kick.wav", "kind": "project", "relative": "Samples/kick.wav", "object": h1, "size": 2 },
+        { "path": "/p/Samples/snare.wav", "kind": "project", "relative": "Samples/snare.wav", "object": null, "size": null }
+    ]))
+    .unwrap();
+    let later = serde_json::to_vec(&serde_json::json!([
+        { "path": "/p/Samples/kick.wav", "kind": "project", "relative": "Samples/kick.wav", "object": h2, "size": 2 },
+        { "path": "/p/Samples/snare.wav", "kind": "project", "relative": "Samples/snare.wav", "object": h1, "size": 2 }
+    ]))
+    .unwrap();
+
+    // SAFETY: both slices are valid for their lengths.
+    let handle = unsafe {
+        dit_replaced_samples(earlier.as_ptr(), earlier.len(), later.as_ptr(), later.len())
+    };
+    assert_ne!(handle, 0);
+    let names: Vec<String> = serde_json::from_slice(&take(handle)).unwrap();
+    assert_eq!(names, vec!["kick.wav", "snare.wav"]);
+
+    // Empty inputs yield empty list.
+    // SAFETY: null pointers with zero lengths.
+    let empty = unsafe { dit_replaced_samples(std::ptr::null(), 0, std::ptr::null(), 0) };
+    assert_ne!(empty, 0);
+    let empty_names: Vec<String> = serde_json::from_slice(&take(empty)).unwrap();
+    assert!(empty_names.is_empty());
+
+    // Malformed JSON -> Malformed.
+    let bad = b"not json";
+    // SAFETY: `bad` is valid for reads of its length.
+    assert_eq!(
+        unsafe { dit_replaced_samples(bad.as_ptr(), bad.len(), std::ptr::null(), 0) },
+        0
+    );
+    assert_eq!(dit_last_error(), ErrorCode::Malformed as u32);
+}

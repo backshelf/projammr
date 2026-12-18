@@ -1340,7 +1340,7 @@ copies the main env, so until `demo-env` runs the worktree holds the owner's rea
   before, has the milestone's `message`, and is dated a millisecond after its save; no `lineageObjects` are sent,
   whose content holds absolute times a restore cannot shift. Each save ends a sitting (40 to 150 minutes,
   clipped to start after the save before), pushed as a `saves` segment, which gives each commit its time in set.
-  The pack builder (`objectRecord`, `recordBytes`, `packOf`) is `@workspace/dit/pack`, shared with
+  The wasm-backed pack builder (`objectRecord`, `recordBytes`, `packOf`) is `@workspace/dit/test-pack`, shared with
   `apps/server/src/test/dit-objects.ts`.
 - `demo-set.ts`: the types of `sets/<session>.json` (`DemoSet`, `DemoSample`, `DemoStructure`) and `setFacts` /
   `saveMeta`, which turn a set into a session's create fields and a save's `meta`.

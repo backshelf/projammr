@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
+import type { ObjectKindValue } from "@workspace/dit/wasm";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { recordRevisions } from "../db/queries/saves.js";
@@ -64,7 +65,11 @@ const ref = (
 });
 
 /** A sample object the repo really holds, with its file stored. */
-async function holdSample(repoId: number, content: string, kind = 1) {
+async function holdSample(
+  repoId: number,
+  content: string,
+  kind: ObjectKindValue = 1
+) {
   const record = objectRecord(content, kind);
   stored.push(record.hash);
   await acceptRecord(repoId, owner.userId, record);

@@ -1,3 +1,4 @@
+import { type ObjectKindValue, loadDit } from "@workspace/dit/wasm";
 import { Hono } from "hono";
 import type { AuthedEnv } from "../auth.js";
 import {
@@ -18,7 +19,7 @@ import {
   respond,
   validator,
 } from "../lib/http.js";
-import { packRecordHeader, packRecords } from "../lib/object-pack.js";
+import { packRecords } from "../lib/object-pack.js";
 import { objectKey, readStoredBytes } from "../lib/storage.js";
 import { streamOf } from "../lib/stream.js";
 
@@ -150,9 +151,10 @@ export function repoObjectRoutes(): Hono<AuthedEnv> {
 async function* packFrames(
   records: { hash: string; kind: number }[]
 ): AsyncGenerator<Uint8Array> {
+  const dit = loadDit();
   for (const { hash, kind } of records) {
     const frame = await readStoredBytes(objectKey(hash));
-    yield packRecordHeader(hash, kind, frame.byteLength);
+    yield dit.packRecordHeader(hash, kind as ObjectKindValue, frame.byteLength);
     yield frame;
   }
 }

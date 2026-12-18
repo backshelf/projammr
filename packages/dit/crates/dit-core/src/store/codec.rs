@@ -306,6 +306,20 @@ pub fn decode_tree(body: &[u8]) -> Result<TreeObject, StoreError> {
     Ok(TreeObject { parts })
 }
 
+/// Decodes a stored `Tree` body and returns the object ids of its
+/// `LeafKind::Text` leaves in tree order, skipping `LeafKind::Blob` leaves so
+/// callers that inspect XML text never fetch opaque plugin state blobs.
+pub fn decode_tree_text_leaf_ids(body: &[u8]) -> Result<Vec<ObjectId>, StoreError> {
+    let tree = decode_tree(body)?;
+    Ok(tree
+        .parts
+        .into_iter()
+        .flat_map(|part| part.leaves)
+        .filter(|leaf| leaf.kind == LeafKind::Text)
+        .map(|leaf| leaf.object)
+        .collect())
+}
+
 fn malformed(message: String) -> StoreError {
     StoreError::Malformed(message)
 }
@@ -542,6 +556,19 @@ mod tests {
     fn decode_tree_survives_a_huge_declared_count_without_allocating_it() {
         let body = [1, 0xff, 0xff, 0xff, 0xff];
         assert!(matches!(decode_tree(&body), Err(StoreError::Malformed(_))));
+    }
+
+    #[test]
+    fn decode_tree_text_leaf_ids_skips_blob_leaves_in_order() {
+        let body = encode_tree(&sample_tree());
+        assert_eq!(
+            decode_tree_text_leaf_ids(&body).unwrap(),
+            vec![id(1), id(2)]
+        );
+        assert!(matches!(
+            decode_tree_text_leaf_ids(&[]),
+            Err(StoreError::Malformed(_))
+        ));
     }
 
     #[test]

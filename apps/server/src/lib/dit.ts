@@ -3,7 +3,10 @@ import {
   DAWS,
   type Daw,
   type DeepDiff,
+  ObjectKind,
+  type ObjectKindValue,
   type SetMeta,
+  loadDit,
 } from "@workspace/dit/wasm";
 import { db } from "../db/index.js";
 import { saveContent } from "../db/queries/commits.js";
@@ -12,137 +15,13 @@ import { deepDiffInWorker, materialiseInWorker } from "./dit-worker-client.js";
 import { storedBody } from "./object-body.js";
 import { sampleBytes, sampleLeaves } from "./sample-objects.js";
 
-/** Object kind bytes, matching `dit_core::store::ObjectKind`. */
-const KIND_BLOB = 1;
-const KIND_CHUNKED = 2;
-const KIND_TREE = 3;
-
-/** Tree encoding constants, matching `dit_core::store::codec`. */
-const TREE_VERSION = 1;
-const LEAF_TEXT = 0;
-const LEAF_BLOB = 1;
-const OBJECT_ID_BYTES = 32;
-
-/** A pack record's header: `[id 32][kind u8][body length u32 LE]`. */
-const RECORD_HEADER_BYTES = 37;
-
-/** Lays out records `[id 32][kind u8][body length u32 LE][body]` in one buffer. */
-function buildPack(
-  records: { hash: string; kind: number; body: Uint8Array }[]
-): Buffer {
-  let total = 0;
-  for (const { body } of records)
-    total += RECORD_HEADER_BYTES + body.byteLength;
-  // Allocate an unpooled ArrayBuffer so the pack transfers zero-copy to the dit worker.
-  const pack = Buffer.from(new Uint8Array(total).buffer);
-  let offset = 0;
-  for (const { hash, kind, body } of records) {
-    Buffer.from(hash, "hex").copy(pack, offset);
-    pack[offset + 32] = kind;
-    pack.writeUInt32LE(body.byteLength, offset + 33);
-    pack.set(body, offset + RECORD_HEADER_BYTES);
-    offset += RECORD_HEADER_BYTES + body.byteLength;
-  }
-  return pack;
-}
-
 /**
- * Decodes a stored `Tree` body and returns the hex object ids of its
- * `LeafKind::Text` leaves in order, skipping every `LeafKind::Blob` leaf so
+ * Decodes a stored `Tree` body via `dit.wasm` and returns the hex object ids of
+ * its `LeafKind::Text` leaves in order, skipping every `LeafKind::Blob` leaf so
  * opaque plugin state is never fetched from storage.
- *
- * Wire format (`dit_core::store::codec`):
- *   tree    = u8 version (1) || u32 part_count || part*
- *   part    = u8 kind (0..=2) || opt_str tag || opt_str id || u32 leaf_count || leaf*
- *   leaf    = u8 kind (0 Text, 1 Blob) || opt_str tag || [u8; 32] object_id
- *   opt_str = u8 0 | u8 1 || u32 byte_len || UTF-8 bytes
  */
 export function decodeTreeTextLeafIds(body: Uint8Array): string[] {
-  const view = new DataView(body.buffer, body.byteOffset, body.byteLength);
-  let offset = 0;
-
-  const ensure = (bytes: number) => {
-    if (offset + bytes > body.byteLength) {
-      throw new Error("truncated tree object");
-    }
-  };
-  const readU8 = (): number => {
-    ensure(1);
-    return body[offset++]!;
-  };
-  const readU32 = (): number => {
-    ensure(4);
-    const value = view.getUint32(offset, true);
-    offset += 4;
-    return value;
-  };
-  const skipOptStr = (): void => {
-    const present = readU8();
-    if (present === 0) return;
-    if (present !== 1) {
-      throw new Error(`invalid opt_str tag ${present} in tree object`);
-    }
-    const len = readU32();
-    ensure(len);
-    offset += len;
-  };
-
-  const version = readU8();
-  if (version !== TREE_VERSION) {
-    throw new Error(`unknown tree version ${version}`);
-  }
-
-  const partCount = readU32();
-  const textLeafIds: string[] = [];
-
-  for (let p = 0; p < partCount; p++) {
-    const partKind = readU8();
-    if (partKind > 2) {
-      throw new Error(`unknown part kind ${partKind} in tree object`);
-    }
-    skipOptStr();
-    skipOptStr();
-
-    const leafCount = readU32();
-    for (let l = 0; l < leafCount; l++) {
-      const leafKind = readU8();
-      if (leafKind !== LEAF_TEXT && leafKind !== LEAF_BLOB) {
-        throw new Error(`unknown leaf kind ${leafKind} in tree object`);
-      }
-      skipOptStr();
-      ensure(OBJECT_ID_BYTES);
-      if (leafKind === LEAF_TEXT) {
-        textLeafIds.push(
-          Buffer.from(body.subarray(offset, offset + OBJECT_ID_BYTES)).toString(
-            "hex"
-          )
-        );
-      }
-      offset += OBJECT_ID_BYTES;
-    }
-  }
-
-  if (offset !== body.byteLength) {
-    throw new Error(
-      `tree object has ${body.byteLength - offset} trailing bytes`
-    );
-  }
-
-  return textLeafIds;
-}
-
-/** Decodes the 32-byte chunk object ids of a `Chunked` leaf body. */
-function decodeChunkIds(body: Uint8Array): string[] {
-  if (body.byteLength % OBJECT_ID_BYTES !== 0) {
-    throw new Error("chunked object body is not a whole number of object ids");
-  }
-  const ids: string[] = [];
-  for (let at = 0; at < body.byteLength; at += OBJECT_ID_BYTES) {
-    ids.push(
-      Buffer.from(body.subarray(at, at + OBJECT_ID_BYTES)).toString("hex")
-    );
-  }
-  return ids;
+  return loadDit().decodeTreeTextLeaves(body);
 }
 
 export type ObjectBodyReader = (
@@ -160,41 +39,44 @@ export async function loadTextOnlyPack(
   toTree: string,
   kindByHash: ReadonlyMap<string, number>,
   readBody: ObjectBodyReader = storedBody
-): Promise<Buffer> {
-  if (kindByHash.get(fromTree) !== KIND_TREE) {
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (kindByHash.get(fromTree) !== ObjectKind.Tree) {
     throw new Error(`from tree object ${fromTree} is missing or not a Tree`);
   }
-  if (kindByHash.get(toTree) !== KIND_TREE) {
+  if (kindByHash.get(toTree) !== ObjectKind.Tree) {
     throw new Error(`to tree object ${toTree} is missing or not a Tree`);
   }
 
+  const dit = loadDit();
   const records = new Map<
     string,
-    { hash: string; kind: number; body: Uint8Array }
+    { id: string; kind: ObjectKindValue; body: Uint8Array }
   >();
 
   const loadRecord = async (
     hash: string,
-    kind: number
+    kind: ObjectKindValue
   ): Promise<Uint8Array> => {
     const existing = records.get(hash);
     if (existing) return existing.body;
     try {
       const body = await readBody(hash, kind);
-      records.set(hash, { hash, kind, body });
+      records.set(hash, { id: hash, kind, body });
       return body;
     } catch (error) {
       throw new Error(`object ${hash} is unreadable`, { cause: error });
     }
   };
 
-  const fromTreeBody = await loadRecord(fromTree, KIND_TREE);
+  const fromTreeBody = await loadRecord(fromTree, ObjectKind.Tree);
   const toTreeBody =
-    toTree === fromTree ? fromTreeBody : await loadRecord(toTree, KIND_TREE);
+    toTree === fromTree
+      ? fromTreeBody
+      : await loadRecord(toTree, ObjectKind.Tree);
 
-  const textLeafIds = new Set<string>(decodeTreeTextLeafIds(fromTreeBody));
+  const textLeafIds = new Set<string>(dit.decodeTreeTextLeaves(fromTreeBody));
   if (toTree !== fromTree) {
-    for (const id of decodeTreeTextLeafIds(toTreeBody)) {
+    for (const id of dit.decodeTreeTextLeaves(toTreeBody)) {
       textLeafIds.add(id);
     }
   }
@@ -203,25 +85,25 @@ export async function loadTextOnlyPack(
   // opening them all at once can run the process out of file descriptors.
   for (const leafHash of textLeafIds) {
     const kind = kindByHash.get(leafHash);
-    if (kind !== KIND_BLOB && kind !== KIND_CHUNKED) {
+    if (kind !== ObjectKind.Blob && kind !== ObjectKind.Chunked) {
       throw new Error(
         `text leaf ${leafHash} is missing or has unexpected kind ${String(kind)}`
       );
     }
     const body = await loadRecord(leafHash, kind);
-    if (kind === KIND_CHUNKED) {
-      for (const chunkHash of decodeChunkIds(body)) {
-        if (kindByHash.get(chunkHash) !== KIND_BLOB) {
+    if (kind === ObjectKind.Chunked) {
+      for (const chunkHash of dit.decodeChunked(body)) {
+        if (kindByHash.get(chunkHash) !== ObjectKind.Blob) {
           throw new Error(
             `chunk ${chunkHash} of text leaf ${leafHash} is missing or not a Blob`
           );
         }
-        await loadRecord(chunkHash, KIND_BLOB);
+        await loadRecord(chunkHash, ObjectKind.Blob);
       }
     }
   }
 
-  return buildPack([...records.values()]);
+  return dit.buildPack([...records.values()]);
 }
 
 export type DeepDiffSavesInput = {
@@ -341,10 +223,14 @@ export async function saveFile(
 
   // One file at a time: a set's tree names thousands of leaves, and opening
   // them all at once can run the process out of file descriptors.
-  const records: { hash: string; kind: number; body: Uint8Array }[] = [];
+  const records: { id: string; kind: ObjectKindValue; body: Uint8Array }[] = [];
   for (const { hash, kind } of objects) {
     try {
-      records.push({ hash, kind, body: await storedBody(hash, kind) });
+      records.push({
+        id: hash,
+        kind: kind as ObjectKindValue,
+        body: await storedBody(hash, kind),
+      });
     } catch (error) {
       throw new Error(`object ${hash} of save ${saveId} is unreadable`, {
         cause: error,
@@ -358,7 +244,7 @@ export async function saveFile(
 
   return materialiseInWorker(
     daw,
-    buildPack(records),
+    loadDit().buildPack(records),
     Buffer.from(tree, "hex"),
     Buffer.from(side, "hex"),
     { gzip: true }

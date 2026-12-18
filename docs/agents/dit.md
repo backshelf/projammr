@@ -2345,13 +2345,19 @@ before `dit_parse` and gzips after `dit_materialise`: the module has no zlib.
 
 | Export                                                                                                      | Does                                                                                              |
 | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `dit_abi_version() -> u32`                                                                                  | `ABI_VERSION` (3); changes with any export's name, signature or meaning                           |
+| `dit_abi_version() -> u32`                                                                                  | `ABI_VERSION` (4); changes with any export's name, signature or meaning                           |
 | `dit_daw_index(name, len) -> i32`                                                                           | registry index for a UTF-8 DAW id (e.g. `"ableton"`), or -1 and error 4 when unknown              |
 | `dit_last_error() -> u32`                                                                                   | the code the most recent export recorded                                                          |
 | `dit_alloc(bytes) -> *mut u8`, `dit_free(ptr, bytes)`                                                       | host-filled memory (`dit_free` preserves `LAST_ERROR`); `dit_alloc(0)` is null and error 4        |
 | `dit_parse(daw, xml, len) -> u32`                                                                           | the `SetMeta` JSON (`serde_json::to_vec`) of a decoded document, as a handle                      |
 | `dit_materialise(daw, pack, len, tree, side) -> u32`                                                        | the document bytes of a stored save, as a handle                                                  |
 | `dit_deep_diff(daw, pack, pack_len, from_tree, to_tree, from_meta, ..., to_meta, ..., samples, ...) -> u32` | structured `DeepDiff` JSON from a Text-leaf-only pack (Tree + Text leaves; no Blobs), as a handle |
+| `dit_object_id(kind, body, len) -> u32`                                                                     | 32-byte `ObjectId::of(kind, body)` digest, as a handle                                            |
+| `dit_pack_new() -> u32`, `dit_pack_push(...) -> u32`, `dit_pack_finish(b) -> u32`, `dit_pack_free(b) -> u32`| incremental builder for binary packs (`[id 32][kind u8][len u32 LE][payload]*`)                  |
+| `dit_pack_record_header(id, kind, len) -> u32`, `dit_decode_pack_header(hdr, len) -> u32`                   | encode/decode one 37-byte pack record header (`decode` reports `{hash, kind, validKind, length}`) |
+| `dit_encode_tree(spec, len) -> u32`, `dit_decode_tree_text_leaves(tree, len) -> u32`                        | encode a JSON tree spec or decode a binary `Tree` body's `LeafKind::Text` hex ids                 |
+| `dit_encode_chunked(ids, len) -> u32`, `dit_decode_chunked(body, len) -> u32`                               | encode/decode a binary `Chunked` body as a JSON array of hex ids                                  |
+| `dit_replaced_samples(earlier, len, later, len) -> u32`                                                     | replaced tracked project sample file names from two `SampleRef[]` JSON arrays                     |
 | `dit_result_ptr(h)`, `dit_result_len(h)`                                                                    | a result's bytes, valid until it is freed                                                         |
 | `dit_result_free(h) -> u32`                                                                                 | 1 when it freed a result, 0 for an unknown handle                                                 |
 
@@ -2373,11 +2379,10 @@ as slices of the input, so parsing copies none of them; `get` copies one body ou
 `@workspace/dit/wasm` compiles `dit.wasm` once per process (`compileDit()`, cached) and `loadDit()` makes a fresh
 instance from it each call, with the ABI check on every instance. WebAssembly memory never shrinks, so a caller that
 rebuilds large sets takes an instance per use and drops it, as the server's `lib/dit.ts` does for the commit
-download: it builds the pack from the hub's stored objects in one buffer and calls `Dit.materialise`. `src/test-pack.ts` builds a valid tree of Text leaves around any XML
-(`buildObjects`, `buildPack`) for `wasm.test.ts` and the server's tests. `src/pack.ts` makes the hub's wire pack from
-objects as dit stores them (`objectRecord`: zstd level 3 of the kind byte and body, named by their SHA-256;
-`recordBytes`, `packOf`), for the server's tests (`apps/server/src/test/dit-objects.ts` re-exports it) and the demo's
-seed (`packages/demo`'s `dit-history.ts`).
+download: it builds the pack through `Dit.buildPack` and calls `Dit.materialise`. `src/test-pack.ts` wraps `dit.wasm`
+to build both in-memory save objects (`buildObjects`, `buildPack`, `encodeTree`, `encodeChunked`) and zstd-framed hub
+wire packs (`objectRecord`, `recordBytes`, `packOf`) for `wasm.test.ts`, the server's tests
+(`apps/server/src/test/dit-objects.ts` re-exports it), and the demo's seed (`packages/demo`'s `dit-history.ts`).
 
 **Handles.** Results live in one table, `Mutex<HashMap<u32, Vec<u8>>>`, behind a counter that starts at 1, so 0 is
 never a handle. Freeing removes the entry.
@@ -2403,12 +2408,10 @@ Needs `wasm-opt` 116 or later on PATH.
 `src/wasm.ts` is the server-only host (exported as `@workspace/dit/wasm`). `loadDit()` reads `pkg/dit.wasm`
 beside the package, compiles and instantiates it synchronously (one instance per call), and checks
 `dit_abi_version()` against `ABI_VERSION`; a mismatch throws naming both, and a missing file throws with the build
-command. `Dit` has three methods: `parse(daw, xml)` takes the gunzipped XML and returns `SetMeta`; `materialise(daw,
-pack, treeId, sideId)` takes a pack and two 32-byte ids and returns the XML bytes for the caller to gzip; `deepDiff(daw,
-pack, fromTreeId, toTreeId, options?)` takes a Text-leaf-only pack, two 32-byte tree ids and optional `{ fromMeta,
-toMeta, samplesReplaced }` and returns `DeepDiff`. `daw` is
-a name from `DAWS` (`"ableton"` = index 0, the registry order). Both copy their inputs into `dit_alloc` memory and
-free it, copy the result out and free its handle. A failing export throws `DitError` carrying `code`
+command. `Dit` exposes `parse`, `materialise`, `deepDiff`, `objectId`, `objectHash`, `buildPack`, `packRecordHeader`,
+`decodePackHeader`, `encodeTree`, `decodeTreeTextLeaves`, `encodeChunked`, `decodeChunked`, and `replacedSamples`.
+`daw` is a name from `DAWS` (`"ableton"` = index 0, the registry order). Methods copy their inputs into `dit_alloc`
+memory and free it, copy the result out and free its handle. A failing export throws `DitError` carrying `code`
 (`DitErrorCode`: 1 malformed, 2 corrupt, 3 unsupported, 4 bad argument).
 
 `src/wasm.test.ts` reads `crates/dit-wasm/src/lib.rs` as text and compares its `ABI_VERSION` with the TypeScript

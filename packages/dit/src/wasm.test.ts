@@ -1,12 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { BLOB, TREE, buildPack, concat, idOf, packRecord } from "./test-pack";
+import {
+  BLOB,
+  TREE,
+  buildPack,
+  encodeTree,
+  idOf,
+  objectRecord,
+  packOf,
+  recordBytes,
+} from "./test-pack";
 import {
   ABI_VERSION,
   DAWS,
   DitError,
   DitErrorCode,
+  ObjectKind,
+  PACK_HEADER_BYTES,
   type SetMeta,
   compileDit,
   loadDit,
@@ -152,64 +163,89 @@ describe("Dit.deepDiff", () => {
 
     // These Blob leaf object ids are referenced by the trees, but their bodies are
     // intentionally NOT included in the pack!
-    const omittedBlobBeforeId = idOf(
+    const dit = loadDit();
+    const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+    const omittedBlobBeforeId = dit.objectHash(
       BLOB,
       enc.encode("opaque-plugin-state-v1")
     );
-    const omittedBlobAfterId = idOf(BLOB, enc.encode("opaque-plugin-state-v2"));
+    const omittedBlobAfterId = dit.objectHash(
+      BLOB,
+      enc.encode("opaque-plugin-state-v2")
+    );
 
-    const fromTreeBody = encodeTree([
-      { kind: 0, leaves: [{ kind: 0, id: idOf(BLOB, gapText) }] },
-      {
-        kind: 1,
-        tag: "MidiTrack",
-        id: "1",
-        leaves: [
-          { kind: 0, id: idOf(BLOB, trackBeforeHead) },
-          { kind: 1, tag: "ProcessorState", id: omittedBlobBeforeId },
-          { kind: 0, id: idOf(BLOB, trackBeforeTail) },
-        ],
-      },
-      {
-        kind: 2,
-        tag: "MainTrack",
-        leaves: [{ kind: 0, id: idOf(BLOB, masterBefore) }],
-      },
-    ]);
+    const fromTreeBody = encodeTree({
+      parts: [
+        {
+          kind: "gap",
+          leaves: [{ kind: "text", object: dit.objectHash(BLOB, gapText) }],
+        },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: "text", object: dit.objectHash(BLOB, trackBeforeHead) },
+            {
+              kind: "blob",
+              tag: "ProcessorState",
+              object: omittedBlobBeforeId,
+            },
+            { kind: "text", object: dit.objectHash(BLOB, trackBeforeTail) },
+          ],
+        },
+        {
+          kind: "section",
+          tag: "MainTrack",
+          leaves: [
+            { kind: "text", object: dit.objectHash(BLOB, masterBefore) },
+          ],
+        },
+      ],
+    });
 
-    const toTreeBody = encodeTree([
-      { kind: 0, leaves: [{ kind: 0, id: idOf(BLOB, gapText) }] },
-      {
-        kind: 1,
-        tag: "MidiTrack",
-        id: "1",
-        leaves: [
-          { kind: 0, id: idOf(BLOB, trackAfterHead) },
-          { kind: 1, tag: "ProcessorState", id: omittedBlobAfterId },
-          { kind: 0, id: idOf(BLOB, trackAfterTail) },
-        ],
-      },
-      {
-        kind: 2,
-        tag: "MainTrack",
-        leaves: [{ kind: 0, id: idOf(BLOB, masterAfter) }],
-      },
-    ]);
+    const toTreeBody = encodeTree({
+      parts: [
+        {
+          kind: "gap",
+          leaves: [{ kind: "text", object: dit.objectHash(BLOB, gapText) }],
+        },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: "text", object: dit.objectHash(BLOB, trackAfterHead) },
+            {
+              kind: "blob",
+              tag: "ProcessorState",
+              object: omittedBlobAfterId,
+            },
+            { kind: "text", object: dit.objectHash(BLOB, trackAfterTail) },
+          ],
+        },
+        {
+          kind: "section",
+          tag: "MainTrack",
+          leaves: [{ kind: "text", object: dit.objectHash(BLOB, masterAfter) }],
+        },
+      ],
+    });
 
     const fromTreeId = idOf(TREE, fromTreeBody);
     const toTreeId = idOf(TREE, toTreeBody);
 
     // Pack has ONLY the two Trees and the Text leaf bodies — ZERO Blob leaf objects!
-    const pack = concat([
-      packRecord(TREE, fromTreeBody),
-      packRecord(TREE, toTreeBody),
-      packRecord(BLOB, gapText),
-      packRecord(BLOB, trackBeforeHead),
-      packRecord(BLOB, trackBeforeTail),
-      packRecord(BLOB, trackAfterHead),
-      packRecord(BLOB, trackAfterTail),
-      packRecord(BLOB, masterBefore),
-      packRecord(BLOB, masterAfter),
+    const pack = dit.buildPack([
+      { id: fromTreeId, kind: TREE, body: fromTreeBody },
+      { id: hex(toTreeId), kind: TREE, body: toTreeBody },
+      { kind: BLOB, body: gapText },
+      { kind: BLOB, body: trackBeforeHead },
+      { kind: BLOB, body: trackBeforeTail },
+      { kind: BLOB, body: trackAfterHead },
+      { kind: BLOB, body: trackAfterTail },
+      { kind: BLOB, body: masterBefore },
+      { kind: BLOB, body: masterAfter },
     ]);
 
     const baseMeta = (trackName: string): SetMeta => ({
@@ -355,44 +391,132 @@ describe("Dit.deepDiff", () => {
   });
 });
 
-function encodeOptStr(value?: string): Uint8Array {
-  if (value === undefined) return new Uint8Array([0]);
-  const bytes = enc.encode(value);
-  const len = new Uint8Array(4);
-  new DataView(len.buffer).setUint32(0, bytes.byteLength, true);
-  return concat([new Uint8Array([1]), len, bytes]);
-}
+describe("Dit format codecs", () => {
+  test("encodes and decodes pack headers, packs, trees, and chunked bodies", () => {
+    const dit = loadDit();
+    const a = dit.objectHash(ObjectKind.Blob, enc.encode("alpha"));
+    const b = dit.objectHash(ObjectKind.Blob, enc.encode("beta"));
+    const opaque = dit.objectHash(ObjectKind.Blob, enc.encode("opaque"));
 
-function encodeU32(n: number): Uint8Array {
-  const out = new Uint8Array(4);
-  new DataView(out.buffer).setUint32(0, n, true);
-  return out;
-}
+    const tree = dit.encodeTree({
+      parts: [
+        { kind: "gap", leaves: [{ kind: "text", object: a }] },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: "blob", tag: "ProcessorState", object: opaque },
+            { kind: "text", object: b },
+          ],
+        },
+      ],
+    });
+    expect(dit.decodeTreeTextLeaves(tree)).toEqual([a, b]);
 
-function encodeTree(
-  parts: {
-    kind: 0 | 1 | 2;
-    tag?: string;
-    id?: string;
-    leaves: { kind: 0 | 1; tag?: string; id: Uint8Array }[];
-  }[]
-): Uint8Array {
-  return concat([
-    new Uint8Array([1]),
-    encodeU32(parts.length),
-    ...parts.map((part) =>
-      concat([
-        new Uint8Array([part.kind]),
-        encodeOptStr(part.tag),
-        encodeOptStr(part.id),
-        encodeU32(part.leaves.length),
-        ...part.leaves.map((leaf) =>
-          concat([new Uint8Array([leaf.kind]), encodeOptStr(leaf.tag), leaf.id])
-        ),
-      ])
-    ),
-  ]);
-}
+    const chunked = dit.encodeChunked([a, b]);
+    expect(chunked.byteLength).toBe(64);
+    expect(dit.decodeChunked(chunked)).toEqual([a, b]);
+
+    const header = dit.packRecordHeader(a, ObjectKind.Save, 99);
+    expect(header.byteLength).toBe(PACK_HEADER_BYTES);
+    expect(dit.decodePackHeader(header)).toEqual({
+      hash: a,
+      kind: ObjectKind.Save,
+      validKind: true,
+      length: 99,
+    });
+
+    const badKindHeader = header.slice();
+    badKindHeader[32] = 6;
+    expect(dit.decodePackHeader(badKindHeader)).toEqual({
+      hash: a,
+      kind: 6,
+      validKind: false,
+      length: 99,
+    });
+
+    const recA = objectRecord("first", ObjectKind.Blob);
+    const recB = objectRecord("second", ObjectKind.Commit);
+    const wire = packOf(recA, recB);
+    expect(wire.byteLength).toBe(
+      recordBytes(recA).byteLength + recordBytes(recB).byteLength
+    );
+    expect(dit.decodePackHeader(wire.subarray(0, PACK_HEADER_BYTES))).toEqual({
+      hash: recA.hash,
+      kind: recA.kind,
+      validKind: true,
+      length: recA.frame.byteLength,
+    });
+  });
+
+  test("computes replacedSamples matching dit-core rules", () => {
+    const dit = loadDit();
+    const h1 = dit.objectHash(ObjectKind.Blob, enc.encode("v1"));
+    const h2 = dit.objectHash(ObjectKind.Blob, enc.encode("v2"));
+
+    expect(
+      dit.replacedSamples(
+        [
+          {
+            path: "/p/Samples/kick.wav",
+            kind: "project",
+            relative: "Samples/kick.wav",
+            object: h1,
+            size: 2,
+          },
+          {
+            path: "/p/Samples/snare.wav",
+            kind: "project",
+            relative: "Samples/snare.wav",
+            object: null,
+            size: null,
+          },
+        ],
+        [
+          {
+            path: "/p/Samples/snare.wav",
+            kind: "project",
+            relative: "Samples/snare.wav",
+            object: h1,
+            size: 2,
+          },
+          {
+            path: "/p/Samples/kick.wav",
+            kind: "project",
+            relative: "Samples/kick.wav",
+            object: h2,
+            size: 2,
+          },
+          {
+            path: "/p/Samples/added.wav",
+            kind: "project",
+            relative: "Samples/added.wav",
+            object: h1,
+            size: 2,
+          },
+        ]
+      )
+    ).toEqual(["snare.wav", "kick.wav"]);
+
+    expect(dit.replacedSamples([], [])).toEqual([]);
+    expect(dit.replacedSamples(undefined, undefined)).toEqual([]);
+  });
+
+  test("rejects malformed tree, chunked, and header inputs with Corrupt DitError", () => {
+    const dit = loadDit();
+    for (const bad of [
+      () => dit.decodeTreeTextLeaves(new Uint8Array(0)),
+      () => dit.decodeTreeTextLeaves(Uint8Array.of(2, 0, 0, 0, 0)),
+      () => dit.decodeChunked(new Uint8Array(31)),
+      () => dit.decodePackHeader(new Uint8Array(10)),
+    ]) {
+      const error = catchError(bad);
+      expect(error).toBeInstanceOf(DitError);
+      expect((error as DitError).code).toBe(DitErrorCode.Corrupt);
+    }
+  });
+});
 
 function catchError(fn: () => unknown): unknown {
   try {

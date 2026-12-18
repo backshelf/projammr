@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::{
     Clause, DetailedDiff, DiffSummary, PartKey, SectionChange, TrackChange, TrackDetail,
-    device_counts, find_track, group_path, keyed, scalars_for, section_name,
+    device_counts, find_track, group_path, keyed, replaced_samples, scalars_for, section_name,
     summary_clauses_for_daw, track_name, track_positions,
 };
 use crate::daw::{PartDiff, PartDiffContext};
@@ -26,33 +26,6 @@ fn file_name_only(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
-}
-
-/// The file name of each tracked sample `later` holds other bytes for than `earlier`, once each, in `later`'s
-/// order. A sample `earlier` did not reference at all was added, not replaced; one it referenced untracked
-/// (missing then) and `later` has bytes for counts.
-fn replaced_samples(earlier: &Save, later: &Save) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for sample in &later.samples {
-        let (Some(relative), Some(object)) = (&sample.relative, &sample.object) else {
-            continue;
-        };
-        let held = earlier
-            .samples
-            .iter()
-            .find(|held| held.relative.as_ref() == Some(relative));
-        if held.is_none_or(|held| held.object.as_ref() == Some(object)) {
-            continue;
-        }
-        let name = Path::new(relative).file_name().map_or_else(
-            || relative.clone(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    names
 }
 
 impl Repo {
@@ -110,7 +83,7 @@ impl Repo {
         if let (Some(am), Some(bm)) = (a_meta, b_meta) {
             summary.scalars = scalars_for(am, bm, self.daw().version_label());
         }
-        summary.samples_replaced = replaced_samples(a, b);
+        summary.samples_replaced = replaced_samples(&a.samples, &b.samples);
         Ok(summary)
     }
 
@@ -126,7 +99,7 @@ impl Repo {
             a.meta.as_ref(),
             *b_tree,
             b.meta.as_ref(),
-            replaced_samples(a, b),
+            replaced_samples(&a.samples, &b.samples),
         )?)
     }
 
@@ -252,7 +225,7 @@ impl Repo {
                 }
             }
         }
-        out.samples_replaced = replaced_samples(a, b);
+        out.samples_replaced = replaced_samples(&a.samples, &b.samples);
 
         for entry in &b_parts {
             let before = a_by_key.get(&entry.key);

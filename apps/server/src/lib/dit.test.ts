@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { createHash } from "node:crypto";
-import { loadDit } from "@workspace/dit/wasm";
+import { encodeChunked, encodeTree } from "@workspace/dit/test-pack";
+import {
+  DitError,
+  DitErrorCode,
+  ObjectKind,
+  loadDit,
+} from "@workspace/dit/wasm";
 import {
   dawFileExtension,
   decodeTreeTextLeafIds,
@@ -10,108 +15,75 @@ import {
 
 const enc = new TextEncoder();
 
-const KIND_BLOB = 1;
-const KIND_CHUNKED = 2;
-const KIND_TREE = 3;
-
-function hashObject(kind: number, body: Uint8Array): string {
-  return createHash("sha256")
-    .update(Uint8Array.of(kind))
-    .update(body)
-    .digest("hex");
-}
-
-function encodeU32(value: number): Uint8Array {
-  const buf = new Uint8Array(4);
-  new DataView(buf.buffer).setUint32(0, value, true);
-  return buf;
-}
-
-function encodeOptStr(value?: string): Uint8Array {
-  if (value === undefined) return Uint8Array.of(0);
-  const bytes = enc.encode(value);
-  return Buffer.concat([Uint8Array.of(1), encodeU32(bytes.byteLength), bytes]);
-}
-
-function encodeTree(
-  parts: {
-    kind: 0 | 1 | 2;
-    tag?: string;
-    id?: string;
-    leaves: { kind: 0 | 1; tag?: string; hash: string }[];
-  }[]
-): Uint8Array {
-  return Buffer.concat([
-    Uint8Array.of(1),
-    encodeU32(parts.length),
-    ...parts.map((part) =>
-      Buffer.concat([
-        Uint8Array.of(part.kind),
-        encodeOptStr(part.tag),
-        encodeOptStr(part.id),
-        encodeU32(part.leaves.length),
-        ...part.leaves.map((leaf) =>
-          Buffer.concat([
-            Uint8Array.of(leaf.kind),
-            encodeOptStr(leaf.tag),
-            Buffer.from(leaf.hash, "hex"),
-          ])
-        ),
-      ])
-    ),
-  ]);
+function catchError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a throw");
 }
 
 describe("decodeTreeTextLeafIds", () => {
   it("extracts only LeafKind::Text ids and skips LeafKind::Blob ids", () => {
-    const textA = hashObject(KIND_BLOB, enc.encode("<LiveSet/>"));
-    const blobA = hashObject(KIND_BLOB, enc.encode("opaque-vst3-blob-1"));
-    const textB = hashObject(KIND_BLOB, enc.encode('<MidiTrack Id="1"/>'));
-    const blobB = hashObject(KIND_BLOB, enc.encode("opaque-vst3-blob-2"));
-    const textC = hashObject(KIND_BLOB, enc.encode("<MainTrack/>"));
+    const dit = loadDit();
+    const textA = dit.objectHash(ObjectKind.Blob, enc.encode("<LiveSet/>"));
+    const blobA = dit.objectHash(
+      ObjectKind.Blob,
+      enc.encode("opaque-vst3-blob-1")
+    );
+    const textB = dit.objectHash(
+      ObjectKind.Blob,
+      enc.encode('<MidiTrack Id="1"/>')
+    );
+    const blobB = dit.objectHash(
+      ObjectKind.Blob,
+      enc.encode("opaque-vst3-blob-2")
+    );
+    const textC = dit.objectHash(ObjectKind.Blob, enc.encode("<MainTrack/>"));
 
-    const tree = encodeTree([
-      { kind: 0, leaves: [{ kind: 0, hash: textA }] },
-      {
-        kind: 1,
-        tag: "MidiTrack",
-        id: "1",
-        leaves: [
-          { kind: 0, hash: textB },
-          { kind: 1, tag: "ProcessorState", hash: blobA },
-          { kind: 1, tag: "Buffer", hash: blobB },
-        ],
-      },
-      {
-        kind: 2,
-        tag: "MainTrack",
-        leaves: [{ kind: 0, hash: textC }],
-      },
-    ]);
+    const tree = encodeTree({
+      parts: [
+        { kind: "gap", leaves: [{ kind: "text", object: textA }] },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: "text", object: textB },
+            { kind: "blob", tag: "ProcessorState", object: blobA },
+            { kind: "blob", tag: "Buffer", object: blobB },
+          ],
+        },
+        {
+          kind: "section",
+          tag: "MainTrack",
+          leaves: [{ kind: "text", object: textC }],
+        },
+      ],
+    });
 
     expect(decodeTreeTextLeafIds(tree)).toEqual([textA, textB, textC]);
   });
 
-  it("rejects malformed or truncated trees", () => {
-    expect(() => decodeTreeTextLeafIds(new Uint8Array())).toThrow(
-      "truncated tree object"
-    );
-    expect(() => decodeTreeTextLeafIds(Uint8Array.of(2, 0, 0, 0, 0))).toThrow(
-      "unknown tree version 2"
-    );
-    expect(() =>
-      decodeTreeTextLeafIds(Uint8Array.of(1, 1, 0, 0, 0, 9))
-    ).toThrow("unknown part kind 9");
-
-    const valid = encodeTree([{ kind: 0, leaves: [] }]);
-    expect(() =>
-      decodeTreeTextLeafIds(Buffer.concat([valid, Uint8Array.of(0)]))
-    ).toThrow("trailing bytes");
+  it("rejects malformed or truncated trees with Corrupt DitError", () => {
+    const valid = encodeTree({ parts: [{ kind: "gap", leaves: [] }] });
+    for (const bad of [
+      new Uint8Array(),
+      Uint8Array.of(2, 0, 0, 0, 0),
+      Uint8Array.of(1, 1, 0, 0, 0, 9),
+      Buffer.concat([valid, Uint8Array.of(0)]),
+    ]) {
+      const error = catchError(() => decodeTreeTextLeafIds(bad));
+      expect(error).toBeInstanceOf(DitError);
+      expect((error as DitError).code).toBe(DitErrorCode.Corrupt);
+    }
   });
 });
 
 describe("loadTextOnlyPack", () => {
   it("loads Trees, inline Text leaves, and Chunked Text leaf pieces while never reading Blob leaves", async () => {
+    const dit = loadDit();
     const sharedGap = enc.encode("<LiveSet/>");
     const trackBeforeChunk1 = enc.encode(
       `<MidiTrack Id="1"><DeviceChain><Mixer><Volume><Manual Value="1.0" /></Volume></Mixer><Devices><PluginDevice Id="2"><PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" /><Preset><Vst3Preset Id=""><ProcessorState>`
@@ -123,68 +95,86 @@ describe("loadTextOnlyPack", () => {
       `<MidiTrack Id="1"><DeviceChain><Mixer><Volume><Manual Value="0.501187" /></Volume></Mixer><Devices><PluginDevice Id="2"><PluginDesc><Vst3PluginInfo Id="0"><Name Value="Serum 2" /><Preset><Vst3Preset Id=""><ProcessorState>`
     );
 
-    const sharedGapHash = hashObject(KIND_BLOB, sharedGap);
-    const chunk1Hash = hashObject(KIND_BLOB, trackBeforeChunk1);
-    const chunk2Hash = hashObject(KIND_BLOB, trackBeforeChunk2);
-    const chunkedBeforeHead = Buffer.from(chunk1Hash, "hex");
-    const chunkedBeforeHeadHash = hashObject(KIND_CHUNKED, chunkedBeforeHead);
-    const trackAfterHeadHash = hashObject(KIND_BLOB, trackAfterHead);
+    const sharedGapHash = dit.objectHash(ObjectKind.Blob, sharedGap);
+    const chunk1Hash = dit.objectHash(ObjectKind.Blob, trackBeforeChunk1);
+    const chunk2Hash = dit.objectHash(ObjectKind.Blob, trackBeforeChunk2);
+    const chunkedBeforeHead = encodeChunked([chunk1Hash]);
+    const chunkedBeforeHeadHash = dit.objectHash(
+      ObjectKind.Chunked,
+      chunkedBeforeHead
+    );
+    const trackAfterHeadHash = dit.objectHash(ObjectKind.Blob, trackAfterHead);
 
     // Blob leaves referenced in the trees — their bodies are intentionally NOT
     // readable from storage and must never be requested.
-    const omittedBlobBeforeHash = hashObject(
-      KIND_BLOB,
+    const omittedBlobBeforeHash = dit.objectHash(
+      ObjectKind.Blob,
       enc.encode("plugin-state-v1")
     );
-    const omittedBlobAfterHash = hashObject(
-      KIND_BLOB,
+    const omittedBlobAfterHash = dit.objectHash(
+      ObjectKind.Blob,
       enc.encode("plugin-state-v2")
     );
 
-    const fromTreeBody = encodeTree([
-      { kind: 0, leaves: [{ kind: 0, hash: sharedGapHash }] },
-      {
-        kind: 1,
-        tag: "MidiTrack",
-        id: "1",
-        leaves: [
-          { kind: 0, hash: chunkedBeforeHeadHash },
-          { kind: 1, tag: "ProcessorState", hash: omittedBlobBeforeHash },
-          { kind: 0, hash: chunk2Hash },
-        ],
-      },
-    ]);
-    const toTreeBody = encodeTree([
-      { kind: 0, leaves: [{ kind: 0, hash: sharedGapHash }] },
-      {
-        kind: 1,
-        tag: "MidiTrack",
-        id: "1",
-        leaves: [
-          { kind: 0, hash: trackAfterHeadHash },
-          { kind: 1, tag: "ProcessorState", hash: omittedBlobAfterHash },
-          { kind: 0, hash: chunk2Hash },
-        ],
-      },
-    ]);
+    const fromTreeBody = encodeTree({
+      parts: [
+        { kind: "gap", leaves: [{ kind: "text", object: sharedGapHash }] },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: "text", object: chunkedBeforeHeadHash },
+            {
+              kind: "blob",
+              tag: "ProcessorState",
+              object: omittedBlobBeforeHash,
+            },
+            { kind: "text", object: chunk2Hash },
+          ],
+        },
+      ],
+    });
+    const toTreeBody = encodeTree({
+      parts: [
+        { kind: "gap", leaves: [{ kind: "text", object: sharedGapHash }] },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [
+            { kind: "text", object: trackAfterHeadHash },
+            {
+              kind: "blob",
+              tag: "ProcessorState",
+              object: omittedBlobAfterHash,
+            },
+            { kind: "text", object: chunk2Hash },
+          ],
+        },
+      ],
+    });
 
-    const fromTreeHash = hashObject(KIND_TREE, fromTreeBody);
-    const toTreeHash = hashObject(KIND_TREE, toTreeBody);
+    const fromTreeHash = dit.objectHash(ObjectKind.Tree, fromTreeBody);
+    const toTreeHash = dit.objectHash(ObjectKind.Tree, toTreeBody);
 
     const store = new Map<string, { kind: number; body: Uint8Array }>([
-      [fromTreeHash, { kind: KIND_TREE, body: fromTreeBody }],
-      [toTreeHash, { kind: KIND_TREE, body: toTreeBody }],
-      [sharedGapHash, { kind: KIND_BLOB, body: sharedGap }],
-      [chunkedBeforeHeadHash, { kind: KIND_CHUNKED, body: chunkedBeforeHead }],
-      [chunk1Hash, { kind: KIND_BLOB, body: trackBeforeChunk1 }],
-      [chunk2Hash, { kind: KIND_BLOB, body: trackBeforeChunk2 }],
-      [trackAfterHeadHash, { kind: KIND_BLOB, body: trackAfterHead }],
+      [fromTreeHash, { kind: ObjectKind.Tree, body: fromTreeBody }],
+      [toTreeHash, { kind: ObjectKind.Tree, body: toTreeBody }],
+      [sharedGapHash, { kind: ObjectKind.Blob, body: sharedGap }],
+      [
+        chunkedBeforeHeadHash,
+        { kind: ObjectKind.Chunked, body: chunkedBeforeHead },
+      ],
+      [chunk1Hash, { kind: ObjectKind.Blob, body: trackBeforeChunk1 }],
+      [chunk2Hash, { kind: ObjectKind.Blob, body: trackBeforeChunk2 }],
+      [trackAfterHeadHash, { kind: ObjectKind.Blob, body: trackAfterHead }],
     ]);
 
     const kindByHash = new Map<string, number>([
       ...[...store.entries()].map(([hash, { kind }]) => [hash, kind] as const),
-      [omittedBlobBeforeHash, KIND_BLOB],
-      [omittedBlobAfterHash, KIND_BLOB],
+      [omittedBlobBeforeHash, ObjectKind.Blob],
+      [omittedBlobAfterHash, ObjectKind.Blob],
     ]);
 
     const readHashes: string[] = [];

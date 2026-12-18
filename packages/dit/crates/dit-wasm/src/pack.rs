@@ -8,10 +8,7 @@
 
 use std::collections::HashMap;
 
-use dit_core::{ObjectId, ObjectKind, ObjectRead, StoreError};
-
-const ID_LEN: usize = 32;
-const HEADER_LEN: usize = ID_LEN + 1 + 4;
+use dit_core::{ObjectId, ObjectKind, ObjectRead, PACK_HEADER_LEN, StoreError, decode_pack_header};
 
 /// The objects of a pack by id, their bodies borrowed from the pack's bytes.
 /// Every entry hashes to its id.
@@ -24,18 +21,13 @@ impl<'a> Pack<'a> {
     pub fn parse(mut bytes: &'a [u8]) -> Result<Self, StoreError> {
         let mut objects = HashMap::new();
         while !bytes.is_empty() {
-            let Some((header, rest)) = bytes.split_first_chunk::<HEADER_LEN>() else {
+            let Some((header, rest)) = bytes.split_first_chunk::<PACK_HEADER_LEN>() else {
                 return Err(StoreError::Malformed(format!(
                     "pack ends inside a record header ({} bytes left)",
                     bytes.len()
                 )));
             };
-            let (id, tail) = header.split_at(ID_LEN);
-            let id = ObjectId::from_bytes(id.try_into().expect("the header holds a 32 byte id"));
-            let kind = ObjectKind::from_byte(tail[0]).ok_or_else(|| {
-                StoreError::Malformed(format!("pack record {id} has kind byte {}", tail[0]))
-            })?;
-            let len = u32::from_le_bytes(tail[1..].try_into().expect("the header ends in a u32"));
+            let (id, kind, len) = decode_pack_header(header)?;
             let len = usize::try_from(len).unwrap_or(usize::MAX);
             let Some((body, rest)) = rest.split_at_checked(len) else {
                 return Err(StoreError::Malformed(format!(

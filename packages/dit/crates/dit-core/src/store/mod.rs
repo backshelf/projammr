@@ -4,10 +4,16 @@
 
 pub mod cdc;
 mod codec;
+pub mod pack;
 
 pub use codec::{
     LeafEntry, ObjectId, ObjectKind, ObjectRead, PartEntry, StoreError, TreeObject, decode_chunked,
-    decode_tree, encode_chunked, encode_part, encode_tree, read_leaf, read_tree, read_tree_object,
+    decode_tree, decode_tree_text_leaf_ids, encode_chunked, encode_part, encode_tree, read_leaf,
+    read_tree, read_tree_object,
+};
+pub use pack::{
+    PACK_HEADER_LEN, RawPackHeader, decode_pack_header, decode_pack_header_raw, encode_pack_header,
+    encode_pack_record,
 };
 
 #[cfg(feature = "store")]

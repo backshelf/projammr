@@ -1,4 +1,4 @@
-import type { SetMeta } from "@workspace/dit/wasm";
+import { type SetMeta, loadDit } from "@workspace/dit/wasm";
 import { type DeepDiff, diffSave } from "@workspace/session-diff";
 import { eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
@@ -313,33 +313,14 @@ export function toDitSetMeta(meta: SaveMeta | null): SetMeta | null {
 
 /**
  * The file names of tracked project samples whose object hash changed between
- * `earlier` and `later`, matching `dit_core::diff::replaced_samples`.
+ * `earlier` and `later`, computed by `dit.wasm`.
  */
-function replacedSamples(
+export function replacedSamples(
   earlier: readonly SampleRef[] | undefined,
   later: readonly SampleRef[] | undefined
 ): string[] {
   if (!earlier?.length || !later?.length) return [];
-  const byRelative = new Map<string, SampleRef>();
-  for (const sample of earlier) {
-    if (sample.relative && !byRelative.has(sample.relative)) {
-      byRelative.set(sample.relative, sample);
-    }
-  }
-  const names: string[] = [];
-  const seen = new Set<string>();
-  for (const sample of later) {
-    if (!sample.relative || !sample.object) continue;
-    const held = byRelative.get(sample.relative);
-    if (!held || held.object === sample.object) continue;
-    const name =
-      sample.relative.split(/[\\/]/).filter(Boolean).at(-1) ?? sample.relative;
-    if (!seen.has(name)) {
-      seen.add(name);
-      names.push(name);
-    }
-  }
-  return names;
+  return loadDit().replacedSamples(earlier, later);
 }
 
 /**

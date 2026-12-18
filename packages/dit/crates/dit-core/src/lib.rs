@@ -36,7 +36,7 @@ pub use deep_diff::{
 };
 pub use diff::{
     Clause, ClauseKind, DetailedDiff, DiffSummary, INITIAL_COMMIT, ScalarChange, SectionChange,
-    TrackChange, TrackDetail, diff_trees, initial_clauses, summary_clauses,
+    TrackChange, TrackDetail, diff_trees, initial_clauses, replaced_samples, summary_clauses,
     summary_clauses_for_daw, summary_line, summary_line_for_daw,
 };
 pub use materialise::{MaterialiseError, materialise_xml};
@@ -57,7 +57,9 @@ pub use repos::RepoList;
 #[cfg(feature = "store")]
 pub use store::Store;
 pub use store::{
-    LeafEntry, ObjectId, ObjectKind, ObjectRead, PartEntry, StoreError, TreeObject, decode_tree,
+    LeafEntry, ObjectId, ObjectKind, ObjectRead, PACK_HEADER_LEN, PartEntry, RawPackHeader,
+    StoreError, TreeObject, decode_chunked, decode_pack_header, decode_pack_header_raw,
+    decode_tree, decode_tree_text_leaf_ids, encode_chunked, encode_pack_header, encode_pack_record,
     encode_part, encode_tree, read_leaf, read_tree, read_tree_object,
 };
 pub use tree::{Leaf, LeafKind, Part, PartKind, Tree, join};

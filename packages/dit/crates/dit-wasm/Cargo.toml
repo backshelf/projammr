@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 dit-core = { path = "../dit-core", default-features = false }
 dit-daws = { path = "../dit-daws", default-features = false }
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

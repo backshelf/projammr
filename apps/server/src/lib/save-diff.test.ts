@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { ObjectKind, loadDit } from "@workspace/dit/wasm";
 import { saveMetaSchema } from "../db/schema/save-schemas.js";
 import { LruCache } from "./lru.js";
-import { toDitSetMeta } from "./save-diff.js";
+import { replacedSamples, toDitSetMeta } from "./save-diff.js";
 
 describe("LruCache", () => {
   it("evicts the least recently used entry when capacity is exceeded", () => {
@@ -58,5 +59,60 @@ describe("saveMetaSchema and toDitSetMeta", () => {
     const parsed = saveMetaSchema.parse(raw);
     expect(parsed.blobDigests).toEqual(raw.blobDigests);
     expect(toDitSetMeta(parsed)?.blobDigests).toEqual(raw.blobDigests);
+  });
+});
+
+describe("replacedSamples", () => {
+  it("delegates to dit.wasm and reports changed and newly tracked samples in later order", () => {
+    const dit = loadDit();
+    const enc = new TextEncoder();
+    const h1 = dit.objectHash(ObjectKind.Blob, enc.encode("v1"));
+    const h2 = dit.objectHash(ObjectKind.Blob, enc.encode("v2"));
+
+    expect(
+      replacedSamples(
+        [
+          {
+            path: "Samples/Imported/kick.wav",
+            kind: "project",
+            relative: "Samples/Imported/kick.wav",
+            object: h1,
+            size: 2,
+          },
+          {
+            path: "Samples/Imported/snare.wav",
+            kind: "project",
+            relative: "Samples/Imported/snare.wav",
+            object: null,
+            size: null,
+          },
+        ],
+        [
+          {
+            path: "Samples/Imported/snare.wav",
+            kind: "project",
+            relative: "Samples/Imported/snare.wav",
+            object: h1,
+            size: 2,
+          },
+          {
+            path: "Samples/Imported/kick.wav",
+            kind: "project",
+            relative: "Samples/Imported/kick.wav",
+            object: h2,
+            size: 2,
+          },
+          {
+            path: "Samples/Imported/added.wav",
+            kind: "project",
+            relative: "Samples/Imported/added.wav",
+            object: h1,
+            size: 2,
+          },
+        ]
+      )
+    ).toEqual(["snare.wav", "kick.wav"]);
+
+    expect(replacedSamples(undefined, undefined)).toEqual([]);
   });
 });

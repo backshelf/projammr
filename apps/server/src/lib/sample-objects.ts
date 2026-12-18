@@ -1,3 +1,4 @@
+import { type Dit, ObjectKind, loadDit } from "@workspace/dit/wasm";
 import { inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { objects } from "../db/schema/objects.js";
@@ -5,22 +6,6 @@ import { chunk } from "./chunk.js";
 import { storedBody } from "./object-body.js";
 import { objectKey, storedFileExists } from "./storage.js";
 import { runWithConcurrency } from "./storage/types.js";
-
-/** An object kind byte, as `objects.kind` stores it. */
-const KIND_BLOB = 1;
-const KIND_CHUNKED = 2;
-
-/** The chunk ids a Chunked object's body names: 32 bytes each, in order. */
-function chunkIds(body: Uint8Array): string[] {
-  if (body.byteLength % 32 !== 0) {
-    throw new Error("a Chunked body is not a whole number of ids");
-  }
-  const ids: string[] = [];
-  for (let at = 0; at < body.byteLength; at += 32) {
-    ids.push(Buffer.from(body.subarray(at, at + 32)).toString("hex"));
-  }
-  return ids;
-}
 
 /**
  * The ids a push names as a commit's sample objects, with the chunks of every
@@ -31,15 +16,19 @@ function chunkIds(body: Uint8Array): string[] {
  */
 export async function withChunks(hashes: string[]): Promise<string[]> {
   const all = new Set(hashes);
+  let dit: Dit | undefined;
   for (const batch of chunk(hashes, 5_000)) {
     const rows = await db
       .select({ hash: objects.hash, kind: objects.kind })
       .from(objects)
       .where(inArray(objects.hash, batch));
     for (const row of rows) {
-      if (row.kind !== KIND_CHUNKED) continue;
+      if (row.kind !== ObjectKind.Chunked) continue;
       try {
-        for (const id of chunkIds(await storedBody(row.hash, row.kind))) {
+        dit ??= loadDit();
+        for (const id of dit.decodeChunked(
+          await storedBody(row.hash, row.kind)
+        )) {
           all.add(id);
         }
       } catch {
@@ -59,9 +48,11 @@ export async function sampleLeaves(
   hash: string,
   kind: number
 ): Promise<string[]> {
-  if (kind === KIND_BLOB) return [hash];
-  if (kind !== KIND_CHUNKED) throw new Error(`object ${hash} is not a sample`);
-  return chunkIds(await storedBody(hash, kind));
+  if (kind === ObjectKind.Blob) return [hash];
+  if (kind !== ObjectKind.Chunked) {
+    throw new Error(`object ${hash} is not a sample`);
+  }
+  return loadDit().decodeChunked(await storedBody(hash, kind));
 }
 
 /**
@@ -88,5 +79,5 @@ export async function leavesPresent(leaves: string[]): Promise<boolean> {
 export async function* sampleBytes(
   leaves: string[]
 ): AsyncGenerator<Uint8Array> {
-  for (const leaf of leaves) yield await storedBody(leaf, KIND_BLOB);
+  for (const leaf of leaves) yield await storedBody(leaf, ObjectKind.Blob);
 }

@@ -750,6 +750,7 @@ dependencies = [
  "dit-core",
  "dit-daw-ableton",
  "dit-daws",
+ "serde",
  "serde_json",
  "tempfile",
 ]

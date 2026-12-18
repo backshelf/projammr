@@ -12,6 +12,7 @@ import {
 } from "../db/queries/storage-usage.js";
 import { objects, repoObjects } from "../db/schema/objects.js";
 import { REQUEST_BODY_CAP_BYTES } from "../lib/instance-policy.js";
+import type { ObjectKindValue } from "@workspace/dit/wasm";
 import { type PackRecord } from "../lib/object-pack.js";
 import { objectKey, storedFileExists } from "../lib/storage.js";
 import { readZstdFrame } from "../lib/zstd-frame.js";
@@ -38,7 +39,7 @@ const MIB = 1024 * 1024;
 /** Every object a case may have stored, removed once the file is done. */
 const made: string[] = [];
 
-const newObject = (label: string, kind = 1) => {
+const newObject = (label: string, kind: ObjectKindValue = 1) => {
   const record = objectRecord(`${label} ${randomUUID()}`, kind);
   made.push(record.hash);
   return record;
@@ -301,7 +302,9 @@ describe("POST /repos/:id/objects", () => {
     });
 
     it("of an unknown kind", async () => {
-      const body = await refused(recordBytes(newObject("kindless", 6)));
+      const badKind = recordBytes(newObject("kindless"));
+      badKind[32] = 6;
+      const body = await refused(badKind);
       expect(body.error).toContain("unknown kind");
     });
 

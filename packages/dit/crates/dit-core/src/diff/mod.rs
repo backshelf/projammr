@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::meta::{SetMeta, StructureTrack};
+use crate::meta::{SampleRef, SetMeta, StructureTrack};
 use crate::store::{PartEntry, TreeObject, encode_part};
 use crate::tree::PartKind;
 
@@ -234,4 +234,74 @@ pub fn diff_trees(
         summary.scalars = scalars(a_meta, b_meta);
     }
     summary
+}
+
+/// The file name of each tracked sample `later` holds other bytes for than `earlier`, once each, in `later`'s
+/// order. A sample `earlier` did not reference at all was added, not replaced; one it referenced untracked
+/// (missing then) and `later` has bytes for counts.
+pub fn replaced_samples(earlier: &[SampleRef], later: &[SampleRef]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for sample in later {
+        let (Some(relative), Some(object)) = (&sample.relative, &sample.object) else {
+            continue;
+        };
+        let held = earlier
+            .iter()
+            .find(|held| held.relative.as_ref() == Some(relative));
+        if held.is_none_or(|held| held.object.as_ref() == Some(object)) {
+            continue;
+        }
+        let name = sample_file_name(relative);
+        if !names.iter().any(|existing| existing == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+fn sample_file_name(relative: &str) -> &str {
+    relative
+        .rsplit(['/', '\\'])
+        .find(|segment| !segment.is_empty())
+        .unwrap_or(relative)
+}
+
+#[cfg(test)]
+mod replaced_samples_tests {
+    use super::*;
+    use crate::meta::SampleKind;
+    use crate::store::{ObjectId, ObjectKind};
+
+    fn sample(relative: Option<&str>, content: Option<&[u8]>) -> SampleRef {
+        SampleRef {
+            path: relative.unwrap_or("outside.wav").to_owned(),
+            kind: SampleKind::Project,
+            relative: relative.map(str::to_owned),
+            object: content.map(|bytes| ObjectId::of(ObjectKind::Blob, bytes)),
+            size: content.map(|bytes| bytes.len() as u64),
+        }
+    }
+
+    #[test]
+    fn reports_changed_and_newly_tracked_samples_deduplicated_in_later_order() {
+        let earlier = vec![
+            sample(Some("Samples/Imported/kick.wav"), Some(b"kick-v1")),
+            sample(Some("Samples/Imported/snare.wav"), None),
+            sample(Some("Samples/Imported/hat.wav"), Some(b"hat-v1")),
+            sample(Some("Samples\\Win\\kick.wav"), Some(b"win-v1")),
+        ];
+        let later = vec![
+            sample(Some("Samples/Imported/hat.wav"), Some(b"hat-v1")),
+            sample(Some("Samples/Imported/snare.wav"), Some(b"snare-v1")),
+            sample(Some("Samples/Imported/kick.wav"), Some(b"kick-v2")),
+            sample(Some("Samples\\Win\\kick.wav"), Some(b"win-v2")),
+            sample(Some("Samples/Imported/new.wav"), Some(b"new-v1")),
+            sample(Some("Samples/Imported/gone.wav"), None),
+            sample(None, Some(b"no-rel")),
+        ];
+        assert_eq!(
+            replaced_samples(&earlier, &later),
+            vec!["snare.wav", "kick.wav"]
+        );
+    }
 }

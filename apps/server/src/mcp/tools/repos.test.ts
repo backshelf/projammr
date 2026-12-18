@@ -19,6 +19,7 @@ import {
 } from "../../test/dit-history.js";
 import {
   acceptRecord,
+  encodeTree,
   objectRecord,
   removeObjects,
 } from "../../test/dit-objects.js";
@@ -316,48 +317,6 @@ describe("repo tools over /api/mcp", () => {
   it("diff_commits with deep: true attaches structured DeepDiff without reading Blob leaves", async () => {
     suite.requireProject();
     clearDeepDiffCache();
-    const enc = new TextEncoder();
-    const encodeU32 = (value: number) => {
-      const buf = new Uint8Array(4);
-      new DataView(buf.buffer).setUint32(0, value, true);
-      return buf;
-    };
-    const encodeOptStr = (value?: string) => {
-      if (value === undefined) return Uint8Array.of(0);
-      const bytes = enc.encode(value);
-      return Buffer.concat([
-        Uint8Array.of(1),
-        encodeU32(bytes.byteLength),
-        bytes,
-      ]);
-    };
-    const encodeTree = (
-      parts: {
-        kind: 0 | 1 | 2;
-        tag?: string;
-        id?: string;
-        leaves: { kind: 0 | 1; tag?: string; hash: string }[];
-      }[]
-    ) =>
-      Buffer.concat([
-        Uint8Array.of(1),
-        encodeU32(parts.length),
-        ...parts.map((part) =>
-          Buffer.concat([
-            Uint8Array.of(part.kind),
-            encodeOptStr(part.tag),
-            encodeOptStr(part.id),
-            encodeU32(part.leaves.length),
-            ...part.leaves.map((leaf) =>
-              Buffer.concat([
-                Uint8Array.of(leaf.kind),
-                encodeOptStr(leaf.tag),
-                Buffer.from(leaf.hash, "hex"),
-              ])
-            ),
-          ])
-        ),
-      ]);
 
     const set = await adoptNewSet(suite, "MCP deep diff");
     const gap = objectRecord(`<LiveSet/>`, 1);
@@ -379,35 +338,47 @@ describe("repo tools over /api/mcp", () => {
     const sideAfter = objectRecord("mcp-side-2", 1);
 
     const fromTree = objectRecord(
-      encodeTree([
-        { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
-        {
-          kind: 1,
-          tag: "MidiTrack",
-          id: "1",
-          leaves: [
-            { kind: 0, hash: beforeHead.hash },
-            { kind: 1, tag: "ProcessorState", hash: blobBefore.hash },
-            { kind: 0, hash: tail.hash },
-          ],
-        },
-      ]),
+      encodeTree({
+        parts: [
+          { kind: "gap", leaves: [{ kind: "text", object: gap.hash }] },
+          {
+            kind: "track",
+            tag: "MidiTrack",
+            id: "1",
+            leaves: [
+              { kind: "text", object: beforeHead.hash },
+              {
+                kind: "blob",
+                tag: "ProcessorState",
+                object: blobBefore.hash,
+              },
+              { kind: "text", object: tail.hash },
+            ],
+          },
+        ],
+      }),
       3
     );
     const toTree = objectRecord(
-      encodeTree([
-        { kind: 0, leaves: [{ kind: 0, hash: gap.hash }] },
-        {
-          kind: 1,
-          tag: "MidiTrack",
-          id: "1",
-          leaves: [
-            { kind: 0, hash: afterHead.hash },
-            { kind: 1, tag: "ProcessorState", hash: blobAfter.hash },
-            { kind: 0, hash: tail.hash },
-          ],
-        },
-      ]),
+      encodeTree({
+        parts: [
+          { kind: "gap", leaves: [{ kind: "text", object: gap.hash }] },
+          {
+            kind: "track",
+            tag: "MidiTrack",
+            id: "1",
+            leaves: [
+              { kind: "text", object: afterHead.hash },
+              {
+                kind: "blob",
+                tag: "ProcessorState",
+                object: blobAfter.hash,
+              },
+              { kind: "text", object: tail.hash },
+            ],
+          },
+        ],
+      }),
       3
     );
 

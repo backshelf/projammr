@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { SaveMeta } from "@workspace/api/api";
 import type { ApiClient } from "@workspace/api/lib/api-client";
-import { objectRecord, packOf, type PackRecord } from "@workspace/dit/pack";
-import { buildObjects } from "@workspace/dit/test-pack";
+import {
+  buildObjects,
+  objectRecord,
+  packOf,
+  type PackRecord,
+} from "@workspace/dit/test-pack";
 import { must } from "./api";
 import type { HistoricSave } from "./session-history";
 

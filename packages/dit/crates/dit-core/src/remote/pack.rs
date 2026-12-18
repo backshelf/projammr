@@ -12,7 +12,8 @@ use thiserror::Error;
 
 use crate::repo::Save;
 use crate::store::{
-    ObjectId, ObjectKind, ObjectRead, Store, StoreError, decode_chunked, read_tree_object,
+    ObjectId, ObjectKind, ObjectRead, PACK_HEADER_LEN, Store, StoreError, decode_chunked,
+    encode_pack_record, read_tree_object,
 };
 
 /// The most bytes one object's frame may take. The instance refuses a larger one.
@@ -24,7 +25,7 @@ pub const MAX_OBJECT_BYTES: usize = 64 * 1024 * 1024;
 pub const PACK_TARGET_BYTES: usize = 32 * 1024 * 1024;
 
 /// The id, the kind byte and the frame's length.
-const HEADER_BYTES: usize = 32 + 1 + 4;
+const HEADER_BYTES: usize = PACK_HEADER_LEN;
 
 /// Which limit an object was over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,10 +298,7 @@ fn record(
         });
     }
     let mut record = Vec::with_capacity(bytes);
-    record.extend_from_slice(id.as_bytes());
-    record.push(kind.as_byte());
-    record.extend_from_slice(&(frame.len() as u32).to_le_bytes());
-    record.extend_from_slice(&frame);
+    encode_pack_record(id, kind, &frame, &mut record)?;
     Ok(record)
 }
 

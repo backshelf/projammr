@@ -12,14 +12,23 @@ import {
 import { chunk } from "../lib/chunk.js";
 import {
   concatBytes,
+  encodeChunked,
+  encodeTree,
   objectRecord,
   type PackRecord,
   packOf,
   recordBytes,
-} from "@workspace/dit/pack";
+} from "@workspace/dit/test-pack";
 import { objectKey, storedFilePath } from "../lib/storage.js";
 
-export { concatBytes, objectRecord, packOf, recordBytes };
+export {
+  concatBytes,
+  encodeChunked,
+  encodeTree,
+  objectRecord,
+  packOf,
+  recordBytes,
+};
 
 /**
  * Takes `record` into the repo as a pack of that one record, answering

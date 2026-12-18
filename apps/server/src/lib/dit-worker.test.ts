@@ -4,9 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, gunzipSync, zstdCompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { concatBytes, objectRecord } from "@workspace/dit/pack";
-import { buildPack } from "@workspace/dit/test-pack";
-import { DitError, DitErrorCode, loadDit } from "@workspace/dit/wasm";
+import {
+  buildPack,
+  concatBytes,
+  encodeTree,
+  objectRecord,
+} from "@workspace/dit/test-pack";
+import {
+  DitError,
+  DitErrorCode,
+  ObjectKind,
+  loadDit,
+} from "@workspace/dit/wasm";
 import { loadTextOnlyPack } from "./dit.js";
 import {
   deepDiffInWorker,
@@ -17,56 +26,6 @@ import {
 } from "./dit-worker-client.js";
 
 const enc = new TextEncoder();
-const KIND_BLOB = 1;
-const KIND_TREE = 3;
-
-function hashObject(kind: number, body: Uint8Array): string {
-  return createHash("sha256")
-    .update(Uint8Array.of(kind))
-    .update(body)
-    .digest("hex");
-}
-
-function encodeU32(value: number): Uint8Array {
-  const buf = new Uint8Array(4);
-  new DataView(buf.buffer).setUint32(0, value, true);
-  return buf;
-}
-
-function encodeOptStr(value?: string): Uint8Array {
-  if (value === undefined) return Uint8Array.of(0);
-  const bytes = enc.encode(value);
-  return Buffer.concat([Uint8Array.of(1), encodeU32(bytes.byteLength), bytes]);
-}
-
-function encodeTree(
-  parts: {
-    kind: 0 | 1 | 2;
-    tag?: string;
-    id?: string;
-    leaves: { kind: 0 | 1; tag?: string; hash: string }[];
-  }[]
-): Uint8Array {
-  return Buffer.concat([
-    Uint8Array.of(1),
-    encodeU32(parts.length),
-    ...parts.map((part) =>
-      Buffer.concat([
-        Uint8Array.of(part.kind),
-        encodeOptStr(part.tag),
-        encodeOptStr(part.id),
-        encodeU32(part.leaves.length),
-        ...part.leaves.map((leaf) =>
-          Buffer.concat([
-            Uint8Array.of(leaf.kind),
-            encodeOptStr(leaf.tag),
-            Buffer.from(leaf.hash, "hex"),
-          ])
-        ),
-      ])
-    ),
-  ]);
-}
 
 let tempDir: string;
 
@@ -88,37 +47,42 @@ describe("dit worker operations", () => {
       `<MidiTrack Id="1"><DeviceChain><Mixer><Volume><Manual Value="0.501187" /></Volume></Mixer></DeviceChain></MidiTrack>`
     );
 
-    const sharedGapHash = hashObject(KIND_BLOB, sharedGap);
-    const beforeTrackHash = hashObject(KIND_BLOB, beforeTrack);
-    const afterTrackHash = hashObject(KIND_BLOB, afterTrack);
+    const dit = loadDit();
+    const sharedGapHash = dit.objectHash(ObjectKind.Blob, sharedGap);
+    const beforeTrackHash = dit.objectHash(ObjectKind.Blob, beforeTrack);
+    const afterTrackHash = dit.objectHash(ObjectKind.Blob, afterTrack);
 
-    const fromTreeBody = encodeTree([
-      { kind: 0, leaves: [{ kind: 0, hash: sharedGapHash }] },
-      {
-        kind: 1,
-        tag: "MidiTrack",
-        id: "1",
-        leaves: [{ kind: 0, hash: beforeTrackHash }],
-      },
-    ]);
-    const toTreeBody = encodeTree([
-      { kind: 0, leaves: [{ kind: 0, hash: sharedGapHash }] },
-      {
-        kind: 1,
-        tag: "MidiTrack",
-        id: "1",
-        leaves: [{ kind: 0, hash: afterTrackHash }],
-      },
-    ]);
-    const fromTreeHash = hashObject(KIND_TREE, fromTreeBody);
-    const toTreeHash = hashObject(KIND_TREE, toTreeBody);
+    const fromTreeBody = encodeTree({
+      parts: [
+        { kind: "gap", leaves: [{ kind: "text", object: sharedGapHash }] },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [{ kind: "text", object: beforeTrackHash }],
+        },
+      ],
+    });
+    const toTreeBody = encodeTree({
+      parts: [
+        { kind: "gap", leaves: [{ kind: "text", object: sharedGapHash }] },
+        {
+          kind: "track",
+          tag: "MidiTrack",
+          id: "1",
+          leaves: [{ kind: "text", object: afterTrackHash }],
+        },
+      ],
+    });
+    const fromTreeHash = dit.objectHash(ObjectKind.Tree, fromTreeBody);
+    const toTreeHash = dit.objectHash(ObjectKind.Tree, toTreeBody);
 
     const store = new Map<string, { kind: number; body: Uint8Array }>([
-      [fromTreeHash, { kind: KIND_TREE, body: fromTreeBody }],
-      [toTreeHash, { kind: KIND_TREE, body: toTreeBody }],
-      [sharedGapHash, { kind: KIND_BLOB, body: sharedGap }],
-      [beforeTrackHash, { kind: KIND_BLOB, body: beforeTrack }],
-      [afterTrackHash, { kind: KIND_BLOB, body: afterTrack }],
+      [fromTreeHash, { kind: ObjectKind.Tree, body: fromTreeBody }],
+      [toTreeHash, { kind: ObjectKind.Tree, body: toTreeBody }],
+      [sharedGapHash, { kind: ObjectKind.Blob, body: sharedGap }],
+      [beforeTrackHash, { kind: ObjectKind.Blob, body: beforeTrack }],
+      [afterTrackHash, { kind: ObjectKind.Blob, body: afterTrack }],
     ]);
     const kindByHash = new Map(
       [...store.entries()].map(([hash, entry]) => [hash, entry.kind] as const)
@@ -181,7 +145,7 @@ describe("dit worker operations", () => {
   });
 
   it("verifies valid pack records and maps invalid records to PackVerifyError codes", async () => {
-    const valid = objectRecord("verified payload", KIND_BLOB);
+    const valid = objectRecord("verified payload", ObjectKind.Blob);
     const expectedCopy = Uint8Array.from(valid.frame);
 
     const returned = await verifyPackRecordInWorker(
@@ -218,7 +182,7 @@ describe("dit worker operations", () => {
     });
 
     // Declared size over limit.
-    const big = objectRecord(new Uint8Array(2048), KIND_BLOB);
+    const big = objectRecord(new Uint8Array(2048), ObjectKind.Blob);
     await expect(
       verifyPackRecordInWorker(
         big.hash,
@@ -233,7 +197,7 @@ describe("dit worker operations", () => {
 
     // Undeclared size over limit.
     const rawUndeclared = Buffer.concat([
-      Uint8Array.of(KIND_BLOB),
+      Uint8Array.of(ObjectKind.Blob),
       new Uint8Array(2048),
     ]);
     const undeclaredFrame = zstdCompressSync(rawUndeclared, {
@@ -243,7 +207,12 @@ describe("dit worker operations", () => {
       .update(rawUndeclared)
       .digest("hex");
     await expect(
-      verifyPackRecordInWorker(undeclaredHash, KIND_BLOB, undeclaredFrame, 1024)
+      verifyPackRecordInWorker(
+        undeclaredHash,
+        ObjectKind.Blob,
+        undeclaredFrame,
+        1024
+      )
     ).rejects.toMatchObject({
       name: "PackVerifyError",
       code: "too_large",
