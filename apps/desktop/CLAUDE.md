@@ -45,7 +45,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # macOS only
   combobox, `keys.ts` the window's keys, `model.ts` its pure copy. It reads `BackfillView` from `src/backfill-ipc.ts`
   (`dit://backfill`, `fixtures/backfill.json`) through `backfill/store.ts`; design in `DESIGN.md`, `### The backfill
 window (dit)`.
-- `src-tauri/` — member of the root Cargo workspace (`Cargo.toml`, alongside `crates/dit-projammr`, path-depending on `dit/crates/*`). State reduction lives under `src/reducer/` (`mod.rs`, `renders.rs`, `adopt.rs`,
+- `src-tauri/` — member of the root Cargo workspace (`Cargo.toml`, alongside `crates/dit-projammr`, depending on `backshelf/dit` crates pinned by tag). State reduction lives under `src/reducer/` (`mod.rs`, `renders.rs`, `adopt.rs`,
   `push.rs`), window management under `src/panel/` (`mod.rs`, `macos.rs`, `desktop.rs`), and `src/update/` is the updater
   (its feed and public key are in `tauri.release.conf.json` only).
 

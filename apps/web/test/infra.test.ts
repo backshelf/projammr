@@ -61,7 +61,7 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     }
   });
 
-  it("runs static gates on pull requests and covers desktop Rust, Ableton, Python, dit boundary, and live dit-to-server integration in ci.yml (SEAM-11)", async () => {
+  it("runs static gates on pull requests and covers desktop Rust, Ableton extension, dit pin consistency, and live dit-to-server integration & conformance in ci.yml (SEAM-11)", async () => {
     const rawCi = await read(".github/workflows/ci.yml");
     const ci = Bun.YAML.parse(rawCi) as WorkflowFile;
     const jobs = ci.jobs ?? {};
@@ -77,7 +77,7 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     const lintRuns = (jobs.lint?.steps ?? [])
       .map((step) => step.run ?? "")
       .join("\n");
-    expect(lintRuns).toContain("bun run check:dit-boundary");
+    expect(lintRuns).toContain("bun run check:dit-pin");
 
     expect(jobs["desktop-rust"]).toBeDefined();
     const desktopRuns = (jobs["desktop-rust"]?.steps ?? [])
@@ -93,11 +93,9 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
     const testBuildRuns = (jobs["test-build"]?.steps ?? [])
       .map((step) => step.run ?? "")
       .join("\n");
-    expect(testBuildRuns).toContain(
-      "python3 -m unittest discover -s dit/crates/dit-daw-ableton/script/tests"
-    );
     expect(testBuildRuns).toContain("bun test extensions/ableton/src");
     expect(testBuildRuns).toContain("apps/e2e/src/dit-integration.ts");
+    expect(testBuildRuns).toContain("apps/e2e/src/dit-conformance.ts");
   });
 
   it("gates release publishing on Playwright + axe E2E and exposes manual e2e.yml (web-e2e-and-infra-12)", async () => {
@@ -354,8 +352,10 @@ describe("Turbo, CI, release E2E, and stack config invariants", () => {
 
   it("keeps docs/agents/dit.md in sync with dit remote ref paths, notify version, and ABI_VERSION", async () => {
     const doc = await read("docs/agents/dit.md");
-    const wasmLib = await read("dit/crates/dit-wasm/src/lib.rs");
-    const abiMatch = /pub const ABI_VERSION: u32 = (\d+);/.exec(wasmLib);
+    const wasmHost = await read(
+      "apps/server/node_modules/@backshelf/dit-wasm/src/wasm.ts"
+    );
+    const abiMatch = /export const ABI_VERSION = (\d+);/.exec(wasmHost);
     expect(abiMatch).not.toBeNull();
     expect(doc).not.toContain("refs/remotes/hub/");
     expect(doc).toContain("refs/remotes/<set id>/<branch>");

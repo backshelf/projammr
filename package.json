@@ -17,13 +17,12 @@
     "test": "turbo run test --filter=!server",
     "test:ci": "turbo run test --filter=!server --concurrency=1",
     "audit": "bun audit --audit-level=high --ignore GHSA-vfj7-8cjw-p6xm",
-    "check:dit-boundary": "bun scripts/check-dit-boundary.ts",
+    "check:dit-pin": "bun scripts/check-dit-pin.ts",
     "knip": "knip"
   },
   "workspaces": [
     "packages/*",
-    "apps/*",
-    "dit/packages/wasm"
+    "apps/*"
   ],
   "devDependencies": {
     "@workspace/typescript-config": "workspace:*",

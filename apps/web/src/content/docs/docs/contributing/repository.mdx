@@ -33,9 +33,8 @@ workspace that has the matching script.
   - eslint-config/ `@workspace/eslint-config`: the shared ESLint 10 flat configs
   - typescript-config/ `@workspace/typescript-config`: the shared tsconfig presets
 
-- dit/ Standalone Apache-2.0 `dit` workspace (`crates/*`, `packages/wasm` as `@backshelf/dit-wasm`, `docs/protocol.md`)
 - crates/
-  - dit-projammr/ Projammr-specific Rust extension crate and `dit-projammr` CLI (AGPL-3.0-only)
+  - dit-projammr/ Projammr-specific Rust extension crate and `dit-projammr` CLI (AGPL-3.0-only, depending on `backshelf/dit`)
 
 </FileTree>
 
@@ -52,7 +51,7 @@ client; interactive parts are client components calling the same API. Below `/pr
 parsed by hand (`src/lib/route-parser.ts`) rather than by file-based routing.
 
 **`apps/desktop`** is Projammr Desktop: a Tauri 2 Rust shell (`src-tauri/`, in the root Cargo workspace alongside
-`crates/dit-projammr`) over the crates in `dit/`, paired with a Vite + React panel (`src/`). The daemon watches DAW project folders, records saves as
+`crates/dit-projammr`) over the pinned [`backshelf/dit`](https://github.com/backshelf/dit) crates, paired with a Vite + React panel (`src/`). The daemon watches DAW project folders, records saves as
 content-addressed revisions, detects bounces and pushes history to the server under a machine identity. Each DAW dit
 reads is a Rust crate behind `dit-daws`.
 
@@ -64,7 +63,7 @@ reads is a Rust crate behind `dit-daws`.
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/server`  | `@workspace/dsp`, `@backshelf/dit-wasm`, `@workspace/media`, `@workspace/security-headers`, `@workspace/session-diff`, `@workspace/settings` |
 | `apps/client`  | `@workspace/api`, `@workspace/ui`, `@workspace/dsp`, `@workspace/security-headers`, `@workspace/session-diff`, `@workspace/settings`    |
-| `apps/desktop` | `@workspace/ui`, `@workspace/session-diff`, `crates/dit-projammr`, and the `dit/` Rust crates                                           |
+| `apps/desktop` | `@workspace/ui`, `@workspace/session-diff`, `crates/dit-projammr`, and the pinned `backshelf/dit` Rust crates                           |
 | `apps/web`     | `@workspace/ui`, `@workspace/session-diff`, and the server's OpenAPI document for the endpoint reference                                |
 | `packages/api` | The server's OpenAPI document, from which its types are generated                                                                       |
 

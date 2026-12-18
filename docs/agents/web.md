@@ -246,8 +246,7 @@ The full path, when there is no snapshot or `restore` says to reseed (the catalo
 than the snapshot cannot apply):
 
 1. `bun run --cwd packages/demo curate -- --source-dir <dir> --out ~/projammr-demo-audio`: the owner's step; it
-   reads a private mapping kept outside the repository, and parses the set with dit's wasm, so build that first
-   (`bun run --filter @backshelf/dit-wasm build`). Skip it when `~/projammr-demo-audio` already holds the audio and
+   reads a private mapping kept outside the repository, and parses the set with `@backshelf/dit-wasm/wasm`. Skip it when `~/projammr-demo-audio` already holds the audio and
    `sets/*.json`: the seed reads them as they are.
 2. `bun run --cwd packages/demo demo-env`, then start the API on an empty database
    (for example in a linked worktree with its own Postgres database in `apps/server/.env`): the seed refuses an instance that has accounts.

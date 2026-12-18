@@ -110,11 +110,6 @@ describe("release", () => {
       "packages/dsp/rust/Cargo.lock",
       `[[package]]\nname = "projammr_dsp"\nversion = "0.9.0"\n`
     );
-    write("dit/Cargo.toml", `[workspace.package]\nversion = "0.9.0"\n`);
-    write(
-      "dit/Cargo.lock",
-      `[[package]]\nname = "dit-core"\nversion = "0.9.0"\n`
-    );
     write("Cargo.toml", `[workspace.package]\nversion = "0.9.0"\n`);
     write(
       "Cargo.lock",
@@ -146,8 +141,6 @@ describe("release", () => {
       "Cargo.lock",
       "Cargo.toml",
       "bun.lock",
-      "dit/Cargo.lock",
-      "dit/Cargo.toml",
       "package.json",
       "packages/a/package.json",
       "packages/dsp/rust/Cargo.lock",

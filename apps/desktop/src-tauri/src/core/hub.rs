@@ -206,7 +206,7 @@ mod tests {
 
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project"
+        "/../../../fixtures/ableton/Contract Fixtures Project"
     );
 
     /// A project folder with one set in it, in a temp dir that also holds the repo list.

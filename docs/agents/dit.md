@@ -1,17 +1,9 @@
-# Reference: dit (`dit/`, `@backshelf/dit-wasm`, `crates/dit-projammr`, `apps/desktop`)
+# Reference: dit (`backshelf/dit`, `@backshelf/dit-wasm`, `crates/dit-projammr`, `apps/desktop`)
 
-**A self-contained Apache-2.0 Rust workspace (`dit/`) for dit, the git-shaped DAW reader**, plus Projammr's own root Cargo workspace (`Cargo.toml`: `crates/dit-projammr` and `apps/desktop/src-tauri`, AGPL-3.0-only, path-depending on `dit/crates/*`). `packages/dsp/rust` stays independent with its own lock and release profile. Root `package.json` `workspaces` includes `dit/packages/wasm` (`@backshelf/dit-wasm`).
+**`dit` is an external standalone Apache-2.0 repository ([`backshelf/dit`](https://github.com/backshelf/dit))**, consumed by Projammr's root Cargo workspace (`Cargo.toml`: `crates/dit-projammr` and `apps/desktop/src-tauri`, AGPL-3.0-only) via pinned Cargo `git` + `tag` dependencies (`v0.1.0`), and by `apps/server` / `packages/demo` via the prebuilt `@backshelf/dit-wasm` GitHub release tarball (`https://github.com/backshelf/dit/releases/download/v0.1.0/dit-wasm-0.1.0.tgz`). `packages/dsp/rust` stays independent with its own lock and release profile. `bun run check:dit-pin` enforces that every `backshelf/dit` Cargo tag, WASM tarball URL, and CI binary pin agrees on one release tag.
 
 ```
-dit/
-  Cargo.toml              [workspace] resolver 3, members = ["crates/*"];
-                          [workspace.package] version (the repo version), edition 2024, license Apache-2.0;
-                          [workspace.dependencies] shared dependency versions
-  Cargo.lock              committed (8 generic crates only; zero Projammr crates)
-  LICENSE                 Apache-2.0
-  NOTICE                  copyright notice for backshelf
-  README.md               standalone README for backshelf/dit
-  rust-toolchain.toml     channel 1.97.1, target wasm32-unknown-unknown, clippy + rustfmt, profile minimal
+backshelf/dit (external Apache-2.0 repo, pinned by tag in Cargo.toml & package.json):
   crates/dit-core/        the DAW-agnostic core (`Remote` trait, `HttpRemote`, `FolderRemote`, generic store/repo/sync)
   crates/dit-daw-ableton/ the Ableton Live module; depends on dit-core by path
   crates/dit-daws/        the DAW registry, the contract suite and the real-set sweep
@@ -20,17 +12,18 @@ dit/
   crates/dit-daemon/      the generic daemon core (`DaemonHooks`, `discover`, `runner::start_core`) and headless `ditd` binary
   crates/dit-wasm/        dit.wasm
   crates/dit-conformance/ black-box HTTP hub protocol conformance runner (`dit-conformance`)
-  packages/wasm/          standalone `@backshelf/dit-wasm` Bun host (zero `@workspace/*` deps), build/lint/test scripts
+  packages/wasm/          `@backshelf/dit-wasm` Bun host, released as `dit-wasm-<ver>.tgz` on GitHub Releases
   docs/protocol.md        normative object, pack, folder-remote, HTTP hub, and `dit-ipc` protocol spec
 
 Cargo.toml                root Projammr Cargo workspace (`crates/dit-projammr`, `apps/desktop/src-tauri`, AGPL-3.0-only)
 crates/dit-projammr/      Projammr-specific library + `dit-projammr` binary (AGPL-3.0-only: hub binding, adopt, beat, renders, comments, cover, hub backfill)
 apps/desktop/             Projammr Desktop: Tauri 2 shell (`src-tauri/`) + Vite/React panel (`src/`)
+fixtures/ableton/         Ableton `.als` contract fixtures used by Projammr Rust, server, and demo tests
 ```
 
-Projammr Desktop (`apps/desktop/src-tauri`) and `crates/dit-projammr` live in the root Cargo workspace (`Cargo.toml`) and depend on `dit/crates/*` through `[workspace.dependencies]` (with `bar.rs` in `apps/desktop/src-tauri/src/bar.rs`).
+Projammr Desktop (`apps/desktop/src-tauri`) and `crates/dit-projammr` live in the root Cargo workspace (`Cargo.toml`) and depend on `backshelf/dit` crates through `[workspace.dependencies]` (with `bar.rs` in `apps/desktop/src-tauri/src/bar.rs`).
 
-The 8 generic dit crates in `dit/` inherit `version`, `edition` and `license` (`Apache-2.0`) with `.workspace = true` and set `publish = false`. `dit-projammr` and `projammr-desktop` explicitly set `license = "AGPL-3.0-only"` and depend one-way on the generic crates; boundary tests in `dit-core/tests/boundary.rs`, `dit-daemon/tests/boundary.rs`, and `scripts/check-dit-boundary.ts` (`bun run check:dit-boundary`) enforce that zero Projammr routes, branding, or monorepo references leak back into `dit/`.
+`dit-projammr` and `projammr-desktop` explicitly set `license = "AGPL-3.0-only"` and depend one-way on the Apache-2.0 `backshelf/dit` crates; `scripts/check-dit-pin.ts` (`bun run check:dit-pin`) enforces that no local `dit/` directory or path dependency exists and every Cargo, WASM tarball, and CI pin matches one `backshelf/dit` release tag.
 
 ## Crates
 
@@ -106,8 +99,8 @@ imports live in `dit-daemon` (enforced by `dit-daemon/tests/boundary.rs`).
   backfill proposal, storage check, driver, and state).
 - `cli/`: Projammr subcommands (`adopt`, `link-track`, `push --project`, `comments`, `cover`, `renders`, hub-binding
   `backfill`), plus `is_projammr_command` / `handle` for `apps/desktop`'s IPC router. The menu bar readout (`bar.rs`)
-  lives in `apps/desktop/src-tauri/src/bar.rs`, and `apps/desktop/src-tauri/build.rs` bundles both `dit` (from
-  `dit/Cargo.toml`) and `dit-projammr` (from root `Cargo.toml`) sidecars.
+  lives in `apps/desktop/src-tauri/src/bar.rs`, and `apps/desktop/src-tauri/build.rs` bundles both `dit` (installed from
+  `backshelf/dit` at the pinned tag in root `Cargo.toml`, or `DIT_CLI_BIN`) and `dit-projammr` (built from root `Cargo.toml`) sidecars.
 
 **`dit-wasm`** is the `cdylib` (and `rlib`, for native tests) behind `dit.wasm`: `dit-core` and `dit-daws` with
 default features off, so no C code (see "The wasm module").
@@ -116,7 +109,7 @@ default features off, so no C code (see "The wasm module").
 <path>`, default `--api-prefix /api/dit/v1`) exercising auth, `X-Dit-Protocol-Version: 1` negotiation/426 rejection,
 repository bootstrap, object negotiation, pack upload/validation, saves/commits/segments push, error semantics, object
 fetch, branch lifecycle, restore DAG + layered fetch, and raw unreadable saves against any hub implementing
-`dit/docs/protocol.md`. Its `tests/conformance.rs` integration suite tests the runner against an in-process
+`backshelf/dit`'s `docs/protocol.md`. Its `tests/conformance.rs` integration suite tests the runner against an in-process
 mock hub, and CI runs the compiled binary live against `apps/server` via `apps/e2e/src/dit-conformance.ts`.
 
 ## Objects
@@ -1961,8 +1954,7 @@ hold.
 `dit-projammr` hooks) and serving the `dit` CLI over the local socket. It is a Bun workspace (`desktop`, version synced
 to the repo) whose Rust shell (`src-tauri/`, crate `projammr-desktop`) shares the root Cargo workspace (`Cargo.toml`,
 `Cargo.lock`, `rust-toolchain.toml` 1.97.1) alongside `crates/dit-projammr` and reaches `dit-core`, `dit-daws`,
-`dit-cli`, `dit-daemon` and `dit-ipc` through root `[workspace.dependencies]` pointing into `dit/crates/*`.
-It stays outside `dit/`: a Tauri member would pollute the Apache-2.0 `dit/` workspace and compile webkit under `dit/` tests and in the Docker image.
+`dit-cli`, `dit-daemon` and `dit-ipc` through root `[workspace.dependencies]` pinned to `backshelf/dit` by release tag.
 
 ```
 package.json              scripts below; @tauri-apps/api and cli pinned to the crate's minor (~2.13)
@@ -2404,7 +2396,7 @@ error 2), then serves `ObjectRead::get`, where an absent id is `StoreError::Miss
 as slices of the input, so parsing copies none of them; `get` copies one body out for `dit_core`'s `read_tree`.
 `dit_materialise` hands the pack to `dit_core::materialise_xml`.
 
-`@backshelf/dit-wasm` (`dit/packages/wasm`) compiles `dit.wasm` once per process (`compileDit()`, cached) and `loadDit()` makes a fresh
+`@backshelf/dit-wasm` compiles `dit.wasm` once per process (`compileDit()`, cached) and `loadDit()` makes a fresh
 instance from it each call, with the ABI check on every instance. WebAssembly memory never shrinks, so a caller that
 rebuilds large sets takes an instance per use and drops it, as the server's `lib/dit.ts` does for the commit
 download: it builds the pack through `Dit.buildPack` and calls `Dit.materialise`. `src/test-pack.ts` wraps `dit.wasm`
@@ -2426,40 +2418,27 @@ shows no `unicode` feature); a pattern that needs one, such as `(?i)` or `\w` in
 workspace-wide `panic = "abort"` or `lto` because that would change the cli's build, and a panic already traps on
 `wasm32-unknown-unknown`.
 
-### Loader and build
+### Loader and consumption
 
-`bun run --filter @backshelf/dit-wasm build` runs `dit/packages/wasm/scripts/build-wasm.ts`: `cargo build -p dit-wasm --release --target
-wasm32-unknown-unknown`, then `wasm-opt -Oz` (dsp's `--enable-*` list without simd) into `pkg/dit.wasm`
-(gitignored), then a gate that throws when the gzipped module is over 1 MiB. It prints the raw and gzipped sizes.
-Needs `wasm-opt` 116 or later on PATH.
+`@backshelf/dit-wasm` is consumed as a prebuilt GitHub release tarball (`https://github.com/backshelf/dit/releases/download/<tag>/dit-wasm-<version>.tgz`, containing `pkg/dit.wasm` and `src/{wasm,test-pack}.ts`) pinned to the same tag as the Rust `backshelf/dit` dependencies in root `Cargo.toml`. Projammr does not compile `dit.wasm` locally or in Docker.
 
-`dit/packages/wasm/src/wasm.ts` is the server-only host (exported as `@backshelf/dit-wasm` and `@backshelf/dit-wasm/wasm`). `loadDit()` reads `pkg/dit.wasm`
+`@backshelf/dit-wasm/wasm` (also exported as `@backshelf/dit-wasm`) is the server-only host. `loadDit()` reads `pkg/dit.wasm`
 beside the package, compiles and instantiates it synchronously (one instance per call), and checks
-`dit_abi_version()` against `ABI_VERSION`; a mismatch throws naming both, and a missing file throws with the build
-command. `Dit` exposes `parse`, `materialise`, `deepDiff`, `objectId`, `objectHash`, `buildPack`, `packRecordHeader`,
+`dit_abi_version()` against `ABI_VERSION`; a mismatch throws naming both. `Dit` exposes `parse`, `materialise`, `deepDiff`, `objectId`, `objectHash`, `buildPack`, `packRecordHeader`,
 `decodePackHeader`, `encodeTree`, `decodeTreeTextLeaves`, `encodeChunked`, `decodeChunked`, and `replacedSamples`.
 `daw` is a name from `DAWS` (`"ableton"` = index 0, the registry order). Methods copy their inputs into `dit_alloc`
 memory and free it, copy the result out and free its handle. A failing export throws `DitError` carrying `code`
 (`DitErrorCode`: 1 malformed, 2 corrupt, 3 unsupported, 4 bad argument).
 
-`dit/packages/wasm/src/wasm.test.ts` reads `dit/crates/dit-wasm/src/lib.rs` as text and compares its `ABI_VERSION` with the TypeScript
-constant, parses the Ableton fixture, builds packs by hand (a Blob for the XML, a Blob for the empty side list, a
-Tree of Text leaves) to round-trip `materialise` with one leaf and with two, and checks a flipped body byte is a
-corrupt `DitError`. Turbo has `@backshelf/dit-wasm#build` (inputs the crates, outputs `pkg/**`) and `@backshelf/dit-wasm#test`
-(uncached, after `build`); the package's `test` script runs `cargo test --manifest-path ../../Cargo.toml --workspace` then `bun test`, and `lint`
-runs `cargo fmt --check`, clippy and eslint.
-
 ## Commands
 
-`cargo` resolves its toolchain from the directory holding the pin (`dit/rust-toolchain.toml` or root `rust-toolchain.toml`).
+`cargo` resolves its toolchain from root `rust-toolchain.toml` (1.97.1).
 
 ```bash
-bun run --filter @backshelf/dit-wasm build   # scripts/build-wasm.ts: pkg/dit.wasm
-bun run --filter @backshelf/dit-wasm lint    # scripts/lint.ts: fmt --check, clippy -D warnings, eslint
-bun run --filter @backshelf/dit-wasm test    # cargo test --workspace (dit/), then bun test (needs pkg/dit.wasm)
-bun run --filter @backshelf/dit-wasm format  # prettier + cargo fmt (dit/)
-bun run check:dit-boundary                   # enforce dit/ isolation & Apache-2.0 licensing
+bun run check:dit-pin                                                        # verify Cargo, WASM tarball, and CI backshelf/dit pins match
+cargo fmt --manifest-path Cargo.toml --all --check                           # format check root Cargo workspace (dit-projammr + projammr-desktop)
+cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings
+cargo test --manifest-path Cargo.toml --workspace                            # test dit-projammr + projammr-desktop
+bun apps/e2e/src/dit-integration.ts                                          # live dit + dit-projammr <-> apps/server integration
+bun apps/e2e/src/dit-conformance.ts                                          # live dit-conformance <-> apps/server hub protocol conformance
 ```
-
-`lint` goes through `scripts/lint.ts` because CI's `lint:ci` has turbo append `--max-warnings 0` to every
-workspace's `lint` script, which cargo would reject; the script ignores its arguments.

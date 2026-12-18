@@ -35,8 +35,7 @@ const { owner, requireProject, request, expectAccess } = suite;
 
 const T0 = Date.UTC(2026, 5, 1);
 
-const FIXTURE_DIR =
-  "../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project";
+const FIXTURE_DIR = "../../fixtures/ableton/Contract Fixtures Project";
 const arrangedSetXml = new Uint8Array(
   Bun.gunzipSync(
     new Uint8Array(readFileSync(`${FIXTURE_DIR}/Arranged Set.als`))

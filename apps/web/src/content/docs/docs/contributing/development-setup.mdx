@@ -18,14 +18,14 @@ desktop app. Setting it up takes a database, two env files and one install.
   quickest way to get one.
 - **ffmpeg**, which the API runs to decode and transcode audio.
 - **Rust 1.97.1 through [rustup](https://rustup.rs)**, with the `wasm32-unknown-unknown` target, for
-  `packages/dsp` and `dit/`. The toolchain is pinned in `packages/dsp/rust/rust-toolchain.toml`, `dit/rust-toolchain.toml`,
-  and the root `rust-toolchain.toml`, so rustup installs the right version, the target, clippy and rustfmt on the
-  first build.
+  `packages/dsp` and the root Cargo workspace (`crates/dit-projammr` and `apps/desktop`). The toolchain is pinned in
+  `packages/dsp/rust/rust-toolchain.toml` and the root `rust-toolchain.toml`, so rustup installs the right version,
+  the target, clippy and rustfmt on the first build.
 - **`wasm-opt` 116 or later** on your `PATH`, from `cargo install wasm-opt` or your distribution's `binaryen`
   package.
 
-The WebAssembly that `packages/dsp` and `dit/packages/wasm` build is not committed, and the API and web app need it, so
-Rust and `wasm-opt` are needed even if you never touch the Rust code. `bun run dev` builds them before anything starts.
+The WebAssembly that `packages/dsp` builds is not committed, and the API and web app need it, so
+Rust and `wasm-opt` are needed even if you never touch the Rust code (`@backshelf/dit-wasm` ships prebuilt in its release tarball). `bun run dev` builds `@workspace/dsp` before anything starts.
 
 ## Set up
 
@@ -89,7 +89,7 @@ requests from `http://localhost:3000`.
 bun run dev
 ```
 
-Turborepo builds `packages/dsp` and `dit/packages/wasm` first, then starts every app's development server:
+Turborepo builds `packages/dsp` first, then starts every app's development server:
 
 | What        | Where                   | Started by                               |
 | ----------- | ----------------------- | ---------------------------------------- |
@@ -105,7 +105,7 @@ Open `http://localhost:3000` and create an account. The first account on an inst
 registration behind it; after that, others join by invite, or once [the admin opens registration](/docs/admin/registration/) again. Create a
 project, and the app is ready to use.
 
-To push real sessions, open Projammr Desktop (or run `dit login` from `dit/`), enter `http://localhost:8080` as the
+To push real sessions, open Projammr Desktop (or run `dit login`), enter `http://localhost:8080` as the
 server, approve the sign-in in your browser, and either track a folder or run **Bring in projects…**.
 
 <Aside>

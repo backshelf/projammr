@@ -85,14 +85,6 @@ describe("verifyTag", () => {
         `[[package]]\nname = "projammr_dsp"\nversion = "${vFor("packages/dsp/rust/Cargo.lock")}"\n`,
       ],
       [
-        "dit/Cargo.toml",
-        `[workspace.package]\nversion = "${vFor("dit/Cargo.toml")}"\n`,
-      ],
-      [
-        "dit/Cargo.lock",
-        `[[package]]\nname = "dit-core"\nversion = "${vFor("dit/Cargo.lock")}"\n`,
-      ],
-      [
         "Cargo.toml",
         `[workspace.package]\nversion = "${vFor("Cargo.toml")}"\n`,
       ],
@@ -135,11 +127,11 @@ describe("verifyTag", () => {
     expect(() =>
       verifyTag(
         root("1.0.0", changelog, {
-          drift: { file: "dit/Cargo.toml", version: "0.9.0" },
+          drift: { file: "Cargo.toml", version: "0.9.0" },
         }),
         "v1.0.0"
       )
-    ).toThrow("dit/Cargo.toml");
+    ).toThrow("Cargo.toml");
     expect(() =>
       verifyTag(
         root("1.0.0", changelog, { omit: "packages/dsp/rust/Cargo.toml" }),

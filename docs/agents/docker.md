@@ -9,10 +9,9 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   `rust-toolchain.toml` names, so `rustup toolchain install` in a layer of its own only adds the wasm32 target,
   clippy and rustfmt; `wasm-opt` from binaryen's `version_116` x86_64 tarball on amd64 and from trixie's `binaryen`
   package (120) on arm64, since binaryen publishes no aarch64 Linux build of 116; Bun copied from `base`; then
-  `bun scripts/build.ts` behind cache mounts for the cargo registry and `rust/target`, and `cp -r pkg /pkg`);
-  `build-dit` (the same image, `wasm-opt` install and Bun copy; `dit/` is a Cargo workspace, so it copies
-  `dit/rust-toolchain.toml`, `dit/Cargo.toml`, `dit/Cargo.lock`, `dit/crates/`, and `dit/packages/wasm/{package.json,scripts/}`, then
-  runs `bun scripts/build-wasm.ts` in `dit/packages/wasm` behind cache mounts for the cargo registry and `dit/target`, and `cp -r pkg /pkg`);
+  `bun scripts/build.ts` behind cache mounts for the cargo registry and `rust/target`, and `cp -r pkg /pkg`;
+  `@backshelf/dit-wasm` ships prebuilt in its GitHub release tarball installed by `bun install`, so there is no
+  `build-dit` stage);
   `deps` (every manifest but Projammr Desktop's, `bun install --frozen-lockfile --ignore-scripts` behind a
   BuildKit cache mount; `apps/desktop` and `crates/` are dockerignored and Bun skips the missing workspace) → `build-api`
   (`bun run build` → `dist/server.js`, `dist/db/migrate.js`, `dist/lib/audio-analysis-worker.js`, `dist/lib/dit-worker.js`,
@@ -35,11 +34,9 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   `FFMPEG_PATH` resolves on PATH; WORKDIR `/app/apps/server` holds `dist/`,
   `src/db/migrations/`, the prod-deps tree (data packages included — nothing in it may be pruned as "unused"),
   `packages/dsp`'s source at `/app/packages/dsp` plus `build-dsp`'s `/pkg` at `/app/packages/dsp/pkg`,
-  `dit/packages/wasm`'s `package.json` and `src` plus `build-dit`'s `/pkg` at `/app/dit/packages/wasm/pkg` (`typegen` copies
-  `src` alone: generation imports the server, which imports `@backshelf/dit-wasm/wasm`, but never loads the module),
   `packages/security-headers`' source at `/app/packages/security-headers` and `packages/settings`' at
-  `/app/packages/settings` (the bundle
-  leaves workspace packages external and all runtime workspaces ship as TypeScript, dsp/dit plus their `pkg/*.wasm`, so
+  `/app/packages/settings` (`@backshelf/dit-wasm` comes directly from `prod-deps`'s `node_modules`; the bundle
+  leaves workspace packages external and all runtime workspaces ship as TypeScript, dsp plus its `pkg/dsp.wasm`, so
   each runtime workspace is copied into the image; `prod-deps` collects every `/app/packages/*/node_modules` directory
   into `/workspace-deps/packages` with `cp -a`, and `api` copies `/workspace-deps/packages` over `/app/packages` so any
   workspace with third-party dependencies of its own — such as `@workspace/settings` with `zod` — automatically keeps
@@ -117,7 +114,7 @@ _Updated 2026-11-30._ Split from `docs/agents/monorepo.md`. See also `docs/agent
   client for Funnel traffic — so `TRUSTED_PROXY_HOPS` stays 1. `apps/web/test/stack.test.ts` holds its handlers
   to `stack.ts`'s `ROUTES`.
 - `.dockerignore` keeps out node_modules, build output, `.git`, `.env*`, tests, `apps/server/{deps,static}`,
-  `packages/dsp/{pkg,rust/target}`, `dit/{target,packages/wasm/pkg}`, and `target` (the image builds its own), `samples`, `apps/desktop`, `crates`, `apps/web` (the static
+  `packages/dsp/{pkg,rust/target}` and `target` (the image builds its own), `samples`, `apps/desktop`, `crates`, `apps/web` (the static
   site, hosted on its own; the `web` target is the Next.js client), and the tooling and doc directories.
 - A `static-data` volume created by an earlier root-run image is root-owned, so the `bun` user cannot write
   uploads into it. Fix it once:

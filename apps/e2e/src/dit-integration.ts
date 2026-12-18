@@ -8,11 +8,12 @@
  * `dit clone` round-trip, and `dit logout`.
  *
  * Usage:
- *   DIT_BIN=dit/target/debug/dit DIT_PROJAMMR_BIN=target/debug/dit-projammr bun apps/e2e/src/dit-integration.ts
+ *   DIT_PROJAMMR_BIN=target/debug/dit-projammr bun apps/e2e/src/dit-integration.ts
  *
  * Environment:
  *   DIT_API_URL      Use an already running server instead of spawning apps/server.
- *   DIT_BIN          Path to the compiled `dit` CLI binary.
+ *   DIT_CLI_BIN      Path to the compiled `dit` CLI binary (also accepts `DIT_BIN`; defaults
+ *                    to installing the tag pinned in Cargo.toml into target/dit-bins/<tag>).
  *   DIT_PROJAMMR_BIN Path to the compiled `dit-projammr` external subcommand binary.
  *   DIT_API_PORT     Port to bind when spawning apps/server (default: 18088).
  */
@@ -20,19 +21,19 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { cargoTargetDir, resolveDitBinary } from "./dit-bin";
 
 const repoRoot = resolve(import.meta.dir, "../../..");
-const defaultBin = join(
-  repoRoot,
-  "dit/target/debug",
-  process.platform === "win32" ? "dit.exe" : "dit"
-);
 const defaultProjammrBin = join(
-  repoRoot,
-  "target/debug",
+  cargoTargetDir(),
+  "debug",
   process.platform === "win32" ? "dit-projammr.exe" : "dit-projammr"
 );
-const ditBin = resolve(process.env.DIT_BIN ?? defaultBin);
+const ditBin = await resolveDitBinary({
+  envVars: ["DIT_CLI_BIN", "DIT_BIN"],
+  packageName: "dit-cli",
+  binName: "dit",
+});
 const ditProjammrBin = resolve(
   process.env.DIT_PROJAMMR_BIN ?? defaultProjammrBin
 );
@@ -236,11 +237,6 @@ async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
   return result;
 }
 
-if (!(await Bun.file(ditBin).exists())) {
-  throw new Error(
-    `dit binary not found at ${ditBin}; build it first with: cargo build --manifest-path dit/Cargo.toml --bin dit`
-  );
-}
 if (!(await Bun.file(ditProjammrBin).exists())) {
   throw new Error(
     `dit-projammr binary not found at ${ditProjammrBin}; build it first with: cargo build --manifest-path Cargo.toml --bin dit-projammr`

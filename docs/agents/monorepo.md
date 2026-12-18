@@ -17,8 +17,7 @@ projammr-monorepo/            Bun 1.4.5 workspace (`packageManager` pin), turbo 
 ├── apps/desktop               Projammr Desktop: Tauri 2 shell in `src-tauri/` (member of root `Cargo.toml`), React panel in `src/` (Vite); `dit.md` "The app"
 ├── apps/web                   Astro 7 + Starlight static site: the marketing pages and the docs (`web.md`)
 ├── apps/e2e                   the compose stack driver, the boot smoke check and the Playwright browser suite (private workspace, no `test` script)
-├── crates/dit-projammr        Projammr-specific Rust extension crate & `dit-projammr` CLI (AGPL-3.0-only, root `Cargo.toml`)
-├── dit/                       self-contained Apache-2.0 `dit` workspace (`dit/Cargo.toml`, 8 generic crates, `dit/docs/protocol.md`, `dit/packages/wasm` as `@backshelf/dit-wasm`)
+├── crates/dit-projammr        Projammr-specific Rust extension crate & `dit-projammr` CLI (AGPL-3.0-only, root `Cargo.toml`, depending on `backshelf/dit` by release tag)
 ├── packages/ui                @workspace/ui — shadcn/ui (radix-mira), heavy shared lib
 ├── packages/api                @workspace/api — shared API types + openapi-fetch client + auth-client
 ├── packages/dsp               @workspace/dsp — Rust → WebAssembly audio maths (pkg/dsp.wasm) and its TypeScript loader
@@ -33,6 +32,7 @@ projammr-monorepo/            Bun 1.4.5 workspace (`packageManager` pin), turbo 
 ├── packages/typescript-config @workspace/typescript-config
 ├── .env.example               template for the root .env docker-compose reads (Postgres creds, secrets, URLs)
 ├── extensions/ableton/        Ableton Live 12.4.5+ / 13 JS/TS extension (outside Bun workspaces while the beta SDK `.tgz` in `vendor/` is private & gitignored)
+├── fixtures/ableton/          Ableton `.als` contract fixtures used by Projammr Rust, server, and demo tests
 ├── fixtures/covers/           four cover images used as accent-extraction fixtures (copied into apps/web/src/assets/covers/)
 ├── docs/agents/               the area references for coding agents (these files)
 ├── docs/screenshots/          the JPEGs the READMEs embed (1600 px desktop, 585 px phone); demo data seeded through
@@ -57,7 +57,7 @@ workflow: `lint:ci` → `turbo lint -- --max-warnings 0` (CI's zero-warning gate
 with the advisory ignore (`docs/agents/ci.md`); `knip` runs knip over the whole repository (Formatting / linting
 below). The product version lives in the root `package.json`;
 `version:sync` (`bun packages/release/src/sync-version.ts`) writes it into every workspace manifest, `packages/dsp/rust/Cargo.toml`,
-the `projammr_dsp` entry of `packages/dsp/rust/Cargo.lock`, the `[workspace.package]` version of `dit/Cargo.toml` and root `Cargo.toml`, every `dit-*` / `projammr-desktop` member entry of `dit/Cargo.lock` and root `Cargo.lock`, and each workspace's entry under `"workspaces"` in `bun.lock`, `version:check` is the same with `--check` (writes nothing, exits non-zero
+the `projammr_dsp` entry of `packages/dsp/rust/Cargo.lock`, the `[workspace.package]` version of root `Cargo.toml`, the `dit-projammr` and `projammr-desktop` entries of root `Cargo.lock`, and each workspace's entry under `"workspaces"` in `bun.lock`, `version:check` is the same with `--check` (writes nothing, exits non-zero
 listing the files that differ), and `release <x.y.z | x.y.z-rc.N>` (`packages/release/src/release.ts`) bumps the root, syncs,
 dates the changelog's `## [Unreleased]` section, commits `chore(release): x.y.z` and tags `vx.y.z` without pushing
 (see `packages/release` in `packages.md`). Every workspace that declares `format` is reached by `turbo format`; a workspace without one is skipped
@@ -98,14 +98,14 @@ silently. Root devDeps: knip 6.51.0, prettier ^3.10.2, prettier-plugin-astro ^1.
 
 ## Workspaces and lifecycle scripts
 
-- Workspace globs (root `package.json` `workspaces`): `packages/*`, `apps/*`, `dit/packages/wasm`; one `bun.lock` at the root; the
-  isolated linker (`node_modules/.bun/` store, per-workspace symlinks into it).
+- Workspace globs (root `package.json` `workspaces`): `packages/*`, `apps/*`; one `bun.lock` at the root; the
+  isolated linker (`node_modules/.bun/` store, per-workspace symlinks into it). `@backshelf/dit-wasm` is installed from `backshelf/dit`'s GitHub release tarball pinned to the same tag as root `Cargo.toml` (verified by `bun run check:dit-pin`).
 - `trustedDependencies` (root `package.json`): esbuild — the only third-party package
   whose postinstall Bun runs. wordpos is not among them, which is why `apps/server`'s own `postinstall`
   builds its WordNet index (see `docs/agents/testing.md`).
 - `bun install --frozen-lockfile` accepts a checkout with a workspace missing (it notes the skip) as long as no
   remaining workspace depends on it; the Dockerfile relies on that to leave `apps/desktop` out.
-- `apps/desktop` is a Bun workspace (`desktop`) whose Tauri Rust shell (`src-tauri/`) shares the root Cargo workspace (`Cargo.toml`, alongside `crates/dit-projammr`, with `[workspace.dependencies]` pointing into `dit/crates/*`). Its `build` is `vite build && bun run typecheck` and never compiles Tauri, so the
+- `apps/desktop` is a Bun workspace (`desktop`) whose Tauri Rust shell (`src-tauri/`) shares the root Cargo workspace (`Cargo.toml`, alongside `crates/dit-projammr`, with `[workspace.dependencies]` pinned to `backshelf/dit` by release tag). Its `build` is `vite build && bun run typecheck` and never compiles Tauri, so the
   ubuntu jobs and the Docker image never need webkit; `dev`, `package` and `lint:rust` run Tauri or clippy over it. Root `bun run dev` (`turbo dev`) starts `tauri dev` for it. Root `Cargo.toml` and `Cargo.lock` carry the product version (`version:sync`).
 - Root `.npmrc` is **empty** (0 bytes).
 
@@ -113,8 +113,7 @@ silently. Root devDeps: knip 6.51.0, prettier ^3.10.2, prettier-plugin-astro ^1.
 
 Projammr is AGPL-3.0-only: the text is the root `LICENSE`, declared as `"license": "AGPL-3.0-only"` in the root,
 `apps/*`, `crates/dit-projammr`, `extensions/ableton`, and Projammr `packages/*` manifests (including `packages/dsp/rust/Cargo.toml`).
-Top-level `dit/` (`@backshelf/dit-wasm` in `dit/packages/wasm`, its 8 Cargo workspace crates, and its Ableton Live control-surface script) is
-Apache-2.0, with its own `dit/LICENSE` and `dit/NOTICE` (enforced by `bun run check:dit-boundary`). A new Projammr workspace's `package.json`
+Generic `dit` crates and `@backshelf/dit-wasm` live in the external Apache-2.0 [`backshelf/dit`](https://github.com/backshelf/dit) repository and are pinned by release tag (verified by `bun run check:dit-pin`). A new Projammr workspace's `package.json`
 carries `"license": "AGPL-3.0-only"`. `THIRD_PARTY_NOTICES.md` holds the notices for bundled data, binaries and
 fonts. The licences of every third-party package in the desktop app's bundle are listed in the app's own notices.
 
@@ -203,10 +202,10 @@ as `scripts/run-gates.ts` (cross-platform queued local gate runner, with `script
 9. `bun run <script> -- --flag` strips the `--`, so a turbo-wrapped script receives the flag itself and rejects it.
    To reach the per-workspace tool, run turbo directly (`bunx turbo lint -- --max-warnings 0`) or add a root
    script that does (`lint:ci`).
-10. `packages/dsp` and `dit/packages/wasm` (`@backshelf/dit-wasm`) are the two workspaces with a WASM `build` script and turbo `outputs` (`pkg/**`). Their
-    `pkg/*.wasm` binaries are never committed, so anything that runs their code outside turbo builds them first (the server
-    suite, a fresh worktree), and every Dockerfile stage that copies either package's source also copies `/pkg`
-    from `build-dsp` / `build-dit`. `rust-toolchain.toml` pins an exact patch release (`1.97.1`): rustup matches toolchains by
+10. `packages/dsp` is the workspace with a WASM `build` script and turbo `outputs` (`pkg/**`). Its
+    `pkg/dsp.wasm` binary is never committed, so anything that runs its code outside turbo builds it first (the server
+    suite, a fresh worktree), and every Dockerfile stage that copies `packages/dsp` source also copies `/pkg`
+    from `build-dsp` (`@backshelf/dit-wasm` ships prebuilt in its release tarball installed by `bun install`). `rust-toolchain.toml` pins an exact patch release (`1.97.1`): rustup matches toolchains by
     name, and the official Rust image names its toolchain `1.97.1`, so a `1.97` channel would download a second
     toolchain inside `rust:1.97.1-slim-trixie`. `wasm-opt` 116 refuses Rust's output unless run with
     `--enable-bulk-memory` (plus `simd`, `nontrapping-float-to-int`, `sign-ext`, `mutable-globals`,

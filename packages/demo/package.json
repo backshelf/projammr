@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@workspace/api": "workspace:*",
-    "@backshelf/dit-wasm": "workspace:*"
+    "@backshelf/dit-wasm": "https://github.com/backshelf/dit/releases/download/v0.1.0/dit-wasm-0.1.0.tgz"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

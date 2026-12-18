@@ -26,7 +26,7 @@
     "@mjackson/multipart-parser": "^0.10.1",
     "@modelcontextprotocol/server": "^2.4.0",
     "@scalar/hono-api-reference": "^0.12.29",
-    "@backshelf/dit-wasm": "workspace:*",
+    "@backshelf/dit-wasm": "https://github.com/backshelf/dit/releases/download/v0.1.0/dit-wasm-0.1.0.tgz",
     "@workspace/dsp": "workspace:*",
     "@workspace/media": "workspace:*",
     "@workspace/security-headers": "workspace:*",

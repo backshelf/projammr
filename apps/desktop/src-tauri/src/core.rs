@@ -1073,7 +1073,7 @@ mod tests {
 
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project"
+        "/../../../fixtures/ableton/Contract Fixtures Project"
     );
 
     /// `DaemonEvent::Launched` arrives only after the daemon has launched and caught up every repo in its list:

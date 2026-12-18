@@ -24,17 +24,11 @@ const cargoToml = (version: string) =>
 const cargoLock = (version: string) =>
   `[[package]]\nname = "rubato"\nversion = "1.0.0"\n\n[[package]]\nname = "projammr_dsp"\nversion = "${version}"\ndependencies = [\n "rubato",\n]\n`;
 
-const ditToml = (version: string) =>
-  `[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "${version}"\nedition = "2024"\n\n[workspace.dependencies]\nclap = { version = "0.0.0", features = ["derive"] }\nhex = "0.0.0"\n\n[profile.release]\nlto = true\n`;
-
 const rootWorkspaceToml = (version: string) =>
-  `[workspace]\nresolver = "3"\nmembers = ["crates/dit-projammr", "apps/desktop/src-tauri"]\n\n[workspace.package]\nversion = "${version}"\nedition = "2024"\n\n[workspace.dependencies]\ndit-core = { path = "dit/crates/dit-core" }\n`;
+  `[workspace]\nresolver = "3"\nmembers = ["crates/dit-projammr", "apps/desktop/src-tauri"]\n\n[workspace.package]\nversion = "${version}"\nedition = "2024"\n\n[workspace.dependencies]\ndit-core = { git = "https://github.com/backshelf/dit.git", tag = "v0.1.0" }\n`;
 
 const rootWorkspaceLock = (version: string) =>
-  `[[package]]\nname = "projammr-desktop"\nversion = "${version}"\ndependencies = [\n "dit-core",\n "dit-projammr",\n "tauri",\n]\n\n[[package]]\nname = "dit-projammr"\nversion = "${version}"\n\n[[package]]\nname = "dit-core"\nversion = "${version}"\n\n[[package]]\nname = "tauri"\nversion = "2.12.4"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "abc"\n`;
-
-const ditLock = (version: string) =>
-  `[[package]]\nname = "dit-cli"\nversion = "${version}"\ndependencies = [\n "dit-core",\n]\n\n[[package]]\nname = "dit-core"\nversion = "${version}"\n\n[[package]]\nname = "hex"\nversion = "0.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "abc"\n`;
+  `[[package]]\nname = "projammr-desktop"\nversion = "${version}"\ndependencies = [\n "dit-core",\n "dit-projammr",\n "tauri",\n]\n\n[[package]]\nname = "dit-projammr"\nversion = "${version}"\n\n[[package]]\nname = "dit-core"\nversion = "0.1.0"\nsource = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#abc"\n\n[[package]]\nname = "tauri"\nversion = "2.12.4"\nsource = "registry+https://github.com/backshelf/crates.io-index"\nchecksum = "abc"\n`;
 
 const bunLock = (a: string, b: string) =>
   `{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": {\n      "name": "root",\n    },\n    "packages/a": {\n      "name": "a",\n      "version": "${a}",\n      "dependencies": {\n        "x": "1.0.0",\n      },\n    },\n    "apps/b": {\n      "name": "b",\n      "version": "${b}",\n    },\n  },\n  "packages": {\n    "a": ["a@workspace:packages/a"],\n    "x": ["x@1.0.0", "", {}, "sha"],\n  },\n}\n`;
@@ -60,8 +54,6 @@ beforeEach(() => {
   write("packages/dsp/package.json", manifest("dsp", "0.0.0"));
   write("packages/dsp/rust/Cargo.toml", cargoToml("0.0.0"));
   write("packages/dsp/rust/Cargo.lock", cargoLock("0.0.0"));
-  write("dit/Cargo.toml", ditToml("0.0.0"));
-  write("dit/Cargo.lock", ditLock("0.0.0"));
   write("Cargo.toml", rootWorkspaceToml("0.0.0"));
   write("Cargo.lock", rootWorkspaceLock("0.0.0"));
   write("bun.lock", bunLock("0.0.1", "1.0.0"));
@@ -70,13 +62,11 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("syncVersion", () => {
-  test("syncs every workspace manifest, Cargo.toml, Cargo.lock, and bun.lock without altering root or registry deps", () => {
+  test("syncs every workspace manifest, Cargo.toml, Cargo.lock, and bun.lock without altering root, git, or registry deps", () => {
     const rootBefore = read("package.json");
     const changed = syncVersion(root);
-    expect(changed).toHaveLength(10);
+    expect(changed).toHaveLength(8);
     expect(read("package.json")).toBe(rootBefore);
-    expect(read("dit/Cargo.toml")).toBe(ditToml("0.9.0"));
-    expect(read("dit/Cargo.lock")).toBe(ditLock("0.9.0"));
     expect(read("Cargo.toml")).toBe(rootWorkspaceToml("0.9.0"));
     expect(read("Cargo.lock")).toBe(rootWorkspaceLock("0.9.0"));
     expect(read("bun.lock")).toBe(bunLock("0.9.0", "0.9.0"));
@@ -101,14 +91,16 @@ describe("syncVersion", () => {
   });
 
   test("handles CRLF line endings and Windows backslash workspace paths", () => {
-    expect(setCargoWorkspaceVersion(toCrlf(ditToml("0.0.0")), "0.9.0")).toBe(
-      toCrlf(ditToml("0.9.0"))
-    );
     expect(
-      setCargoLockVersions(toCrlf(ditLock("0.0.0")), "0.9.0", (name) =>
-        name.startsWith("dit-")
+      setCargoWorkspaceVersion(toCrlf(rootWorkspaceToml("0.0.0")), "0.9.0")
+    ).toBe(toCrlf(rootWorkspaceToml("0.9.0")));
+    expect(
+      setCargoLockVersions(
+        toCrlf(rootWorkspaceLock("0.0.0")),
+        "0.9.0",
+        (name) => name === "projammr-desktop" || name === "dit-projammr"
       )
-    ).toBe(toCrlf(ditLock("0.9.0")));
+    ).toBe(toCrlf(rootWorkspaceLock("0.9.0")));
     expect(
       setBunLockVersions(toCrlf(bunLock("0.0.1", "1.0.0")), "0.9.0", [
         "packages\\a",

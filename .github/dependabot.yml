@@ -20,15 +20,6 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: cargo
-    directory: /dit
-    schedule:
-      interval: monthly
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
-  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: monthly

@@ -20,7 +20,8 @@ runs the full static, build, unit, desktop Rust and live integration CI suite on
 | `bun run format`                 | Formats everything with Prettier (and sorts Tailwind classes) and `cargo fmt`                  |
 | `bun run knip`                   | Unused files, exports, types and dependencies across workspaces (run after `typecheck`)        |
 | `bun run version:check`          | Every workspace manifest, Rust crate and lockfile carries the root `package.json` version      |
-| `bun run test`                   | Every test suite except the API's (includes `cargo test` in `packages/dsp` and `dit/`) |
+| `bun run check:dit-pin`          | Every `backshelf/dit` Cargo tag, `@backshelf/dit-wasm` tarball URL, and CI pin agrees          |
+| `bun run test`                   | Every test suite except the API's (includes `cargo test` in `packages/dsp`)                    |
 | `cd apps/server && bun run test` | The API's suite, which needs a database                                                        |
 | `bun run build`                  | Builds every workspace: the WASM crates first, then the API types, then the apps               |
 | `bun run audit`                  | `bun audit` for known vulnerabilities at the `high` level                                      |
@@ -74,9 +75,9 @@ and Linux Projammr Desktop installers (`desktop-package.yml`).
 
 | Job            | When                        | What it runs                                                                                                                    |
 | -------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `test-build`   | PRs, `master` & releases    | `bun run build`, `bun run test:ci`, Ableton Python script & extension tests, server suite on PostgreSQL 17, live `dit`↔`server` |
+| `test-build`   | PRs, `master` & releases    | `bun run build`, `bun run test:ci`, Ableton extension tests, server suite on PostgreSQL 17, live `dit`↔`server` & `dit-conformance` |
 | `desktop-rust` | PRs, `master` & releases    | `apps/desktop` panel build plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` on the root Cargo workspace (`dit-projammr` + `apps/desktop/src-tauri`) |
-| `lint`         | PRs, `master` & releases    | `bun run lint:ci` (`--max-warnings 0`) and `bun run version:check`                                                              |
+| `lint`         | PRs, `master` & releases    | `bun run lint:ci` (`--max-warnings 0`), `bun run version:check`, and `bun run check:dit-pin`                                    |
 | `format`       | PRs, `master` & releases    | `bun run format`, then fails if any file changed                                                                                |
 | `typecheck`    | PRs, `master` & releases    | `bun run typecheck`, `packages/api/src/enums.ts` drift check, and `bun run knip`                                                |
 | `audit`        | PRs, `master` & releases    | `bun run audit`                                                                                                                 |

@@ -3,8 +3,8 @@
 # Two images from one build graph: `api` (the Hono API on Bun, with ffmpeg,
 # migrating before it listens) and `web` (the Next.js standalone server on
 # Bun). Both grow from the same dependency stage and take @workspace/dsp's
-# WebAssembly module from `build-dsp`; `api` alone also takes @backshelf/dit-wasm's
-# from `build-dit`;
+# WebAssembly module from `build-dsp` (`@backshelf/dit-wasm` ships prebuilt in
+# its release tarball installed by `bun install`);
 # docker-compose.build.yml picks the target per service when building from
 # source (docker-compose.yml alone runs the published images).
 
@@ -25,9 +25,8 @@ LABEL org.opencontainers.image.source="https://github.com/backshelf/projammr" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # ---- Rust → WebAssembly base ------------------------------------------------
-# Shared toolchain stage for the WebAssembly crates (`build-dsp` and
-# `build-dit`), so binaryen and Bun are installed once and neither the Bun
-# stages nor the runtime images carry a Rust toolchain.
+# Toolchain stage for `@workspace/dsp`, so neither the Bun stages nor the
+# runtime images carry a Rust toolchain or binaryen.
 FROM rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS rust-wasm
 # binaryen publishes version_116 for x86_64 Linux only, so an arm64 build takes
 # trixie's binaryen package instead: a later wasm-opt that accepts the same
@@ -61,23 +60,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/packages/dsp/rust/target \
     bun scripts/build.ts && cp -r pkg /pkg
 
-# ---- dit (Rust → WebAssembly) ------------------------------------------------
-# `dit/` is a self-contained Cargo workspace, so every member's manifest is
-# copied (`dit/crates`) for the workspace to resolve, even though only dit-wasm
-# is built.
-FROM rust-wasm AS build-dit
-WORKDIR /app/dit
-COPY dit/rust-toolchain.toml ./
-RUN rustup toolchain install --no-self-update
-COPY dit/Cargo.toml dit/Cargo.lock ./
-COPY dit/crates ./crates
-COPY dit/packages/wasm/package.json packages/wasm/
-COPY dit/packages/wasm/scripts packages/wasm/scripts
-WORKDIR /app/dit/packages/wasm
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/dit/target \
-    bun scripts/build-wasm.ts && cp -r pkg /pkg
-
 # ---- Dependencies -----------------------------------------------------------
 # Manifests alone, so this layer is reused whenever source changes but the
 # dependency set does not. Lifecycle scripts are skipped altogether —
@@ -87,7 +69,6 @@ COPY package.json bun.lock ./
 COPY apps/client/package.json apps/client/
 COPY apps/server/package.json apps/server/
 COPY packages/api/package.json packages/api/
-COPY dit/packages/wasm/package.json dit/packages/wasm/
 COPY packages/dsp/package.json packages/dsp/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/media/package.json packages/media/
@@ -122,7 +103,6 @@ COPY packages/api packages/api
 COPY packages/dsp/package.json packages/dsp/package.json
 COPY packages/dsp/src packages/dsp/src
 COPY --from=build-dsp /pkg packages/dsp/pkg
-COPY dit/packages/wasm/src dit/packages/wasm/src
 COPY packages/media packages/media
 COPY packages/security-headers packages/security-headers
 COPY packages/session-diff packages/session-diff
@@ -183,7 +163,6 @@ FROM base AS prod-deps
 COPY package.json bun.lock ./
 COPY apps/server/package.json apps/server/
 COPY apps/server/scripts/ensure-wordnet-index.mjs apps/server/scripts/
-COPY dit/packages/wasm/package.json dit/packages/wasm/
 COPY packages/dsp/package.json packages/dsp/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/media/package.json packages/media/
@@ -243,11 +222,6 @@ COPY --from=prod-deps --chown=bun:bun /app/apps/server/node_modules ./node_modul
 COPY --chown=bun:bun packages/dsp/package.json /app/packages/dsp/package.json
 COPY --chown=bun:bun packages/dsp/src /app/packages/dsp/src
 COPY --from=build-dsp --chown=bun:bun /pkg /app/packages/dsp/pkg
-# `@backshelf/dit-wasm` is the same: its source, and pkg/dit.wasm from `build-dit`.
-# Its Rust workspace and scripts stay out of the image.
-COPY --chown=bun:bun dit/packages/wasm/package.json /app/dit/packages/wasm/package.json
-COPY --chown=bun:bun dit/packages/wasm/src /app/dit/packages/wasm/src
-COPY --from=build-dit --chown=bun:bun /pkg /app/dit/packages/wasm/pkg
 COPY --chown=bun:bun packages/media /app/packages/media
 COPY --chown=bun:bun packages/security-headers /app/packages/security-headers
 COPY --chown=bun:bun packages/session-diff /app/packages/session-diff

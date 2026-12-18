@@ -3,9 +3,9 @@ name: CI
 # Every pull request, push to `master`, and `release.yml` (`workflow_call`) run
 # executes all static gates (`lint`, `format`, `typecheck`, `audit`), the
 # monorepo build and test suites (`test-build`, including Ableton extension,
-# Ableton Python Remote Script, and live `dit`-to-`server` integration tests),
-# and Projammr's root Cargo workspace checks (`desktop-rust`: `dit-projammr` +
-# `apps/desktop`).
+# live `dit`-to-`server` integration, and `dit-conformance` hub protocol
+# conformance against `backshelf/dit` at `DIT_TAG`), and Projammr's root Cargo
+# workspace checks (`desktop-rust`: `dit-projammr` + `apps/desktop`).
 on:
   push:
     branches: [master]
@@ -20,6 +20,11 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # Must match the `backshelf/dit` tag in root `Cargo.toml` and `@backshelf/dit-wasm`
+  # release tarball URLs (verified by `bun run check:dit-pin`).
+  DIT_TAG: v0.1.0
 
 jobs:
   test-build:
@@ -52,15 +57,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
-      # First, so the server suite below finds pkg/dsp.wasm and pkg/dit.wasm:
-      # it runs outside turbo and nothing else builds them.
+      # First, so the server suite below finds pkg/dsp.wasm: it runs outside
+      # turbo and nothing else builds it.
       - run: bun run build
       # One package at a time: every suite already runs `bun test --parallel`
       # across the runner's cores, and the Rust packages compile, so running
       # packages side by side starves the rest.
       - run: bun run test:ci
-      - name: Test Ableton Python Remote Script
-        run: python3 -m unittest discover -s dit/crates/dit-daw-ableton/script/tests -v
       - name: Typecheck and test Ableton extension
         run: |
           set -euo pipefail
@@ -85,7 +88,20 @@ jobs:
           MIGRATE_BACKUP: "0"
       - run: bun run test
         working-directory: apps/server
-      - name: Build dit CLI and run live dit-to-server integration test
+      - name: Cache pinned backshelf/dit binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: target/dit-bins/${{ env.DIT_TAG }}
+          key: dit-bins-${{ runner.os }}-${{ env.DIT_TAG }}
+      - name: Install pinned dit CLI and dit-conformance
+        run: |
+          set -euo pipefail
+          root="target/dit-bins/$DIT_TAG"
+          if [ ! -x "$root/bin/dit" ] || [ ! -x "$root/bin/dit-conformance" ]; then
+            cargo install --git https://github.com/backshelf/dit.git --tag "$DIT_TAG" --locked \
+              --root "$root" dit-cli dit-conformance
+          fi
+      - name: Build dit-projammr and run live dit-to-server integration test
         env:
           ADMIN_DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/postgres
           DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/projammr_dit_e2e
@@ -94,10 +110,9 @@ jobs:
           set -euo pipefail
           bun -e 'import { SQL } from "bun"; const sql = new SQL(process.env.ADMIN_DATABASE_URL!); await sql.unsafe("DROP DATABASE IF EXISTS projammr_dit_e2e WITH (FORCE)"); await sql.unsafe("CREATE DATABASE projammr_dit_e2e"); await sql.close();'
           (cd apps/server && bun run migrate)
-          cargo build --manifest-path dit/Cargo.toml --bin dit
           cargo build --manifest-path Cargo.toml --bin dit-projammr
-          DIT_BIN=dit/target/debug/dit DIT_PROJAMMR_BIN=target/debug/dit-projammr bun apps/e2e/src/dit-integration.ts
-      - name: Build dit-conformance and run hub protocol conformance suite
+          DIT_CLI_BIN="target/dit-bins/$DIT_TAG/bin/dit" DIT_PROJAMMR_BIN=target/debug/dit-projammr bun apps/e2e/src/dit-integration.ts
+      - name: Run hub protocol conformance suite (dit-conformance)
         env:
           ADMIN_DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/postgres
           DATABASE_URL: postgres://ci:${{ secrets.CI_DB_PASSWORD }}@localhost:5432/projammr_dit_conformance
@@ -106,8 +121,7 @@ jobs:
           set -euo pipefail
           bun -e 'import { SQL } from "bun"; const sql = new SQL(process.env.ADMIN_DATABASE_URL!); await sql.unsafe("DROP DATABASE IF EXISTS projammr_dit_conformance WITH (FORCE)"); await sql.unsafe("CREATE DATABASE projammr_dit_conformance"); await sql.close();'
           (cd apps/server && bun run migrate)
-          cargo build --manifest-path dit/Cargo.toml --bin dit-conformance
-          DIT_CONFORMANCE_BIN=dit/target/debug/dit-conformance bun apps/e2e/src/dit-conformance.ts
+          DIT_CONFORMANCE_BIN="target/dit-bins/$DIT_TAG/bin/dit-conformance" bun apps/e2e/src/dit-conformance.ts
 
   desktop-rust:
     runs-on: ubuntu-latest
@@ -163,8 +177,8 @@ jobs:
       - run: bun run lint:ci
       # Every workspace manifest and the Rust crates carry the root package.json's version.
       - run: bun run version:check
-      # Enforce self-containment and Apache-2.0 isolation of top-level `dit/`.
-      - run: bun run check:dit-boundary
+      # Verify every backshelf/dit Cargo, WASM tarball, and CI pin matches one tag.
+      - run: bun run check:dit-pin
 
   format:
     runs-on: ubuntu-latest

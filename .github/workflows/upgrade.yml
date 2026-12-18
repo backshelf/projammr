@@ -90,10 +90,6 @@ jobs:
       - name: Build @workspace/dsp
         if: steps.baseline.outputs.path
         run: bun run --filter @workspace/dsp build
-      # Likewise for pkg/dit.wasm.
-      - name: Build @backshelf/dit-wasm
-        if: steps.baseline.outputs.path
-        run: bun run --filter @backshelf/dit-wasm build
       - name: Smoke-test the upgraded database
         if: steps.baseline.outputs.path
         run: bun run test:smoke

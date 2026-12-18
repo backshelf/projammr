@@ -1,6 +1,8 @@
-//! Builds `dit` (from `dit/Cargo.toml`) and `dit-projammr` (from root `Cargo.toml`) where `bundle.externalBin` looks
-//! for them, then runs Tauri's own build step. Both sidecars are built here rather than by a script so `tauri dev`,
-//! `tauri build`, clippy, and tests all find them without extra setup steps.
+//! Obtains `dit` (pinned to the `backshelf/dit` tag in root `Cargo.toml`, or `DIT_CLI_BIN` when
+//! provided) and builds `dit-projammr` (from root `Cargo.toml`) where `bundle.externalBin` looks
+//! for them, then runs Tauri's own build step. Both sidecars are placed here rather than by a
+//! separate script so `tauri dev`, `tauri build`, clippy, and tests all find them without extra
+//! setup steps.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,7 +11,7 @@ use std::{env, fs};
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let repo_root = manifest.join("../../..");
-    let dit_root = repo_root.join("dit");
+    let root_manifest = repo_root.join("Cargo.toml");
     let target = env::var("TARGET").unwrap();
     let release = env::var("PROFILE").is_ok_and(|profile| profile == "release");
     let is_windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
@@ -20,17 +22,9 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| repo_root.join("target"));
 
-    let dit_bin = build_sidecar(
-        &dit_root.join("Cargo.toml"),
-        "dit-cli",
-        "dit",
-        &target_root.join("dit-cli"),
-        &target,
-        release,
-        exe_suffix,
-    );
+    let dit_bin = resolve_dit_cli(&root_manifest, &target_root, &target, release, exe_suffix);
     let projammr_bin = build_sidecar(
-        &repo_root.join("Cargo.toml"),
+        &root_manifest,
         "dit-projammr",
         "dit-projammr",
         &target_root.join("dit-projammr"),
@@ -50,30 +44,7 @@ fn main() {
         &binaries.join(format!("dit-projammr-{target}{exe_suffix}")),
     );
 
-    // Watch only the crates `dit-cli` and `dit-projammr` depend on so edits to unrelated workspace
-    // crates (`dit-wasm`) or test fixtures never retrigger the nested CLI builds.
-    for watched in [
-        "Cargo.toml",
-        "Cargo.lock",
-        "crates/dit-cli/Cargo.toml",
-        "crates/dit-cli/src",
-        "crates/dit-core/Cargo.toml",
-        "crates/dit-core/src",
-        "crates/dit-daemon/Cargo.toml",
-        "crates/dit-daemon/src",
-        "crates/dit-daw-ableton/Cargo.toml",
-        "crates/dit-daw-ableton/src",
-        "crates/dit-daw-ableton/script",
-        "crates/dit-daws/Cargo.toml",
-        "crates/dit-daws/src",
-        "crates/dit-ipc/Cargo.toml",
-        "crates/dit-ipc/src",
-    ] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            dit_root.join(watched).display()
-        );
-    }
+    println!("cargo:rerun-if-env-changed=DIT_CLI_BIN");
     for watched in [
         "Cargo.toml",
         "Cargo.lock",
@@ -86,6 +57,96 @@ fn main() {
         );
     }
     tauri_build::build();
+}
+
+/// Resolves the `dit` CLI binary: uses `DIT_CLI_BIN` when set, otherwise installs `dit-cli` from
+/// the `backshelf/dit` git URL and tag pinned in root `Cargo.toml` into a tag-keyed cache folder.
+fn resolve_dit_cli(
+    root_manifest: &Path,
+    target_root: &Path,
+    target: &str,
+    release: bool,
+    exe_suffix: &str,
+) -> PathBuf {
+    if let Some(override_bin) = env::var_os("DIT_CLI_BIN").filter(|value| !value.is_empty()) {
+        let path = PathBuf::from(override_bin);
+        assert!(
+            path.is_file(),
+            "DIT_CLI_BIN points to a missing file: {}",
+            path.display()
+        );
+        return path;
+    }
+
+    let (git_url, tag) = read_dit_cli_pin(root_manifest);
+    let profile = if release { "release" } else { "debug" };
+    let install_root = target_root.join(format!("dit-cli-{tag}-{target}-{profile}"));
+    let cached_bin = install_root.join("bin").join(format!("dit{exe_suffix}"));
+    if cached_bin.is_file() {
+        return cached_bin;
+    }
+
+    let mut cargo = Command::new(env::var("CARGO").unwrap());
+    cargo
+        .args([
+            "install", "--git", &git_url, "--tag", &tag, "--locked", "--target", target, "--bin",
+            "dit", "--root",
+        ])
+        .arg(&install_root);
+    if !release {
+        cargo.arg("--debug");
+    }
+    cargo.arg("dit-cli");
+
+    for (name, _) in env::vars() {
+        if name.starts_with("CARGO_") && !name.eq_ignore_ascii_case("CARGO_HOME") {
+            cargo.env_remove(name);
+        }
+    }
+    cargo.env("CARGO_TARGET_DIR", target_root.join("dit-cli-build"));
+
+    let status = cargo
+        .status()
+        .unwrap_or_else(|error| panic!("run cargo install for dit-cli@{tag}: {error}"));
+    assert!(
+        status.success(),
+        "installing dit-cli@{tag} from {git_url} failed: {status}"
+    );
+    assert!(
+        cached_bin.is_file(),
+        "expected dit binary at {} after cargo install",
+        cached_bin.display()
+    );
+    cached_bin
+}
+
+/// Extracts `(git, tag)` from the `dit-cli = { git = "...", tag = "..." }` entry in `Cargo.toml`.
+fn read_dit_cli_pin(root_manifest: &Path) -> (String, String) {
+    let text = fs::read_to_string(root_manifest)
+        .unwrap_or_else(|error| panic!("read {}: {error}", root_manifest.display()));
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("dit-cli") || !trimmed.contains('{') {
+            continue;
+        }
+        let git = extract_toml_field(trimmed, "git");
+        let tag = extract_toml_field(trimmed, "tag");
+        if let (Some(git), Some(tag)) = (git, tag) {
+            return (git, tag);
+        }
+    }
+    panic!(
+        "could not find `dit-cli = {{ git = \"...\", tag = \"...\" }}` in {}",
+        root_manifest.display()
+    );
+}
+
+fn extract_toml_field(line: &str, key: &str) -> Option<String> {
+    let needle = format!("{key} = \"");
+    let start = line.find(&needle)? + needle.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
 }
 
 /// Builds a sidecar binary from `manifest_path` in its own `target_dir` so this build script

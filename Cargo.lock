@@ -1080,7 +1080,8 @@ dependencies = [
 
 [[package]]
 name = "dit-cli"
-version = "1.0.0"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
 dependencies = [
  "clap",
  "dirs 7.0.0",
@@ -1094,7 +1095,8 @@ dependencies = [
 
 [[package]]
 name = "dit-core"
-version = "1.0.0"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
 dependencies = [
  "apple-native-keyring-store",
  "dirs 7.0.0",
@@ -1119,7 +1121,8 @@ dependencies = [
 
 [[package]]
 name = "dit-daemon"
-version = "1.0.0"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
 dependencies = [
  "clap",
  "core-foundation 0.10.1",
@@ -1138,7 +1141,8 @@ dependencies = [
 
 [[package]]
 name = "dit-daw-ableton"
-version = "1.0.0"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
 dependencies = [
  "dit-core",
  "hex",
@@ -1152,7 +1156,8 @@ dependencies = [
 
 [[package]]
 name = "dit-daws"
-version = "1.0.0"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
 dependencies = [
  "dit-core",
  "dit-daw-ableton",
@@ -1160,7 +1165,8 @@ dependencies = [
 
 [[package]]
 name = "dit-ipc"
-version = "1.0.0"
+version = "0.1.0"
+source = "git+https://github.com/backshelf/dit.git?tag=v0.1.0#7d6884207013869ceed0eede48078019717e776d"
 dependencies = [
  "dirs 7.0.0",
  "serde",

@@ -5,7 +5,6 @@ members = [
     "apps/desktop/src-tauri",
 ]
 exclude = [
-    "dit",
     "packages/dsp/rust",
 ]
 
@@ -15,13 +14,13 @@ edition = "2024"
 license = "AGPL-3.0-only"
 
 [workspace.dependencies]
-# Generic dit crates (path deps during monorepo extraction; Wave 4 switches these to git tag).
-dit-cli = { path = "dit/crates/dit-cli" }
-dit-core = { path = "dit/crates/dit-core" }
-dit-daemon = { path = "dit/crates/dit-daemon" }
-dit-daw-ableton = { path = "dit/crates/dit-daw-ableton" }
-dit-daws = { path = "dit/crates/dit-daws" }
-dit-ipc = { path = "dit/crates/dit-ipc" }
+# Generic dit crates pinned to a backshelf/dit release tag (enforced by check:dit-pin).
+dit-cli = { git = "https://github.com/backshelf/dit.git", tag = "v0.1.0" }
+dit-core = { git = "https://github.com/backshelf/dit.git", tag = "v0.1.0" }
+dit-daemon = { git = "https://github.com/backshelf/dit.git", tag = "v0.1.0" }
+dit-daw-ableton = { git = "https://github.com/backshelf/dit.git", tag = "v0.1.0" }
+dit-daws = { git = "https://github.com/backshelf/dit.git", tag = "v0.1.0" }
+dit-ipc = { git = "https://github.com/backshelf/dit.git", tag = "v0.1.0" }
 
 # Projammr internal crates.
 dit-projammr = { path = "crates/dit-projammr" }

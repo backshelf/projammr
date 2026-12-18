@@ -1275,9 +1275,9 @@ max }`). Every decimal is re-rounded (`decimal`) because an `f32` rounded in Rus
 returns ms or `null`, `diffFeatures` returns `{ change, loudnessDelta, summary: { changedSeconds, changedShare,
 loudestChange }, fingerprintSimilarity }`. `Dsp` gained `withU8`/`readU8` beside `withF32`/`readF32`.
 
-## dit/packages/wasm (`@backshelf/dit-wasm`)
+## `@backshelf/dit-wasm` (external release tarball)
 
-Standalone Apache-2.0 Bun host for `dit.wasm` inside the self-contained `dit/` Rust workspace (`dit/Cargo.toml`, 8 generic crates under `dit/crates/`), with zero `@workspace/*` dependencies, exporting `.`, `./wasm`, and `./test-pack` (**ABI v4**: `parse`, `materialise`, `deepDiff`, and object-pack codecs) and its build into `pkg/`; see `dit.md`.
+Prebuilt Apache-2.0 Bun host for `dit.wasm` from [`backshelf/dit`](https://github.com/backshelf/dit) GitHub Releases (`dit-wasm-<version>.tgz`, pinned to the same release tag as root `Cargo.toml`, verified by `bun run check:dit-pin`), exporting `.`, `./wasm`, and `./test-pack` (**ABI v4**: `parse`, `materialise`, `deepDiff`, and object-pack codecs) with `pkg/dit.wasm` bundled inside the tarball; see `dit.md`.
 
 ## packages/demo (`@workspace/demo`)
 
@@ -1303,8 +1303,7 @@ copies the main env, so until `demo-env` runs the worktree holds the owner's rea
   repo: demo file → the owner's file in `--source-dir`, and per session the owner's `.als` plus text replacements
   for its track names and sample paths), copies each file's audio stream with ffmpeg (no re-encode, tags and
   embedded art dropped), and writes `sets/<session>.json`: the set parsed by dit itself (`loadDit().parse` of
-  `@backshelf/dit-wasm/wasm`, so `bun run --filter @backshelf/dit-wasm build` has to have made `pkg/dit.wasm`; only this
-  script loads it, never `seed`, `restore` or `bun test`), rebased onto the demo producer's home (each sample
+  `@backshelf/dit-wasm/wasm`; only this script loads it, never `seed`, `restore` or `bun test`), rebased onto the demo producer's home (each sample
   path), renamed, and checked that no replaced name survives. `spreadSamples` (`sample-spread.ts`) then gives the
   paths a `kind` by position (seven in ten `project`, two `library`, one `outside`) and a `status` (a `library`
   sample `unknown`; of the rest, every seventh from the fourth `missing`, at least two, the others `present`), so
@@ -1387,7 +1386,7 @@ resolve instantly, repoints `EventTarget` at the class happy-dom's nodes actuall
 **The version sync and the release script**, private, exports nothing; scripts `format`, `typecheck`, `lint`,
 `test`. The root `package.json` `version` is the product version. `src/sync-version.ts` resolves the root
 `workspaces` globs at run time and sets that version in every workspace manifest, in `packages/dsp/rust/Cargo.toml`
-in the `projammr_dsp` entry of `Cargo.lock`, in the `[workspace.package]` version of `dit/Cargo.toml` and root `Cargo.toml` (their `[workspace.dependencies]` versions are left alone; a manifest without the section throws), in every `dit-*` and `projammr-desktop` member entry of `dit/Cargo.lock` and root `Cargo.lock` (registry packages are left alone) and in each workspace's entry under `"workspaces"` in `bun.lock` (which
+in the `projammr_dsp` entry of `Cargo.lock`, in the `[workspace.package]` version of root `Cargo.toml` (its `[workspace.dependencies]` versions are left alone; a manifest without the section throws), in the `dit-projammr` and `projammr-desktop` member entries of root `Cargo.lock` (git and registry packages are left alone) and in each workspace's entry under `"workspaces"` in `bun.lock` (which
 `bun install` rewrites otherwise; its `"packages"` entries are never touched), replacing only the version value textually so Prettier's
 formatting survives; `syncVersion(root, { check })` takes the root as a parameter and returns the files that
 differed. `src/release.ts` holds the pure decisions (`parseReleaseVersion`, `hasUnreleasedSection`,

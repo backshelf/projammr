@@ -18,7 +18,7 @@ import type { HistoricSave } from "./session-history";
  * columns) say what the demo's set holds.
  */
 const FIXTURE = new URL(
-  "../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project/Arranged Set.als",
+  "../../../fixtures/ableton/Contract Fixtures Project/Arranged Set.als",
   import.meta.url
 );
 const LEAVES = 3;

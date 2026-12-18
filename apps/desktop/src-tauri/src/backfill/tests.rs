@@ -14,7 +14,7 @@ use crate::backfill::view::Step;
 
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project"
+    "/../../../fixtures/ableton/Contract Fixtures Project"
 );
 
 /// The hub the window asks, answering the reads Check makes from what the test says.

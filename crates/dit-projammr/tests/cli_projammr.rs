@@ -27,7 +27,7 @@ fn copy_fixture_project(root: &Path, name: &str, files: &[&str]) -> PathBuf {
     let dir = root.join(name);
     fs::create_dir_all(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dit/crates/dit-daw-ableton/fixtures")
+        .join("../../fixtures/ableton")
         .join(PROJECT);
     for file in files {
         fs::copy(source.join(file), dir.join(file)).unwrap();

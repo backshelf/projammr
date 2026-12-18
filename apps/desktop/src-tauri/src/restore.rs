@@ -163,7 +163,7 @@ mod tests {
 
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project"
+        "/../../../fixtures/ableton/Contract Fixtures Project"
     );
 
     /// A repo of one fixture set, bound to hub repo 3 on `instance`.

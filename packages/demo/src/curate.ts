@@ -3,8 +3,7 @@
  * catalogue names is copied out of the source directory into the demo audio
  * directory, audio stream only (ffmpeg, no re-encode), so tags and embedded
  * artwork stay behind. Each session's Ableton set is parsed with dit's own
- * parser (`@backshelf/dit-wasm/wasm`, so `bun run --filter @backshelf/dit-wasm build`
- * first), moved onto the demo producer's machine and given demo
+ * parser (`@backshelf/dit-wasm/wasm`), moved onto the demo producer's machine and given demo
  * names, and written as `sets/<session>.json` for the seed. Nothing in the
  * source directory is moved, renamed or deleted.
  *

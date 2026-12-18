@@ -150,7 +150,7 @@ mod tests {
 
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project"
+        "/../../../fixtures/ableton/Contract Fixtures Project"
     );
 
     /// A repo of the DAW fixtures in a temp folder, with a user config beside it that names no instance.

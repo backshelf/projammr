@@ -22,7 +22,7 @@ use dit_projammr::remote::SetTarget;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-const FIXTURES: &str = "../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project";
+const FIXTURES: &str = "../../fixtures/ableton/Contract Fixtures Project";
 
 /// The cli's surroundings: a config folder in a temp dir and a mock hub the connection goes to.
 struct Bench {

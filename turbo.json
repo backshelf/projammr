@@ -93,20 +93,6 @@
         "pkg/**"
       ]
     },
-    "@backshelf/dit-wasm#build": {
-      "inputs": [
-        "package.json",
-        "scripts/build-wasm.ts",
-        "../../rust-toolchain.toml",
-        "../../Cargo.toml",
-        "../../Cargo.lock",
-        "../../crates/**",
-        "!../../target/**"
-      ],
-      "outputs": [
-        "pkg/**"
-      ]
-    },
     "lint": {
       "dependsOn": [
         "^lint"
@@ -155,12 +141,6 @@
       ]
     },
     "@workspace/dsp#test": {
-      "cache": false,
-      "dependsOn": [
-        "build"
-      ]
-    },
-    "@backshelf/dit-wasm#test": {
       "cache": false,
       "dependsOn": [
         "build"

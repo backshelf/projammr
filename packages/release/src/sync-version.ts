@@ -2,7 +2,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const RUST_DIR = "packages/dsp/rust";
-const DIT_DIR = "dit";
 const CRATE_NAME = "projammr_dsp";
 
 /** The repository root, found from this file's location (`packages/release/src`). */
@@ -65,20 +64,15 @@ export function setCargoLockVersions(
   );
 }
 
-/** Sets the version of every `dit-*` crate in `dit/Cargo.lock`. */
-function setDitCargoLockVersions(text: string, version: string): string {
-  return setCargoLockVersions(text, version, (name) => name.startsWith("dit-"));
-}
-
 /**
- * Sets the version of every Projammr workspace crate and local `dit-*` path dependency in
- * the root `Cargo.lock` (`projammr-desktop`, `dit-projammr`, and `dit-*`).
+ * Sets the version of every Projammr workspace crate in the root `Cargo.lock`
+ * (`projammr-desktop` and `dit-projammr`), leaving external git/registry deps alone.
  */
 function setRootCargoLockVersions(text: string, version: string): string {
   return setCargoLockVersions(
     text,
     version,
-    (name) => name === "projammr-desktop" || name.startsWith("dit-")
+    (name) => name === "projammr-desktop" || name === "dit-projammr"
   );
 }
 
@@ -150,10 +144,7 @@ function managedFiles(
     ]),
     [`${RUST_DIR}/Cargo.toml`, setCargoTomlVersion],
     [`${RUST_DIR}/Cargo.lock`, setCargoLockVersion],
-    [`${DIT_DIR}/Cargo.toml`, setCargoWorkspaceVersion],
-    [`${DIT_DIR}/Cargo.lock`, setDitCargoLockVersions],
-    // Projammr's root Cargo workspace (`crates/dit-projammr` and `apps/desktop/src-tauri`,
-    // plus their local `dit-*` path dependencies).
+    // Projammr's root Cargo workspace (`crates/dit-projammr` and `apps/desktop/src-tauri`).
     ["Cargo.toml", setCargoWorkspaceVersion],
     ["Cargo.lock", setRootCargoLockVersions],
     ["bun.lock", (text, v) => setBunLockVersions(text, v, dirs)],

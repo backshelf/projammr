@@ -52,10 +52,9 @@ describe("next.config.ts turbopack rules", () => {
     const rules = Object.keys(nextConfig.turbopack?.rules ?? {});
 
     // Every workspace package with relative `.js` imports in `src/**/*.ts`
-    // (excluding Rust-only `dit`) must be covered so Turbopack resolves them.
+    // must be covered so Turbopack resolves them.
     const packagesWithRelativeJs: string[] = [];
     for (const pkg of readdirSync(packagesRoot)) {
-      if (pkg === "dit") continue;
       const srcDir = path.join(packagesRoot, pkg, "src");
       try {
         if (!statSync(srcDir).isDirectory()) continue;

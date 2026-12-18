@@ -71,7 +71,7 @@ fn fixture(instance: &str) -> (tempfile::TempDir, PathBuf, Config, PathBuf) {
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dit/crates/dit-daw-ableton/fixtures")
+        .join("../../fixtures/ableton")
         .join(PROJECT);
     fs::copy(source.join(SET), dir.join(SET)).unwrap();
     let repo = Repo::init(&dir, &Ableton).unwrap();

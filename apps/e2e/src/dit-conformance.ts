@@ -7,24 +7,25 @@
  * `dit-conformance` binary against the server.
  *
  * Usage:
- *   DIT_CONFORMANCE_BIN=dit/target/debug/dit-conformance bun apps/e2e/src/dit-conformance.ts
+ *   bun apps/e2e/src/dit-conformance.ts
  *
  * Environment:
  *   DIT_API_URL          Use an already running server instead of spawning apps/server.
- *   DIT_CONFORMANCE_BIN  Path to the compiled `dit-conformance` binary.
+ *   DIT_CONFORMANCE_BIN  Path to the compiled `dit-conformance` binary (defaults to
+ *                        installing the tag pinned in Cargo.toml into target/dit-bins/<tag>).
  *   DIT_CONFORMANCE_PORT Port to bind when spawning apps/server (default: 18089).
  */
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { resolveDitBinary } from "./dit-bin";
 
 const repoRoot = resolve(import.meta.dir, "../../..");
-const defaultBin = join(
-  repoRoot,
-  "dit/target/debug",
-  process.platform === "win32" ? "dit-conformance.exe" : "dit-conformance"
-);
-const conformanceBin = resolve(process.env.DIT_CONFORMANCE_BIN ?? defaultBin);
+const conformanceBin = await resolveDitBinary({
+  envVars: ["DIT_CONFORMANCE_BIN"],
+  packageName: "dit-conformance",
+  binName: "dit-conformance",
+});
 const spawnedPort = Number(process.env.DIT_CONFORMANCE_PORT ?? 18089);
 const externalApiUrl = process.env.DIT_API_URL?.replace(/\/$/, "");
 const apiUrl = externalApiUrl ?? `http://127.0.0.1:${spawnedPort}`;
@@ -141,12 +142,6 @@ async function mintBearerToken(owner: Session): Promise<string> {
     throw new Error("device token exchange returned empty access_token");
   }
   return accessToken;
-}
-
-if (!(await Bun.file(conformanceBin).exists())) {
-  throw new Error(
-    `dit-conformance binary not found at ${conformanceBin}; build it first with: cargo build --manifest-path dit/Cargo.toml --bin dit-conformance`
-  );
 }
 
 let serverProcess: ReturnType<typeof Bun.spawn> | null = null;

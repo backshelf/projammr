@@ -219,7 +219,7 @@ mod tests {
 
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project"
+        "/../../../fixtures/ableton/Contract Fixtures Project"
     );
 
     #[test]

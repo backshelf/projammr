@@ -1,8 +1,8 @@
 name: Set up the workspace
-description: Install Bun at the pinned version, the Rust toolchain and cache for the Rust workspaces (root, dit and dsp) and wasm-opt for @workspace/dsp and @backshelf/dit-wasm (unless `dsp` is "false"), restore the caches, and install dependencies.
+description: Install Bun at the pinned version, the Rust toolchain and cache for the Rust workspaces (root and dsp) and wasm-opt for @workspace/dsp (unless `dsp` is "false"), restore the caches, and install dependencies.
 inputs:
   dsp:
-    description: 'Install the Rust toolchain and its cache (for the root, dit and dsp workspaces) and wasm-opt. "false" skips all three, for a job that never builds the WebAssembly or runs off Linux.'
+    description: 'Install the Rust toolchain and its cache (for the root and dsp workspaces) and wasm-opt. "false" skips all three, for a job that never builds the WebAssembly or runs off Linux.'
     default: "true"
   wasm-opt:
     description: 'Install wasm-opt, a Linux x86_64 binary. "false" keeps the Rust toolchain and cache on jobs that never optimise WebAssembly (such as the desktop app builds). Ignored when `dsp` is "false" or off Linux.'
@@ -17,7 +17,7 @@ runs:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
         restore-keys: bun-${{ runner.os }}-
-    # The toolchain the Rust workspaces (root, dit, packages/dsp/rust) pin in
+    # The toolchain the Rust workspaces (root and packages/dsp/rust) pin in
     # their rust-toolchain.toml, so rustup finds it installed rather than
     # fetching it again.
     - if: inputs.dsp == 'true'
@@ -26,14 +26,13 @@ runs:
         toolchain: "1.97.1"
         targets: wasm32-unknown-unknown
         components: clippy, rustfmt
-    # The Rust workspaces: root (dit-projammr + apps/desktop), dit, and dsp.
+    # The Rust workspaces: root (dit-projammr + apps/desktop) and dsp.
     # After the toolchain: the cache key includes the rustc version.
     - if: inputs.dsp == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       with:
         workspaces: |
           .
-          dit
           packages/dsp/rust
     - name: Install wasm-opt
       if: inputs.dsp == 'true' && inputs.wasm-opt == 'true' && runner.os == 'Linux'

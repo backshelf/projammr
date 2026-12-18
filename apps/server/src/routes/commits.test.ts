@@ -27,8 +27,7 @@ const { owner, requireProject, request, expectAccess } = suite;
 
 const T0 = Date.UTC(2026, 5, 1);
 
-const FIXTURE_DIR =
-  "../../dit/crates/dit-daw-ableton/fixtures/Contract Fixtures Project";
+const FIXTURE_DIR = "../../fixtures/ableton/Contract Fixtures Project";
 
 /** The XML of a real set, as the bytes dit would have split into leaves. */
 const arrangedSetXml = new Uint8Array(

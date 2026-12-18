@@ -8,10 +8,11 @@ _Updated 2026-12-04._ Split from `docs/agents/monorepo.md`. See also `docs/agent
 it on a tag (it declares `workflow_call`; the caller passes `secrets: inherit` or the `CI_*` secrets arrive empty).
 Concurrency uses `ci-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}`
 so PR pushes cancel stale runs while pushes to `master` finish. Every run — pull requests, pushes to `master`, and
-releases — executes all six jobs: `test-build` (the build, every workspace suite, Ableton Python Remote Script
-`unittest`, Ableton extension non-SDK typecheck and unit tests, the server suite on Postgres 17, the live
-`dit`-to-`server` integration script `apps/e2e/src/dit-integration.ts`, and the live `dit-conformance` hub protocol
-conformance suite `apps/e2e/src/dit-conformance.ts`), `desktop-rust` (`apps/desktop` panel build,
+releases — executes all six jobs: `test-build` (the build, every workspace suite, Ableton extension non-SDK typecheck
+and unit tests, the server suite on Postgres 17, the live
+`dit`-to-`server` integration script `apps/e2e/src/dit-integration.ts` using `dit` installed from `backshelf/dit` at
+`DIT_TAG` + `dit-projammr` from root `Cargo.toml`, and the live `dit-conformance` hub protocol
+conformance suite `apps/e2e/src/dit-conformance.ts` using `dit-conformance` from `backshelf/dit` at `DIT_TAG`), `desktop-rust` (`apps/desktop` panel build,
 `cargo fmt --manifest-path Cargo.toml --all --check`, `cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings`, and `cargo test --manifest-path Cargo.toml --workspace` on Linux), `lint`, `format`,
 `typecheck` (including `enums.ts` drift and `knip`), and `audit`. All third-party actions across `.github/workflows/` and
 `.github/actions/` are pinned by full 40-character commit SHA with the tag/branch as a trailing comment. The images
@@ -22,11 +23,10 @@ are not built there; a Dockerfile or compose change is checked locally with
 restores the Bun cache, installs Rust 1.97.1 with the wasm32 target, clippy and rustfmt through
 `dtolnay/rust-toolchain` pinned to a `master` commit SHA (the `toolchain` input needs the `master` line), restores
 `Swatinem/rust-cache`
-for the Rust workspaces, `.` (root: `dit-projammr` + `apps/desktop`), `dit` and `packages/dsp/rust` (after the toolchain,
+for the Rust workspaces, `.` (root: `dit-projammr` + `apps/desktop`) and `packages/dsp/rust` (after the toolchain,
 because its key includes the rustc version), puts binaryen `version_116`'s `wasm-opt` on `PATH` unless the
 `wasm-opt` input is `"false"`, and runs `bun install --frozen-lockfile`).
-The workflow adds three root `package.json` scripts: `lint:ci`, `test:ci` and `audit`. Dependabot updates the dit
-workspace's crates monthly (`.github/dependabot.yml`).
+The workflow adds three root `package.json` scripts: `lint:ci`, `test:ci` and `audit`. Dependabot updates the root and dsp Cargo workspaces monthly (`.github/dependabot.yml`).
 
 `.github/workflows/images-edge.yml` runs via `workflow_run` only after `CI` finishes with `conclusion == 'success'` on
 a `master` push (and on `workflow_dispatch`), checking out the exact `head_sha` that passed CI, building `linux/amd64`
@@ -38,22 +38,22 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
   `eslint-plugin-only-warn` downgrades every rule to a warning locally, so this is the only place a lint
   finding fails anything. `@workspace/dsp`'s lint script runs `cargo clippy -- -D warnings` first, so clippy
   findings fail it too. Two more steps run here: `bun run version:check`, which fails when any workspace manifest or Rust
-  crate is not at the root `package.json`'s version, and `bun run check:dit-boundary`, which enforces `dit/` isolation and Apache-2.0 licensing.
+  crate is not at the root `package.json`'s version, and `bun run check:dit-pin`, which verifies every `backshelf/dit` Cargo tag, `@backshelf/dit-wasm` tarball URL, and CI `DIT_TAG` pin matches one release tag and no local `dit/` remains.
 - `format`: `bun run format` then `git diff --exit-code`. The gate is that running the real formatter changes
   nothing, rather than a separate `prettier --check` pass: `turbo format` only reaches workspaces that declare
   the script, so a check over a different file set would miss exactly the drift it is there to catch.
 - `test-build`: a `postgres:17` service container, `ffmpeg` installed directly (no
-  PPA), then `bun run build` (first, because it writes `pkg/dsp.wasm` and `pkg/dit.wasm`, which the server suite
+  PPA), then `bun run build` (first, because it writes `pkg/dsp.wasm`, which the server suite
   needs and, running outside turbo, cannot build for itself), `bun run test:ci` (every suite but the server's, one
   package at a time: each already runs `bun test --parallel` across the runner's cores and the Rust packages
-  compile, so side by side they starve each other), Ableton Python Remote Script `unittest`
-  (`dit/crates/dit-daw-ableton/script/tests`), Ableton extension non-SDK typecheck and tests
+  compile, so side by side they starve each other), Ableton extension non-SDK typecheck and tests
   (`extensions/ableton/src/`), the `static/{assets,images,analysis}` skeleton (`storeUpload`
-  writes with flag `wx` and never creates the directory), `bun run migrate`, the server's `bun run test`, and a live
-  `dit`-to-`server` integration check (`apps/e2e/src/dit-integration.ts` against a fresh `projammr_dit_e2e` database
-  with the compiled `dit` CLI binary), and the live `dit-conformance` hub protocol conformance suite
-  (`apps/e2e/src/dit-conformance.ts` against a fresh `projammr_dit_conformance` database with the compiled
-  `dit-conformance` binary). Needs
+  writes with flag `wx` and never creates the directory), `bun run migrate`, the server's `bun run test`, caching and
+  installing `dit` (`dit-cli`) and `dit-conformance` from `backshelf/dit` at `DIT_TAG` into `target/dit-bins/$DIT_TAG`,
+  a live `dit`-to-`server` integration check (`apps/e2e/src/dit-integration.ts` against a fresh `projammr_dit_e2e`
+  database with the pinned `dit` CLI + local `dit-projammr` binary), and the live `dit-conformance` hub protocol
+  conformance suite (`apps/e2e/src/dit-conformance.ts` against a fresh `projammr_dit_conformance` database with the
+  pinned `dit-conformance` binary). Needs
   `DATABASE_URL` (built from the DB password secret), `BETTER_AUTH_SECRET` and `NOTES_MASTER_KEY` (typegen imports
   the Hono app, whose env module throws without them, and turbo runs `server#typegen` ahead of the build).
 - `desktop-rust`: installs Linux Tauri system libraries on `ubuntu-latest`, runs `bun run typegen` and
@@ -76,7 +76,7 @@ migrates: a step finds the newest dump in `apps/server/src/db/baselines/` and ev
 its output, so with no dump committed the job prints that no baseline exists and passes; committing the first dump at
 the 1.0 tag is what turns it on. With one it restores the dump into a `postgres:17` service through `docker cp` and
 the container's own `pg_restore` (the runner's is 16 and refuses a dump written by 17), runs `bun run migrate` with
-`MIGRATE_BACKUP=0`, builds `@workspace/dsp` and `@backshelf/dit-wasm`, and runs `bun run test:smoke` in `apps/server`: eight files from the
+`MIGRATE_BACKUP=0`, builds `@workspace/dsp`, and runs `bun run test:smoke` in `apps/server`: eight files from the
 parallel half of the server suite (auth, `/me`, projects, collections, tracks, track audios, comments, sessions) that
 sign up and read and write the core entities over HTTP. Same secrets and `ffmpeg`/`static/` setup as `test-build`.
 
@@ -94,7 +94,7 @@ ends updates for every installed dit app**: the public half is baked into each i
 GitHub.
 
 `.github/dependabot.yml` watches the root `bun` ecosystem (covers every workspace through the one
-`bun.lock`), `cargo` for `/`, `/dit`, and `/packages/dsp/rust`, `docker` and
+`bun.lock`), `cargo` for `/` and `/packages/dsp/rust`, `docker` and
 `docker-compose` at `/`, and `github-actions`, all monthly.
 Minor/patch `bun` and `cargo` bumps group into one PR; every action update groups into one PR; major `bun` bumps
 open individually. `tauri*` and `@tauri-apps/*` ignore minor and major updates in both ecosystems: the crate and

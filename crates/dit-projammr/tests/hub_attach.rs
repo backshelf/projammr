@@ -106,7 +106,7 @@ fn the_app_signs_in_and_out_without_restarting_the_daemon() {
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dit/crates/dit-daw-ableton/fixtures")
+        .join("../../fixtures/ableton")
         .join(PROJECT);
     fs::copy(source.join(SET), dir.join(SET)).unwrap();
     let repo = Repo::init(&dir, &Ableton).unwrap();
@@ -187,7 +187,7 @@ fn a_held_repo_is_not_pushed_when_a_hub_is_attached_until_released() {
     let dir = root.join(PROJECT);
     fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dit/crates/dit-daw-ableton/fixtures")
+        .join("../../fixtures/ableton")
         .join(PROJECT);
     fs::copy(source.join(SET), dir.join(SET)).unwrap();
     let repo = Repo::init(&dir, &Ableton).unwrap();

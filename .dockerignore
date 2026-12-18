@@ -24,9 +24,6 @@ apps/server/deps
 # Local @workspace/dsp build output; the build-dsp stage produces its own.
 packages/dsp/pkg
 packages/dsp/rust/target
-# Same for @backshelf/dit-wasm; the build-dit stage produces its own.
-dit/packages/wasm/pkg
-dit/target
 target
 # Uploaded files belong in a volume, not the build context.
 apps/server/static
