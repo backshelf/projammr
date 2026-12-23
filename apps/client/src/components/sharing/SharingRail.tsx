@@ -1,8 +1,11 @@
 import { listSharelinks } from "@/actions/sharelinks";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { ShareLinkRows } from "@/components/sharing/ShareLinkRows";
+import { redirectIfUnauthorized } from "@/lib/loaded";
 import type { NewShareRequest } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Arrive } from "@workspace/ui/components/layout/arrive";
+import { RailLabel } from "@workspace/ui/components/layout/rail";
 
 /**
  * The contents of the rail's sharing block, on the track and collection pages
@@ -17,13 +20,22 @@ export async function SharingRail({
   entityId: number;
 }) {
   const result = await listSharelinks(entityType, entityId);
+  if (isActionError(result)) {
+    redirectIfUnauthorized(result);
+    return (
+      <Arrive>
+        <RailLabel>SHARING</RailLabel>
+        <ReadErrorState variant="compact" title="Couldn't load share links." />
+      </Arrive>
+    );
+  }
 
   return (
     <Arrive>
       <ShareLinkRows
         entityType={entityType}
         entityId={entityId}
-        links={isActionError(result) ? [] : result}
+        links={result}
       />
     </Arrive>
   );

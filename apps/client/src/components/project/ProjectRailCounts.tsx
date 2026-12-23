@@ -7,7 +7,11 @@ import {
   RailLabel,
 } from "@workspace/ui/components/layout/rail";
 import { pluralizeCount } from "@workspace/session-diff/format";
-import { ActionError, CollectionSummary, TracksPage } from "@workspace/api/api";
+import {
+  ActionError,
+  CollectionSummary,
+  ProjectCounts,
+} from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { ReactNode } from "react";
 
@@ -17,26 +21,26 @@ export async function ProjectRailCounts({
   cover,
   action,
   collectionsPromise,
-  trackCountPromise,
+  countsPromise,
 }: {
   projectId?: number;
   name: string;
   cover?: ReactNode;
   action?: ReactNode;
   collectionsPromise: Promise<CollectionSummary[] | ActionError>;
-  trackCountPromise: Promise<TracksPage | ActionError>;
+  countsPromise: Promise<ProjectCounts | ActionError>;
 }) {
-  const [collections, tracksPage] = await Promise.all([
+  const [collections, counts] = await Promise.all([
     collectionsPromise,
-    trackCountPromise,
+    countsPromise,
   ]);
 
-  if (isActionError(collections) && isActionError(tracksPage)) {
+  if (isActionError(collections) && isActionError(counts)) {
     return <RailIdentity title={name} cover={cover} action={action} />;
   }
 
   const collectionCount = isActionError(collections) ? 0 : collections.length;
-  const trackCount = isActionError(tracksPage) ? 0 : tracksPage.rowCount;
+  const trackCount = isActionError(counts) ? 0 : counts.activeTracks;
 
   return (
     <>

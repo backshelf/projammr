@@ -65,7 +65,7 @@ export function Frame({
         <h1 className="sr-only">Bring in projects</h1>
         <Steps current={step} />
       </header>
-      <div className="grid min-h-0 grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)]">
+      <main className="grid min-h-0 grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)]">
         <section
           aria-label="Folders"
           className="flex min-h-0 flex-col overflow-y-auto border-r border-rule"
@@ -79,7 +79,7 @@ export function Frame({
           <ErrorLine error={reported} />
           {detail}
         </section>
-      </div>
+      </main>
       <footer className="flex items-center gap-3 border-t border-rule px-4 py-2.5">
         <div className="min-w-0 flex-1 text-small text-pretty text-ink-soft">
           {line}

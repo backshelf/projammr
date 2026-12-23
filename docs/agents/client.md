@@ -1671,8 +1671,7 @@ How the table's capabilities meet, for anyone cutting into it:
 - **Shared slices.** A render-phase check prunes `rowSelection` to the ids the window still holds.
   `rowSelection` / `selectAllMatching` are written by the checkbox column, `clearSelection` (the bulk bar and row
   actions) and that prune. Every delete goes through one `useDeleteGate(deleteKind, runDelete)` (the root's
-  `deleteKind`: the entity kind for `EntityTable`, `"file"` for `AssetsTable`, absent for `ReposTable`, whose rows are
-  never deleted from it — a gate with no kind asks if a delete ever reached it), which opens the one
+  `deleteKind`: the entity kind for `EntityTable`, `"file"` for `AssetsTable` — a gate with no kind asks if a delete ever reached it), which opens the one
   `ConfirmDeleteDialog` or deletes at once when the feedback policy says that kind does not ask. The context's
   `requestDelete({ selection, label })` has three sources: a row action's delete (which targets the whole
   selection when the row is inside one), the bulk bar, and `useRequestRowDelete()` from a cell (`TableRowPlay`,
@@ -1828,10 +1827,7 @@ toasts). Create goes through `createEntity` (no fabricated rows). Track sub-rows
 sub-rows are tracks (`ListCollection["tracks"][number]` = `{id,title,image,priority}`, no artists). `TrackTags`/
 `Tag` (`StatusChip flag` + link + remove, "+" opens `LinkToDialog`), `LabelsCell` (badges + popover picker,
 `setEntityLabels`; an optional `listHref` makes each badge a link to that list filtered to its label — only the
-tracks list reads `label`). `ReposTable` (`components/tables/`; `DataTable` used directly, not `EntityTable`, because a repo is not an `EntityKind`; embedded —
-view state in React, no `urlState` or `serverPage` — composing `Grid` alone over `getCollectionRepos` / project repo rows; columns Name
-(`titleColumn` linking to `/project/:pid/repo/:id`, pinned by `tables.pinnedIdentityColumn`), Sets, Branches (`branchCount`), Last
-Push (relative time, hover date), Machine (the machine the repo was last pushed from: a `MachineLink` to its row in Settings → Devices when it is the viewer's own, plain text when it is another account's, "—" when the push named none); and Storage, the repo's set plus sample bytes (`storage.setBytes + sampleBytes`, shared savings are not part of it)).
+tracks list reads `label`).
 `AssetsTable` (settings Assets pane; composes the root with `Toolbar`, `Grid`, `Selection` and `Paging`, `enableSelection`,
 server-paged, the row menu and the bulk bar both deleting through `bulkDeleteAssets`) with `AssetRowActions`
 leading cell (play for audio, Download dialog, Details, queue, delete via `useRequestRowDelete`). Details opens
