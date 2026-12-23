@@ -98,9 +98,11 @@ describe("ProjectQuickstart", () => {
 describe("isProjectEmpty", () => {
   const emptyCounts = {
     collections: [],
-    tracks: { rowCount: 0 },
-    archivedTracks: { rowCount: 0 },
-    sessions: { rowCount: 0 },
+    counts: {
+      activeTracks: 0,
+      archivedTracks: 0,
+      activeSessions: 0,
+    },
   };
 
   it("returns true when collections, live tracks, archived tracks, and sessions are all zero", () => {
@@ -111,22 +113,29 @@ describe("isProjectEmpty", () => {
     expect(isProjectEmpty({ ...emptyCounts, collections: [{ id: 1 }] })).toBe(
       false
     );
-    expect(isProjectEmpty({ ...emptyCounts, tracks: { rowCount: 1 } })).toBe(
-      false
-    );
     expect(
-      isProjectEmpty({ ...emptyCounts, archivedTracks: { rowCount: 1 } })
+      isProjectEmpty({
+        ...emptyCounts,
+        counts: { ...emptyCounts.counts, activeTracks: 1 },
+      })
     ).toBe(false);
-    expect(isProjectEmpty({ ...emptyCounts, sessions: { rowCount: 1 } })).toBe(
-      false
-    );
+    expect(
+      isProjectEmpty({
+        ...emptyCounts,
+        counts: { ...emptyCounts.counts, archivedTracks: 1 },
+      })
+    ).toBe(false);
+    expect(
+      isProjectEmpty({
+        ...emptyCounts,
+        counts: { ...emptyCounts.counts, activeSessions: 1 },
+      })
+    ).toBe(false);
   });
 
   it("returns false when any count query returns an ActionError", () => {
     const err = { error: "Failed to fetch" };
     expect(isProjectEmpty({ ...emptyCounts, collections: err })).toBe(false);
-    expect(isProjectEmpty({ ...emptyCounts, tracks: err })).toBe(false);
-    expect(isProjectEmpty({ ...emptyCounts, archivedTracks: err })).toBe(false);
-    expect(isProjectEmpty({ ...emptyCounts, sessions: err })).toBe(false);
+    expect(isProjectEmpty({ ...emptyCounts, counts: err })).toBe(false);
   });
 });

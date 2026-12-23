@@ -1,12 +1,12 @@
 import { useState, type JSX } from "react";
 
 import type { BackfillFolder, BackfillView } from "../backfill-ipc";
-import { detectPlatform, PlatformProvider } from "../platform";
+import { detectPlatform, PlatformContext } from "../platform";
 import { useBackfillActions } from "./actions";
 import { Check } from "./check";
 import { Done } from "./done";
 import { Find } from "./find";
-import { ReportedProvider } from "./reported";
+import { ReportedContext } from "./reported";
 import { useBackfillKeys } from "./keys";
 import { announcement, stateKinds, tickedPaths } from "./model";
 import { Run } from "./run";
@@ -73,7 +73,7 @@ export function BackfillWindow({ view }: { view: BackfillView }): JSX.Element {
   );
 
   return (
-    <ReportedProvider value={reported ?? view.error}>
+    <ReportedContext value={reported ?? view.error}>
       {view.step === "find" && (
         <Find
           view={view}
@@ -88,7 +88,7 @@ export function BackfillWindow({ view }: { view: BackfillView }): JSX.Element {
       <p role="status" aria-live="polite" className="sr-only">
         {spoken}
       </p>
-    </ReportedProvider>
+    </ReportedContext>
   );
 }
 
@@ -107,8 +107,8 @@ export function BackfillRoot({
     );
   }
   return (
-    <PlatformProvider value={detectPlatform()}>
+    <PlatformContext value={detectPlatform()}>
       <BackfillWindow view={view} />
-    </PlatformProvider>
+    </PlatformContext>
   );
 }

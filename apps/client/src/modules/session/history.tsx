@@ -42,7 +42,8 @@ import { pluralizeCount } from "@workspace/session-diff/format";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import type { SaveMeta, SessionSave } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded, loadedInProject } from "@/lib/loaded";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
+import { loaded, loadedInProject, redirectIfUnauthorized } from "@/lib/loaded";
 import { roleSatisfies } from "@/lib/roles";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
@@ -142,6 +143,12 @@ export default async function SessionHistoryPage({
   const collection = collectionResult
     ? loadedInProject(collectionResult, projectId)
     : undefined;
+  if (isActionError(branchesResult)) redirectIfUnauthorized(branchesResult);
+  if (isActionError(savesResult)) redirectIfUnauthorized(savesResult);
+  if (isActionError(allCommitsResult)) redirectIfUnauthorized(allCommitsResult);
+  const branchesError = isActionError(branchesResult)
+    ? branchesResult.error
+    : null;
   const branches = isActionError(branchesResult) ? [] : branchesResult;
   const activeBranchName = resolveBranchName({
     requested: requestedBranch,
@@ -158,6 +165,7 @@ export default async function SessionHistoryPage({
           limit: commitLimit,
         })
       : initialCommitsResult;
+  if (isActionError(commitsResult)) redirectIfUnauthorized(commitsResult);
 
   const track = session.track ?? undefined;
   const savesError = isActionError(savesResult) ? savesResult.error : null;
@@ -349,20 +357,31 @@ export default async function SessionHistoryPage({
           />
         </div>
       )}
-      {showBranchGraph && (
-        <section style={artVarsFromArtwork(session.artwork)}>
-          <SectionHead count={branches.length || undefined}>
-            BRANCHES
-          </SectionHead>
-          <SessionBranchGraph
-            commits={allCommits}
-            branches={branches}
-            activeBranch={activeBranchName}
-            marked={marked}
-            historyHref={shownHref}
-            now={renderedAt}
+      {branchesError !== null ? (
+        <section>
+          <SectionHead>BRANCHES</SectionHead>
+          <ReadErrorState
+            variant="compact"
+            title="Couldn't load session branches."
+            detail="Retry when your connection stabilizes."
           />
         </section>
+      ) : (
+        showBranchGraph && (
+          <section style={artVarsFromArtwork(session.artwork)}>
+            <SectionHead count={branches.length || undefined}>
+              BRANCHES
+            </SectionHead>
+            <SessionBranchGraph
+              commits={allCommits}
+              branches={branches}
+              activeBranch={activeBranchName}
+              marked={marked}
+              historyHref={shownHref}
+              now={renderedAt}
+            />
+          </section>
+        )
       )}
       {toSave && toMeta && (
         // Lit by the session's own artwork, as the session page is, so the
@@ -398,9 +417,11 @@ export default async function SessionHistoryPage({
         <section>
           <SectionHead>LOG</SectionHead>
           {historyError != null ? (
-            <p role="alert" className="text-small text-danger">
-              Couldn&apos;t load session history: {historyError}
-            </p>
+            <ReadErrorState
+              variant="compact"
+              title="Couldn't load session history."
+              detail={historyError}
+            />
           ) : commits.length === 0 ? (
             <>
               <p className="mb-3 text-small text-ink-soft">

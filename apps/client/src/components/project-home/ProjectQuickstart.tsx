@@ -1,7 +1,7 @@
 import { AppLink } from "@/components/navigation/AppLink";
 import { settingsHref } from "@/lib/settings/href";
 import { hrefFromParsedRoute } from "@/lib/utils";
-import type { ActionError, Machine } from "@workspace/api/api";
+import type { ActionError, Machine, ProjectCounts } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { Row, RowMain, Rows } from "@workspace/ui/components/layout/rows";
@@ -16,29 +16,20 @@ const DEVICE_CONNECT_HREF = "/device";
  */
 export function isProjectEmpty({
   collections,
-  tracks,
-  archivedTracks,
-  sessions,
+  counts,
 }: {
   collections: readonly unknown[] | ActionError;
-  tracks: { rowCount: number } | ActionError;
-  archivedTracks: { rowCount: number } | ActionError;
-  sessions: { rowCount: number } | ActionError;
+  counts: ProjectCounts | ActionError;
 }): boolean {
-  if (
-    isActionError(collections) ||
-    isActionError(tracks) ||
-    isActionError(archivedTracks) ||
-    isActionError(sessions)
-  ) {
+  if (isActionError(collections) || isActionError(counts)) {
     return false;
   }
 
   return (
     collections.length === 0 &&
-    tracks.rowCount === 0 &&
-    archivedTracks.rowCount === 0 &&
-    sessions.rowCount === 0
+    counts.activeTracks === 0 &&
+    counts.archivedTracks === 0 &&
+    counts.activeSessions === 0
   );
 }
 

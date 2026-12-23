@@ -108,6 +108,30 @@ export function stepHz(
 export const Q_MIN = eq1Q.min;
 export const Q_MAX = eq1Q.max;
 
+/** A 15% Q step per key press, or 5% held fine — multiplicative like `stepHz`. */
+const Q_STEP_RATIO = 1.15;
+const Q_STEP_FINE_RATIO = 1.05;
+
+export function stepQ(
+  q: number,
+  direction: 1 | -1,
+  fine: boolean,
+  minQ = Q_MIN,
+  maxQ = Q_MAX
+): number {
+  const ratio = fine ? Q_STEP_FINE_RATIO : Q_STEP_RATIO;
+  const next = direction > 0 ? q * ratio : q / ratio;
+  const clamped = Math.min(maxQ, Math.max(minQ, next));
+  const rounded = Math.round(clamped * 100) / 100;
+  if (rounded === Math.round(q * 100) / 100) {
+    return Math.min(
+      maxQ,
+      Math.max(minQ, Math.round((q + direction * 0.01) * 100) / 100)
+    );
+  }
+  return rounded;
+}
+
 /** Reference gain gridlines drawn behind the EQ curve, in dB. */
 export const EQ_GRID_LEVELS = [-12, -6, 0, 6, 12] as const;
 

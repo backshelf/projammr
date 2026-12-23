@@ -1,10 +1,13 @@
 import { cn } from "@workspace/ui/lib/utils";
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { HomeProjectList } from "@/components/home/HomeProjectList";
 import { AppLink } from "@/components/navigation/AppLink";
+import { redirectIfUnauthorized } from "@/lib/loaded";
 import { cachedMyProjects } from "@/lib/server-data";
 import { NEW_PROJECT_HREF } from "@/lib/utils";
 import { Plus, SquaresFilled } from "@backshelf/icons";
+import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { PAGE } from "@workspace/ui/lib/shell";
@@ -16,7 +19,40 @@ export const metadata: Metadata = { title: "Projects" };
 
 /** The member's projects; `proxy.ts` sends a signed-out reader to `/` first. */
 export default async function Page() {
-  const projects = await cachedMyProjects();
+  const projectsResult = await cachedMyProjects();
+
+  if (isActionError(projectsResult)) {
+    redirectIfUnauthorized(projectsResult);
+
+    return (
+      <div className={"flex h-full min-h-0 flex-col"}>
+        <Suspense fallback={<TopStripFallback />}>
+          <TopStrip />
+        </Suspense>
+        <div className={"min-h-0 flex-1"}>
+          <ScrollRoot className={PAGE}>
+            <PageHead
+              title="Projects"
+              action={
+                <Button variant="ghost" asChild>
+                  <AppLink href={NEW_PROJECT_HREF}>
+                    <Plus />
+                    Create a project
+                  </AppLink>
+                </Button>
+              }
+            />
+            <ReadErrorState
+              title="Couldn't load your projects from the server."
+              detail="Your studio archive is safe. Retry when your connection stabilizes."
+            />
+          </ScrollRoot>
+        </div>
+      </div>
+    );
+  }
+
+  const projects = projectsResult;
 
   return (
     <div className={"flex h-full min-h-0 flex-col"}>
