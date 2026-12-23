@@ -408,7 +408,7 @@ export function ShareTargetClient({
               onChange={(event) =>
                 setProjectId(Number(event.target.value) || null)
               }
-              className="min-h-11 rounded-md border border-rule bg-paper px-3 text-body text-ink outline-none focus-visible:border-art"
+              className="min-h-11 rounded-md border border-rule bg-paper px-3 text-body text-ink outline-none focus-visible:border-art coarse:text-lead"
             >
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
@@ -443,7 +443,7 @@ export function ShareTargetClient({
                   onChange={(event) =>
                     setSelectedTrackId(Number(event.target.value) || null)
                   }
-                  className="min-h-11 rounded-md border border-rule bg-paper px-3 text-body text-ink outline-none focus-visible:border-art"
+                  className="min-h-11 rounded-md border border-rule bg-paper px-3 text-body text-ink outline-none focus-visible:border-art coarse:text-lead"
                 >
                   {tracks.map((track) => (
                     <option key={track.id} value={track.id}>
