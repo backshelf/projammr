@@ -48,6 +48,8 @@ let assetsRes: { rows: unknown[]; rowCount: number } | ActionError = {
   rowCount: 0,
 };
 let storageRes: ProjectStorage | ActionError = {
+  scopeKind: "project",
+  scopeId: "42",
   usedBytes: 0,
   limitBytes: null,
   repositoryBytes: 0,
@@ -68,7 +70,10 @@ mock.module("@/actions/relation-types", () => ({
 mock.module("@/actions/custom-fields", () => ({
   getCustomFields: async (_projectId: number, kind?: string) =>
     kind === "collection" ? collectionFieldsRes : trackFieldsRes,
+  createCustomField: mock(async () => ({})),
+  updateCustomField: mock(async () => ({})),
   reorderCustomFields: mock(async () => ({})),
+  deleteCustomField: mock(async () => ({ ok: true })),
 }));
 mock.module("@/actions/members", () => ({
   getProjectMembers: async () => membersRes,
@@ -193,7 +198,13 @@ beforeEach(() => {
   membersRes = [];
   invitesRes = [];
   assetsRes = { rows: [], rowCount: 0 };
-  storageRes = { usedBytes: 1024, limitBytes: null, repositoryBytes: 0 };
+  storageRes = {
+    scopeKind: "project",
+    scopeId: "42",
+    usedBytes: 1024,
+    limitBytes: null,
+    repositoryBytes: 0,
+  };
   refresh.mockClear();
 });
 
@@ -261,7 +272,16 @@ describe("Project Settings panes read error handling", () => {
         userId: "u1",
         role: "owner",
         createdAt: "2026-01-01T00:00:00Z",
-        user: { id: "u1", name: "Ada", image: null },
+        updatedAt: "2026-01-01T00:00:00Z",
+        user: {
+          id: "u1",
+          name: "Ada",
+          image: null,
+          emailVerified: true,
+          isAnonymous: false,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
       },
     ];
     invitesRes = serverError;
@@ -279,7 +299,13 @@ describe("Project Settings panes read error handling", () => {
 
   it("handles partial failures in AssetsPane without hiding loaded storage or sibling tools", async () => {
     assetsRes = serverError;
-    storageRes = { usedBytes: 2048, limitBytes: null, repositoryBytes: 0 };
+    storageRes = {
+      scopeKind: "project",
+      scopeId: "42",
+      usedBytes: 2048,
+      limitBytes: null,
+      repositoryBytes: 0,
+    };
 
     render(await AssetsPane.Content({ project, searchParams: {} }));
 
