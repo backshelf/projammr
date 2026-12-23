@@ -258,6 +258,9 @@ export type RepoRow = {
 /** A hub project a tracked folder can be added to. */
 export type HubProject = { id: number; name: string };
 
+/** Whether the hub projects for an adopt offer are still loading, loaded, or failed to load. */
+export type AdoptProjectsState = "loading" | "ready" | "failed";
+
 export type AdoptOffer = {
   folder: string;
   set: string;
@@ -267,10 +270,14 @@ export type AdoptOffer = {
   setCount: number;
   /** The sync service the folder sits in ("Dropbox", "iCloud Drive"), null when it is in none. */
   syncedBy: string | null;
-  /** The projects of the signed-in account; empty when none could be read. */
+  /** The projects of the signed-in account; empty while loading, when none exist, or after a fetch failure. */
   projects: HubProject[];
   /** The project last tracked into; null when none was, or it is gone. */
   projectId: number | null;
+  /** Explicit load status of `projects` from `/me/projects`. */
+  projectsState: AdoptProjectsState;
+  /** Why `/me/projects` failed when `projectsState` is `"failed"`; null otherwise. */
+  projectsError: string | null;
 };
 
 /** Where one set of an adopted folder stands: its first save is being recorded, or is recorded. */
@@ -613,6 +620,8 @@ export type Commands = {
   decline_folder: { args: { folder: string }; result: void };
   /** The menu's "Track a folder…": the adopt offer for a folder chosen with the folder picker, a declined one included. */
   track_folder: { args: { folder: string }; result: void };
+  /** Resets the active adopt offer's project list to `loading` and re-fetches `/me/projects`. */
+  refresh_offer_projects: { args: undefined; result: void };
   commit: { args: { set: string; message: string }; result: void };
   set_draft: { args: { set: string; message: string }; result: void };
   /** Asks the configured LLM to summarize the changes waiting on `set` into a single-line commit message. */

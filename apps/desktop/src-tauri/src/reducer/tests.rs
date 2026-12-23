@@ -7,8 +7,8 @@ use dit_projammr::daemon::renders::RenderState;
 
 use super::*;
 use crate::snapshot::{
-    AdoptOffer, AdoptingState, AuthState, HubProject, Permissions, PushPhase, PushProgress,
-    PushState, ScriptState,
+    AdoptOffer, AdoptProjectsState, AdoptingState, AuthState, HubProject, Permissions, PushPhase,
+    PushProgress, PushState, ScriptState,
 };
 
 /// A repo that answers with whatever the test last set: the set's readout, the repo's facts, the folder's.
@@ -459,6 +459,8 @@ fn an_adopt_offer_stands_until_its_folder_is_tracked_or_the_set_moves_away() {
             synced_by: Some("Dropbox".to_string()),
             projects: Vec::new(),
             project_id: None,
+            projects_state: AdoptProjectsState::Loading,
+            projects_error: None,
         })
     );
     reducer.apply(&DaemonEvent::RepoTracked {
@@ -496,6 +498,8 @@ fn the_projects_of_the_account_join_the_offer_and_the_last_one_chosen_stands_whi
     let offer = reducer.snapshot().adopt_offer.clone().unwrap();
     assert_eq!(offer.projects, [project(4, "Album"), project(7, "EP")]);
     assert_eq!(offer.project_id, Some(7));
+    assert_eq!(offer.projects_state, AdoptProjectsState::Ready);
+    assert_eq!(offer.projects_error, None);
 
     reducer.set_offer_projects(folder, vec![project(4, "Album")], Some(7));
     assert_eq!(
@@ -518,6 +522,61 @@ fn the_projects_of_the_account_join_the_offer_and_the_last_one_chosen_stands_whi
     reducer.clear_adopt_offer(folder);
     reducer.set_offer_projects(folder, vec![project(4, "Album")], None);
     assert_eq!(reducer.snapshot().adopt_offer, None);
+}
+
+#[test]
+fn adopt_offer_tracks_project_load_failures_and_resets_to_loading_on_refresh() {
+    let fake = Arc::new(Fake::default());
+    let mut reducer = reducer_with(&fake);
+    let folder = Path::new("/Music/new Project");
+    reducer.apply(&DaemonEvent::AdoptOffer {
+        folder: folder.to_path_buf(),
+        set: folder.join("new.als"),
+    });
+
+    let initial = reducer.snapshot().adopt_offer.clone().unwrap();
+    assert_eq!(initial.projects_state, AdoptProjectsState::Loading);
+    assert_eq!(initial.projects_error, None);
+
+    // A failure for another folder is ignored.
+    reducer.set_offer_projects_failed(
+        Path::new("/Music/other Project"),
+        "wrong folder".to_string(),
+    );
+    assert_eq!(
+        reducer
+            .snapshot()
+            .adopt_offer
+            .as_ref()
+            .unwrap()
+            .projects_state,
+        AdoptProjectsState::Loading
+    );
+
+    // A failure for the active folder records failed state and error message.
+    reducer.set_offer_projects_failed(folder, "hub timed out".to_string());
+    let failed = reducer.snapshot().adopt_offer.clone().unwrap();
+    assert_eq!(failed.projects_state, AdoptProjectsState::Failed);
+    assert_eq!(failed.projects_error.as_deref(), Some("hub timed out"));
+    assert!(failed.projects.is_empty());
+    assert_eq!(failed.project_id, None);
+
+    // Manual refresh resets state back to loading and clears the prior error.
+    assert_eq!(reducer.reset_offer_projects(), Some(folder.to_path_buf()));
+    let refreshing = reducer.snapshot().adopt_offer.clone().unwrap();
+    assert_eq!(refreshing.projects_state, AdoptProjectsState::Loading);
+    assert_eq!(refreshing.projects_error, None);
+
+    // Succeeding with zero projects transitions cleanly to ready.
+    reducer.set_offer_projects(folder, Vec::new(), None);
+    let empty = reducer.snapshot().adopt_offer.clone().unwrap();
+    assert_eq!(empty.projects_state, AdoptProjectsState::Ready);
+    assert_eq!(empty.projects_error, None);
+    assert!(empty.projects.is_empty());
+
+    // Refresh with no active offer returns None.
+    reducer.clear_adopt_offer(folder);
+    assert_eq!(reducer.reset_offer_projects(), None);
 }
 
 #[test]
