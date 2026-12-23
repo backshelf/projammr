@@ -5,14 +5,15 @@ import { z } from "zod";
 import { mapConcurrent } from "../../lib/concurrency.js";
 import {
   ensureVariantKey,
-  removeVariants,
   VARIANT_WIDTHS,
+  variantKeys,
 } from "../../lib/images.js";
 import { errorFields, log } from "../../lib/log.js";
 import { extractPalette } from "../../lib/palette.js";
 import {
   newStorageKey,
   removeStoredFile,
+  removeStoredFiles,
   storageExtension,
   storeBytes,
   storedFileExists,
@@ -202,8 +203,7 @@ export async function removeImage(
     ? await database.transaction((tx) => deleteRowAndUsage(tx))
     : await deleteRowAndUsage(database);
 
-  await removeStoredFile(result.assetPath);
-  await removeVariants(result.assetPath);
+  await removeStoredFiles([result.assetPath, ...variantKeys(result.assetPath)]);
 }
 
 /**
