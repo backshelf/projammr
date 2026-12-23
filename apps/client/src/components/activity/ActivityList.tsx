@@ -316,7 +316,7 @@ export function ActivityList({
               setVisibleCount(pageSize);
             }}
             aria-label="Filter activity"
-            className="h-7 rounded-(--radius) border border-rule bg-paper px-2 text-micro text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-small"
+            className="h-7 rounded-(--radius) border border-rule bg-paper px-2 text-micro text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-lead"
           >
             <option value="all">All activity ({rows.length})</option>
             {categories.map((category) => (
