@@ -41,7 +41,7 @@ import {
   newSessionRevisionSchema,
   saveSchema,
 } from "../schema/save-schemas.js";
-import { type Save, saves } from "../schema/saves.js";
+import { type Save, type SaveMeta, saves } from "../schema/saves.js";
 import { users } from "../schema/auth.js";
 import { type NewSession, epochDate, sessions } from "../schema/sessions.js";
 import { isUniqueViolation } from "../unique-violation.js";
@@ -207,9 +207,25 @@ type SessionBranch = z.infer<typeof sessionBranchSchema>;
 const valuesPerStatement = (fixedBinds: number) =>
   Math.max(1, bindParamLimit() - fixedBinds);
 
-/** Rows per `save_objects` insert, which binds two parameters a row. */
+/** Rows per `save_objects` or `save_sample_objects` insert, which binds two parameters a row. */
 const linkRowsPerStatement = () =>
   Math.max(1, Math.floor(bindParamLimit() / 2));
+
+/** Rows per batched scanner-claim `UPDATE ... FROM (VALUES ...)`, binding 11 parameters per row plus `branchId`. */
+const claimRowsPerStatement = () =>
+  Math.max(1, Math.floor((bindParamLimit() - 1) / 11));
+
+/** Rows per batched dit-save upsert, binding 15 columns per row plus 2 reserved binds. */
+const saveUpsertsPerStatement = () =>
+  Math.max(1, Math.floor((bindParamLimit() - 2) / 15));
+
+/** Rows per batched `commits` insert, binding 13 columns per row. */
+const commitsPerStatement = () =>
+  Math.max(1, Math.floor(bindParamLimit() / 13));
+
+/** Rows per batched commit parent-wiring `UPDATE ... FROM (VALUES ...)`, binding 3 parameters per row. */
+const commitParentUpdatesPerStatement = () =>
+  Math.max(1, Math.floor(bindParamLimit() / 3));
 
 /** Runs `query` over `values` in groups of `valuesPerStatement(fixedBinds)` and joins what it returns. */
 async function inChunks<V, R>(
@@ -253,96 +269,37 @@ function withSamples<M extends { samplePaths: string[] | null }>(
   };
 }
 
-/**
- * Writes one pushed save. A row the scanner recorded at the same file time
- * with no content is claimed: it takes the save's content columns and keeps its
- * id and source. Any other save is upserted by `(sessionId, hash)`, so a repeat
- * refreshes the metadata dit may have re-read, and never `contentState`; the
- * content columns of a row already stored stay as they are. On both paths a row
- * the scanner recorded keeps its `machineName`, and its `meta` unless that is
- * null; a row dit recorded takes dit's latest.
- */
-async function recordSave(
-  tx: Tx,
-  context: {
-    sessionId: number;
-    projectId: number;
-    branchId: number;
-    machine: PushMachine;
-  },
-  save: PushedSave,
-  atTime: Save | undefined
-) {
-  const { sessionId, projectId, branchId, machine } = context;
-  const machineId = attributedTo(machine, save.machineName);
-  const meta = withSamples(save.meta, save.samples);
-  const content = {
-    xmlHash: save.xmlHash,
-    tree: save.tree,
-    side: save.side,
-    raw: save.raw ?? null,
-    viewOnly: save.viewOnly,
-    unreadable: save.unreadable,
-    branchId,
-  };
+type ScannerClaim = {
+  id: number;
+  hash: string;
+  xmlHash: string | null;
+  tree: string | null;
+  side: string | null;
+  raw: string | null;
+  viewOnly: boolean;
+  unreadable: boolean;
+  machineName: string | null;
+  machineId: string | null;
+  meta: SaveMeta | null;
+};
 
-  if (atTime && atTime.hash != null && atTime.hash !== save.hash) {
-    throw new HTTPException(409, {
-      message: `Save ${atTime.hash} is already recorded at ${save.fileUpdatedAt.toISOString()}`,
-    });
-  }
-
-  if (atTime && atTime.hash == null) {
-    await tx
-      .update(saves)
-      .set({
-        ...content,
-        hash: save.hash,
-        machineName: atTime.machineName ?? save.machineName,
-        // The row keeps the name the scanner gave it, and so the attribution
-        // that name earns: none, unless it had no name and takes dit's.
-        machineId: atTime.machineName === null ? machineId : atTime.machineId,
-        meta: atTime.meta ? withSamples(atTime.meta, save.samples) : meta,
-      })
-      .where(eq(saves.id, atTime.id));
-    return;
-  }
-
-  const metadata = {
-    ...content,
-    machineName: save.machineName,
-    machineId,
-    meta,
-  };
-  await tx
-    .insert(saves)
-    .values({
-      ...metadata,
-      sessionId,
-      projectId,
-      fileUpdatedAt: save.fileUpdatedAt,
-      source: "dit",
-      hash: save.hash,
-    })
-    .onConflictDoUpdate({
-      target: [saves.sessionId, saves.hash],
-      targetWhere: sql`${saves.hash} is not null`,
-      set: {
-        ...metadata,
-        xmlHash: keepWhenStored(saves.xmlHash),
-        tree: keepWhenStored(saves.tree),
-        side: keepWhenStored(saves.side),
-        raw: keepWhenStored(saves.raw),
-        viewOnly: keepWhenStored(saves.viewOnly),
-        unreadable: keepWhenStored(saves.unreadable),
-        machineName: sql`case when ${saves.source} = 'dit' then excluded.machine_name else ${saves.machineName} end`,
-        machineId: sql`case when ${saves.source} = 'dit' then excluded.machine_id else ${saves.machineId} end`,
-        // A row the scanner recorded keeps its meta but takes the references,
-        // which only dit reports.
-        meta: sql`case when ${saves.source} = 'dit' then excluded.meta when excluded.meta ? 'samples' then coalesce(${saves.meta}, excluded.meta) || jsonb_build_object('samples', excluded.meta->'samples') else coalesce(${saves.meta}, excluded.meta) end`,
-      },
-    });
-}
+type SaveUpsertRow = {
+  sessionId: number;
+  projectId: number;
+  fileUpdatedAt: Date;
+  source: "dit";
+  hash: string;
+  xmlHash: string | null;
+  tree: string | null;
+  side: string | null;
+  raw: string | null;
+  viewOnly: boolean;
+  unreadable: boolean;
+  branchId: number;
+  machineName: string | null;
+  machineId: string | null;
+  meta: SaveMeta | null;
+};
 
 /** Stamps the repo with the push that just changed it. */
 async function recordPush(tx: Tx, repoId: number, machineId: string | null) {
@@ -358,6 +315,14 @@ async function recordPush(tx: Tx, repoId: number, machineId: string | null) {
  * that of its newest save, whichever push recorded it, and its DAW facts those
  * of that save when this push recorded it. The scanner's backup-stamped saves
  * that a copy in this push stands for are superseded.
+ *
+ * A row the scanner recorded at the same file time with no content is claimed:
+ * it takes the save's content columns and keeps its id and source. Any other
+ * save is upserted by `(sessionId, hash)`, so a repeat refreshes the metadata
+ * dit may have re-read, and never `contentState`; the content columns of a row
+ * already stored stay as they are. On both paths a row the scanner recorded
+ * keeps its `machineName`, and its `meta` unless that is null; a row dit
+ * recorded takes dit's latest.
  */
 export async function recordSaves(input: {
   repoId: number;
@@ -404,19 +369,133 @@ export async function recordSaves(input: {
         existing.map((row) => [row.fileUpdatedAt.getTime(), row])
       );
 
-      const context = {
-        sessionId,
-        projectId: session!.projectId,
-        branchId,
-        machine,
-      };
+      // Check 409 timestamp conflicts in memory before partitioning writes.
+      const seenAtTime = new Map<number, string>();
       for (const save of pushed) {
-        await recordSave(
-          tx,
-          context,
-          save,
-          atTime.get(save.fileUpdatedAt.getTime())
+        const time = save.fileUpdatedAt.getTime();
+        const stored = atTime.get(time);
+        if (stored && stored.hash != null && stored.hash !== save.hash) {
+          throw new HTTPException(409, {
+            message: `Save ${stored.hash} is already recorded at ${save.fileUpdatedAt.toISOString()}`,
+          });
+        }
+        const batchHash = seenAtTime.get(time);
+        if (batchHash !== undefined && batchHash !== save.hash) {
+          throw new HTTPException(409, {
+            message: `Save ${batchHash} is already recorded at ${save.fileUpdatedAt.toISOString()}`,
+          });
+        }
+        seenAtTime.set(time, save.hash);
+      }
+
+      const projectId = session!.projectId;
+      const claimsById = new Map<number, ScannerClaim>();
+      const upsertsByHash = new Map<string, SaveUpsertRow>();
+
+      for (const save of pushed) {
+        const machineId = attributedTo(machine, save.machineName);
+        const meta = withSamples(save.meta, save.samples);
+        const stored = atTime.get(save.fileUpdatedAt.getTime());
+
+        if (stored && stored.hash == null) {
+          claimsById.set(stored.id, {
+            id: stored.id,
+            hash: save.hash,
+            xmlHash: save.xmlHash,
+            tree: save.tree,
+            side: save.side,
+            raw: save.raw ?? null,
+            viewOnly: save.viewOnly,
+            unreadable: save.unreadable,
+            machineName: stored.machineName ?? save.machineName,
+            // The row keeps the name the scanner gave it, and so the attribution
+            // that name earns: none, unless it had no name and takes dit's.
+            machineId:
+              stored.machineName === null ? machineId : stored.machineId,
+            meta: stored.meta ? withSamples(stored.meta, save.samples) : meta,
+          });
+          continue;
+        }
+
+        const prev = upsertsByHash.get(save.hash);
+        upsertsByHash.set(save.hash, {
+          sessionId,
+          projectId,
+          // ON CONFLICT DO UPDATE does not change fileUpdatedAt, so a repeated
+          // hash in the same batch keeps the first occurrence's timestamp.
+          fileUpdatedAt: prev?.fileUpdatedAt ?? save.fileUpdatedAt,
+          source: "dit",
+          hash: save.hash,
+          xmlHash: save.xmlHash,
+          tree: save.tree,
+          side: save.side,
+          raw: save.raw ?? null,
+          viewOnly: save.viewOnly,
+          unreadable: save.unreadable,
+          branchId,
+          machineName: save.machineName,
+          machineId,
+          meta,
+        });
+      }
+
+      // Claim scanner rows first so any later dit upsert of the same hash in
+      // this batch hits ON CONFLICT against the claimed row and preserves its
+      // scanner attribution.
+      for (const batch of chunk(
+        [...claimsById.values()],
+        claimRowsPerStatement()
+      )) {
+        const rows = batch.map(
+          (c) =>
+            sql`(${c.id}::int, ${c.hash}::text, ${c.xmlHash}::text, ${c.tree}::text, ${c.side}::text, ${c.raw}::text, ${c.viewOnly}::boolean, ${c.unreadable}::boolean, ${c.machineName}::text, ${c.machineId}::text, ${c.meta === null ? null : JSON.stringify(c.meta)}::jsonb)`
         );
+        await tx.execute(sql`
+          update ${saves}
+          set
+            hash = v.hash,
+            xml_hash = v.xml_hash,
+            tree = v.tree,
+            side = v.side,
+            raw = v.raw,
+            view_only = v.view_only,
+            unreadable = v.unreadable,
+            branch_id = ${branchId},
+            machine_name = v.machine_name,
+            machine_id = v.machine_id,
+            meta = v.meta,
+            updated_at = now()
+          from (values ${sql.join(rows, sql`, `)})
+            as v(id, hash, xml_hash, tree, side, raw, view_only, unreadable, machine_name, machine_id, meta)
+          where ${saves.id} = v.id
+        `);
+      }
+
+      for (const batch of chunk(
+        [...upsertsByHash.values()],
+        saveUpsertsPerStatement()
+      )) {
+        await tx
+          .insert(saves)
+          .values(batch)
+          .onConflictDoUpdate({
+            target: [saves.sessionId, saves.hash],
+            targetWhere: sql`${saves.hash} is not null`,
+            set: {
+              branchId: sql`excluded.branch_id`,
+              xmlHash: keepWhenStored(saves.xmlHash),
+              tree: keepWhenStored(saves.tree),
+              side: keepWhenStored(saves.side),
+              raw: keepWhenStored(saves.raw),
+              viewOnly: keepWhenStored(saves.viewOnly),
+              unreadable: keepWhenStored(saves.unreadable),
+              machineName: sql`case when ${saves.source} = 'dit' then excluded.machine_name else ${saves.machineName} end`,
+              machineId: sql`case when ${saves.source} = 'dit' then excluded.machine_id else ${saves.machineId} end`,
+              // A row the scanner recorded keeps its meta but takes the references,
+              // which only dit reports.
+              meta: sql`case when ${saves.source} = 'dit' then excluded.meta when excluded.meta ? 'samples' then coalesce(${saves.meta}, excluded.meta) || jsonb_build_object('samples', excluded.meta->'samples') else coalesce(${saves.meta}, excluded.meta) end`,
+            },
+          });
       }
 
       await supersedeBackups(
@@ -680,99 +759,258 @@ export async function recordCommits(input: {
           .where(and(eq(commits.repoId, repoId), inArray(commits.hash, hashes)))
     );
     const replayed = new Set(known.map((row) => row.hash));
-    // A replay is how samples that landed after their commit are linked.
-    for (const row of known) {
-      await linkSampleObjects(tx, repoId, row.saveId, sampleIds.get(row.hash));
-      await linkLineageObjects(tx, link, lineage.get(row.hash) ?? []);
-    }
     const fresh = pushed.filter((commit) => !replayed.has(commit.hash));
-    if (fresh.length === 0) return 0;
+
+    // A replay is how samples and lineage that landed after their commit are linked.
+    const knownSampleEntries: SampleLinkEntry[] = known.flatMap((row) => {
+      const listed = sampleIds.get(row.hash);
+      return listed?.length ? [{ saveId: row.saveId, listed }] : [];
+    });
+    const knownLineage = known.flatMap((row) => lineage.get(row.hash) ?? []);
+
+    if (fresh.length === 0) {
+      await linkSampleObjects(tx, repoId, knownSampleEntries, new Map());
+      await linkLineageObjects(tx, link, knownLineage);
+      return 0;
+    }
+
+    // Prefetch existing session commits (initial fork parent + merge parents),
+    // covered saves, and held repo objects across all fresh commits in batches.
+    const first = fresh[0]!;
+    const neededCommitHashes = [
+      ...new Set([
+        ...(head === null && first.parentHash !== null
+          ? [first.parentHash]
+          : []),
+        ...fresh.flatMap((commit) =>
+          commit.mergeParentHash != null ? [commit.mergeParentHash] : []
+        ),
+      ]),
+    ];
+    const existingCommitRows =
+      neededCommitHashes.length === 0
+        ? []
+        : await inChunks(neededCommitHashes, 1, (hashes) =>
+            tx
+              .select({ id: commits.id, hash: commits.hash })
+              .from(commits)
+              .where(
+                and(
+                  eq(commits.sessionId, sessionId),
+                  inArray(commits.hash, hashes)
+                )
+              )
+          );
+    const existingCommitsByHash = new Map(
+      existingCommitRows.map((row) => [row.hash, row])
+    );
 
     // dit starts a checked-out branch on the commit it was checked out from,
     // so a branch with no commit yet continues from one of the session's
     // commits on another branch.
-    const first = fresh[0]!;
     if (head === null && first.parentHash !== null) {
-      head = await sessionCommit(tx, sessionId, first.parentHash);
+      head = existingCommitsByHash.get(first.parentHash) ?? null;
     }
 
-    const insertedByHash = new Map<string, number>();
+    const neededSaveHashes = [
+      ...new Set(
+        fresh.flatMap((commit) => commit.saves.map((save) => save.hash))
+      ),
+    ];
+    const coveredRows = await inChunks(neededSaveHashes, 1, (hashes) =>
+      tx
+        .select({
+          id: saves.id,
+          hash: saves.hash,
+          tree: saves.tree,
+          side: saves.side,
+          raw: saves.raw,
+          meta: saves.meta,
+        })
+        .from(saves)
+        .where(and(eq(saves.sessionId, sessionId), inArray(saves.hash, hashes)))
+    );
+    const coveredByHash = new Map<string, CoveredSave>(
+      coveredRows.map((row) => [row.hash!, row])
+    );
+    const prefetchedMeta = new Map<number, SaveMeta | null>(
+      coveredRows.map((row) => [row.id, row.meta])
+    );
 
+    const neededObjectHashes = [
+      ...new Set(
+        fresh.flatMap((commit) => commit.saves.flatMap((save) => save.objects))
+      ),
+    ];
+    const heldObjectRows =
+      neededObjectHashes.length === 0
+        ? []
+        : await inChunks(neededObjectHashes, 1, (hashes) =>
+            tx
+              .select({ hash: repoObjects.objectHash })
+              .from(repoObjects)
+              .where(
+                and(
+                  eq(repoObjects.repoId, repoId),
+                  inArray(repoObjects.objectHash, hashes)
+                )
+              )
+          );
+    const heldObjects = new Set(heldObjectRows.map((row) => row.hash));
+
+    // Validate every fresh commit in memory before mutating any rows.
+    let expectedParentHash = head?.hash ?? null;
+    const freshHashesSeen = new Set<string>();
     for (const commit of fresh) {
-      if ((head?.hash ?? null) !== commit.parentHash) {
+      if (expectedParentHash !== commit.parentHash) {
         throw new HTTPException(409, { message: "not a fast-forward" });
       }
-
-      let mergeParentId: number | null = null;
       if (commit.mergeParentHash != null) {
-        const resolvedId =
-          insertedByHash.get(commit.mergeParentHash) ??
-          (await sessionCommit(tx, sessionId, commit.mergeParentHash))?.id ??
-          null;
-        if (resolvedId === null) {
+        if (
+          !freshHashesSeen.has(commit.mergeParentHash) &&
+          !existingCommitsByHash.has(commit.mergeParentHash)
+        ) {
           throw new HTTPException(409, {
             message: `Merge parent commit not found: ${commit.mergeParentHash}`,
           });
         }
-        mergeParentId = resolvedId;
       }
-
-      const covered = await sessionSaves(tx, sessionId, commit);
-      assertSavesRebuild(commit, covered);
-      await assertObjectsInRepo(tx, repoId, commit);
-      await linkLineageObjects(tx, link, commit.lineageObjects ?? []);
-
-      const links = commit.saves.flatMap((save) =>
-        [...new Set(save.objects)].map((objectHash) => ({
-          saveId: covered.get(save.hash)!.id,
-          objectHash,
-        }))
-      );
-      for (const batch of chunk(links, linkRowsPerStatement())) {
-        await tx.insert(saveObjects).values(batch).onConflictDoNothing();
+      const missingSaves = commit.saves
+        .map((save) => save.hash)
+        .filter((hash) => !coveredByHash.has(hash));
+      if (missingSaves.length > 0) {
+        throw new HTTPException(409, {
+          message: `Saves not recorded in this session: ${listed(missingSaves)}`,
+        });
       }
-      for (const ids of chunk(
-        [...covered.values()].map((row) => row.id),
-        valuesPerStatement(1)
-      )) {
-        await tx
-          .update(saves)
-          .set({ contentState: "stored" })
-          .where(inArray(saves.id, ids));
+      assertSavesRebuild(commit, coveredByHash);
+      const wanted = [...new Set(commit.saves.flatMap((save) => save.objects))];
+      const missingObjects = wanted.filter((hash) => !heldObjects.has(hash));
+      if (missingObjects.length > 0) {
+        throw new HTTPException(409, {
+          message: `Objects not held by this repo: ${listed(missingObjects)}`,
+        });
       }
-
-      await linkSampleObjects(
-        tx,
-        repoId,
-        covered.get(commit.saveHash)!.id,
-        sampleIds.get(commit.hash)
-      );
-
-      const [row] = await tx
-        .insert(commits)
-        .values({
-          repoId,
-          sessionId,
-          branchId,
-          hash: commit.hash,
-          saveId: covered.get(commit.saveHash)!.id,
-          parentId: head?.id ?? null,
-          mergeParentId,
-          message: commit.message,
-          authorId: userId,
-          machineName: commit.machineName,
-          machineId: attributedTo(machine, commit.machineName),
-          kind: commit.kind,
-          committedAt: commit.committedAt,
-        })
-        .returning({ id: commits.id });
-      insertedByHash.set(commit.hash, row!.id);
-      head = { id: row!.id, hash: commit.hash };
+      freshHashesSeen.add(commit.hash);
+      expectedParentHash = commit.hash;
     }
+
+    // Link lineage objects for all known and fresh commits in one batched call.
+    const allLineage = [
+      ...knownLineage,
+      ...fresh.flatMap((commit) => commit.lineageObjects ?? []),
+    ];
+    await linkLineageObjects(tx, link, allLineage);
+
+    // Aggregate save_objects link rows and stored save IDs across all fresh commits.
+    const saveObjectLinks: { saveId: number; objectHash: string }[] = [];
+    const seenSaveObjects = new Map<number, Set<string>>();
+    const storedSaveIds = new Set<number>();
+    for (const commit of fresh) {
+      for (const save of commit.saves) {
+        const saveId = coveredByHash.get(save.hash)!.id;
+        storedSaveIds.add(saveId);
+        let seen = seenSaveObjects.get(saveId);
+        if (!seen) {
+          seen = new Set();
+          seenSaveObjects.set(saveId, seen);
+        }
+        for (const objectHash of save.objects) {
+          if (seen.has(objectHash)) continue;
+          seen.add(objectHash);
+          saveObjectLinks.push({ saveId, objectHash });
+        }
+      }
+    }
+
+    for (const batch of chunk(saveObjectLinks, linkRowsPerStatement())) {
+      await tx.insert(saveObjects).values(batch).onConflictDoNothing();
+    }
+    for (const ids of chunk([...storedSaveIds], valuesPerStatement(2))) {
+      await tx
+        .update(saves)
+        .set({ contentState: "stored" })
+        .where(inArray(saves.id, ids));
+    }
+
+    // Link sample objects for all known and fresh commits in one batched pass.
+    const allSampleEntries: SampleLinkEntry[] = [
+      ...knownSampleEntries,
+      ...fresh.flatMap((commit) => {
+        const listed = sampleIds.get(commit.hash);
+        if (!listed?.length) return [];
+        return [{ saveId: coveredByHash.get(commit.saveHash)!.id, listed }];
+      }),
+    ];
+    await linkSampleObjects(tx, repoId, allSampleEntries, prefetchedMeta);
+
+    // Insert all fresh commits in chunks, then wire intra-batch parentId and
+    // mergeParentId links in a single chunked UPDATE.
+    const insertedByHash = new Map<string, number>();
+    const commitValues = fresh.map((commit, index) => ({
+      repoId,
+      sessionId,
+      branchId,
+      hash: commit.hash,
+      saveId: coveredByHash.get(commit.saveHash)!.id,
+      parentId: index === 0 ? (head?.id ?? null) : null,
+      mergeParentId:
+        commit.mergeParentHash != null
+          ? (existingCommitsByHash.get(commit.mergeParentHash)?.id ?? null)
+          : null,
+      message: commit.message,
+      authorId: userId,
+      machineName: commit.machineName,
+      machineId: attributedTo(machine, commit.machineName),
+      kind: commit.kind,
+      committedAt: commit.committedAt,
+    }));
+    for (const batch of chunk(commitValues, commitsPerStatement())) {
+      const rows = await tx
+        .insert(commits)
+        .values(batch)
+        .returning({ id: commits.id, hash: commits.hash });
+      for (const row of rows) {
+        insertedByHash.set(row.hash, row.id);
+      }
+    }
+
+    if (fresh.length > 1) {
+      const parentLinks = fresh.slice(1).map((commit, index) => ({
+        id: insertedByHash.get(commit.hash)!,
+        parentId: insertedByHash.get(fresh[index]!.hash)!,
+        mergeParentId:
+          commit.mergeParentHash == null
+            ? null
+            : (insertedByHash.get(commit.mergeParentHash) ??
+              existingCommitsByHash.get(commit.mergeParentHash)!.id),
+      }));
+      for (const batch of chunk(
+        parentLinks,
+        commitParentUpdatesPerStatement()
+      )) {
+        const rows = batch.map(
+          (row) =>
+            sql`(${row.id}::int, ${row.parentId}::int, ${row.mergeParentId}::int)`
+        );
+        await tx.execute(sql`
+          update ${commits}
+          set
+            parent_id = v.parent_id,
+            merge_parent_id = v.merge_parent_id
+          from (values ${sql.join(rows, sql`, `)})
+            as v(id, parent_id, merge_parent_id)
+          where ${commits.id} = v.id
+        `);
+      }
+    }
+
+    const lastFresh = fresh.at(-1)!;
+    head = { id: insertedByHash.get(lastFresh.hash)!, hash: lastFresh.hash };
 
     await tx
       .update(branches)
-      .set({ headCommitId: head!.id })
+      .set({ headCommitId: head.id })
       .where(eq(branches.id, branchId));
     await recordPush(
       tx,
@@ -783,33 +1021,72 @@ export async function recordCommits(input: {
   });
 }
 
+type SampleLinkEntry = {
+  saveId: number;
+  listed: string[];
+};
+
 /**
- * Links the commit's own save to those of `listed` the repo holds, and the
- * chunks of a Chunked one. Only objects the save's own references name are
- * linked, whatever the body lists: a wire list is not trusted to name another
- * project's objects. The commit is whole without them, so a sample not held yet
- * is left for a later push of the same commit.
+ * Links each commit's own save to those of its `listed` sample objects the repo
+ * holds, and the chunks of a Chunked one, across all commits in one batched
+ * pass. Only objects a save's own references name are linked, whatever the body
+ * lists: a wire list is not trusted to name another project's objects. The
+ * commit is whole without them, so a sample not held yet is left for a later
+ * push of the same commit.
  */
 async function linkSampleObjects(
   tx: Tx,
   repoId: number,
-  saveId: number,
-  listed: string[] | undefined
+  entries: SampleLinkEntry[],
+  prefetchedMeta: Map<number, SaveMeta | null>
 ): Promise<void> {
-  if (!listed?.length) return;
-  const [own] = await tx
-    .select({ meta: saves.meta })
-    .from(saves)
-    .where(eq(saves.id, saveId));
-  const referenced = new Set(
-    (own?.meta?.samples ?? []).flatMap((ref) =>
-      ref.object ? [ref.object] : []
-    )
-  );
-  const named = listed.filter((hash) => referenced.has(hash));
-  if (named.length === 0) return;
-  const hashes = await withChunks(named);
-  const held = await inChunks(hashes, 1, (batch) =>
+  if (entries.length === 0) return;
+
+  const missingMetaSaveIds = [
+    ...new Set(
+      entries
+        .map((entry) => entry.saveId)
+        .filter((saveId) => !prefetchedMeta.has(saveId))
+    ),
+  ];
+  const metaBySaveId = new Map<number, SaveMeta | null>(prefetchedMeta);
+  if (missingMetaSaveIds.length > 0) {
+    const rows = await inChunks(missingMetaSaveIds, 0, (batch) =>
+      tx
+        .select({ id: saves.id, meta: saves.meta })
+        .from(saves)
+        .where(inArray(saves.id, batch))
+    );
+    for (const row of rows) {
+      metaBySaveId.set(row.id, row.meta);
+    }
+  }
+
+  const namedBySave = new Map<number, Set<string>>();
+  const allNamed = new Set<string>();
+  for (const { saveId, listed } of entries) {
+    const ownMeta = metaBySaveId.get(saveId);
+    const referenced = new Set(
+      (ownMeta?.samples ?? []).flatMap((ref) =>
+        ref.object ? [ref.object] : []
+      )
+    );
+    for (const hash of listed) {
+      if (!referenced.has(hash)) continue;
+      let set = namedBySave.get(saveId);
+      if (!set) {
+        set = new Set();
+        namedBySave.set(saveId, set);
+      }
+      set.add(hash);
+      allNamed.add(hash);
+    }
+  }
+  if (allNamed.size === 0) return;
+
+  const expandedByHash = await withChunks([...allNamed]);
+  const allCandidateHashes = [...new Set([...expandedByHash.values()].flat())];
+  const heldRows = await inChunks(allCandidateHashes, 1, (batch) =>
     tx
       .select({ hash: repoObjects.objectHash })
       .from(repoObjects)
@@ -820,25 +1097,23 @@ async function linkSampleObjects(
         )
       )
   );
-  for (const batch of chunk(held, linkRowsPerStatement())) {
-    await tx
-      .insert(saveSampleObjects)
-      .values(batch.map((row) => ({ saveId, objectHash: row.hash })))
-      .onConflictDoNothing();
-  }
-}
+  const held = new Set(heldRows.map((row) => row.hash));
+  if (held.size === 0) return;
 
-/** The session's commit with this hash, on any of its branches. */
-async function sessionCommit(
-  tx: Tx,
-  sessionId: number,
-  hash: string
-): Promise<{ id: number; hash: string } | null> {
-  const [row] = await tx
-    .select({ id: commits.id, hash: commits.hash })
-    .from(commits)
-    .where(and(eq(commits.sessionId, sessionId), eq(commits.hash, hash)));
-  return row ?? null;
+  const links: { saveId: number; objectHash: string }[] = [];
+  for (const [saveId, named] of namedBySave) {
+    const linkedForSave = new Set<string>();
+    for (const hash of named) {
+      for (const candidate of expandedByHash.get(hash) ?? [hash]) {
+        if (!held.has(candidate) || linkedForSave.has(candidate)) continue;
+        linkedForSave.add(candidate);
+        links.push({ saveId, objectHash: candidate });
+      }
+    }
+  }
+  for (const batch of chunk(links, linkRowsPerStatement())) {
+    await tx.insert(saveSampleObjects).values(batch).onConflictDoNothing();
+  }
 }
 
 type CoveredSave = {
@@ -847,36 +1122,6 @@ type CoveredSave = {
   side: string | null;
   raw: string | null;
 };
-
-/** The session's saves by hash for every save the commit covers; a missing one is a 409. */
-async function sessionSaves(
-  tx: Tx,
-  sessionId: number,
-  commit: PushedCommit
-): Promise<Map<string, CoveredSave>> {
-  const hashes = commit.saves.map((save) => save.hash);
-  const rows = await inChunks(hashes, 1, (batch) =>
-    tx
-      .select({
-        id: saves.id,
-        hash: saves.hash,
-        tree: saves.tree,
-        side: saves.side,
-        raw: saves.raw,
-      })
-      .from(saves)
-      .where(and(eq(saves.sessionId, sessionId), inArray(saves.hash, batch)))
-  );
-  const found = new Map(rows.map((row) => [row.hash!, row]));
-
-  const missing = hashes.filter((hash) => !found.has(hash));
-  if (missing.length > 0) {
-    throw new HTTPException(409, {
-      message: `Saves not recorded in this session: ${listed(missing)}`,
-    });
-  }
-  return found;
-}
 
 /**
  * Checks every covered save lists the objects it rebuilds from: its tree and
@@ -908,35 +1153,6 @@ function assertSavesRebuild(
         message: `Save ${save.hash} does not list its tree and side objects`,
       });
     }
-  }
-}
-
-/** Checks every object the commit lists is held by the repo; the rest are a 409. */
-async function assertObjectsInRepo(
-  tx: Tx,
-  repoId: number,
-  commit: PushedCommit
-): Promise<void> {
-  const wanted = [...new Set(commit.saves.flatMap((save) => save.objects))];
-  if (wanted.length === 0) return;
-
-  const rows = await inChunks(wanted, 1, (batch) =>
-    tx
-      .select({ hash: repoObjects.objectHash })
-      .from(repoObjects)
-      .where(
-        and(
-          eq(repoObjects.repoId, repoId),
-          inArray(repoObjects.objectHash, batch)
-        )
-      )
-  );
-  const held = new Set(rows.map((row) => row.hash));
-  const missing = wanted.filter((hash) => !held.has(hash));
-  if (missing.length > 0) {
-    throw new HTTPException(409, {
-      message: `Objects not held by this repo: ${listed(missing)}`,
-    });
   }
 }
 

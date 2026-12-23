@@ -1,10 +1,15 @@
-import { afterAll, describe, expect, it } from "bun:test";
-import { eq } from "drizzle-orm";
+import { afterAll, describe, expect, it, spyOn } from "bun:test";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import pg from "pg";
 import { db } from "../db/index.js";
-import { commits } from "../db/schema/repos.js";
+import { recordRevisions } from "../db/queries/saves.js";
+import { repoObjects, saveSampleObjects } from "../db/schema/objects.js";
+import { branches, commits } from "../db/schema/repos.js";
+import { saves } from "../db/schema/saves.js";
 import {
   adoptNewSet,
   commitPayload,
+  hashOf,
   objectsOf,
   pushCommits,
   pushSaves,
@@ -189,5 +194,404 @@ describe("Generic dit hub (/api/dit/v1)", () => {
       ).status
     ).toBe(404);
     expect((await request("owner", `/commits/${row!.id}`)).status).toBe(404);
+  });
+
+  it("batches multi-save pushes and scanner claims into bounded SQL statements", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Batched saves");
+    const scannerMeta = {
+      tempo: "120",
+      timeSignature: "4/4",
+      rootNote: null,
+      scale: null,
+      tracksCount: 4,
+      scenesCount: 2,
+      dawVersion: "12.1",
+      structure: null,
+      samplePaths: null,
+    };
+
+    const scannerCount = 10;
+    const totalSaves = 60;
+    await recordRevisions(
+      Array.from({ length: scannerCount }, (_, i) => ({
+        sessionId: set.sessionId,
+        projectId: suite.projectId,
+        fileUpdatedAt: new Date(T0 + i * 1000),
+        source: "scan" as const,
+        machineName: "scanner box",
+        meta: scannerMeta,
+      }))
+    );
+    const beforeClaim = await db
+      .select({ id: saves.id, fileUpdatedAt: saves.fileUpdatedAt })
+      .from(saves)
+      .where(eq(saves.sessionId, set.sessionId))
+      .orderBy(asc(saves.fileUpdatedAt));
+
+    const batch = Array.from({ length: totalSaves }, (_, i) =>
+      savePayload(`bsave-${i}`, T0 + i * 1000, {
+        machineName: "studio",
+        meta: { ...scannerMeta, tempo: "128" },
+      })
+    );
+
+    // Warm up machine registration before counting push SQL statements.
+    await pushSaves(suite, set, "main", [
+      savePayload("bsave-warmup", T0 - 10_000),
+    ]);
+
+    const querySpy = spyOn(pg.Client.prototype, "query");
+    querySpy.mockClear();
+    try {
+      const res = await pushSaves(suite, set, "main", batch);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ saved: totalSaves });
+
+      // Constant chunked statements instead of O(S) per-save queries.
+      expect(querySpy.mock.calls.length).toBeLessThanOrEqual(25);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    const rows = await db
+      .select()
+      .from(saves)
+      .where(eq(saves.sessionId, set.sessionId))
+      .orderBy(asc(saves.fileUpdatedAt));
+    // 1 warmup + 60 pushed saves.
+    expect(rows).toHaveLength(totalSaves + 1);
+
+    const claimed = rows.slice(1, 1 + scannerCount);
+    expect(claimed.map((r) => r.id)).toEqual(beforeClaim.map((r) => r.id));
+    for (const row of claimed) {
+      expect(row.source).toBe("scan");
+      expect(row.machineName).toBe("scanner box");
+      expect(row.meta).toMatchObject({ tempo: "120" });
+      expect(row.hash).not.toBeNull();
+    }
+    const inserted = rows.slice(1 + scannerCount);
+    for (const row of inserted) {
+      expect(row.source).toBe("dit");
+      expect(row.machineName).toBe("studio");
+      expect(row.meta).toMatchObject({ tempo: "128" });
+    }
+  });
+
+  it("deduplicates repeated hashes within one save batch and rejects conflicting timestamps", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Save batch dedup");
+    const baseMeta = {
+      tempo: "120",
+      timeSignature: "4/4",
+      rootNote: null,
+      scale: null,
+      tracksCount: 2,
+      scenesCount: 1,
+      dawVersion: "12.1",
+      structure: null,
+      samplePaths: null,
+    };
+
+    await recordRevisions([
+      {
+        sessionId: set.sessionId,
+        projectId: suite.projectId,
+        fileUpdatedAt: new Date(T0),
+        source: "scan",
+        machineName: "scanner box",
+        meta: baseMeta,
+      },
+    ]);
+
+    const sampleRef = {
+      path: "Samples/kick.wav",
+      kind: "project" as const,
+      object: hashOf("dedup-sample-kick"),
+      size: 1024,
+    };
+    const claimed = savePayload("dedup-claim", T0, {
+      machineName: "studio",
+      meta: { ...baseMeta, tempo: "140" },
+    });
+    const claimedRepeat = {
+      ...claimed,
+      fileUpdatedAt: T0 + 5_000,
+      machineName: "laptop",
+      meta: { ...baseMeta, tempo: "150" },
+      samples: [sampleRef],
+    };
+    const ditFirst = savePayload("dedup-dit", T0 + 10_000, {
+      machineName: "studio",
+      meta: { ...baseMeta, tempo: "125" },
+    });
+    const ditSecond = {
+      ...ditFirst,
+      fileUpdatedAt: T0 + 20_000,
+      machineName: "laptop",
+      meta: { ...baseMeta, tempo: "132" },
+    };
+
+    const ok = await pushSaves(suite, set, "main", [
+      claimed,
+      claimedRepeat,
+      ditFirst,
+      ditSecond,
+    ]);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ saved: 4 });
+
+    const rows = await db
+      .select()
+      .from(saves)
+      .where(eq(saves.sessionId, set.sessionId))
+      .orderBy(asc(saves.fileUpdatedAt));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      source: "scan",
+      hash: claimed.hash,
+      machineName: "scanner box",
+    });
+    expect(rows[0]!.meta).toMatchObject({
+      tempo: "120",
+      samples: [sampleRef],
+    });
+    expect(rows[1]).toMatchObject({
+      source: "dit",
+      hash: ditFirst.hash,
+      fileUpdatedAt: new Date(T0 + 10_000),
+      machineName: "laptop",
+    });
+    expect(rows[1]!.meta).toMatchObject({ tempo: "132" });
+
+    // Conflicting hashes at the same timestamp inside one batch fail with 409 and roll back.
+    const clash = await pushSaves(suite, set, "main", [
+      savePayload("clash-ok", T0 + 30_000),
+      savePayload("clash-a", T0 + 40_000),
+      savePayload("clash-b", T0 + 40_000),
+    ]);
+    expect(clash.status).toBe(409);
+    const afterClash = await db
+      .select({ id: saves.id })
+      .from(saves)
+      .where(eq(saves.sessionId, set.sessionId));
+    expect(afterClash).toHaveLength(2);
+  });
+
+  it("batches multi-commit pushes with lineage, samples, intra-batch merges, and late-sample replays into bounded SQL statements", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Batched commits");
+    // A second repo in the same project holds lineage objects so linkLineageObjects
+    // exercises its batched cross-repo claim INSERT path.
+    const donor = await adoptNewSet(suite, "Batched commits donor");
+
+    const commitCount = 30;
+    const sampleHashes = Array.from({ length: commitCount }, (_, i) =>
+      hashOf(`bcommit-sample-${i}`)
+    );
+    const lineagePairs = Array.from({ length: commitCount }, (_, i) => [
+      hashOf(`bcommit-lin-save-${i}`),
+      hashOf(`bcommit-lin-commit-${i}`),
+    ]);
+    const pushedSaves = Array.from({ length: commitCount }, (_, i) =>
+      savePayload(`bc-save-${i}`, T0 + i * 1000, {
+        meta: {
+          tempo: "124",
+          timeSignature: "4/4",
+          rootNote: null,
+          scale: null,
+          tracksCount: 2,
+          scenesCount: 1,
+          dawVersion: "12.1",
+          structure: null,
+          samplePaths: [`Samples/s${i}.wav`],
+        },
+        samples: [
+          {
+            path: `Samples/s${i}.wav`,
+            kind: "project" as const,
+            object: sampleHashes[i]!,
+            size: 1024,
+          },
+        ],
+      })
+    );
+
+    expect((await pushSaves(suite, set, "main", pushedSaves)).status).toBe(200);
+    // Seed tree/side for all saves, and sample objects only for commits 5..29
+    // so commits 0..4 attach late samples on replay.
+    await seedObjects(set.repoId, owner.userId, [
+      ...pushedSaves.flatMap(objectsOf),
+      ...sampleHashes.slice(5),
+    ]);
+    await seedObjects(donor.repoId, owner.userId, lineagePairs.flat());
+
+    const commitPayloads = pushedSaves.map((save, i) =>
+      commitPayload(
+        `bc-${i}`,
+        i === 0 ? null : hashOf(`commit-bc-${i - 1}`),
+        [save],
+        {
+          // Commit 15 merges commit 5 from earlier in the same batch.
+          ...(i === 15 ? { mergeParentHash: hashOf("commit-bc-5") } : {}),
+          lineageObjects: lineagePairs[i]!,
+          sampleObjects: [sampleHashes[i]!],
+        }
+      )
+    );
+
+    const querySpy = spyOn(pg.Client.prototype, "query");
+    querySpy.mockClear();
+    try {
+      const res = await pushCommits(suite, set, "main", commitPayloads);
+      expect(res.status).toBe(201);
+      expect(await res.json()).toEqual({ inserted: commitCount });
+
+      // Constant chunked statements instead of 8-12 queries per commit.
+      expect(querySpy.mock.calls.length).toBeLessThanOrEqual(30);
+    } finally {
+      querySpy.mockRestore();
+    }
+
+    const insertedCommits = await db
+      .select()
+      .from(commits)
+      .where(eq(commits.sessionId, set.sessionId))
+      .orderBy(asc(commits.id));
+    expect(insertedCommits).toHaveLength(commitCount);
+    expect(insertedCommits[0]!.parentId).toBeNull();
+    for (let i = 1; i < commitCount; i++) {
+      expect(insertedCommits[i]!.parentId).toBe(insertedCommits[i - 1]!.id);
+    }
+    expect(insertedCommits[15]!.mergeParentId).toBe(insertedCommits[5]!.id);
+
+    const storedSaves = await db
+      .select({ id: saves.id, contentState: saves.contentState })
+      .from(saves)
+      .where(eq(saves.sessionId, set.sessionId))
+      .orderBy(asc(saves.fileUpdatedAt));
+    expect(storedSaves.every((s) => s.contentState === "stored")).toBe(true);
+
+    const linkedLineage = await db
+      .select({ hash: repoObjects.objectHash })
+      .from(repoObjects)
+      .where(
+        and(
+          eq(repoObjects.repoId, set.repoId),
+          inArray(repoObjects.objectHash, lineagePairs.flat())
+        )
+      );
+    expect(linkedLineage).toHaveLength(commitCount * 2);
+
+    const initialSampleLinks = await db
+      .select({ saveId: saveSampleObjects.saveId })
+      .from(saveSampleObjects)
+      .where(
+        inArray(
+          saveSampleObjects.saveId,
+          storedSaves.map((s) => s.id)
+        )
+      );
+    expect(initialSampleLinks).toHaveLength(commitCount - 5);
+
+    // Seed late-arriving samples for commits 0..4 and replay them alongside 5 new commits.
+    await seedObjects(set.repoId, owner.userId, sampleHashes.slice(0, 5));
+    const extraSaves = Array.from({ length: 5 }, (_, i) =>
+      savePayload(`bc-extra-${i}`, T0 + (commitCount + i) * 1000)
+    );
+    expect((await pushSaves(suite, set, "main", extraSaves)).status).toBe(200);
+    await seedObjects(set.repoId, owner.userId, extraSaves.flatMap(objectsOf));
+    const extraCommits = extraSaves.map((save, i) =>
+      commitPayload(
+        `bc-extra-${i}`,
+        i === 0
+          ? commitPayloads.at(-1)!.hash
+          : hashOf(`commit-bc-extra-${i - 1}`),
+        [save]
+      )
+    );
+
+    const replaySpy = spyOn(pg.Client.prototype, "query");
+    replaySpy.mockClear();
+    try {
+      const res = await pushCommits(suite, set, "main", [
+        ...commitPayloads.slice(0, 5),
+        ...extraCommits,
+      ]);
+      expect(res.status).toBe(201);
+      expect(await res.json()).toEqual({ inserted: 5 });
+      expect(replaySpy.mock.calls.length).toBeLessThanOrEqual(30);
+    } finally {
+      replaySpy.mockRestore();
+    }
+
+    const finalSampleLinks = await db
+      .select({ saveId: saveSampleObjects.saveId })
+      .from(saveSampleObjects)
+      .where(
+        inArray(
+          saveSampleObjects.saveId,
+          storedSaves.map((s) => s.id)
+        )
+      );
+    expect(finalSampleLinks).toHaveLength(commitCount);
+  });
+
+  it("rolls back an entire multi-commit batch on 400 lineage_not_held and 409 validation errors", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Commit rollback");
+    const s1 = savePayload("rb-1", T0);
+    const s2 = savePayload("rb-2", T0 + 1000);
+    expect((await pushSaves(suite, set, "main", [s1, s2])).status).toBe(200);
+    await seedObjects(set.repoId, owner.userId, [s1, s2].flatMap(objectsOf));
+
+    // 400 lineage_not_held on the second commit rolls back both commits.
+    const c1 = commitPayload("rb-c1", null, [s1]);
+    const c2BadLineage = commitPayload("rb-c2", c1.hash, [s2], {
+      lineageObjects: [hashOf("rb-missing-lineage")],
+    });
+    const badLineageRes = await pushCommits(suite, set, "main", [
+      c1,
+      c2BadLineage,
+    ]);
+    expect(badLineageRes.status).toBe(400);
+    expect(await badLineageRes.json()).toMatchObject({
+      code: "lineage_not_held",
+    });
+
+    // 409 missing object on the second commit rolls back both commits.
+    const c2MissingObj = commitPayload("rb-c2-miss", c1.hash, [s2], {
+      saves: [
+        {
+          hash: s2.hash,
+          objects: [...objectsOf(s2), hashOf("rb-missing-obj")],
+        },
+      ],
+    });
+    const missingObjRes = await pushCommits(suite, set, "main", [
+      c1,
+      c2MissingObj,
+    ]);
+    expect(missingObjRes.status).toBe(409);
+
+    const committed = await db
+      .select({ id: commits.id })
+      .from(commits)
+      .where(eq(commits.sessionId, set.sessionId));
+    expect(committed).toHaveLength(0);
+
+    const [branch] = await db
+      .select({ headCommitId: branches.headCommitId })
+      .from(branches)
+      .where(
+        and(eq(branches.sessionId, set.sessionId), eq(branches.name, "main"))
+      );
+    expect(branch!.headCommitId).toBeNull();
+
+    const saveRows = await db
+      .select({ contentState: saves.contentState })
+      .from(saves)
+      .where(eq(saves.sessionId, set.sessionId));
+    expect(saveRows.every((row) => row.contentState === "none")).toBe(true);
   });
 });
