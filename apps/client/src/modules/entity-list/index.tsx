@@ -1,6 +1,6 @@
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
-import { EntityBoard } from "@/components/tables/EntityBoard";
+import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import type { EntityTableProps } from "@/components/tables/entity-table-props";
 import { TableSkeleton } from "@/components/tables/TableSkeleton";
@@ -420,7 +420,7 @@ async function EntityListBoard<K extends TableEntityKind>({
   const statuses = loaded(statusesResult);
   return (
     <Arrive>
-      <EntityBoard
+      <DynamicEntityBoard
         kind={kind}
         projectId={projectId}
         statuses={statuses}

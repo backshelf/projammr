@@ -642,7 +642,7 @@ describe("Cards virtualised", () => {
     const reorderBtn = screen.getByRole("button", { name: "Reorder" });
     fireEvent.click(reorderBtn);
 
-    const handles = screen.getAllByRole("button", {
+    const handles = await screen.findAllByRole("button", {
       name: /^Drag to reorder /,
     });
     expect(handles).toHaveLength(2);
