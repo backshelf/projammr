@@ -80,4 +80,38 @@ describe("EqCurveOverlay", () => {
     expect(patch.kind).toBe("peaking");
     expect(patch.gainDb).toBeCloseTo(9, 1);
   });
+
+  it("notifies onSelectBand on handle tap and keeps data-selected when controlled", () => {
+    const bands = makeBands();
+    const onSelectBand = mock();
+    const { rerender } = render(
+      <EqCurveOverlay
+        bands={bands}
+        selectedIndex={null}
+        onSelectBand={onSelectBand}
+        onChangeBand={() => {}}
+      />
+    );
+
+    const handle = screen.getByRole("slider", { name: "EQ band 2" });
+    handle.setPointerCapture = () => {};
+    fireEvent.pointerDown(handle, { pointerId: 1, pointerType: "touch" });
+    fireEvent.pointerUp(handle, { pointerId: 1, pointerType: "touch" });
+
+    expect(onSelectBand).toHaveBeenCalledWith(1);
+
+    rerender(
+      <EqCurveOverlay
+        bands={bands}
+        selectedIndex={1}
+        onSelectBand={onSelectBand}
+        onChangeBand={() => {}}
+      />
+    );
+    expect(
+      screen
+        .getByRole("slider", { name: "EQ band 2" })
+        .hasAttribute("data-selected")
+    ).toBe(true);
+  });
 });

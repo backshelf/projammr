@@ -95,7 +95,7 @@ export function AudioCompareControls({
   );
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex max-w-full flex-wrap items-center gap-2">
       <span role="status" className="sr-only">
         {compareAnnouncement(comparing)}
       </span>
@@ -144,7 +144,10 @@ export function AudioCompareControls({
       <button
         type="button"
         aria-label="End comparison"
-        className={cn(AUDIO_PILL, "size-7 justify-center px-0")}
+        className={cn(
+          AUDIO_PILL,
+          "size-7 justify-center px-0 coarse:min-h-11 coarse:min-w-11"
+        )}
         onClick={onEnd}
       >
         <X />

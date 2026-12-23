@@ -407,7 +407,7 @@ export function TrackAudioSection({
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:flex-wrap phone:border-l-0 phone:pl-0">
+              <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:max-w-full phone:min-w-0 phone:shrink phone:flex-wrap phone:border-l-0 phone:pl-0">
                 {durationMs > 0 && (
                   <button
                     type="button"

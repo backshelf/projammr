@@ -10,6 +10,7 @@ import {
   Q_MIN,
   stepGain,
   stepHz,
+  stepQ,
   stepQFromDrag,
   stepQFromWheel,
 } from "./eq-curve-geometry";
@@ -91,5 +92,14 @@ describe("eq-curve-geometry", () => {
 
     expect(reheld.q).toBe(moved.q);
     expect(reheld.origin).toEqual({ q: moved.q, y: 0.4 });
+  });
+
+  test("stepQ steps multiplicatively with a 0.1 minimum increment and clamps to domain bounds", () => {
+    expect(stepQ(1.4, 1)).toBe(1.7);
+    expect(stepQ(1.4, -1)).toBe(1.2);
+    expect(stepQ(0.2, 1)).toBe(0.3);
+    expect(stepQ(0.2, -1)).toBe(0.1);
+    expect(stepQ(Q_MAX, 1)).toBe(Q_MAX);
+    expect(stepQ(Q_MIN, -1)).toBe(Q_MIN);
   });
 });
