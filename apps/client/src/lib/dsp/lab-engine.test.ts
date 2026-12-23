@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { Param } from "@workspace/dsp/params";
 import type { AudioOutput } from "./audio-output";
-import { createLabEngine, LabUnavailable } from "./lab-engine";
+import { createLabEngine, LabUnavailable, loadSourceBytes } from "./lab-engine";
 import { DEFAULT_LAB } from "./lab-settings";
 import type { PlayerCommand, PlayerMessage } from "./processor-protocol";
 
@@ -204,6 +204,58 @@ describe("createLabEngine load", () => {
     await expect(loading).rejects.toBeInstanceOf(LabUnavailable);
     await expect(loading).rejects.toMatchObject({
       reason: "This format cannot be decoded here",
+      retryable: false,
+    });
+  });
+
+  it("marks network and HTTP download failures as retryable and size cap failures as non-retryable", async () => {
+    const baseDeps = {
+      coarse: () => true,
+      requestCopy: mock(async () => "/media/copy.mp3"),
+    };
+
+    const networkErr = loadSourceBytes(
+      source,
+      {
+        ...baseDeps,
+        fetch: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      },
+      () => {},
+      signal()
+    );
+    await expect(networkErr).rejects.toMatchObject({
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+
+    const httpErr = loadSourceBytes(
+      source,
+      {
+        ...baseDeps,
+        fetch: async () => new Response(null, { status: 503 }),
+      },
+      () => {},
+      signal()
+    );
+    await expect(httpErr).rejects.toMatchObject({
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+
+    const tooLarge = loadSourceBytes(
+      source,
+      {
+        ...baseDeps,
+        fetch: async () => streamed(8, 1, 81 * MIB),
+      },
+      () => {},
+      signal()
+    );
+    await expect(tooLarge).rejects.toMatchObject({
+      reason: "This file is too large for the Lab here",
+      retryable: false,
     });
   });
 });
