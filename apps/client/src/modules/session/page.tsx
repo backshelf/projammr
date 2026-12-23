@@ -53,6 +53,7 @@ import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
+import { CommentSectionFallback } from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
 import {
@@ -556,7 +557,7 @@ export default async function SessionPage({
                   </EmptySection>
                 ),
               comments: (
-                <Suspense fallback={null}>
+                <Suspense fallback={<CommentSectionFallback />}>
                   <CommentSection entityType="session" entityId={sessionId} />
                 </Suspense>
               ),

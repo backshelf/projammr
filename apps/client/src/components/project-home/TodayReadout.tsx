@@ -45,10 +45,18 @@ export function TodayReadout({
   return (
     <div className="flex flex-col gap-3">
       <WeekStrip projectId={projectId} initialHeatmap={initialHeatmap} />
-      <Suspense fallback={null}>
+      <Suspense fallback={<TodaySentenceFallback />}>
         <TodaySentence today={today} canEdit={canEdit} />
       </Suspense>
     </div>
+  );
+}
+
+function TodaySentenceFallback() {
+  return (
+    <p data-slot="today-sentence-fallback" aria-hidden className="text-body">
+      <span className="inline-block h-[0.85em] w-72 max-w-full rounded-sm border border-rule/70 bg-paper-sunk align-middle" />
+    </p>
   );
 }
 
