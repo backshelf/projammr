@@ -313,12 +313,6 @@ export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = deepFreeze(
   seedsFromEnvironment()
 );
 
-/** Every variable that seeds a setting, with the setting it seeds. */
-export const SEED_VARIABLES: readonly { variable: string; key: SettingKey }[] =
-  POLICY_VALUES.flatMap(({ setting: { key, env } }) =>
-    env === undefined ? [] : [{ variable: env.variable, key }]
-  );
-
 function seedPolicy(): InstancePolicy {
   const parsed = instancePolicySchema.safeParse(
     policySource((definition) =>
