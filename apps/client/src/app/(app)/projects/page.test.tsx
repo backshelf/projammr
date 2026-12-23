@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { ActionError, MyProject } from "@workspace/api/api";
+import type { ComponentProps } from "react";
 
 class RedirectError extends Error {
   constructor(readonly url: string) {
@@ -34,10 +35,12 @@ mock.module("@/components/navigation/AppLink", () => ({
   AppLink: ({
     href,
     children,
-  }: {
-    href: string;
-    children: React.ReactNode;
-  }) => <a href={href}>{children}</a>,
+    ...props
+  }: ComponentProps<"a"> & { href: string }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
 }));
 
 let projectsResult: MyProject[] | ActionError = [];
@@ -57,7 +60,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/projects page", () => {
-  it("renders ReadErrorState with retry instead of 'No project open' on ActionError", async () => {
+  it("renders ReadErrorState with retry instead of onboarding empty state on ActionError", async () => {
     projectsResult = { error: "Internal server error", status: 500 };
 
     render(await ProjectsPage());
@@ -68,7 +71,9 @@ describe("/projects page", () => {
       "Couldn't load your projects from the server."
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(screen.queryByText("No project open")).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "Start your first project" })
+    ).toBeNull();
   });
 
   it("redirects to /auth/recover when cachedMyProjects returns 401", async () => {
@@ -85,12 +90,25 @@ describe("/projects page", () => {
     expect(redirected).toBe("/auth/recover");
   });
 
-  it("preserves the 'No project open' empty state when the server returns []", async () => {
+  it("shows onboarding copy, Create a project, and Connect dit when user has zero projects", async () => {
     projectsResult = [];
 
     render(await ProjectsPage());
 
-    expect(screen.getByText("No project open")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Start your first project" })
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Projects hold your synced Ableton Live sessions, audio versions, and collections\./
+      )
+    ).toBeTruthy();
+
+    const createLink = screen.getByRole("link", { name: /Create a project/ });
+    expect(createLink.getAttribute("href")).toBe("/project/new");
+
+    const connectLink = screen.getByRole("link", { name: "Connect dit" });
+    expect(connectLink.getAttribute("href")).toBe("/device");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -116,6 +134,9 @@ describe("/projects page", () => {
     expect(screen.getByTestId("project-list").textContent).toContain(
       "Studio Tape"
     );
+    expect(
+      screen.queryByRole("heading", { name: "Start your first project" })
+    ).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
