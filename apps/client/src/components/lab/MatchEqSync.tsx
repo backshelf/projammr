@@ -2,7 +2,7 @@
 
 import {
   useCurrentTrack,
-  useLabSettings,
+  useLabAuditions,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { useTrackAudioMeasure } from "@/components/track-audio/measures";
@@ -18,7 +18,7 @@ import { useEffect } from "react";
  * the wrong version.
  */
 export function MatchEqSync() {
-  const { auditions } = useLabSettings();
+  const auditions = useLabAuditions();
   const current = useCurrentTrack();
   const { setEqCurve } = usePlayerActions();
 

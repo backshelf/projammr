@@ -3,8 +3,9 @@ import { unionAll } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { DAY_MS, HOUR_MS } from "../../lib/duration.js";
-import { removeVariants } from "../../lib/images.js";
-import { removeStoredFile } from "../../lib/storage.js";
+import { variantKeys } from "../../lib/images.js";
+import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
+import { removeStoredFiles } from "../../lib/storage.js";
 import { db, type Tx } from "../../db/index.js";
 import { artworkForProject, withArtwork } from "../../db/queries/artwork.js";
 import type { StaticFileKind } from "../../db/queries/assets.js";
@@ -343,6 +344,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
             .select({
               kind: sql<StaticFileKind>`'asset'`.as("kind"),
               assetPath: assets.assetPath,
+              type: assets.type,
             })
             .from(assets)
             .where(eq(assets.projectId, projectId)),
@@ -350,6 +352,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
             .select({
               kind: sql<StaticFileKind>`'image'`.as("kind"),
               assetPath: images.assetPath,
+              type: images.type,
             })
             .from(images)
             .where(eq(images.projectId, projectId))
@@ -367,11 +370,15 @@ export async function deleteProject(projectId: number): Promise<Project> {
 
   invalidateMembershipCache(undefined, projectId);
 
-  for (const { kind, assetPath } of stored) {
-    await removeStoredFile(assetPath);
-    if (kind === "image") await removeVariants(assetPath);
+  const keysToRemove: string[] = [];
+  for (const { kind, assetPath, type } of stored) {
+    keysToRemove.push(assetPath);
+    if (kind === "image" || (kind === "asset" && isSafeInlineImageMime(type))) {
+      keysToRemove.push(...variantKeys(assetPath));
+    }
   }
-  for (const key of spectrogramKeys) await removeStoredFile(key);
+  keysToRemove.push(...spectrogramKeys);
+  await removeStoredFiles(keysToRemove);
 
   return result;
 }

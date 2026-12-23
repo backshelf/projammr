@@ -23,6 +23,7 @@ import {
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
 import { ArrowsLeftRight, X } from "@backshelf/icons";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
+import { Button } from "@workspace/ui/components/button";
 import { SegmentedPill } from "@workspace/ui/components/segmented-pill";
 import { Meter } from "@workspace/ui/components/table";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
@@ -95,7 +96,7 @@ export function AudioCompareControls({
   );
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex max-w-full flex-wrap items-center gap-2">
       <span role="status" className="sr-only">
         {compareAnnouncement(comparing)}
       </span>
@@ -138,13 +139,16 @@ export function AudioCompareControls({
           )}
         </>
       ) : (
-        <ComparePhase comparing={comparing} />
+        <ComparePhase comparing={comparing} onRetry={actions.retryCompare} />
       )}
 
       <button
         type="button"
         aria-label="End comparison"
-        className={cn(AUDIO_PILL, "size-7 justify-center px-0")}
+        className={cn(
+          AUDIO_PILL,
+          "size-7 justify-center px-0 coarse:min-h-11 coarse:min-w-11"
+        )}
         onClick={onEnd}
       >
         <X />
@@ -160,9 +164,13 @@ export function AudioCompareControls({
  */
 export function ComparePhase({
   comparing,
+  onRetry,
+  retryVariant = "pill",
   className,
 }: {
   comparing: CompareState;
+  onRetry?: () => void;
+  retryVariant?: "pill" | "button";
   className?: string;
 }) {
   const fraction = useCompareProgress();
@@ -173,7 +181,27 @@ export function ComparePhase({
   );
   if (view.kind === "ready") return null;
   if (view.kind === "unavailable") {
-    return <p className={cn("text-micro text-ink", className)}>{view.line}</p>;
+    return (
+      <div className={cn("flex items-center gap-2", className)}>
+        <p className="text-micro text-ink">{view.line}</p>
+        {view.retryable &&
+          onRetry &&
+          (retryVariant === "pill" ? (
+            <button type="button" className={AUDIO_PILL} onClick={onRetry}>
+              Retry
+            </button>
+          ) : (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={onRetry}
+              className="shrink-0"
+            >
+              Retry
+            </Button>
+          ))}
+      </div>
+    );
   }
   return (
     <div className={cn("flex min-w-32 flex-col gap-1", className)}>

@@ -31,7 +31,7 @@ export function CenteredPageShell({
         // covers, and the status bar / home indicator / landscape cutouts sit
         // at the viewport edges. When `OfflineBanner` is visible above, it
         // already absorbs the top safe-area inset.
-        "grid h-full min-h-full place-items-center overflow-y-auto pt-[calc(var(--gutter)+env(safe-area-inset-top))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--gutter)+env(safe-area-inset-bottom)+var(--keyboard,0px))] pl-[calc(var(--gutter)+env(safe-area-inset-left))] [[data-offline]_&]:pt-(--gutter)",
+        "grid h-full min-h-full place-items-center overflow-y-auto pt-[calc(var(--gutter)+env(safe-area-inset-top))] pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--gutter)+max(env(safe-area-inset-bottom),var(--dock,0px))+var(--keyboard,0px))] pl-[calc(var(--gutter)+env(safe-area-inset-left))] [[data-offline]_&]:pt-(--gutter)",
         !inShell && "bg-paper-sunk"
       )}
     >

@@ -6,6 +6,12 @@ import {
 import { Keyboard as KeyboardIcon } from "@backshelf/icons";
 
 /**
+ * Pushed modal, above the dialog's scope, while the command palette is open,
+ * so `mod+k` closes it while background global shortcuts stay silenced.
+ */
+export const PALETTE_SCOPE = defineScope("palette");
+
+/**
  * Pushed modal, above any dialog's scope, while the shortcuts overlay is open,
  * so the `?` that opened it closes it again.
  */
@@ -15,14 +21,21 @@ export const KEYBOARD_SHORTCUTS_COMMAND_ID = "keyboard-shortcuts";
 
 /** The palette's own keys and the shortcuts overlay's. */
 export const PALETTE_COMMANDS = [
+  ...defineCommands(
+    GLOBAL,
+    [
+      {
+        id: "command-palette",
+        label: "Command palette",
+        group: "General",
+        keys: ["mod+k"],
+        allowInInput: true,
+        run: ({ palette }) => palette.setOpen(!palette.open),
+      },
+    ],
+    { alsoIn: [PALETTE_SCOPE] }
+  ),
   ...defineCommands(GLOBAL, [
-    {
-      id: "command-palette",
-      label: "Command palette",
-      group: "General",
-      keys: ["mod+k"],
-      run: ({ palette }) => palette.setOpen(!palette.open),
-    },
     {
       id: "search",
       label: "Search",

@@ -4,7 +4,7 @@ import { GrMeter } from "@/components/lab/GrMeter";
 import { RackModule } from "@/components/lab/RackModule";
 import { RackSliderRow } from "@/components/lab/RackSliderRow";
 import {
-  useLabSettings,
+  useLabComp,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { paramRange } from "@/lib/dsp/lab-settings";
@@ -57,9 +57,8 @@ export const ROWS: {
 /** The Lab's compressor: its gain reduction on a ruler, then five parameters
  *  in one column, lined up with every other rack row. */
 export function RackComp() {
-  const { rack } = useLabSettings();
-  const { setComp } = usePlayerActions();
-  const { on, ...values } = rack.comp;
+  const { on, ...values } = useLabComp();
+  const { setComp, flushLab } = usePlayerActions();
 
   return (
     <RackModule label="Comp" on={on} onChange={(next) => setComp({ on: next })}>
@@ -73,8 +72,10 @@ export function RackComp() {
             aria-label={row.label}
             value={[values[row.key]]}
             onValueChange={([value]) =>
-              value !== undefined && setComp({ [row.key]: value })
+              value !== undefined &&
+              setComp({ [row.key]: value }, { coalesce: true })
             }
+            onValueCommit={flushLab}
             min={min}
             max={max}
             step={row.step}

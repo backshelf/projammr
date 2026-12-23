@@ -36,6 +36,7 @@ import { useTrackAudioMeasure } from "@/components/track-audio/measures";
 import { useSelectedStrips } from "@/components/track-audio/use-selected-strips";
 import { swapVersion } from "@/components/track-audio/use-version-switch";
 import { duplicateOfVersion } from "@/components/track-audio/version-rows";
+import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
 import { useVisualsPolicy } from "@/lib/policies/provider";
@@ -43,6 +44,7 @@ import {
   ChevronRight,
   DotsVertical,
   Download as DownloadIcon,
+  Link as LinkIcon,
   PinFilled,
   Upload,
 } from "@backshelf/icons";
@@ -70,12 +72,14 @@ function VersionOverflowMenu({
   title,
   playable,
   canEdit,
+  onShare,
   onManage,
 }: {
   trackId: number;
   title: string;
   playable: MusicPlayerTrack;
   canEdit: boolean;
+  onShare: () => void;
   onManage: () => void;
 }) {
   const { queueNext, queueLast } = usePlayback({
@@ -116,6 +120,10 @@ function VersionOverflowMenu({
           {canEdit && (
             <>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={onShare}>
+                <LinkIcon aria-hidden />
+                Share
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={onManage}>
                 Manage versions…
               </DropdownMenuItem>
@@ -145,6 +153,7 @@ export function TrackAudioSection({
 }) {
   const canEdit = useProjectRole()?.can("editor") ?? false;
   const [manageOpen, setManageOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   useEntityKey("upload", () => setManageOpen(true), canEdit);
 
   const store = useMusicPlayerStore();
@@ -407,7 +416,7 @@ export function TrackAudioSection({
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:flex-wrap phone:border-l-0 phone:pl-0">
+              <div className="flex shrink-0 items-center gap-1.5 border-l border-rule pl-3 phone:max-w-full phone:min-w-0 phone:shrink phone:flex-wrap phone:border-l-0 phone:pl-0">
                 {durationMs > 0 && (
                   <button
                     type="button"
@@ -443,6 +452,7 @@ export function TrackAudioSection({
                   title={title}
                   playable={selectedPlayable}
                   canEdit={canEdit}
+                  onShare={() => setShareOpen(true)}
                   onManage={() => setManageOpen(true)}
                 />
               </div>
@@ -505,11 +515,19 @@ export function TrackAudioSection({
       ) : null}
 
       {canEdit && (
-        <TrackAudioDialog
-          trackId={trackId}
-          open={manageOpen}
-          onOpenChange={setManageOpen}
-        />
+        <>
+          <TrackAudioDialog
+            trackId={trackId}
+            open={manageOpen}
+            onOpenChange={setManageOpen}
+          />
+          <ShareDialog
+            entityType="track"
+            entityId={trackId}
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+          />
+        </>
       )}
     </m.div>
   );

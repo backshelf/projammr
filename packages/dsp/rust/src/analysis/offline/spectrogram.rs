@@ -3,10 +3,7 @@
 //! spectral tilt around 1 kHz, peak-weighted hop aggregation
 //! (`0.65 * max + 0.35 * mean`), clamped to [−80, 0] dB and quantised to `u8`.
 
-use std::sync::Arc;
-
-use crate::util::fft::{self, Complex, ForwardFft};
-use crate::util::window;
+use super::stft::CenteredStft;
 
 pub const SPECTROGRAM_BANDS: usize = 160;
 pub const SPECTROGRAM_LOW_HZ: f64 = 20.0;
@@ -15,36 +12,12 @@ pub const SPECTROGRAM_TILT_DB_PER_OCTAVE: f64 = 4.0;
 pub const SPECTROGRAM_FLOOR_DB: f64 = -80.0;
 pub const SPECTROGRAM_CEIL_DB: f64 = 0.0;
 
-/// The spectrogram analysis frame at `rate`: 4096 samples at 48 kHz, scaled
-/// and rounded up to the power of two the FFT needs.
-fn frame_len(rate: u32) -> usize {
-    (rate as usize * 4096)
-        .div_ceil(48_000)
-        .next_power_of_two()
-        .max(2)
-}
-
-/// 10 ms of samples at `rate`, 480 at 48 kHz (5 hops per 50 ms column).
-fn hop_len(rate: u32) -> usize {
-    ((f64::from(rate) / 100.0).round() as usize).max(1)
-}
-
 pub struct Spectrogram {
     rate: u32,
-    hop: usize,
-    window: Vec<f32>,
-    fft: Arc<ForwardFft>,
-    frame: Vec<f32>,
-    bins: Vec<Complex>,
-    scratch: Vec<Complex>,
-    power: Vec<f32>,
-    power_scale: f32,
+    stft: CenteredStft,
     first: [usize; SPECTROGRAM_BANDS],
     last: [usize; SPECTROGRAM_BANDS],
     tilt_gain: [f64; SPECTROGRAM_BANDS],
-    pending: Vec<f32>,
-    fed: u64,
-    hops: u64,
     sum: [f64; SPECTROGRAM_BANDS],
     max: [f64; SPECTROGRAM_BANDS],
     hops_in_col: u32,
@@ -55,9 +28,9 @@ pub struct Spectrogram {
 impl Spectrogram {
     /// 160 log-spaced bands from 20 Hz to 20 kHz over a 4096-pt Hann STFT.
     pub fn new(rate: u32) -> Self {
-        let n = frame_len(rate);
+        let stft = CenteredStft::new(rate, 4096);
+        let n = stft.frame_len();
         let half = n >> 1;
-        let fft = fft::forward(n);
 
         let ratio =
             (SPECTROGRAM_HIGH_HZ / SPECTROGRAM_LOW_HZ).powf(1.0 / (SPECTROGRAM_BANDS as f64 - 1.0));
@@ -93,20 +66,10 @@ impl Spectrogram {
 
         Self {
             rate,
-            hop: hop_len(rate),
-            window: window::hann(n),
-            bins: fft.make_output_vec(),
-            scratch: vec![Complex::default(); fft.get_scratch_len()],
-            fft,
-            frame: vec![0.0; n],
-            power: vec![0.0; half + 1],
-            power_scale: 16.0 / (n as f32 * n as f32),
+            stft,
             first,
             last,
             tilt_gain,
-            pending: vec![0.0; half],
-            fed: 0,
-            hops: 0,
             sum: [0.0; SPECTROGRAM_BANDS],
             max: [0.0; SPECTROGRAM_BANDS],
             hops_in_col: 0,
@@ -116,24 +79,15 @@ impl Spectrogram {
     }
 
     pub fn push(&mut self, mono: &[f32]) {
-        self.fed += mono.len() as u64;
-        let n = self.window.len();
         let mut rest = mono;
-        while !rest.is_empty() {
-            let take = (n - self.pending.len()).min(rest.len());
-            self.pending.extend_from_slice(&rest[..take]);
-            rest = &rest[take..];
-            if self.pending.len() == n {
-                self.analyse_hop();
-            }
+        while let Some(centre) = self.stft.step(&mut rest) {
+            self.analyse_hop(centre);
         }
     }
 
     pub fn finish(&mut self) {
-        let n = self.window.len();
-        while self.hops < self.fed.div_ceil(self.hop as u64) {
-            self.pending.resize(n, 0.0);
-            self.analyse_hop();
+        while let Some(centre) = self.stft.finish_step() {
+            self.analyse_hop(centre);
         }
         self.close();
     }
@@ -144,26 +98,14 @@ impl Spectrogram {
         &self.bytes
     }
 
-    fn analyse_hop(&mut self) {
-        for ((out, &sample), &w) in self.frame.iter_mut().zip(&self.pending).zip(&self.window) {
-            *out = sample * w;
-        }
-        self.pending.drain(..self.hop.min(self.pending.len()));
-        // The buffers are sized for the plan, so this cannot fail.
-        let _ = self
-            .fft
-            .process_with_scratch(&mut self.frame, &mut self.bins, &mut self.scratch);
-        for (p, bin) in self.power.iter_mut().zip(&self.bins) {
-            *p = (bin.re * bin.re + bin.im * bin.im) * self.power_scale;
-        }
-
-        let centre = self.hops * self.hop as u64;
+    fn analyse_hop(&mut self, centre: u64) {
         let column = centre * 20 / u64::from(self.rate);
         if column != self.column {
             self.close();
             self.column = column;
         }
 
+        let power = self.stft.power();
         for b in 0..SPECTROGRAM_BANDS {
             let k0 = self.first[b];
             let k1 = self.last[b];
@@ -171,7 +113,7 @@ impl Spectrogram {
                 0.0
             } else {
                 let bin_count = (k1 - k0 + 1) as f64;
-                let total: f64 = self.power[k0..=k1].iter().map(|&p| f64::from(p)).sum();
+                let total: f64 = power[k0..=k1].iter().map(|&p| f64::from(p)).sum();
                 (total / bin_count) * self.tilt_gain[b]
             };
             self.sum[b] += tilted;
@@ -180,7 +122,6 @@ impl Spectrogram {
             }
         }
         self.hops_in_col += 1;
-        self.hops += 1;
     }
 
     fn close(&mut self) {

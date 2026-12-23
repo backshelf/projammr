@@ -12,7 +12,7 @@ import { usePlayerActions } from "@/components/music-player/player-hooks";
 import { DownloadAssetDialog } from "@/components/uploads/DownloadAssetDialog";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
 import { useProjectRole } from "@/hooks/use-project-role";
-import { mediaProxyUrl } from "@/lib/utils";
+import { imageUrl } from "@/lib/utils";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
   DotsVertical,
@@ -166,7 +166,7 @@ export const AppAttachment = ({
       <div className={TILE_KIND}>
         {isImage ? (
           <Image
-            src={mediaProxyUrl(asset.assetPath)}
+            src={imageUrl(asset.assetPath, 256)}
             alt=""
             width={40}
             height={40}

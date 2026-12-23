@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import type {
@@ -9,7 +15,7 @@ import type {
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import type { ClippedBin } from "@workspace/dsp/offline";
-import type { ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 
 const mockClipping: ClippedBin[] = [
   { binIndex: 100, samples: 1, over: true },
@@ -76,16 +82,19 @@ function Wrapper({
 afterEach(cleanup);
 
 describe("LoudnessStrip", () => {
-  it("renders gridlines, clipping ticks, and hover LUFS inspector", () => {
+  it("renders gridlines, clipping ticks, and hover LUFS inspector without re-rendering on hover", async () => {
     const onSeek = mock();
+    const onRender = mock();
     const { container } = render(
-      <LoudnessStrip
-        trackAudioId={1}
-        curve={[-16, -8.4, -12]}
-        durationSeconds={120}
-        getSeconds={() => 0}
-        onSeek={onSeek}
-      />,
+      <Profiler id="loudness" onRender={onRender}>
+        <LoudnessStrip
+          trackAudioId={1}
+          curve={[-16, -8.4, -12]}
+          durationSeconds={120}
+          getSeconds={() => 0}
+          onSeek={onSeek}
+        />
+      </Profiler>,
       { wrapper: Wrapper }
     );
 
@@ -102,16 +111,33 @@ describe("LoudnessStrip", () => {
     expect(container.querySelector(".bg-warn")).toBeTruthy();
     expect(container.querySelector(".bg-danger")).toBeTruthy();
 
+    const rendersBeforeHover = onRender.mock.calls.length;
+
     // Hover inspector at midpoint (second 1 -> −8.4 LUFS, +5.6 vs −14)
     Object.defineProperty(slider, "getBoundingClientRect", {
       value: () => ({ left: 0, width: 100, top: 0, height: 56 }),
     });
+    fireEvent.pointerEnter(slider, { pointerType: "mouse" });
     fireEvent.pointerMove(slider, {
       pointerType: "mouse",
       clientX: 50,
       clientY: 20,
     });
-    expect(screen.getByText(/−8\.4 LUFS \(\+5\.6 vs −14\)/)).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText(/−8\.4 LUFS \(\+5\.6 vs −14\)/)).toBeTruthy();
+    });
+
+    const ghost = container.querySelector<HTMLElement>(
+      '[data-slot="timeline-hover-ghost"]'
+    );
+    expect(ghost?.style.transform).toBe("translateX(50.0000%)");
+    expect(ghost?.style.left).toBe("");
+    expect(ghost?.style.opacity).toBe("1");
+    expect(onRender).toHaveBeenCalledTimes(rendersBeforeHover);
+
+    fireEvent.pointerLeave(slider, { pointerType: "mouse" });
+    expect(ghost?.style.opacity).toBe("0");
+    expect(onRender).toHaveBeenCalledTimes(rendersBeforeHover);
   });
 
   it("suppresses fixed grid labels that would collide with a nearby viewer reference", () => {

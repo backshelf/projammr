@@ -3,7 +3,7 @@
 import { RackModule } from "@/components/lab/RackModule";
 import { RackSliderRow } from "@/components/lab/RackSliderRow";
 import {
-  useLabSettings,
+  useLabReverb,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { paramRange, type ReverbPreset } from "@/lib/dsp/lab-settings";
@@ -19,9 +19,8 @@ export const PRESETS: { value: ReverbPreset; label: string }[] = [
 
 /** The Lab's reverb: a room preset, and how much of it and how far behind. */
 export function RackReverb() {
-  const { rack } = useLabSettings();
-  const { setReverb } = usePlayerActions();
-  const { on, preset, wet, preDelayMs } = rack.reverb;
+  const { on, preset, wet, preDelayMs } = useLabReverb();
+  const { setReverb, flushLab } = usePlayerActions();
   const wetRange = paramRange(Param.ReverbWet);
   const preDelayRange = paramRange(Param.ReverbPreDelayMs);
 
@@ -44,8 +43,9 @@ export function RackReverb() {
         aria-label="Reverb amount"
         value={[wet]}
         onValueChange={([value]) =>
-          value !== undefined && setReverb({ wet: value })
+          value !== undefined && setReverb({ wet: value }, { coalesce: true })
         }
+        onValueCommit={flushLab}
         min={wetRange.min}
         max={wetRange.max}
         step={0.01}
@@ -56,8 +56,10 @@ export function RackReverb() {
         aria-label="Reverb pre-delay"
         value={[preDelayMs]}
         onValueChange={([value]) =>
-          value !== undefined && setReverb({ preDelayMs: value })
+          value !== undefined &&
+          setReverb({ preDelayMs: value }, { coalesce: true })
         }
+        onValueCommit={flushLab}
         min={preDelayRange.min}
         max={preDelayRange.max}
         step={1}

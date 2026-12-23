@@ -25,7 +25,8 @@ import {
   type RoutedNoticeReason,
 } from "@/components/music-player/player-hooks";
 import { NowPlayingComments } from "@/components/music-player/NowPlayingComments";
-import { LabView } from "@/components/lab/LabView";
+import { KeyboardMiniBar } from "@/components/music-player/KeyboardMiniBar";
+import { useKeyboardOpen } from "@/components/music-player/use-keyboard-open";
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import {
   MuteButton,
@@ -78,6 +79,7 @@ import type { TrackAudioWithAsset } from "@workspace/api/api";
 import dynamic from "next/dynamic";
 import { TrackAudioDropdown } from "@/components/track-audio/TrackAudioDropdown";
 import { useVersionSwitch } from "@/components/track-audio/use-version-switch";
+import { useRef } from "react";
 
 // The sortable list pulls in dnd-kit, which the view would otherwise carry for
 // a pane most sessions never flip to.
@@ -89,6 +91,20 @@ const QueueList = dynamic(() => import("./QueueList"), {
     </div>
   ),
 });
+
+// The Lab pulls in seven DSP rack modules, which the player would otherwise
+// carry for a pane most sessions never flip to.
+const LabView = dynamic(
+  () => import("@/components/lab/LabView").then((m) => m.LabView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className={"flex justify-center py-4"}>
+        <Spinner />
+      </div>
+    ),
+  }
+);
 
 const SHEET =
   "inset-0 isolate h-dvh max-h-none overflow-hidden rounded-none border-0 pt-[env(safe-area-inset-top)] pb-0 [[data-keyboard]_&]:h-[calc(100dvh-var(--keyboard,0px))] [[data-keyboard]_&]:max-h-[calc(100dvh-var(--keyboard,0px))]";
@@ -576,6 +592,9 @@ export default function NowPlaying() {
   const { retry } = usePlayerActions();
   const haptic = useHaptics();
   const { lavaField } = useVisualsPolicy();
+  const isPhone = useIsMobile();
+  const keyboardOpen = useKeyboardOpen();
+  const stampActionRef = useRef<(() => void) | null>(null);
 
   const close = () => setOpen(false);
   const bare = !current?.cover;
@@ -596,6 +615,12 @@ export default function NowPlaying() {
   const commentsAudioId =
     open && commentsAvailable ? current.trackAudio!.id : 0;
   const thread = useCommentThread(commentsAudioId);
+  const compactKeyboard =
+    isPhone &&
+    view === "comments" &&
+    commentsAvailable &&
+    Boolean(current?.trackAudio) &&
+    keyboardOpen;
 
   const {
     audios: versionAudios,
@@ -640,7 +665,13 @@ export default function NowPlaying() {
           dimmed={view !== "player"}
         />
 
-        <div className={cn(CONTENT, !bare && "on-art")}>
+        <div
+          className={cn(
+            CONTENT,
+            !bare && "on-art",
+            compactKeyboard && "gap-0 pb-0"
+          )}
+        >
           <header
             className={
               "flex h-13 shrink-0 items-center justify-between gap-2 border-b border-rule/70"
@@ -706,6 +737,8 @@ export default function NowPlaying() {
                 <NowPlayingComments
                   current={{ ...current, trackAudio: current.trackAudio }}
                   thread={thread}
+                  compactKeyboard={compactKeyboard}
+                  stampActionRef={stampActionRef}
                 />
               ) : (
                 <PlayerPane
@@ -718,46 +751,58 @@ export default function NowPlaying() {
             </m.div>
           </AnimatePresence>
 
-          <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
-            {failed ? (
+          {!compactKeyboard && (
+            <>
+              <div className={"mt-2 shrink-0"} data-base-ui-swipe-ignore>
+                {failed ? (
+                  <div
+                    role={"alert"}
+                    className={
+                      "flex items-center justify-between gap-3 rounded-xs border border-danger/35 bg-[color-mix(in_oklab,var(--paper)_78%,var(--danger)_14%)] px-3 py-2 font-mono text-micro text-danger"
+                    }
+                  >
+                    <span>This audio can&apos;t be played right now.</span>
+                    <Button variant={"outline"} size={"sm"} onClick={retry}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  <Scrub
+                    size={"full"}
+                    marks={commentsAvailable ? thread.commentMarks : undefined}
+                  />
+                )}
+              </div>
+
               <div
-                role={"alert"}
                 className={
-                  "flex items-center justify-between gap-3 rounded-xs border border-danger/35 bg-[color-mix(in_oklab,var(--paper)_78%,var(--danger)_14%)] px-3 py-2 font-mono text-micro text-danger"
+                  "flex shrink-0 items-center justify-center gap-3 sm:gap-5"
                 }
               >
-                <span>This audio can&apos;t be played right now.</span>
-                <Button variant={"outline"} size={"sm"} onClick={retry}>
-                  Retry
-                </Button>
+                <Transport size={"full"} />
               </div>
-            ) : (
-              <Scrub
-                size={"full"}
-                marks={commentsAvailable ? thread.commentMarks : undefined}
+
+              <RoutedNotice />
+
+              <SecondaryRow
+                current={current}
+                audios={versionAudios}
+                available={versionsAvailable}
+                commentsAvailable={commentsAvailable}
+                commentCount={
+                  !thread.loading && !thread.error ? thread.comments.length : 0
+                }
+                onSelectVersion={selectVersion}
               />
-            )}
-          </div>
-
-          <div
-            className={
-              "flex shrink-0 items-center justify-center gap-3 sm:gap-5"
-            }
-          >
-            <Transport size={"full"} />
-          </div>
-
-          <RoutedNotice />
-
-          <SecondaryRow
-            current={current}
-            audios={versionAudios}
-            available={versionsAvailable}
-            commentsAvailable={commentsAvailable}
-            commentCount={thread.comments.length}
-            onSelectVersion={selectVersion}
-          />
+            </>
+          )}
         </div>
+        {compactKeyboard && (
+          <KeyboardMiniBar
+            bare={bare}
+            onStamp={() => stampActionRef.current?.()}
+          />
+        )}
       </SheetContent>
     </Sheet>
   );

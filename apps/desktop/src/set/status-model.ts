@@ -1,12 +1,14 @@
 import type { Snapshot } from "../ipc";
 import { platformMeta } from "../platform";
 
-/** One line the set screen holds while a state lasts. */
+/** One line the panel or set screen holds while a state lasts. */
 export type StatusLine = {
   key: string;
   text: string;
   /** `problem` is in the danger ink and announced; the rest are information. */
   tone: "info" | "problem";
+  /** Whether the line offers an inline retry push control. */
+  retryable?: boolean;
 };
 
 /** The hub's name as a person says it: "projammr.example" for "https://projammr.example". */
@@ -49,7 +51,7 @@ export function liveLines(
   return [];
 }
 
-/** What the snapshot says about getting the set to the hub: not signed in, unreachable, refused, or on its way. */
+/** What the snapshot says about getting sets to the hub: not signed in, refused, waiting, unreachable, or on its way. */
 export function pushLines(
   snapshot: Pick<Snapshot, "auth" | "connection" | "push">
 ): StatusLine[] {
@@ -63,7 +65,7 @@ export function pushLines(
       },
     ];
   }
-  if (snapshot.push.state === "failed") {
+  if (snapshot.push.state === "failed" || snapshot.connection === "refused") {
     const why =
       snapshot.push.message === null
         ? "."
@@ -73,6 +75,25 @@ export function pushLines(
         key: "refused",
         text: `${host} refused the push${why}`,
         tone: "problem",
+        retryable: true,
+      },
+    ];
+  }
+  if (snapshot.push.state === "waiting") {
+    const reason =
+      snapshot.push.message !== null
+        ? stopped(snapshot.push.message)
+        : `Can\u2019t reach ${host}.`;
+    const queued =
+      snapshot.push.pending > 0
+        ? ` ${snapshot.push.pending} ${snapshot.push.pending === 1 ? "repo" : "repos"} queued locally.`
+        : " Saves and commits are kept here.";
+    return [
+      {
+        key: "waiting",
+        text: `${reason}${queued}`,
+        tone: "info",
+        retryable: true,
       },
     ];
   }

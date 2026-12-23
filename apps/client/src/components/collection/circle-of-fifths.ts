@@ -152,6 +152,49 @@ export function keyLabels(
   }));
 }
 
+/** The rendered width/height of the CollectionKeys wheel (`size-44`, 176px). */
+const WHEEL_SIZE_PX = 176;
+
+/** Minimum WCAG 2.2 SC 2.5.8 target spacing / diameter in CSS pixels. */
+const MIN_HIT_TARGET_PX = 24;
+
+/**
+ * Identifies which dots on a `wheelPx` square have at least `minTargetPx`
+ * center-to-center clearance from every other dot (safe to expand to a 24px
+ * hit target without overlapping neighbors) and whether any dots cluster
+ * within `minTargetPx` (requiring an equivalent accessible list).
+ */
+export function keyDotSpacing(
+  dots: readonly KeyDot[],
+  wheelPx: number = WHEEL_SIZE_PX,
+  minTargetPx: number = MIN_HIT_TARGET_PX
+): { spacedIds: Set<number>; hasClustered: boolean } {
+  const spacedIds = new Set<number>();
+  let hasClustered = false;
+
+  for (let i = 0; i < dots.length; i++) {
+    const a = dots[i]!;
+    let clustered = false;
+    for (let j = 0; j < dots.length; j++) {
+      if (i === j) continue;
+      const b = dots[j]!;
+      const dx = ((a.x - b.x) / 100) * wheelPx;
+      const dy = ((a.y - b.y) / 100) * wheelPx;
+      if (Math.hypot(dx, dy) < minTargetPx) {
+        clustered = true;
+        break;
+      }
+    }
+    if (clustered) {
+      hasClustered = true;
+    } else {
+      spacedIds.add(a.trackId);
+    }
+  }
+
+  return { spacedIds, hasClustered };
+}
+
 /** One beat at `bpm`, in seconds, for the playing dot's pulse; tempos outside
  *  a playable range are held to it rather than strobing or crawling. */
 export function beatSeconds(bpm: number): number {

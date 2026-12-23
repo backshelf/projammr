@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3a739cba-1ce6-49ac-b0c9-44da12e1f8f7",
+  "prevIds": [
+    "d4a34287-4246-4158-8a67-69fdf679639f"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "assets",
+        "variant_bytes"
+      ],
+      "writes": [
+        "s|col|public.assets.variant_bytes",
+        "n|col|public.assets.variant_bytes",
+        "e|col|public.assets.variant_bytes"
+      ],
+      "reads": [
+        "n|tbl|public.assets",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assets",
+        "name": "variant_bytes",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

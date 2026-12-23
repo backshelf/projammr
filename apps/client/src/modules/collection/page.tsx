@@ -52,7 +52,7 @@ import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { SharingRail } from "@/components/sharing/SharingRail";
 import { StatusDropdown } from "@/components/status/StatusDropdown";
-import { EntityBoard } from "@/components/tables/EntityBoard";
+import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import { ViewSwitcher } from "@/components/tables/ViewSwitcher";
 import type { TableSearchParams } from "@/lib/table-params";
@@ -60,6 +60,10 @@ import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { PageSections } from "@/components/layout/PageSections";
+import {
+  ActivityFeedFallback,
+  CommentSectionFallback,
+} from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { releasePhrase } from "@/lib/release";
@@ -363,7 +367,7 @@ export default async function CollectionPage({
                 </EmptySection>
               ),
               comments: (
-                <Suspense fallback={null}>
+                <Suspense fallback={<CommentSectionFallback />}>
                   <SafeStreamSection
                     render={() =>
                       CommentSection({
@@ -376,7 +380,7 @@ export default async function CollectionPage({
               ),
               add: <AddLine label={"Add to this collection"} />,
               activity: (
-                <Suspense fallback={null}>
+                <Suspense fallback={<ActivityFeedFallback />}>
                   <SafeStreamSection
                     render={() =>
                       ActivityFeed({
@@ -545,7 +549,7 @@ async function CollectionTracksBoard({
   );
 
   return (
-    <EntityBoard
+    <DynamicEntityBoard
       kind="track"
       projectId={projectId}
       statuses={isActionError(statusesResult) ? [] : statusesResult}
