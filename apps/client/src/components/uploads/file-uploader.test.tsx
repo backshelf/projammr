@@ -173,6 +173,31 @@ describe("FileUploader attach", () => {
     expect(attachAssetTo).not.toHaveBeenCalled();
   });
 
+  it("exposes a file-specific accessible name on the upload progress Meter", async () => {
+    let resolveUpload!: (value: { id: number; name: string }) => void;
+    uploadAsset.mockImplementation(
+      (
+        _file: File,
+        _projectId: number,
+        onProgress?: (fraction: number) => void
+      ) => {
+        onProgress?.(0.45);
+        return new Promise((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+    );
+
+    const view = await drop({});
+    const meter = await waitFor(() =>
+      view.getByRole("progressbar", { name: "Uploading take.wav" })
+    );
+    expect(meter.getAttribute("aria-valuenow")).toBe("45");
+
+    resolveUpload({ id: 5, name: "take.wav" });
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
   it("keeps a persistent polite live region and announces phase changes without percentage ticks", async () => {
     let reportProgress!: (fraction: number) => void;
     let resolveUpload!: (value: unknown) => void;

@@ -558,7 +558,9 @@ describe("Constellation", () => {
   it("cycles nodes with [ and ], pans camera, announces active node, pins with Enter/Space, tabs to link, and returns focus on Escape", async () => {
     const { canvas, getByRole } = renderWeb();
 
-    expect(canvas.getAttribute("aria-description")).toContain("[");
+    const descId = canvas.getAttribute("aria-describedby");
+    expect(descId).toBeTruthy();
+    expect(document.getElementById(descId!)?.textContent).toContain("[");
     act(() => canvas.focus());
 
     fireEvent.keyDown(canvas, { key: "]" });

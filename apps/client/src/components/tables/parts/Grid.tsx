@@ -141,8 +141,6 @@ function ColumnResizeHandle({
         aria-valuemin={minSize}
         aria-valuemax={maxSize}
         aria-valuetext={`${currentSize} pixels`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
         onMouseDown={handlePointerStart}
         onTouchStart={handlePointerStart}
         onClick={handleClick}
@@ -335,6 +333,8 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id} role="row" aria-rowindex={1}>
               {headerGroup.headers.map((header) => {
+                const canSort =
+                  !header.isPlaceholder && header.column.getCanSort();
                 const sorted = header.column.getIsSorted();
                 const Icon =
                   sorted === "asc"
@@ -361,6 +361,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                   <TableHead
                     key={header.id}
                     role="columnheader"
+                    sort={canSort ? sorted : undefined}
                     colSpan={header.colSpan}
                     style={{ width: columnWidth }}
                     className={cn(
@@ -374,7 +375,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                       header.column.id === pinnedColumnId ? "pinned" : undefined
                     }
                   >
-                    {header.isPlaceholder ? null : header.column.getCanSort() ? (
+                    {header.isPlaceholder ? null : canSort ? (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -385,7 +386,9 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                         <span className="truncate">
                           <table.FlexRender header={header} />
                         </span>
-                        {!hideSortIndicator && <Icon className="shrink-0" />}
+                        {!hideSortIndicator && (
+                          <Icon aria-hidden="true" className="shrink-0" />
+                        )}
                       </Button>
                     ) : (
                       <span className="block truncate" title={headerTitle}>

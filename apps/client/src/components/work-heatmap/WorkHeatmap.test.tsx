@@ -55,5 +55,15 @@ describe("WorkHeatmap", () => {
     for (const trigger of triggers) {
       expect(trigger.className).toContain("phone:flex-1");
     }
+
+    expect(
+      screen.getByRole("combobox", { name: "Filter by collection" })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Filter by label" })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Filter by DAW" })
+    ).toBeTruthy();
   });
 });

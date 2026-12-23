@@ -378,6 +378,31 @@ describe("CommentList replies, editing, and deep-link registration", () => {
 
     expect(onChange).toHaveBeenCalledTimes(1);
   });
+
+  it("exposes programmatic labels on inline edit and reply textareas", () => {
+    renderList(
+      [
+        row({
+          id: 1,
+          viewerCan: { amend: true, resolve: true },
+          replies: [reply({ id: 2 })],
+        }),
+      ],
+      stubBackend()
+    );
+
+    const editButtons = screen.getAllByRole("button", { name: "Edit" });
+    fireEvent.click(editButtons[0]!);
+    expect(screen.getByRole("textbox", { name: "Edit comment" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]!);
+    expect(screen.getByRole("textbox", { name: "Edit reply" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    expect(screen.getByRole("textbox", { name: "Write a reply" })).toBeTruthy();
+  });
 });
 
 describe("CommentList loading and error states", () => {

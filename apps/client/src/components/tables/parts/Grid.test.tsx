@@ -119,6 +119,45 @@ describe("Grid", () => {
     expect(priorityHeader.querySelector("[title='Priority']")).not.toBeNull();
   });
 
+  it("exposes dynamic aria-sort on sortable headers and hides sort icons from assistive tech", () => {
+    renderGrid(undefined, undefined, {
+      columns: [
+        {
+          id: "title",
+          header: "Title",
+          accessorFn: (row) => row.title,
+        },
+        {
+          id: "genre",
+          header: "Genre",
+          accessorFn: (row) => row.genre,
+        },
+        {
+          id: "plain",
+          header: "Plain",
+          enableSorting: false,
+          accessorFn: (row) => row.title,
+        },
+      ],
+    });
+
+    const genreHeader = screen.getByRole("columnheader", { name: /Genre/ });
+    const plainHeader = screen.getByRole("columnheader", { name: /Plain/ });
+    const sortByGenre = screen.getByRole("button", { name: /Genre/ });
+
+    expect(genreHeader.getAttribute("aria-sort")).toBe("none");
+    expect(plainHeader.hasAttribute("aria-sort")).toBe(false);
+    expect(sortByGenre.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+      "true"
+    );
+
+    fireEvent.click(sortByGenre);
+    expect(genreHeader.getAttribute("aria-sort")).toBe("ascending");
+
+    fireEvent.click(sortByGenre);
+    expect(genreHeader.getAttribute("aria-sort")).toBe("descending");
+  });
+
   it("resizes columns via keyboard on focusable separators without hiding on coarse pointers", () => {
     renderGrid(undefined, undefined, {
       columns: [

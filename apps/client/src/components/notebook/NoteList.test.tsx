@@ -130,6 +130,11 @@ describe("NoteList keys", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("exposes a programmatic label on the filter input", () => {
+    renderList();
+    expect(screen.getByRole("textbox", { name: "Filter notes" })).toBeTruthy();
+  });
+
   it("keeps a persistent polite live region mounted and announces empty search results", () => {
     renderList();
 

@@ -259,7 +259,15 @@ function UploadRow({
         ) : phase === "done" ? (
           <Check aria-hidden />
         ) : text.percent != null ? (
-          <Meter value={text.percent} showValue={phase === "following"} />
+          <Meter
+            value={text.percent}
+            showValue={phase === "following"}
+            aria-label={
+              phase === "following"
+                ? `Processing ${item.name}`
+                : `Uploading ${item.name}`
+            }
+          />
         ) : (
           <Loader className="animate-spin" aria-hidden />
         )}

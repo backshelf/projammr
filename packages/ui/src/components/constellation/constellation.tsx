@@ -27,6 +27,7 @@ import { UndirectedGraph } from "graphology";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -399,6 +400,7 @@ function Stage({
     anchorRef.current = element;
     setAnchor(element);
   }, []);
+  const descriptionId = useId();
   const coarse = useCoarsePointer();
   const reducedMotion = useReducedMotion() ?? false;
   const [palette, setPalette] = useState<Palette | null>(null);
@@ -913,11 +915,15 @@ function Stage({
 
   return (
     <>
+      <span id={descriptionId} className="sr-only">
+        Use [ and ] to step through nodes, Enter or Space to pin, arrow keys to
+        pan, + and - to zoom, 0 to reset.
+      </span>
       <div
         ref={mountCanvas}
         role="img"
         aria-label={label}
-        aria-description="Use [ and ] to step through nodes, Enter or Space to pin, arrow keys to pan, + and - to zoom, 0 to reset."
+        aria-describedby={descriptionId}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onBlur={() => {

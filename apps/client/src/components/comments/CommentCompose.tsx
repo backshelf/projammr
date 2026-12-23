@@ -132,6 +132,7 @@ export default function CommentCompose({
       <ComposeField>
         <ComposeInput
           ref={localInputRef}
+          aria-label="Write a comment"
           onKeyDown={composeKey.onKeyDown}
           value={content}
           onChange={(e) => {
@@ -151,13 +152,14 @@ export default function CommentCompose({
               {onTogglePinned && (
                 <Stamp
                   onClick={onTogglePinned}
+                  aria-pressed={pinned}
                   title={
                     pinned
                       ? "Switch to a general comment"
                       : "Pin this comment to the playhead"
                   }
                 >
-                  <Clock aria-hidden />
+                  <Clock aria-hidden="true" />
                   {pinned
                     ? `At ${formatTimecode(positionMs)}`
                     : "General comment"}

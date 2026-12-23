@@ -362,8 +362,7 @@ function NoteEditorSession({
     >
       <button
         type={"button"}
-        role={"menuitemcheckbox"}
-        aria-checked={lyricsMode}
+        aria-pressed={lyricsMode}
         disabled={!rights.write}
         onClick={() => runSheetAction(() => void setMode(!lyricsMode))}
         className={cn(
