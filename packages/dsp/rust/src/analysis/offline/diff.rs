@@ -5,6 +5,7 @@
 use super::fingerprint::dequantise;
 use super::onsets::{CHROMA_BINS, MEL_BANDS};
 use crate::error::DspError;
+use crate::util::fft::{Complex, FftPair};
 
 /// The onset envelope's rate: one strength per 10 ms hop.
 pub const ONSET_RATE_HZ: f32 = 100.0;
@@ -14,6 +15,9 @@ const MAX_OFFSET_S: f32 = 30.0;
 const MIN_OVERLAP_S: f32 = 5.0;
 /// A best normalised cross-correlation below this aligns nothing.
 const MIN_ALIGNMENT: f32 = 0.3;
+/// FFT score margin below the peak within which candidate lags are re-scored
+/// with an exact time-domain dot product to preserve threshold and tie order.
+const RESCORE_TOLERANCE: f32 = 1e-3;
 /// A second changed more than this counts as changed.
 const CHANGED: f32 = 0.15;
 /// The loudest change is the longest run of seconds changed more than this.
@@ -121,6 +125,11 @@ impl Features {
 /// offset means `b` plays the same material later), or `None` when no offset
 /// within ±30 s correlates at 0.3 or more over at least 5 s.
 pub fn align(a: &Features, b: &Features) -> Option<i32> {
+    let min_overlap = (MIN_OVERLAP_S * ONSET_RATE_HZ) as usize;
+    if a.onset.len() < min_overlap || b.onset.len() < min_overlap {
+        return None;
+    }
+
     let standardise = |v: &[f32]| {
         let n = v.len().max(1) as f32;
         let mean = v.iter().sum::<f32>() / n;
@@ -131,8 +140,70 @@ pub fn align(a: &Features, b: &Features) -> Option<i32> {
     };
     let (x, y) = (standardise(&a.onset), standardise(&b.onset));
     let max_lag = (MAX_OFFSET_S * ONSET_RATE_HZ) as isize;
-    let min_overlap = (MIN_OVERLAP_S * ONSET_RATE_HZ) as usize;
 
+    // Linear cross-correlation via power-of-two real FFT:
+    // IFFT(conj(FFT(x)) * FFT(y)) / fft_len gives sum_i x[i] * y[i + lag]
+    // at index `lag` for lag >= 0 and `fft_len + lag` for lag < 0.
+    let fft_len = (x.len() + y.len() - 1).next_power_of_two();
+    let pair = FftPair::new(fft_len);
+    let scratch_len = pair
+        .forward
+        .get_scratch_len()
+        .max(pair.inverse.get_scratch_len());
+
+    let mut time_buf = vec![0.0f32; fft_len];
+    let mut scratch = vec![Complex::default(); scratch_len];
+    let mut spec_x = pair.forward.make_output_vec();
+    let mut spec_y = pair.forward.make_output_vec();
+
+    // Buffers are sized for the plan, so process_with_scratch cannot fail.
+    time_buf[..x.len()].copy_from_slice(&x);
+    let _ = pair
+        .forward
+        .process_with_scratch(&mut time_buf, &mut spec_x, &mut scratch);
+
+    time_buf[..y.len()].copy_from_slice(&y);
+    if x.len() > y.len() {
+        time_buf[y.len()..x.len()].fill(0.0);
+    }
+    let _ = pair
+        .forward
+        .process_with_scratch(&mut time_buf, &mut spec_y, &mut scratch);
+
+    for (xk, yk) in spec_x.iter_mut().zip(&spec_y) {
+        *xk = Complex::new(xk.re * yk.re + xk.im * yk.im, xk.re * yk.im - xk.im * yk.re);
+    }
+    drop(spec_y);
+
+    let _ = pair
+        .inverse
+        .process_with_scratch(&mut spec_x, &mut time_buf, &mut scratch);
+    let corr = &time_buf;
+    let inv_fft_len = 1.0 / fft_len as f32;
+
+    let mut fft_best = f32::NEG_INFINITY;
+    for lag in -max_lag..=max_lag {
+        let start = (-lag).max(0) as usize;
+        let end = (y.len() as isize - lag).clamp(0, x.len() as isize) as usize;
+        if end < start + min_overlap {
+            continue;
+        }
+        let idx = if lag >= 0 {
+            lag as usize
+        } else {
+            (fft_len as isize + lag) as usize
+        };
+        let score = corr[idx] * inv_fft_len / (end - start) as f32;
+        if score > fft_best {
+            fft_best = score;
+        }
+    }
+
+    if fft_best < MIN_ALIGNMENT - RESCORE_TOLERANCE {
+        return None;
+    }
+
+    let cutoff = fft_best - RESCORE_TOLERANCE;
     let mut best = (0isize, f32::MIN);
     for lag in -max_lag..=max_lag {
         // x[i] pairs with y[i + lag].
@@ -141,10 +212,19 @@ pub fn align(a: &Features, b: &Features) -> Option<i32> {
         if end < start + min_overlap {
             continue;
         }
-        let from = (start as isize + lag) as usize;
-        let score = super::dot(&x[start..end], &y[from..from + end - start]) / (end - start) as f32;
-        if score > best.1 {
-            best = (lag, score);
+        let idx = if lag >= 0 {
+            lag as usize
+        } else {
+            (fft_len as isize + lag) as usize
+        };
+        let fft_score = corr[idx] * inv_fft_len / (end - start) as f32;
+        if fft_score >= cutoff {
+            let from = (start as isize + lag) as usize;
+            let score =
+                super::dot(&x[start..end], &y[from..from + end - start]) / (end - start) as f32;
+            if score > best.1 {
+                best = (lag, score);
+            }
         }
     }
     (best.1 >= MIN_ALIGNMENT).then(|| (best.0 as f32 / ONSET_RATE_HZ * 1000.0).round() as i32)
@@ -462,5 +542,154 @@ mod tests {
             Err(DspError::BadArgument)
         );
         assert_eq!(Series::from_id(3), Err(DspError::BadArgument));
+    }
+
+    /// Reference O(L * N) time-domain alignment for equivalence testing.
+    fn align_brute_force(a: &Features, b: &Features) -> Option<i32> {
+        let standardise = |v: &[f32]| {
+            let n = v.len().max(1) as f32;
+            let mean = v.iter().sum::<f32>() / n;
+            let deviation = (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / n)
+                .sqrt()
+                .max(1e-9);
+            v.iter().map(|x| (x - mean) / deviation).collect::<Vec<_>>()
+        };
+        let (x, y) = (standardise(&a.onset), standardise(&b.onset));
+        let max_lag = (MAX_OFFSET_S * ONSET_RATE_HZ) as isize;
+        let min_overlap = (MIN_OVERLAP_S * ONSET_RATE_HZ) as usize;
+
+        let mut best = (0isize, f32::MIN);
+        for lag in -max_lag..=max_lag {
+            let start = (-lag).max(0) as usize;
+            let end = (y.len() as isize - lag).clamp(0, x.len() as isize) as usize;
+            if end < start + min_overlap {
+                continue;
+            }
+            let from = (start as isize + lag) as usize;
+            let score = super::super::dot(&x[start..end], &y[from..from + end - start])
+                / (end - start) as f32;
+            if score > best.1 {
+                best = (lag, score);
+            }
+        }
+        (best.1 >= MIN_ALIGNMENT).then(|| (best.0 as f32 / ONSET_RATE_HZ * 1000.0).round() as i32)
+    }
+
+    fn features_from_onset(onset: Vec<f32>) -> Features {
+        Features {
+            onset,
+            ..Features::default()
+        }
+    }
+
+    fn pseudo_onset(len: usize, seed: u32) -> Vec<f32> {
+        let mut state = seed;
+        (0..len)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let r = (state >> 24) as f32 / 255.0;
+                if r > 0.85 { r } else { r * 0.1 }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fft_align_matches_brute_force_across_positive_negative_zero_and_boundary_lags() {
+        let base = pseudo_onset(5_000, 42);
+        let fa = features_from_onset(base.clone());
+
+        for shift in [-3000isize, -2999, -250, -1, 0, 1, 250, 2999, 3000] {
+            let mut shifted = vec![0.0f32; base.len()];
+            for (i, &v) in base.iter().enumerate() {
+                let dst = i as isize + shift;
+                if dst >= 0 && (dst as usize) < shifted.len() {
+                    shifted[dst as usize] = v;
+                }
+            }
+            let fb = features_from_onset(shifted);
+            assert_eq!(
+                align(&fa, &fb),
+                align_brute_force(&fa, &fb),
+                "mismatch at shift {shift}"
+            );
+        }
+    }
+
+    #[test]
+    fn fft_align_matches_brute_force_for_unequal_lengths_and_short_inputs() {
+        let long = pseudo_onset(4_000, 7);
+        let short = long[500..2_200].to_vec();
+        let fa = features_from_onset(long);
+        let fb = features_from_onset(short);
+        assert_eq!(align(&fa, &fb), align_brute_force(&fa, &fb));
+        assert_eq!(align(&fb, &fa), align_brute_force(&fb, &fa));
+
+        // Shorter than min_overlap (500 frames) returns None.
+        let too_short = features_from_onset(pseudo_onset(499, 9));
+        assert_eq!(align(&too_short, &fa), None);
+        assert_eq!(align(&fa, &too_short), None);
+        assert_eq!(align(&too_short, &too_short), None);
+
+        // Exactly min_overlap frames with identical signal aligns at 0 ms.
+        let exact_min = features_from_onset(pseudo_onset(500, 11));
+        assert_eq!(align(&exact_min, &exact_min), Some(0));
+        assert_eq!(
+            align(&exact_min, &exact_min),
+            align_brute_force(&exact_min, &exact_min)
+        );
+    }
+
+    #[test]
+    fn fft_align_matches_brute_force_near_threshold_and_on_tied_scores() {
+        // Periodic onset envelope produces tied peaks across multiple lags;
+        // tie-breaking must match the brute-force scan order (-max_lag..=max_lag).
+        let period = 100usize;
+        let periodic: Vec<f32> = (0..4_000)
+            .map(|i| if i % period == 0 { 1.0 } else { 0.0 })
+            .collect();
+        let fp = features_from_onset(periodic);
+        assert_eq!(align(&fp, &fp), align_brute_force(&fp, &fp));
+
+        // Near-threshold blends around MIN_ALIGNMENT (0.3): mix signal with
+        // orthogonal noise at weights spanning just below and just above 0.3.
+        let sig = pseudo_onset(2_000, 101);
+        let nse = pseudo_onset(2_000, 202);
+        let fa = features_from_onset(sig.clone());
+        for weight_pct in [25, 29, 30, 31, 35] {
+            let w = weight_pct as f32 / 100.0;
+            let blended: Vec<f32> = sig
+                .iter()
+                .zip(&nse)
+                .map(|(&s, &n)| w * s + (1.0 - w) * n)
+                .collect();
+            let fb = features_from_onset(blended);
+            assert_eq!(
+                align(&fa, &fb),
+                align_brute_force(&fa, &fb),
+                "mismatch at blend weight {weight_pct}%"
+            );
+        }
+
+        // Constant (zero-variance) envelopes must return None.
+        let flat = features_from_onset(vec![0.5; 1_000]);
+        assert_eq!(align(&flat, &flat), None);
+        assert_eq!(align(&flat, &flat), align_brute_force(&flat, &flat));
+    }
+
+    #[test]
+    fn fft_align_matches_brute_force_on_real_signals_and_long_envelopes() {
+        let a = material(30.0);
+        let b: Vec<f32> = a[RATE as usize * 3 / 2..].to_vec();
+        let (fa, fb) = (features_of(&a), features_of(&b));
+        assert_eq!(align(&fa, &fb), align_brute_force(&fa, &fb));
+        assert_eq!(align(&fb, &fa), align_brute_force(&fb, &fa));
+
+        // 30,000-frame (5-minute) onset envelope shifted by +250 frames (+2500 ms).
+        let long_a = pseudo_onset(30_000, 12_345);
+        let mut long_b = vec![0.0f32; 30_000];
+        long_b[250..].copy_from_slice(&long_a[..29_750]);
+        let fl_a = features_from_onset(long_a);
+        let fl_b = features_from_onset(long_b);
+        assert_eq!(align(&fl_a, &fl_b), Some(2500));
     }
 }

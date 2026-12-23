@@ -110,4 +110,52 @@ describe("RowCard long-press", () => {
     expect(img?.getAttribute("loading")).toBe("lazy");
     expect(img?.getAttribute("decoding")).toBe("async");
   });
+
+  it("renders touch-sized ReorderControls alongside the drag handle in reorder mode", () => {
+    const onMoveUp = mock();
+    const onMoveDown = mock();
+
+    render(
+      <div role="list">
+        <RowCard
+          row={ROW}
+          entityLabel="track"
+          dragHandle={{
+            attributes: {
+              role: "button",
+              tabIndex: 0,
+              "aria-disabled": false,
+              "aria-pressed": undefined,
+              "aria-roledescription": "sortable",
+              "aria-describedby": "",
+            },
+            listeners: undefined,
+          }}
+          reorder={{
+            index: 1,
+            count: 3,
+            onMoveUp,
+            onMoveDown,
+          }}
+        />
+      </div>
+    );
+
+    const up = screen.getByRole("button", { name: "Move Midnight Echo up" });
+    const down = screen.getByRole("button", {
+      name: "Move Midnight Echo down",
+    });
+    const drag = screen.getByRole("button", {
+      name: "Drag to reorder Midnight Echo",
+    });
+
+    expect(up.className).toContain("size-11");
+    expect(down.className).toContain("size-11");
+    expect(drag).toBeTruthy();
+
+    fireEvent.click(up);
+    fireEvent.click(down);
+    expect(onMoveUp).toHaveBeenCalledTimes(1);
+    expect(onMoveDown).toHaveBeenCalledTimes(1);
+  });
 });

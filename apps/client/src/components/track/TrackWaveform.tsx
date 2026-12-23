@@ -14,6 +14,7 @@ import { progressReadout } from "@/components/music-player/scrub-math";
 import { MusicPlayerTrack } from "@/components/music-player/types";
 import {
   useTimelineScrub,
+  type TimelineDrag,
   type TimelineHover,
 } from "@/components/track-audio/use-timeline-scrub";
 import { seekStep } from "@/lib/policies/playback";
@@ -55,25 +56,42 @@ function hoverPillAlignClass(ratio: number): string {
   return "-translate-x-1/2";
 }
 
-function WaveHoverGhost({ hover }: { hover: TimelineHover | null }) {
-  if (!hover) return null;
+function WaveHoverGhost({
+  hover,
+  dragPos,
+}: {
+  hover: TimelineHover | null;
+  dragPos: TimelineDrag | null;
+}) {
+  const preview = dragPos ?? hover;
+  if (!preview) return null;
+  const dragging = dragPos !== null;
+  const isTouchDrag = dragPos?.pointerType === "touch";
+
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-2 inset-y-0 hidden fine:block"
+      className={cn(
+        "pointer-events-none absolute inset-x-2 inset-y-0",
+        !dragging && "hidden fine:block"
+      )}
     >
       <span
-        className="absolute inset-y-0 w-px bg-ink-faint/60"
-        style={{ left: `${hover.ratio * 100}%` }}
+        className={cn(
+          "absolute inset-y-0 w-px",
+          dragging ? "bg-ink/80" : "bg-ink-faint/60"
+        )}
+        style={{ left: `${preview.ratio * 100}%` }}
       />
       <span
         className={cn(
-          "absolute top-1 z-10 rounded-sm border border-rule bg-paper/95 px-1.5 py-0.5 text-micro/none whitespace-nowrap text-ink tabular-nums shadow-menu",
-          hoverPillAlignClass(hover.ratio)
+          "absolute z-10 rounded-sm border border-rule bg-paper/95 px-1.5 py-0.5 font-mono text-micro/none whitespace-nowrap text-ink tabular-nums shadow-menu",
+          isTouchDrag ? "bottom-full mb-1.5" : "top-1",
+          hoverPillAlignClass(preview.ratio)
         )}
-        style={{ left: `${hover.ratio * 100}%` }}
+        style={{ left: `${preview.ratio * 100}%` }}
       >
-        {formatSeconds(hover.seconds)}
+        {formatSeconds(preview.seconds)}
       </span>
     </div>
   );
@@ -150,8 +168,17 @@ function ActiveWave({
 
   const effectiveDuration = duration || durationSeconds;
 
+  const { hover, dragPos, surfaceProps } = useTimelineScrub({
+    durationSeconds: effectiveDuration,
+    onSeek: seek,
+  });
+
   useProgressFrames((seconds) => {
-    const readout = progressReadout(seconds, effectiveDuration, playerTime);
+    const readout = progressReadout(
+      dragPos?.seconds ?? seconds,
+      effectiveDuration,
+      playerTime
+    );
     const wave = waveRef.current;
     const played = playedBars(readout.fraction, bars.length);
     if (wave && wave.style.getPropertyValue("--played") !== played)
@@ -161,11 +188,6 @@ function ActiveWave({
     writeText(leadRef.current, readout.lead);
     writeText(trailRef.current, readout.trail);
   }, !covered);
-
-  const { hover, surfaceProps } = useTimelineScrub({
-    durationSeconds: effectiveDuration,
-    onSeek: seek,
-  });
 
   const seekBy = (seconds: number) =>
     seek(Math.max(0, Math.min(effectiveDuration, getProgress() + seconds)));
@@ -184,6 +206,13 @@ function ActiveWave({
     event.preventDefault();
   };
 
+  const initialSeconds = !covered && effectiveDuration > 0 ? getProgress() : 0;
+  const initialReadout = progressReadout(
+    initialSeconds,
+    effectiveDuration,
+    playerTime
+  );
+
   return (
     <div>
       <div className={"relative min-w-0 flex-1"}>
@@ -201,15 +230,15 @@ function ActiveWave({
             tabIndex={0}
             aria-label={"Seek"}
             aria-valuemin={0}
-            aria-valuemax={Math.round(effectiveDuration)}
-            // aria-valuenow, aria-valuetext and --played are written by the
-            // progress draw above.
+            aria-valuemax={Math.max(0, Math.round(effectiveDuration))}
+            aria-valuenow={Math.round(initialReadout.position)}
+            aria-valuetext={initialReadout.valueText}
             {...surfaceProps}
             onKeyDown={handleSeekKeys}
           >
             <WaveBars bars={bars} />
           </div>
-          <WaveHoverGhost hover={hover} />
+          <WaveHoverGhost hover={hover} dragPos={dragPos} />
         </WaveStack>
       </div>
       {showClock && duration > 0 && (
@@ -252,7 +281,7 @@ function IdleWave({
   } = useWaveBars<HTMLButtonElement>(series);
 
   const effectiveDuration = durationSeconds;
-  const { hover, surfaceProps } = useTimelineScrub({
+  const { hover, dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
     onSeek: (seconds) => {
       if (onPlay) {
@@ -284,7 +313,7 @@ function IdleWave({
         >
           <WaveBars bars={bars} />
         </button>
-        <WaveHoverGhost hover={hover} />
+        <WaveHoverGhost hover={hover} dragPos={dragPos} />
       </WaveStack>
     </div>
   );

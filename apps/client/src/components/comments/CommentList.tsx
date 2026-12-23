@@ -21,7 +21,9 @@ import {
   Stamp,
   STAMP_SHAPE,
 } from "@/components/comments/compose-ui";
-import { Clock } from "@backshelf/icons";
+import { AlertCircle, Clock } from "@backshelf/icons";
+import { Button } from "@workspace/ui/components/button";
+import { Skeleton } from "@workspace/ui/components/skeleton";
 import { AnimatePresence, m, OPTICAL } from "@workspace/ui/lib/motion";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
@@ -35,19 +37,110 @@ import { isActionError } from "@workspace/api/lib/action-result";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
+/** Hairline error recovery block rendered when a comment thread fails to load. */
+export function CommentErrorBanner({
+  error,
+  label = "Failed to load comments",
+  onRetry,
+  className,
+}: {
+  error: ActionError;
+  label?: string;
+  onRetry?: () => void;
+  className?: string;
+}) {
+  const detail =
+    error.error && error.error !== label
+      ? error.error
+      : "Check your connection and try again.";
+
+  return (
+    <div
+      role="alert"
+      className={cn(
+        "flex items-center justify-between gap-4 rounded-md border border-danger/35",
+        "bg-[color-mix(in_oklab,var(--paper)_86%,var(--danger)_14%)] px-4 py-3",
+        className
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <AlertCircle
+          aria-hidden
+          className="mt-0.5 size-4 shrink-0 text-danger"
+        />
+        <div className="min-w-0">
+          <p className="text-small font-medium text-ink">{label}</p>
+          <p className="mt-0.5 text-small text-ink-soft">{detail}</p>
+        </div>
+      </div>
+      {onRetry && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRetry}
+          className="shrink-0"
+        >
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Neutral hairline skeleton rows matching CommentItem geometry to avoid layout shift. */
+function CommentListSkeleton() {
+  return (
+    <div role="status" aria-busy="true" aria-label="Loading comments">
+      {[0, 1].map((row) => (
+        <div
+          key={row}
+          className="flex gap-3 border-t border-rule py-3.5 first:border-t-0"
+        >
+          <Skeleton className="size-7 shrink-0 rounded-full bg-paper-sunk" />
+          <div className="min-w-0 flex-1 space-y-2 py-0.5">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-3.5 w-24 bg-paper-sunk" />
+              <Skeleton className="h-3 w-12 bg-paper-sunk" />
+            </div>
+            <Skeleton className="h-3.5 w-4/5 bg-paper-sunk" />
+            <Skeleton className="h-3 w-2/5 bg-paper-sunk" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function CommentList({
   comments,
+  loading = false,
+  onRetry,
+  errorLabel,
   onSeek,
   onChange,
   registerItem,
 }: {
   comments: CommentWithReplies[] | ActionError;
+  loading?: boolean;
+  onRetry?: () => void;
+  errorLabel?: string;
   onSeek?: (positionMs: number) => void;
   onChange?: () => void;
   registerItem?: (commentId: number, node: HTMLDivElement | null) => void;
 }) {
+  if (loading) {
+    return <CommentListSkeleton />;
+  }
+
   if (isActionError(comments)) {
-    return <p className="text-body text-ink-soft">Failed to load comments</p>;
+    return (
+      <CommentErrorBanner
+        error={comments}
+        label={errorLabel}
+        onRetry={onRetry}
+      />
+    );
   }
 
   if (comments.length === 0) {

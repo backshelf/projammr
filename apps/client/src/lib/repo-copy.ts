@@ -1,3 +1,4 @@
+import type { ProjectRepoItem } from "@/components/settings/ProjectReposList";
 import { machineHref } from "@/lib/settings/href";
 import type { Repo } from "@workspace/api/api";
 import type { Formatters } from "@workspace/ui/lib/formatters";
@@ -32,7 +33,7 @@ export function lastPushParts(
 }
 
 /** "Last push 2h ago from studio-mac", or what a repo nothing reached says. */
-export function lastPushLine(
+function lastPushLine(
   repo: Pick<Repo, "lastPushAt" | "lastPushMachine">,
   format: Pick<Formatters, "relative">
 ): string {
@@ -71,4 +72,35 @@ export function storageLine(
     parts.push(`${format.bytes(storage.sharedBytes, 1)} saved by sharing`);
   }
   return parts.join(" · ");
+}
+
+/** Combined set, sample, and shared-savings storage across a list of repositories. */
+export function combinedRepoStorage(
+  repos: readonly Pick<Repo, "storage">[]
+): Repo["storage"] {
+  return repos.reduce<Repo["storage"]>(
+    (acc, repo) => ({
+      setBytes: acc.setBytes + repo.storage.setBytes,
+      sampleBytes: acc.sampleBytes + repo.storage.sampleBytes,
+      sharedBytes: acc.sharedBytes + repo.storage.sharedBytes,
+    }),
+    { setBytes: 0, sampleBytes: 0, sharedBytes: 0 }
+  );
+}
+
+/** Projects repository records into the row shape `ProjectReposList` renders. */
+export function projectRepoItems(
+  repos: readonly Pick<
+    Repo,
+    "id" | "name" | "lastPushAt" | "lastPushMachine" | "storage"
+  >[],
+  format: Pick<Formatters, "relative" | "bytes">
+): ProjectRepoItem[] {
+  return repos.map((repo) => ({
+    id: repo.id,
+    name: repo.name,
+    lastPushAt: repo.lastPushAt,
+    totalBytes: repo.storage.setBytes + repo.storage.sampleBytes,
+    meta: `${lastPushLine(repo, format)} · ${storageLine(repo.storage, format)}`,
+  }));
 }

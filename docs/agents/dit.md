@@ -2236,7 +2236,7 @@ and `core/machine.rs` joins them to the snapshot. The settings the config does n
   again. The backfill joins the wait by adding its `running` state to that one predicate (a paused run counts as idle).
   The tests run the real plugin on tauri's mock runtime against a loopback `latest.json` and a bundle signed with a key
   made for the test, installing into a throwaway `Fake.app`. The panel's menu reads `Snapshot.update` through
-  `UpdateProvider` (`update-offer.tsx`): "Update to 0.10.0" with the failure line under it, "Updating…" disabled, and
+  `UpdateContext` (`update-offer.tsx`): "Update to 0.10.0" with the failure line under it, "Updating…" disabled, and
   nothing when there is no update. It shows signed out too.
 - _Waking and sleeping_ (`wake/{mod,macos,windows,linux}.rs`). On macOS, `NSWorkspaceDidWakeNotification` calls
   `Running::wake` (beating to the hub at once) and `NSWorkspaceWillSleepNotification` calls `Core::sleep` (pausing a

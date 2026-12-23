@@ -400,6 +400,7 @@ function fakeEngine({
   let events!: AudioEngineEvents;
   const lab = {
     engage: mock(),
+    retry: mock(),
     release: mock(),
     set: mock(),
     setEqCurve: mock(),
@@ -521,10 +522,15 @@ describe("Lab engagement", () => {
       source: "copy",
     });
 
-    events().labState?.({ phase: "unavailable", reason: "Too large" });
+    events().labState?.({
+      phase: "unavailable",
+      reason: "Too large",
+      retryable: false,
+    });
     expect(store.getSnapshot().lab).toMatchObject({
       phase: "unavailable",
       reason: "Too large",
+      retryable: false,
     });
 
     store.actions.playNow([
@@ -534,6 +540,41 @@ describe("Lab engagement", () => {
       },
     ]);
     expect(lab.set).toHaveBeenLastCalledWith(DEFAULT_LAB, loudness(-9));
+  });
+
+  it("retries retryable Lab errors without resetting DSP settings and ignores non-retryable ones", () => {
+    const { store, lab, events } = fakeEngine();
+    store.actions.playNow([track]);
+    store.actions.setSpeed(1.25);
+    store.actions.setEqOn(true);
+
+    events().labState?.({
+      phase: "unavailable",
+      reason: "This format cannot be decoded here",
+      retryable: false,
+    });
+    store.actions.retryLab();
+    expect(lab.retry).not.toHaveBeenCalled();
+
+    events().labState?.({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+    expect(store.getSnapshot().lab.retryable).toBe(true);
+
+    store.actions.retryLab();
+    expect(lab.retry).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().lab.settings.speed).toBe(1.25);
+    expect(store.getSnapshot().lab.settings.rack.eq.on).toBe(true);
+
+    events().labState?.({
+      phase: "preparing",
+      fraction: 0.2,
+      source: "original",
+    });
+    store.actions.retryLab();
+    expect(lab.retry).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1461,15 +1502,40 @@ describe("compare mode", () => {
 
     jest.useFakeTimers();
     const unavailable = comparing();
-    unavailable
-      .events()
-      .compareState?.({ phase: "unavailable", reason: "No memory" });
+    unavailable.events().compareState?.({
+      phase: "unavailable",
+      reason: "No memory",
+      retryable: false,
+    });
     jest.advanceTimersByTime(RELEASE_DELAY_MS);
     expect(unavailable.store.getSnapshot().compare).toMatchObject({
       phase: "unavailable",
       reason: "No memory",
+      retryable: false,
     });
     expect(unavailable.lab.release).toHaveBeenCalledTimes(1);
+
+    const retryable = comparing();
+    retryable.events().compareState?.({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+    expect(retryable.store.getSnapshot().compare).toMatchObject({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+    retryable.store.actions.retryCompare();
+    expect(retryable.store.getSnapshot().compare).toMatchObject({
+      phase: "preparing",
+      reason: null,
+      retryable: false,
+    });
+    expect(retryable.lab.compare.start).toHaveBeenCalledTimes(2);
+    // Repeated click while preparing is a no-op.
+    retryable.store.actions.retryCompare();
+    expect(retryable.lab.compare.start).toHaveBeenCalledTimes(2);
 
     const advanced = fakeEngine();
     advanced.store.actions.playNow([versionA, trackNext]);
@@ -1713,6 +1779,7 @@ describe("bounce action", () => {
   function setup() {
     const lab = {
       engage: mock(),
+      retry: mock(),
       release: mock(),
       set: mock(),
       setEqCurve: mock(),

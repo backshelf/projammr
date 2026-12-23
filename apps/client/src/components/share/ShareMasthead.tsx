@@ -212,7 +212,7 @@ export function ShareMasthead() {
             >
               <div
                 className={
-                  "flex shrink-0 items-center phone:order-2 phone:justify-center"
+                  "flex shrink-0 items-center gap-1 phone:order-2 phone:justify-center coarse:gap-3"
                 }
               >
                 {loaded && entries.length > 1 ? (
@@ -280,7 +280,7 @@ export function ShareMasthead() {
               <a
                 href={`${entry.playable.asset.assetPath}&download`}
                 className={cn(
-                  "inline-flex w-fit items-center gap-1.5 text-micro text-ink-soft hover:text-ink",
+                  "inline-flex w-fit items-center gap-1.5 text-micro text-ink-soft hover:text-ink coarse:min-h-11",
                   onArt && "on-art-soft"
                 )}
               >

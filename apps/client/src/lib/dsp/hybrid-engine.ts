@@ -46,11 +46,14 @@ type Comparison = {
   /** Whether the Lab holds the compared source. */
   loaded: boolean;
   ready: boolean;
+  failed: boolean;
   controller: AbortController;
 };
 
-const reasonFor = (error: unknown) =>
-  error instanceof LabUnavailable ? error.reason : "The Lab could not start";
+const failureFor = (error: unknown) =>
+  error instanceof LabUnavailable
+    ? { reason: error.reason, retryable: error.retryable }
+    : { reason: "The Lab could not start", retryable: false };
 
 /**
  * One `AudioEngine` over two: plain listening on the audio element, and the
@@ -92,8 +95,12 @@ export function createHybridEngine(
   /** The engagement in flight, cancelled by a release, a load or a stop. */
   let engaging: AbortController | null = null;
   let source: PlaybackSource | null = null;
-  /** The source the Lab failed on and why, so nothing retries it. */
-  let unavailable: { src: string; reason: string } | null = null;
+  /** The source the Lab failed on and why, so nothing retries it implicitly. */
+  let unavailable: {
+    src: string;
+    reason: string;
+    retryable: boolean;
+  } | null = null;
   let lab: LabEngine | null = null;
   let creatingLab: Promise<LabEngine> | null = null;
   /** How far the Lab's own preparation has got, for a comparison's progress. */
@@ -199,9 +206,14 @@ export function createHybridEngine(
     } catch (error) {
       if (!current()) return;
       engaging = null;
-      unavailable = { src: target.src, reason: reasonFor(error) };
-      events.labState?.({ phase: "unavailable", reason: unavailable.reason });
-      failComparison(unavailable.reason);
+      const failure = failureFor(error);
+      unavailable = { src: target.src, ...failure };
+      events.labState?.({
+        phase: "unavailable",
+        reason: failure.reason,
+        retryable: failure.retryable,
+      });
+      failComparison(failure.reason, failure.retryable);
     }
   }
 
@@ -220,10 +232,11 @@ export function createHybridEngine(
     events.compareState?.({ phase: "preparing", fraction });
   }
 
-  function failComparison(reason: string) {
+  function failComparison(reason: string, retryable: boolean) {
     if (!comparison) return;
+    comparison.failed = true;
     comparison.controller.abort();
-    events.compareState?.({ phase: "unavailable", reason });
+    events.compareState?.({ phase: "unavailable", reason, retryable });
   }
 
   async function prepareComparison(prepared: Comparison) {
@@ -246,7 +259,10 @@ export function createHybridEngine(
       prepared.loaded = true;
       reportComparison();
     } catch (error) {
-      if (current()) failComparison(reasonFor(error));
+      if (current()) {
+        const failure = failureFor(error);
+        failComparison(failure.reason, failure.retryable);
+      }
     }
   }
 
@@ -305,13 +321,20 @@ export function createHybridEngine(
         fraction: 0,
         loaded: false,
         ready: false,
+        failed: false,
         controller: new AbortController(),
       };
       syncPrepared();
-      // The Lab failed on the playing source, so B would never play beside it.
+      // The Lab failed on the playing source: retry a transient failure when
+      // starting a fresh comparison, and short-circuit permanent ones.
       if (source && unavailable?.src === source.src) {
-        failComparison(unavailable.reason);
-        return;
+        if (unavailable.retryable) {
+          unavailable = null;
+          if (wanted) void engage();
+        } else {
+          failComparison(unavailable.reason, false);
+          return;
+        }
       }
       reportComparison();
       void prepareComparison(comparison);
@@ -448,6 +471,22 @@ export function createHybridEngine(
     compare: plain.compare,
     lab: {
       engage: () => void engage(),
+      retry() {
+        unavailable = null;
+        void engage();
+        if (comparison?.failed) {
+          comparison = {
+            ...comparison,
+            fraction: 0,
+            loaded: false,
+            ready: false,
+            failed: false,
+            controller: new AbortController(),
+          };
+          reportComparison();
+          void prepareComparison(comparison);
+        }
+      },
       release,
       set(next, nextLoudness) {
         settings = next;

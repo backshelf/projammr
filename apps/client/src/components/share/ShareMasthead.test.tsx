@@ -217,4 +217,18 @@ describe("ShareMasthead", () => {
     expect(img?.getAttribute("sizes")).toBe("(max-width: 640px) 80px, 128px");
     expect(img?.getAttribute("decoding")).toBe("async");
   });
+
+  it("spaces transport buttons and enlarges the download link on coarse pointers", () => {
+    renderMasthead({
+      loaded: true,
+      sharelink: sharelink({ isDownloadsEnabled: true }),
+    });
+
+    const transportWrapper = screen.getByTestId("transport").parentElement;
+    expect(transportWrapper?.className).toContain("gap-1");
+    expect(transportWrapper?.className).toContain("coarse:gap-3");
+
+    const downloadLink = screen.getByText("Download First").closest("a");
+    expect(downloadLink?.className).toContain("coarse:min-h-11");
+  });
 });
