@@ -3,7 +3,10 @@
 import { SigmaContainer } from "@react-sigma/core";
 import { Focus, Minus, Plus } from "@backshelf/icons";
 import { Anchor, type LinkComponent } from "@workspace/ui/components/anchor";
-import { FloatingNote } from "@workspace/ui/components/floating-note";
+import {
+  FloatingNote,
+  HOVER_NOTE_CLOSE_DELAY_MS,
+} from "@workspace/ui/components/floating-note";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
@@ -24,6 +27,7 @@ import { UndirectedGraph } from "graphology";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -67,6 +71,7 @@ const MAX_RATIO = 1.25;
 const FIT_MIN_RATIO = 0.2;
 const PAN_STEP = 0.1;
 const MOVE_MS = 250;
+const ANNOUNCE_DEBOUNCE_MS = 50;
 
 /** Edge alpha at rest, from the commonest item's edge to the rarest's. */
 const EDGE_ALPHA = { common: 0.1, rare: 0.55 } as const;
@@ -395,12 +400,17 @@ function Stage({
     anchorRef.current = element;
     setAnchor(element);
   }, []);
+  const descriptionId = useId();
   const coarse = useCoarsePointer();
   const reducedMotion = useReducedMotion() ?? false;
   const [palette, setPalette] = useState<Palette | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [pinnedNode, setPinnedNode] = useState<ConstellationNode | null>(null);
   const [exploring, setExploring] = useState(false);
+  const [announcement, setAnnouncement] = useState<{
+    key: string;
+    text: string;
+  } | null>(null);
   if (note && note.key !== data.key) {
     setNote(null);
   }
@@ -414,9 +424,67 @@ function Stage({
 
   const pinnedRef = useRef<number | null>(null);
   const hoveredRef = useRef<number | null>(null);
+  const focusedRef = useRef<number | null>(null);
   const matchesRef = useRef<number[]>([]);
   const litRef = useRef<Lit | null>(null);
   const noteRef = useRef<Note | null>(null);
+  const noteHoveredRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  const cancelClose = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelAnnounce = useCallback(() => {
+    if (announceTimerRef.current !== null) {
+      clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelClose();
+      cancelAnnounce();
+    };
+  }, [cancelClose, cancelAnnounce]);
+
+  const announce = useCallback(
+    (index: number | null, pinned: boolean, immediate = false) => {
+      cancelAnnounce();
+      if (index === null) {
+        setAnnouncement(null);
+        return;
+      }
+      const node = data.nodes[index];
+      if (!node) return;
+      const neighbourCount = adjacency.neighbours[index]?.length ?? 0;
+      const message = [
+        node.label,
+        node.meta,
+        node.count,
+        `${neighbourCount} ${neighbourCount === 1 ? "neighbor" : "neighbors"}`,
+        pinned ? "pinned" : undefined,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      const next = { key: data.key, text: message };
+      if (immediate) {
+        setAnnouncement(next);
+      } else {
+        announceTimerRef.current = setTimeout(() => {
+          announceTimerRef.current = null;
+          setAnnouncement(next);
+        }, ANNOUNCE_DEBOUNCE_MS);
+      }
+    },
+    [data.key, data.nodes, adjacency, cancelAnnounce]
+  );
 
   const duration = reducedMotion ? 0 : MOVE_MS;
 
@@ -462,34 +530,74 @@ function Stage({
     [sigma]
   );
 
-  /** Says what the note should show: the pin, else the hover, else nothing. */
-  const syncNote = useCallback(() => {
-    const pinned = pinnedRef.current;
-    const hovered = hoveredRef.current;
-    const next: Note | null =
-      pinned !== null
-        ? { key: data.key, index: pinned, pinned: true }
-        : hovered !== null
-          ? { key: data.key, index: hovered, pinned: false }
-          : null;
-    const prev = noteRef.current;
-    if (
-      prev?.key === next?.key &&
-      prev?.index === next?.index &&
-      prev?.pinned === next?.pinned
-    ) {
-      return;
-    }
-    noteRef.current = next;
-    placeAnchor(next?.index ?? null);
-    setNote(next);
-  }, [data.key, placeAnchor]);
+  /** Says what the note should show: the pin, else hover, else keyboard focus. */
+  const syncNote = useCallback(
+    (delayClose = false) => {
+      const pinned = pinnedRef.current;
+      const hovered = hoveredRef.current;
+      const focused = focusedRef.current;
+      const next: Note | null =
+        pinned !== null
+          ? { key: data.key, index: pinned, pinned: true }
+          : hovered !== null
+            ? { key: data.key, index: hovered, pinned: false }
+            : focused !== null
+              ? { key: data.key, index: focused, pinned: false }
+              : null;
+      if (next !== null) {
+        cancelClose();
+        const prev = noteRef.current;
+        if (
+          prev?.key === next.key &&
+          prev?.index === next.index &&
+          prev?.pinned === next.pinned
+        ) {
+          return;
+        }
+        noteRef.current = next;
+        placeAnchor(next.index);
+        setNote(next);
+        return;
+      }
+      if (delayClose) {
+        cancelClose();
+        closeTimerRef.current = setTimeout(() => {
+          closeTimerRef.current = null;
+          if (
+            noteHoveredRef.current ||
+            pinnedRef.current !== null ||
+            hoveredRef.current !== null ||
+            focusedRef.current !== null
+          ) {
+            return;
+          }
+          noteRef.current = null;
+          setNote(null);
+        }, HOVER_NOTE_CLOSE_DELAY_MS);
+        return;
+      }
+      if (noteHoveredRef.current) return;
+      cancelClose();
+      if (noteRef.current === null) return;
+      noteRef.current = null;
+      setNote(null);
+    },
+    [data.key, placeAnchor, cancelClose]
+  );
+
+  const dismissFloatingNote = useCallback(() => {
+    cancelClose();
+    noteHoveredRef.current = false;
+    if (noteRef.current === null || noteRef.current.pinned) return;
+    noteRef.current = null;
+    setNote(null);
+  }, [cancelClose]);
 
   /** Relights the drawing: only what changed, unless the whole room goes from
    *  lit to unlit or back. */
   const paint = useCallback(() => {
     if (!sigma) return;
-    const held = pinnedRef.current ?? hoveredRef.current;
+    const held = pinnedRef.current ?? hoveredRef.current ?? focusedRef.current;
     const prev = litRef.current;
     const next = litOf(adjacency, held, matchesRef.current);
     litRef.current = next;
@@ -581,13 +689,14 @@ function Stage({
       paint();
       syncNote();
     };
-    const onLeave = () => {
+    const onLeave = (delayClose = true) => {
       if (element) element.style.cursor = "";
       if (hoveredRef.current === null) return;
       hoveredRef.current = null;
       paint();
-      syncNote();
+      syncNote(delayClose);
     };
+    const onLeaveNode = () => onLeave(true);
     const onClickNode = ({ node }: SigmaNodeEventPayload) => {
       const index = Number(node);
       pinnedRef.current = pinnedRef.current === index ? null : index;
@@ -603,13 +712,13 @@ function Stage({
     const onAfterRender = () => placeAnchor(noteRef.current?.index ?? null);
     const camera = sigma.getCamera();
     const onCamera = () => {
-      if (hoveredRef.current !== null) onLeave();
+      if (hoveredRef.current !== null) onLeave(false);
     };
     const onContextLost = () => onLost();
 
     sigma.on("beforeRender", labelDrawer.reset);
     sigma.on("enterNode", onEnter);
-    sigma.on("leaveNode", onLeave);
+    sigma.on("leaveNode", onLeaveNode);
     sigma.on("clickNode", onClickNode);
     sigma.on("clickStage", onClickStage);
     sigma.on("afterRender", onAfterRender);
@@ -621,7 +730,7 @@ function Stage({
     return () => {
       sigma.off("beforeRender", labelDrawer.reset);
       sigma.off("enterNode", onEnter);
-      sigma.off("leaveNode", onLeave);
+      sigma.off("leaveNode", onLeaveNode);
       sigma.off("clickNode", onClickNode);
       sigma.off("clickStage", onClickStage);
       sigma.off("afterRender", onAfterRender);
@@ -638,11 +747,15 @@ function Stage({
     const hadLit = litRef.current !== null;
     pinnedRef.current = null;
     hoveredRef.current = null;
+    focusedRef.current = null;
     litRef.current = null;
     noteRef.current = null;
+    noteHoveredRef.current = false;
+    cancelClose();
+    cancelAnnounce();
     if (canvasRef.current) canvasRef.current.style.cursor = "";
     if (hadLit) sigmaRef.current?.refresh();
-  }, [data.key]);
+  }, [data.key, cancelClose, cancelAnnounce]);
 
   // The search lights its matches and brings them into frame.
   useEffect(() => {
@@ -661,12 +774,22 @@ function Stage({
   const zoomOut = () => void sigma?.getCamera().animatedUnzoom({ duration });
   const fit = () => void sigma?.getCamera().animatedReset({ duration });
 
-  const unpin = useCallback(() => {
-    if (pinnedRef.current === null) return;
-    pinnedRef.current = null;
-    paint();
-    syncNote();
-  }, [paint, syncNote]);
+  const unpin = useCallback(
+    (returnFocus = false) => {
+      if (pinnedRef.current === null) return;
+      pinnedRef.current = null;
+      focusedRef.current = null;
+      noteHoveredRef.current = false;
+      cancelClose();
+      paint();
+      syncNote();
+      announce(null, false, true);
+      if (returnFocus) {
+        canvasRef.current?.focus();
+      }
+    },
+    [paint, syncNote, announce, cancelClose]
+  );
 
   // On coarse pointers, tapping outside the frame releases exploration mode so
   // vertical page scrolling resumes without needing to reach the Done button.
@@ -690,9 +813,64 @@ function Stage({
       document.removeEventListener("pointerdown", onOutsidePointerDown, true);
   }, [coarse, exploring, frameRef, unpin]);
 
+  const stepNode = (delta: 1 | -1) => {
+    if (!sigma || data.nodes.length === 0) return;
+    const current = focusedRef.current ?? pinnedRef.current;
+    const next =
+      current === null
+        ? delta > 0
+          ? 0
+          : data.nodes.length - 1
+        : (current + delta + data.nodes.length) % data.nodes.length;
+    focusedRef.current = next;
+    hoveredRef.current = null;
+    if (pinnedRef.current !== null) {
+      pinnedRef.current = next;
+    }
+    const display = sigma.getNodeDisplayData(String(next));
+    if (display) {
+      void sigma
+        .getCamera()
+        .animate(
+          { x: display.x, y: display.y },
+          { duration: reducedMotion ? 0 : 120 }
+        );
+    }
+    paint();
+    syncNote();
+    announce(next, pinnedRef.current === next);
+  };
+
+  const togglePinFocused = () => {
+    const index = focusedRef.current ?? pinnedRef.current;
+    if (index === null) return;
+    if (pinnedRef.current === index) {
+      pinnedRef.current = null;
+      paint();
+      syncNote();
+      announce(index, false, true);
+    } else {
+      pinnedRef.current = index;
+      focusedRef.current = index;
+      paint();
+      syncNote();
+      announce(index, true, true);
+    }
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!sigma || event.altKey || event.ctrlKey || event.metaKey) return;
     if (isTypingTarget(event.target)) return;
+    if (event.key === "Tab" && !event.shiftKey && pinnedRef.current !== null) {
+      const focusable = popoverRef.current?.querySelector<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusable) {
+        event.preventDefault();
+        focusable.focus();
+      }
+      return;
+    }
     const camera = sigma.getCamera();
     const { x, y, ratio } = camera.getState();
     const pan = (dx: number, dy: number) =>
@@ -710,7 +888,17 @@ function Stage({
       "-": zoomOut,
       _: zoomOut,
       "0": fit,
-      Escape: unpin,
+      "[": () => stepNode(-1),
+      "]": () => stepNode(1),
+      Enter: togglePinFocused,
+      " ": togglePinFocused,
+      Escape: () => {
+        if (pinnedRef.current !== null) {
+          unpin(true);
+        } else {
+          dismissFloatingNote();
+        }
+      },
     };
     const run = action[event.key];
     if (!run) return;
@@ -727,14 +915,25 @@ function Stage({
 
   return (
     <>
+      <span id={descriptionId} className="sr-only">
+        Use [ and ] to step through nodes, Enter or Space to pin, arrow keys to
+        pan, + and - to zoom, 0 to reset.
+      </span>
       <div
         ref={mountCanvas}
         role="img"
         aria-label={label}
+        aria-describedby={descriptionId}
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onBlur={() => {
+          if (pinnedRef.current !== null || focusedRef.current === null) return;
+          focusedRef.current = null;
+          paint();
+          syncNote();
+        }}
         className={cn(
-          "absolute inset-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+          "absolute inset-0 rounded-sm outline-none focus-visible:focus-ring",
           scrollGuarded && "pointer-events-none",
           coarse && exploring && "touch-none"
         )}
@@ -748,6 +947,14 @@ function Stage({
           className="size-full [&>.sigma-container]:size-full"
           style={{ background: "transparent" }}
         />
+      </div>
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {announcement?.key === data.key ? announcement.text : ""}
       </div>
       {scrollGuarded && (
         <div
@@ -815,16 +1022,40 @@ function Stage({
             details.cancel();
             return;
           }
-          unpin();
+          const shouldReturnFocus =
+            details.reason === "escape-key" ||
+            Boolean(
+              popoverRef.current &&
+              document.activeElement &&
+              popoverRef.current.contains(document.activeElement)
+            );
+          unpin(shouldReturnFocus);
         }}
       >
         <PopoverContent
+          ref={popoverRef}
           anchor={anchor}
           aria-label={pinnedNode?.label}
           initialFocus={false}
           finalFocus={false}
           side="right"
           align="start"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              unpin(true);
+              return;
+            }
+            if (event.key === "Tab" && event.shiftKey) {
+              const first = popoverRef.current?.querySelector<HTMLElement>(
+                'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+              );
+              if (!first || event.target === first) {
+                event.preventDefault();
+                canvasRef.current?.focus();
+              }
+            }
+          }}
           className="w-auto max-w-72 gap-0 p-0"
         >
           {pinnedNode && (
@@ -847,6 +1078,21 @@ function Stage({
             key="constellation-note"
             anchor={anchor}
             placement="beside"
+            onPointerEnter={() => {
+              cancelClose();
+              noteHoveredRef.current = true;
+            }}
+            onPointerLeave={() => {
+              noteHoveredRef.current = false;
+              if (
+                pinnedRef.current === null &&
+                hoveredRef.current === null &&
+                focusedRef.current === null
+              ) {
+                syncNote(true);
+              }
+            }}
+            onDismiss={dismissFloatingNote}
           >
             <NoteBody node={noted} />
           </FloatingNote>

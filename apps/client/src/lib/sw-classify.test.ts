@@ -36,6 +36,8 @@ describe("classify and shellKey", () => {
   it("never caches API, RSC, server actions, mutations, share routes, byte ranges, audio, or the DSP worklet", () => {
     const uncached = [
       ask("/media/assets/take-3.mp3"),
+      ask("/media/assets/photo.png"),
+      ask("/media/assets/photo.png?w=256", { headers: { range: "bytes=0-" } }),
       ask("/media/images/cover.png", { headers: { range: "bytes=0-" } }),
       ask("/project/1", { headers: { rsc: "1" }, mode: "navigate" }),
       ask("/project/1?_rsc=abc12", { mode: "navigate" }),
@@ -57,6 +59,10 @@ describe("classify and shellKey", () => {
       cache: STATIC_CACHE,
     });
     expect(ask("/media/images/cover.png?w=256")).toEqual({
+      strategy: "swr",
+      cache: IMAGE_CACHE,
+    });
+    expect(ask("/media/assets/photo.png?w=256")).toEqual({
       strategy: "swr",
       cache: IMAGE_CACHE,
     });

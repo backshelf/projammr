@@ -4,7 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MotionProvider } from "./motion-provider";
 import {
   Sidebar,
+  SidebarGroupAction,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
@@ -63,5 +65,21 @@ describe("SidebarTrigger", () => {
     const ssrA = renderToStaticMarkup(<SidebarMenuSkeleton showIcon />);
     const ssrB = renderToStaticMarkup(<SidebarMenuSkeleton showIcon />);
     expect(ssrA).toBe(ssrB);
+  });
+
+  it("keeps fine-pointer and coarse-pointer hit halos active on SidebarGroupAction and SidebarMenuAction", () => {
+    render(
+      <>
+        <SidebarGroupAction aria-label="Add group">+</SidebarGroupAction>
+        <SidebarMenuAction aria-label="More actions">…</SidebarMenuAction>
+      </>
+    );
+
+    for (const name of ["Add group", "More actions"]) {
+      const action = screen.getByRole("button", { name });
+      expect(action.className).not.toContain("md:after:hidden");
+      expect(action.className).toContain("after:-inset-0.5");
+      expect(action.className).toContain("coarse:after:-inset-2");
+    }
   });
 });

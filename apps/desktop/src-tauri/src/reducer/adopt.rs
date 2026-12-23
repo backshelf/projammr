@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::snapshot::{
-    AdoptOffer, Adopting, AdoptingSet, AdoptingState, HubProject, RenameProposal,
+    AdoptOffer, AdoptProjectsState, Adopting, AdoptingSet, AdoptingState, HubProject,
+    RenameProposal,
 };
 
 use super::{Reducer, name_of, stem_of};
@@ -28,6 +29,35 @@ impl Reducer {
         };
         offer.project_id = last.filter(|id| projects.iter().any(|project| project.id == *id));
         offer.projects = projects;
+        offer.projects_state = AdoptProjectsState::Ready;
+        offer.projects_error = None;
+    }
+
+    /// Records that fetching hub projects for `folder`'s adopt offer failed. Nothing happens when the offer is for
+    /// another folder by now.
+    pub fn set_offer_projects_failed(&mut self, folder: &Path, error: String) {
+        let Some(offer) = self
+            .snapshot
+            .adopt_offer
+            .as_mut()
+            .filter(|offer| Path::new(&offer.folder) == folder)
+        else {
+            return;
+        };
+        offer.projects.clear();
+        offer.project_id = None;
+        offer.projects_state = AdoptProjectsState::Failed;
+        offer.projects_error = Some(error);
+    }
+
+    /// Resets the active adopt offer's project list to `loading` ahead of a manual refresh, returning its folder.
+    pub fn reset_offer_projects(&mut self) -> Option<PathBuf> {
+        let offer = self.snapshot.adopt_offer.as_mut()?;
+        offer.projects.clear();
+        offer.project_id = None;
+        offer.projects_state = AdoptProjectsState::Loading;
+        offer.projects_error = None;
+        Some(PathBuf::from(&offer.folder))
     }
 
     /// The hub project each hub repo is in, which gives the repo list its links to the web.
@@ -108,6 +138,8 @@ impl Reducer {
             synced_by: facts.synced_by,
             projects: Vec::new(),
             project_id: None,
+            projects_state: AdoptProjectsState::Loading,
+            projects_error: None,
         });
     }
 

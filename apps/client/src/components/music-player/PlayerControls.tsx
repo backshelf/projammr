@@ -3,7 +3,8 @@
 import {
   useCurrentTrack,
   useIsPlaying,
-  useLabSettings,
+  useLabAuditions,
+  useLabSpeed,
   useLabTarget,
   usePlayerActions,
   usePlayerPrefs,
@@ -210,8 +211,8 @@ function VolumeControl({ size }: { size: PlayerSize }) {
 
 /** The playback speed slider inside the overflow popover. */
 function SpeedSlider({ className }: { className?: string }) {
-  const { speed } = useLabSettings();
-  const { setSpeed } = usePlayerActions();
+  const speed = useLabSpeed();
+  const { setSpeed, flushLab } = usePlayerActions();
   const { speedRange } = useLabPolicy();
 
   return (
@@ -219,7 +220,10 @@ function SpeedSlider({ className }: { className?: string }) {
       <Slider
         aria-label={"Playback speed"}
         value={[speed]}
-        onValueChange={([value]) => value !== undefined && setSpeed(value)}
+        onValueChange={([value]) =>
+          value !== undefined && setSpeed(value, { coalesce: true })
+        }
+        onValueCommit={flushLab}
         min={speedRange.min}
         max={speedRange.max}
         step={SPEED_STEP}
@@ -229,8 +233,8 @@ function SpeedSlider({ className }: { className?: string }) {
 }
 
 const POPOVER_ROW = cn(
-  "relative flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-small text-ink outline-hidden motion-ink select-none",
-  "hover:bg-ink/6 focus-visible:bg-ink/6 focus-visible:ring-2 focus-visible:ring-art/40",
+  "relative flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-small text-ink motion-ink select-none",
+  "hover:bg-ink/6 focus-visible:bg-ink/6 focus-visible:focus-ring-inset",
   "disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 );
 
@@ -241,7 +245,8 @@ const POPOVER_ROW = cn(
 function OverflowMenu({ size }: { size: PlayerSize }) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const { shuffle, repeat } = usePlayerPrefs();
-  const { speed, auditions } = useLabSettings();
+  const speed = useLabSpeed();
+  const auditions = useLabAuditions();
   const current = useCurrentTrack();
   const { toggleShuffle, cycleRepeat, setAudition, setSpeed } =
     usePlayerActions();
@@ -301,7 +306,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
               type={"button"}
               onClick={() => setSpeed(1)}
               className={
-                "cursor-pointer font-mono text-micro text-art hover:underline focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+                "cursor-pointer font-mono text-micro text-art hover:underline focus-visible:focus-ring"
               }
             >
               Reset

@@ -30,6 +30,7 @@ import type {
   Session,
   SessionCommit,
   SessionSave,
+  SessionSaveDiff,
 } from "@workspace/api/api";
 import type { SessionBranch } from "@workspace/ui/lib/commit-log";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
@@ -365,6 +366,30 @@ const getSessionDeepDiffMock = mock<
     truncated: false,
   },
 }));
+const getSessionDiffMock = mock<
+  (
+    sessionId: number,
+    options: { to: string; from?: string | null; signal?: AbortSignal }
+  ) => Promise<SessionSaveDiff | ActionError>
+>(async (_sessionId, { to, from }) => ({
+  from: from ? Number(from.replace("save:", "")) : null,
+  to: Number(to.replace("save:", "")),
+  first: from == null,
+  changed: true,
+  dawVersion: "Live 12.1",
+  chips: [{ label: "tempo 124 → 128", kind: "tempo" }],
+  readouts: [
+    {
+      label: "Tempo",
+      gauge: "transition",
+      from: "124 BPM",
+      to: "128 BPM",
+    },
+  ],
+  structure: null,
+  samples: { added: [], removed: [] },
+  colors: false,
+}));
 
 const getMyMachinesMock = mock<
   () => Promise<
@@ -391,7 +416,22 @@ mock.module("@/lib/client-api", () => ({
   clientGetSessionSaves: getSessionSavesMock,
   clientGetSessionCommits: getSessionCommitsMock,
   clientGetProjectSamples: getProjectSamplesMock,
+  clientGetSessionDiff: getSessionDiffMock,
   getSessionDeepDiff: getSessionDeepDiffMock,
+}));
+
+const realCommitLog = await import("@workspace/ui/lib/commit-log");
+const buildCommitsSpy = mock(realCommitLog.buildCommits);
+mock.module("@workspace/ui/lib/commit-log", () => ({
+  ...realCommitLog,
+  buildCommits: buildCommitsSpy,
+}));
+
+const realSessionDiff = await import("@workspace/session-diff");
+const diffSavesSpy = mock(realSessionDiff.diffSaves);
+mock.module("@workspace/session-diff", () => ({
+  ...realSessionDiff,
+  diffSaves: diffSavesSpy,
 }));
 
 const { TrackStudioDrawer } = await import("./TrackStudioDrawer");
@@ -479,7 +519,10 @@ afterEach(() => {
   getSessionSavesMock.mockClear();
   getSessionCommitsMock.mockClear();
   getProjectSamplesMock.mockClear();
+  getSessionDiffMock.mockClear();
   getSessionDeepDiffMock.mockClear();
+  buildCommitsSpy.mockClear();
+  diffSavesSpy.mockClear();
   setSessionMainMock.mockClear();
   sessionPatchMock.mockClear();
   sessionRemoveMock.mockClear();
@@ -611,7 +654,9 @@ describe("TrackStudioDrawer", () => {
       expect(getSessionMock).toHaveBeenCalledTimes(1);
     });
     expect(getSessionSavesMock).toHaveBeenCalledTimes(1);
-    expect(getSessionSavesMock).toHaveBeenCalledWith(812, 8);
+    expect(getSessionSavesMock).toHaveBeenCalledWith(812, 8, {
+      includeMeta: true,
+    });
     expect(getSessionCommitsMock).toHaveBeenCalledTimes(1);
 
     currentSearch = "studio=history&session=812";
@@ -1624,5 +1669,148 @@ describe("TrackStudioDrawer", () => {
     cleanup();
     renderDrawer({ search: "studio=history&session=812" });
     expect(await screen.findByText(/1 commit · 3 saves/)).toBeTruthy();
+  });
+
+  it("renders server chips for slim history saves without meta and loads compare diffs on demand", async () => {
+    const slimOlder = {
+      ...SAVE_80,
+      meta: undefined,
+      hasMeta: true,
+      dawVersion: "Live 12.1",
+      previousId: null,
+      chips: [{ label: "First save seen", kind: "first" as const }],
+    } as unknown as SessionSave;
+    const slimNewer = {
+      ...SAVE_90,
+      meta: undefined,
+      hasMeta: true,
+      dawVersion: "Live 12.1",
+      previousId: 80,
+      chips: [{ label: "tempo 124 → 128", kind: "tempo" as const }],
+    } as unknown as SessionSave;
+    const slimCommit = {
+      ...MOCK_COMMITS[0]!,
+      saves: [slimNewer],
+      baselineSaveId: 80,
+      chipsKnown: true,
+      chips: [{ label: "tempo 124 → 128", kind: "tempo" as const }],
+    } as unknown as SessionCommit;
+
+    getSessionSavesMock.mockResolvedValueOnce([slimNewer, slimOlder]);
+    getSessionCommitsMock.mockResolvedValueOnce([slimCommit]);
+
+    renderDrawer({ search: "studio=history&session=812&from=80&to=90" });
+
+    expect(
+      (await screen.findAllByText("tempo 124 → 128")).length
+    ).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(getSessionDiffMock).toHaveBeenCalledWith(
+        812,
+        expect.objectContaining({
+          from: "save:80",
+          to: "save:90",
+          signal: expect.any(AbortSignal),
+        })
+      );
+    });
+    expect(diffSavesSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not recompute buildCommits or diffSaves when toggling checkpoints or changing compare selection", async () => {
+    const slimOlder = {
+      ...SAVE_80,
+      meta: undefined,
+      hasMeta: true,
+      dawVersion: "Live 12.1",
+      previousId: null,
+      chips: [{ label: "First save seen", kind: "first" as const }],
+    } as unknown as SessionSave;
+    const slimNewer = {
+      ...SAVE_90,
+      meta: undefined,
+      hasMeta: true,
+      dawVersion: "Live 12.1",
+      previousId: 80,
+      chips: [{ label: "tempo 124 → 128", kind: "tempo" as const }],
+    } as unknown as SessionSave;
+    const checkpointCommit = {
+      ...MOCK_COMMITS[0]!,
+      id: 40,
+      hash: "cccc000000000000000000000000000000000000000000000000000000000000",
+      message: "Auto checkpoint",
+      kind: "checkpoint",
+      saveHash: slimOlder.hash,
+      parentHash: null,
+      saves: [slimOlder],
+      baselineSaveId: null,
+      chipsKnown: true,
+      chips: [{ label: "First save seen", kind: "first" as const }],
+    } as unknown as SessionCommit;
+    const namedCommit = {
+      ...MOCK_COMMITS[0]!,
+      id: 41,
+      parentHash: checkpointCommit.hash,
+      saves: [slimNewer],
+      baselineSaveId: 80,
+      chipsKnown: true,
+      chips: [{ label: "tempo 124 → 128", kind: "tempo" as const }],
+    } as unknown as SessionCommit;
+
+    getSessionSavesMock.mockResolvedValueOnce([slimNewer, slimOlder]);
+    getSessionCommitsMock.mockResolvedValueOnce([
+      namedCommit,
+      checkpointCommit,
+    ]);
+
+    const view = renderDrawer({ search: "studio=history&session=812" });
+    expect(await screen.findByText("added strings")).toBeTruthy();
+    expect(screen.getByText(/1 checkpoint · 2 saves/)).toBeTruthy();
+
+    buildCommitsSpy.mockClear();
+    diffSavesSpy.mockClear();
+
+    // Toggle checkpoints=1
+    currentSearch = "studio=history&session=812&checkpoints=1";
+    view.rerender(
+      <TrackStudioDrawer
+        projectId={5}
+        trackId={10}
+        trackTitle="Nightfall"
+        studio={STUDIO_PROP}
+        canEdit={true}
+        viewerId="u1"
+      />
+    );
+    await waitFor(() => {
+      expect(screen.queryByText(/1 checkpoint · 2 saves/)).toBeNull();
+    });
+    expect(buildCommitsSpy).not.toHaveBeenCalled();
+    expect(diffSavesSpy).not.toHaveBeenCalled();
+
+    // Change compare selection (from=80&to=90)
+    currentSearch = "studio=history&session=812&checkpoints=1&from=80&to=90";
+    view.rerender(
+      <TrackStudioDrawer
+        projectId={5}
+        trackId={10}
+        trackTitle="Nightfall"
+        studio={STUDIO_PROP}
+        canEdit={true}
+        viewerId="u1"
+      />
+    );
+    await waitFor(() => {
+      expect(getSessionDiffMock).toHaveBeenCalledWith(
+        812,
+        expect.objectContaining({
+          from: "save:80",
+          to: "save:90",
+          signal: expect.any(AbortSignal),
+        })
+      );
+    });
+    expect(buildCommitsSpy).not.toHaveBeenCalled();
+    expect(diffSavesSpy).not.toHaveBeenCalled();
   });
 });

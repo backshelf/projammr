@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import * as clientApi from "@/lib/client-api";
+import { CopyTextProvider } from "@/components/copy-text/CopyTextProvider";
 import type { CommentBackend } from "@/components/comments/comment-backend";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import type {
@@ -14,7 +15,7 @@ import { policiesFrom } from "@/lib/policies/from-settings";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import { effectiveSettings } from "@/lib/settings/effective";
 import { SettingsProvider } from "@/lib/settings/provider";
-import type { TrackAudioWithAsset } from "@workspace/api/api";
+import type { MemberRole, TrackAudioWithAsset } from "@workspace/api/api";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
 import type { ReactNode } from "react";
 
@@ -36,6 +37,20 @@ mock.module("@/actions/comments", () => ({
   reopenComment: mock(),
   resolveComment: mock(),
   updateComment: mock(),
+}));
+mock.module("@/actions/sharelinks", () => ({
+  getSharelink: mock(),
+  listSharelinks: mock(async () => []),
+  createSharelink: mock(),
+  getShareOptions: mock(async () => []),
+  updateSharelink: mock(),
+  updateSharelinkTracks: mock(),
+  convertSharelink: mock(),
+  deleteSharelink: mock(),
+  getShareComments: mock(),
+  createShareComment: mock(),
+  updateShareComment: mock(),
+  deleteShareComment: mock(),
 }));
 
 const playAt = mock();
@@ -159,24 +174,33 @@ const commentBackend = {
   remove: mock(),
 } as unknown as CommentBackend;
 
-function Wrapper({ children }: { children: ReactNode }) {
-  const initial = effectiveSettings({}, "v1");
-  return (
-    <ProjectProvider project={{ id: 5, name: "Demo", role: "editor" }}>
-      <SettingsProvider initial={initial} userId="u1">
-        <PoliciesProvider
-          policies={{ ...DEFAULT_POLICIES, ...policiesFrom(initial.values) }}
-        >
-          <PlayerStoreContext value={createMockStore()}>
-            <CommentBackendProvider backend={commentBackend}>
-              <TooltipProvider>{children}</TooltipProvider>
-            </CommentBackendProvider>
-          </PlayerStoreContext>
-        </PoliciesProvider>
-      </SettingsProvider>
-    </ProjectProvider>
-  );
+function makeWrapper(role: MemberRole = "editor") {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    const initial = effectiveSettings({}, "v1");
+    return (
+      <CopyTextProvider>
+        <ProjectProvider project={{ id: 5, name: "Demo", role }}>
+          <SettingsProvider initial={initial} userId="u1">
+            <PoliciesProvider
+              policies={{
+                ...DEFAULT_POLICIES,
+                ...policiesFrom(initial.values),
+              }}
+            >
+              <PlayerStoreContext value={createMockStore()}>
+                <CommentBackendProvider backend={commentBackend}>
+                  <TooltipProvider>{children}</TooltipProvider>
+                </CommentBackendProvider>
+              </PlayerStoreContext>
+            </PoliciesProvider>
+          </SettingsProvider>
+        </ProjectProvider>
+      </CopyTextProvider>
+    );
+  };
 }
+
+const Wrapper = makeWrapper("editor");
 
 afterEach(() => {
   cleanup();
@@ -233,6 +257,7 @@ describe("TrackAudioSection", () => {
     expect(screen.getByRole("menuitem", { name: "Play next" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Add to queue" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Download" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Share" })).toBeTruthy();
     expect(
       screen.getByRole("menuitem", { name: "Manage versions…" })
     ).toBeTruthy();
@@ -293,5 +318,37 @@ describe("TrackAudioSection", () => {
     fireEvent.click(stamp);
     expect(playAt).toHaveBeenCalledTimes(1);
     expect(playAt.mock.calls[0]?.[1]).toBe(112);
+  });
+
+  it("opens ShareDialog from VersionOverflowMenu for editors and hides Share for viewers", async () => {
+    const { unmount } = render(
+      <TrackAudioSection trackId={10} title="Nightfall" artists={[]} />,
+      { wrapper: Wrapper }
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More version actions" })
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Share" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Create link" })
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Anyone holding the link can play this track/i)
+    ).toBeTruthy();
+
+    unmount();
+    render(<TrackAudioSection trackId={10} title="Nightfall" artists={[]} />, {
+      wrapper: makeWrapper("viewer"),
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More version actions" })
+    );
+    expect(screen.queryByRole("menuitem", { name: "Share" })).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: "Manage versions…" })
+    ).toBeNull();
   });
 });

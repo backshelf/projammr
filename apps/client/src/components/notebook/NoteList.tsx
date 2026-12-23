@@ -136,11 +136,18 @@ export function NoteList() {
             placeholder={"Filter notes…"}
             className={"md:text-small"}
           />
-          {matches.length === 0 ? (
-            <p className={"py-6 text-center text-small text-ink-soft"}>
-              Nothing matches your search.
-            </p>
-          ) : pinned.length > 0 ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className={
+              matches.length === 0
+                ? "py-6 text-center text-small text-ink-soft"
+                : "sr-only"
+            }
+          >
+            {matches.length === 0 ? "Nothing matches your search." : null}
+          </p>
+          {matches.length === 0 ? null : pinned.length > 0 ? (
             <>
               <NoteSection
                 label={"Pinned"}

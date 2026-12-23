@@ -70,6 +70,7 @@ export function ForgotPasswordForm() {
             name={"email"}
             type={"input"}
             inputType={"email"}
+            autoComplete={"email"}
             placeholder={"you@example.com"}
             label={"Email"}
           />

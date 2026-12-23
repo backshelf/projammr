@@ -134,4 +134,18 @@ describe("NoteList keys", () => {
     renderList();
     expect(screen.getByRole("textbox", { name: "Filter notes" })).toBeTruthy();
   });
+
+  it("keeps a persistent polite live region mounted and announces empty search results", () => {
+    renderList();
+
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("");
+
+    const filter = screen.getByPlaceholderText("Filter notes…");
+    fireEvent.change(filter, { target: { value: "zzz" } });
+
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("Nothing matches your search.");
+  });
 });

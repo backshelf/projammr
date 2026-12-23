@@ -137,7 +137,7 @@ function BranchActionTrigger({
         onClick={() => (open ? closePopover() : openPopover())}
         onKeyDown={onTriggerKeyDown}
         className={cn(
-          "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-micro transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-art",
+          "inline-flex min-h-6 items-center gap-1 rounded-sm px-1.5 py-0.5 text-micro transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-art",
           hasArtwork
             ? "on-art-soft hover:bg-ink/10 hover:text-ink"
             : "text-ink-soft hover:bg-ink/6 hover:text-ink"
@@ -171,7 +171,7 @@ function BranchActionTrigger({
             aria-activedescendant={activeOptionId}
             tabIndex={0}
             onKeyDown={onListKeyDown}
-            className="flex max-h-44 flex-col gap-0.5 overflow-y-auto outline-none"
+            className="group/list flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-sm outline-none focus-visible:focus-ring-inset"
           >
             {otherBranches.map((branch, index) => {
               const isActive = index === clampedActive;
@@ -190,6 +190,7 @@ function BranchActionTrigger({
                   className={cn(
                     "flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-small text-ink select-none",
                     isActive && "bg-ink/7",
+                    "group-focus-visible/list:data-[active]:focus-ring-inset",
                     "hover:bg-ink/7",
                     cmd.pending && "pointer-events-none opacity-60"
                   )}
@@ -263,7 +264,7 @@ export function MergeActions({
   return (
     <div
       aria-label="Branch merge and rebase"
-      className="flex items-center gap-0.5"
+      className="flex items-center gap-1"
     >
       <BranchActionTrigger
         mode="merge"

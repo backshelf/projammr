@@ -64,7 +64,7 @@ export function ChangeStrip({
           </span>
         ) : null
       }
-      renderHoverReadout={(hover) => {
+      formatHoverReadout={(hover) => {
         const time = formatSeconds(hover.seconds);
         if (change.length === 0) return time;
         const sec = Math.min(

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { InstanceUsersPage } from "@workspace/api/api";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import type { ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const refreshMock = mock(() => {});
 const updateInstanceUserMock = mock(async () => ({ ok: true }));
@@ -188,5 +189,26 @@ describe("AdminUsersTable", () => {
     });
     expect(screen.getByText("Alex Admin")).toBeTruthy();
     expect(screen.getByText("Sam Member")).toBeTruthy();
+  });
+
+  it("renders both desktop table (hidden md:block) and mobile cards (md:hidden) in SSR HTML without duplicate ids", () => {
+    const html = renderToStaticMarkup(
+      <MotionProvider>
+        <AdminUsersTable data={USERS_PAGE} />
+      </MotionProvider>
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+
+    const desktopSlot = doc.querySelector(".hidden.md\\:block");
+    expect(desktopSlot?.querySelector("table")).not.toBeNull();
+
+    const mobileCards = doc.querySelector(
+      '[data-slot="admin-users-mobile-cards"]'
+    );
+    expect(mobileCards?.className).toContain("md:hidden");
+    expect(mobileCards?.textContent).toContain("Alex Admin");
+
+    const ids = Array.from(doc.querySelectorAll("[id]")).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

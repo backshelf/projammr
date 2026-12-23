@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  canRetryLab,
   pitchFigure,
   preparingCopy,
   showsPitchSlider,
@@ -11,7 +12,7 @@ import {
 } from "@/components/lab/lab-view-model";
 import {
   useCompare,
-  useLab,
+  useLabSpeedPitch,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { RackSliderRow } from "@/components/lab/RackSliderRow";
@@ -42,12 +43,13 @@ const MODE_OPTIONS: { value: SpeedPitchMode; label: string }[] = [
  * setting rather than something that needs the Lab running to show.
  */
 export function SpeedPitch() {
-  const { settings, phase, fraction, reason, source } = useLab();
+  const { mode, speed, pitch, phase, fraction, reason, retryable, source } =
+    useLabSpeedPitch();
   const compare = useCompare();
   const comparePreparing = compare != null && compare.phase !== "ready";
-  const { setLabMode, setSpeed, setPitch } = usePlayerActions();
+  const { setLabMode, setSpeed, setPitch, flushLab, retryLab, retryCompare } =
+    usePlayerActions();
   const { timePitchMode, speedRange, pitchRange } = useLabPolicy();
-  const { mode, speed, pitch } = settings;
 
   const isDefault =
     mode === timePitchMode &&
@@ -79,21 +81,38 @@ export function SpeedPitch() {
       </div>
 
       {comparePreparing ? (
-        <ComparePhase comparing={compare} />
+        <ComparePhase
+          comparing={compare}
+          onRetry={retryCompare}
+          retryVariant="button"
+          className="justify-between"
+        />
       ) : phase === "preparing" ? (
         <div className="flex flex-col gap-1.5">
           <Meter aria-label={preparing.label} value={preparing.percent} />
           <p className="text-micro text-ink-soft">{preparing.line}</p>
         </div>
       ) : phase === "unavailable" ? (
-        <div className="flex flex-col gap-0.5">
-          <p className="text-micro font-medium text-ink">
-            The Lab cannot open this file here
-          </p>
-          {reason && (
-            <p className="text-micro text-ink-soft">
-              {unavailableCopy({ reason })}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p className="text-micro font-medium text-ink">
+              The Lab cannot open this file here
             </p>
+            {reason && (
+              <p className="text-micro text-ink-soft">
+                {unavailableCopy({ reason })}
+              </p>
+            )}
+          </div>
+          {canRetryLab({ phase, retryable }) && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={retryLab}
+              className="shrink-0"
+            >
+              Retry
+            </Button>
           )}
         </div>
       ) : null}
@@ -103,7 +122,10 @@ export function SpeedPitch() {
           label="Speed"
           aria-label="Speed"
           value={[speed]}
-          onValueChange={([value]) => value !== undefined && setSpeed(value)}
+          onValueChange={([value]) =>
+            value !== undefined && setSpeed(value, { coalesce: true })
+          }
+          onValueCommit={flushLab}
           min={speedRange.min}
           max={speedRange.max}
           step={SPEED_STEP}
@@ -116,7 +138,10 @@ export function SpeedPitch() {
           label="Pitch"
           aria-label="Pitch"
           value={[pitch]}
-          onValueChange={([value]) => value !== undefined && setPitch(value)}
+          onValueChange={([value]) =>
+            value !== undefined && setPitch(value, { coalesce: true })
+          }
+          onValueCommit={flushLab}
           min={pitchRange.min}
           max={pitchRange.max}
           step={1}

@@ -13,7 +13,8 @@ mock.module("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
 
-mock.module("sonner", () => ({ toast: { error: mock() } }));
+const toastError = mock();
+mock.module("sonner", () => ({ toast: { error: toastError } }));
 
 const { defineMutation } = await import("@/lib/mutation");
 const patchEntityFields = mock(
@@ -30,6 +31,7 @@ afterEach(() => {
   cleanup();
   refresh.mockClear();
   patchEntityFields.mockClear();
+  toastError.mockClear();
 });
 
 const trigger = () => screen.getByRole("button");
@@ -86,5 +88,42 @@ describe("TrackPrioritySection", () => {
 
     expect(screen.getByText("High")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("renders the selected priority optimistically and reverts with a toast on error", async () => {
+    let resolveMutation!: (value: Record<string, unknown>) => void;
+    patchEntityFields.mockImplementationOnce(() =>
+      defineMutation(
+        () =>
+          new Promise<Record<string, unknown>>((resolve) => {
+            resolveMutation = resolve;
+          }),
+        ["route"]
+      )
+    );
+
+    render(
+      <TrackPrioritySection trackId={9} level={LOW} levels={SEEDED_SCALE} />
+    );
+
+    const menu = await openMenu();
+    act(() => {
+      fireEvent.click(within(menu).getByRole("option", { name: "High" }));
+    });
+
+    // Immediately reflects the picked priority while the mutation is in flight.
+    expect(trigger().textContent).toBe("High");
+    expect((trigger() as HTMLButtonElement).disabled).toBe(false);
+
+    await act(async () => {
+      resolveMutation({ error: "Permission denied" });
+    });
+
+    // Reverts to the server-provided level and shows an error toast.
+    expect(trigger().textContent).toBe("Low");
+    expect(toastError).toHaveBeenCalledWith(
+      "Failed to update priority: Permission denied"
+    );
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

@@ -47,6 +47,12 @@ const BANNED = [
     message:
       "Motion has its own curves and durations. Use ease-arrive / ease-leave, the motion-ink / motion-reveal / motion-move / motion-settle utilities, or the `m` component with SPRING / FADE / LEAVE from @workspace/ui/lib/motion (DESIGN.md Motion).",
   },
+  {
+    pattern:
+      "ring-(?:ring|sidebar-ring)\\/\\d+\\b|focus(?:-visible|-within)?:ring-art\\/\\d+\\b|outline-ring\\/\\d+\\b",
+    message:
+      "Translucent focus rings fail WCAG 1.4.11 (3:1 contrast). Use the shared focus-ring or focus-ring-inset utilities from foundation.css instead.",
+  },
 ];
 
 /* Both node types are checked because a class list is as often built inside a

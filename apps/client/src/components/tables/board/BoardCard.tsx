@@ -4,7 +4,6 @@ import { SHEET_ROW, SheetCancelRow } from "@/components/dock/BottomSheet";
 import { ArchivedFlag } from "@/components/track/ArchivedFlag";
 import { imageUrl } from "@/lib/utils";
 import { useDraggable } from "@dnd-kit/core";
-import { CSS } from "@dnd-kit/utilities";
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -30,10 +29,11 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@workspace/ui/components/sheet";
+import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { m, SPRING } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { TABLE_THUMB_WIDTH } from "../columns";
 import { PriorityBadge } from "../Priority";
@@ -45,9 +45,11 @@ import type { BoardCardData } from "./board-types";
  * so `onDragEnd` knows which column to remove it from without scanning every
  * column's rows.
  *
- * Dragging attaches only to the dedicated grip handle (`touchAction: "none"`)
- * so touch scrolling works across the card body, and a `⋯` menu exposes
- * keyboard and tap status moves alongside `DragOverlay` travel.
+ * On fine pointers, drag listeners attach to the card surface so users can grab
+ * anywhere on the card (relying on `PointerSensor`'s 5px distance threshold so
+ * clicks still fire). On coarse pointers, drag listeners attach only to the
+ * dedicated grip handle (`touchAction: "none"`) so touch scrolling works across
+ * the card body.
  */
 export function BoardCard({
   card,
@@ -57,6 +59,10 @@ export function BoardCard({
   onMoveTo,
   canEdit = true,
   overlay = false,
+  tabIndex,
+  onCardFocus,
+  cardRef,
+  onMenuOpenChange,
 }: {
   card: BoardCardData;
   columnId: number;
@@ -65,17 +71,46 @@ export function BoardCard({
   onMoveTo?: (rowId: number, statusId: number) => void;
   canEdit?: boolean;
   overlay?: boolean;
+  tabIndex?: number;
+  onCardFocus?: () => void;
+  cardRef?: (node: HTMLDivElement | null) => void;
+  onMenuOpenChange?: (open: boolean) => void;
 }) {
   const isMobile = useIsMobile();
+  const coarsePointer = useCoarsePointer();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pickingStatus, setPickingStatus] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: card.id,
-      data: { statusId: columnId },
-      disabled: overlay || !canEdit,
-    });
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: card.id,
+    data: { statusId: columnId },
+    disabled: overlay || !canEdit,
+  });
+
+  const dragOnCard = canEdit && !overlay && !coarsePointer;
+  const dragOnHandle = canEdit && !overlay && coarsePointer;
+
+  const setCardRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!overlay) setNodeRef(node);
+      cardRef?.(node);
+    },
+    [overlay, setNodeRef, cardRef]
+  );
+
+  const handleMenuOpenChange = useCallback(
+    (open: boolean) => {
+      setMenuOpen(open);
+      onMenuOpenChange?.(open);
+    },
+    [onMenuOpenChange]
+  );
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    return () => onMenuOpenChange?.(false);
+  }, [menuOpen, onMenuOpenChange]);
 
   const cover = imageUrl(card.image, TABLE_THUMB_WIDTH);
   const canMove = Boolean(
@@ -89,20 +124,24 @@ export function BoardCard({
 
   return (
     <m.div
-      ref={overlay ? undefined : setNodeRef}
+      ref={overlay ? undefined : setCardRefs}
       layoutId={overlay ? undefined : `board-card-${card.id}`}
       layout={overlay ? false : !isDragging}
       transition={SPRING.surface}
-      style={{
-        transform:
-          !overlay && isDragging
-            ? CSS.Translate.toString(transform)
-            : undefined,
-      }}
+      role={!overlay && !isMobile ? "article" : undefined}
+      aria-label={!overlay && !isMobile ? card.title : undefined}
+      tabIndex={!overlay && !isMobile ? tabIndex : undefined}
+      data-board-card-id={!overlay ? card.id : undefined}
+      onFocus={!overlay && !isMobile ? onCardFocus : undefined}
+      {...(dragOnCard ? listeners : undefined)}
       className={cn(
         "flex w-full flex-col gap-2 rounded-md border border-rule bg-paper p-3 text-left",
-        // The one place a lift is allowed: the finger is holding it.
-        (isDragging || overlay) && "shadow-overlay",
+        !overlay &&
+          !isMobile &&
+          "outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        dragOnCard && "cursor-grab active:cursor-grabbing",
+        // The one place a lift is allowed: the floating overlay under the pointer.
+        overlay && "shadow-overlay",
         isDragging && !overlay && "opacity-40"
       )}
     >
@@ -113,14 +152,16 @@ export function BoardCard({
             aria-label={`Drag ${card.title}`}
             style={{ touchAction: "none" }}
             className="-ml-1 inline-flex size-7 shrink-0 cursor-grab items-center justify-center rounded-sm text-ink-soft hover:text-ink active:cursor-grabbing coarse:size-11"
-            {...listeners}
+            {...(dragOnHandle ? listeners : undefined)}
             {...attributes}
+            tabIndex={isMobile ? 0 : -1}
           >
             <GripVertical className="size-4" aria-hidden />
           </button>
         )}
         <button
           type="button"
+          tabIndex={isMobile ? undefined : -1}
           onClick={() => onOpen(card.id)}
           className="flex min-w-0 flex-1 items-start gap-2 text-left"
         >
@@ -129,6 +170,10 @@ export function BoardCard({
             <img
               src={cover}
               alt=""
+              width={32}
+              height={32}
+              loading="lazy"
+              decoding="async"
               className="size-8 shrink-0 rounded object-cover"
             />
           )}
@@ -232,12 +277,14 @@ export function BoardCard({
               </SheetContent>
             </Sheet>
           ) : (
-            <DropdownMenu>
+            <DropdownMenu open={menuOpen} onOpenChange={handleMenuOpenChange}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
+                  tabIndex={-1}
+                  onPointerDown={(e) => e.stopPropagation()}
                   className="-mr-1 shrink-0 coarse:size-11"
                   aria-label={`Actions for ${card.title}`}
                 >

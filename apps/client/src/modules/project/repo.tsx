@@ -48,7 +48,14 @@ export default async function RepoPage({
       <PageHead
         crumbs={
           <Breadcrumbs
-            crumbs={[...createBreadcrumbs(project), { label: repo.name, href }]}
+            crumbs={[
+              ...createBreadcrumbs(project),
+              {
+                label: "Repositories",
+                href: hrefFromParsedRoute({ kind: "repos" }, projectId),
+              },
+              { label: repo.name, href },
+            ]}
           />
         }
         title={repo.name}

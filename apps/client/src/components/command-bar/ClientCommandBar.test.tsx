@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   createElement,
   lazy,
@@ -379,5 +380,14 @@ describe("ClientCommandBar", () => {
     fireEvent.click(screen.getByRole("button", { name: /Keys/ }));
 
     expect(screen.getByTestId("overlay").textContent).toBe("open");
+  });
+
+  it("hides the SSR command bar below md with hidden md:flex so phones paint zero height before hydration", () => {
+    const html = renderToStaticMarkup(<Harness />);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const bar = doc.querySelector('[data-slot="command-bar"]');
+    expect(bar).not.toBeNull();
+    expect(bar?.className).toContain("hidden");
+    expect(bar?.className).toContain("md:flex");
   });
 });

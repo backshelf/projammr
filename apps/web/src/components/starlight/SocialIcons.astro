@@ -11,7 +11,7 @@ import { isNavLinkActive, PRIMARY_NAV } from "@/nav";
 const current = Astro.url.pathname;
 ---
 
-<nav aria-label="Primary" class="flex items-center gap-5">
+<nav aria-label="Primary" class="flex flex-wrap items-center gap-x-5 gap-y-1">
   {PRIMARY_NAV.map((link) => {
     const href = siteHref(link.href);
     return (
@@ -20,7 +20,7 @@ const current = Astro.url.pathname;
         aria-current={isNavLinkActive(current, link) ? "page" : undefined}
         class:list={[
           LABEL,
-          "inline-flex items-center rounded-sm py-2 text-ink-soft no-underline motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none aria-[current=page]:text-ink coarse:min-h-11",
+          "inline-flex items-center rounded-sm py-2 text-ink-soft no-underline motion-ink hover:text-ink focus-visible:focus-ring aria-[current=page]:text-ink coarse:min-h-11",
         ]}
       >
         {link.label}

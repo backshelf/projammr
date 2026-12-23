@@ -85,6 +85,7 @@ function makeStore(
       phase: "off",
       fraction: 0,
       reason: null,
+      retryable: false,
       source: "original",
       pinned: false,
       bypass,

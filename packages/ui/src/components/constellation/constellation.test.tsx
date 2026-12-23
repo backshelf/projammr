@@ -554,4 +554,98 @@ describe("Constellation", () => {
     await waitFor(() => expect(popover()).toBeNull());
     expect(popoverExitCompletions).toBe(1);
   });
+
+  it("cycles nodes with [ and ], pans camera, announces active node, pins with Enter/Space, tabs to link, and returns focus on Escape", async () => {
+    const { canvas, getByRole } = renderWeb();
+
+    const descId = canvas.getAttribute("aria-describedby");
+    expect(descId).toBeTruthy();
+    expect(document.getElementById(descId!)?.textContent).toContain("[");
+    act(() => canvas.focus());
+
+    fireEvent.keyDown(canvas, { key: "]" });
+    expect(sigma.node("0")).toMatchObject({ zIndex: 3, label: "" });
+    expect(sigma.node("2")).toMatchObject({ zIndex: 2, forceLabel: true });
+    expect(sigma.camera.animate).toHaveBeenLastCalledWith(
+      { x: 0, y: 0.5 },
+      { duration: 120 }
+    );
+    const note = await waitFor(() => floatingNote()!);
+    expect(note.textContent).toBe("Invented Set AHarbour Lights2 devices");
+
+    const status = getByRole("status");
+    await waitFor(() => {
+      expect(status.textContent).toContain("Invented Set A");
+      expect(status.textContent).toContain("Harbour Lights");
+      expect(status.textContent).toContain("2 neighbors");
+    });
+
+    // Stepping backward wraps to the last node.
+    fireEvent.keyDown(canvas, { key: "[" });
+    expect(sigma.node("3")).toMatchObject({ zIndex: 3, label: "" });
+    await waitFor(() => {
+      expect(status.textContent).toContain("Compressor");
+      expect(status.textContent).toContain("1 neighbor");
+    });
+
+    // Step forward twice to reach Glasshall Verb (index 2, has link).
+    fireEvent.keyDown(canvas, { key: "]" });
+    fireEvent.keyDown(canvas, { key: "]" });
+    fireEvent.keyDown(canvas, { key: "]" });
+    expect(sigma.node("2")).toMatchObject({ zIndex: 3, label: "" });
+
+    // Enter pins the active node and announces pinned state.
+    fireEvent.keyDown(canvas, { key: "Enter" });
+    const pop = await waitFor(() => popover()!);
+    const link = pop.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe(
+      "/project/7/plugins?device=Glasshall"
+    );
+    expect(status.textContent).toContain("Glasshall Verb");
+    expect(status.textContent).toContain("pinned");
+
+    // Tab from the canvas moves focus into the pinned popover link.
+    fireEvent.keyDown(canvas, { key: "Tab" });
+    expect(document.activeElement).toBe(link);
+
+    // Escape from the link unpins and returns focus to the canvas wrapper.
+    fireEvent.keyDown(link, { key: "Escape" });
+    await waitFor(() => expect(popover()).toBeNull());
+    expect(document.activeElement).toBe(canvas);
+    expect(sigma.node("1")).toMatchObject({ zIndex: 1 });
+
+    // Space also pins and unpins the focused node.
+    fireEvent.keyDown(canvas, { key: "]" });
+    fireEvent.keyDown(canvas, { key: " " });
+    await waitFor(() => expect(popover()).not.toBeNull());
+    fireEvent.keyDown(canvas, { key: " " });
+    await waitFor(() => expect(popover()).toBeNull());
+  });
+
+  it("keeps hover FloatingNote open when pointer moves onto it and dismisses on Escape without moving focus", async () => {
+    const { canvas } = renderWeb();
+    act(() => canvas.focus());
+
+    mouseOver("0");
+    const note = await waitFor(() => floatingNote()!);
+
+    // Leaving the node starts the grace period; entering the note keeps it open.
+    sigma.emit("leaveNode", { node: "0" });
+    fireEvent.pointerEnter(note);
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(floatingNote()).not.toBeNull();
+
+    // Pressing Escape dismisses the note while keeping focus on the canvas.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(floatingNote()).toBeNull());
+    expect(document.activeElement).toBe(canvas);
+
+    // Leaving both node and note closes the note after the grace delay.
+    mouseOver("0");
+    const note2 = await waitFor(() => floatingNote()!);
+    sigma.emit("leaveNode", { node: "0" });
+    fireEvent.pointerEnter(note2);
+    fireEvent.pointerLeave(note2);
+    await waitFor(() => expect(floatingNote()).toBeNull());
+  });
 });

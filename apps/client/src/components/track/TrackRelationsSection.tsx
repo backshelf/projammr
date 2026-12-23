@@ -115,7 +115,7 @@ export function TrackRelationsSection({
                   onClick={() => removeGate.request(edge)}
                   aria-label="Remove relation"
                   className={cn(
-                    "ml-auto inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm text-ink-soft hover:text-danger focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-hidden disabled:opacity-50 coarse:min-h-11 coarse:min-w-11",
+                    "ml-auto inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm text-ink-soft hover:text-danger focus-visible:focus-ring disabled:opacity-50 coarse:min-h-11 coarse:min-w-11",
                     REVEAL_ON_HOVER
                   )}
                 >

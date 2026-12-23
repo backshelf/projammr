@@ -195,14 +195,21 @@ describe("ProjectPage summary counts", () => {
     expect(getSessionsPageForProject).not.toHaveBeenCalled();
 
     const [bylineSection] = findElementsByName(tree, "ProjectBylineSection");
-    const [pluginSection] = findElementsByName(tree, "PluginInventorySection");
+    const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
     const [railCounts] = findElementsByName(tree, "ProjectRailCounts");
     const [studioRail] = findElementsByName(tree, "ProjectStudioRailBlock");
 
     expect(bylineSection).toBeDefined();
-    expect(pluginSection).toBeDefined();
+    expect(homeBody).toBeDefined();
     expect(railCounts).toBeDefined();
     expect(studioRail).toBeDefined();
+
+    const homeBodyEl = await resolveAsyncElement(homeBody!);
+    const [pluginSection] = findElementsByName(
+      homeBodyEl,
+      "PluginInventorySection"
+    );
+    expect(pluginSection).toBeDefined();
 
     const bylineEl = (await resolveAsyncElement(
       bylineSection!
@@ -246,9 +253,15 @@ describe("ProjectPage summary counts", () => {
     expect(getSessionsPageForProject).not.toHaveBeenCalled();
 
     const [bylineSection] = findElementsByName(tree, "ProjectBylineSection");
-    const [pluginSection] = findElementsByName(tree, "PluginInventorySection");
+    const [homeBody] = findElementsByName(tree, "ProjectHomeBody");
     const [railCounts] = findElementsByName(tree, "ProjectRailCounts");
     const [studioRail] = findElementsByName(tree, "ProjectStudioRailBlock");
+
+    const homeBodyEl = await resolveAsyncElement(homeBody!);
+    const [pluginSection] = findElementsByName(
+      homeBodyEl,
+      "PluginInventorySection"
+    );
 
     const bylineEl = (await resolveAsyncElement(
       bylineSection!

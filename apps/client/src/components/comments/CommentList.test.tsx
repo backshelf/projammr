@@ -404,3 +404,39 @@ describe("CommentList replies, editing, and deep-link registration", () => {
     expect(screen.getByRole("textbox", { name: "Write a reply" })).toBeTruthy();
   });
 });
+
+describe("CommentList loading and error states", () => {
+  it("renders loading skeletons without flashing empty text while loading", () => {
+    render(
+      <CommentBackendProvider backend={stubBackend()}>
+        <CommentList comments={[]} loading />
+      </CommentBackendProvider>
+    );
+
+    expect(
+      screen.getByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+  });
+
+  it("renders a structured error banner and invokes onRetry when Retry is clicked", () => {
+    const onRetry = mock();
+    render(
+      <CommentBackendProvider backend={stubBackend()}>
+        <CommentList
+          comments={{ error: "Request timed out" }}
+          errorLabel="Failed to load v2 mix notes"
+          onRetry={onRetry}
+        />
+      </CommentBackendProvider>
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("Failed to load v2 mix notes")).toBeTruthy();
+    expect(within(alert).getByText("Request timed out")).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});

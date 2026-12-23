@@ -2,41 +2,49 @@ import { type Dit, ObjectKind, loadDit } from "@backshelf/dit-wasm/wasm";
 import { inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { objects } from "../db/schema/objects.js";
-import { chunk } from "./chunk.js";
+import { bindParamLimit, chunk } from "./chunk.js";
+import { OBJECT_READ_CONCURRENCY, prefetchStream } from "./concurrency.js";
 import { storedBody } from "./object-body.js";
 import { objectKey, storedFileExists } from "./storage.js";
 import { runWithConcurrency } from "./storage/types.js";
 
 /**
- * The ids a push names as a commit's sample objects, with the chunks of every
- * Chunked one among them: a chunk is a Blob the repo holds on its own, and the
- * retention sweep keeps only what a link names. An object the hub lacks, or a
- * Chunked file that cannot be read, adds nothing; the caller keeps the ids it
- * was given.
+ * Maps each id in `hashes` to itself plus the chunks of a Chunked object: a
+ * chunk is a Blob the repo holds on its own, and the retention sweep keeps
+ * only what a link names. An object the hub lacks, or a Chunked file that
+ * cannot be read, maps only to itself.
  */
-export async function withChunks(hashes: string[]): Promise<string[]> {
-  const all = new Set(hashes);
+export async function withChunks(
+  hashes: string[]
+): Promise<Map<string, string[]>> {
+  const unique = [...new Set(hashes)];
+  const expanded = new Map<string, string[]>(
+    unique.map((hash) => [hash, [hash]])
+  );
   let dit: Dit | undefined;
-  for (const batch of chunk(hashes, 5_000)) {
+  const batchSize = Math.max(1, Math.min(5_000, bindParamLimit()));
+  for (const batch of chunk(unique, batchSize)) {
     const rows = await db
       .select({ hash: objects.hash, kind: objects.kind })
       .from(objects)
       .where(inArray(objects.hash, batch));
-    for (const row of rows) {
-      if (row.kind !== ObjectKind.Chunked) continue;
-      try {
-        dit ??= loadDit();
-        for (const id of dit.decodeChunked(
-          await storedBody(row.hash, row.kind)
-        )) {
-          all.add(id);
+    const chunkedRows = rows.filter((row) => row.kind === ObjectKind.Chunked);
+    await runWithConcurrency(
+      chunkedRows,
+      OBJECT_READ_CONCURRENCY,
+      async (row) => {
+        try {
+          const body = await storedBody(row.hash, row.kind);
+          dit ??= loadDit();
+          const chunks = dit.decodeChunked(body);
+          expanded.set(row.hash, [...new Set([row.hash, ...chunks])]);
+        } catch {
+          // The unreadable file is reported when a download reads it.
         }
-      } catch {
-        // The unreadable file is reported when a download reads it.
       }
-    }
+    );
   }
-  return [...all];
+  return expanded;
 }
 
 /**
@@ -63,7 +71,7 @@ export async function sampleLeaves(
  */
 export async function leavesPresent(leaves: string[]): Promise<boolean> {
   let present = true;
-  await runWithConcurrency(leaves, 16, async (leaf) => {
+  await runWithConcurrency(leaves, OBJECT_READ_CONCURRENCY, async (leaf) => {
     if (!present) return;
     if (!(await storedFileExists(objectKey(leaf)))) {
       present = false;
@@ -73,11 +81,14 @@ export async function leavesPresent(leaves: string[]): Promise<boolean> {
 }
 
 /**
- * A sample's bytes, one leaf at a time. A leaf that has vanished or fails to
- * decode since the check throws, which ends the response it is part of.
+ * A sample's bytes, prefetched with a bounded sliding window and yielded in
+ * exact leaf order. A leaf that has vanished or fails to decode since the check
+ * throws, which ends the response it is part of.
  */
 export async function* sampleBytes(
   leaves: string[]
 ): AsyncGenerator<Uint8Array> {
-  for (const leaf of leaves) yield await storedBody(leaf, ObjectKind.Blob);
+  yield* prefetchStream(leaves, OBJECT_READ_CONCURRENCY, (leaf) =>
+    storedBody(leaf, ObjectKind.Blob)
+  );
 }

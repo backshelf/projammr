@@ -27,6 +27,7 @@ import { Loading } from "@workspace/ui/components/layout/loading";
 import {
   SidebarContent,
   SidebarFooter,
+  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -44,10 +45,18 @@ import { Suspense } from "react";
  * page. It renders its shell synchronously and streams the project list and
  * the per-project groups in behind their own boundaries.
  */
-export const AppSidebar = () => {
+export const AppSidebar = ({
+  hasCurrentProject = true,
+}: {
+  hasCurrentProject?: boolean;
+} = {}) => {
   return (
     <ResponsiveSidebar>
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <SidebarProjectsFallback hasCurrentProject={hasCurrentProject} />
+        }
+      >
         <SidebarProjects />
       </Suspense>
       <SidebarContent
@@ -72,7 +81,7 @@ export const AppSidebar = () => {
                   href={SETTINGS_HREF}
                   aria-label={"Settings"}
                   className={
-                    "flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring/30 focus-visible:outline-hidden"
+                    "flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring"
                   }
                 >
                   <SettingsIcon className={"size-4"} aria-hidden />
@@ -115,6 +124,76 @@ async function SidebarGroups() {
   const { currentProject } = await cachedShellData();
 
   return <AppSidebarGroup project={currentProject ?? undefined} />;
+}
+
+function SidebarProjectsFallback({
+  hasCurrentProject,
+}: {
+  hasCurrentProject: boolean;
+}) {
+  return (
+    <SidebarHeader
+      data-slot="sidebar-projects-fallback"
+      aria-hidden
+      className={"border-b border-rule/70"}
+    >
+      <SidebarMenu className={"gap-1"}>
+        <SidebarMenuItem className={"flex items-center gap-1"}>
+          <div
+            className={
+              "flex h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5"
+            }
+          >
+            <span className={"flex min-w-0 items-center gap-2"}>
+              <span
+                className={
+                  "size-5 shrink-0 rounded-sm border border-rule/70 bg-paper-sunk"
+                }
+              />
+              <span
+                className={
+                  "h-2.5 w-24 max-w-full rounded-sm border border-rule/70 bg-paper-sunk"
+                }
+              />
+            </span>
+          </div>
+        </SidebarMenuItem>
+
+        {hasCurrentProject && (
+          <>
+            <SidebarMenuItem>
+              <div
+                className={
+                  "flex h-7 w-full items-center justify-between gap-2 rounded-md border border-rule/70 bg-paper-sunk/60 px-2 py-1.5"
+                }
+              >
+                <span className={"h-2.5 w-14 rounded-sm bg-paper-sunk"} />
+                <span className={"h-2.5 w-6 rounded-sm bg-paper-sunk"} />
+              </div>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <div
+                className={
+                  "flex h-7 w-full items-center gap-2 rounded-md px-2 py-1.5"
+                }
+              >
+                <span
+                  className={
+                    "size-3.5 shrink-0 rounded-sm border border-rule/70 bg-paper-sunk"
+                  }
+                />
+                <span
+                  className={
+                    "h-2.5 w-12 rounded-sm border border-rule/70 bg-paper-sunk"
+                  }
+                />
+              </div>
+            </SidebarMenuItem>
+          </>
+        )}
+      </SidebarMenu>
+    </SidebarHeader>
+  );
 }
 
 function SidebarAccountFallback() {

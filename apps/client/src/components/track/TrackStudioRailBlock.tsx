@@ -105,7 +105,7 @@ export function TrackStudioRailBlock({
         }
         className={cn(
           "mt-1 inline-flex min-h-7 items-center rounded-sm text-small text-art outline-none hover:underline",
-          "focus-visible:ring-2 focus-visible:ring-ring/30 coarse:min-h-11"
+          "focus-visible:focus-ring coarse:min-h-11"
         )}
       >
         Inspect DAW &amp; history →

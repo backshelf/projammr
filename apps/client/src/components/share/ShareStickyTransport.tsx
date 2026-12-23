@@ -79,7 +79,9 @@ export function ShareStickyTransport() {
                 "flex items-center gap-x-2.5 gap-y-1 px-(--gutter) py-2 phone:flex-wrap"
               )}
             >
-              <div className={"flex shrink-0 items-center gap-0.5"}>
+              <div
+                className={"flex shrink-0 items-center gap-0.5 coarse:gap-4"}
+              >
                 {entries.length > 1 && (
                   <IconButton
                     aria-label={"Previous"}

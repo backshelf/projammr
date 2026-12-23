@@ -159,7 +159,7 @@ export function MiniPlayer() {
             LABEL,
             "relative inline-flex h-4 shrink-0 items-center rounded-xs border px-1 leading-none",
             "border-[color-mix(in_oklab,var(--art)_48%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_24%)] text-art",
-            "motion-press hover:border-art focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
+            "motion-press hover:border-art focus-visible:focus-ring",
             "coarse:after:absolute coarse:after:-inset-2 coarse:after:content-['']"
           )}
         >

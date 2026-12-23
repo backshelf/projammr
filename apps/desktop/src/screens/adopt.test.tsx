@@ -74,28 +74,152 @@ describe("Adopt", () => {
     );
   });
 
-  test("allows offline adoption with projectId null when no projects are listed", async () => {
+  test("disables Track it while loading and enables once ready with a project", async () => {
     const calls = mockApp(base);
-    const noProjects = { ...offer, projectId: null, projects: [] };
+    const loadingOffer: AdoptOffer = {
+      ...offer,
+      projects: [],
+      projectId: null,
+      projectsState: "loading",
+      projectsError: null,
+    };
     const { rerender } = renderScreen(
-      <Adopt offer={noProjects} connection="online" home="/Users/me" />
+      <Adopt offer={loadingOffer} connection="online" home="/Users/me" />
     );
+    const track = (): HTMLButtonElement =>
+      screen.getByRole("button", { name: "Track it" });
+
     expect(screen.getByText("~/Music/new Project")).toBeTruthy();
     const loadingParagraph = screen.getByText("Loading projects…");
     expect(loadingParagraph).toBeTruthy();
     expect(screen.getByText("Project").getAttribute("for")).toBeNull();
     expect(loadingParagraph.getAttribute("id")).toBeNull();
+    expect(track().disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Track locally" })).toBeNull();
 
     rerender(
       <Chrome nav="home">
-        <Adopt offer={noProjects} connection="offline" home="/Users/me" />
+        <Adopt
+          offer={{
+            ...offer,
+            projectId: null,
+            projects: [{ id: 9, name: "Solo" }],
+            projectsState: "ready",
+            projectsError: null,
+          }}
+          connection="online"
+          home="/Users/me"
+        />
       </Chrome>
     );
+    expect(track().disabled).toBe(false);
+    fireEvent.click(track());
+    await waitFor(() =>
+      expect(argsOf(calls, "adopt")).toEqual([
+        { folder: "/Users/me/Music/new Project", projectId: 9 },
+      ])
+    );
+  });
+
+  test("guides zero-project producers to create a project on web and refresh without exposing Track locally", async () => {
+    const calls = mockApp(base);
+    const emptyOffer: AdoptOffer = {
+      ...offer,
+      projects: [],
+      projectId: null,
+      projectsState: "ready",
+      projectsError: null,
+    };
+    renderScreen(<Adopt offer={emptyOffer} connection="online" />);
+
+    const track = screen.getByRole("button", {
+      name: "Track it",
+    }) as HTMLButtonElement;
+    expect(track.disabled).toBe(true);
+    expect(
+      screen.getByText(
+        "No projects on your hub yet. Create one on the web, then refresh."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Track locally" })).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create project on web" })
+    );
+    await waitFor(() =>
+      expect(argsOf(calls, "open_web")).toEqual([{ path: null }])
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "refresh_offer_projects")).toHaveLength(1)
+    );
+  });
+
+  test("shows error, Retry, and explicit local-only Track locally when project loading fails", async () => {
+    const calls = mockApp(base);
+    const failedOffer: AdoptOffer = {
+      ...offer,
+      projects: [],
+      projectId: null,
+      projectsState: "failed",
+      projectsError: "The hub returned 503 Service Unavailable.",
+    };
+    renderScreen(<Adopt offer={failedOffer} connection="online" />);
+
+    const track = screen.getByRole("button", {
+      name: "Track it",
+    }) as HTMLButtonElement;
+    expect(track.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The hub returned 503 Service Unavailable."
+    );
+    expect(
+      screen.getByText(
+        "Tracking locally keeps saves on this computer only and will not sync to a hub project."
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "refresh_offer_projects")).toHaveLength(1)
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Track locally" }));
+    await waitFor(() =>
+      expect(argsOf(calls, "adopt")).toEqual([
+        { folder: "/Users/me/Music/new Project", projectId: null },
+      ])
+    );
+  });
+
+  test("requires explicit Track locally action when offline instead of Track it", async () => {
+    const calls = mockApp(base);
+    const offlineOffer: AdoptOffer = {
+      ...offer,
+      projectId: null,
+      projects: [],
+      projectsState: "loading",
+      projectsError: null,
+    };
+    renderScreen(
+      <Adopt offer={offlineOffer} connection="offline" home="/Users/me" />
+    );
+
+    const track = screen.getByRole("button", {
+      name: "Track it",
+    }) as HTMLButtonElement;
+    expect(track.disabled).toBe(true);
     expect(
       screen.getByText("Offline — projects load when dit reconnects.")
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Track it" }));
+    expect(
+      screen.getByText(
+        "Tracking locally keeps saves on this computer only and will not sync to a hub project."
+      )
+    ).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("button", { name: "Track locally" }));
     await waitFor(() =>
       expect(argsOf(calls, "adopt")).toEqual([
         { folder: "/Users/me/Music/new Project", projectId: null },

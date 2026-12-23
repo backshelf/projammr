@@ -21,13 +21,13 @@ import { SITE } from "@/site";
     {FOOTER_NAV.map((group) => (
       <nav aria-label={group.heading} class="flex flex-col gap-3">
         <h2 class:list={[LABEL, "text-ink-soft"]}>{group.heading}</h2>
-        <ul class="flex flex-col gap-2">
+        <ul class="flex flex-col gap-2 coarse:gap-0">
           {group.links.map((link) => (
             <li>
               <a
                 href={siteHref(link.href)}
                 {...(link.external ? { rel: "noopener" } : {})}
-                class="rounded-sm text-small text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
+                class="rounded-sm text-small text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring coarse:inline-flex coarse:min-h-11 coarse:items-center"
               >
                 {link.label}
               </a>
