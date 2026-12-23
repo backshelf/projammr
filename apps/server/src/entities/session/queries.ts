@@ -854,7 +854,7 @@ export type SessionQuery = z.infer<typeof sessionQuerySchema>;
  * The sessions an `archived` scope admits: absent is sessions of live tracks
  * and unlinked ones, `only` is sessions of archived tracks, `include` is all.
  */
-function sessionArchivedScope(
+export function sessionArchivedScope(
   scope: ArchivedScope | undefined
 ): SQL | undefined {
   if (scope === "include") return undefined;
@@ -866,7 +866,7 @@ function sessionArchivedScope(
  * track outright, so that track's sessions list whether it is archived or not
  * (as an id selection reaches archived rows), unless `archived` says otherwise.
  */
-function sessionArchivedOf(
+export function sessionArchivedOf(
   archived: ArchivedScope | undefined,
   track: number | undefined
 ): ArchivedScope | undefined {

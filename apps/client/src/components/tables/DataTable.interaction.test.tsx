@@ -156,6 +156,121 @@ describe("DataTable cell interaction", () => {
     press(control);
     expect(onCellSave).toHaveBeenCalledWith(10, "mastered", true);
   });
+
+  it("commits on Tab / Shift+Tab and moves grid focus to the adjacent navigable cell", async () => {
+    const { cell, onCellSave } = renderGrid(undefined, NAVIGABLE);
+
+    press(cell("10::title"));
+    press(cell("10::title"));
+    const titleInput = cell("10::title").querySelector("input")!;
+    fireEvent.change(titleInput, { target: { value: "One updated" } });
+    await act(async () => {
+      fireEvent.keyDown(titleInput, { key: "Tab" });
+    });
+
+    expect(onCellSave).toHaveBeenCalledWith(10, "title", "One updated");
+    expect(cell("10::title").querySelector("input")).toBeNull();
+    expect(cell("10::status").hasAttribute("data-selected")).toBe(true);
+
+    press(cell("10::status"));
+    fireEvent.keyDown(cell("10::status"), { key: "ArrowRight" });
+    expect(cell("10::genre").hasAttribute("data-selected")).toBe(true);
+    // Navigate to a text cell on the right (title is first, test Shift+Tab from a second text cell)
+    const onSave2 = mock(async () => true);
+    const { container } = render(
+      <TestDataTable
+        data={DATA}
+        columns={columns}
+        persistStateInUrl={false}
+        editableCells={{ ...EDITABLE, notes: { type: "text" } }}
+        navigableColumns={NAVIGABLE}
+        onCellSave={onSave2}
+      />
+    );
+    const cell2 = (key: string) =>
+      container.querySelector<HTMLElement>(`[data-cell="${key}"]`)!;
+
+    press(cell2("10::notes"));
+    press(cell2("10::notes"));
+    const notesInput = cell2("10::notes").querySelector("input")!;
+    fireEvent.change(notesInput, { target: { value: "edited note" } });
+    await act(async () => {
+      fireEvent.keyDown(notesInput, { key: "Tab", shiftKey: true });
+    });
+
+    expect(onSave2).toHaveBeenCalledWith(10, "notes", "edited note");
+    expect(cell2("10::notes").querySelector("input")).toBeNull();
+    expect(cell2("10::mastered").hasAttribute("data-selected")).toBe(true);
+  });
+
+  it("commits valid edits on blur while discarding on Escape", async () => {
+    const { cell, onCellSave } = renderGrid();
+
+    press(cell("10::title"));
+    press(cell("10::title"));
+    const input = cell("10::title").querySelector("input")!;
+    fireEvent.change(input, { target: { value: "Saved on blur" } });
+    await act(async () => {
+      fireEvent.blur(input);
+    });
+
+    expect(onCellSave).toHaveBeenCalledTimes(1);
+    expect(onCellSave).toHaveBeenCalledWith(10, "title", "Saved on blur");
+    expect(cell("10::title").querySelector("input")).toBeNull();
+
+    press(cell("11::title"));
+    press(cell("11::title"));
+    const input2 = cell("11::title").querySelector("input")!;
+    fireEvent.change(input2, { target: { value: "Discarded" } });
+    fireEvent.keyDown(input2, { key: "Escape" });
+
+    expect(onCellSave).toHaveBeenCalledTimes(1);
+    expect(cell("11::title").querySelector("input")).toBeNull();
+    expect(cell("11::title").textContent).toContain("Two");
+  });
+
+  it("does not start grid range selection when dragging inside an active editor, while preserving non-editing cell drag selection", () => {
+    const { cell } = renderGrid(undefined, NAVIGABLE);
+
+    press(cell("10::title"));
+    fireEvent.mouseUp(document);
+    press(cell("10::title"));
+    fireEvent.mouseUp(document);
+    const input = cell("10::title").querySelector("input")!;
+
+    fireEvent.mouseDown(input);
+    fireEvent.mouseEnter(cell("11::title"));
+    fireEvent.mouseUp(document);
+
+    expect(cell("10::title").querySelector("input")).not.toBeNull();
+    expect(cell("11::title").hasAttribute("data-selected")).toBe(false);
+
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    fireEvent.mouseDown(cell("10::title"));
+    fireEvent.mouseEnter(cell("11::title"));
+    fireEvent.mouseUp(document);
+
+    expect(cell("10::title").hasAttribute("data-selected")).toBe(true);
+    expect(cell("11::title").hasAttribute("data-selected")).toBe(true);
+  });
+
+  it("keeps rows with context menus selectable on desktop pointers", () => {
+    const { container } = render(
+      <TestDataTable
+        data={DATA}
+        columns={columns}
+        persistStateInUrl={false}
+        editableCells={EDITABLE}
+        onCellSave={mock(async () => true)}
+        rowActions={{ copyHref: (row) => `/track/${row.id}` }}
+      />
+    );
+    const row = container.querySelector<HTMLElement>("tbody tr")!;
+    const classes = row.className.split(/\s+/);
+    expect(classes).not.toContain("select-none");
+    expect(classes).toContain("coarse:select-none");
+  });
 });
 
 describe("DataTable ARIA & row click", () => {
@@ -693,7 +808,7 @@ describe("DataTable row rendering", () => {
     const { container, renders } = renderCounted({ data: TWENTY_ROWS });
     const tableEl = container.querySelector("table") as HTMLTableElement;
     const handle = screen.getByRole("separator", {
-      name: "Resize title column",
+      name: "Resize Title column",
     });
 
     const initialWidth = tableEl.style.getPropertyValue("--col-0-size");

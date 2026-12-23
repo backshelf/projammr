@@ -118,4 +118,124 @@ describe("Grid", () => {
     });
     expect(priorityHeader.querySelector("[title='Priority']")).not.toBeNull();
   });
+
+  it("resizes columns via keyboard on focusable separators without hiding on coarse pointers", () => {
+    renderGrid(undefined, undefined, {
+      columns: [
+        {
+          id: "title",
+          header: "Title",
+          size: 200,
+          minSize: 80,
+          maxSize: 400,
+          accessorFn: (row) => row.title,
+        },
+        {
+          id: "genre",
+          header: "Genre",
+          size: 150,
+          accessorFn: (row) => row.genre,
+        },
+      ],
+    });
+
+    const separator = screen.getByRole("separator", {
+      name: "Resize Title column",
+    });
+    expect(separator.getAttribute("tabindex")).toBe("0");
+    expect(separator.getAttribute("aria-valuenow")).toBe("200");
+    expect(separator.getAttribute("aria-valuemin")).toBe("80");
+    expect(separator.getAttribute("aria-valuemax")).toBe("400");
+    expect(separator.getAttribute("aria-valuetext")).toBe("200 pixels");
+    expect(separator.className).not.toContain("coarse:hidden");
+
+    const titleHead = screen.getByRole("columnheader", { name: /Title/ });
+    expect(titleHead.style.width).toBe("200px");
+
+    // ArrowRight widens by 16px; Shift+ArrowRight widens by 48px.
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    expect(titleHead.style.width).toBe("216px");
+    expect(separator.getAttribute("aria-valuenow")).toBe("216");
+
+    fireEvent.keyDown(separator, { key: "ArrowRight", shiftKey: true });
+    expect(titleHead.style.width).toBe("264px");
+
+    // ArrowLeft narrows by 16px; Shift+ArrowLeft narrows by 48px.
+    fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    expect(titleHead.style.width).toBe("248px");
+
+    fireEvent.keyDown(separator, { key: "ArrowLeft", shiftKey: true });
+    expect(titleHead.style.width).toBe("200px");
+
+    // Home jumps to minSize; End jumps to maxSize.
+    fireEvent.keyDown(separator, { key: "Home" });
+    expect(titleHead.style.width).toBe("80px");
+    expect(separator.getAttribute("aria-valuetext")).toBe("80 pixels");
+
+    fireEvent.keyDown(separator, { key: "End" });
+    expect(titleHead.style.width).toBe("400px");
+    expect(separator.getAttribute("aria-valuetext")).toBe("400 pixels");
+  });
+
+  it("opens a single-pointer Narrow, Widen, and Reset popover on click or Enter", async () => {
+    renderGrid(undefined, undefined, {
+      columns: [
+        {
+          id: "title",
+          header: "Title",
+          size: 200,
+          minSize: 80,
+          maxSize: 216,
+          accessorFn: (row) => row.title,
+        },
+        {
+          id: "genre",
+          header: "Genre",
+          size: 150,
+          accessorFn: (row) => row.genre,
+        },
+      ],
+    });
+
+    const separator = screen.getByRole("separator", {
+      name: "Resize Title column",
+    });
+    const titleHead = screen.getByRole("columnheader", { name: /Title/ });
+
+    // Open via click.
+    fireEvent.click(separator);
+
+    const narrow = await screen.findByRole("button", {
+      name: "Narrow Title column",
+    });
+    const widen = screen.getByRole("button", { name: "Widen Title column" });
+    const reset = screen.getByRole("button", {
+      name: "Reset Title column width",
+    });
+
+    expect(reset.hasAttribute("disabled")).toBe(true);
+
+    // Widen to maxSize (216) -> disables Widen, enables Reset.
+    fireEvent.click(widen);
+    expect(titleHead.style.width).toBe("216px");
+    expect(widen.hasAttribute("disabled")).toBe(true);
+    expect(reset.hasAttribute("disabled")).toBe(false);
+
+    // Narrow back by 16px.
+    fireEvent.click(narrow);
+    expect(titleHead.style.width).toBe("200px");
+    expect(widen.hasAttribute("disabled")).toBe(false);
+
+    // Reset clears custom sizing and disables Reset again.
+    fireEvent.click(reset);
+    expect(titleHead.style.width).toBe("200px");
+    expect(reset.hasAttribute("disabled")).toBe(true);
+
+    // Close and re-open via Enter key.
+    fireEvent.click(separator);
+    fireEvent.keyDown(separator, { key: "Enter" });
+    expect(
+      await screen.findByRole("button", { name: "Widen Title column" })
+    ).toBeTruthy();
+  });
 });

@@ -63,10 +63,12 @@ touches `x.y.z`, `x.y`, or `latest` (those stay owned by `release.yml`).
 - `typecheck`: `bun run typecheck`, then a drift check (`git diff --exit-code packages/api/src/enums.ts`) against
   the enums typegen just regenerated, then `bun run knip`, which sits here rather than in `lint` because it
   resolves imports of the gitignored `v1.d.ts` that step writes. Needs `BETTER_AUTH_SECRET`/`NOTES_MASTER_KEY`.
-- `audit`: `bun run audit` (root script `bun audit --audit-level=high --ignore GHSA-vfj7-8cjw-p6xm`). An ignore is
-  an advisory with no fixed release: `braces` 3.0.3 (stack exhaustion on deeply nested patterns), the last release
-  ever published. Dev tooling only: `micromatch` under `fast-glob` under `@next/eslint-plugin-next` and the shadcn
-  CLI. Drop it once a fixed `braces` ships.
+- `audit`: `bun run audit` (root script `bun audit --audit-level=high --ignore GHSA-vfj7-8cjw-p6xm --ignore GHSA-42h4-gpjh-8xhf --ignore GHSA-67qx-9g9r-35qr`). An ignore is
+  an advisory with no compatible fixed release: `braces` 3.0.3 (stack exhaustion on deeply nested patterns), the last
+  release ever published, reached only through dev tooling (`micromatch` under `fast-glob` under
+  `@next/eslint-plugin-next` and the shadcn CLI); and `domutils` 3.2.2 (`removeSubsets()` CPU exhaustion and `getFeed()`
+  media multiplication, fixed only in `domutils` 4.1.0+), reached only at build time through `apps/web`
+  (`astro` → `svgo` → `css-select` 6). Drop each flag once a compatible fix ships.
 
 ## Upgrade, Dependabot & secrets
 

@@ -40,13 +40,16 @@ export type FieldConfig = {
   priorityLevels?: PriorityScaleLevel[];
 };
 
+/** Focus advance requested when an inline editor finishes (Tab / Shift+Tab). */
+export type EditAdvance = "next" | "previous";
+
 export type FieldEditorProps = {
   value: FieldValue;
   config: FieldConfig;
   /** Starts the draft from this text instead of the value's own. */
   seed?: string;
-  onCommit: (value: FieldValue) => void;
-  onCancel: () => void;
+  onCommit: (value: FieldValue, advance?: EditAdvance) => void;
+  onCancel: (advance?: EditAdvance) => void;
 };
 
 export type FieldDraftProps = {

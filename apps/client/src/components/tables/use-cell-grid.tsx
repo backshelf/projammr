@@ -2,7 +2,7 @@ import { GRID_SCOPE } from "@/components/commands/grid";
 import { useCommandScope } from "@/components/commands/provider";
 import { fieldKind } from "@/fields";
 import { formatScalar } from "@/fields/scalar";
-import type { FieldKind, FieldValue } from "@/fields/types";
+import type { EditAdvance, FieldKind, FieldValue } from "@/fields/types";
 import type { RowData } from "@tanstack/react-table";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -270,14 +270,38 @@ export function useCellGrid<TData extends RowData>({
     [applyCellEffect, rowIsPresent]
   );
 
-  // Leaving the editor returns focus to the owning cell, so the arrow keys go
-  // straight back to grid navigation instead of scrolling the page.
+  // Leaving the editor moves focus to the adjacent navigable cell when
+  // requested (Tab / Shift+Tab), or returns focus to the owning cell when focus
+  // has not already moved elsewhere, so arrow keys go straight back to grid
+  // navigation instead of scrolling the page.
   const endEdit = useCallback(
-    (rowKey: string, columnId: string) => {
+    (rowKey: string, columnId: string, advance?: EditAdvance) => {
       dispatchCell({ type: "editEnd" });
-      focusCellElement(rowKey, columnId);
+      if (advance) {
+        const current = table.getFocusedCell();
+        if (current?.row.id !== rowKey || current?.column.id !== columnId) {
+          table.setFocusedCell(rowKey, columnId);
+        }
+        table.moveCellSelection(advance === "next" ? "right" : "left");
+        const focused = table.getFocusedCell();
+        if (focused) {
+          focusCellElement(focused.row.id, focused.column.id);
+          return;
+        }
+      }
+      const active = document.activeElement;
+      const cellEl = gridRef.current?.querySelector<HTMLElement>(
+        cellSelector(rowKey, columnId)
+      );
+      if (
+        active == null ||
+        active === document.body ||
+        (cellEl != null && cellEl.contains(active))
+      ) {
+        focusCellElement(rowKey, columnId);
+      }
     },
-    [dispatchCell, focusCellElement]
+    [dispatchCell, focusCellElement, gridRef, table]
   );
 
   /**
@@ -341,7 +365,9 @@ export function useCellGrid<TData extends RowData>({
         config={config}
         isEditing={isEditing}
         seed={seed}
-        onEditEnd={() => endEdit(target.rowKey, target.columnId)}
+        onEditEnd={(advance) =>
+          endEdit(target.rowKey, target.columnId, advance)
+        }
         onSave={(v) => saveCell(target.rowId, target.field, v)}
       />
     ),
@@ -434,6 +460,9 @@ export function useCellGrid<TData extends RowData>({
         "aria-selected": cell.getIsSelected(),
         "aria-describedby": entry !== "none" ? editHintId : undefined,
         onMouseDown: (event: ReactMouseEvent<HTMLElement>) => {
+          // While this cell's editor is open, let native input text selection
+          // handle pointer drags instead of starting grid range selection.
+          if (isEditing) return;
           // Read before the selection handler runs: it moves the anchor, so by
           // the time this gesture's click fires every pressed cell reports
           // itself focused and a first click looks like a second.

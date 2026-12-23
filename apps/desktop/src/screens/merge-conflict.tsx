@@ -1,4 +1,11 @@
-import { useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+} from "react";
 import { AlertTriangle, Check } from "@backshelf/icons";
 import {
   summarizeTrackDeepDiff,
@@ -43,6 +50,19 @@ export function MergeConflictScreen({
   const continueCmd = useCommand();
   const abortCmd = useCommand();
   const [confirmAbort, setConfirmAbort] = useState(false);
+  const abortBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelAbortBtnRef = useRef<HTMLButtonElement>(null);
+  const prevConfirmAbortRef = useRef(confirmAbort);
+
+  useEffect(() => {
+    if (prevConfirmAbortRef.current === confirmAbort) return;
+    prevConfirmAbortRef.current = confirmAbort;
+    if (confirmAbort) {
+      cancelAbortBtnRef.current?.focus();
+    } else {
+      abortBtnRef.current?.focus();
+    }
+  }, [confirmAbort]);
 
   const totalCount = merge.conflicts.length;
   const resolvedCount = merge.conflicts.filter(
@@ -165,6 +185,7 @@ export function MergeConflictScreen({
             </span>
             <div className="flex items-center gap-2">
               <Button
+                ref={cancelAbortBtnRef}
                 type="button"
                 size="lg"
                 variant="ghost"
@@ -200,6 +221,7 @@ export function MergeConflictScreen({
               {primaryLabel}
             </Button>
             <Button
+              ref={abortBtnRef}
               type="button"
               size="lg"
               variant="outline"

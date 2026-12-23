@@ -18,15 +18,11 @@ import {
   SessionSaveLog,
 } from "@/components/session/SessionCommitLog";
 import { SessionSaveDiffCard } from "@/components/session/SessionSaveDiffCard";
+import { resolveSessionHistoryView } from "@/components/session/history-state";
 import {
-  buildCommits,
   FIRST_COMMITS,
-  foldLog,
-  knownSaves,
   MOST_COMMITS,
   resolveBranchName,
-  savesForBranch,
-  uncommittedSaves,
 } from "@workspace/ui/lib/commit-log";
 import { stampOf } from "@workspace/ui/components/session-structure/save-diff-card";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -40,9 +36,10 @@ import { cachedFormatters } from "@/lib/formatters";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
-import type { SaveMeta, SessionSave } from "@workspace/api/api";
+import type { SessionSave } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded, loadedInProject } from "@/lib/loaded";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
+import { loaded, loadedInProject, redirectIfUnauthorized } from "@/lib/loaded";
 import { roleSatisfies } from "@/lib/roles";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { SectionHead } from "@workspace/ui/components/layout/section-head";
@@ -142,6 +139,12 @@ export default async function SessionHistoryPage({
   const collection = collectionResult
     ? loadedInProject(collectionResult, projectId)
     : undefined;
+  if (isActionError(branchesResult)) redirectIfUnauthorized(branchesResult);
+  if (isActionError(savesResult)) redirectIfUnauthorized(savesResult);
+  if (isActionError(allCommitsResult)) redirectIfUnauthorized(allCommitsResult);
+  const branchesError = isActionError(branchesResult)
+    ? branchesResult.error
+    : null;
   const branches = isActionError(branchesResult) ? [] : branchesResult;
   const activeBranchName = resolveBranchName({
     requested: requestedBranch,
@@ -158,6 +161,7 @@ export default async function SessionHistoryPage({
           limit: commitLimit,
         })
       : initialCommitsResult;
+  if (isActionError(commitsResult)) redirectIfUnauthorized(commitsResult);
 
   const track = session.track ?? undefined;
   const savesError = isActionError(savesResult) ? savesResult.error : null;
@@ -172,34 +176,34 @@ export default async function SessionHistoryPage({
   const restoreHolder = restoreHolderOfSession(presenceResult);
   const canEdit = roleSatisfies(project.role, "editor");
 
-  // Include saves from all active branches so cross-branch `?from=&to=` diffs resolve.
-  const known = knownSaves(saves, [...commits, ...allCommits]);
-  const branchSaves = savesForBranch(saves, activeBranch);
-  const byId = new Map(known.map((save, index) => [save.id, index]));
-
-  // An id that names no save of this session that was loaded is dropped
-  // rather than trusted, so a stale or hand-edited link degrades to the plain
-  // page instead of a broken compare.
-  let toId = numberParam(searchParams.to);
-  if (toId != null && !byId.has(toId)) toId = undefined;
-  let fromId = numberParam(searchParams.from);
-  if (fromId != null && !byId.has(fromId)) fromId = undefined;
-
-  // `to` alone — or a `from` that is not actually older than `to` — falls
-  // back to the save right before it, the next entry down in a newest-first
-  // list.
-  if (toId != null) {
-    const toIndex = byId.get(toId)!;
-    if (fromId != null && byId.get(fromId)! <= toIndex) fromId = undefined;
-    if (fromId == null) fromId = known[toIndex + 1]?.id;
-  }
-
-  const toSave = toId != null ? known[byId.get(toId)!] : undefined;
-  const fromSave = fromId != null ? known[byId.get(fromId)!] : undefined;
-
-  const beforeMeta = (fromSave?.meta as SaveMeta | null | undefined) ?? null;
-  const toMeta = (toSave?.meta as SaveMeta | null | undefined) ?? null;
-  const comparable = beforeMeta != null;
+  const {
+    toId,
+    fromId,
+    toSave,
+    fromSave,
+    beforeMeta,
+    toMeta,
+    comparable,
+    deepDiffRefs,
+    entries,
+    uncommitted,
+    hasCheckpoints,
+    showBranchGraph,
+    compareOptions,
+    rulerCommits,
+    rulerSaves,
+  } = resolveSessionHistoryView({
+    saves,
+    commits,
+    allCommits,
+    activeBranch,
+    branches,
+    capabilities: session.dawCapabilities,
+    toId: numberParam(searchParams.to),
+    fromId: numberParam(searchParams.from),
+    showCheckpoints,
+    format,
+  });
 
   const historyHref = hrefFromParsedRoute(
     { kind: "session-history", sessionId, trackId, collectionId },
@@ -234,54 +238,7 @@ export default async function SessionHistoryPage({
     return stats;
   })();
 
-  const logCommits = buildCommits({
-    commits,
-    saves: branchSaves,
-    capabilities: session.dawCapabilities,
-    format,
-  });
-  const entries = foldLog(logCommits, showCheckpoints);
-  const uncommitted = uncommittedSaves({
-    commits,
-    saves: branchSaves,
-    branchId: activeBranch?.id,
-    capabilities: session.dawCapabilities,
-    format,
-  });
-  const hasCheckpoints = logCommits.some(
-    (commit) => commit.kind === "checkpoint"
-  );
-  const showBranchGraph =
-    allCommits.length > 0 &&
-    (branches.length > 1 ||
-      new Set(allCommits.map((commit) => commit.branch)).size > 1);
-
   const marked = { from: fromId, to: toId };
-
-  // Name each commit's save across all loaded branches so cross-branch pickers stay clear.
-  const allLogCommits = buildCommits({
-    commits: allCommits,
-    saves,
-    capabilities: session.dawCapabilities,
-    format,
-  });
-  const commitOfSave = new Map(
-    [...allLogCommits, ...logCommits].map((c) => [c.saveId, c])
-  );
-  const compareOptions = known.map((save) => {
-    const when = format.dateTime(save.fileUpdatedAt);
-    const named = commitOfSave.get(save.id);
-    const branchTag =
-      showBranchGraph && (named?.branch ?? save.branch)
-        ? ` (${named?.branch ?? save.branch})`
-        : "";
-    return {
-      id: save.id,
-      label: named
-        ? `${when} · ${named.message}${branchTag}`
-        : `${when}${branchTag}`,
-    };
-  });
 
   return (
     <ScrollRoot className={PAGE}>
@@ -317,52 +274,39 @@ export default async function SessionHistoryPage({
         // The ruler's marks take the session's own colour, as the compare does.
         <div style={artVarsFromArtwork(session.artwork)}>
           <HistoryRuler
-            commits={logCommits.map(
-              ({
-                id,
-                kind,
-                message,
-                authorName,
-                machineName,
-                committedAt,
-                saveId,
-                baselineSaveId,
-              }) => ({
-                id,
-                kind,
-                message,
-                authorName,
-                machineName,
-                committedAt,
-                saveId,
-                baselineSaveId,
-              })
-            )}
-            saves={branchSaves.map(({ id, fileUpdatedAt, machineName }) => ({
-              id,
-              fileUpdatedAt,
-              machineName,
-            }))}
+            commits={rulerCommits}
+            saves={rulerSaves}
             marked={marked}
             historyHref={shownHref}
             now={renderedAt}
           />
         </div>
       )}
-      {showBranchGraph && (
-        <section style={artVarsFromArtwork(session.artwork)}>
-          <SectionHead count={branches.length || undefined}>
-            BRANCHES
-          </SectionHead>
-          <SessionBranchGraph
-            commits={allCommits}
-            branches={branches}
-            activeBranch={activeBranchName}
-            marked={marked}
-            historyHref={shownHref}
-            now={renderedAt}
+      {branchesError !== null ? (
+        <section>
+          <SectionHead>BRANCHES</SectionHead>
+          <ReadErrorState
+            variant="compact"
+            title="Couldn't load session branches."
+            detail="Retry when your connection stabilizes."
           />
         </section>
+      ) : (
+        showBranchGraph && (
+          <section style={artVarsFromArtwork(session.artwork)}>
+            <SectionHead count={branches.length || undefined}>
+              BRANCHES
+            </SectionHead>
+            <SessionBranchGraph
+              commits={allCommits}
+              branches={branches}
+              activeBranch={activeBranchName}
+              marked={marked}
+              historyHref={shownHref}
+              now={renderedAt}
+            />
+          </section>
+        )
       )}
       {toSave && toMeta && (
         // Lit by the session's own artwork, as the session page is, so the
@@ -371,8 +315,8 @@ export default async function SessionHistoryPage({
           <SectionHead>COMPARING</SectionHead>
           <SessionSaveDiffCard
             sessionId={sessionId}
-            fromRef={comparable && fromSave ? `save:${fromSave.id}` : null}
-            toRef={comparable && fromSave ? `save:${toSave.id}` : null}
+            fromRef={deepDiffRefs?.from ?? null}
+            toRef={deepDiffRefs?.to ?? null}
             beforeMeta={beforeMeta}
             afterMeta={toMeta}
             capabilities={session.dawCapabilities}
@@ -398,9 +342,11 @@ export default async function SessionHistoryPage({
         <section>
           <SectionHead>LOG</SectionHead>
           {historyError != null ? (
-            <p role="alert" className="text-small text-danger">
-              Couldn&apos;t load session history: {historyError}
-            </p>
+            <ReadErrorState
+              variant="compact"
+              title="Couldn't load session history."
+              detail={historyError}
+            />
           ) : commits.length === 0 ? (
             <>
               <p className="mb-3 text-small text-ink-soft">
