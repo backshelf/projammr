@@ -32,18 +32,22 @@ afterEach(() => {
 });
 
 describe("ViewSwitcher", () => {
-  it("writes view=list and view=board explicitly on click even without a command registry", () => {
+  it("writes view=list and view=board explicitly with scroll: false on click even without a command registry", () => {
     render(<ViewSwitcher current="board" />);
     fireEvent.click(screen.getByText("List"));
-    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list");
+    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list", {
+      scroll: false,
+    });
 
     cleanup();
     render(<ViewSwitcher current="list" />);
     fireEvent.click(screen.getByText("Board"));
-    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board");
+    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board", {
+      scroll: false,
+    });
   });
 
-  it("toggles between list and board on b, following prop updates, and stops on unmount", () => {
+  it("toggles between list and board on b with scroll: false, following prop updates, and stops on unmount", () => {
     const registry = (children: ReactNode) => (
       <CommandRegistry commands={VIEW_COMMANDS} context={{} as ActionContext}>
         {children}
@@ -58,12 +62,16 @@ describe("ViewSwitcher", () => {
       registry(<ViewSwitcher current="list" />)
     );
     pressB();
-    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board");
+    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=board", {
+      scroll: false,
+    });
 
     router.push.mockClear();
     rerender(registry(<ViewSwitcher current="board" />));
     pressB();
-    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list");
+    expect(router.push).toHaveBeenCalledWith("/project/1/tracks?view=list", {
+      scroll: false,
+    });
 
     router.push.mockClear();
     unmount();

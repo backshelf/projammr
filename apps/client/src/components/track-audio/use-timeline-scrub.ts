@@ -18,6 +18,10 @@ export type TimelineHover = {
   seconds: number;
 };
 
+export type TimelineDrag = TimelineHover & {
+  pointerType: string;
+};
+
 function clampRatio(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(1, Math.max(0, value));
@@ -70,6 +74,10 @@ type DragState = {
  *
  * - Supports click-to-seek and mouse/touch drag scrubbing (`touch-pan-y` yields
  *   vertical swipes to page scroll while horizontal drags capture and scrub).
+ * - Tracks local `dragPos` state during active pointer drags so callers preview
+ *   the playhead and floating timecode/readout pills smoothly, committing
+ *   `onSeek` once on `pointerup` and rolling back without seeking on
+ *   `pointercancel`.
  * - Tracks hover position on `fine:` (mouse) pointers for ghost playhead and
  *   timecode/studio readout pills.
  */
@@ -83,6 +91,16 @@ export function useTimelineScrub({
   const dragRef = useRef<DragState | null>(null);
   const suppressClickRef = useRef(false);
   const [hover, setHover] = useState<TimelineHover | null>(null);
+  const [dragPos, setDragPos] = useState<TimelineDrag | null>(null);
+
+  const positionFromPointer = useCallback(
+    (clientX: number, clientY: number, rect: DOMRect): TimelineHover => {
+      const ratio = timelineRatioFromClientX(clientX, rect);
+      const yRatio = timelineYRatioFromClientY(clientY, rect);
+      return { ratio, yRatio, seconds: clampPosition(ratio, durationSeconds) };
+    },
+    [durationSeconds]
+  );
 
   const seekAtClientX = useCallback(
     (clientX: number, rect: DOMRect) => {
@@ -96,11 +114,9 @@ export function useTimelineScrub({
   const updateHover = useCallback(
     (clientX: number, clientY: number, rect: DOMRect) => {
       if (durationSeconds <= 0) return;
-      const ratio = timelineRatioFromClientX(clientX, rect);
-      const yRatio = timelineYRatioFromClientY(clientY, rect);
-      setHover({ ratio, yRatio, seconds: ratio * durationSeconds });
+      setHover(positionFromPointer(clientX, clientY, rect));
     },
-    [durationSeconds]
+    [durationSeconds, positionFromPointer]
   );
 
   const onPointerDown = useCallback(
@@ -144,9 +160,10 @@ export function useTimelineScrub({
           }
         }
         if (drag.intent === "scrub") {
-          seekAtClientX(event.clientX, rect);
+          const pos = positionFromPointer(event.clientX, event.clientY, rect);
+          setDragPos({ ...pos, pointerType: drag.pointerType });
           if (drag.pointerType === "mouse") {
-            updateHover(event.clientX, event.clientY, rect);
+            setHover(pos);
           }
         }
         return;
@@ -156,7 +173,7 @@ export function useTimelineScrub({
         updateHover(event.clientX, event.clientY, rect);
       }
     },
-    [durationSeconds, seekAtClientX, updateHover]
+    [durationSeconds, positionFromPointer, updateHover]
   );
 
   const endDrag = useCallback(
@@ -165,11 +182,19 @@ export function useTimelineScrub({
       if (!drag || drag.pointerId !== event.pointerId) return;
       if (drag.intent === "scrub") {
         suppressClickRef.current = true;
+        const rect = event.currentTarget.getBoundingClientRect();
         if (commitSeek) {
-          seekAtClientX(
-            event.clientX,
-            event.currentTarget.getBoundingClientRect()
-          );
+          seekAtClientX(event.clientX, rect);
+        }
+        setDragPos(null);
+        if (
+          drag.pointerType === "mouse" &&
+          (event.clientX < rect.left ||
+            event.clientX > rect.right ||
+            event.clientY < rect.top ||
+            event.clientY > rect.bottom)
+        ) {
+          setHover(null);
         }
         try {
           if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -217,6 +242,7 @@ export function useTimelineScrub({
 
   return {
     hover,
+    dragPos,
     clearHover: () => setHover(null),
     surfaceProps: {
       onPointerDown,

@@ -219,7 +219,12 @@ export const scheme = (lines: LineFacts[], group: number[]): Scheme => {
   for (const i of group) {
     const k = lines[i]!.rhymeKey;
     if (k) {
-      byKey.set(k, [...(byKey.get(k) ?? []), i]);
+      const list = byKey.get(k);
+      if (list) {
+        list.push(i);
+      } else {
+        byKey.set(k, [i]);
+      }
     }
   }
   for (const i of group) {
@@ -233,18 +238,60 @@ export const scheme = (lines: LineFacts[], group: number[]): Scheme => {
     }
   }
 
-  const slantMatch = (a: number, b: number) =>
-    lines[a]!.slantKeys.some((k) => lines[b]!.slantKeys.includes(k));
+  // Index each slant key to the earliest cluster containing a member with that
+  // key so loose lines join their earliest matching cluster in O(keys) time.
+  const clusterBySlant = new Map<string, number>();
+  for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
+    for (const m of clusters[cIdx]!.members) {
+      for (const k of lines[m]!.slantKeys) {
+        if (!clusterBySlant.has(k)) {
+          clusterBySlant.set(k, cIdx);
+        }
+      }
+    }
+  }
+
   const loose = group.filter(
     (i) => !clusterOf.has(i) && lines[i]!.slantKeys.length
   );
 
   for (const i of loose) {
-    const host = clusters.find((c) => c.members.some((m) => slantMatch(i, m)));
-    if (host) {
+    let hostIdx = Infinity;
+    for (const k of lines[i]!.slantKeys) {
+      const idx = clusterBySlant.get(k);
+      if (idx !== undefined && idx < hostIdx) {
+        hostIdx = idx;
+      }
+    }
+    if (hostIdx !== Infinity) {
+      const host = clusters[hostIdx]!;
       host.members.push(i);
       host.slant.add(i);
       clusterOf.set(i, host);
+      for (const k of lines[i]!.slantKeys) {
+        const existing = clusterBySlant.get(k);
+        if (existing === undefined || hostIdx < existing) {
+          clusterBySlant.set(k, hostIdx);
+        }
+      }
+    }
+  }
+
+  // Index remaining unclustered loose lines by slant key; once a key's bucket
+  // is drained for its earliest unclustered line, no unclustered lines remain
+  // in that bucket, so each bucket is scanned at most once.
+  const looseBySlant = new Map<string, number[]>();
+  for (const i of loose) {
+    if (clusterOf.has(i)) {
+      continue;
+    }
+    for (const k of lines[i]!.slantKeys) {
+      const bucket = looseBySlant.get(k);
+      if (bucket) {
+        bucket.push(i);
+      } else {
+        looseBySlant.set(k, [i]);
+      }
     }
   }
 
@@ -252,8 +299,24 @@ export const scheme = (lines: LineFacts[], group: number[]): Scheme => {
     if (clusterOf.has(i)) {
       continue;
     }
-    const members = loose.filter((j) => !clusterOf.has(j) && slantMatch(i, j));
-    if (members.length > 1) {
+    const seen = new Set<number>();
+    for (const k of lines[i]!.slantKeys) {
+      const bucket = looseBySlant.get(k);
+      if (!bucket) {
+        continue;
+      }
+      for (const j of bucket) {
+        if (!clusterOf.has(j)) {
+          seen.add(j);
+        }
+      }
+      looseBySlant.delete(k);
+    }
+    if (seen.size > 1) {
+      const members =
+        lines[i]!.slantKeys.length > 1
+          ? [...seen].sort((a, b) => a - b)
+          : [...seen];
       open(members, true);
     }
   }
@@ -345,21 +408,23 @@ export type Analysis = { set: DecorationSet; unknown: string[] };
 
 export const analysisKey = new PluginKey<Analysis>("lyrics-analysis");
 
+const RECOMPUTE_DEBOUNCE_MS = 120;
 const ANALYSIS_DEBOUNCE_MS = 300;
 const FAILURE_COOLDOWN_MS = 5_000;
 const MAX_FAILURE_COOLDOWN_MS = 30_000;
 
 /**
- * One pass per change. `decorate` clusters the rhymes in every section, so
- * running it a second time just to reach the unknown words would double the
- * most expensive part of a keystroke — the words the pass already collected
- * ride along in plugin state instead. The fetch is debounced, and its result
- * is applied with a metadata-only transaction so nothing in React re-renders
- * for it.
+ * Decorations shift synchronously on edits via `DecorationSet.map` and rebuild
+ * on a short trailing debounce so rapid typing avoids full-document traversal
+ * and rhyme clustering on every keystroke. Dictionary lookups run on a longer
+ * debounce against the unknown words collected by the analysis pass, and both
+ * updates land through metadata-only transactions so nothing in React
+ * re-renders for them.
  */
 export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
   const cache = new Map<string, WordAnalysis | null>();
   const held = new Map<string, HeldCount>();
+  let recomputeTimer: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
   let consecutiveFailures = 0;
@@ -377,7 +442,7 @@ export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
     state: {
       init: (_, state) => compute(state.doc),
       apply: (tr, prev, _old, state) =>
-        tr.docChanged || tr.getMeta(analysisKey)
+        tr.getMeta(analysisKey)
           ? compute(state.doc)
           : { set: prev.set.map(tr.mapping, tr.doc), unknown: prev.unknown },
     },
@@ -385,17 +450,30 @@ export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
       decorations: (state) => analysisKey.getState(state)?.set,
     },
     view: (view) => {
+      const scheduleRecompute = () => {
+        clearTimeout(recomputeTimer);
+        recomputeTimer = setTimeout(() => {
+          recomputeTimer = undefined;
+          if (!view.isDestroyed) {
+            view.dispatch(view.state.tr.setMeta(analysisKey, "recompute"));
+          }
+        }, RECOMPUTE_DEBOUNCE_MS);
+      };
+
       const request = () => {
         if (!dictionary || cooldownTimer !== undefined) {
-          return;
-        }
-        const unknown = analysisKey.getState(view.state)?.unknown;
-        if (!unknown?.length) {
           return;
         }
         clearTimeout(timer);
         timer = setTimeout(() => {
           timer = undefined;
+          if (view.isDestroyed || cooldownTimer !== undefined) {
+            return;
+          }
+          const unknown = analysisKey.getState(view.state)?.unknown;
+          if (!unknown?.length) {
+            return;
+          }
           void (async () => {
             try {
               const entries = await dictionary.analyze(unknown);
@@ -413,6 +491,8 @@ export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
                 }
               }
               if (!view.isDestroyed) {
+                clearTimeout(recomputeTimer);
+                recomputeTimer = undefined;
                 view.dispatch(view.state.tr.setMeta(analysisKey, "refresh"));
               }
             } catch {
@@ -438,12 +518,15 @@ export const createAnalysisPlugin = (dictionary: LyricsDictionary | null) => {
       return {
         update: (v, prevState) => {
           if (v.state.doc !== prevState.doc) {
+            scheduleRecompute();
             request();
           }
         },
         destroy: () => {
+          clearTimeout(recomputeTimer);
           clearTimeout(timer);
           clearTimeout(cooldownTimer);
+          recomputeTimer = undefined;
           timer = undefined;
           cooldownTimer = undefined;
         },

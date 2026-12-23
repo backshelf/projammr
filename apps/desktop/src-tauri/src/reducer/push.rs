@@ -1,6 +1,6 @@
 //! Repo row tracking, push-queue state, and merge/set reread helpers for [`Reducer`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use dit_daemon::queue::PushEvent;
 
@@ -197,5 +197,36 @@ impl Reducer {
             message,
             progress,
         };
+    }
+
+    /// Returns tracked repository paths with failed, waiting, or queued pushes to retry immediately.
+    /// Falls back to reachable tracked repositories when the hub connection is offline or refused.
+    pub fn retry_repos(&self) -> Vec<PathBuf> {
+        if !self.hub {
+            return Vec::new();
+        }
+        let mut repos: Vec<PathBuf> = self
+            .waits
+            .iter()
+            .filter_map(|(repo, wait)| match wait {
+                Wait::Failed(_) | Wait::Waiting(_) | Wait::Wanted => Some(repo.clone()),
+                Wait::Pushing => None,
+            })
+            .collect();
+        if repos.is_empty()
+            && matches!(
+                self.snapshot.connection,
+                Connection::Offline | Connection::Refused
+            )
+        {
+            repos = self
+                .snapshot
+                .repos
+                .iter()
+                .filter(|row| row.unreachable.is_none())
+                .map(|row| PathBuf::from(&row.path))
+                .collect();
+        }
+        repos
     }
 }

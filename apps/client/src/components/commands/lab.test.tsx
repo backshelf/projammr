@@ -1,10 +1,15 @@
-import { NOW_PLAYING_SCOPE } from "@/components/commands/define";
+import { DIALOG_SCOPE, NOW_PLAYING_SCOPE } from "@/components/commands/define";
 import {
   CommandRegistry,
   ModalScopeBridge,
   useCommandScope,
 } from "@/components/commands/provider";
-import { LAB_COMMANDS, TRACK_AUDIO_SCOPE } from "@/components/commands/lab";
+import {
+  LAB_COMMANDS,
+  LAB_VIEW_SCOPE,
+  TRACK_AUDIO_SCOPE,
+} from "@/components/commands/lab";
+import { VIEW_COMMANDS, VIEW_SCOPE } from "@/components/commands/views";
 import type {
   ActionContext,
   CommandContext,
@@ -20,11 +25,12 @@ import {
   SheetTitle,
 } from "@workspace/ui/components/sheet";
 
-function makeContext(): ActionContext {
+function makeContext(bypass = false): ActionContext {
   const setAudition = mock();
+  const setLabBypass = mock();
   return {
-    playerActions: { setAudition },
-    player: { getSnapshot: () => ({ lab: { settings: DEFAULT_LAB } }) },
+    playerActions: { setAudition, setLabBypass },
+    player: { getSnapshot: () => ({ lab: { settings: DEFAULT_LAB, bypass } }) },
   } as unknown as ActionContext;
 }
 
@@ -130,5 +136,115 @@ describe("toggle-lab under the now-playing sheet", () => {
     act(() => press("v"));
 
     expect(swapCompare).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("toggle-lab-bypass", () => {
+  function LabPane({ active }: { active: boolean }) {
+    useCommandScope(LAB_VIEW_SCOPE, undefined, active);
+    return null;
+  }
+
+  function ModalBlocker({ open }: { open: boolean }) {
+    useCommandScope(DIALOG_SCOPE, {}, open, { modal: true });
+    return null;
+  }
+
+  function BoardPage({ toggle }: { toggle: () => void }) {
+    useCommandScope(VIEW_SCOPE, { current: "list", toggle }, true);
+    return null;
+  }
+
+  it("toggles bypass on b only while LAB_VIEW_SCOPE is active, and stops when a modal opens", () => {
+    const context = makeContext(false);
+    const { rerender } = render(
+      <CommandRegistry commands={LAB_COMMANDS} context={context}>
+        <LabPane active={false} />
+        <ModalBlocker open={false} />
+      </CommandRegistry>
+    );
+
+    press("b");
+    expect(context.playerActions.setLabBypass).not.toHaveBeenCalled();
+
+    rerender(
+      <CommandRegistry commands={LAB_COMMANDS} context={context}>
+        <LabPane active={true} />
+        <ModalBlocker open={false} />
+      </CommandRegistry>
+    );
+
+    press("b");
+    expect(context.playerActions.setLabBypass).toHaveBeenCalledTimes(1);
+    expect(context.playerActions.setLabBypass).toHaveBeenLastCalledWith(true);
+
+    rerender(
+      <CommandRegistry commands={LAB_COMMANDS} context={context}>
+        <LabPane active={true} />
+        <ModalBlocker open={true} />
+      </CommandRegistry>
+    );
+
+    press("b");
+    expect(context.playerActions.setLabBypass).toHaveBeenCalledTimes(1);
+  });
+
+  it("respects unbind ([]) and remap (alt+b) overrides", () => {
+    const context = makeContext(false);
+    const { rerender } = render(
+      <CommandRegistry
+        commands={LAB_COMMANDS}
+        context={context}
+        overrides={{ "toggle-lab-bypass": [] }}
+      >
+        <LabPane active={true} />
+      </CommandRegistry>
+    );
+
+    press("b");
+    expect(context.playerActions.setLabBypass).not.toHaveBeenCalled();
+
+    rerender(
+      <CommandRegistry
+        commands={LAB_COMMANDS}
+        context={context}
+        overrides={{ "toggle-lab-bypass": ["alt+b"] }}
+      >
+        <LabPane active={true} />
+      </CommandRegistry>
+    );
+
+    press("b");
+    expect(context.playerActions.setLabBypass).not.toHaveBeenCalled();
+
+    press("b", { altKey: true });
+    expect(context.playerActions.setLabBypass).toHaveBeenCalledTimes(1);
+    expect(context.playerActions.setLabBypass).toHaveBeenLastCalledWith(true);
+  });
+
+  it("stays active inside the now-playing sheet and does not collide with toggle-board-view", () => {
+    const context = makeContext(false);
+    const toggleBoard = mock();
+
+    render(
+      <CommandRegistry
+        commands={[...VIEW_COMMANDS, ...LAB_COMMANDS]}
+        context={context}
+      >
+        <BoardPage toggle={toggleBoard} />
+        <ModalScopeBridge>
+          <Sheet open={true}>
+            <SheetContent>
+              <SheetTitle>Now playing</SheetTitle>
+              <LabPane active={true} />
+            </SheetContent>
+          </Sheet>
+        </ModalScopeBridge>
+      </CommandRegistry>
+    );
+
+    act(() => press("b"));
+    expect(context.playerActions.setLabBypass).toHaveBeenCalledTimes(1);
+    expect(toggleBoard).not.toHaveBeenCalled();
   });
 });

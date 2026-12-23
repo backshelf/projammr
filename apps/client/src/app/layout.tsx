@@ -112,24 +112,29 @@ const fontSub = localFont({
   variable: "--font-sub",
   weight: "400",
   display: "swap",
+  preload: false,
 });
 
 const fontSans = localFont({
-  src: [
-    {
-      path: "../../public/fonts/IBMPlexSans-Variable.woff2",
-      weight: "400 700",
-      style: "normal",
-    },
-    {
-      path: "../../public/fonts/IBMPlexSans-Italic-Variable.woff2",
-      weight: "400 600",
-      style: "italic",
-    },
-  ],
+  src: "../../public/fonts/IBMPlexSans-Variable.woff2",
+  weight: "400 700",
+  style: "normal",
   variable: "--font-sans",
   display: "swap",
 });
+
+// Registered under `fontSans` so `font-style: italic` resolves to the true
+// italic variable face on demand without preloading it in `<head>`.
+const fontSansItalic = localFont({
+  src: "../../public/fonts/IBMPlexSans-Italic-Variable.woff2",
+  weight: "400 600",
+  style: "italic",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [{ prop: "font-family", value: "fontSans" }],
+});
+void fontSansItalic;
 
 const fontMono = localFont({
   src: [
@@ -139,6 +144,7 @@ const fontMono = localFont({
   ],
   variable: "--font-mono",
   display: "swap",
+  preload: false,
 });
 
 export default async function RootLayout({
@@ -191,10 +197,10 @@ export default async function RootLayout({
           userId={isAuthed ? (sessionUser(session)?.id ?? null) : null}
         >
           <BrandProvider brand={brand}>
-            {/* The signed-in shell mounts a hotkey registry, which owns `d`
-              along with every other binding; the signed-out one has none, so
-              the provider keeps its own listener there. */}
-            <AppThemeProvider bindThemeHotkey={!isAuthed}>
+            {/* Signed-in routes bind `toggle-theme` through CommandRegistry so
+              users can disable or remap `d`; signed-out and public share routes
+              keep the unremappable window hotkey off (WCAG 2.2 SC 2.1.4). */}
+            <AppThemeProvider bindThemeHotkey={false}>
               <MotionProvider>
                 <TooltipProvider>
                   <SettingsHapticsProvider>

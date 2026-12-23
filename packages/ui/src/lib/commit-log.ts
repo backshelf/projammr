@@ -205,25 +205,46 @@ function withCompare(
   return joinHref(path, params, hash);
 }
 
-function timestampMs(iso: string): number {
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? 0 : ms;
+type TimeComparable = Pick<KnownSave, "fileUpdatedAt" | "id">;
+type TimeComparator = (a: TimeComparable, b: TimeComparable) => number;
+type BranchPredecessors = Map<number, Map<number, KnownSave | undefined>>;
+
+function cachedTimestampMs(iso: string, cache: Map<string, number>): number {
+  const cached = cache.get(iso);
+  if (cached !== undefined) return cached;
+  const parsed = Date.parse(iso);
+  const ms = Number.isNaN(parsed) ? 0 : parsed;
+  cache.set(iso, ms);
+  return ms;
 }
 
-const byTime = (
-  a: Pick<KnownSave, "fileUpdatedAt" | "id">,
-  b: Pick<KnownSave, "fileUpdatedAt" | "id">
-) => {
-  const diff = timestampMs(a.fileUpdatedAt) - timestampMs(b.fileUpdatedAt);
-  if (diff !== 0) return diff;
-  if (a.fileUpdatedAt !== b.fileUpdatedAt) {
-    return a.fileUpdatedAt < b.fileUpdatedAt ? -1 : 1;
-  }
-  return a.id - b.id;
-};
+/**
+ * Chronological comparator backed by a per-call parsed-timestamp cache.
+ * Orders by epoch ms (malformed timestamps as 0), then ISO string, then id.
+ */
+function createTimeComparator(
+  cache: Map<string, number> = new Map()
+): TimeComparator {
+  return (a, b) => {
+    const diff =
+      cachedTimestampMs(a.fileUpdatedAt, cache) -
+      cachedTimestampMs(b.fileUpdatedAt, cache);
+    if (diff !== 0) return diff;
+    if (a.fileUpdatedAt !== b.fileUpdatedAt) {
+      return a.fileUpdatedAt < b.fileUpdatedAt ? -1 : 1;
+    }
+    return a.id - b.id;
+  };
+}
 
-/** Saves grouped by branch (saves with none, recorded before dit, among them), oldest first. */
-function byBranch(saves: Iterable<KnownSave>): Map<number, KnownSave[]> {
+/**
+ * Saves grouped by branch (branchless saves recorded before dit under `0`),
+ * indexed as `branchKey -> saveId -> preceding save` in chronological order.
+ */
+function byBranch(
+  saves: Iterable<KnownSave>,
+  compareTime: TimeComparator
+): BranchPredecessors {
   const groups = new Map<number, KnownSave[]>();
   for (const save of saves) {
     const key = save.branchId ?? 0;
@@ -231,18 +252,24 @@ function byBranch(saves: Iterable<KnownSave>): Map<number, KnownSave[]> {
     if (group) group.push(save);
     else groups.set(key, [save]);
   }
-  for (const group of groups.values()) group.sort(byTime);
-  return groups;
+  const predecessors: BranchPredecessors = new Map();
+  for (const [branchKey, group] of groups) {
+    group.sort(compareTime);
+    const prevBySaveId = new Map<number, KnownSave | undefined>();
+    for (let i = 0; i < group.length; i++) {
+      prevBySaveId.set(group[i]!.id, i > 0 ? group[i - 1] : undefined);
+    }
+    predecessors.set(branchKey, prevBySaveId);
+  }
+  return predecessors;
 }
 
 /** The save before `save` on its branch, when `branches` holds it. */
 function previousOn(
-  branches: ReadonlyMap<number, readonly KnownSave[]>,
+  branches: ReadonlyMap<number, ReadonlyMap<number, KnownSave | undefined>>,
   save: KnownSave
 ): KnownSave | undefined {
-  const group = branches.get(save.branchId ?? 0) ?? [];
-  const at = group.findIndex((candidate) => candidate.id === save.id);
-  return at > 0 ? group[at - 1] : undefined;
+  return branches.get(save.branchId ?? 0)?.get(save.id);
 }
 
 /** A save as a log row draws it, worded against the save before it. */
@@ -258,22 +285,41 @@ function toLogSave(
     machineName: save.machineName,
     source: save.source,
     contentState: save.contentState,
-    previousId: previous?.id ?? null,
-    chips: save.meta
-      ? diffSaves(previous?.meta ?? null, save.meta, capabilities, format)
-      : [],
+    previousId:
+      save.previousId !== undefined ? save.previousId : (previous?.id ?? null),
+    chips:
+      save.chips !== undefined
+        ? save.chips
+        : save.meta
+          ? diffSaves(previous?.meta ?? null, save.meta, capabilities, format)
+          : [],
   };
 }
 
-/**
- * Every save of the session that was loaded, once each, newest first: the
- * `saves` list and the saves the loaded commits cover (a commit older than the
- * list reaches still brings its own).
- */
-export function knownSaves(
+/** Maps each commit's own save id to its message and branch without computing diffs. */
+export function commitLabelsBySaveId(
+  commits: readonly SessionCommit[]
+): Map<number, { message: string; branch: string }> {
+  const compareTime = createTimeComparator();
+  const bySave = new Map<number, { message: string; branch: string }>();
+  for (const commit of commits) {
+    if (commit.saves.length === 0) continue;
+    const covered = [...commit.saves].sort(compareTime);
+    const own =
+      covered.findLast((save) => save.hash === commit.saveHash) ??
+      covered.at(-1);
+    if (own) {
+      bySave.set(own.id, { message: commit.message, branch: commit.branch });
+    }
+  }
+  return bySave;
+}
+
+/** Deduplicates loaded saves across `saves` and `commits` without sorting. */
+function collectKnownSaves(
   saves: readonly KnownSave[],
   commits: readonly SessionCommit[]
-): KnownSave[] {
+): IterableIterator<KnownSave> {
   const known = new Map<number, KnownSave>();
   for (const commit of commits) {
     for (const save of commit.saves) {
@@ -287,7 +333,22 @@ export function knownSaves(
       branch: save.branch ?? existing?.branch ?? null,
     });
   }
-  return [...known.values()].sort((a, b) => byTime(b, a));
+  return known.values();
+}
+
+/**
+ * Every save of the session that was loaded, once each, newest first: the
+ * `saves` list and the saves the loaded commits cover (a commit older than the
+ * list reaches still brings its own).
+ */
+export function knownSaves(
+  saves: readonly KnownSave[],
+  commits: readonly SessionCommit[]
+): KnownSave[] {
+  const compareTime = createTimeComparator();
+  return [...collectKnownSaves(saves, commits)].sort((a, b) =>
+    compareTime(b, a)
+  );
 }
 
 /**
@@ -308,10 +369,22 @@ export function buildCommits({
   capabilities?: readonly string[];
   format?: Formatters;
 }): LogCommit[] {
-  const branches = byBranch(knownSaves(saves, commits));
+  const compareTime = createTimeComparator();
+  const needsBaselineLookup = commits.some(
+    (commit) =>
+      commit.chips === undefined ||
+      commit.chipsKnown === undefined ||
+      commit.baselineSaveId === undefined ||
+      commit.saves.some(
+        (save) => save.chips === undefined || save.previousId === undefined
+      )
+  );
+  const branches = needsBaselineLookup
+    ? byBranch(collectKnownSaves(saves, commits), compareTime)
+    : undefined;
 
   return commits.flatMap((commit): LogCommit[] => {
-    const covered = [...commit.saves].sort(byTime);
+    const covered = [...commit.saves].sort(compareTime);
     const first = covered[0];
     const own =
       covered.findLast((save) => save.hash === commit.saveHash) ??
@@ -319,8 +392,26 @@ export function buildCommits({
     // A commit covers at least its own save; one answered without any has no
     // save to place or compare, so it has no row.
     if (!first || !own) return [];
-    const baseline = previousOn(branches, first);
-    const chipsKnown = baseline != null || commit.parentHash == null;
+
+    const hasPrecomputedCommit =
+      commit.chips !== undefined &&
+      commit.chipsKnown !== undefined &&
+      commit.baselineSaveId !== undefined;
+    const baseline =
+      hasPrecomputedCommit || !branches
+        ? undefined
+        : previousOn(branches, first);
+    const baselineSaveId = hasPrecomputedCommit
+      ? commit.baselineSaveId!
+      : (baseline?.id ?? null);
+    const chipsKnown = hasPrecomputedCommit
+      ? commit.chipsKnown!
+      : baseline != null || commit.parentHash == null;
+    const chips = hasPrecomputedCommit
+      ? commit.chips!
+      : own.meta && chipsKnown
+        ? diffSaves(baseline?.meta ?? null, own.meta, capabilities, format)
+        : [];
 
     return [
       {
@@ -334,15 +425,17 @@ export function buildCommits({
         machineName: commit.machineName,
         authorName: commit.authorName,
         saveId: own.id,
-        baselineSaveId: baseline?.id ?? null,
-        chips:
-          own.meta && chipsKnown
-            ? diffSaves(baseline?.meta ?? null, own.meta, capabilities, format)
-            : [],
+        baselineSaveId,
+        chips,
         chipsKnown,
         saves: covered
           .map((save) =>
-            toLogSave(save, previousOn(branches, save), capabilities, format)
+            toLogSave(
+              save,
+              branches ? previousOn(branches, save) : undefined,
+              capabilities,
+              format
+            )
           )
           .reverse(),
         samplesReferenced: commit.samplesReferenced,
@@ -380,28 +473,39 @@ export function uncommittedSaves({
     (save) => save.hash === newest.saveHash
   );
   const targetBranchId = branchId ?? ownNewest?.branchId ?? null;
-  const branches = byBranch(knownSaves(saves, commits));
+  const compareTime = createTimeComparator();
+  const filtered = saves.filter((save) => {
+    if (covered.has(save.id)) return false;
+    if (
+      branchId != null &&
+      save.branchId != null &&
+      save.branchId !== branchId
+    ) {
+      return false;
+    }
+    if (ownNewest == null) return true;
+    return (
+      (save.branchId == null || save.branchId === targetBranchId) &&
+      compareTime(save, ownNewest) > 0
+    );
+  });
+  const needsPreviousLookup = filtered.some(
+    (save) => save.chips === undefined || save.previousId === undefined
+  );
+  const branches = needsPreviousLookup
+    ? byBranch(collectKnownSaves(saves, commits), compareTime)
+    : undefined;
 
-  return saves
-    .filter((save) => {
-      if (covered.has(save.id)) return false;
-      if (
-        branchId != null &&
-        save.branchId != null &&
-        save.branchId !== branchId
-      ) {
-        return false;
-      }
-      if (ownNewest == null) return true;
-      return (
-        (save.branchId == null || save.branchId === targetBranchId) &&
-        byTime(save, ownNewest) > 0
-      );
-    })
+  return filtered
     .map((save) =>
-      toLogSave(save, previousOn(branches, save), capabilities, format)
+      toLogSave(
+        save,
+        branches ? previousOn(branches, save) : undefined,
+        capabilities,
+        format
+      )
     )
-    .sort((a, b) => byTime(b, a));
+    .sort((a, b) => compareTime(b, a));
 }
 
 /**

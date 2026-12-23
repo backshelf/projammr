@@ -16,21 +16,38 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ComponentProps, ReactNode } from "react";
 
 mock.module("server-only", () => ({}));
+const routerRefresh = mock();
 let mockSearch = "view=board";
 mock.module("next/navigation", () => ({
   useRouter: () => ({
     push: mock(),
     replace: mock(),
-    refresh: mock(),
+    refresh: routerRefresh,
   }),
   usePathname: () => "/project/1/track/all",
   useParams: () => ({ projectId: "1", route: ["track", "all"] }),
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
+const patchApi = mock(async () => ({
+  data: { id: 50, statusId: 1 },
+  response: new Response(null, { status: 200 }),
+}));
+mock.module("@/lib/browser-api", () => ({
+  browserApi: {
+    GET: mock(),
+    POST: mock(),
+    PATCH: patchApi,
+    PUT: mock(),
+    DELETE: mock(),
+  },
+}));
 mock.module("@/components/navigation/AppLink", () => ({
   AppLink: ({ children, ...props }: ComponentProps<"a">) => (
     <a {...props}>{children}</a>
   ),
+}));
+mock.module("@/components/music-player/PlayAffordance", () => ({
+  PlayAffordance: () => null,
 }));
 
 const fetchTracksPageMock = mock(
@@ -152,6 +169,8 @@ function Wrapper({ children }: { children: ReactNode }) {
 afterEach(() => {
   cleanup();
   fetchTracksPageMock.mockClear();
+  routerRefresh.mockClear();
+  patchApi.mockClear();
 });
 
 describe("EntityBoard", () => {
@@ -236,6 +255,44 @@ describe("EntityBoard", () => {
     } finally {
       mockSearch = "view=board";
       setUrl("about:blank");
+    }
+  });
+
+  it("moves a card to a new status without triggering an immediate full-route refresh", async () => {
+    const { onInvalidated } = await import("@/lib/mutation");
+    let rollupNotified = 0;
+    const unsubscribe = onInvalidated("status-rollup", () => rollupNotified++);
+
+    try {
+      render(
+        <EntityBoard
+          kind="track"
+          projectId={1}
+          statuses={STATUSES}
+          savedViews={SAVED_VIEWS}
+          me="u1"
+        />,
+        { wrapper: Wrapper }
+      );
+
+      await screen.findByText("Shelved Demo");
+      await act(async () => {
+        fireEvent.click(screen.getByText("Shelved Demo"));
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Change status" }));
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("option", { name: "To Do" }));
+      });
+
+      await waitFor(() => {
+        expect(patchApi).toHaveBeenCalledTimes(1);
+      });
+      expect(rollupNotified).toBe(1);
+      expect(routerRefresh).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
     }
   });
 });

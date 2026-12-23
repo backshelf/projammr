@@ -26,9 +26,19 @@ import type { RowCardModel } from "./row-card-model";
 function SortableRowCard({
   row,
   entityLabel,
+  index,
+  count,
+  pending,
+  onMoveUp,
+  onMoveDown,
 }: {
   row: RowCardModel;
   entityLabel: string;
+  index: number;
+  count: number;
+  pending: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
 }) {
   const {
     attributes,
@@ -37,7 +47,7 @@ function SortableRowCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: row.id });
+  } = useSortable({ id: row.id, disabled: pending });
 
   return (
     <RowCard
@@ -50,6 +60,7 @@ function SortableRowCard({
       row={row}
       entityLabel={entityLabel}
       dragHandle={{ attributes, listeners }}
+      reorder={{ index, count, pending, onMoveUp, onMoveDown }}
     />
   );
 }
@@ -67,6 +78,7 @@ export function SortableRowCardList({
   entityLabel: string;
   onMove: (rowId: number, trackNumber: number) => Promise<boolean>;
 }) {
+  const [reorderPending, setReorderPending] = useState(false);
   const [activeDragId, setActiveDragId] = useState<number | null>(null);
   const [optimisticRows, setOptimisticRows] = useState<{
     base: RowCardModel[];
@@ -89,14 +101,20 @@ export function SortableRowCardList({
     setActiveDragId(Number(event.active.id));
   }, []);
 
-  const handleDragEnd = useCallback(
-    async (event: DragEndEvent) => {
-      setActiveDragId(null);
-      const { active, over } = event;
-      if (!over || active.id === over.id) return;
-      const oldIndex = reorderRows.findIndex((r) => r.id === Number(active.id));
-      const newIndex = reorderRows.findIndex((r) => r.id === Number(over.id));
-      if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+  const moveRow = useCallback(
+    async (oldIndex: number, newIndex: number) => {
+      if (reorderPending) return;
+      if (
+        oldIndex < 0 ||
+        newIndex < 0 ||
+        oldIndex >= reorderRows.length ||
+        newIndex >= reorderRows.length ||
+        oldIndex === newIndex
+      ) {
+        return;
+      }
+      const movedRow = reorderRows[oldIndex];
+      if (!movedRow) return;
 
       const targetTrackNumber =
         reorderRows[newIndex]?.trackNumber ?? newIndex + 1;
@@ -107,15 +125,29 @@ export function SortableRowCardList({
         })
       );
       setOptimisticRows({ base: rows, rows: nextRows });
-
+      setReorderPending(true);
       try {
-        const ok = await onMove(Number(active.id), targetTrackNumber);
+        const ok = await onMove(movedRow.id, targetTrackNumber);
         if (!ok) setOptimisticRows(null);
       } catch {
         setOptimisticRows(null);
+      } finally {
+        setReorderPending(false);
       }
     },
-    [onMove, reorderRows, rows]
+    [onMove, reorderPending, reorderRows, rows]
+  );
+
+  const handleDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      setActiveDragId(null);
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+      const oldIndex = reorderRows.findIndex((r) => r.id === Number(active.id));
+      const newIndex = reorderRows.findIndex((r) => r.id === Number(over.id));
+      await moveRow(oldIndex, newIndex);
+    },
+    [moveRow, reorderRows]
   );
 
   return (
@@ -131,8 +163,17 @@ export function SortableRowCardList({
         strategy={verticalListSortingStrategy}
       >
         <div role="list">
-          {reorderRows.map((row) => (
-            <SortableRowCard key={row.id} row={row} entityLabel={entityLabel} />
+          {reorderRows.map((row, index) => (
+            <SortableRowCard
+              key={row.id}
+              row={row}
+              entityLabel={entityLabel}
+              index={index}
+              count={reorderRows.length}
+              pending={reorderPending}
+              onMoveUp={() => void moveRow(index, index - 1)}
+              onMoveDown={() => void moveRow(index, index + 1)}
+            />
           ))}
         </div>
       </SortableContext>
