@@ -20,6 +20,7 @@ import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { TrackCommentSection } from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
+import { LyricsProvider } from "@/components/editing/LyricsProvider";
 import { ImageUploader } from "@/components/uploads/ImageUploader";
 import { CustomFieldsBlock } from "@/components/editing/CustomFieldsBlock";
 import InlinePropertyEditor from "@/components/editing/InlinePropertyEditor";
@@ -63,6 +64,7 @@ import {
   UnarchiveAction,
 } from "@/components/track/TrackLifecycle";
 import { TrackLyrics } from "@/components/track/TrackLyrics";
+import { TrackLyricsEditor } from "@/components/track/TrackLyricsEditor";
 import { TrackPrioritySection } from "@/components/track/TrackPrioritySection";
 import { TrackRelationsSection } from "@/components/track/TrackRelationsSection";
 import { TrackRunningOrder } from "@/components/track/TrackRunningOrder";
@@ -76,6 +78,11 @@ import { TrackWorkHeatmap } from "@/components/work-heatmap/TrackWorkHeatmap";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
+import {
+  ActivityFeedFallback,
+  CommentSectionFallback,
+  TrackLyricsFallback,
+} from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded, loadedInProject } from "@/lib/loaded";
@@ -276,10 +283,18 @@ export default async function TrackPage({
                       </section>
                     </EmptySection>
                   ),
-                  lyrics: (
-                    <Suspense fallback={null}>
+                  lyrics: track.note ? (
+                    <Suspense fallback={<TrackLyricsFallback />}>
                       <TrackLyrics trackId={trackId} note={track.note} />
                     </Suspense>
+                  ) : (
+                    <LyricsProvider>
+                      <TrackLyricsEditor
+                        trackId={trackId}
+                        note={null}
+                        author={null}
+                      />
+                    </LyricsProvider>
                   ),
                   relations: (
                     <TrackRelationsSection
@@ -305,7 +320,14 @@ export default async function TrackPage({
                     </EmptySection>
                   ),
                   comments: (
-                    <Suspense fallback={null}>
+                    <Suspense
+                      fallback={
+                        <CommentSectionFallback
+                          prominence="primary"
+                          withTabs={track.audios.length > 0}
+                        />
+                      }
+                    >
                       <TrackCommentSection
                         trackId={trackId}
                         trackTitle={track.title}
@@ -328,7 +350,7 @@ export default async function TrackPage({
                     </>
                   ),
                   activity: (
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<ActivityFeedFallback />}>
                       <ActivityFeed
                         projectId={projectId}
                         entityType="track"
@@ -341,6 +363,7 @@ export default async function TrackPage({
               />
             </SectionFold>
           </div>
+          {/* Non-visual portal drawer host: stays out of normal document flow. */}
           <Suspense fallback={null}>
             <TrackStudioDrawerHost
               projectId={projectId}

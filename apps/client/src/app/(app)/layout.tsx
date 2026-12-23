@@ -59,6 +59,10 @@ export default async function AppLayout({
 
   const policies = await cachedPolicies();
 
+  const currentProjectId = parseId(
+    cookieStore.get("currentProject")?.value ?? ""
+  );
+
   return (
     <CopyTextProvider>
       <DeepLinkProvider>
@@ -85,14 +89,12 @@ export default async function AppLayout({
                         Skip to content
                       </a>
                       <ShortcutsOverlay />
-                      <AppSidebar />
+                      <AppSidebar
+                        hasCurrentProject={currentProjectId != null}
+                      />
                       <MusicPlayer />
                       <FloatingSidebarReveal />
-                      <Dock
-                        currentProjectId={parseId(
-                          cookieStore.get("currentProject")?.value ?? ""
-                        )}
-                      />
+                      <Dock currentProjectId={currentProjectId} />
                       <Suspense fallback={<CommandPaletteMount />}>
                         <CommandPaletteRecents />
                       </Suspense>
