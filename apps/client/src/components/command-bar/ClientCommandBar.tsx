@@ -18,6 +18,7 @@ import {
   type CommandBarCommand,
   type CommandBarProps,
 } from "@workspace/ui/components/command-bar/command-bar";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { GLOBAL_SCOPE } from "@workspace/ui/lib/keymap";
 import dynamic from "next/dynamic";
@@ -66,11 +67,14 @@ function barCommands(
  */
 export function ClientCommandBar({ edge }: { edge: "top" | "bottom" }) {
   const { enabled, position, mode } = useShellPolicy().commandBar;
+  const hydrated = useHydrated();
   const isMobile = useIsMobile();
 
-  if (!enabled || isMobile || position !== edge) return null;
+  if (!enabled || (hydrated && isMobile) || position !== edge) return null;
 
-  return <MountedCommandBar position={position} mode={mode} />;
+  return (
+    <MountedCommandBar position={position} mode={mode} isDesktop={!isMobile} />
+  );
 }
 
 /**
@@ -80,9 +84,11 @@ export function ClientCommandBar({ edge }: { edge: "top" | "bottom" }) {
 function MountedCommandBar({
   position,
   mode,
+  isDesktop,
 }: {
   position: "top" | "bottom";
   mode: "always" | "pending";
+  isDesktop: boolean;
 }) {
   const state = useKeymapState();
   const commands = useCommands();
@@ -96,8 +102,10 @@ function MountedCommandBar({
 
   const openPrompt = useCallback(() => setPromptOpen(true), []);
   const surface = useMemo(() => ({ openPrompt }), [openPrompt]);
-  useCommandScope(COMMAND_BAR_SCOPE, surface, true);
-  useCommandScope(COMMAND_PROMPT_SCOPE, undefined, promptOpen, { modal: true });
+  useCommandScope(COMMAND_BAR_SCOPE, surface, isDesktop);
+  useCommandScope(COMMAND_PROMPT_SCOPE, undefined, isDesktop && promptOpen, {
+    modal: true,
+  });
 
   const close = useCallback(() => {
     setPromptOpen(false);

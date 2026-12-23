@@ -42,7 +42,8 @@ export function NowPlayingComments({
 }) {
   const { seek } = usePlayerActions();
   const { trackAudio } = current;
-  const { comments, reload, registerScrollTarget } = thread;
+  const { comments, loading, error, reload, registerScrollTarget } = thread;
+  const visibleCount = !loading && !error ? comments.length : 0;
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const stampTimeRef = useRef<HTMLSpanElement>(null);
@@ -91,9 +92,7 @@ export function NowPlayingComments({
           <div className={"flex min-w-0 items-center gap-2"}>
             <VersionBadge version={trackAudio.version} active />
             <span className={cn(LABEL, "truncate text-ink-soft")}>
-              {comments.length > 0
-                ? `Comments (${comments.length})`
-                : "Comments"}
+              {visibleCount > 0 ? `Comments (${visibleCount})` : "Comments"}
             </span>
           </div>
           <Stamp
@@ -126,11 +125,15 @@ export function NowPlayingComments({
             positionMs={pinned ? composePosition : null}
             onTogglePinned={handleTogglePinned}
             onComposeStart={pinned ? capturePosition : undefined}
+            onStampNow={pinNow}
             onPosted={reload}
           />
         </div>
         <CommentList
-          comments={comments}
+          comments={error ?? comments}
+          loading={loading}
+          onRetry={reload}
+          errorLabel={`Failed to load v${trackAudio.version} comments`}
           onSeek={handleSeek}
           onChange={reload}
           registerItem={registerScrollTarget}

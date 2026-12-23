@@ -1,20 +1,24 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "bun:test";
-import type { CollectionSummary, TracksPage } from "@workspace/api/api";
+import type { CollectionSummary, ProjectCounts } from "@workspace/api/api";
 import { ProjectRailCounts } from "./ProjectRailCounts";
 
 describe("ProjectRailCounts", () => {
-  it("counts distinct project tracks from trackCountPromise rather than summing collections", async () => {
+  it("counts distinct project tracks from countsPromise rather than summing collections", async () => {
     const collections = [
       { id: 1, title: "EP", trackCount: 4 },
       { id: 2, title: "Live", trackCount: 4 },
     ] as CollectionSummary[];
-    const tracksPage = { rowCount: 5 } as TracksPage;
+    const counts: ProjectCounts = {
+      activeTracks: 5,
+      archivedTracks: 0,
+      activeSessions: 0,
+    };
 
     const element = await ProjectRailCounts({
       name: "Album",
       collectionsPromise: Promise.resolve(collections),
-      trackCountPromise: Promise.resolve(tracksPage),
+      countsPromise: Promise.resolve(counts),
     });
 
     const html = renderToStaticMarkup(element);
@@ -29,7 +33,11 @@ describe("ProjectRailCounts", () => {
       collectionsPromise: Promise.resolve([
         { id: 1, title: "EP", trackCount: 4 },
       ] as CollectionSummary[]),
-      trackCountPromise: Promise.resolve({ rowCount: 5 } as TracksPage),
+      countsPromise: Promise.resolve({
+        activeTracks: 5,
+        archivedTracks: 0,
+        activeSessions: 0,
+      }),
     });
 
     const html = renderToStaticMarkup(element);

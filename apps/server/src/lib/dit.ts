@@ -11,18 +11,10 @@ import {
 import { db } from "../db/index.js";
 import { saveContent } from "../db/queries/commits.js";
 import { objects as objectsTable, saveObjects } from "../db/schema/objects.js";
+import { OBJECT_READ_CONCURRENCY, mapConcurrent } from "./concurrency.js";
 import { deepDiffInWorker, materialiseInWorker } from "./dit-worker-client.js";
 import { storedBody } from "./object-body.js";
 import { sampleBytes, sampleLeaves } from "./sample-objects.js";
-
-/**
- * Decodes a stored `Tree` body via `dit.wasm` and returns the hex object ids of
- * its `LeafKind::Text` leaves in order, skipping every `LeafKind::Blob` leaf so
- * opaque plugin state is never fetched from storage.
- */
-export function decodeTreeTextLeafIds(body: Uint8Array): string[] {
-  return loadDit().decodeTreeTextLeaves(body);
-}
 
 export type ObjectBodyReader = (
   hash: string,
@@ -53,36 +45,46 @@ export async function loadTextOnlyPack(
     { id: string; kind: ObjectKindValue; body: Uint8Array }
   >();
 
-  const loadRecord = async (
+  const fetchRecord = async (
     hash: string,
     kind: ObjectKindValue
   ): Promise<Uint8Array> => {
-    const existing = records.get(hash);
-    if (existing) return existing.body;
     try {
-      const body = await readBody(hash, kind);
-      records.set(hash, { id: hash, kind, body });
-      return body;
+      return await readBody(hash, kind);
     } catch (error) {
       throw new Error(`object ${hash} is unreadable`, { cause: error });
     }
   };
 
-  const fromTreeBody = await loadRecord(fromTree, ObjectKind.Tree);
-  const toTreeBody =
+  const [fromTreeBody, toTreeBody] =
     toTree === fromTree
-      ? fromTreeBody
-      : await loadRecord(toTree, ObjectKind.Tree);
+      ? [await fetchRecord(fromTree, ObjectKind.Tree), undefined]
+      : await Promise.all([
+          fetchRecord(fromTree, ObjectKind.Tree),
+          fetchRecord(toTree, ObjectKind.Tree),
+        ]);
+
+  records.set(fromTree, {
+    id: fromTree,
+    kind: ObjectKind.Tree,
+    body: fromTreeBody,
+  });
+  if (toTreeBody !== undefined) {
+    records.set(toTree, {
+      id: toTree,
+      kind: ObjectKind.Tree,
+      body: toTreeBody,
+    });
+  }
 
   const textLeafIds = new Set<string>(dit.decodeTreeTextLeaves(fromTreeBody));
-  if (toTree !== fromTree) {
+  if (toTreeBody !== undefined) {
     for (const id of dit.decodeTreeTextLeaves(toTreeBody)) {
       textLeafIds.add(id);
     }
   }
 
-  // One file at a time: a set's tree can name thousands of text leaves, and
-  // opening them all at once can run the process out of file descriptors.
+  const leaves: { hash: string; kind: ObjectKindValue }[] = [];
   for (const leafHash of textLeafIds) {
     const kind = kindByHash.get(leafHash);
     if (kind !== ObjectKind.Blob && kind !== ObjectKind.Chunked) {
@@ -90,17 +92,57 @@ export async function loadTextOnlyPack(
         `text leaf ${leafHash} is missing or has unexpected kind ${String(kind)}`
       );
     }
-    const body = await loadRecord(leafHash, kind);
-    if (kind === ObjectKind.Chunked) {
-      for (const chunkHash of dit.decodeChunked(body)) {
-        if (kindByHash.get(chunkHash) !== ObjectKind.Blob) {
-          throw new Error(
-            `chunk ${chunkHash} of text leaf ${leafHash} is missing or not a Blob`
-          );
-        }
-        await loadRecord(chunkHash, ObjectKind.Blob);
+    leaves.push({ hash: leafHash, kind });
+  }
+
+  // Bounded concurrency: a set's tree can name thousands of text leaves, so
+  // capping in-flight reads overlaps remote I/O without exhausting file
+  // descriptors on local disk.
+  const leafBodies = await mapConcurrent(
+    leaves,
+    OBJECT_READ_CONCURRENCY,
+    ({ hash, kind }) => fetchRecord(hash, kind)
+  );
+
+  for (let i = 0; i < leaves.length; i++) {
+    const leaf = leaves[i]!;
+    records.set(leaf.hash, {
+      id: leaf.hash,
+      kind: leaf.kind,
+      body: leafBodies[i]!,
+    });
+  }
+
+  const missingChunkHashes: string[] = [];
+  const seenChunks = new Set<string>();
+  for (let i = 0; i < leaves.length; i++) {
+    const leaf = leaves[i]!;
+    if (leaf.kind !== ObjectKind.Chunked) continue;
+    for (const chunkHash of dit.decodeChunked(leafBodies[i]!)) {
+      if (kindByHash.get(chunkHash) !== ObjectKind.Blob) {
+        throw new Error(
+          `chunk ${chunkHash} of text leaf ${leaf.hash} is missing or not a Blob`
+        );
       }
+      if (records.has(chunkHash) || seenChunks.has(chunkHash)) continue;
+      seenChunks.add(chunkHash);
+      missingChunkHashes.push(chunkHash);
     }
+  }
+
+  const chunkBodies = await mapConcurrent(
+    missingChunkHashes,
+    OBJECT_READ_CONCURRENCY,
+    (chunkHash) => fetchRecord(chunkHash, ObjectKind.Blob)
+  );
+
+  for (let i = 0; i < missingChunkHashes.length; i++) {
+    const chunkHash = missingChunkHashes[i]!;
+    records.set(chunkHash, {
+      id: chunkHash,
+      kind: ObjectKind.Blob,
+      body: chunkBodies[i]!,
+    });
   }
 
   return dit.buildPack([...records.values()]);
@@ -221,22 +263,26 @@ export async function saveFile(
     throw new Error(`save ${saveId} has no tree or side object`);
   }
 
-  // One file at a time: a set's tree names thousands of leaves, and opening
-  // them all at once can run the process out of file descriptors.
-  const records: { id: string; kind: ObjectKindValue; body: Uint8Array }[] = [];
-  for (const { hash, kind } of objects) {
-    try {
-      records.push({
-        id: hash,
-        kind: kind as ObjectKindValue,
-        body: await storedBody(hash, kind),
-      });
-    } catch (error) {
-      throw new Error(`object ${hash} of save ${saveId} is unreadable`, {
-        cause: error,
-      });
+  // Bounded concurrency: a set's tree names thousands of leaves, so capping
+  // in-flight reads overlaps remote I/O without exhausting file descriptors on
+  // local disk.
+  const records = await mapConcurrent(
+    objects,
+    OBJECT_READ_CONCURRENCY,
+    async ({ hash, kind }) => {
+      try {
+        return {
+          id: hash,
+          kind: kind as ObjectKindValue,
+          body: await storedBody(hash, kind),
+        };
+      } catch (error) {
+        throw new Error(`object ${hash} of save ${saveId} is unreadable`, {
+          cause: error,
+        });
+      }
     }
-  }
+  );
 
   if (!isSupportedDaw(daw)) {
     throw new Error(`save ${saveId} uses unsupported DAW "${daw}"`);

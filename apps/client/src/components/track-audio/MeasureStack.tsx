@@ -9,6 +9,7 @@ import { LoudnessStrip } from "@/components/track-audio/LoudnessStrip";
 import { SpectrogramStrip } from "@/components/track-audio/SpectrogramStrip";
 import {
   PlayheadRegistryContext,
+  stripTimeValueText,
   type PlayheadTarget,
 } from "@/components/track-audio/StripRow";
 import {
@@ -28,6 +29,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -119,7 +121,10 @@ export function MeasureStack({
   onSeek: (seconds: number) => void;
 }) {
   const has = (id: StripId) => selectedIds.includes(id);
+  const hydrated = useHydrated();
   const isPhone = useIsMobile();
+  const showDesktopPills = !hydrated || !isPhone;
+  const showPhonePills = !hydrated || isPhone;
   const [phoneStrip, setPhoneStrip] = useState<StripId | null>(null);
   const [spectrogramExpanded, setSpectrogramExpanded] = useState(false);
 
@@ -163,10 +168,12 @@ export function MeasureStack({
 
   const applyPlayhead = useCallback(
     (target: PlayheadTarget, seconds: number) => {
-      const fraction =
+      const currentSeconds =
         live && durationSeconds > 0
-          ? Math.max(0, Math.min(1, seconds / durationSeconds))
+          ? Math.min(durationSeconds, Math.max(0, seconds))
           : 0;
+      const fraction =
+        live && durationSeconds > 0 ? currentSeconds / durationSeconds : 0;
       const transform = `translateX(${(fraction * 100).toFixed(4)}%)`;
       if (target.playhead.style.transform !== transform) {
         target.playhead.style.transform = transform;
@@ -178,7 +185,12 @@ export function MeasureStack({
       writeAttribute(
         target.slider,
         "aria-valuenow",
-        String(live ? Math.round(seconds) : 0)
+        String(Math.round(currentSeconds))
+      );
+      writeAttribute(
+        target.slider,
+        "aria-valuetext",
+        stripTimeValueText(currentSeconds, durationSeconds)
       );
     },
     [live, durationSeconds]
@@ -240,27 +252,26 @@ export function MeasureStack({
             (visibleCount > 0 || !anyStripRequested) && "border-b border-rule"
           )}
         >
-          {isPhone ? (
-            availableStrips.length > 0 && (
-              <div
-                className="flex flex-wrap gap-1.5"
-                role="group"
-                aria-label="Analysis strip"
-              >
-                {availableStrips.map((id) => (
-                  <StripPill
-                    key={id}
-                    id={id}
-                    label={PHONE_STRIP_LABELS[id]}
-                    pressed={activePhoneStrip === id}
-                    onPressedChange={() => handlePhonePress(id)}
-                  />
-                ))}
-              </div>
-            )
-          ) : (
+          {showPhonePills && availableStrips.length > 0 && (
             <div
-              className="flex flex-wrap gap-1.5"
+              className="flex flex-wrap gap-1.5 md:hidden"
+              role="group"
+              aria-label="Analysis strip"
+            >
+              {availableStrips.map((id) => (
+                <StripPill
+                  key={id}
+                  id={id}
+                  label={PHONE_STRIP_LABELS[id]}
+                  pressed={activePhoneStrip === id}
+                  onPressedChange={() => handlePhonePress(id)}
+                />
+              ))}
+            </div>
+          )}
+          {showDesktopPills && (
+            <div
+              className="hidden flex-wrap gap-1.5 md:flex"
               role="group"
               aria-label="Strips"
             >

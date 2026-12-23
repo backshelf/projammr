@@ -322,7 +322,7 @@ function mcpWriteShape(
  */
 function createTool(module: EntityModule): AnyToolSpec {
   const one = module.label.toLowerCase();
-  const input = z.object(mcpWriteShape(module, "create")).strict();
+  const input = z.strictObject(mcpWriteShape(module, "create"));
   return defineTool({
     name: `create_${module.kind}`,
     title: `Create ${one}`,
@@ -384,10 +384,10 @@ function createTool(module: EntityModule): AnyToolSpec {
  */
 function patchTool(module: EntityModule): AnyToolSpec {
   const one = module.label.toLowerCase();
-  const input = z
-    .object(mcpWriteShape(module, "edit"))
-    .extend({ id: z.number().int() })
-    .strict();
+  const input = z.strictObject({
+    ...mcpWriteShape(module, "edit"),
+    id: z.number().int(),
+  });
   return defineTool({
     name: `update_${module.kind}`,
     title: `Update ${one}`,
@@ -605,22 +605,20 @@ const bulkUpdateTool = defineTool({
   },
 });
 
-const batchTrackUpdateItemSchema = z
-  .object({
-    ...mcpWriteShape(ENTITIES.track, "edit"),
-    id: z.number().int(),
-    notes: z
-      .string()
-      .optional()
-      .describe("Replace the track's notes from markdown."),
-    lyrics: z
-      .string()
-      .optional()
-      .describe(
-        "Write the track's lyrics from markdown, creating and linking a note if none exists."
-      ),
-  })
-  .strict();
+const batchTrackUpdateItemSchema = z.strictObject({
+  ...mcpWriteShape(ENTITIES.track, "edit"),
+  id: z.number().int(),
+  notes: z
+    .string()
+    .optional()
+    .describe("Replace the track's notes from markdown."),
+  lyrics: z
+    .string()
+    .optional()
+    .describe(
+      "Write the track's lyrics from markdown, creating and linking a note if none exists."
+    ),
+});
 
 const batchUpdateTracksTool = defineTool({
   name: "batch_update_tracks",
@@ -637,12 +635,10 @@ const batchUpdateTracksTool = defineTool({
     role: "editor",
     projectId: ({ projectId }) => projectId,
   },
-  input: z
-    .object({
-      projectId: z.number().int(),
-      updates: z.array(batchTrackUpdateItemSchema).min(1).max(100),
-    })
-    .strict(),
+  input: z.strictObject({
+    projectId: z.number().int(),
+    updates: z.array(batchTrackUpdateItemSchema).min(1).max(100),
+  }),
   output: z.object({
     updated: z.number(),
     trackIds: z.array(z.number()),
@@ -1143,9 +1139,10 @@ const setCollectionOrderTool = defineTool({
     id: ({ collectionId }) => collectionId,
   },
   idempotent: true,
-  input: setCollectionOrderSchema
-    .extend({ collectionId: z.number().int() })
-    .strict(),
+  input: z.strictObject({
+    ...setCollectionOrderSchema.shape,
+    collectionId: z.number().int(),
+  }),
   output: collectionOrderResultSchema,
   run: async (actor, { collectionId, trackIds }, gate) => {
     await ENTITIES.track.assertInProject(trackIds, gate.projectId);

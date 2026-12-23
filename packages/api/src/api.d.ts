@@ -408,6 +408,10 @@ export type SessionSave =
 export type SessionCommit =
   operations["getApiSessionsByIdCommits"]["responses"][200]["content"]["application/json"][number];
 
+/** Structured summary diff between two states of a session (`GET /api/sessions/{id}/diff`). */
+export type SessionSaveDiff =
+  operations["getApiSessionsByIdDiff"]["responses"][200]["content"]["application/json"];
+
 /** The DAW-derived fields a save records: what the file looked like at one save. */
 export type SaveMeta = NonNullable<SessionSave["meta"]>;
 
@@ -447,6 +451,10 @@ export type SessionSamplesEntry =
  */
 export type ProjectSave =
   operations["getApiProjectsByIdSaves"]["responses"][200]["content"]["application/json"][number];
+
+/** Summary totals for a project: active tracks, archived tracks, and active sessions. */
+export type ProjectCounts =
+  operations["getApiProjectsByIdCounts"]["responses"][200]["content"]["application/json"];
 
 /**
  * What a project's home page reads: the renders linked and saves made in the

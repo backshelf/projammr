@@ -185,7 +185,8 @@ export function useTableView<TData extends RowData, TChild = never>(
 
   // Below the phone breakpoint rows render as stacked cards when configured.
   const isPhone = useIsMobile();
-  const showCards = isPhone && cards != null && peek != null;
+  const hasCardTier = cards != null && peek != null;
+  const showCards = isPhone && hasCardTier;
 
   const tableState = {
     globalFilter,
@@ -216,6 +217,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       ownsUrl,
       serverDriven,
       grouped,
+      hasCardTier,
       showCards,
       cards,
       subRows,
@@ -241,6 +243,7 @@ export function useTableView<TData extends RowData, TChild = never>(
       ownsUrl,
       serverDriven,
       grouped,
+      hasCardTier,
       showCards,
       cards,
       subRows,
@@ -287,6 +290,7 @@ export function useTableView<TData extends RowData, TChild = never>(
     openRow,
     router,
     isPhone,
+    hasCardTier,
     showCards,
     expanded,
     tableState,

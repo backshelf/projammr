@@ -16,7 +16,6 @@ import {
   cachedProjectToday,
   cachedTrackSummaries,
 } from "@/lib/server-data";
-import { settingsHref } from "@/lib/settings/href";
 import {
   hrefFromParsedRoute,
   NEW_NOTE_HREF,
@@ -176,11 +175,10 @@ export async function AppSidebarGroup({ project }: { project?: MyProject }) {
                       </SidebarMenuItem>
                       <SidebarMenuItem>
                         <SidebarNavLink
-                          href={`${settingsHref({
-                            section: "project",
-                            projectId: project.id,
-                            group: "assets",
-                          })}#repos`}
+                          href={hrefFromParsedRoute(
+                            { kind: "repos" },
+                            project.id
+                          )}
                         >
                           Repositories
                         </SidebarNavLink>

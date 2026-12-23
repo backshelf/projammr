@@ -776,7 +776,9 @@ export default function NowPlaying() {
                 audios={versionAudios}
                 available={versionsAvailable}
                 commentsAvailable={commentsAvailable}
-                commentCount={thread.comments.length}
+                commentCount={
+                  !thread.loading && !thread.error ? thread.comments.length : 0
+                }
                 onSelectVersion={selectVersion}
               />
             </>

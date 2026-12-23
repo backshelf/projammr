@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { resolveSaveState, resolveState } from "../db/queries/commits.js";
+import { diffChipSchema } from "../db/schema/save-schemas.js";
 import type { SampleRef } from "../db/schema/samples.js";
 import type { SaveMeta } from "../db/schema/saves.js";
 import { sessions } from "../db/schema/sessions.js";
@@ -13,14 +14,6 @@ import { errorFields, log } from "./log.js";
 import { LruCache } from "./lru.js";
 
 const logger = log("deep-diff");
-
-const chipSchema = z.object({
-  kind: z.string(),
-  label: z.string(),
-  sign: z.enum(["add", "remove"]).optional(),
-  from: z.string().optional(),
-  to: z.string().optional(),
-});
 
 const readoutSchema = z.discriminatedUnion("gauge", [
   z.object({
@@ -58,7 +51,7 @@ const deviceRowSchema = z.object({
 
 const trackRowSchema = z.object({
   key: z.string(),
-  kind: z.string(),
+  kind: z.enum(["audio", "midi", "group", "return", "master", "other"]),
   name: z.string(),
   was: z.string().optional(),
   status: z.enum(["same", "added", "removed", "renamed", "changed"]),
@@ -74,12 +67,12 @@ const trackRowSchema = z.object({
  * (its formatting functions do not serialise).
  */
 export const saveDiffSchema = z.object({
-  /** The save ids the two state references resolved to. */
-  from: z.number().int(),
+  /** The save id `from` resolved to, or null when comparing a save against nothing. */
+  from: z.number().int().nullable(),
   to: z.number().int(),
   first: z.boolean(),
   changed: z.boolean(),
-  chips: z.array(chipSchema),
+  chips: z.array(diffChipSchema),
   readouts: z.array(readoutSchema),
   structure: z
     .object({ rows: z.array(trackRowSchema), truncated: z.boolean() })
@@ -89,6 +82,8 @@ export const saveDiffSchema = z.object({
     removed: z.array(z.string()),
   }),
   colors: z.boolean(),
+  /** DAW version string from the `to` save's metadata, when recorded. */
+  dawVersion: z.string().nullable().optional(),
 });
 
 export type SaveDiffWire = z.infer<typeof saveDiffSchema>;
@@ -260,11 +255,13 @@ export function clearDeepDiffCache(): void {
  */
 export async function diffStates(
   sessionId: number,
-  fromRef: string,
+  fromRef: string | undefined,
   toRef: string
 ): Promise<SaveDiffWire> {
   const [from, to, session] = await Promise.all([
-    resolveState(sessionId, fromRef),
+    fromRef !== undefined
+      ? resolveState(sessionId, fromRef)
+      : Promise.resolve(null),
     resolveState(sessionId, toRef),
     db
       .select({ dawCapabilities: sessions.dawCapabilities })
@@ -272,19 +269,26 @@ export async function diffStates(
       .where(eq(sessions.id, sessionId))
       .then((rows) => rows[0]),
   ]);
-  if (!from) throw new HTTPException(404, { message: `${fromRef} not found` });
+  if (fromRef !== undefined && !from) {
+    throw new HTTPException(404, { message: `${fromRef} not found` });
+  }
   if (!to) throw new HTTPException(404, { message: `${toRef} not found` });
-  if (!from.meta || !to.meta) {
+  if ((fromRef !== undefined && !from?.meta) || !to.meta) {
     throw new HTTPException(409, {
       message: "A save with no recorded metadata cannot be compared",
     });
   }
 
-  const diff = diffSave(from.meta, to.meta, session?.dawCapabilities ?? []);
+  const diff = diffSave(
+    from?.meta ?? null,
+    to.meta,
+    session?.dawCapabilities ?? []
+  );
   return {
     ...diff,
-    from: from.saveId,
+    from: from?.saveId ?? null,
     to: to.saveId,
+    dawVersion: to.meta.dawVersion ?? null,
     readouts: diff.readouts.map((readout) => {
       if (readout.gauge !== "ruler") return readout;
       const { ruler, ...rest } = readout;

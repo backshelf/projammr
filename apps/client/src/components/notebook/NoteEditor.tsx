@@ -15,6 +15,7 @@ import { useNotebook } from "@/components/notebook/NotebookShell";
 import {
   createSaveQueue,
   type Draft,
+  type NoteEdit,
   type SaveState,
 } from "@/components/notebook/save-queue";
 import { useDeleteGate } from "@/hooks/use-delete-gate";
@@ -165,10 +166,12 @@ function NoteEditorSession({
   const [initialDocument] = useState(() =>
     note ? JSON.stringify(note.body) : EMPTY_DOCUMENT
   );
-  // The text as typed. Nothing renders it: the editor owns its document from
-  // the moment it mounts, so holding it in state would re-render everything
-  // on every keystroke to show the same thing.
-  const docRef = useRef(initialDocument);
+  // Lazy reader for the current block array. Nothing renders it: the editor
+  // owns its document from the moment it mounts, so reading blocks only when a
+  // save flushes or the mode switches avoids serializing on every keystroke.
+  const readBlocksRef = useRef<() => ReturnType<typeof parseInitialValue>>(
+    () => (note ? parseInitialValue(note.body) : [{ type: "paragraph" }])
+  );
   // What the editor mounts with. A mounted editor never re-reads this, so it
   // changes only when the mode switch remounts it — and then it has to be the
   // text as typed, or the switch would discard everything since the load.
@@ -255,24 +258,29 @@ function NoteEditorSession({
   const lyricsMode = mount.variant === "lyrics";
 
   async function setMode(next: boolean) {
+    let blocks = readBlocksRef.current();
     if (next) {
-      docRef.current = JSON.stringify(
-        splitSoftBreaks(parseInitialValue(docRef.current))
-      );
+      blocks = splitSoftBreaks(blocks);
     }
+    readBlocksRef.current = () => blocks;
     // A draft with nothing typed yet stays a draft: the mode is remembered
     // for the create, not written as an empty note.
-    const blank =
-      !queue.identity && isBlankDocument(parseInitialValue(docRef.current));
+    const blank = !queue.identity && isBlankDocument(blocks);
     queue.queue(
       blank
         ? { lyricsMode: next }
-        : { body: JSON.parse(docRef.current), lyricsMode: next },
+        : {
+            body: blocks as NonNullable<NoteEdit["body"]>,
+            lyricsMode: next,
+          },
       0
     );
     // The remount below must not race a save still carrying the old mode.
     await queue.settle();
-    setMount({ variant: next ? "lyrics" : "plain", value: docRef.current });
+    setMount({
+      variant: next ? "lyrics" : "plain",
+      value: JSON.stringify(blocks),
+    });
   }
 
   const pin = async () => {
@@ -500,9 +508,12 @@ function NoteEditorSession({
         key={mount.variant}
         variant={mount.variant}
         value={mount.value}
-        onChange={(json) => {
-          docRef.current = json;
-          queue.queue({ body: JSON.parse(json) }, 1500);
+        onDocumentDirty={(readBlocks) => {
+          readBlocksRef.current = readBlocks;
+          queue.queue(
+            { body: () => readBlocks() as NonNullable<NoteEdit["body"]> },
+            1500
+          );
         }}
         editable={rights.write && state !== "conflict"}
         theme={resolvedTheme === "dark" ? "dark" : "light"}

@@ -123,6 +123,18 @@ function parseInline(line: string, initial: Styles = {}): Inline[] {
     if (buf) out.push({ type: "text", text: buf, styles: { ...open } });
     buf = "";
   };
+  // Each token's scan position advances monotonically across `line`, so caching
+  // the last found index bounds total lookups per token to a single linear pass.
+  const nextIndex = new Map<string, number>();
+  const findUnescaped = (token: string, from: number): number => {
+    const cached = nextIndex.get(token);
+    if (cached !== undefined && (cached === -1 || cached >= from)) {
+      return cached;
+    }
+    const found = indexOfUnescaped(line, token, from);
+    nextIndex.set(token, found);
+    return found;
+  };
   for (let i = 0; i < line.length;) {
     const ch = line[i]!;
     if (ch === "\\" && i + 1 < line.length) {
@@ -141,8 +153,8 @@ function parseInline(line: string, initial: Styles = {}): Inline[] {
       continue;
     }
     if (ch === "[") {
-      const close = indexOfUnescaped(line, "](", i + 1);
-      const end = close >= 0 ? indexOfUnescaped(line, ")", close + 2) : -1;
+      const close = findUnescaped("](", i + 1);
+      const end = close >= 0 ? findUnescaped(")", close + 2) : -1;
       if (end >= 0) {
         flush();
         const content = parseInline(line.slice(i + 1, close), open).filter(
@@ -166,7 +178,7 @@ function parseInline(line: string, initial: Styles = {}): Inline[] {
     if (mark && !intraword(line, i, mark[0])) {
       const [token, style] = mark;
       const closes = open[style] === true;
-      const closer = indexOfUnescaped(line, token, i + token.length);
+      const closer = closes ? -1 : findUnescaped(token, i + token.length);
       const empty = style === "code" && closer === i + token.length;
       const opensLater = !closes && closer >= 0 && !empty;
       if (closes || opensLater) {
@@ -533,14 +545,30 @@ export function markdownToBlocks(
   const kept = indexBlocks(existing as Block[]);
   const blocks: Block[] = [];
   const lists: NewBlock[] = [];
-  let paragraph: { block: NewBlock; source: string } | null = null;
+  let paragraph: { block: NewBlock; fragments: string[] } | null = null;
+  const flushParagraph = () => {
+    if (!paragraph) return;
+    const parts: string[] = [];
+    for (let j = 0; j < paragraph.fragments.length; j += 1) {
+      const part = paragraph.fragments[j]!;
+      if (j === paragraph.fragments.length - 1) {
+        parts.push(part);
+      } else if (endsInBreak(part)) {
+        parts.push(part.slice(0, -1), "\n");
+      } else {
+        parts.push(part, " ");
+      }
+    }
+    paragraph.block.content = parseInline(parts.join(""));
+    paragraph = null;
+  };
   let afterBlank = false;
   const lines = markdown.split(/\r?\n/);
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = classifyLine(lines[i]!, mode);
     const blank = line.kind === "blank";
-    if (line.kind !== "text") paragraph = null;
+    if (line.kind !== "text") flushParagraph();
     if (line.kind !== "list" && !(blank && mode === "document")) {
       lists.length = 0;
     }
@@ -553,15 +581,16 @@ export function markdownToBlocks(
         break;
       case "text": {
         const text = line.text.trimStart();
-        if (mode === "document" && paragraph) {
-          paragraph.source = endsInBreak(paragraph.source)
-            ? `${paragraph.source.slice(0, -1)}\n${text}`
-            : `${paragraph.source} ${text}`;
-          paragraph.block.content = parseInline(paragraph.source);
+        if (mode === "document") {
+          if (paragraph) {
+            paragraph.fragments.push(text);
+          } else {
+            const block = newBlock("paragraph", []);
+            blocks.push(block);
+            paragraph = { block, fragments: [text] };
+          }
         } else {
-          const block = newBlock("paragraph", parseInline(text));
-          blocks.push(block);
-          if (mode === "document") paragraph = { block, source: text };
+          blocks.push(newBlock("paragraph", parseInline(text)));
         }
         break;
       }
@@ -623,5 +652,6 @@ export function markdownToBlocks(
     }
     afterBlank = blank;
   }
+  flushParagraph();
   return blocks as BlockDocument;
 }
