@@ -1198,10 +1198,8 @@ track. `push` accumulates per hop or per second; `analysis_finish` runs the esti
 nothing), and every getter reads null or empty before it. `Offline` (`mod.rs`) owns the analysers and the results;
 the session mixes to mono once for the front end and the pitch track.
 
-- **`onsets.rs` (`FrontEnd`)** — the one STFT: frame `frame_len(rate)` (2048 at 48 kHz, the power of two the FFT
-  needs), hop `rate / 100` rounded, periodic Hann, **centred** (the frame buffer starts with `n/2` zeros; `finish`
-  runs the hops whose centres fall inside the stream, `ceil(frames / hop)`). Power is scaled so a full-scale
-  sine's bin reads 1 (`16 / n²`). Per hop: 40 mel bands 20 Hz–16 kHz as `ln(1 + 1000·power)`, spectral flux (sum
+- **`stft.rs` (`CenteredStft`)** — shared pull-based centred Hann STFT runner used by `FrontEnd` (2048-pt base) and `Spectrogram` (4096-pt base): frame `frame_len(rate, base)` (scaled from 48 kHz and rounded up to a power of two), hop `rate / 100` rounded, `n/2` leading zeros, tail flush up to `ceil(frames / hop)`, and power scaled by `16 / n²` so a full-scale sine's bin reads 1.
+- **`onsets.rs` (`FrontEnd`)** — 2048-pt STFT front end over `CenteredStft`. Per hop: 40 mel bands 20 Hz–16 kHz as `ln(1 + 1000·power)`, spectral flux (sum
   of the positive band differences; 3-tap mean at `finish`), chroma. Per second (by hop centre, so non-integer hop
   rates never drift): mean log-mel and chroma scaled to its largest bin. **Chroma reads spectral peaks** between
   55 Hz and 4 kHz with the frequency refined by a parabola through the log power, adding the peak's three bins to

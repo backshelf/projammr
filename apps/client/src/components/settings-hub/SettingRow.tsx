@@ -110,7 +110,7 @@ export function SettingRow({
       </RowMain>
       {/* Capped at the row, so a fixed-width control shrinks on a narrow
           phone instead of pushing the page sideways. */}
-      <div className="flex max-w-full min-w-0 shrink-0 items-center gap-3 has-[[data-wide-control]]:w-full has-[[data-wide-control]]:max-w-80">
+      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-3 has-[[data-wide-control]]:w-full has-[[data-wide-control]]:max-w-80">
         <SettingControl
           definition={definition}
           value={row.value}

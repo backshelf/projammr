@@ -36,7 +36,7 @@ export function SettingsTabNav({
         // The rule is an inset line rather than a border so the active tab's
         // underline can sit on it without overflowing the scroll box, which
         // would otherwise grow a vertical scrollbar.
-        "mb-8 flex min-h-11 w-full items-end justify-start gap-6 shadow-[inset_0_-1px_0_var(--rule)]",
+        "mb-8 flex min-h-11 items-end justify-start gap-6 shadow-[inset_0_-1px_0_var(--rule)]",
         // `scroll-fade-x` masks both scrollable edges transparent, shrinking
         // to nothing at the scroll extremes — the cue that a phone-width nav
         // has a tab clipped off past "Danger zone".

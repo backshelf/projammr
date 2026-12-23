@@ -52,4 +52,31 @@ describe("SegmentedPill", () => {
     fireEvent.click(buttons[1]!);
     expect(onValueChange).not.toHaveBeenCalled();
   });
+
+  it("keeps toggle items single-line, non-shrinking, and 44x44px on coarse pointers", () => {
+    render(
+      <SegmentedPill
+        options={[
+          { value: "booth", label: "Booth" },
+          { value: "room", label: "Room" },
+          { value: "hall", label: "Hall" },
+          { value: "club", label: "Club" },
+        ]}
+        value={"room"}
+        onValueChange={() => {}}
+        aria-label={"Reverb preset"}
+      />
+    );
+
+    const group = screen.getByRole("group", { name: "Reverb preset" });
+    expect(group.className).toContain("max-w-full");
+    expect(group.className).toContain("overflow-x-auto");
+
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).toContain("whitespace-nowrap");
+      expect(button.className).toContain("shrink-0");
+      expect(button.className).toContain("coarse:min-h-11");
+      expect(button.className).toContain("coarse:min-w-11");
+    }
+  });
 });

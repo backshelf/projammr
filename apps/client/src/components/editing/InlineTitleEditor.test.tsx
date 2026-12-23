@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
@@ -75,5 +76,44 @@ describe("InlineTitleEditor", () => {
     });
 
     expect(patchField).toHaveBeenCalledWith("track", 4, "title", "Daybreak");
+  });
+
+  it("skips patchField on Enter when unchanged and stops Escape from reaching parent containers", async () => {
+    const parentKeyDown = mock();
+    render(
+      <div onKeyDown={parentKeyDown}>
+        <MotionProvider>
+          <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+            <InlineTitleEditor
+              value="Nightfall"
+              entityType="track"
+              entityId={4}
+              fieldName="title"
+            />
+          </ProjectProvider>
+        </MotionProvider>
+      </div>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Nightfall" }));
+    const input = screen.getByLabelText("Title") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(patchField).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Title")).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Nightfall" }));
+    const reopened = screen.getByLabelText("Title") as HTMLInputElement;
+    parentKeyDown.mockClear();
+    await act(async () => {
+      fireEvent.keyDown(reopened, { key: "Escape" });
+    });
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Title")).toBeNull();
+    });
+    expect(parentKeyDown).not.toHaveBeenCalled();
   });
 });

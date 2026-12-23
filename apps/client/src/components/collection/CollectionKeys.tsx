@@ -14,13 +14,16 @@ import {
 } from "@/components/music-player/player-hooks";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { CollectionKeyTrack, CollectionTempo } from "@workspace/api/api";
-import { FloatingNote } from "@workspace/ui/components/floating-note";
+import {
+  FloatingNote,
+  HOVER_NOTE_CLOSE_DELAY_MS,
+} from "@workspace/ui/components/floating-note";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { keyParts } from "@workspace/session-diff/musical-key";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
 import { AnimatePresence } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const { cx, cy, outerR, innerR } = DEFAULT_CIRCLE_LAYOUT;
 
@@ -56,6 +59,31 @@ export function CollectionKeys({
     dot: KeyDot;
     anchor: HTMLElement;
   } | null>(null);
+  const noteHoveredRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      if (!noteHoveredRef.current) setNoted(null);
+    }, HOVER_NOTE_CLOSE_DELAY_MS);
+  };
+
+  const dismissNote = () => {
+    cancelClose();
+    noteHoveredRef.current = false;
+    setNoted(null);
+  };
+
+  useEffect(() => cancelClose, []);
 
   const format = useFormat();
   const dots = keyDots(keys);
@@ -127,10 +155,21 @@ export function CollectionKeys({
                 "coarse:after:absolute coarse:after:-inset-4 coarse:after:content-['']"
               )}
               style={at(dot.x, dot.y)}
-              onPointerEnter={(e) => setNoted({ dot, anchor: e.currentTarget })}
-              onPointerLeave={() => setNoted(null)}
-              onFocus={(e) => setNoted({ dot, anchor: e.currentTarget })}
-              onBlur={() => setNoted(null)}
+              onPointerEnter={(e) => {
+                cancelClose();
+                setNoted({ dot, anchor: e.currentTarget });
+              }}
+              onPointerLeave={scheduleClose}
+              onFocus={(e) => {
+                cancelClose();
+                setNoted({ dot, anchor: e.currentTarget });
+              }}
+              onBlur={() => {
+                if (!noteHoveredRef.current) {
+                  cancelClose();
+                  setNoted(null);
+                }
+              }}
             >
               {playing && bpm && (
                 <span
@@ -180,6 +219,15 @@ export function CollectionKeys({
             anchor={noted.anchor}
             placement="above"
             className="p-2.5 px-3"
+            onPointerEnter={() => {
+              cancelClose();
+              noteHoveredRef.current = true;
+            }}
+            onPointerLeave={() => {
+              noteHoveredRef.current = false;
+              scheduleClose();
+            }}
+            onDismiss={dismissNote}
           >
             <p className="text-small text-ink">{noted.dot.title}</p>
             <p className="text-micro text-ink-soft tabular-nums">

@@ -80,12 +80,13 @@
 }
 
 /* Safari zooms the page when a field it focuses sets text under 16px, and the
-   editor is a field the whole width of a phone. Below the phone tier the
-   document takes at least the browser default instead (a larger text size
-   keeps its own), and the compact body size returns above it. Placed after the
+   editor is a field the whole width of a phone or touch tablet. Below the
+   phone tier or on coarse pointers the document takes at least the browser
+   default instead (a larger text size keeps its own), and the compact body
+   size returns on fine-pointer viewports at or above 768px. Placed after the
    heading/section rules above so equal-specificity source order keeps headings
-   and lyric section labels at or above 16px on phones. */
-@media (width < 768px) {
+   and lyric section labels at or above 16px on phones and touch tablets. */
+@media (width < 768px), (pointer: coarse) {
   .doc :is(.bn-editor, .bn-root.bn-shadcn > [contenteditable]),
   .doc :is(h1, h2, h3, h4, h5, h6),
   .doc :is([data-content-type="heading"], [data-content-type="section"]) {

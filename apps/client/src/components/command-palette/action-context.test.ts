@@ -55,7 +55,14 @@ function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
     route: { kind: "not-found" },
     resolvedTheme: "light",
     setTheme: () => {},
-    player: {} as ActionContext["player"],
+    player: {
+      getSnapshot: () => ({
+        lab: {
+          settings: DEFAULT_LAB,
+          targetLufs: DEFAULT_POLICIES.lab.normaliseTargetLufs,
+        },
+      }),
+    } as unknown as ActionContext["player"],
     playerActions: {} as ActionContext["playerActions"],
     currentTrack: null,
     duration: 0,
@@ -63,7 +70,6 @@ function makeContext(overrides: Partial<ActionContext> = {}): ActionContext {
     setShortcutsOpen: () => {},
     palette: {} as ActionContext["palette"],
     nowPlaying: {} as ActionContext["nowPlaying"],
-    labSettings: DEFAULT_LAB,
     openLab: () => {},
     canEdit: false,
     routeTrack: null,
@@ -246,9 +252,8 @@ describe("lab command and labAuditionOn", () => {
       ? command.resolve(
           remainder,
           makeContext({
-            labSettings: settings,
             player: {
-              getSnapshot: () => ({ lab: { targetLufs } }),
+              getSnapshot: () => ({ lab: { settings, targetLufs } }),
             } as unknown as ActionContext["player"],
           })
         )
@@ -293,10 +298,16 @@ describe("lab command and labAuditionOn", () => {
     command.run(
       localRow("phone"),
       makeContext({
-        labSettings: {
-          ...DEFAULT_LAB,
-          auditions: { ...DEFAULT_LAB.auditions, device: "phone" },
-        },
+        player: {
+          getSnapshot: () => ({
+            lab: {
+              settings: {
+                ...DEFAULT_LAB,
+                auditions: { ...DEFAULT_LAB.auditions, device: "phone" },
+              },
+            },
+          }),
+        } as unknown as ActionContext["player"],
         playerActions: {
           setAudition: (patch: { device?: string | null }) => {
             if ("device" in patch) device = patch.device ?? null;

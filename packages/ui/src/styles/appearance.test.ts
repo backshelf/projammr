@@ -388,7 +388,7 @@ describe("appearance stylesheet invariants", () => {
     expect(grain?.declarations["will-change"]).toBe("auto");
   });
 
-  it("places the phone 16px auto-zoom floor in doc.css after heading/section sizing rules", () => {
+  it("places the phone and coarse-pointer 16px auto-zoom floor in doc.css after heading/section sizing rules", () => {
     const doc = files["doc.css"]!;
     const headingIndex = doc.findIndex(
       (b) =>
@@ -399,7 +399,9 @@ describe("appearance stylesheet invariants", () => {
     );
     const mobileFloorIndex = doc.findIndex(
       (b) =>
-        b.context.join() === "@media (width < 768px)" &&
+        b.context.join() === "@media (width < 768px), (pointer: coarse)" &&
+        b.prelude.includes(".bn-editor") &&
+        b.prelude.includes("[contenteditable]") &&
         b.prelude.includes('[data-content-type="heading"]') &&
         b.prelude.includes('[data-content-type="section"]') &&
         b.declarations["font-size"] === "max(1rem, var(--t-body)) !important"

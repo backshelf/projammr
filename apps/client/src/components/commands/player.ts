@@ -43,10 +43,10 @@ function stepVolume(direction: 1 | -1) {
 
 /** Steps the speed; the store clamps it. */
 function stepSpeed(direction: 1 | -1) {
-  return (ctx: ActionContext) =>
-    ctx.playerActions.setSpeed(
-      hundredths(ctx.labSettings.speed + direction * KEY_STEP)
-    );
+  return (ctx: ActionContext) => {
+    const { speed } = ctx.player.getSnapshot().lab.settings;
+    ctx.playerActions.setSpeed(hundredths(speed + direction * KEY_STEP));
+  };
 }
 
 /** Opens the now-playing sheet on the player pane, or closes it. */

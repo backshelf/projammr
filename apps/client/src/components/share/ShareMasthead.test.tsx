@@ -198,4 +198,37 @@ describe("ShareMasthead", () => {
     fireEvent.click(wave);
     expect(start).toHaveBeenCalledWith(42.5);
   });
+
+  it("serves responsive 256w/1024w cover artwork with sizes and async decoding instead of hardcoding ?w=1024", () => {
+    const { container } = renderMasthead({
+      artwork: {
+        assetPath: "/share/tok/cover.jpg",
+        hue: 120,
+        chroma: 0.1,
+      } as unknown as ShareRoom["artwork"],
+    });
+
+    const img = container.querySelector("header img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toBe("/share/tok/cover.jpg?w=256");
+    expect(img?.getAttribute("srcset")).toBe(
+      "/share/tok/cover.jpg?w=256 256w, /share/tok/cover.jpg?w=1024 1024w"
+    );
+    expect(img?.getAttribute("sizes")).toBe("(max-width: 640px) 80px, 128px");
+    expect(img?.getAttribute("decoding")).toBe("async");
+  });
+
+  it("spaces transport buttons and enlarges the download link on coarse pointers", () => {
+    renderMasthead({
+      loaded: true,
+      sharelink: sharelink({ isDownloadsEnabled: true }),
+    });
+
+    const transportWrapper = screen.getByTestId("transport").parentElement;
+    expect(transportWrapper?.className).toContain("gap-1");
+    expect(transportWrapper?.className).toContain("coarse:gap-3");
+
+    const downloadLink = screen.getByText("Download First").closest("a");
+    expect(downloadLink?.className).toContain("coarse:min-h-11");
+  });
 });

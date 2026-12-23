@@ -1,11 +1,38 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 
 mock.module("@/lib/brand", () => ({ cachedBrand: async () => DEFAULT_BRAND }));
 
-const acceptInvite = mock(async () => ({ projectId: 1 }));
+const signInEmail = mock(async () => ({
+  data: { token: "session-tok" },
+  error: null,
+}));
+mock.module("@workspace/api/lib/auth-client", () => ({
+  authClient: {
+    signIn: { email: signInEmail },
+    signUp: { email: mock() },
+  },
+}));
+
+const signOutMock = mock(async () => {});
+mock.module("@/lib/sign-out", () => ({
+  signOut: signOutMock,
+}));
+
+const acceptInvite = mock(
+  async (): Promise<{ projectId: number } | { error: string }> => ({
+    projectId: 1,
+  })
+);
 const getInvitePreview = mock(async (): Promise<unknown> => ({
   projectName: "Night Drive",
   invitedByName: "Ada",
@@ -42,7 +69,9 @@ const routerReplace = mock();
 mock.module("next/navigation", () => ({
   useRouter: () => ({ refresh: routerRefresh, replace: routerReplace }),
 }));
-mock.module("sonner", () => ({ toast: { success: mock(), error: mock() } }));
+mock.module("sonner", () => ({
+  toast: Object.assign(mock(), { success: mock(), error: mock() }),
+}));
 
 const { default: InviteFlow } = await import("./InviteFlow");
 const { SignInPrompt } = await import("./SignInPrompt");
@@ -53,13 +82,21 @@ afterEach(() => {
   cleanup();
   currentSession = { kind: "signed-out" };
   acceptInvite.mockClear();
+  acceptInvite.mockResolvedValue({ projectId: 1 });
+  signInEmail.mockClear();
+  signOutMock.mockClear();
   routerRefresh.mockClear();
   routerReplace.mockClear();
 });
 
-const renderFlow = (signedIn: boolean) =>
+const renderFlow = (signedIn: boolean, signedInEmail?: string) =>
   render(
-    <InviteFlow token="tok" email="grace@example.com" signedIn={signedIn} />,
+    <InviteFlow
+      token="tok"
+      email="grace@example.com"
+      signedIn={signedIn}
+      signedInEmail={signedInEmail}
+    />,
     { wrapper: MotionProvider }
   );
 
@@ -84,6 +121,58 @@ describe("InviteFlow signed out", () => {
     expect(emailField().value).toBe("grace@example.com");
     expect(emailField().readOnly).toBe(true);
   });
+
+  it("auto-accepts the invite and navigates to the project right after sign-in", async () => {
+    renderFlow(false);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Sign in" }));
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-horse-battery" },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    });
+
+    await waitFor(() => {
+      expect(acceptInvite).toHaveBeenCalledWith("tok");
+      expect(routerReplace).toHaveBeenCalledWith("/project/1");
+      expect(routerRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("falls back to the manual accept button with an inline error when auto-accept fails", async () => {
+    acceptInvite.mockResolvedValueOnce({ error: "This invite has expired" });
+    renderFlow(false);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Sign in" }));
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-horse-battery" },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(
+        "This invite has expired"
+      );
+      expect(
+        screen.getByRole("button", { name: "Accept invite" })
+      ).not.toBeNull();
+    });
+    expect(routerReplace).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Accept invite" }));
+    });
+
+    await waitFor(() => {
+      expect(acceptInvite).toHaveBeenCalledTimes(2);
+      expect(routerReplace).toHaveBeenCalledWith("/project/1");
+    });
+  });
 });
 
 describe("InviteFlow signed in", () => {
@@ -107,6 +196,33 @@ describe("InviteFlow signed in", () => {
     expect(acceptInvite).toHaveBeenCalledWith("tok");
     expect(routerReplace).toHaveBeenCalledWith("/project/1");
     expect(routerRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the inline mismatch switch card and signs out on click when signed-in email differs", async () => {
+    renderFlow(true, "other@example.com");
+
+    expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
+    expect(screen.getAllByText("other@example.com").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("grace@example.com").length).toBeGreaterThan(0);
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign out and switch account" })
+      );
+    });
+
+    expect(signOutMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats email comparison case-insensitively", () => {
+    renderFlow(true, "GRACE@EXAMPLE.COM");
+
+    expect(
+      screen.getByRole("button", { name: "Accept invite" })
+    ).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Sign out and switch account" })
+    ).toBeNull();
   });
 });
 
@@ -155,7 +271,7 @@ describe("the invite page", () => {
     expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
   });
 
-  it("shows the Accept invite button for a signed-in member session", async () => {
+  it("shows the Accept invite button for a signed-in member session with a matching email", async () => {
     currentSession = {
       kind: "member",
       user: {
@@ -176,5 +292,31 @@ describe("the invite page", () => {
       screen.getByRole("button", { name: "Accept invite" })
     ).not.toBeNull();
     expect(tabNames()).toEqual([]);
+  });
+
+  it("shows the inline mismatch switch card when signed in as a different email", async () => {
+    currentSession = {
+      kind: "member",
+      user: {
+        id: "user-2",
+        name: "Maya",
+        email: "maya.personal@example.com",
+        isAnonymous: false,
+      } as Extract<SessionState, { kind: "member" }>["user"],
+      session: { id: "sess-3" } as Extract<
+        SessionState,
+        { kind: "member" }
+      >["session"],
+    };
+
+    await renderPage();
+
+    expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Sign out and switch account" })
+    ).not.toBeNull();
+    expect(
+      screen.getByText("Ada invited you to Night Drive as an editor.")
+    ).not.toBeNull();
   });
 });
