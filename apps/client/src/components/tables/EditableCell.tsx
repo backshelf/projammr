@@ -2,7 +2,7 @@
 
 import { fieldKind } from "@/fields";
 import { FloatingFieldError } from "@/fields/input";
-import type { FieldValue } from "@/fields/types";
+import type { EditAdvance, FieldValue } from "@/fields/types";
 import { cn } from "@workspace/ui/lib/utils";
 import { type ReactNode, useState } from "react";
 
@@ -36,8 +36,8 @@ export interface EditableCellProps {
    * only matters while `isEditing`.
    */
   seed?: string;
-  /** Leave edit mode — after a save, an Escape, or a click elsewhere. */
-  onEditEnd: () => void;
+  /** Leave edit mode — after a save, a Tab advance, an Escape, or a blur. */
+  onEditEnd: (advance?: EditAdvance) => void;
 }
 
 /**
@@ -77,7 +77,7 @@ export default function EditableCell({
     }
   }
 
-  const commit = async (committed: FieldValue) => {
+  const commit = async (committed: FieldValue, advance?: EditAdvance) => {
     setError(null);
     setIsSaving(true);
     try {
@@ -90,17 +90,17 @@ export default function EditableCell({
         }));
         return;
       }
-      onEditEnd();
+      onEditEnd(advance);
     } finally {
       setIsSaving(false);
     }
   };
 
   // A save in flight decides the edit; a blur or Escape meanwhile changes nothing.
-  const cancelEdit = () => {
+  const cancelEdit = (advance?: EditAdvance) => {
     if (isSaving) return;
     setError(null);
-    onEditEnd();
+    onEditEnd(advance);
   };
 
   if (!isEditing) {
@@ -141,7 +141,7 @@ export default function EditableCell({
           value={value}
           config={config}
           seed={mount.seed ?? seed}
-          onCommit={(committed) => void commit(committed)}
+          onCommit={(committed, advance) => void commit(committed, advance)}
           onCancel={cancelEdit}
         />
       )}

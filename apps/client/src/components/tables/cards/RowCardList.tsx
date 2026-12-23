@@ -142,9 +142,19 @@ function SectionHeading({ section }: { section: RowCardSection }) {
 function SortableRowCard({
   row,
   entityLabel,
+  index,
+  count,
+  pending,
+  onMoveUp,
+  onMoveDown,
 }: {
   row: RowCardModel;
   entityLabel: string;
+  index: number;
+  count: number;
+  pending: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
 }) {
   const {
     attributes,
@@ -153,7 +163,7 @@ function SortableRowCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: row.id });
+  } = useSortable({ id: row.id, disabled: pending });
 
   return (
     <RowCard
@@ -166,6 +176,7 @@ function SortableRowCard({
       row={row}
       entityLabel={entityLabel}
       dragHandle={{ attributes, listeners }}
+      reorder={{ index, count, pending, onMoveUp, onMoveDown }}
     />
   );
 }
@@ -207,6 +218,7 @@ export function RowCardList({
   const [sheetRowId, setSheetRowId] = useState<number | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [reorderMode, setReorderMode] = useState(false);
+  const [reorderPending, setReorderPending] = useState(false);
   const [activeDragId, setActiveDragId] = useState<number | null>(null);
   const [optimisticRows, setOptimisticRows] = useState<{
     base: RowCardModel[];
@@ -234,14 +246,20 @@ export function RowCardList({
     setActiveDragId(Number(event.active.id));
   }, []);
 
-  const handleDragEnd = useCallback(
-    async (event: DragEndEvent) => {
-      setActiveDragId(null);
-      const { active, over } = event;
-      if (!over || active.id === over.id || !reorder) return;
-      const oldIndex = reorderRows.findIndex((r) => r.id === Number(active.id));
-      const newIndex = reorderRows.findIndex((r) => r.id === Number(over.id));
-      if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+  const moveRow = useCallback(
+    async (oldIndex: number, newIndex: number) => {
+      if (!reorder || reorderPending) return;
+      if (
+        oldIndex < 0 ||
+        newIndex < 0 ||
+        oldIndex >= reorderRows.length ||
+        newIndex >= reorderRows.length ||
+        oldIndex === newIndex
+      ) {
+        return;
+      }
+      const movedRow = reorderRows[oldIndex];
+      if (!movedRow) return;
 
       const targetTrackNumber =
         reorderRows[newIndex]?.trackNumber ?? newIndex + 1;
@@ -252,11 +270,27 @@ export function RowCardList({
         })
       );
       setOptimisticRows({ base: sourceRows, rows: nextRows });
-
-      const ok = await reorder.onMove(Number(active.id), targetTrackNumber);
-      if (!ok) setOptimisticRows(null);
+      setReorderPending(true);
+      try {
+        const ok = await reorder.onMove(movedRow.id, targetTrackNumber);
+        if (!ok) setOptimisticRows(null);
+      } finally {
+        setReorderPending(false);
+      }
     },
-    [reorder, reorderRows, sourceRows]
+    [reorder, reorderPending, reorderRows, sourceRows]
+  );
+
+  const handleDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      setActiveDragId(null);
+      const { active, over } = event;
+      if (!over || active.id === over.id) return;
+      const oldIndex = reorderRows.findIndex((r) => r.id === Number(active.id));
+      const newIndex = reorderRows.findIndex((r) => r.id === Number(over.id));
+      await moveRow(oldIndex, newIndex);
+    },
+    [moveRow, reorderRows]
   );
 
   const openSheet = useCallback((id: number) => {
@@ -434,11 +468,16 @@ export function RowCardList({
             strategy={verticalListSortingStrategy}
           >
             <div role="list">
-              {reorderRows.map((row) => (
+              {reorderRows.map((row, index) => (
                 <SortableRowCard
                   key={row.id}
                   row={row}
                   entityLabel={entityLabel}
+                  index={index}
+                  count={reorderRows.length}
+                  pending={reorderPending}
+                  onMoveUp={() => void moveRow(index, index - 1)}
+                  onMoveDown={() => void moveRow(index, index + 1)}
                 />
               ))}
             </div>

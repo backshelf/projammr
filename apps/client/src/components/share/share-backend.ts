@@ -16,6 +16,7 @@ export function shareCommentBackend(
   viewerId: string | null
 ): CommentBackend {
   return {
+    scopeKey: `share:${token}:${viewerId ?? "anon"}`,
     viewerId,
     list: (_targetType, targetId) => getShareComments(token, targetId),
     create: (comment) =>

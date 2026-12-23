@@ -7,7 +7,11 @@ const playNow = mock();
 const playAt = mock();
 let currentAssetId: number | null = null;
 const threadIds: number[] = [];
-let artProps: { artwork: Artwork | null; playing?: unknown } | null = null;
+let artProps: {
+  artwork: Artwork | null;
+  playing?: unknown;
+  className?: string;
+} | null = null;
 
 const currentAssetIdStub = () => currentAssetId;
 const playerActionsStub = () => ({ playNow, playAt });
@@ -39,10 +43,15 @@ mock.module("@/components/art/ArtProvider", () => ({
   ArtProvider: ({
     artwork,
     playing,
+    className,
     children,
-  }: PropsWithChildren<{ artwork: Artwork | null; playing?: unknown }>) => {
-    artProps = { artwork, playing };
-    return <div>{children}</div>;
+  }: PropsWithChildren<{
+    artwork: Artwork | null;
+    playing?: unknown;
+    className?: string;
+  }>) => {
+    artProps = { artwork, playing, className };
+    return <div className={className}>{children}</div>;
   },
 }));
 
@@ -194,5 +203,17 @@ describe("ShareRoomProvider", () => {
     expect(result.current.artwork).toBeNull();
     expect(artProps?.playing).toBeUndefined();
     expect(threadIds.at(-1)).toBe(0);
+  });
+
+  it("applies responsive top scroll padding to clear the sticky transport", () => {
+    roomFor([track(1, 11, true)]);
+
+    expect(artProps?.className).toContain("overflow-y-auto");
+    expect(artProps?.className).toContain(
+      "scroll-pt-[calc(4rem+env(safe-area-inset-top))]"
+    );
+    expect(artProps?.className).toContain(
+      "phone:scroll-pt-[calc(6rem+env(safe-area-inset-top))]"
+    );
   });
 });

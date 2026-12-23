@@ -259,9 +259,9 @@ which the report-only CSP would report on every load), and rules sending `/sw.js
 
 `src/lib/route-parser.ts` `parseRoute(segments): ParsedRoute`, kinds:
 `project | track | track-new | track-all | track-archived | collection | collection-new | collection-all | session |
-session-new | session-all | session-history | plugins | samples | repo | not-found`. URL shapes under `/project/:projectId`:
+session-new | session-all | session-history | plugins | samples | repos | repo | not-found`. URL shapes under `/project/:projectId`:
 `/collection/:id|new|all`, `/collection/:cid/track/:tid`, `/track/:tid|new|all|archived`,
-`/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repo/:repoId`. A project's
+`/collection/:cid/track/:tid/session/:sid[/history]`, `/session/:sid|new|all`, `/plugins`, `/samples`, `/repos`, `/repo/:repoId`. A project's
 settings are the settings hub's (`/settings/project/:id`): the `[...route]` page redirects `settings[/<pane>]` there
 before it parses anything (`page.test.ts` beside it), so no route kind covers them. Reverse: `routeSegments(route)` (round-tripped in
 `route-parser.test.ts`), wrapped by `hrefFromParsedRoute(route, projectId)` in `lib/utils.ts`. Both `parseRoute` and `routeSegments` are total and
@@ -292,6 +292,7 @@ declaring it there, not by editing a shared matcher:
 | `entities/project/routes.ts`    | `project`         | none (the empty segment list)                                            | project / row     |
 |                                 | `plugins`         | `plugins`                                                                | —                 |
 |                                 | `samples`         | `samples`                                                                | —                 |
+|                                 | `repos`           | `repos`                                                                  | —                 |
 |                                 | `repo`            | `repo/:repoId` (`RouteParam` `repoId`)                                   | —                 |
 | `entities/collection/routes.ts` | `collection`      | `collection/:collectionId`                                               | collection / row  |
 |                                 | `collection-new`  | `collection/new`                                                         | collection / row  |
@@ -310,7 +311,7 @@ entity (plugins, samples, repo, settings) omits both. A repo is not an `EntityKi
 exposes `routeDeclaration(kind)`, the lookup `route-parser.ts` builds `parseRoute`/`routeSegments` from.
 
 Modules are async server components in `src/modules/{project,collection,track,session,settings}/`: `page.tsx`
-(detail), `new.tsx`, plus `project/plugins.tsx`, `project/samples.tsx`, `project/repo.tsx` and `session/history.tsx`; the "All …" list pages are
+(detail), `new.tsx`, plus `project/plugins.tsx`, `project/samples.tsx`, `project/repos.tsx`, `project/repo.tsx` and `session/history.tsx`; the "All …" list pages are
 `modules/entity-list`, not a per-module file. Each folder's `index.tsx`
 exports route entries (`title` | `loadTitle`, `Page`) built with `routeModule<K>()` from `modules/route-module.ts`;
 `modules/routes.ts` merges them into `routeModuleFor(kind)`. The registry is server-only (it imports the pages);

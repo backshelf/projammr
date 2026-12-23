@@ -20,6 +20,7 @@ import {
 } from "@/components/session/SessionCommitLog";
 import { SessionSamples } from "@/components/session/SessionSamples";
 import { resolveBranchSessionView } from "@/components/session/branch-state";
+import { resolveSessionHistoryView } from "@/components/session/history-state";
 import {
   holderOfSession,
   openInDawTarget,
@@ -79,7 +80,6 @@ import type {
   MachinePresence,
   Repo,
   SampleUsage,
-  SaveMeta,
   Session,
   SessionCommit,
   SessionSave,
@@ -160,15 +160,10 @@ import {
 } from "@workspace/ui/components/tabs";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import {
-  buildCommits,
   FIRST_COMMITS,
-  foldLog,
-  knownSaves,
   MOST_COMMITS,
   resolveBranchName,
-  savesForBranch,
   type SessionBranch,
-  uncommittedSaves,
 } from "@workspace/ui/lib/commit-log";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -723,97 +718,35 @@ export function TrackStudioDrawer({
 
   const historyData = useMemo(() => {
     if (!session) return null;
-    const known = knownSaves(sessionSaves, [
-      ...sessionCommits,
-      ...sessionAllCommits,
-    ]);
-    const branchSaves = savesForBranch(sessionSaves, activeBranch);
-    const byId = new Map(known.map((s, idx) => [s.id, idx]));
-    const toId =
-      toIdParam != null && byId.has(toIdParam) ? toIdParam : undefined;
-    let resolvedFromId =
-      fromId != null && byId.has(fromId) ? fromId : undefined;
-    if (toId != null) {
-      const toIndex = byId.get(toId)!;
-      if (resolvedFromId != null && byId.get(resolvedFromId)! <= toIndex) {
-        resolvedFromId = undefined;
-      }
-      if (resolvedFromId == null) resolvedFromId = known[toIndex + 1]?.id;
-    }
-    const toSave = toId != null ? known[byId.get(toId)!] : undefined;
-    const fromSave =
-      resolvedFromId != null ? known[byId.get(resolvedFromId)!] : undefined;
-    const comparable = fromSave?.meta != null;
+    const view = resolveSessionHistoryView({
+      saves: sessionSaves,
+      commits: sessionCommits,
+      allCommits: sessionAllCommits,
+      activeBranch,
+      branches: sessionBranches,
+      capabilities: session.dawCapabilities,
+      toId: toIdParam,
+      fromId,
+      showCheckpoints,
+      format,
+    });
     const compareDiff =
-      toSave?.meta != null
+      view.toMeta != null
         ? diffSave(
-            comparable ? fromSave.meta : null,
-            toSave.meta as SaveMeta,
+            view.comparable ? view.beforeMeta : null,
+            view.toMeta,
             session.dawCapabilities,
             format
           )
         : undefined;
-    const logCommits = buildCommits({
-      commits: sessionCommits,
-      saves: branchSaves,
-      capabilities: session.dawCapabilities,
-      format,
-    });
-    const allLogCommits = buildCommits({
-      commits: sessionAllCommits,
-      saves: sessionSaves,
-      capabilities: session.dawCapabilities,
-      format,
-    });
-    const entries = foldLog(logCommits, showCheckpoints);
-    const uncommitted = uncommittedSaves({
-      commits: sessionCommits,
-      saves: branchSaves,
-      branchId: activeBranch?.id,
-      capabilities: session.dawCapabilities,
-      format,
-    });
-    const hasCheckpoints = logCommits.some((c) => c.kind === "checkpoint");
-    const showBranchGraph =
-      sessionAllCommits.length > 0 &&
-      (sessionBranches.length > 1 ||
-        new Set(sessionAllCommits.map((c) => c.branch)).size > 1);
-    const commitOfSave = new Map(
-      [...allLogCommits, ...logCommits].map((c) => [c.saveId, c])
-    );
-    const compareOptions = known.map((s) => {
-      const when = format.dateTime(s.fileUpdatedAt);
-      const named = commitOfSave.get(s.id);
-      const branchTag =
-        showBranchGraph && (named?.branch ?? s.branch)
-          ? ` (${named?.branch ?? s.branch})`
-          : "";
-      return {
-        id: s.id,
-        label: named
-          ? `${when} · ${named.message}${branchTag}`
-          : `${when}${branchTag}`,
-      };
-    });
     return {
-      toId,
-      fromId: resolvedFromId,
-      toSave,
-      fromSave,
-      comparable,
+      ...view,
       compareDiff,
-      branchSaves,
-      logCommits,
-      entries,
-      uncommitted,
-      hasCheckpoints,
-      showBranchGraph,
-      compareOptions,
     };
   }, [
     session,
     activeBranch,
-    sessionBranches.length,
+    sessionBranches,
     sessionSaves,
     sessionCommits,
     sessionAllCommits,
@@ -826,16 +759,7 @@ export function TrackStudioDrawer({
   const activeDeepDiffRefs = useMemo(() => {
     if (!open || !session) return null;
     if (activeTab === "overview") return branchView?.deepDiffRefs ?? null;
-    if (activeTab === "history") {
-      return historyData?.comparable &&
-        historyData.fromSave &&
-        historyData.toSave
-        ? {
-            from: `save:${historyData.fromSave.id}`,
-            to: `save:${historyData.toSave.id}`,
-          }
-        : null;
-    }
+    if (activeTab === "history") return historyData?.deepDiffRefs ?? null;
     return null;
   }, [open, session, activeTab, branchView, historyData]);
 
@@ -1391,34 +1315,8 @@ export function TrackStudioDrawer({
                           </div>
 
                           <HistoryRuler
-                            commits={historyData.logCommits.map(
-                              ({
-                                id,
-                                kind,
-                                message,
-                                authorName,
-                                machineName,
-                                committedAt,
-                                saveId,
-                                baselineSaveId,
-                              }) => ({
-                                id,
-                                kind,
-                                message,
-                                authorName,
-                                machineName,
-                                committedAt,
-                                saveId,
-                                baselineSaveId,
-                              })
-                            )}
-                            saves={historyData.branchSaves.map(
-                              ({ id, fileUpdatedAt, machineName }) => ({
-                                id,
-                                fileUpdatedAt,
-                                machineName,
-                              })
-                            )}
+                            commits={historyData.rulerCommits}
+                            saves={historyData.rulerSaves}
                             marked={{
                               from: historyData.fromId,
                               to: historyData.toId,

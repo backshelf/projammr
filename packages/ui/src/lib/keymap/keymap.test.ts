@@ -8,7 +8,7 @@ import {
   mock,
 } from "bun:test";
 import { CHORD_WINDOW_MS, createKeymap } from "./keymap";
-import { formatCombo } from "./format";
+import { formatAriaKeyShortcuts, formatCombo } from "./format";
 import type { Binding, KeymapOptions, KeymapRun } from "./types";
 
 type FakeTarget = {
@@ -483,6 +483,20 @@ describe("overrides, conflicts, state, and formatCombo", () => {
     expect(formatCombo("mod+shift+z", false)).toBe("Ctrl+Shift+Z");
     expect(formatCombo("shift+ArrowRight", true)).toBe("⇧→");
     expect(formatCombo("alt+k", false)).toBe("Alt+K");
+  });
+
+  it("formats aria-keyshortcuts strings per platform and omits chords or empty lists", () => {
+    expect(formatAriaKeyShortcuts([], false)).toBeUndefined();
+    expect(formatAriaKeyShortcuts(["g g"], false)).toBeUndefined();
+    expect(formatAriaKeyShortcuts(["b"], false)).toBe("b");
+    expect(formatAriaKeyShortcuts(["alt+b"], false)).toBe("Alt+B");
+    expect(formatAriaKeyShortcuts(["alt+b"], true)).toBe("Alt+B");
+    expect(formatAriaKeyShortcuts(["mod+b"], false)).toBe("Control+B");
+    expect(formatAriaKeyShortcuts(["mod+b"], true)).toBe("Meta+B");
+    expect(formatAriaKeyShortcuts(["mod+shift+b"], false)).toBe(
+      "Control+Shift+B"
+    );
+    expect(formatAriaKeyShortcuts(["space", "+"], false)).toBe("Space Plus");
   });
 
   it("bounds digit count length and clears pending chords/counts when pushScope enters a new scope", () => {
