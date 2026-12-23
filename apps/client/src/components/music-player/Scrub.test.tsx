@@ -59,4 +59,27 @@ describe("Scrub pointer cancel", () => {
     expect(seekMock).toHaveBeenCalledTimes(1);
     expect(seekMock).toHaveBeenCalledWith(60);
   });
+
+  it("gives card and full sliders a 44px coarse-pointer hit area", () => {
+    const { rerender } = render(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <Scrub size="card" showTimes={true} />
+      </PoliciesProvider>
+    );
+    expect(screen.getByRole("slider").className).toContain("coarse:h-11");
+
+    rerender(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <Scrub size="card" showTimes={false} />
+      </PoliciesProvider>
+    );
+    expect(screen.getByRole("slider").className).toContain("coarse:h-11");
+
+    rerender(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <Scrub size="full" />
+      </PoliciesProvider>
+    );
+    expect(screen.getByRole("slider").className).toContain("coarse:h-11");
+  });
 });
