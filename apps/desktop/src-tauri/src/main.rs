@@ -178,6 +178,7 @@ fn main() {
             commands::track_folder,
             commands::refresh_offer_projects,
             commands::commit,
+            commands::retry_push,
             commands::set_draft,
             commands::generate_commit_message,
             commands::set_llm_api_key,

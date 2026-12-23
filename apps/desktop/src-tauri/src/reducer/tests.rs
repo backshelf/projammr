@@ -1826,3 +1826,67 @@ fn open_set_branches_come_from_readout_and_clear_on_close() {
     reducer.apply(&DaemonEvent::OpenSet(None));
     assert!(reducer.snapshot().branches.is_empty());
 }
+
+#[test]
+fn retry_repos_collects_failed_and_waiting_repos_and_bar_shows_alerts_when_live_closes() {
+    let fake = Arc::new(Fake::default());
+    let mut reducer = reducer_with(&fake);
+    reducer.set_auth(Auth {
+        state: AuthState::SignedIn,
+        host: Some("https://projammr.example".to_string()),
+        pending: None,
+    });
+    reducer.apply(&DaemonEvent::LiveRunning(false));
+    reducer.apply(&DaemonEvent::RepoTracked { repo: repo() });
+    let other = PathBuf::from("/Users/me/Music/other Project");
+    reducer.apply(&DaemonEvent::RepoTracked {
+        repo: other.clone(),
+    });
+
+    reducer.apply(&push(PushEvent::Failed {
+        repo: repo(),
+        message: "connection reset".to_string(),
+        storage_limit: false,
+    }));
+    reducer.apply(&push(PushEvent::Waiting {
+        repo: other.clone(),
+        message: "The hub is unreachable.".to_string(),
+        retry_in_ms: 5_000,
+    }));
+
+    assert_eq!(reducer.retry_repos(), vec![repo(), other.clone()]);
+    // Waiting takes precedence over Failed in derive_push; both repos are pending.
+    let snapshot = reducer.snapshot();
+    assert_eq!(snapshot.push.state, PushPhase::Waiting);
+    assert_eq!(snapshot.push.pending, 2);
+    assert_eq!(snapshot.bar_title, "\u{25cb} 2");
+    assert_eq!(snapshot.label(), "dit, offline, 2 repos queued");
+
+    // Once the waiting repo succeeds, the failed repo drives the failure cue even with Live closed.
+    reducer.apply(&push(PushEvent::Pushed {
+        repo: other,
+        report: Default::default(),
+    }));
+    assert_eq!(reducer.retry_repos(), vec![repo()]);
+    let snapshot = reducer.snapshot();
+    assert_eq!(snapshot.push.state, PushPhase::Failed);
+    assert_eq!(snapshot.push.pending, 1);
+    assert_eq!(snapshot.bar_title, "! 1");
+    assert_eq!(snapshot.label(), "dit, 1 push failed");
+
+    // Once the failed repo starts pushing, retry_repos skips it while in flight.
+    reducer.apply(&push(PushEvent::Started {
+        repo: repo(),
+        phase: Phase::Commits,
+    }));
+    assert!(reducer.retry_repos().is_empty());
+
+    // After Pushed, both retry_repos and bar_title clear cleanly.
+    reducer.apply(&push(PushEvent::Pushed {
+        repo: repo(),
+        report: Default::default(),
+    }));
+    assert!(reducer.retry_repos().is_empty());
+    assert_eq!(reducer.snapshot().bar_title, "");
+    assert_eq!(reducer.snapshot().label(), "dit");
+}

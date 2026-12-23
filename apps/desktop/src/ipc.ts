@@ -623,6 +623,8 @@ export type Commands = {
   /** Resets the active adopt offer's project list to `loading` and re-fetches `/me/projects`. */
   refresh_offer_projects: { args: undefined; result: void };
   commit: { args: { set: string; message: string }; result: void };
+  /** Re-queues pending, waiting, and failed repositories in the push queue immediately. */
+  retry_push: { args: undefined; result: void };
   set_draft: { args: { set: string; message: string }; result: void };
   /** Asks the configured LLM to summarize the changes waiting on `set` into a single-line commit message. */
   generate_commit_message: { args: { set: string }; result: string };
