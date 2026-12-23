@@ -27,7 +27,8 @@ layout.tsx                        Root: `<body>` is the flex column that owns th
                                   (`initial={playerInitial(policies)}`) > JobsProvider >
                                   CommandPaletteProvider > AppSidebarProvider (defaultOpen from the
                                   `sidebar_state` cookie; `--sidebar-width` from the shell policy's
-                                  `sidebarWidthRem`) > CommandProvider > DockBridgeProvider (bridges project
+                                  `sidebarWidthRem`) > RailStateProvider (initialCollapsed from the
+                                  `rail_collapsed` cookie) > CommandProvider > DockBridgeProvider (bridges project
                                   role and entity `--art-*` vars up to `Dock`/`TabBar`) (ShortcutsOverlay)
                                   [AppSidebar, MusicPlayer, Dock, <main h-dvh> with AppPullToRefresh,
                                   Suspense(CommandPaletteRecents, fallback CommandPaletteMount)].
