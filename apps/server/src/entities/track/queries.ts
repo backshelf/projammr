@@ -778,7 +778,9 @@ export type TrackQuery = z.infer<typeof trackQuerySchema>;
  * The archived scope of a track listing: live tracks unless `only` asks for
  * the archived ones or `include` for both.
  */
-function trackArchivedScope(scope: ArchivedScope | undefined): SQL | undefined {
+export function trackArchivedScope(
+  scope: ArchivedScope | undefined
+): SQL | undefined {
   if (scope === "include") return undefined;
   return scope === "only"
     ? isNotNull(tracks.archivedAt)
