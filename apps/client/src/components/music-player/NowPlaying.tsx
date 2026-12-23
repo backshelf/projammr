@@ -25,7 +25,6 @@ import {
   type RoutedNoticeReason,
 } from "@/components/music-player/player-hooks";
 import { NowPlayingComments } from "@/components/music-player/NowPlayingComments";
-import { LabView } from "@/components/lab/LabView";
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import {
   MuteButton,
@@ -89,6 +88,20 @@ const QueueList = dynamic(() => import("./QueueList"), {
     </div>
   ),
 });
+
+// The Lab pulls in seven DSP rack modules, which the player would otherwise
+// carry for a pane most sessions never flip to.
+const LabView = dynamic(
+  () => import("@/components/lab/LabView").then((m) => m.LabView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className={"flex justify-center py-4"}>
+        <Spinner />
+      </div>
+    ),
+  }
+);
 
 const SHEET =
   "inset-0 isolate h-dvh max-h-none overflow-hidden rounded-none border-0 pt-[env(safe-area-inset-top)] pb-0 [[data-keyboard]_&]:h-[calc(100dvh-var(--keyboard,0px))] [[data-keyboard]_&]:max-h-[calc(100dvh-var(--keyboard,0px))]";

@@ -30,7 +30,7 @@ import { TodayReadout } from "@/components/project-home/TodayReadout";
 import { UnassignedSetsSection } from "@/components/project-home/UnassignedSetsSection";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { EntityBoard } from "@/components/tables/EntityBoard";
+import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import CommentSection from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
@@ -655,7 +655,7 @@ async function ProjectCollectionsBoard({
   const statusesResult = await statusesPromise;
 
   return (
-    <EntityBoard
+    <DynamicEntityBoard
       kind="collection"
       projectId={projectId}
       statuses={isActionError(statusesResult) ? [] : statusesResult}
