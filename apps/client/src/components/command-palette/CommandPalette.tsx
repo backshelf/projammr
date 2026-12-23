@@ -56,8 +56,10 @@ import {
 } from "@/components/command-palette/use-prefix-command";
 import type { SearchResult } from "@/components/command-palette/use-search";
 import { useSearch } from "@/components/command-palette/use-search";
+import { PALETTE_SCOPE } from "@/components/commands/palette";
 import {
   useActionContext,
+  useCommandScope,
   useCommands,
   useRunCommand,
 } from "@/components/commands/provider";
@@ -112,6 +114,7 @@ export function CommandPalette({
   settings?: readonly SettingResult[];
 }) {
   const { open, setOpen, initialQuery } = useCommandPalette();
+  useCommandScope(PALETTE_SCOPE, undefined, open, { modal: true });
   const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState<SearchScopeId>("all");
   const [selectedValue, setSelectedValue] = useState("");
@@ -610,6 +613,10 @@ export function CommandPalette({
     <CommandDialog open={open} onOpenChange={onOpenChange}>
       <Command
         shouldFilter={false}
+        // cmdk's default vim bindings call preventDefault() on Ctrl+K to move
+        // selection up, which swallows `mod+k` before the keymap can close the
+        // palette on Windows/Linux.
+        vimBindings={false}
         value={selectedValue}
         onValueChange={setSelectedValue}
       >
