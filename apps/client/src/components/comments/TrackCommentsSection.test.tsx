@@ -61,6 +61,11 @@ const generalComment = makeComment({
   createdAt: "2026-10-01T11:00:00.000Z",
 });
 
+let mockMixComments: CommentWithReplies[] = [mixComment];
+let mockMixLoading = false;
+let mockMixError: { error: string } | null = null;
+const reloadCommentsMock = mock();
+
 mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => ({
     selected: {
@@ -71,8 +76,10 @@ mock.module("@/components/track-audio/TrackAudioContext", () => ({
       lufs: -10,
       asset: { id: 50, name: "v3.wav", assetPath: "a/50.wav" },
     },
-    comments: [mixComment],
-    reloadComments: mock(),
+    comments: mockMixComments,
+    commentsLoading: mockMixLoading,
+    commentsError: mockMixError,
+    reloadComments: reloadCommentsMock,
   }),
 }));
 
@@ -86,7 +93,13 @@ const backend = {
   remove: mock(),
 } as unknown as CommentBackend;
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mockMixComments = [mixComment];
+  mockMixLoading = false;
+  mockMixError = null;
+  reloadCommentsMock.mockClear();
+});
 
 function renderUnified() {
   return render(
@@ -128,5 +141,37 @@ describe("TrackCommentsSection", () => {
     fireEvent.click(screen.getByRole("tab", { name: /General/ }));
     expect(screen.queryByText("Kick is too hot")).toBeNull();
     expect(screen.getByText("Bridge feels strong")).toBeTruthy();
+  });
+
+  it("keeps General comments visible in the All tab with an inline Retry banner when mix notes fail to load", () => {
+    mockMixComments = [];
+    mockMixError = { error: "Connection reset" };
+    renderUnified();
+
+    // All tab keeps general comments visible and renders inline recovery banner.
+    expect(screen.getByText("Bridge feels strong")).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Failed to load v3 mix notes")).toBeTruthy();
+    expect(screen.getByText("Connection reset")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reloadCommentsMock).toHaveBeenCalledTimes(1);
+
+    // Mix notes tab renders the error banner while keeping the composer visible.
+    fireEvent.click(screen.getByRole("tab", { name: /v3 Mix notes/ }));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Write a comment…")).toBeTruthy();
+  });
+
+  it("renders loading skeletons in the Mix notes tab without flashing empty text", () => {
+    mockMixComments = [];
+    mockMixLoading = true;
+    renderUnified();
+
+    fireEvent.click(screen.getByRole("tab", { name: /v3 Mix notes/ }));
+    expect(
+      screen.getByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
   });
 });

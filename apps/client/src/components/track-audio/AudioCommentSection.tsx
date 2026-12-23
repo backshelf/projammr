@@ -12,15 +12,19 @@ import {
   useCommentBackend,
   type CommentBackend,
 } from "@/components/comments/comment-backend";
-import type { CommentWithReplies } from "@workspace/api/api";
-import { isActionError } from "@workspace/api/lib/action-result";
+import {
+  audioCommentStore,
+  commentStoreKey,
+  IDLE_COMMENT_ENTRY,
+} from "@/components/comments/comment-store";
+import type { ActionError, CommentWithReplies } from "@workspace/api/api";
 import {
   type Ref,
   useCallback,
   useEffect,
   useMemo,
   useRef,
-  useState,
+  useSyncExternalStore,
 } from "react";
 
 /**
@@ -32,6 +36,9 @@ export function AudioCommentSection({
   trackAudioId,
   assetId,
   comments,
+  loading = false,
+  onRetry,
+  errorLabel,
   onCommentsChange,
   registerScrollTarget,
   onSeek,
@@ -41,7 +48,10 @@ export function AudioCommentSection({
   composerRef?: Ref<HTMLTextAreaElement>;
   trackAudioId: number;
   assetId: number;
-  comments: CommentWithReplies[];
+  comments: CommentWithReplies[] | ActionError;
+  loading?: boolean;
+  onRetry?: () => void;
+  errorLabel?: string;
   onCommentsChange: () => void;
   registerScrollTarget: (
     commentId: number,
@@ -81,6 +91,9 @@ export function AudioCommentSection({
       </div>
       <CommentList
         comments={comments}
+        loading={loading}
+        onRetry={onRetry ?? onCommentsChange}
+        errorLabel={errorLabel}
         onSeek={onSeek ?? (isLoaded ? handleSeek : undefined)}
         onChange={onCommentsChange}
         registerItem={registerScrollTarget}
@@ -89,42 +102,50 @@ export function AudioCommentSection({
   );
 }
 
-const NO_COMMENTS: CommentWithReplies[] = [];
+const getServerSnapshot = () => IDLE_COMMENT_ENTRY;
 
-/** Loads the threads for one audio version and re-fetches when it changes. */
+/** Subscribes to the shared store for one audio version and fetches when idle. */
 const useAudioComments = (trackAudioId: number, backend?: CommentBackend) => {
   const contextBackend = useCommentBackend();
-  const { list } = backend ?? contextBackend;
+  const activeBackend = backend ?? contextBackend;
+  const key =
+    trackAudioId > 0 ? commentStoreKey(activeBackend, trackAudioId) : null;
 
-  const [state, setState] = useState<{
-    trackAudioId: number;
-    comments: CommentWithReplies[];
-  }>({ trackAudioId, comments: [] });
-  const requestRef = useRef(0);
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      key ? audioCommentStore.subscribe(key, listener) : () => {},
+    [key]
+  );
+  const getSnapshot = useCallback(
+    () => (key ? audioCommentStore.getSnapshot(key) : IDLE_COMMENT_ENTRY),
+    [key]
+  );
 
-  const load = useCallback(async () => {
-    if (!trackAudioId) return;
-
-    const request = ++requestRef.current;
-    const result = await list("track_audio", trackAudioId);
-    if (request !== requestRef.current) return;
-
-    setState({
-      trackAudioId,
-      comments: isActionError(result) ? [] : result,
-    });
-  }, [trackAudioId, list]);
+  const entry = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!key || trackAudioId <= 0) return;
+    void audioCommentStore.load(key, trackAudioId, activeBackend);
+  }, [key, trackAudioId, activeBackend]);
 
-  // Threads from the previously selected version are dropped immediately, so a
-  // slow fetch never draws markers against the wrong audio.
-  const comments =
-    state.trackAudioId === trackAudioId ? state.comments : NO_COMMENTS;
+  const reload = useCallback(() => {
+    if (!key || trackAudioId <= 0) return;
+    void audioCommentStore.reload(key, trackAudioId, activeBackend);
+  }, [key, trackAudioId, activeBackend]);
 
-  return { comments, reload: load };
+  const status = trackAudioId > 0 ? entry.status : "idle";
+  const loading =
+    trackAudioId > 0 &&
+    (entry.status === "idle" ||
+      (entry.status === "loading" && entry.comments.length === 0));
+
+  return {
+    comments: entry.comments,
+    status,
+    loading,
+    error: entry.error,
+    reload,
+  };
 };
 
 /**
@@ -136,7 +157,10 @@ export const useCommentThread = (
   trackAudioId: number,
   backend?: CommentBackend
 ) => {
-  const { comments, reload } = useAudioComments(trackAudioId, backend);
+  const { comments, status, loading, error, reload } = useAudioComments(
+    trackAudioId,
+    backend
+  );
   const threadNodesRef = useRef(new Map<number, HTMLDivElement>());
 
   const commentMarks = useMemo(
@@ -181,11 +205,23 @@ export const useCommentThread = (
   return useMemo(
     () => ({
       comments,
+      status,
+      loading,
+      error,
       reload,
       commentMarks,
       registerScrollTarget,
       scrollToComment,
     }),
-    [comments, reload, commentMarks, registerScrollTarget, scrollToComment]
+    [
+      comments,
+      status,
+      loading,
+      error,
+      reload,
+      commentMarks,
+      registerScrollTarget,
+      scrollToComment,
+    ]
   );
 };
