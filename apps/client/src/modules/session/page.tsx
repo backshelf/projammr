@@ -107,8 +107,8 @@ export default async function SessionPage({
     ? cachedCollection(collectionId)
     : undefined;
   const branchesProm = getSessionBranches(sessionId);
-  // Load enough saves so viewing a non-current branch finds its latest and baseline saves.
-  const savesProm = getSessionSaves(sessionId, 100);
+  // Load enough saves with meta so viewing a non-current branch finds its latest and baseline saves.
+  const savesProm = getSessionSaves(sessionId, 100, { includeMeta: true });
   // Online machines of this user: tracking ones can open in DAW; any online one can restore.
   const presenceProm = getSessionPresence(sessionId);
   // Started here so the reach counts load beside the session, not after it.
@@ -119,6 +119,7 @@ export default async function SessionPage({
     ? getSessionCommits(sessionId, {
         branch: requestedBranchName,
         limit: FIRST_COMMITS,
+        includeMeta: true,
       })
     : undefined;
 
@@ -171,6 +172,7 @@ export default async function SessionPage({
       : getSessionCommits(sessionId, {
           branch: initialBranch,
           limit: FIRST_COMMITS,
+          includeMeta: requestedBranch != null,
         });
 
   const [
@@ -219,6 +221,7 @@ export default async function SessionPage({
       ? await getSessionCommits(sessionId, {
           branch: activeBranchName,
           limit: FIRST_COMMITS,
+          includeMeta: true,
         })
       : initialCommitsResult;
   if (isActionError(commitsResult)) redirectIfUnauthorized(commitsResult);

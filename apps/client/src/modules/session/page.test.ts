@@ -198,7 +198,9 @@ describe("SessionPage", () => {
     expect(cachedProject).toHaveBeenCalledWith(7);
     expect(cachedCollection).toHaveBeenCalledWith(3);
     expect(getSessionBranches).toHaveBeenCalledWith(10);
-    expect(getSessionSaves).toHaveBeenCalledWith(10, 100);
+    expect(getSessionSaves).toHaveBeenCalledWith(10, 100, {
+      includeMeta: true,
+    });
     expect(getSessionPresence).toHaveBeenCalledWith(10);
     expect(getProjectSamples).toHaveBeenCalledWith(7);
     expect(cachedFormatters).toHaveBeenCalledWith(7);
@@ -219,6 +221,7 @@ describe("SessionPage", () => {
     expect(getSessionCommits).toHaveBeenCalledWith(10, {
       branch: "mix-v2",
       limit: 30,
+      includeMeta: false,
     });
   });
 
@@ -233,6 +236,7 @@ describe("SessionPage", () => {
     expect(getSessionCommits).toHaveBeenCalledWith(10, {
       branch: "alt-arrangement",
       limit: 30,
+      includeMeta: true,
     });
 
     sessionDeferred.resolve(fakeSession({ currentBranchName: "main" }));
