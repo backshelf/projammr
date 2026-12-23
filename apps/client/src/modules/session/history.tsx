@@ -1,6 +1,7 @@
 import {
   getSessionBranches,
   getSessionCommits,
+  getSessionDiff,
   getSessionPresence,
   getSessionSaves,
 } from "@/actions/sessions";
@@ -20,6 +21,7 @@ import {
 import { SessionSaveDiffCard } from "@/components/session/SessionSaveDiffCard";
 import {
   buildCommits,
+  commitLabelsBySaveId,
   FIRST_COMMITS,
   foldLog,
   knownSaves,
@@ -40,7 +42,7 @@ import { cachedFormatters } from "@/lib/formatters";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
-import type { SaveMeta, SessionSave } from "@workspace/api/api";
+import type { SessionSave } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { loaded, loadedInProject } from "@/lib/loaded";
 import { roleSatisfies } from "@/lib/roles";
@@ -197,9 +199,21 @@ export default async function SessionHistoryPage({
   const toSave = toId != null ? known[byId.get(toId)!] : undefined;
   const fromSave = fromId != null ? known[byId.get(fromId)!] : undefined;
 
-  const beforeMeta = (fromSave?.meta as SaveMeta | null | undefined) ?? null;
-  const toMeta = (toSave?.meta as SaveMeta | null | undefined) ?? null;
-  const comparable = beforeMeta != null;
+  const toHasMeta = toSave != null && (toSave.hasMeta ?? toSave.meta != null);
+  const comparable =
+    fromSave != null && (fromSave.hasMeta ?? fromSave.meta != null);
+
+  const compareDiffResult =
+    toSave && toHasMeta
+      ? await getSessionDiff(sessionId, {
+          from: comparable && fromSave ? `save:${fromSave.id}` : undefined,
+          to: `save:${toSave.id}`,
+        })
+      : null;
+  const compareDiff =
+    compareDiffResult && !isActionError(compareDiffResult)
+      ? compareDiffResult
+      : null;
 
   const historyHref = hrefFromParsedRoute(
     { kind: "session-history", sessionId, trackId, collectionId },
@@ -259,15 +273,7 @@ export default async function SessionHistoryPage({
   const marked = { from: fromId, to: toId };
 
   // Name each commit's save across all loaded branches so cross-branch pickers stay clear.
-  const allLogCommits = buildCommits({
-    commits: allCommits,
-    saves,
-    capabilities: session.dawCapabilities,
-    format,
-  });
-  const commitOfSave = new Map(
-    [...allLogCommits, ...logCommits].map((c) => [c.saveId, c])
-  );
+  const commitOfSave = commitLabelsBySaveId([...allCommits, ...commits]);
   const compareOptions = known.map((save) => {
     const when = format.dateTime(save.fileUpdatedAt);
     const named = commitOfSave.get(save.id);
@@ -364,7 +370,7 @@ export default async function SessionHistoryPage({
           />
         </section>
       )}
-      {toSave && toMeta && (
+      {toSave && compareDiff && (
         // Lit by the session's own artwork, as the session page is, so the
         // additions read in its colour.
         <div style={artVarsFromArtwork(session.artwork)}>
@@ -373,14 +379,17 @@ export default async function SessionHistoryPage({
             sessionId={sessionId}
             fromRef={comparable && fromSave ? `save:${fromSave.id}` : null}
             toRef={comparable && fromSave ? `save:${toSave.id}` : null}
-            beforeMeta={beforeMeta}
-            afterMeta={toMeta}
-            capabilities={session.dawCapabilities}
+            wireDiff={compareDiff}
             saves={{
               before: comparable && fromSave ? stampOf(fromSave) : null,
               after: stampOf(toSave),
             }}
-            daw={toMeta.dawVersion ?? session.dawName ?? session.daw}
+            daw={
+              compareDiff.dawVersion ??
+              toSave.dawVersion ??
+              session.dawName ??
+              session.daw
+            }
             asOf={renderedAt}
             controlsKey={`${fromSave?.id ?? "first"}:${toSave.id}`}
             defaultMode="changes"

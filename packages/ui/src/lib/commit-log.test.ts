@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   buildCommits,
   clearCompareHref,
+  commitLabelsBySaveId,
   compareHref,
   ditCheckoutCommand,
   foldedTimeInSet,
@@ -363,5 +364,112 @@ describe("commit-log", () => {
     expect(
       withBranchHref("/project/1/session/9?standalone=1&branch=main", null)
     ).toBe("/project/1/session/9?standalone=1");
+  });
+
+  it("consumes server-precomputed chips and baselines when save meta is omitted", () => {
+    const s1 = save("slim-1", 0, "120", {
+      meta: undefined,
+      hasMeta: true,
+      dawVersion: "Live 12.1",
+      previousId: null,
+      chips: [{ label: "First save seen", kind: "first" }],
+    });
+    const s2 = save("slim-2", 5, "124", {
+      meta: undefined,
+      hasMeta: true,
+      dawVersion: "Live 12.1",
+      previousId: s1.id,
+      chips: [{ label: "tempo 120 → 124", kind: "tempo" }],
+    });
+    const s3 = save("slim-3", 10, "128", {
+      meta: undefined,
+      hasMeta: true,
+      dawVersion: "Live 12.1",
+      previousId: s2.id,
+      chips: [{ label: "tempo 124 → 128", kind: "tempo" }],
+    });
+    const c1 = commit("initial", [s1], null, {
+      baselineSaveId: null,
+      chipsKnown: true,
+      chips: [{ label: "First save seen", kind: "first" }],
+    });
+    const c2 = commit("faster", [s2], c1, {
+      baselineSaveId: s1.id,
+      chipsKnown: true,
+      chips: [{ label: "tempo 120 → 124", kind: "tempo" }],
+    });
+
+    const built = buildCommits({ commits: [c2, c1], saves: [s3, s2, s1] });
+    expect(built[0]).toMatchObject({
+      id: c2.id,
+      saveId: s2.id,
+      baselineSaveId: s1.id,
+      chipsKnown: true,
+      chips: [{ label: "tempo 120 → 124", kind: "tempo" }],
+    });
+    expect(built[0]!.saves[0]).toMatchObject({
+      id: s2.id,
+      previousId: s1.id,
+      chips: [{ label: "tempo 120 → 124", kind: "tempo" }],
+    });
+    expect(built[1]).toMatchObject({
+      id: c1.id,
+      saveId: s1.id,
+      baselineSaveId: null,
+      chipsKnown: true,
+      chips: [{ label: "First save seen", kind: "first" }],
+    });
+
+    const pending = uncommittedSaves({
+      commits: [c2, c1],
+      saves: [s3, s2, s1],
+    });
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      id: s3.id,
+      previousId: s2.id,
+      chips: [{ label: "tempo 124 → 128", kind: "tempo" }],
+    });
+  });
+
+  it("commitLabelsBySaveId maps each commit save id to its message and branch", () => {
+    const { commits, s } = history();
+    const labels = commitLabelsBySaveId(commits);
+
+    expect(labels.get(s.s1.id)).toEqual({ message: "first", branch: "main" });
+    expect(labels.get(s.s4.id)).toEqual({ message: "cp2", branch: "main" });
+    expect(labels.get(s.s5.id)).toEqual({ message: "second", branch: "main" });
+    expect(labels.get(s.s3.id)).toBeUndefined();
+  });
+
+  it("links predecessors accurately across a 1,500-save history", () => {
+    const total = 1500;
+    const allSaves: SessionSave[] = [];
+    for (let i = 0; i < total; i++) {
+      allSaves.push(save(`bulk-${i}`, i, String(100 + (i % 40))));
+    }
+    const allCommits: SessionCommit[] = [];
+    let parent: SessionCommit | null = null;
+    for (let i = 0; i < 500; i++) {
+      const covered = allSaves.slice(i * 3, i * 3 + 3);
+      const next = commit(`c-${i}`, covered, parent);
+      allCommits.push(next);
+      parent = next;
+    }
+    allCommits.reverse();
+
+    const built = buildCommits({
+      commits: allCommits,
+      saves: [...allSaves].reverse(),
+    });
+    expect(built).toHaveLength(500);
+    expect(built[0]!.baselineSaveId).toBe(allSaves[total - 4]!.id);
+    expect(built[0]!.saves.map((entry) => entry.previousId)).toEqual([
+      allSaves[total - 2]!.id,
+      allSaves[total - 3]!.id,
+      allSaves[total - 4]!.id,
+    ]);
+    expect(built.at(-1)!.baselineSaveId).toBeNull();
+    expect(built.at(-1)!.saves.at(-1)!.previousId).toBeNull();
   });
 });

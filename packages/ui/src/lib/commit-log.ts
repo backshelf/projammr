@@ -235,14 +235,18 @@ function byBranch(saves: Iterable<KnownSave>): Map<number, KnownSave[]> {
   return groups;
 }
 
-/** The save before `save` on its branch, when `branches` holds it. */
-function previousOn(
-  branches: ReadonlyMap<number, readonly KnownSave[]>,
-  save: KnownSave
-): KnownSave | undefined {
-  const group = branches.get(save.branchId ?? 0) ?? [];
-  const at = group.findIndex((candidate) => candidate.id === save.id);
-  return at > 0 ? group[at - 1] : undefined;
+/** Maps each save id to the save immediately preceding it on the same branch (oldest first). */
+export function previousBySaveId(
+  saves: Iterable<KnownSave>
+): Map<number, KnownSave> {
+  const groups = byBranch(saves);
+  const previous = new Map<number, KnownSave>();
+  for (const group of groups.values()) {
+    for (let i = 1; i < group.length; i++) {
+      previous.set(group[i]!.id, group[i - 1]!);
+    }
+  }
+  return previous;
 }
 
 /** A save as a log row draws it, worded against the save before it. */
@@ -258,11 +262,33 @@ function toLogSave(
     machineName: save.machineName,
     source: save.source,
     contentState: save.contentState,
-    previousId: previous?.id ?? null,
-    chips: save.meta
-      ? diffSaves(previous?.meta ?? null, save.meta, capabilities, format)
-      : [],
+    previousId:
+      save.previousId !== undefined ? save.previousId : (previous?.id ?? null),
+    chips:
+      save.chips !== undefined
+        ? save.chips
+        : save.meta
+          ? diffSaves(previous?.meta ?? null, save.meta, capabilities, format)
+          : [],
   };
+}
+
+/** Maps each commit's own save id to its message and branch without computing diffs. */
+export function commitLabelsBySaveId(
+  commits: readonly SessionCommit[]
+): Map<number, { message: string; branch: string }> {
+  const bySave = new Map<number, { message: string; branch: string }>();
+  for (const commit of commits) {
+    if (commit.saves.length === 0) continue;
+    const covered = [...commit.saves].sort(byTime);
+    const own =
+      covered.findLast((save) => save.hash === commit.saveHash) ??
+      covered.at(-1);
+    if (own) {
+      bySave.set(own.id, { message: commit.message, branch: commit.branch });
+    }
+  }
+  return bySave;
 }
 
 /**
@@ -308,7 +334,18 @@ export function buildCommits({
   capabilities?: readonly string[];
   format?: Formatters;
 }): LogCommit[] {
-  const branches = byBranch(knownSaves(saves, commits));
+  const needsBaselineLookup = commits.some(
+    (commit) =>
+      commit.chips === undefined ||
+      commit.chipsKnown === undefined ||
+      commit.baselineSaveId === undefined ||
+      commit.saves.some(
+        (save) => save.chips === undefined || save.previousId === undefined
+      )
+  );
+  const previousMap = needsBaselineLookup
+    ? previousBySaveId(knownSaves(saves, commits))
+    : undefined;
 
   return commits.flatMap((commit): LogCommit[] => {
     const covered = [...commit.saves].sort(byTime);
@@ -319,8 +356,25 @@ export function buildCommits({
     // A commit covers at least its own save; one answered without any has no
     // save to place or compare, so it has no row.
     if (!first || !own) return [];
-    const baseline = previousOn(branches, first);
-    const chipsKnown = baseline != null || commit.parentHash == null;
+
+    const hasPrecomputedCommit =
+      commit.chips !== undefined &&
+      commit.chipsKnown !== undefined &&
+      commit.baselineSaveId !== undefined;
+    const baseline = hasPrecomputedCommit
+      ? undefined
+      : previousMap?.get(first.id);
+    const baselineSaveId = hasPrecomputedCommit
+      ? commit.baselineSaveId!
+      : (baseline?.id ?? null);
+    const chipsKnown = hasPrecomputedCommit
+      ? commit.chipsKnown!
+      : baseline != null || commit.parentHash == null;
+    const chips = hasPrecomputedCommit
+      ? commit.chips!
+      : own.meta && chipsKnown
+        ? diffSaves(baseline?.meta ?? null, own.meta, capabilities, format)
+        : [];
 
     return [
       {
@@ -334,15 +388,12 @@ export function buildCommits({
         machineName: commit.machineName,
         authorName: commit.authorName,
         saveId: own.id,
-        baselineSaveId: baseline?.id ?? null,
-        chips:
-          own.meta && chipsKnown
-            ? diffSaves(baseline?.meta ?? null, own.meta, capabilities, format)
-            : [],
+        baselineSaveId,
+        chips,
         chipsKnown,
         saves: covered
           .map((save) =>
-            toLogSave(save, previousOn(branches, save), capabilities, format)
+            toLogSave(save, previousMap?.get(save.id), capabilities, format)
           )
           .reverse(),
         samplesReferenced: commit.samplesReferenced,
@@ -380,26 +431,31 @@ export function uncommittedSaves({
     (save) => save.hash === newest.saveHash
   );
   const targetBranchId = branchId ?? ownNewest?.branchId ?? null;
-  const branches = byBranch(knownSaves(saves, commits));
+  const filtered = saves.filter((save) => {
+    if (covered.has(save.id)) return false;
+    if (
+      branchId != null &&
+      save.branchId != null &&
+      save.branchId !== branchId
+    ) {
+      return false;
+    }
+    if (ownNewest == null) return true;
+    return (
+      (save.branchId == null || save.branchId === targetBranchId) &&
+      byTime(save, ownNewest) > 0
+    );
+  });
+  const needsPreviousLookup = filtered.some(
+    (save) => save.chips === undefined || save.previousId === undefined
+  );
+  const previousMap = needsPreviousLookup
+    ? previousBySaveId(knownSaves(saves, commits))
+    : undefined;
 
-  return saves
-    .filter((save) => {
-      if (covered.has(save.id)) return false;
-      if (
-        branchId != null &&
-        save.branchId != null &&
-        save.branchId !== branchId
-      ) {
-        return false;
-      }
-      if (ownNewest == null) return true;
-      return (
-        (save.branchId == null || save.branchId === targetBranchId) &&
-        byTime(save, ownNewest) > 0
-      );
-    })
+  return filtered
     .map((save) =>
-      toLogSave(save, previousOn(branches, save), capabilities, format)
+      toLogSave(save, previousMap?.get(save.id), capabilities, format)
     )
     .sort((a, b) => byTime(b, a));
 }

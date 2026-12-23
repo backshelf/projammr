@@ -408,6 +408,10 @@ export type SessionSave =
 export type SessionCommit =
   operations["getApiSessionsByIdCommits"]["responses"][200]["content"]["application/json"][number];
 
+/** Structured summary diff between two states of a session (`GET /api/sessions/{id}/diff`). */
+export type SessionSaveDiff =
+  operations["getApiSessionsByIdDiff"]["responses"][200]["content"]["application/json"];
+
 /** The DAW-derived fields a save records: what the file looked like at one save. */
 export type SaveMeta = NonNullable<SessionSave["meta"]>;
 
