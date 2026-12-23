@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
 import { SETTINGS } from "@workspace/settings";
 import { DEFAULT_LAB, type EqBand } from "@/lib/dsp/lab-settings";
 import { LabEqControl } from "./lab-eq";
@@ -95,5 +96,29 @@ describe("LabEqControl", () => {
         value: originalWidth,
       });
     }
+  });
+
+  it("renders both desktop bands (hidden md:block) and mobile disclosure (md:hidden) in SSR HTML", () => {
+    const html = renderToStaticMarkup(
+      <LabEqControl
+        definition={definition}
+        value={{ ...DEFAULT_LAB.rack.eq, on: true }}
+        onChange={mock()}
+        disabled={false}
+        id="lab-eq"
+      />
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+
+    const desktopBands = doc.querySelector(".hidden.md\\:block");
+    expect(
+      desktopBands?.querySelectorAll('input[type="number"]').length
+    ).toBeGreaterThan(0);
+
+    const mobileDisclosure = doc.querySelector(".md\\:hidden");
+    expect(mobileDisclosure?.textContent).toContain("Bands (8)");
+    expect(
+      mobileDisclosure?.querySelectorAll('input[type="number"]')
+    ).toHaveLength(0);
   });
 });

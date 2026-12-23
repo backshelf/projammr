@@ -73,7 +73,7 @@ export function CollapsibleGroup({
             </SidebarGroupLabel>
           )}
           <CollapsibleTrigger
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-faint motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring/30 focus-visible:outline-hidden"
+            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-faint motion-ink hover:text-ink focus-visible:focus-ring"
             aria-label={open ? `Collapse ${label}` : `Expand ${label}`}
           >
             <CollapsibleChevron />
@@ -95,7 +95,7 @@ export function CollapsibleGroup({
                   href={hrefNew}
                   aria-label={newLabel}
                   className={cn(
-                    "flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring/30 focus-visible:outline-hidden",
+                    "flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring",
                     !hint && "ml-auto"
                   )}
                 >

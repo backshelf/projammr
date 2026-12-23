@@ -76,7 +76,7 @@ export function PromptLine({
   return (
     <div
       ref={rootRef}
-      className="relative flex h-full flex-1 items-center gap-2"
+      className="relative flex h-full flex-1 items-center gap-2 rounded-sm px-1.5 focus-within:focus-ring-inset"
     >
       {offered && (
         <ul
@@ -136,7 +136,7 @@ export function PromptLine({
           setActive(0);
         }}
         placeholder={placeholder}
-        className="h-full min-w-0 flex-1 bg-transparent font-mono text-small text-ink outline-none placeholder:text-ink-faint"
+        className="h-full min-w-0 flex-1 bg-transparent font-mono text-small text-ink outline-none placeholder:text-ink-faint coarse:text-base"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();

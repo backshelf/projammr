@@ -90,22 +90,32 @@ export const subtractUsage = (
 ): Promise<void> => moveUsage(tx, scopes, -Math.max(0, Math.round(bytes)));
 
 /**
- * Records the bytes a freshly written image variant takes: on the image, so
- * the counters stay derivable from rows, and on the scopes the image belongs
- * to. Keyed by the original's stored key, which is what the resizer knows.
+ * Records the bytes a freshly written image variant takes: on the owning image
+ * or raster image asset row, so the counters stay derivable from rows, and on
+ * the scopes it belongs to. Keyed by the original's stored key, which is what
+ * the resizer knows.
  */
 export async function addVariantUsage(
-  imageKey: string,
+  storedKey: string,
   bytes: number
 ): Promise<void> {
   if (bytes <= 0) return;
 
   await db.execute(sql`
-    with owner as (
+    with image_owner as (
       update images
         set variant_bytes = variant_bytes + ${bytes}
-        where image_path = ${imageKey}
+        where image_path = ${storedKey}
         returning project_id, created_by_user
+    ), asset_owner as (
+      update assets
+        set variant_bytes = variant_bytes + ${bytes}
+        where asset_path = ${storedKey}
+        returning project_id, created_by_user
+    ), owner as (
+      select project_id, created_by_user from image_owner
+      union all
+      select project_id, created_by_user from asset_owner
     ), scopes as (
       select 'project'::storage_scope as scope_kind, project_id::text as scope_id
         from owner where project_id is not null
@@ -172,23 +182,40 @@ export async function reportFor(scope: UsageScope): Promise<StorageReport> {
   };
 }
 
+/** A capped scope's limit and baseline usage, loaded once for a batch. */
+export type ScopeBudget = {
+  scope: UsageScope;
+  limit: number;
+  used: number;
+};
+
 /**
- * Refuses `bytes` more storage in any scope that would pass its cap. The
- * message names the scope a person can do something about, and the body
- * carries the two numbers so a client can say which limit was hit and how
- * much room is left. `pending` is what the caller has already taken in a scope
- * and not yet counted, which the scope's counter does not show.
+ * Loads the storage cap and baseline usage once per capped scope so a batch
+ * can evaluate every item in memory without per-item database queries.
  */
-export async function assertStorageAllows(
-  scopes: UsageScope[],
-  bytes: number,
-  pending: (scope: UsageScope) => number = () => 0
-): Promise<void> {
+export async function loadScopeBudgets(
+  scopes: UsageScope[]
+): Promise<ScopeBudget[]> {
+  const budgets: ScopeBudget[] = [];
   for (const scope of scopes) {
     const limit = await limitFor(scope);
     if (limit == null) continue;
+    budgets.push({ scope, limit, used: await usageFor(scope) });
+  }
+  return budgets;
+}
 
-    const used = (await usageFor(scope)) + pending(scope);
+/**
+ * Checks `bytes` against preloaded {@link ScopeBudget}s, throwing the 413
+ * `storage_limit` error for the first scope that would pass its cap.
+ */
+function assertBudgetsAllow(
+  budgets: readonly ScopeBudget[],
+  bytes: number,
+  pending: (scope: UsageScope) => number
+): void {
+  for (const { scope, limit, used: baseline } of budgets) {
+    const used = baseline + pending(scope);
     if (used + bytes <= limit) continue;
 
     throw new ApiError(413, {
@@ -204,6 +231,28 @@ export async function assertStorageAllows(
       },
     });
   }
+}
+
+/**
+ * Refuses `bytes` more storage in any scope that would pass its cap. The
+ * message names the scope a person can do something about, and the body
+ * carries the two numbers so a client can say which limit was hit and how
+ * much room is left. `pending` is what the caller has already taken in a scope
+ * and not yet counted, which the scope's counter does not show. Pass
+ * `budgets` from {@link loadScopeBudgets} to check a batch without re-reading
+ * limits and counters per item.
+ */
+export async function assertStorageAllows(
+  scopes: UsageScope[],
+  bytes: number,
+  pending: (scope: UsageScope) => number = () => 0,
+  budgets?: readonly ScopeBudget[]
+): Promise<void> {
+  assertBudgetsAllow(
+    budgets ?? (await loadScopeBudgets(scopes)),
+    bytes,
+    pending
+  );
 }
 
 /**
@@ -284,7 +333,7 @@ function projectUsageSql(projectIds?: readonly number[]): SQL {
   return sql`
     select 'project'::storage_scope as scope_kind,
            p.id::text as scope_id,
-           coalesce((select sum(a.size) from assets a where a.project_id = p.id), 0)
+           coalesce((select sum(a.size + a.variant_bytes) from assets a where a.project_id = p.id), 0)
          + coalesce((select sum(i.size + i.variant_bytes) from images i where i.project_id = p.id), 0)
          + coalesce((select sum(ta.spectrogram_bytes)
                        from track_audios ta
@@ -307,7 +356,7 @@ function userUsageSql(userIds?: readonly string[]): SQL {
   return sql`
     select 'user'::storage_scope as scope_kind,
            u.id as scope_id,
-           coalesce((select sum(a.size) from assets a where a.created_by_user = u.id), 0)
+           coalesce((select sum(a.size + a.variant_bytes) from assets a where a.created_by_user = u.id), 0)
          + coalesce((select sum(i.size + i.variant_bytes) from images i where i.created_by_user = u.id), 0)
          + ${userRepoBytes(sql`u.id`)} as bytes
       from users u

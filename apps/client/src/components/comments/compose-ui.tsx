@@ -15,9 +15,10 @@ export function Compose({ className, ...props }: ComponentProps<"div">) {
 export function ComposeField({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
+      data-slot="compose-field"
       className={cn(
         "min-w-0 flex-1 rounded-md border border-rule-strong bg-paper px-2.5 py-2",
-        "focus-within:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
+        "focus-within:border-ring focus-within:focus-ring",
         className
       )}
       {...props}
@@ -32,9 +33,9 @@ export function ComposeInput({
   return (
     <textarea
       className={cn(
-        "min-h-9 w-full resize-none border-none bg-transparent",
+        "min-h-9 w-full resize-none rounded-sm border-none bg-transparent",
         // Lead is the 16px step: below it iOS zooms a focused field.
-        "text-lead text-ink placeholder:text-ink-faint focus:outline-none md:text-small/[1.6]",
+        "text-lead text-ink placeholder:text-ink-faint focus-visible:focus-ring in-data-[slot=compose-field]:focus-visible:shadow-none in-data-[slot=compose-field]:focus-visible:outline-none md:text-small/[1.6]",
         className
       )}
       {...props}
@@ -78,6 +79,27 @@ export function Stamp({ className, ...props }: ComponentProps<"button">) {
         "bg-[color-mix(in_oklab,var(--art)_14%,transparent)]",
         "hover:bg-[color-mix(in_oklab,var(--art)_24%,transparent)]",
         "coarse:after:absolute coarse:after:-inset-x-1.5 coarse:after:-inset-y-3.5 coarse:after:content-['']",
+        className
+      )}
+      {...props}
+    />
+  );
+}
+
+/** Inline hairline pill for re-stamping a comment draft to the live playhead. */
+export function StampRefresh({
+  className,
+  ...props
+}: ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        STAMP_SHAPE,
+        "cursor-pointer border border-solid border-rule-strong bg-transparent text-ink-soft transition-colors",
+        "hover:bg-paper-sunk hover:text-ink",
+        "focus-visible:focus-ring",
+        "coarse:min-h-11 coarse:px-2.5",
         className
       )}
       {...props}

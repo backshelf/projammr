@@ -10,6 +10,7 @@ import {
   signedIn,
   teardown,
 } from "../test-support";
+import { BranchPicker } from "./branch-picker";
 import { MergeActions } from "./merge-actions";
 
 afterEach(teardown);
@@ -64,6 +65,10 @@ describe("MergeActions", () => {
     );
 
     const mergeBtn = screen.getByRole("button", { name: "Merge" });
+    const rebaseBtn = screen.getByRole("button", { name: "Rebase" });
+    expect(mergeBtn.className).toContain("min-h-6");
+    expect(rebaseBtn.className).toContain("min-h-6");
+    expect(mergeBtn.parentElement?.className).toContain("gap-1");
     fireEvent.keyDown(mergeBtn, { key: "ArrowDown" });
 
     const mergeList = await screen.findByRole("listbox", {
@@ -72,8 +77,15 @@ describe("MergeActions", () => {
     const mergeOptions = within(mergeList).getAllByRole("option");
     expect(mergeOptions.map((opt) => opt.textContent)).toEqual([
       "alt-mix",
-      "dub-mix",
+      "dub-mixUncommitted changes",
     ]);
+    const dubDot = mergeOptions[1]!.querySelector(
+      '[title="Uncommitted changes"]'
+    );
+    expect(dubDot?.getAttribute("aria-hidden")).toBe("true");
+    expect(
+      within(mergeOptions[1]!).getByText("Uncommitted changes").className
+    ).toContain("sr-only");
 
     // ArrowDown moves to dub-mix, Enter runs start_merge and closes popover.
     fireEvent.keyDown(mergeList, { key: "ArrowDown" });
@@ -134,5 +146,30 @@ describe("MergeActions", () => {
     expect(
       await screen.findByText("Commit your changes on main first.")
     ).toBeTruthy();
+  });
+
+  test("BranchPicker exposes sr-only text alternative for uncommitted changes dots", async () => {
+    mockApp(signedIn({ live: false }));
+    renderScreen(
+      <BranchPicker
+        open={open}
+        branches={twoBranches}
+        live={false}
+        hasArtwork={false}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Branch main" }));
+    const listbox = await screen.findByRole("listbox", { name: "Branches" });
+    const options = within(listbox).getAllByRole("option");
+    const dubOption = options.find((opt) =>
+      opt.textContent?.includes("dub-mix")
+    );
+    expect(dubOption).toBeTruthy();
+    const dot = dubOption!.querySelector('[title="Uncommitted changes"]');
+    expect(dot?.getAttribute("aria-hidden")).toBe("true");
+    expect(
+      within(dubOption!).getByText("Uncommitted changes").className
+    ).toContain("sr-only");
   });
 });

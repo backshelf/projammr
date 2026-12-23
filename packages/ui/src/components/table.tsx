@@ -1,6 +1,5 @@
 "use client";
 
-import { cssUrl } from "@workspace/ui/lib/art";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
@@ -80,10 +79,30 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   );
 }
 
-function TableHead({ className, ...props }: React.ComponentProps<"th">) {
+type TableSortDirection = "asc" | "desc" | false;
+
+function ariaSortFor(
+  sort: TableSortDirection | undefined
+): React.AriaAttributes["aria-sort"] {
+  if (sort === "asc") return "ascending";
+  if (sort === "desc") return "descending";
+  if (sort === false) return "none";
+  return undefined;
+}
+
+function TableHead({
+  className,
+  sort,
+  "aria-sort": ariaSort,
+  ...props
+}: React.ComponentProps<"th"> & {
+  /** Sort direction for sortable columns; maps to `aria-sort`. Omit on unsortable columns. */
+  sort?: TableSortDirection;
+}) {
   return (
     <th
       data-slot="table-head"
+      aria-sort={ariaSort ?? ariaSortFor(sort)}
       className={cn(
         "h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
         className
@@ -173,11 +192,7 @@ function TableScroll({
       role={role}
       aria-label={defaultLabel}
       tabIndex={tabIndex}
-      className={cn(
-        entityTable,
-        "focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-hidden",
-        className
-      )}
+      className={cn(entityTable, "focus-visible:focus-ring", className)}
       {...props}
     />
   );
@@ -221,21 +236,24 @@ function TrackCell({
   wrapThumb?: (thumb: React.ReactElement) => React.ReactNode;
   children: React.ReactNode;
 }) {
-  const thumb = (
-    <span
+  const thumbClass = cn(
+    "shrink-0 bg-paper-sunk",
+    size === "xl" && "size-11 rounded-sm",
+    size === "lg" && "size-8 rounded-sm",
+    size === "sm" && "size-7 rounded-[3px]"
+  );
+
+  const thumb = image ? (
+    <img
+      src={image}
+      alt=""
       aria-hidden
-      className={cn(
-        "shrink-0 bg-paper-sunk bg-[image:var(--thumb,none)] bg-cover bg-center",
-        size === "xl" && "size-11 rounded-sm",
-        size === "lg" && "size-8 rounded-sm",
-        size === "sm" && "size-7 rounded-[3px]"
-      )}
-      style={
-        image
-          ? ({ "--thumb": cssUrl(image) } as React.CSSProperties)
-          : undefined
-      }
+      loading="lazy"
+      decoding="async"
+      className={cn(thumbClass, "block object-cover")}
     />
+  ) : (
+    <span aria-hidden className={thumbClass} />
   );
 
   return (
@@ -307,6 +325,7 @@ function Meter({
   showValue = false,
   className,
   barClassName,
+  "aria-label": ariaLabel,
   ...props
 }: Omit<React.ComponentProps<"div">, "children"> & {
   value: number;
@@ -315,9 +334,12 @@ function Meter({
   barClassName?: string;
 }) {
   const pct = Math.max(0, Math.min(100, value));
+  const defaultLabel =
+    ariaLabel ?? (props["aria-labelledby"] ? undefined : "Progress");
   const bar = (
     <div
       role="progressbar"
+      aria-label={defaultLabel}
       aria-valuenow={pct}
       aria-valuemin={0}
       aria-valuemax={100}

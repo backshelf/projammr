@@ -183,6 +183,7 @@ export function WorkHeatmap({
           >
             <SelectTrigger
               size="sm"
+              aria-label="Filter by collection"
               className="w-36 phone:w-auto phone:min-w-[6.5rem] phone:flex-1"
             >
               <SelectValue placeholder="Collection" />
@@ -204,6 +205,7 @@ export function WorkHeatmap({
           >
             <SelectTrigger
               size="sm"
+              aria-label="Filter by label"
               className="w-32 phone:w-auto phone:min-w-[6.5rem] phone:flex-1"
             >
               <SelectValue placeholder="Label" />
@@ -225,6 +227,7 @@ export function WorkHeatmap({
           >
             <SelectTrigger
               size="sm"
+              aria-label="Filter by DAW"
               className="w-32 phone:w-auto phone:min-w-[6.5rem] phone:flex-1"
             >
               <SelectValue placeholder="DAW" />

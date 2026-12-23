@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight } from "@backshelf/icons";
 const chevronLinkClasses =
   // Visual box stays compact (`size-6`) so the eyebrow never inflates to 44px
   // tall; on touch pointers the `::after` halo expands the tap target to 44px.
-  "motion-ink relative inline-flex size-5 items-center justify-center rounded-sm text-ink-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 coarse:size-6 coarse:after:absolute coarse:after:-inset-2.5";
+  "motion-ink relative inline-flex size-5 items-center justify-center rounded-sm text-ink-soft hover:text-ink focus-visible:focus-ring coarse:size-6 coarse:after:absolute coarse:after:-inset-2.5";
 
 function ChevronLink({
   direction,

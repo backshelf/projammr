@@ -1,4 +1,5 @@
 import { DesktopNoteIndex } from "@/components/notebook/DesktopNoteIndex";
+import { redirectIfUnauthorized } from "@/lib/loaded";
 import { cachedMyNotes } from "@/lib/server-data";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { Metadata } from "next";
@@ -14,7 +15,12 @@ export const metadata: Metadata = {
  */
 export default async function Page() {
   const result = await cachedMyNotes();
-  const notes = isActionError(result) ? [] : result;
+  if (isActionError(result)) {
+    redirectIfUnauthorized(result);
+    return <DesktopNoteIndex latestNoteId={null} loadError={result.error} />;
+  }
+
+  const notes = result;
   const latest =
     notes.length === 0
       ? null

@@ -142,15 +142,15 @@ export function Heatmap({
   // is fixed-width by nature — there is nothing to reflow. The outer box takes
   // the column's width and scrolls the grid inside it, so the last weeks stay
   // reachable instead of painting outside the content edge. Interactive cells
-  // scale up on coarse pointers via `--hm-cell` / `--hm-gap` so month headers,
-  // weekday labels and day buttons stay aligned.
+  // use 24px boxes with 4px gaps via `--hm-cell` / `--hm-gap` so month headers,
+  // weekday labels and day buttons stay aligned without overlapping targets.
   return (
     <div
       ref={scrollRef}
       data-slot="heatmap-scroll"
       className={cn(
         "max-w-full overflow-x-auto [--hm-cell:11px] [--hm-gap:3px]",
-        onSelectDay && "coarse:[--hm-cell:24px] coarse:[--hm-gap:4px]"
+        onSelectDay && "[--hm-cell:24px] [--hm-gap:4px]"
       )}
     >
       <div className="inline-flex flex-col gap-1">

@@ -207,7 +207,7 @@ describe("AppAttachment", () => {
     ).toBeNull();
   });
 
-  it("renders image thumbnails case-insensitively across png, jpg, jpeg, webp, gif, and avif", () => {
+  it("renders 256px image thumbnails case-insensitively across png, jpg, jpeg, webp, gif, and avif", () => {
     for (const name of [
       "cover.JPEG",
       "poster.webp",
@@ -221,7 +221,11 @@ describe("AppAttachment", () => {
         type: "image/jpeg",
         assetPath: `./static/assets/${name}`,
       });
-      expect(container.querySelector("img")).not.toBeNull();
+      const img = container.querySelector("img");
+      expect(img).not.toBeNull();
+      expect(img?.getAttribute("src")).toBe(`/media/assets/${name}?w=256`);
+      expect(img?.getAttribute("width")).toBe("40");
+      expect(img?.getAttribute("height")).toBe("40");
       unmount();
     }
   });

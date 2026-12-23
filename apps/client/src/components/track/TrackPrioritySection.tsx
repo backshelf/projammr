@@ -12,7 +12,7 @@ import {
   ResponsivePickerList,
   ResponsivePickerTrigger,
 } from "@workspace/ui/components/responsive-picker";
-import { useState } from "react";
+import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 import { isActionError } from "@workspace/api/lib/action-result";
 
@@ -33,27 +33,32 @@ export function TrackPrioritySection({
 }) {
   const canEdit = useProjectRole()?.can?.("editor") ?? true;
   const mutate = useMutate();
-  const [saving, setSaving] = useState(false);
+  const [optimisticLevel, setOptimisticLevel] = useOptimistic(level);
+  const [pending, startTransition] = useTransition();
 
   if (!canEdit) {
     return (
       <div className="flex items-center py-0.5">
-        <PriorityBadge level={level} />
+        <PriorityBadge level={optimisticLevel} />
       </div>
     );
   }
 
-  async function onSelect(picked: PriorityLevel) {
-    if (picked.id === level.id) return;
-    setSaving(true);
-    const result = await mutate(
-      patchEntityFields("track", trackId, { priorityId: picked.id })
-    );
-    setSaving(false);
-    if (isActionError(result)) {
-      toast.error(`Failed to update priority: ${result.error}`);
-      return;
-    }
+  function onSelect(picked: PriorityLevel) {
+    if (picked.id === optimisticLevel.id) return;
+    startTransition(async () => {
+      setOptimisticLevel(picked);
+      try {
+        const result = await mutate(
+          patchEntityFields("track", trackId, { priorityId: picked.id })
+        );
+        if (isActionError(result)) {
+          toast.error(`Failed to update priority: ${result.error}`);
+        }
+      } catch {
+        toast.error("Failed to update priority");
+      }
+    });
   }
 
   return (
@@ -61,10 +66,10 @@ export function TrackPrioritySection({
       <ResponsivePickerTrigger asChild>
         <button
           type="button"
-          disabled={saving}
-          className="-mx-1 flex w-full items-center rounded-md px-1 py-0.5 motion-ink hover:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden disabled:opacity-50 coarse:min-h-11"
+          data-pending={pending ? "" : undefined}
+          className="-mx-1 flex w-full items-center rounded-md px-1 py-0.5 motion-ink hover:bg-ink/4 focus-visible:focus-ring coarse:min-h-11"
         >
-          <PriorityBadge level={level} />
+          <PriorityBadge level={optimisticLevel} />
         </button>
       </ResponsivePickerTrigger>
       <ResponsivePickerContent
@@ -76,8 +81,8 @@ export function TrackPrioritySection({
           {levels.map((option) => (
             <ResponsivePickerItem
               key={option.id}
-              selected={option.id === level.id}
-              onSelect={() => void onSelect(option)}
+              selected={option.id === optimisticLevel.id}
+              onSelect={() => onSelect(option)}
             >
               <PriorityBadge level={option} />
             </ResponsivePickerItem>

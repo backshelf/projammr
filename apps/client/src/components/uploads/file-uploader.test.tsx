@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
@@ -165,5 +171,85 @@ describe("FileUploader attach", () => {
       expect(view.container.querySelector("[data-state=error]")).not.toBeNull()
     );
     expect(attachAssetTo).not.toHaveBeenCalled();
+  });
+
+  it("exposes a file-specific accessible name on the upload progress Meter", async () => {
+    let resolveUpload!: (value: { id: number; name: string }) => void;
+    uploadAsset.mockImplementation(
+      (
+        _file: File,
+        _projectId: number,
+        onProgress?: (fraction: number) => void
+      ) => {
+        onProgress?.(0.45);
+        return new Promise((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+    );
+
+    const view = await drop({});
+    const meter = await waitFor(() =>
+      view.getByRole("progressbar", { name: "Uploading take.wav" })
+    );
+    expect(meter.getAttribute("aria-valuenow")).toBe("45");
+
+    resolveUpload({ id: 5, name: "take.wav" });
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps a persistent polite live region and announces phase changes without percentage ticks", async () => {
+    let reportProgress!: (fraction: number) => void;
+    let resolveUpload!: (value: unknown) => void;
+    uploadAsset.mockImplementation(
+      (
+        _file: File,
+        _projectId: number,
+        onProgress?: (fraction: number) => void
+      ) => {
+        reportProgress = onProgress!;
+        return new Promise((resolve) => {
+          resolveUpload = resolve;
+        });
+      }
+    );
+
+    const view = render(
+      <MotionProvider>
+        <FileUploader />
+      </MotionProvider>
+    );
+
+    const status = view.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("");
+
+    const input =
+      view.container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const file = new File(["x"], "take.wav", { type: "audio/wav" });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => expect(status.textContent).toBe("Uploading take.wav"));
+
+    act(() => {
+      reportProgress(0.25);
+      reportProgress(0.75);
+    });
+    expect(status.textContent).toBe("Uploading take.wav");
+
+    await act(async () => {
+      resolveUpload({ id: 5, name: "take.wav" });
+    });
+    await waitFor(() => expect(status.textContent).toBe("Uploaded take.wav"));
+    expect(view.getByRole("status")).toBe(status);
+  });
+
+  it("announces upload failures in the persistent live region", async () => {
+    uploadAsset.mockResolvedValue({ error: "too big" });
+    const view = await drop({ attachTo: "project", parentId: 3 });
+    const status = view.getByRole("status");
+    await waitFor(() =>
+      expect(status.textContent).toBe("take.wav: Upload failed")
+    );
   });
 });

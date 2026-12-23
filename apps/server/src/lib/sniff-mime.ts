@@ -53,6 +53,14 @@ function normalizeMime(raw: string): string {
 }
 
 /**
+ * Whether `type` is an allowlisted raster image MIME type (excluding SVG and
+ * other scriptable markup).
+ */
+export function isSafeInlineImageMime(type: string): boolean {
+  return SAFE_INLINE_IMAGE_MIMES.has(normalizeMime(type));
+}
+
+/**
  * Whether `type` is safe to serve inline on the API origin. Only allowlisted
  * raster image types and `audio/*` pass; SVG, HTML, XML and unknown types are
  * always served as `application/octet-stream` attachments.

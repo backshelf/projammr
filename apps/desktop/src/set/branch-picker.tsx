@@ -312,7 +312,7 @@ export function BranchPicker({
                 aria-activedescendant={activeOptionId}
                 tabIndex={0}
                 onKeyDown={onListKeyDown}
-                className="flex max-h-48 flex-col gap-0.5 overflow-y-auto outline-none"
+                className="group/list flex max-h-48 flex-col gap-0.5 overflow-y-auto rounded-sm outline-none focus-visible:focus-ring-inset"
               >
                 {items.map((branch, index) => {
                   const isCurrent = branch.name === currentBranch;
@@ -329,6 +329,7 @@ export function BranchPicker({
                       className={cn(
                         "flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-small text-ink select-none",
                         isActive && "bg-ink/7",
+                        "group-focus-visible/list:data-[active]:focus-ring-inset",
                         "hover:bg-ink/7"
                       )}
                     >
@@ -341,10 +342,14 @@ export function BranchPicker({
                         <span className="truncate">{branch.name}</span>
                       </span>
                       {branch.workingChanged && (
-                        <span
-                          className="size-1.5 shrink-0 rounded-full bg-art"
-                          title="Uncommitted changes"
-                        />
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 shrink-0 rounded-full bg-art"
+                            title="Uncommitted changes"
+                          />
+                          <span className="sr-only">Uncommitted changes</span>
+                        </>
                       )}
                     </div>
                   );

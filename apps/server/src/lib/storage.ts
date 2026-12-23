@@ -3,6 +3,7 @@ import { S3StorageBackend } from "./storage/s3.js";
 import {
   type ByteRange,
   parseStorageConfig,
+  runWithConcurrency,
   STORAGE_DIR,
   type StorageBackend,
   type StorageConfig,
@@ -209,6 +210,24 @@ export async function storeObjects(files: ObjectFile[]): Promise<void> {
   await storageBackend().putObjects(keyed);
 }
 
+/** Concurrency cap for batch storage deletes, matching batch object writes. */
+const STORAGE_DELETE_CONCURRENCY = 16;
+
 /** Removes the stored file a row's key names, tolerating one that is already gone. */
 export const removeStoredFile = (key: string): Promise<boolean> =>
   storageBackend().remove(key);
+
+/**
+ * Removes stored keys with bounded concurrency, returning a per-key boolean
+ * success result in the same order as `keys`.
+ */
+export async function removeStoredFiles(
+  keys: readonly string[],
+  concurrency = STORAGE_DELETE_CONCURRENCY
+): Promise<boolean[]> {
+  const results = new Array<boolean>(keys.length);
+  await runWithConcurrency(keys, concurrency, async (key, index) => {
+    results[index] = await removeStoredFile(key);
+  });
+  return results;
+}

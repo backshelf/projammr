@@ -53,6 +53,7 @@ import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { cachedFormatters } from "@/lib/formatters";
 import { cachedPolicies } from "@/lib/policies/server";
 import { PageSections } from "@/components/layout/PageSections";
+import { CommentSectionFallback } from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { dawCanReport, structureEmptyLabel } from "@/lib/daw";
 import {
@@ -69,7 +70,8 @@ import {
   withBranchHref,
 } from "@workspace/ui/lib/commit-log";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { loaded, loadedInProject } from "@/lib/loaded";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
+import { loaded, loadedInProject, redirectIfUnauthorized } from "@/lib/loaded";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
 import { LinkToDialog } from "@/components/product-linking/LinkToDialog";
 import { Button } from "@workspace/ui/components/button";
@@ -96,13 +98,53 @@ export default async function SessionPage({
   sessionId: number;
   searchParams?: RouteSearchParams;
 }) {
-  const sessionResult = await cachedSession(sessionId);
+  const standalone = searchParam(searchParams.standalone) === "1";
+  const requestedBranch = searchParam(searchParams.branch);
+  const requestedBranchName = requestedBranch?.trim() || null;
+
+  const sessionProm = cachedSession(sessionId);
+  const projectProm = cachedProject(projectId);
+  const collectionProm = collectionId
+    ? cachedCollection(collectionId)
+    : undefined;
+  const branchesProm = getSessionBranches(sessionId);
+  // Load enough saves with meta so viewing a non-current branch finds its latest and baseline saves.
+  const savesProm = getSessionSaves(sessionId, 100, { includeMeta: true });
+  // Online machines of this user: tracking ones can open in DAW; any online one can restore.
+  const presenceProm = getSessionPresence(sessionId);
+  // Started here so the reach counts load beside the session, not after it.
+  const samplesProm = getProjectSamples(projectId);
+  const formatProm = cachedFormatters(projectId);
+  const policiesProm = cachedPolicies(projectId);
+  const requestedCommitsProm = requestedBranchName
+    ? getSessionCommits(sessionId, {
+        branch: requestedBranchName,
+        limit: FIRST_COMMITS,
+        includeMeta: true,
+      })
+    : undefined;
+
+  // Attach no-op rejection handlers so early notFound() / redirect() exits
+  // never surface unhandled promise rejections from in-flight parallel reads.
+  for (const prom of [
+    projectProm,
+    collectionProm,
+    branchesProm,
+    savesProm,
+    presenceProm,
+    samplesProm,
+    formatProm,
+    policiesProm,
+    requestedCommitsProm,
+  ]) {
+    prom?.catch(() => {});
+  }
+
+  const sessionResult = await sessionProm;
   const session = loadedInProject(sessionResult, projectId, {
     collectionId,
     trackId,
   });
-  const standalone = searchParam(searchParams.standalone) === "1";
-  const requestedBranch = searchParam(searchParams.branch);
 
   if (session.trackId != null && !standalone) {
     const targetTrackHref = hrefFromParsedRoute(
@@ -125,23 +167,14 @@ export default async function SessionPage({
     requested: requestedBranch,
     currentBranchName: session.currentBranchName,
   });
-
-  const projectProm = cachedProject(projectId);
-  const collectionProm = collectionId
-    ? cachedCollection(collectionId)
-    : undefined;
-  const branchesProm = getSessionBranches(sessionId);
-  // Load enough saves so viewing a non-current branch finds its latest and baseline saves.
-  const savesProm = getSessionSaves(sessionId, 100);
-  const commitsProm = getSessionCommits(sessionId, {
-    branch: initialBranch,
-    limit: FIRST_COMMITS,
-  });
-  // Online machines of this user: tracking ones can open in DAW; any online one can restore.
-  const presenceProm = getSessionPresence(sessionId);
-
-  // Started here so the reach counts load beside the session, not after it.
-  const samplesProm = getProjectSamples(projectId);
+  const commitsProm =
+    requestedCommitsProm && initialBranch === requestedBranchName
+      ? requestedCommitsProm
+      : getSessionCommits(sessionId, {
+          branch: initialBranch,
+          limit: FIRST_COMMITS,
+          includeMeta: requestedBranch != null,
+        });
 
   const [
     projectResult,
@@ -161,14 +194,19 @@ export default async function SessionPage({
     commitsProm,
     presenceProm,
     samplesProm,
-    cachedFormatters(projectId),
-    cachedPolicies(projectId),
+    formatProm,
+    policiesProm,
   ]);
 
   const project = loaded(projectResult);
   const collection = collectionResult
     ? loadedInProject(collectionResult, projectId)
     : undefined;
+  if (isActionError(branchesResult)) redirectIfUnauthorized(branchesResult);
+  if (isActionError(savesResult)) redirectIfUnauthorized(savesResult);
+  const branchesError = isActionError(branchesResult)
+    ? branchesResult.error
+    : null;
   const branches = isActionError(branchesResult) ? [] : branchesResult;
   const saves = isActionError(savesResult) ? [] : savesResult;
   const activeBranchName = resolveBranchName({
@@ -184,8 +222,15 @@ export default async function SessionPage({
       ? await getSessionCommits(sessionId, {
           branch: activeBranchName,
           limit: FIRST_COMMITS,
+          includeMeta: true,
         })
       : initialCommitsResult;
+  if (isActionError(commitsResult)) redirectIfUnauthorized(commitsResult);
+  const historyError = isActionError(commitsResult)
+    ? commitsResult.error
+    : isActionError(savesResult)
+      ? savesResult.error
+      : null;
   const commits = isActionError(commitsResult) ? [] : commitsResult;
   const holder = holderOfSession(presenceResult);
   const restoreHolder = restoreHolderOfSession(presenceResult);
@@ -443,64 +488,76 @@ export default async function SessionPage({
                   />
                 </EmptySection>
               ),
-              history: (
-                <EmptySection
-                  label={"HISTORY"}
-                  empty={branchSaveCount === 0 && commits.length === 0}
-                  emptyLabel={"No saves yet"}
-                >
+              history:
+                historyError !== null ? (
                   <section>
-                    <SectionHead
-                      count={
-                        commits.length > 0 ? branchCommitCount : branchSaveCount
-                      }
-                      action={
-                        <AppLink
-                          href={historyHref}
-                          className="text-micro text-ink-soft hover:text-ink"
-                        >
-                          {commits.length > 0 && branchCommitCount > LOG_ROWS
-                            ? `All ${branchCommitCount} commits`
-                            : commits.length === 0 &&
-                                branchSaveCount > VISIBLE_SAVES
-                              ? `All ${branchSaveCount} saves`
-                              : "View full history"}
-                        </AppLink>
-                      }
-                    >
-                      HISTORY
-                    </SectionHead>
-                    {commits.length > 0 ? (
-                      <SessionCommitLog
-                        entries={foldLog(
-                          buildCommits({
-                            commits,
-                            saves: branchSaves,
-                            capabilities: session.dawCapabilities,
-                            format,
-                          }),
-                          false
-                        ).slice(0, LOG_ROWS)}
-                        uncommitted={uncommitted.slice(0, VISIBLE_SAVES)}
-                        historyHref={historyHref}
-                        canEdit={canEdit}
-                        restoreOn={restoreHolder?.name ?? null}
-                        retentionDays={session.history.contentRetentionDays}
-                        format={format}
-                      />
-                    ) : (
-                      <SessionSaveLog
-                        saves={uncommitted.slice(0, VISIBLE_SAVES)}
-                        historyHref={historyHref}
-                        retentionDays={session.history.contentRetentionDays}
-                        format={format}
-                      />
-                    )}
+                    <SectionHead>HISTORY</SectionHead>
+                    <ReadErrorState
+                      variant="compact"
+                      title="Couldn't load session history."
+                      detail="Your saves and commits are safe. Retry when your connection stabilizes."
+                    />
                   </section>
-                </EmptySection>
-              ),
+                ) : (
+                  <EmptySection
+                    label={"HISTORY"}
+                    empty={branchSaveCount === 0 && commits.length === 0}
+                    emptyLabel={"No saves yet"}
+                  >
+                    <section>
+                      <SectionHead
+                        count={
+                          commits.length > 0
+                            ? branchCommitCount
+                            : branchSaveCount
+                        }
+                        action={
+                          <AppLink
+                            href={historyHref}
+                            className="text-micro text-ink-soft hover:text-ink"
+                          >
+                            {commits.length > 0 && branchCommitCount > LOG_ROWS
+                              ? `All ${branchCommitCount} commits`
+                              : commits.length === 0 &&
+                                  branchSaveCount > VISIBLE_SAVES
+                                ? `All ${branchSaveCount} saves`
+                                : "View full history"}
+                          </AppLink>
+                        }
+                      >
+                        HISTORY
+                      </SectionHead>
+                      {commits.length > 0 ? (
+                        <SessionCommitLog
+                          entries={foldLog(
+                            buildCommits({
+                              commits,
+                              saves: branchSaves,
+                              capabilities: session.dawCapabilities,
+                              format,
+                            }),
+                            false
+                          ).slice(0, LOG_ROWS)}
+                          uncommitted={uncommitted.slice(0, VISIBLE_SAVES)}
+                          historyHref={historyHref}
+                          canEdit={canEdit}
+                          restoreOn={restoreHolder?.name ?? null}
+                          retentionDays={session.history.contentRetentionDays}
+                          format={format}
+                        />
+                      ) : (
+                        <SessionSaveLog
+                          saves={uncommitted.slice(0, VISIBLE_SAVES)}
+                          historyHref={historyHref}
+                          retentionDays={session.history.contentRetentionDays}
+                          format={format}
+                        />
+                      )}
+                    </section>
+                  </EmptySection>
+                ),
               comments: (
-                <Suspense fallback={null}>
+                <Suspense fallback={<CommentSectionFallback />}>
                   <CommentSection entityType="session" entityId={sessionId} />
                 </Suspense>
               ),
@@ -598,15 +655,22 @@ export default async function SessionPage({
         {session.history.timeInSet > 0 && (
           <TimeInSetRail label={format.timeInSet(session.history.timeInSet)} />
         )}
-        {branches.length > 0 && (
+        {branchesError !== null ? (
           <RailBlock>
             <RailLabel>BRANCH</RailLabel>
-            <SessionBranchPicker
-              branches={branches}
-              value={activeBranchName}
-              now={renderedAt}
-            />
+            <ReadErrorState variant="compact" title="Couldn't load branches." />
           </RailBlock>
+        ) : (
+          branches.length > 0 && (
+            <RailBlock>
+              <RailLabel>BRANCH</RailLabel>
+              <SessionBranchPicker
+                branches={branches}
+                value={activeBranchName}
+                now={renderedAt}
+              />
+            </RailBlock>
+          )
         )}
         <RailBlock>
           <OpenInDawButton

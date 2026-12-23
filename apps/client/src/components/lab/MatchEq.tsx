@@ -7,7 +7,7 @@ import {
   type MatchEqReference,
 } from "@/components/lab/lab-view-model";
 import {
-  useLabSettings,
+  useLabAuditions,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
@@ -65,7 +65,7 @@ export function MatchEq({
       label: matchEqReferenceLabel(audio),
     }));
 
-  const { auditions } = useLabSettings();
+  const auditions = useLabAuditions();
   const { setAudition, setEqCurve } = usePlayerActions();
   const selected = auditions.matchEq?.audioId ?? null;
   // A selection restored from a previous session can name an audio that

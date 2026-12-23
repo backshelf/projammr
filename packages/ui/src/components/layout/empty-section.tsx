@@ -48,7 +48,7 @@ export function SectionAction({
         "inline-flex h-7 cursor-pointer items-center gap-1 rounded-sm border border-rule-strong",
         "bg-[color-mix(in_oklab,var(--paper-sunk)_45%,transparent)] px-2.5 font-mono text-micro text-ink-soft motion-ink",
         "outline-none hover:border-art/65 hover:text-ink",
-        "focus-visible:ring-2 focus-visible:ring-ring/30 coarse:min-h-11",
+        "focus-visible:focus-ring coarse:min-h-11",
         className
       )}
       {...props}

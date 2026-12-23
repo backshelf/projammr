@@ -6,6 +6,10 @@ import {
 } from "@/components/music-player/player-hooks";
 import { keyboardSeek } from "@/components/music-player/scrub-math";
 import {
+  applyTimelineHover,
+  TimelineHoverGhost,
+} from "@/components/track-audio/TimelineHoverGhost";
+import {
   useTimelineScrub,
   type TimelineHover,
 } from "@/components/track-audio/use-timeline-scrub";
@@ -34,10 +38,14 @@ export const PlayheadRegistryContext = createContext<PlayheadRegistry | null>(
   null
 );
 
-function hoverPillAlignClass(ratio: number): string {
-  if (ratio < 0.15) return "translate-x-0";
-  if (ratio > 0.85) return "-translate-x-full";
-  return "-translate-x-1/2";
+export function stripTimeValueText(
+  seconds: number,
+  durationSeconds: number
+): string {
+  const known = durationSeconds > 0;
+  const clamped = known ? Math.min(durationSeconds, Math.max(0, seconds)) : 0;
+  const elapsed = formatSeconds(clamped);
+  return known ? `${elapsed} of ${formatSeconds(durationSeconds)}` : elapsed;
 }
 
 function StandalonePlayhead({
@@ -53,11 +61,13 @@ function StandalonePlayhead({
 }) {
   useProgressFrames((seconds) => {
     const playhead = playheadRef.current;
+    const currentSeconds =
+      live && durationSeconds > 0
+        ? Math.min(durationSeconds, Math.max(0, seconds))
+        : 0;
     if (playhead) {
       const fraction =
-        live && durationSeconds > 0
-          ? Math.max(0, Math.min(1, seconds / durationSeconds))
-          : 0;
+        live && durationSeconds > 0 ? currentSeconds / durationSeconds : 0;
       const transform = `translateX(${(fraction * 100).toFixed(4)}%)`;
       if (playhead.style.transform !== transform) {
         playhead.style.transform = transform;
@@ -70,7 +80,12 @@ function StandalonePlayhead({
     writeAttribute(
       sliderRef.current,
       "aria-valuenow",
-      String(Math.round(seconds))
+      String(Math.round(currentSeconds))
+    );
+    writeAttribute(
+      sliderRef.current,
+      "aria-valuetext",
+      stripTimeValueText(currentSeconds, durationSeconds)
     );
   });
   return null;
@@ -89,8 +104,8 @@ export function StripRow({
   eyebrow,
   footer,
   hideHeader = false,
-  renderHoverReadout,
-  renderOverlay,
+  formatHoverReadout,
+  onHoverFrame,
   live = false,
   className,
   children,
@@ -106,8 +121,8 @@ export function StripRow({
   footer?: ReactNode;
   /** Omit the row's label bar when a single-strip bay header already names it. */
   hideHeader?: boolean;
-  renderHoverReadout?: (hover: TimelineHover) => ReactNode;
-  renderOverlay?: (hover: TimelineHover | null) => ReactNode;
+  formatHoverReadout?: (hover: TimelineHover) => string;
+  onHoverFrame?: (hover: TimelineHover | null) => void;
   /** Used when rendered standalone outside `MeasureStack` (e.g. `CompareChangeStrip`). */
   live?: boolean;
   className?: string;
@@ -118,10 +133,21 @@ export function StripRow({
   const inBay = registerPlayhead !== null;
   const sliderRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLElement>(null);
+  const hoverGhostRef = useRef<HTMLDivElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
 
-  const { hover, surfaceProps } = useTimelineScrub({
+  const { dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds,
     onSeek,
+    surfaceRef: sliderRef,
+    onHoverFrame: (hover) => {
+      applyTimelineHover(
+        { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
+        hover,
+        formatHoverReadout
+      );
+      onHoverFrame?.(hover);
+    },
   });
 
   useEffect(() => {
@@ -145,6 +171,10 @@ export function StripRow({
   };
 
   const padX = inBay ? "px-3" : "px-2";
+  const initialSeconds =
+    durationSeconds > 0
+      ? Math.min(durationSeconds, Math.max(0, getSeconds()))
+      : 0;
 
   return (
     <div
@@ -167,60 +197,47 @@ export function StripRow({
         </div>
       )}
       <div className={padX}>
-        <div
-          ref={sliderRef}
-          role="slider"
-          tabIndex={0}
-          aria-label={`Seek to a position in ${label.toLowerCase()}`}
-          aria-valuemin={0}
-          aria-valuemax={Math.round(durationSeconds)}
-          aria-valuenow={Math.round(getSeconds())}
-          className={cn(
-            "relative h-6 min-w-0 cursor-pointer touch-pan-y select-none",
-            className
-          )}
-          {...surfaceProps}
-          onKeyDown={seekFromKey}
-        >
-          {children}
-          {renderOverlay?.(hover)}
-          {hover && (
-            <>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 hidden w-px bg-ink-faint/60 fine:block"
-                style={{ left: `${hover.ratio * 100}%` }}
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  "pointer-events-none absolute top-1 z-10 hidden rounded-sm border border-rule bg-paper/95 px-1.5 py-0.5 text-micro/none whitespace-nowrap text-ink tabular-nums shadow-menu fine:block",
-                  hoverPillAlignClass(hover.ratio)
-                )}
-                style={{ left: `${hover.ratio * 100}%` }}
-              >
-                {renderHoverReadout
-                  ? renderHoverReadout(hover)
-                  : formatSeconds(hover.seconds)}
-              </span>
-            </>
-          )}
-          <i
-            ref={playheadRef}
-            aria-hidden
-            className="pointer-events-none absolute inset-0 opacity-0 motion-reveal"
-            style={{ transform: "translateX(0%)" }}
+        <div className="relative">
+          <div
+            ref={sliderRef}
+            role="slider"
+            tabIndex={0}
+            aria-label={`Seek to a position in ${label.toLowerCase()}`}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(0, Math.round(durationSeconds))}
+            aria-valuenow={Math.round(initialSeconds)}
+            aria-valuetext={stripTimeValueText(initialSeconds, durationSeconds)}
+            className={cn(
+              "relative h-6 min-w-0 cursor-pointer touch-pan-y select-none coarse:h-11",
+              className
+            )}
+            {...surfaceProps}
+            onKeyDown={seekFromKey}
           >
-            <span className="absolute inset-y-0 left-0 w-px bg-ink" />
-          </i>
-          {!registerPlayhead && (
-            <StandalonePlayhead
-              playheadRef={playheadRef}
-              sliderRef={sliderRef}
-              durationSeconds={durationSeconds}
-              live={live}
-            />
-          )}
+            {children}
+            <i
+              ref={playheadRef}
+              aria-hidden
+              className="pointer-events-none absolute inset-0 opacity-0 motion-reveal"
+              style={{ transform: "translateX(0%)" }}
+            >
+              <span className="absolute inset-y-0 left-0 w-px bg-ink" />
+            </i>
+            {!registerPlayhead && (
+              <StandalonePlayhead
+                playheadRef={playheadRef}
+                sliderRef={sliderRef}
+                durationSeconds={durationSeconds}
+                live={live}
+              />
+            )}
+          </div>
+          <TimelineHoverGhost
+            ghostRef={hoverGhostRef}
+            pillRef={hoverPillRef}
+            dragPos={dragPos}
+            formatReadout={formatHoverReadout}
+          />
         </div>
       </div>
       {footer && <div className={cn("mt-1.5", padX)}>{footer}</div>}

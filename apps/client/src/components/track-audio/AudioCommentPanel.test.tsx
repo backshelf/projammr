@@ -26,22 +26,31 @@ mock.module("sonner", () => ({ toast: { error: mock() } }));
 let currentAssetId = 9;
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: () => currentAssetId,
-  useMusicPlayerStore: () => ({ getProgress: () => 0 }),
+  useMusicPlayerStore: () => ({
+    getProgress: () => 0,
+    subscribeProgress: () => () => {},
+  }),
   usePlayerActions: () => ({ seek: mock() }),
+  useProgressFrames: () => {},
+  writeText: () => {},
   useCurrentTrack: () => null,
   useDuration: () => 0,
-  useLabSettings: () => ({}),
 }));
 
 let hasSelected = true;
 let panelComments: unknown[] = [];
+let panelLoading = false;
+let panelError: { error: string } | null = null;
+const reloadCommentsMock = mock();
 mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => {
     const [commentsOpen, setCommentsOpen] = useState(false);
     return {
       selected: hasSelected ? { id: 5, assetId: 9, version: 1 } : null,
       comments: panelComments,
-      reloadComments: () => {},
+      commentsLoading: panelLoading,
+      commentsError: panelError,
+      reloadComments: reloadCommentsMock,
       registerScrollTarget: () => {},
       commentsOpen,
       setCommentsOpen,
@@ -68,6 +77,9 @@ afterEach(() => {
   hasSelected = true;
   currentAssetId = 9;
   panelComments = [];
+  panelLoading = false;
+  panelError = null;
+  reloadCommentsMock.mockClear();
   setViewportWidth(originalWidth);
 });
 
@@ -201,5 +213,32 @@ describe("the comment key", () => {
     renderPage({ withProvider: false });
     pressC();
     expect(composer()).toBeNull();
+  });
+});
+
+describe("loading and error states", () => {
+  it("renders loading skeletons inside the open panel without flashing empty copy", async () => {
+    panelLoading = true;
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Comments on v1" }));
+    expect(
+      await screen.findByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+  });
+
+  it("renders an error banner with Retry while keeping the composer visible", async () => {
+    panelError = { error: "Upstream timeout" };
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Comments on v1" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Failed to load v1 mix notes")).toBeTruthy();
+    expect(screen.getByText("Upstream timeout")).toBeTruthy();
+    expect(composer()).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reloadCommentsMock).toHaveBeenCalledTimes(1);
   });
 });

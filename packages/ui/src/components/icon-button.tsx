@@ -9,15 +9,17 @@ import * as React from "react";
  * toolbar, and all answer on colour alone.
  *
  * The `touch` size lifts a button to a 44px target where the layout has room
- * for it. Where it does not, the coarse-pointer halo in the base extends the
- * hit area past the mark without moving anything around it.
+ * for it. Where it does not, the coarse-pointer halo on the `default` size
+ * extends the hit area past the mark without moving anything around it.
  */
+const COARSE_HALO =
+  "coarse:after:absolute coarse:after:-inset-2 coarse:after:content-['']";
+
 const iconButtonVariants = cva(
   cn(
     "relative grid shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0",
     "rounded-sm motion-press outline-none active:scale-[0.98]",
-    "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30",
-    "coarse:after:absolute coarse:after:-inset-2 coarse:after:content-['']",
+    "focus-visible:focus-ring",
     "disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100"
   ),
   {
@@ -39,10 +41,14 @@ const iconButtonVariants = cva(
       {
         variant: "play",
         size: "default",
-        class: "size-8 in-[td]:size-7 [&_svg]:size-5.5",
+        class: cn("size-8 in-[td]:size-7 [&_svg]:size-5.5", COARSE_HALO),
       },
       { variant: "play", size: "touch", class: "size-11 [&_svg]:size-6" },
-      { variant: "icon", size: "default", class: "size-7 [&_svg]:size-4" },
+      {
+        variant: "icon",
+        size: "default",
+        class: cn("size-7 [&_svg]:size-4", COARSE_HALO),
+      },
       { variant: "icon", size: "touch", class: "size-11 [&_svg]:size-5" },
     ],
     defaultVariants: { variant: "icon", size: "default" },

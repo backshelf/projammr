@@ -370,7 +370,7 @@ function KeyField({
       aria-label={`${ownValue} — Edit key`}
       className={cn(
         "group relative -mx-1 flex w-full items-center justify-between rounded-md px-1 py-0.5 text-left font-mono text-small text-ink-soft motion-ink",
-        "hover:bg-ink/4 hover:text-ink focus-visible:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
+        "hover:bg-ink/4 hover:text-ink focus-visible:bg-ink/4 focus-visible:focus-ring",
         "coarse:min-h-11 coarse:pr-6"
       )}
     >
@@ -386,7 +386,7 @@ function KeyField({
       type="button"
       disabled={saving}
       aria-label="Edit key"
-      className="inline-flex size-6 items-center justify-center rounded-sm text-ink-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:size-11"
+      className="inline-flex size-6 items-center justify-center rounded-sm text-ink-faint hover:text-ink focus-visible:focus-ring coarse:size-11"
     >
       <Pencil size={13} aria-hidden />
     </button>
@@ -397,7 +397,7 @@ function KeyField({
       aria-label="Add key — Edit key"
       className={cn(
         "-mx-1 w-full rounded-md px-1 py-0.5 text-left font-mono text-small text-ink-faint italic motion-ink",
-        "hover:bg-ink/4 hover:text-ink-soft focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
+        "hover:bg-ink/4 hover:text-ink-soft focus-visible:focus-ring",
         "coarse:min-h-11"
       )}
     >
@@ -620,7 +620,7 @@ function BpmField({
               type="button"
               onClick={begin}
               aria-label="Edit BPM"
-              className="inline-flex size-6 items-center justify-center rounded-sm text-ink-faint hover:text-ink focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:size-11"
+              className="inline-flex size-6 items-center justify-center rounded-sm text-ink-faint hover:text-ink focus-visible:focus-ring coarse:size-11"
             >
               <Pencil size={13} aria-hidden />
             </button>
@@ -639,7 +639,7 @@ function BpmField({
         aria-label={`${ownValue ?? "Add BPM"} — Edit BPM`}
         className={cn(
           "group relative -mx-1 flex w-full items-center justify-between rounded-md px-1 py-0.5 text-left font-mono text-small motion-ink",
-          "hover:bg-ink/4 focus-visible:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
+          "hover:bg-ink/4 focus-visible:bg-ink/4 focus-visible:focus-ring",
           "coarse:min-h-11 coarse:pr-6",
           ownValue
             ? "text-ink-soft tabular-nums hover:text-ink"

@@ -76,6 +76,7 @@ export function FileUploader({
   const { id: projectId } = useProject();
   const canEdit = useProjectRole()?.can?.("editor") ?? false;
   const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [statusMessage, setStatusMessage] = useState("");
   const maxBytes = useUploadLimit();
   const coarsePointer = useCoarsePointer();
   const router = useRouter();
@@ -159,6 +160,9 @@ export function FileUploader({
           Up to {format.bytes(maxBytes)} per file
         </span>
       )}
+      <div role="status" aria-live="polite" className="sr-only">
+        {statusMessage}
+      </div>
       {uploads.length > 0 && (
         <div
           className="mt-3 flex flex-col gap-1.5"
@@ -173,7 +177,11 @@ export function FileUploader({
                 animate={"shown"}
                 exit={"leaving"}
               >
-                <UploadRow item={u} onSettled={closeUpload} />
+                <UploadRow
+                  item={u}
+                  onSettled={closeUpload}
+                  onStatusChange={setStatusMessage}
+                />
               </m.div>
             ))}
           </AnimatePresence>
@@ -194,9 +202,11 @@ export function FileUploader({
 function UploadRow({
   item,
   onSettled,
+  onStatusChange,
 }: {
   item: UploadItem;
   onSettled: (id: number) => void;
+  onStatusChange: (message: string) => void;
 }) {
   const { job, hasTrackedJob } = useTrackedJob(item.jobId);
   // The uploader's caption never reads a job's elapsed time, so a clock
@@ -214,6 +224,20 @@ function UploadRow({
     jobId: item.jobId,
     hasTrackedJob,
   });
+  // Gate announcements on phase and non-percentage caption transitions so rapid
+  // progress ticks never flood assistive technologies.
+  const announcement =
+    phase === "uploading"
+      ? `Uploading ${item.name}`
+      : phase === "following"
+        ? `${item.name}: ${text.caption ?? "Processing…"}`
+        : phase === "done"
+          ? `Uploaded ${item.name}`
+          : `${item.name}: ${text.caption ?? "Upload failed"}`;
+
+  useEffect(() => {
+    onStatusChange(announcement);
+  }, [announcement, onStatusChange]);
 
   useEffect(() => {
     if (shouldClose) onSettled(item.id);
@@ -235,7 +259,15 @@ function UploadRow({
         ) : phase === "done" ? (
           <Check aria-hidden />
         ) : text.percent != null ? (
-          <Meter value={text.percent} showValue={phase === "following"} />
+          <Meter
+            value={text.percent}
+            showValue={phase === "following"}
+            aria-label={
+              phase === "following"
+                ? `Processing ${item.name}`
+                : `Uploading ${item.name}`
+            }
+          />
         ) : (
           <Loader className="animate-spin" aria-hidden />
         )}

@@ -5,12 +5,10 @@ import {
   type AppearanceValue,
 } from "@workspace/ui/lib/appearance";
 import { SPRING } from "@workspace/ui/lib/motion";
-import {
-  domMax,
-  LazyMotion,
-  MotionConfig,
-  type MotionConfigProps,
-} from "motion/react";
+import { LazyMotion, MotionConfig, type MotionConfigProps } from "motion/react";
+
+const loadMotionFeatures = () =>
+  import("./motion-features").then((mod) => mod.default);
 
 /** Motion's own reduced-motion setting for each `data-motion` value: `user`
  *  follows the OS, the other two pin it whatever the OS says. */
@@ -37,7 +35,7 @@ const REDUCED_MOTION_CONFIG: Record<
 export function MotionProvider({ children }: { children: React.ReactNode }) {
   const motion = useAppearance("motion");
   return (
-    <LazyMotion features={domMax} strict>
+    <LazyMotion features={loadMotionFeatures} strict>
       <MotionConfig
         reducedMotion={REDUCED_MOTION_CONFIG[motion]}
         transition={SPRING.control}

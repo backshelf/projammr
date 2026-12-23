@@ -66,7 +66,7 @@ function PopoverContent({
   side,
   sideOffset = 4,
   alignOffset,
-  collisionPadding,
+  collisionPadding = 8,
   anchor,
   ...props
 }: Omit<PopoverPrimitive.Popup.Props, "className" | "render"> &
@@ -107,7 +107,7 @@ function PopoverContent({
               }
               className={cn(
                 OVERLAY_SURFACE,
-                "flex w-72 flex-col gap-4 p-3 text-xs text-popover-foreground outline-hidden",
+                "flex max-h-[min(var(--available-height,calc(100dvh-1rem)),calc(100dvh-var(--keyboard,0px)-1rem))] w-72 max-w-[calc(100vw-1rem)] flex-col gap-4 overflow-y-auto overscroll-contain p-3 text-xs text-popover-foreground outline-hidden",
                 className
               )}
               {...props}

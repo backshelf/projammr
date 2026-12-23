@@ -101,6 +101,7 @@ export function ResetPasswordForm({
             name={"newPassword"}
             type={"input"}
             inputType={"password"}
+            autoComplete={"new-password"}
             label={"New password"}
             description={`At least ${passwordRule.passwordMin} characters`}
           />

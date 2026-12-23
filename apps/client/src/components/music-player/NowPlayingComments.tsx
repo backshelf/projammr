@@ -16,7 +16,7 @@ import { Clock } from "@backshelf/icons";
 import { formatTimecode } from "@workspace/ui/lib/format";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 
 type CommentThread = ReturnType<typeof useCommentThread>;
 
@@ -28,15 +28,22 @@ type CommentThread = ReturnType<typeof useCommentThread>;
 export function NowPlayingComments({
   current,
   thread,
+  compactKeyboard = false,
+  stampActionRef,
 }: {
   current: MusicPlayerTrack & {
     trackAudio: NonNullable<MusicPlayerTrack["trackAudio"]>;
   };
   thread: CommentThread;
+  /** Hide the sub-header row while the compact keyboard mini-bar owns stamping. */
+  compactKeyboard?: boolean;
+  /** Registers the one-tap stamp action so the keyboard mini-bar can invoke it. */
+  stampActionRef?: RefObject<(() => void) | null>;
 }) {
   const { seek } = usePlayerActions();
   const { trackAudio } = current;
-  const { comments, reload, registerScrollTarget } = thread;
+  const { comments, loading, error, reload, registerScrollTarget } = thread;
+  const visibleCount = !loading && !error ? comments.length : 0;
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const stampTimeRef = useRef<HTMLSpanElement>(null);
@@ -51,12 +58,20 @@ export function NowPlayingComments({
 
   useProgressFrames((seconds) => {
     writeText(stampTimeRef.current, formatTimecode(Math.round(seconds * 1000)));
-  });
+  }, !compactKeyboard);
 
-  const handleStampNow = () => {
+  const handleStampNow = useCallback(() => {
     pinNow();
     composerRef.current?.focus();
-  };
+  }, [pinNow]);
+
+  useLayoutEffect(() => {
+    if (!stampActionRef) return;
+    stampActionRef.current = handleStampNow;
+    return () => {
+      stampActionRef.current = null;
+    };
+  }, [stampActionRef, handleStampNow]);
 
   const handleSeek = useCallback(
     (positionMs: number) => {
@@ -72,28 +87,36 @@ export function NowPlayingComments({
       className={"flex min-h-0 flex-1 flex-col gap-2"}
       data-base-ui-swipe-ignore
     >
-      <div className={"flex shrink-0 items-center justify-between gap-2"}>
-        <div className={"flex min-w-0 items-center gap-2"}>
-          <VersionBadge version={trackAudio.version} active />
-          <span className={cn(LABEL, "truncate text-ink-soft")}>
-            {comments.length > 0 ? `Comments (${comments.length})` : "Comments"}
-          </span>
-        </div>
-        <Stamp
-          onClick={handleStampNow}
-          className={"shrink-0 coarse:min-h-11 coarse:px-3"}
-        >
-          <Clock aria-hidden />
-          <span>
-            Stamp at{" "}
-            <span ref={stampTimeRef} className={"tabular-nums"}>
-              0:00
+      {!compactKeyboard && (
+        <div className={"flex shrink-0 items-center justify-between gap-2"}>
+          <div className={"flex min-w-0 items-center gap-2"}>
+            <VersionBadge version={trackAudio.version} active />
+            <span className={cn(LABEL, "truncate text-ink-soft")}>
+              {visibleCount > 0 ? `Comments (${visibleCount})` : "Comments"}
             </span>
-          </span>
-        </Stamp>
-      </div>
+          </div>
+          <Stamp
+            onClick={handleStampNow}
+            className={"shrink-0 coarse:min-h-11 coarse:px-3"}
+          >
+            <Clock aria-hidden />
+            <span>
+              Stamp at{" "}
+              <span ref={stampTimeRef} className={"tabular-nums"}>
+                0:00
+              </span>
+            </span>
+          </Stamp>
+        </div>
+      )}
 
-      <div className={"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
+      <div
+        data-slot={"now-playing-comments-scroll"}
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          compactKeyboard && "py-3"
+        )}
+      >
         <div className={"mb-3 [&>div]:mt-0"}>
           <CommentCompose
             entityType={"track_audio"}
@@ -102,11 +125,15 @@ export function NowPlayingComments({
             positionMs={pinned ? composePosition : null}
             onTogglePinned={handleTogglePinned}
             onComposeStart={pinned ? capturePosition : undefined}
+            onStampNow={pinNow}
             onPosted={reload}
           />
         </div>
         <CommentList
-          comments={comments}
+          comments={error ?? comments}
+          loading={loading}
+          onRetry={reload}
+          errorLabel={`Failed to load v${trackAudio.version} comments`}
           onSeek={handleSeek}
           onChange={reload}
           registerItem={registerScrollTarget}

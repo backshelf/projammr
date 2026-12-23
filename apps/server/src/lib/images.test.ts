@@ -9,7 +9,9 @@ import {
   renderVariant,
   type VariantFormat,
   variantKey,
+  variantKeys,
   type VariantWidth,
+  VARIANT_FORMATS,
   VARIANT_WIDTHS,
 } from "./images.js";
 import {
@@ -246,6 +248,64 @@ describe("ensureVariant and removeVariants", () => {
     } finally {
       await removeVariants(key);
       await rm(storedFilePath(key), { force: true });
+    }
+  });
+
+  it("derives all 9 variant keys and deletes them concurrently in removeVariants", async () => {
+    const key = "images/parallel-check.png";
+    const expectedKeys = variantKeys(key);
+    expect(expectedKeys).toHaveLength(
+      VARIANT_WIDTHS.length * VARIANT_FORMATS.length
+    );
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const removedKeys: string[] = [];
+    const pending: Array<() => void> = [];
+
+    const mockBackend: StorageBackend = {
+      kind: "s3",
+      exists: async () => false,
+      stat: async () => null,
+      readBytes: async () => new Uint8Array(),
+      readStream: () => {
+        throw new Error("unused");
+      },
+      putBytes: async () => {},
+      putFromFile: async () => {},
+      putObjects: async () => {},
+      remove: (targetKey) => {
+        removedKeys.push(targetKey);
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        return new Promise<boolean>((resolve) => {
+          pending.push(() => {
+            inFlight--;
+            resolve(true);
+          });
+        });
+      },
+      listEntries: async () => [],
+      withLocalFile: () => {
+        throw new Error("unused");
+      },
+    };
+
+    setStorageBackend(mockBackend);
+    try {
+      const done = removeVariants(key);
+      await Promise.resolve();
+
+      expect(peakInFlight).toBe(expectedKeys.length);
+      expect(peakInFlight).toBeGreaterThan(1);
+
+      for (const release of pending.splice(0)) release();
+      await done;
+
+      expect(new Set(removedKeys)).toEqual(new Set(expectedKeys));
+    } finally {
+      for (const release of pending) release();
+      setStorageBackend(null);
     }
   });
 });

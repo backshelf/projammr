@@ -100,6 +100,45 @@ describe("EditableCell", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it("saves and forwards directional advance on Tab and Shift+Tab, and commits changed drafts on blur", async () => {
+    const next = mount();
+    const nextInput = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(nextInput, { target: { value: "Snare" } });
+    await act(async () => {
+      fireEvent.keyDown(nextInput, { key: "Tab" });
+    });
+    expect(next.onSave).toHaveBeenCalledWith("Snare");
+    expect(next.onEditEnd).toHaveBeenCalledWith("next");
+    cleanup();
+
+    const prev = mount();
+    const prevInput = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(prevInput, { target: { value: "Clap" } });
+    await act(async () => {
+      fireEvent.keyDown(prevInput, { key: "Tab", shiftKey: true });
+    });
+    expect(prev.onSave).toHaveBeenCalledWith("Clap");
+    expect(prev.onEditEnd).toHaveBeenCalledWith("previous");
+    cleanup();
+
+    const blurredChanged = mount();
+    const blurInput = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(blurInput, { target: { value: "Rim" } });
+    await act(async () => {
+      fireEvent.blur(blurInput);
+    });
+    expect(blurredChanged.onSave).toHaveBeenCalledWith("Rim");
+    expect(blurredChanged.onEditEnd).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const blurredUnchanged = mount();
+    await act(async () => {
+      fireEvent.blur(screen.getByRole("textbox"));
+    });
+    expect(blurredUnchanged.onSave).not.toHaveBeenCalled();
+    expect(blurredUnchanged.onEditEnd).toHaveBeenCalledTimes(1);
+  });
+
   it("prefers column display, falls back to kind Display or formatted value, and renders a dash for null", () => {
     mount({ isEditing: false, display: <a href="/t/1">Kick</a> });
     expect(screen.getByRole("link").textContent).toBe("Kick");

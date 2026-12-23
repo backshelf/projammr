@@ -1,5 +1,6 @@
 "use client";
 
+import { labHasChanges } from "@/components/lab/lab-view-model";
 import {
   audibleSide,
   comparedSide,
@@ -9,6 +10,7 @@ import {
   PlayerStore,
 } from "@/components/music-player/player-store";
 import { settingsNeedLab } from "@/lib/dsp/lab-settings";
+import { useLabPolicy } from "@/lib/policies/provider";
 import { imageUrl } from "@/lib/utils";
 import { artVarsFromAccent, type ArtVars } from "@workspace/ui/lib/art";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
@@ -52,8 +54,19 @@ const selectVolumeControllable = (s: PlayerSnapshot) => s.volumeControllable;
 const selectCompare = (s: PlayerSnapshot) => s.compare;
 const selectAnalyser = (s: PlayerSnapshot) => s.analyser;
 const selectRouted = (s: PlayerSnapshot) => s.routed;
-const selectLab = (s: PlayerSnapshot) => s.lab;
-const selectLabSettings = (s: PlayerSnapshot) => s.lab.settings;
+const selectLabEq = (s: PlayerSnapshot) => s.lab.settings.rack.eq;
+const selectLabComp = (s: PlayerSnapshot) => s.lab.settings.rack.comp;
+const selectLabReverb = (s: PlayerSnapshot) => s.lab.settings.rack.reverb;
+const selectLabAuditions = (s: PlayerSnapshot) => s.lab.settings.auditions;
+const selectLabMode = (s: PlayerSnapshot) => s.lab.settings.mode;
+const selectLabSpeed = (s: PlayerSnapshot) => s.lab.settings.speed;
+const selectLabPitch = (s: PlayerSnapshot) => s.lab.settings.pitch;
+const selectLabPhase = (s: PlayerSnapshot) => s.lab.phase;
+const selectLabFraction = (s: PlayerSnapshot) => s.lab.fraction;
+const selectLabReason = (s: PlayerSnapshot) => s.lab.reason;
+const selectLabRetryable = (s: PlayerSnapshot) => s.lab.retryable;
+const selectLabSource = (s: PlayerSnapshot) => s.lab.source;
+const selectLabBypass = (s: PlayerSnapshot) => s.lab.bypass;
 const selectLabAltering = (s: PlayerSnapshot) =>
   !s.lab.bypass && settingsNeedLab(s.lab.settings);
 const selectLabTarget = (s: PlayerSnapshot) => s.lab.targetLufs;
@@ -83,10 +96,39 @@ export const useCompareProgress = () => usePlayer(selectCompareProgress);
 export const useAudibleSide = () => usePlayer(selectAudibleSide);
 /** The compared source that is not heard, while a comparison is ready; else null. */
 export const useComparedSide = () => usePlayer(selectComparedSide);
-/** The Lab's settings and phase; re-renders on preparing progress too. */
-export const useLab = () => usePlayer(selectLab);
-/** The Lab's settings alone, steady while the Lab prepares. */
-export const useLabSettings = () => usePlayer(selectLabSettings);
+/** The Lab's parametric EQ slice alone, steady across unrelated Lab changes. */
+export const useLabEq = () => usePlayer(selectLabEq);
+/** The Lab's compressor slice alone, steady across unrelated Lab changes. */
+export const useLabComp = () => usePlayer(selectLabComp);
+/** The Lab's reverb slice alone, steady across unrelated Lab changes. */
+export const useLabReverb = () => usePlayer(selectLabReverb);
+/** The Lab's auditions slice alone, steady across unrelated Lab changes. */
+export const useLabAuditions = () => usePlayer(selectLabAuditions);
+/** The Lab's playback speed alone, steady across rack and audition changes. */
+export const useLabSpeed = () => usePlayer(selectLabSpeed);
+/** The Lab's time-and-pitch settings and preparing status, isolated from rack and audition changes. */
+export const useLabSpeedPitch = () => ({
+  mode: usePlayer(selectLabMode),
+  speed: usePlayer(selectLabSpeed),
+  pitch: usePlayer(selectLabPitch),
+  phase: usePlayer(selectLabPhase),
+  fraction: usePlayer(selectLabFraction),
+  reason: usePlayer(selectLabReason),
+  retryable: usePlayer(selectLabRetryable),
+  source: usePlayer(selectLabSource),
+});
+/** Whether the Lab is currently bypassed. */
+export const useLabBypass = () => usePlayer(selectLabBypass);
+/** Whether any Lab setting differs from the policy's starting defaults. */
+export const useLabDirty = () => {
+  const policy = useLabPolicy();
+  return usePlayer(
+    useCallback(
+      (s: PlayerSnapshot) => labHasChanges(s.lab.settings, policy),
+      [policy]
+    )
+  );
+};
 /** Whether the Lab is actively altering playback (not bypassed and at least one setting away from plain). */
 export const useLabAltering = () => usePlayer(selectLabAltering);
 /** The normalise target the playing track is heard at, for naming it. */

@@ -1,3 +1,4 @@
+import type { ActionError, ProjectCounts } from "@workspace/api/api";
 import { entityModule } from "@/entities";
 import { effectiveSettings } from "@/lib/settings/effective";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
@@ -18,6 +19,13 @@ mock.module("next/navigation", () => ({
 
 const cachedEffectiveSettings = mock();
 const cachedSavedViews = mock(async () => []);
+const getProjectCounts = mock<
+  (projectId: number) => Promise<ProjectCounts | ActionError>
+>(async () => ({
+  activeTracks: 0,
+  archivedTracks: 0,
+  activeSessions: 0,
+}));
 const getTracksPageForProject = mock(async () => ({
   rows: [],
   rowCount: 0,
@@ -25,6 +33,11 @@ const getTracksPageForProject = mock(async () => ({
   pageSize: 50,
 }));
 
+const realProjects = await import("@/actions/projects");
+mock.module("@/actions/projects", () => ({
+  ...realProjects,
+  getProjectCounts,
+}));
 const realTracks = await import("@/actions/tracks");
 mock.module("@/actions/tracks", () => ({
   ...realTracks,
@@ -50,6 +63,12 @@ beforeEach(() => {
   cachedEffectiveSettings.mockReset();
   cachedSavedViews.mockReset();
   cachedSavedViews.mockResolvedValue([]);
+  getProjectCounts.mockReset();
+  getProjectCounts.mockResolvedValue({
+    activeTracks: 0,
+    archivedTracks: 0,
+    activeSessions: 0,
+  });
   getTracksPageForProject.mockClear();
 });
 
@@ -139,5 +158,53 @@ describe("EntityList defaultViewTarget", () => {
       searchParams: { view: "list" },
     });
     expect(getTracksPageForProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("wraps the PageHead action row so ArchivedLink, ViewSwitcher, and New button do not overflow narrow phones", async () => {
+    cachedEffectiveSettings.mockResolvedValue(effectiveSettings({}, "v1"));
+
+    const tree = await EntityList({
+      kind: "track",
+      projectId: 7,
+      query: { view: "list" },
+      searchParams: { view: "list" },
+    });
+    const pageHead = (
+      tree.props as {
+        children: Array<{
+          props?: { action?: { props?: { className?: string } } };
+        }>;
+      }
+    ).children[0];
+    const actionClassName = pageHead?.props?.action?.props?.className ?? "";
+    expect(actionClassName.split(/\s+/)).toContain("flex-wrap");
+  });
+});
+
+describe("trackList.archived.count", () => {
+  it("reads archivedTracks from getProjectCounts without calling getTracksPageForProject", async () => {
+    getProjectCounts.mockResolvedValue({
+      activeTracks: 10,
+      archivedTracks: 4,
+      activeSessions: 6,
+    });
+
+    const count = await ENTITY_LISTS.track.archived!.count(7);
+
+    expect(count).toBe(4);
+    expect(getProjectCounts).toHaveBeenCalledTimes(1);
+    expect(getProjectCounts).toHaveBeenCalledWith(7);
+    expect(getTracksPageForProject).not.toHaveBeenCalled();
+  });
+
+  it("falls back to 0 when getProjectCounts returns an ActionError", async () => {
+    getProjectCounts.mockResolvedValue({
+      error: "Failed to fetch project counts",
+    });
+
+    const count = await ENTITY_LISTS.track.archived!.count(7);
+
+    expect(count).toBe(0);
+    expect(getTracksPageForProject).not.toHaveBeenCalled();
   });
 });

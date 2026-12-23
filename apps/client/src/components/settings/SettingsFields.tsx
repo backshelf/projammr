@@ -1,11 +1,13 @@
 "use client";
 
 import { reorderCustomFields } from "@/actions/custom-fields";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { ColourList } from "@/components/settings/ColourList";
 import { CustomFieldItem } from "@/components/settings/CustomFieldItem";
 import CustomFieldForm from "@/components/settings/CustomFieldForm";
 import { useProjectRole } from "@/hooks/use-project-role";
 import { useDragSensors } from "@/lib/drag-sensors";
+import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import {
   closestCenter,
   DndContext,
@@ -159,30 +161,54 @@ function FieldKindList({
 export function SettingsFields({
   projectId,
   trackFields,
+  trackFieldsError = null,
   collectionFields,
+  collectionFieldsError = null,
 }: {
   projectId: number;
   trackFields: CustomField[];
+  trackFieldsError?: string | null;
   collectionFields: CustomField[];
+  collectionFieldsError?: string | null;
 }) {
   const canEdit = useProjectRole()?.can("editor") ?? false;
 
   return (
     <>
-      <FieldKindList
-        kind="track"
-        heading="TRACKS"
-        projectId={projectId}
-        fields={trackFields}
-        canEdit={canEdit}
-      />
-      <FieldKindList
-        kind="collection"
-        heading="COLLECTIONS"
-        projectId={projectId}
-        fields={collectionFields}
-        canEdit={canEdit}
-      />
+      {trackFieldsError !== null ? (
+        <section>
+          <SectionHead>TRACKS</SectionHead>
+          <ReadErrorState
+            title="Couldn't load track custom fields from the server."
+            detail="Your saved custom fields are safe. Retry when your connection stabilizes."
+          />
+        </section>
+      ) : (
+        <FieldKindList
+          kind="track"
+          heading="TRACKS"
+          projectId={projectId}
+          fields={trackFields}
+          canEdit={canEdit}
+        />
+      )}
+      {collectionFieldsError !== null ? (
+        <section>
+          <SectionHead>COLLECTIONS</SectionHead>
+          <ReadErrorState
+            title="Couldn't load collection custom fields from the server."
+            detail="Your saved custom fields are safe. Retry when your connection stabilizes."
+          />
+        </section>
+      ) : (
+        <FieldKindList
+          kind="collection"
+          heading="COLLECTIONS"
+          projectId={projectId}
+          fields={collectionFields}
+          canEdit={canEdit}
+        />
+      )}
     </>
   );
 }

@@ -378,4 +378,65 @@ describe("CommentList replies, editing, and deep-link registration", () => {
 
     expect(onChange).toHaveBeenCalledTimes(1);
   });
+
+  it("exposes programmatic labels on inline edit and reply textareas", () => {
+    renderList(
+      [
+        row({
+          id: 1,
+          viewerCan: { amend: true, resolve: true },
+          replies: [reply({ id: 2 })],
+        }),
+      ],
+      stubBackend()
+    );
+
+    const editButtons = screen.getAllByRole("button", { name: "Edit" });
+    fireEvent.click(editButtons[0]!);
+    expect(screen.getByRole("textbox", { name: "Edit comment" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]!);
+    expect(screen.getByRole("textbox", { name: "Edit reply" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    expect(screen.getByRole("textbox", { name: "Write a reply" })).toBeTruthy();
+  });
+});
+
+describe("CommentList loading and error states", () => {
+  it("renders loading skeletons without flashing empty text while loading", () => {
+    render(
+      <CommentBackendProvider backend={stubBackend()}>
+        <CommentList comments={[]} loading />
+      </CommentBackendProvider>
+    );
+
+    expect(
+      screen.getByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+  });
+
+  it("renders a structured error banner and invokes onRetry when Retry is clicked", () => {
+    const onRetry = mock();
+    render(
+      <CommentBackendProvider backend={stubBackend()}>
+        <CommentList
+          comments={{ error: "Request timed out" }}
+          errorLabel="Failed to load v2 mix notes"
+          onRetry={onRetry}
+        />
+      </CommentBackendProvider>
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("Failed to load v2 mix notes")).toBeTruthy();
+    expect(within(alert).getByText("Request timed out")).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

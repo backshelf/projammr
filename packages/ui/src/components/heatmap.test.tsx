@@ -74,7 +74,7 @@ describe("Heatmap", () => {
     expect(picked).toEqual(["2026-03-07"]);
   });
 
-  it("scales interactive cells on coarse pointers and scrolls wide grids to the right edge on mount", () => {
+  it("scales interactive cells to 24px across pointers, keeps read-only cells at 11px, and scrolls wide grids to the right edge on mount", () => {
     const scrollWidthDesc = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
       "scrollWidth"
@@ -93,7 +93,7 @@ describe("Heatmap", () => {
     });
 
     try {
-      const { container } = render(
+      const { container, rerender } = render(
         <Heatmap
           days={days}
           from={new Date("2025-03-09T00:00:00Z")}
@@ -104,8 +104,16 @@ describe("Heatmap", () => {
       const scroller = container.querySelector<HTMLElement>(
         '[data-slot="heatmap-scroll"]'
       )!;
-      expect(scroller.className).toContain("coarse:[--hm-cell:24px]");
+      expect(scroller.className).toContain("[--hm-cell:24px]");
+      expect(scroller.className).toContain("[--hm-gap:4px]");
+      expect(scroller.className).not.toContain("coarse:[--hm-cell:24px]");
       expect(scroller.scrollLeft).toBe(480);
+
+      rerender(
+        <Heatmap days={days} from={new Date("2025-03-09T00:00:00Z")} to={to} />
+      );
+      expect(scroller.className).toContain("[--hm-cell:11px]");
+      expect(scroller.className).not.toContain("[--hm-cell:24px]");
     } finally {
       if (scrollWidthDesc) {
         Object.defineProperty(

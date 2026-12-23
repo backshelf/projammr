@@ -3,8 +3,9 @@ import { unionAll } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { DAY_MS, HOUR_MS } from "../../lib/duration.js";
-import { removeVariants } from "../../lib/images.js";
-import { removeStoredFile } from "../../lib/storage.js";
+import { variantKeys } from "../../lib/images.js";
+import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
+import { removeStoredFiles } from "../../lib/storage.js";
 import { db, type Tx } from "../../db/index.js";
 import { artworkForProject, withArtwork } from "../../db/queries/artwork.js";
 import type { StaticFileKind } from "../../db/queries/assets.js";
@@ -44,7 +45,12 @@ import {
 import { saves } from "../../db/schema/saves.js";
 import { sessions, sessionSchema } from "../../db/schema/sessions.js";
 import { tracks } from "../../db/schema/tracks.js";
-import { getQuietTracks, quietTrackSchema } from "../track/queries.js";
+import { sessionArchivedOf, sessionArchivedScope } from "../session/queries.js";
+import {
+  getQuietTracks,
+  quietTrackSchema,
+  trackArchivedScope,
+} from "../track/queries.js";
 
 const getProjectSchema = projectSchema.extend({
   attachments: z.array(attachedAssetSchema),
@@ -96,6 +102,52 @@ const unassignedSetSchema = sessionSchema
     saveCount: z.number(),
     lastSaveAt: z.date().nullable(),
   });
+
+export const projectCountsSchema = z.object({
+  activeTracks: z.number().int().nonnegative(),
+  archivedTracks: z.number().int().nonnegative(),
+  activeSessions: z.number().int().nonnegative(),
+});
+
+/**
+ * Summary totals for a project: active tracks, archived tracks, and active
+ * sessions. Uses the same archived-scope predicates as the paginated listings
+ * in two lightweight `COUNT(*)` queries.
+ */
+export async function getProjectCounts(
+  projectId: number
+): Promise<z.infer<typeof projectCountsSchema>> {
+  const [[trackCounts], [sessionCounts]] = await Promise.all([
+    db
+      .select({
+        activeTracks:
+          sql<number>`count(*) filter (where ${trackArchivedScope(undefined)})`.mapWith(
+            Number
+          ),
+        archivedTracks:
+          sql<number>`count(*) filter (where ${trackArchivedScope("only")})`.mapWith(
+            Number
+          ),
+      })
+      .from(tracks)
+      .where(eq(tracks.projectId, projectId)),
+    db
+      .select({ activeSessions: count() })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.projectId, projectId),
+          sessionArchivedScope(sessionArchivedOf(undefined, undefined))
+        )
+      ),
+  ]);
+
+  return {
+    activeTracks: trackCounts?.activeTracks ?? 0,
+    archivedTracks: trackCounts?.archivedTracks ?? 0,
+    activeSessions: sessionCounts?.activeSessions ?? 0,
+  };
+}
 
 export const projectTodaySchema = z.object({
   renders: z.array(trackAudioWithOwnerSchema),
@@ -292,6 +344,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
             .select({
               kind: sql<StaticFileKind>`'asset'`.as("kind"),
               assetPath: assets.assetPath,
+              type: assets.type,
             })
             .from(assets)
             .where(eq(assets.projectId, projectId)),
@@ -299,6 +352,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
             .select({
               kind: sql<StaticFileKind>`'image'`.as("kind"),
               assetPath: images.assetPath,
+              type: images.type,
             })
             .from(images)
             .where(eq(images.projectId, projectId))
@@ -316,11 +370,15 @@ export async function deleteProject(projectId: number): Promise<Project> {
 
   invalidateMembershipCache(undefined, projectId);
 
-  for (const { kind, assetPath } of stored) {
-    await removeStoredFile(assetPath);
-    if (kind === "image") await removeVariants(assetPath);
+  const keysToRemove: string[] = [];
+  for (const { kind, assetPath, type } of stored) {
+    keysToRemove.push(assetPath);
+    if (kind === "image" || (kind === "asset" && isSafeInlineImageMime(type))) {
+      keysToRemove.push(...variantKeys(assetPath));
+    }
   }
-  for (const key of spectrogramKeys) await removeStoredFile(key);
+  keysToRemove.push(...spectrogramKeys);
+  await removeStoredFiles(keysToRemove);
 
   return result;
 }

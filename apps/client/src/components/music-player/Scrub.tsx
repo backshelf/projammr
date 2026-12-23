@@ -33,8 +33,7 @@ import {
 /** The mini-player wears the position as a hairline it cannot be seeked by. */
 export type ScrubSize = PlayerSize | "hairline";
 
-const FOCUS_RING =
-  "focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden";
+const FOCUS_RING = "focus-visible:focus-ring";
 
 const TRACK_BASE = cn(
   "block w-full overflow-hidden rounded-xs motion-ink",
@@ -221,6 +220,9 @@ export function Scrub({
   const isCard = size === "card";
   const inlineRow = isCard && showTimes;
   const dragging = dragPos !== null;
+  const initialSeconds =
+    active && duration > 0 ? (dragPos ?? getProgress()) : 0;
+  const initialReadout = progressReadout(initialSeconds, duration, playerTime);
 
   const slider = (
     <div
@@ -228,9 +230,9 @@ export function Scrub({
       className={cn(
         "group/scrub relative flex cursor-pointer touch-none items-center rounded-xs",
         inlineRow
-          ? "h-5 min-w-0 flex-1"
+          ? "h-5 min-w-0 flex-1 coarse:h-11"
           : isCard
-            ? "h-5 w-full"
+            ? "h-5 w-full coarse:h-11"
             : "h-7 w-full coarse:h-11",
         FOCUS_RING
       )}
@@ -238,7 +240,9 @@ export function Scrub({
       tabIndex={0}
       aria-label={"Seek"}
       aria-valuemin={0}
-      aria-valuemax={Math.round(duration)}
+      aria-valuemax={Math.max(0, Math.round(duration))}
+      aria-valuenow={Math.round(initialReadout.position)}
+      aria-valuetext={initialReadout.valueText}
       {...handlers}
     >
       <span

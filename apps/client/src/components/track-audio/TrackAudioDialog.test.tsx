@@ -10,6 +10,8 @@ import { ProjectProvider } from "@/hooks/use-project-role";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import type { CandidateAudio } from "@workspace/api/api";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
+import { MOBILE_BREAKPOINT } from "@workspace/ui/hooks/use-mobile";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ReactNode } from "react";
 
@@ -68,6 +70,7 @@ const { TrackAudioDialog } = await import("./TrackAudioDialog");
 
 afterEach(() => {
   cleanup();
+  unstubAllGlobals();
   toastError.mockClear();
   attachAssetTo.mockClear();
   deleteAsset.mockClear();
@@ -299,5 +302,44 @@ describe("TrackAudioDialog pending selections and partial unlink sync", () => {
     await renderDialog();
     const label = screen.getByText("bounce.wav");
     expect(label.getAttribute("title")).toBe("bounce.wav");
+  });
+
+  it("inherits keyboard-aware dvh bounds from POPUP and guards filter autoFocus on mobile", async () => {
+    const stubViewport = (width: number) => {
+      stubGlobal("innerWidth", width);
+      stubGlobal("matchMedia", (query: string) => ({
+        matches:
+          query === `(width < ${MOBILE_BREAKPOINT}px)`
+            ? width < MOBILE_BREAKPOINT
+            : false,
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+      }));
+    };
+
+    stubViewport(375);
+    await renderDialog();
+
+    const popup = document.body.querySelector<HTMLElement>(
+      '[data-slot="dialog-content"]'
+    )!;
+    expect(popup.className).not.toContain("max-h-[80vh]");
+    expect(popup.className).toContain(
+      "top-[calc((100dvh-var(--keyboard,0px))/2)]"
+    );
+    expect(popup.className).toContain(
+      "max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-2rem))]"
+    );
+
+    const mobileFilter = screen.getByPlaceholderText("Filter by filename");
+    expect(document.activeElement).not.toBe(mobileFilter);
+
+    cleanup();
+    stubViewport(1024);
+    await renderDialog();
+
+    const desktopFilter = screen.getByPlaceholderText("Filter by filename");
+    expect(document.activeElement).toBe(desktopFilter);
   });
 });
