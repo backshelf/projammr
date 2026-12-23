@@ -886,10 +886,13 @@ describe("keeping the queue", () => {
     expect(
       reloaded.store.getSnapshot().upcoming.map((entry) => entry.track)
     ).toEqual([c]);
-    expect(reloaded.engine.load).toHaveBeenLastCalledWith({
-      src: mediaProxyUrl(b.asset.assetPath),
-      assetId: b.asset.id,
-    });
+    expect(reloaded.engine.load).toHaveBeenLastCalledWith(
+      {
+        src: mediaProxyUrl(b.asset.assetPath),
+        assetId: b.asset.id,
+      },
+      { defer: true }
+    );
     expect(reloaded.engine.play).not.toHaveBeenCalled();
 
     const partial = fakeEngine({

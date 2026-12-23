@@ -20,6 +20,7 @@ import { useShareRoom } from "@/components/share/ShareRoom";
 import { VersionBadge } from "@/components/track-audio/VersionBadge";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { shareFacts, shareTitle } from "@/lib/share-links";
+import { IMAGE_WIDTHS, imageUrl } from "@/lib/utils";
 import { Download as DownloadIcon } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -86,6 +87,8 @@ export function DurationReadout({
   );
 }
 
+const SHARE_COVER_WIDTHS = IMAGE_WIDTHS.filter((width) => width >= 256);
+
 /**
  * The first viewport of a share: the entity masthead's grammar (an eyebrow of
  * facts, the title in the display face, a byline and the owner's description)
@@ -137,7 +140,12 @@ export function ShareMasthead() {
               <div className="relative size-32 shrink-0 overflow-hidden rounded-md bg-paper-sunk shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)] phone:size-20">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={`${artwork.assetPath}?w=1024`}
+                  src={imageUrl(artwork.assetPath, 256)}
+                  srcSet={SHARE_COVER_WIDTHS.map(
+                    (width) => `${imageUrl(artwork.assetPath, width)} ${width}w`
+                  ).join(", ")}
+                  sizes="(max-width: 640px) 80px, 128px"
+                  decoding="async"
                   alt=""
                   className="size-full object-cover"
                 />

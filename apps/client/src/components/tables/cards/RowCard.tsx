@@ -20,6 +20,7 @@ import {
   type Ref,
 } from "react";
 
+import { TABLE_THUMB_WIDTH } from "../columns";
 import { isSuppressedPriority, PriorityBadge } from "../Priority";
 import { StatusDisplay } from "@/components/status/StatusDisplay";
 import { imageUrl } from "@/lib/utils";
@@ -191,7 +192,7 @@ export const RowCard = memo(function RowCard({
       },
     };
   }, [onOpenActions, dragHandle, longPress]);
-  const thumb = imageUrl(row.image, 256);
+  const thumb = imageUrl(row.image, TABLE_THUMB_WIDTH);
   const children = row.children ?? [];
   const canExpand =
     !dragHandle && onToggleExpand != null && children.length > 0;

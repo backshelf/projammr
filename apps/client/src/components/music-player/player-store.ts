@@ -944,8 +944,16 @@ export function createPlayerStore({
       // from a load that never finished cannot seek the wrong track.
       pendingSeek = position;
       adoptTrack(track, src);
-      if (track && src) engine.load({ src, assetId: track.asset.id });
-      else engine.stop();
+      if (track && src) {
+        const source = { src, assetId: track.asset.id };
+        if (!autoplay && position === null) {
+          engine.load(source, { defer: true });
+        } else {
+          engine.load(source);
+        }
+      } else {
+        engine.stop();
+      }
       setMediaMetadata();
     } else if (position !== null) {
       if (duration > 0) {

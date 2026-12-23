@@ -392,11 +392,11 @@ export function createHybridEngine(
     live === "lab" && lab ? onLab(lab) : onPlain();
 
   return {
-    load(next) {
+    load(next, options) {
       const wasLab = fallBack();
       source = next;
       unavailable = null;
-      plain.load(next);
+      plain.load(next, options);
       if (wanted) void engage();
       else if (wasLab) events.labState?.({ phase: "off" });
     },

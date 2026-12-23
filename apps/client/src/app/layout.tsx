@@ -115,20 +115,20 @@ const fontSub = localFont({
 });
 
 const fontSans = localFont({
-  src: [
-    {
-      path: "../../public/fonts/IBMPlexSans-Variable.woff2",
-      weight: "400 700",
-      style: "normal",
-    },
-    {
-      path: "../../public/fonts/IBMPlexSans-Italic-Variable.woff2",
-      weight: "400 600",
-      style: "italic",
-    },
-  ],
+  src: "../../public/fonts/IBMPlexSans-Variable.woff2",
   variable: "--font-sans",
+  weight: "400 700",
+  style: "normal",
   display: "swap",
+});
+
+const fontSansItalic = localFont({
+  src: "../../public/fonts/IBMPlexSans-Italic-Variable.woff2",
+  variable: "--font-sans-italic",
+  weight: "400 600",
+  style: "italic",
+  display: "swap",
+  preload: false,
 });
 
 const fontMono = localFont({
@@ -139,6 +139,7 @@ const fontMono = localFont({
   ],
   variable: "--font-mono",
   display: "swap",
+  preload: false,
 });
 
 export default async function RootLayout({
@@ -168,6 +169,7 @@ export default async function RootLayout({
       className={cn(
         "antialiased",
         fontSans.variable,
+        fontSansItalic.variable,
         fontMono.variable,
         fontSub.variable,
         fontDisplay.variable,

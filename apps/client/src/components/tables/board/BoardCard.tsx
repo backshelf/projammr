@@ -129,6 +129,8 @@ export function BoardCard({
             <img
               src={cover}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="size-8 shrink-0 rounded object-cover"
             />
           )}
