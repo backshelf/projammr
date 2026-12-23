@@ -176,6 +176,7 @@ fn main() {
             commands::adopt,
             commands::decline_folder,
             commands::track_folder,
+            commands::refresh_offer_projects,
             commands::commit,
             commands::set_draft,
             commands::generate_commit_message,

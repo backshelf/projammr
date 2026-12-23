@@ -37,16 +37,27 @@ impl Core {
     }
 
     /// Reads the projects of the account on a thread of its own and gives them to the adopt offer for `folder`,
-    /// with the project last chosen. A hub that cannot be reached leaves the offer without a picker.
+    /// with the project last chosen. A failed fetch records the error on the offer so the panel can offer retry or
+    /// explicit local-only tracking.
     pub(super) fn offer_projects(self: &Arc<Self>, folder: PathBuf) {
         let core = self.clone();
-        thread::spawn(move || {
-            let Ok(projects) = core.hub_projects() else {
-                return;
-            };
-            let last = AppState::load(&core.paths.state).last_project;
-            core.with_reducer(|reducer| reducer.set_offer_projects(&folder, projects, last));
+        thread::spawn(move || match core.hub_projects() {
+            Ok(projects) => {
+                let last = AppState::load(&core.paths.state).last_project;
+                core.with_reducer(|reducer| reducer.set_offer_projects(&folder, projects, last));
+            }
+            Err(error) => {
+                core.with_reducer(|reducer| reducer.set_offer_projects_failed(&folder, error));
+            }
         });
+    }
+
+    /// Resets the active adopt offer's project state to `loading` and re-runs `/me/projects` for its folder.
+    pub fn refresh_offer_projects(self: &Arc<Self>) {
+        let Some(folder) = self.with_reducer(|reducer| reducer.reset_offer_projects()) else {
+            return;
+        };
+        self.offer_projects(folder);
     }
 
     /// Learns, on a thread of its own, which project each hub repo is in, which gives the repo list its links. One
