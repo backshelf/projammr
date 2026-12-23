@@ -55,7 +55,7 @@ export function AudioCommentSection({
   const currentAssetId = useCurrentAssetId();
 
   const isLoaded = currentAssetId === assetId;
-  const { pinned, composePosition, capturePosition, togglePinned } =
+  const { pinned, composePosition, capturePosition, togglePinned, pinNow } =
     usePinnedPlayhead(trackAudioId, isLoaded);
 
   const handleSeek = useCallback(
@@ -76,6 +76,7 @@ export function AudioCommentSection({
           positionMs={pinned ? composePosition : null}
           onTogglePinned={isLoaded ? togglePinned : undefined}
           onComposeStart={isLoaded && pinned ? capturePosition : undefined}
+          onStampNow={isLoaded ? pinNow : undefined}
           onPosted={onCommentsChange}
         />
       </div>

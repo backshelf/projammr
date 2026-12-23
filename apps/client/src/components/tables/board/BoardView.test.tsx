@@ -437,6 +437,252 @@ describe("BoardView", () => {
     expect(fetchColumn).toHaveBeenCalledWith(2, 1);
   });
 
+  it("renders three loading skeletons per column and hides zero counts while initial fetches are pending", async () => {
+    const resolvers = new Map<
+      number,
+      (value: { rows: Row[]; rowCount: number }) => void
+    >();
+    const fetchColumn = mock(
+      (statusId: number) =>
+        new Promise<{ rows: Row[]; rowCount: number }>((resolve) => {
+          resolvers.set(statusId, resolve);
+        })
+    );
+
+    const { container } = render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    // 3 columns (No status, Idea, Mixing) × 3 skeleton cards each = 9 skeletons
+    const skeletons = container.querySelectorAll(
+      '[data-slot="board-card-skeleton"]'
+    );
+    expect(skeletons).toHaveLength(9);
+    for (const skeleton of skeletons) {
+      expect(skeleton.getAttribute("aria-hidden")).toBe("true");
+    }
+
+    // Header counts render skeletons rather than misleading "0"
+    expect(
+      container.querySelectorAll('[data-slot="board-column-count-skeleton"]')
+    ).toHaveLength(3);
+    expect(screen.queryByText("0")).toBeNull();
+    expect(screen.getByRole("tab", { name: /idea/i }).textContent).toContain(
+      "—"
+    );
+
+    // Resolve all columns and verify skeletons clear and real counts appear
+    await act(async () => {
+      resolvers.get(0)?.({ rows: [], rowCount: 0 });
+      resolvers.get(1)?.({
+        rows: [{ id: 1, title: "Midnight Static" }],
+        rowCount: 1,
+      });
+      resolvers.get(2)?.({ rows: [], rowCount: 0 });
+    });
+
+    await screen.findByText("Midnight Static");
+    expect(
+      container.querySelectorAll('[data-slot="board-card-skeleton"]')
+    ).toHaveLength(0);
+    expect(
+      container.querySelectorAll('[data-slot="board-column-count-skeleton"]')
+    ).toHaveLength(0);
+    expect(screen.getByRole("tab", { name: /idea/i }).textContent).toContain(
+      "1"
+    );
+  });
+
+  it("shows an inline error card on page 1 ActionError or rejection and retries back through skeletons", async () => {
+    let mixingAttempt = 0;
+    let resolveRetry:
+      ((value: { rows: Row[]; rowCount: number }) => void) | null = null;
+
+    const fetchColumn = mock((statusId: number) => {
+      if (statusId === 0) {
+        return Promise.reject(new Error("Connection dropped."));
+      }
+      if (statusId === 1) {
+        return Promise.resolve({
+          rows: [{ id: 10, title: "Glass Harbor" }],
+          rowCount: 1,
+        });
+      }
+      mixingAttempt += 1;
+      if (mixingAttempt === 1) {
+        return Promise.resolve({ error: "Network request failed." });
+      }
+      return new Promise<{ rows: Row[]; rowCount: number }>((resolve) => {
+        resolveRetry = resolve;
+      });
+    });
+
+    const { container } = render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Glass Harbor");
+
+    // Both rejected (No status) and ActionError (Mixing) columns render alerts, never empty-state copy
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    expect(screen.getByText("Couldn't load Mixing tracks")).toBeTruthy();
+    expect(screen.getByText("Network request failed.")).toBeTruthy();
+    expect(screen.getByText("Connection dropped.")).toBeTruthy();
+    expect(screen.queryByText("No mixing items")).toBeNull();
+    expect(screen.queryByText("No items without a status")).toBeNull();
+
+    // Clicking Retry on Mixing transitions it back to 3 loading skeletons
+    const mixingPanel = screen
+      .getByText("Couldn't load Mixing tracks")
+      .closest('[role="tabpanel"]')!;
+    const retryBtn = mixingPanel.querySelector("button")!;
+    expect(retryBtn.textContent).toBe("Retry");
+
+    await act(async () => {
+      fireEvent.click(retryBtn);
+    });
+
+    expect(
+      mixingPanel.querySelectorAll('[data-slot="board-card-skeleton"]')
+    ).toHaveLength(3);
+    expect(fetchColumn).toHaveBeenCalledWith(2, 1);
+
+    // Resolving the retry renders the recovered card
+    await act(async () => {
+      resolveRetry?.({
+        rows: [{ id: 22, title: "Velvet Echo" }],
+        rowCount: 1,
+      });
+    });
+
+    await screen.findByText("Velvet Echo");
+    expect(
+      container.querySelectorAll('[data-slot="board-card-skeleton"]')
+    ).toHaveLength(0);
+  });
+
+  it("keeps failed columns visible when defaultHideEmpty is enabled and excludes them from empty count", async () => {
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 0) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (statusId === 1) {
+        return { rows: [{ id: 10, title: "Idea Track" }], rowCount: 1 };
+      }
+      return { error: "Upstream timeout." };
+    });
+
+    render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+          defaultHideEmpty
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Idea Track");
+    await screen.findByText("Couldn't load Mixing tracks");
+
+    // Only "No status" (loaded with 0 rows) is hidden; failed "Mixing" stays visible
+    expect(
+      screen.getByRole("button", { name: "Show 1 empty column" })
+    ).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /no status/i })).toBeNull();
+    expect(screen.getByRole("tab", { name: /mixing/i })).toBeTruthy();
+  });
+
+  it("keeps loaded cards and renders LoadMoreRetry when a page 2 fetch fails", async () => {
+    let page2Attempt = 0;
+    const fetchColumn = mock(async (statusId: number, page: number) => {
+      if (statusId === 1) {
+        if (page === 1) {
+          return {
+            rows: [
+              { id: 101, title: "Alpha" },
+              { id: 102, title: "Beta" },
+            ],
+            rowCount: 3,
+          };
+        }
+        page2Attempt += 1;
+        if (page2Attempt === 1) {
+          return { error: "Page 2 failed." };
+        }
+        return {
+          rows: [{ id: 103, title: "Gamma" }],
+          rowCount: 3,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Alpha");
+    expect(screen.getByText("Beta")).toBeTruthy();
+
+    // Trigger page 2 fetch which fails
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    });
+
+    // Loaded cards remain visible and LoadMoreRetry replaces Load more
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.getByText("Beta")).toBeTruthy();
+    expect(screen.getByText("Couldn't load more rows")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /load more/i })).toBeNull();
+
+    // Clicking Retry fetches page 2 (not page 3) and appends Gamma
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+
+    await screen.findByText("Gamma");
+    expect(fetchColumn).toHaveBeenCalledWith(1, 2);
+    expect(fetchColumn).not.toHaveBeenCalledWith(1, 3);
+    expect(screen.queryByText("Couldn't load more rows")).toBeNull();
+  });
+
   it("scopes scroll snapping to mobile, omits content-visibility:auto on columns, and adapts whole-card drag to pointer type", async () => {
     const fetchColumn = mock(async (statusId: number) => {
       if (statusId === 1) {

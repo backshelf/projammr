@@ -19,9 +19,8 @@ pub use bind::{
 };
 pub use cover::{CoverError, CoverImage, CoverTarget, set_cover};
 pub use hub::{
-    AssignedTrack, HubSessionCommit, HubTrack, Project, adopt_set_into, assign_session_track,
-    assign_track_by_title, create_repo, create_track, list_session_commits, project_tracks,
-    projects,
+    AssignedTrack, HubTrack, Project, adopt_set_into, assign_session_track, assign_track_by_title,
+    create_repo, create_track, project_tracks, projects,
 };
 pub use machines::{
     MAX_REPOS_PER_BEAT, Machine, MachineView, NAME_TAKEN_CODE, NOT_REGISTERED_CODE, Presence, beat,

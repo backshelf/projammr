@@ -289,10 +289,6 @@ export async function instanceImagePaths(
   return new Map(rows.map(({ id, assetPath }) => [id, assetPath]));
 }
 
-export async function getImagesFromUser(userId: string) {
-  return db.select().from(images).where(eq(images.createdByUser, userId));
-}
-
 /** The one page of a project's images `GET /images/project/:projectId` answers. */
 export const projectImagesPageSchema = pageResponseSchema(imageSchema);
 

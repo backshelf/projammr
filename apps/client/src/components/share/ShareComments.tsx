@@ -48,9 +48,9 @@ function ReadOnlyThread({ onArt }: { onArt: boolean }) {
       <p
         className={cn("mt-6 text-small text-ink-soft", onArt && "on-art-soft")}
       >
-        Sign in as a guest to leave a comment.
+        Add your name to leave a comment.
       </p>
-      <ShareSignIn />
+      <ShareSignIn onArt={onArt} />
     </>
   );
 }

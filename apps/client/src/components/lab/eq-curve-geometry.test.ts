@@ -10,6 +10,7 @@ import {
   Q_MIN,
   stepGain,
   stepHz,
+  stepQ,
   stepQFromDrag,
   stepQFromWheel,
 } from "./eq-curve-geometry";
@@ -49,6 +50,22 @@ describe("eq-curve-geometry", () => {
     expect(stepHz(1000, 1, true) - 1000).toBeLessThan(up - 1000);
     expect(stepHz(20, -1, false)).toBe(20);
     expect(stepHz(20000, 1, false)).toBe(20000);
+  });
+
+  test("stepQ widens/narrows Q with coarse and fine steps and clamps to [Q_MIN, Q_MAX]", () => {
+    const narrower = stepQ(1, 1, false);
+    const wider = stepQ(1, -1, false);
+    const fineNarrower = stepQ(1, 1, true);
+    const fineWider = stepQ(1, -1, true);
+
+    expect(narrower).toBeGreaterThan(1);
+    expect(wider).toBeLessThan(1);
+    expect(fineNarrower).toBeGreaterThan(1);
+    expect(fineNarrower).toBeLessThan(narrower);
+    expect(fineWider).toBeLessThan(1);
+    expect(fineWider).toBeGreaterThan(wider);
+    expect(stepQ(Q_MAX, 1, false)).toBe(Q_MAX);
+    expect(stepQ(Q_MIN, -1, false)).toBe(Q_MIN);
   });
 
   test("stepQFromDrag and stepQFromWheel move Q in the right direction, scale with fine, and clamp", () => {
