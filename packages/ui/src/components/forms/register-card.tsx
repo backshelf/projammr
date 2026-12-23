@@ -123,6 +123,7 @@ export const RegisterForm = ({
             name={"name"}
             type={"input"}
             inputType={"text"}
+            autoComplete={"name"}
             label={"Name"}
           />
           <FormController
@@ -130,6 +131,7 @@ export const RegisterForm = ({
             name={"email"}
             type={"input"}
             inputType={"email"}
+            autoComplete={"email"}
             placeholder={"you@example.com"}
             label={"Email"}
             readOnly={lockEmail}
@@ -142,6 +144,7 @@ export const RegisterForm = ({
             name={"password"}
             type={"input"}
             inputType={"password"}
+            autoComplete={"new-password"}
             label={"Password"}
             description={`At least ${passwordRule.passwordMin} characters`}
           />
