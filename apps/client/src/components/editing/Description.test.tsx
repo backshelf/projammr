@@ -329,4 +329,80 @@ describe("Description", () => {
     });
     expect(saveRichText).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps the save status live region mounted while idle and updates it in place", async () => {
+    let resolveSave!: (value: unknown) => void;
+    saveHandler = () =>
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      });
+
+    render(
+      <Description
+        entityType="collection"
+        entityId={1}
+        text={SAMPLE_DOC}
+        label="NOTES"
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const status = screen.getByRole("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.textContent).toBe("");
+    expect(status.classList.contains("sr-only")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByLabelText("Rich editor");
+    fireEvent.change(editor, {
+      target: { value: JSON.stringify([{ type: "paragraph", content: "v1" }]) },
+    });
+
+    await waitFor(
+      () => {
+        expect(status.textContent).toContain("Saving…");
+      },
+      { timeout: 3000 }
+    );
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.classList.contains("sr-only")).toBe(false);
+
+    await act(async () => {
+      resolveSave({ id: 1 });
+    });
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toContain("Saved");
+  });
+
+  it("exposes programmatic completion state for read-only checklist items", () => {
+    const checklistDoc = JSON.stringify([
+      {
+        type: "checkListItem",
+        props: { checked: true },
+        content: [{ type: "text", text: "Bounce stems" }],
+      },
+      {
+        type: "checkListItem",
+        props: { checked: false },
+        content: [{ type: "text", text: "Print master" }],
+      },
+    ]);
+
+    render(
+      <Description
+        entityType="track"
+        entityId={2}
+        text={checklistDoc}
+        label="NOTES"
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const completed = screen.getByText("Completed");
+    const notCompleted = screen.getByText("Not completed");
+    expect(completed.classList.contains("sr-only")).toBe(true);
+    expect(notCompleted.classList.contains("sr-only")).toBe(true);
+    expect(completed.parentElement?.textContent).toContain("Bounce stems");
+    expect(notCompleted.parentElement?.textContent).toContain("Print master");
+  });
 });

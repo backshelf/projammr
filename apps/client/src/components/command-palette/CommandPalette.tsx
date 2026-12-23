@@ -20,7 +20,6 @@ import {
   ALL_GROUP_CAP,
   isStudioType,
   mergeProjectResults,
-  SEARCH_SCOPES,
   scopeServerTypes,
   searchLocalIndex,
   searchResultKey,
@@ -566,30 +565,11 @@ export function CommandPalette({
     setQuery(command.prefix);
   }
 
-  function cycleScope(direction: 1 | -1) {
-    const scopes =
-      projectId !== undefined
-        ? SEARCH_SCOPES
-        : SEARCH_SCOPES.filter(
-            (s) => s.id === "all" || s.id === "notes" || s.id === "commands"
-          );
-    const currentIndex = scopes.findIndex((s) => s.id === effectiveScope);
-    const nextIndex =
-      (currentIndex + direction + scopes.length) % scopes.length;
-    setScope(scopes[nextIndex]!.id);
-  }
-
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (isImeComposing(event)) return;
 
     if (event.key === "Backspace" && query.length === 0 && pendingOp) {
       setPendingOp(null);
-      return;
-    }
-
-    if (event.key === "Tab" && !inSubMode) {
-      event.preventDefault();
-      cycleScope(event.shiftKey ? -1 : 1);
       return;
     }
 
@@ -777,11 +757,6 @@ export function CommandPalette({
                   {apple ? "⌘↵" : "Ctrl↵"}
                 </kbd>{" "}
                 Play
-              </span>
-            )}
-            {!inSubMode && (
-              <span>
-                <kbd className="font-sub text-ink-soft">Tab</kbd> Scope
               </span>
             )}
           </span>
