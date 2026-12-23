@@ -1,5 +1,6 @@
 import { getCustomFields } from "@/actions/custom-fields";
 import { SettingsFields } from "@/components/settings/SettingsFields";
+import { redirectIfUnauthorized } from "@/lib/loaded";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { HubPane, HubPaneProps } from "./types";
 
@@ -9,12 +10,18 @@ async function Fields({ project }: HubPaneProps) {
     getCustomFields(project.id, "track"),
     getCustomFields(project.id, "collection"),
   ]);
+  if (isActionError(trackFields)) redirectIfUnauthorized(trackFields);
+  if (isActionError(collectionFields)) redirectIfUnauthorized(collectionFields);
 
   return (
     <SettingsFields
       projectId={project.id}
       trackFields={isActionError(trackFields) ? [] : trackFields}
+      trackFieldsError={isActionError(trackFields) ? trackFields.error : null}
       collectionFields={isActionError(collectionFields) ? [] : collectionFields}
+      collectionFieldsError={
+        isActionError(collectionFields) ? collectionFields.error : null
+      }
     />
   );
 }

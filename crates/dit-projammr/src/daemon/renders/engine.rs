@@ -181,6 +181,14 @@ impl Engine {
         self.cfg.max_upload_mb = max_upload_mb;
     }
 
+    /// Whether time passing could change anything: a file is being followed, a render has not yet
+    /// synced to the ledger, or an unpaused retry is waiting for its backoff.
+    pub fn needs_tick(&self) -> bool {
+        !self.files.is_empty()
+            || !self.dirty.is_empty()
+            || (!self.paused && self.retries.values().any(|retry| retry.at < i64::MAX))
+    }
+
     fn excluded(&self, path: &Path) -> bool {
         !is_audio_path(path)
             || self
@@ -1691,5 +1699,60 @@ mod tests {
             rig.outputs
         );
         assert_eq!(fs::read_to_string(&rig.ledger).unwrap(), "[not a ledger");
+    }
+
+    #[test]
+    fn needs_tick_tracks_files_dirty_keys_and_unpaused_retries() {
+        let mut rig = Rig::new();
+        assert!(!rig.engine.needs_tick(), "idle engine needs no tick");
+
+        // Tracking a file and settling/holding it requires ticks until decided.
+        let path = rig.bounce("Canopy v3.wav", 4_000, 1_000_000, 0);
+        assert!(rig.engine.needs_tick(), "settling file needs ticks");
+        rig.tick(5 * S);
+        assert!(rig.engine.needs_tick(), "held file needs ticks");
+        rig.tick(65 * S);
+        assert!(
+            !rig.engine.needs_tick(),
+            "decided render returns engine to idle"
+        );
+
+        // Removing a tracked file leaves a dirty key even though `files` is empty.
+        rig.audio(&path, 5_000, 2_000_000);
+        rig.touch(&path, 70 * S);
+        assert!(rig.engine.needs_tick());
+        fs::remove_file(&path).unwrap();
+        rig.touch(&path, 71 * S);
+        assert_eq!(rig.engine.following(), 0);
+        assert!(rig.engine.needs_tick(), "dirty key still needs a tick");
+        rig.tick(71 * S);
+        assert!(!rig.engine.needs_tick(), "dirty key flushed");
+
+        // Offline retry needs ticks until dispatched (in-flight retry has `at == i64::MAX`).
+        let offline = UploadEnd::Offline {
+            message: "away".into(),
+        };
+        rig.engine.upload_ended(7, &offline, 100 * S);
+        assert!(rig.engine.needs_tick(), "scheduled retry needs ticks");
+        rig.tick(105 * S);
+        assert_eq!(rig.uploads(), [7]);
+        assert!(
+            !rig.engine.needs_tick(),
+            "in-flight retry waits for upload_ended, not ticks"
+        );
+        rig.engine.upload_ended(7, &UploadEnd::Added, 106 * S);
+        assert!(!rig.engine.needs_tick());
+
+        // SignedOut pauses retries so no ticks are needed until resume.
+        let signed_out = UploadEnd::SignedOut {
+            host: "hub.example".into(),
+        };
+        rig.engine.upload_ended(8, &signed_out, 200 * S);
+        assert!(!rig.engine.needs_tick(), "paused retries need no ticks");
+        rig.engine.resume(210 * S);
+        assert!(rig.engine.needs_tick(), "resumed retry needs a tick");
+        rig.tick(210 * S);
+        assert_eq!(rig.uploads(), [7, 8]);
+        assert!(!rig.engine.needs_tick(), "dispatched retry is in flight");
     }
 }

@@ -1,6 +1,5 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check } from "@backshelf/icons";
 import { authClient } from "@workspace/api/lib/auth-client";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -10,11 +9,12 @@ import {
   FieldSet,
 } from "@workspace/ui/components/field";
 import { FormController } from "@workspace/ui/components/forms/form-controller";
+import { Input } from "@workspace/ui/components/input";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { AuthSubmitResult, AuthSuccess } from "@workspace/ui/lib/auth-forms";
+import { cn } from "@workspace/ui/lib/utils";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 export const guestSchema = z.object({
@@ -26,20 +26,20 @@ export const guestSchema = z.object({
 
 type GuestAuthClient = typeof authClient;
 
+const FALLBACK_ERROR = "Could not save your name. Please try again.";
+
 const signInGuest = async (
   client: GuestAuthClient,
   values: z.infer<typeof guestSchema>
 ): Promise<AuthSubmitResult> => {
   const { data, error } = await client.signIn.anonymous({});
   if (!data) {
-    return { error: error?.message ?? "Could not sign in. Please try again." };
+    return { error: error?.message ?? FALLBACK_ERROR };
   }
   const updated = await client.updateUser({ name: values.displayName.trim() });
   if (updated?.error) {
     return {
-      error:
-        updated.error.message ??
-        "Could not save your display name. Please try again.",
+      error: updated.error.message ?? FALLBACK_ERROR,
     };
   }
   return { token: data.token ?? null };
@@ -48,11 +48,15 @@ const signInGuest = async (
 export type GuestFormProps = {
   onSuccess?: (data: AuthSuccess) => void;
   authClient?: GuestAuthClient;
+  layout?: "stacked" | "inline";
+  className?: string;
 };
 
 export const GuestForm = ({
   onSuccess,
   authClient: client = authClient,
+  layout = "stacked",
+  className,
 }: GuestFormProps = {}) => {
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -71,9 +75,7 @@ export const GuestForm = ({
       result = await signInGuest(client, data);
     } catch (err) {
       setFormError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not sign in. Please try again."
+        err instanceof Error && err.message ? err.message : FALLBACK_ERROR
       );
       return;
     }
@@ -83,14 +85,64 @@ export const GuestForm = ({
       return;
     }
 
-    toast("Signed in", { icon: <Check /> });
     onSuccess?.({ token: result.token, email: "", password: "" });
   };
 
   const isSubmitting = form.formState.isSubmitting;
 
+  if (layout === "inline") {
+    return (
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        id={"guest-form"}
+        className={cn("flex flex-col gap-2", className)}
+      >
+        <Controller
+          name={"displayName"}
+          control={form.control}
+          render={({ field, fieldState }) => (
+            <>
+              <div
+                className={
+                  "flex flex-row items-center gap-2.5 phone:flex-col phone:items-stretch"
+                }
+              >
+                <label htmlFor={"displayName"} className={"sr-only"}>
+                  Your name
+                </label>
+                <Input
+                  {...field}
+                  id={"displayName"}
+                  type={"text"}
+                  placeholder={"Jane Doe"}
+                  aria-invalid={fieldState.invalid}
+                  className={"h-9 flex-1 bg-transparent px-3"}
+                />
+                <Button
+                  type={"submit"}
+                  variant={"default"}
+                  disabled={isSubmitting}
+                  className={"h-9 px-4"}
+                >
+                  {isSubmitting && <Spinner aria-hidden />}
+                  {isSubmitting ? "Starting…" : "Start commenting"}
+                </Button>
+              </div>
+              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+            </>
+          )}
+        />
+        {formError && <FieldError>{formError}</FieldError>}
+      </form>
+    );
+  }
+
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)} id={"guest-form"}>
+    <form
+      onSubmit={form.handleSubmit(onSubmit)}
+      id={"guest-form"}
+      className={className}
+    >
       <FieldSet>
         <FieldGroup>
           <FormController
@@ -109,7 +161,7 @@ export const GuestForm = ({
           <Field>
             <Button type={"submit"} variant={"default"} disabled={isSubmitting}>
               {isSubmitting && <Spinner aria-hidden />}
-              {isSubmitting ? "Signing in…" : "Continue as guest"}
+              {isSubmitting ? "Starting…" : "Start commenting"}
             </Button>
           </Field>
         </FieldGroup>

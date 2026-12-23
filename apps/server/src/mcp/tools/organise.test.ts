@@ -983,6 +983,16 @@ describe("set_collection_order", () => {
         })
       )
     ).toContain("404");
+
+    expect(
+      expectToolRejected(
+        await callTool(token, "set_collection_order", {
+          collectionId,
+          trackIds: [a],
+          unexpected: true,
+        })
+      ).length
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -1126,6 +1136,13 @@ describe("batch_update_tracks", () => {
       updates: [{ id: a, image: "https://example.com/nope.png" }],
     });
     expect(expectToolRejected(withImage).length).toBeGreaterThan(0);
+
+    const unknownTopLevel = await callTool(token, "batch_update_tracks", {
+      projectId: suite.projectId,
+      updates: [{ id: a, title: "Ignored" }],
+      unexpected: true,
+    });
+    expect(expectToolRejected(unknownTopLevel).length).toBeGreaterThan(0);
 
     const conflictLabels = await callTool(token, "batch_update_tracks", {
       projectId: suite.projectId,

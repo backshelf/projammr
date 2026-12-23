@@ -129,11 +129,9 @@ function Waiting({ auth }: { auth: Auth }): JSX.Element {
       </p>
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <p
-            aria-label="Code"
-            className="font-mono text-subtitle/none tracking-[0.12em] text-ink"
-          >
-            {auth.pending?.userCode}
+          <p className="font-mono text-subtitle/none tracking-[0.12em] text-ink">
+            <span className="sr-only">Code: </span>
+            <span>{auth.pending?.userCode}</span>
           </p>
           <Button
             variant="ghost"
@@ -152,6 +150,9 @@ function Waiting({ auth }: { auth: Auth }): JSX.Element {
               </>
             )}
           </Button>
+          <span role="status" aria-live="polite" className="sr-only">
+            {copied ? "Code copied to clipboard." : ""}
+          </span>
         </div>
         <p className="truncate text-micro text-ink-soft">
           {auth.pending?.verificationUri}
