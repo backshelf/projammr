@@ -560,7 +560,15 @@ describe("SetScreen", () => {
 
     const listbox = await screen.findByRole("listbox", { name: "Branches" });
     const options = within(listbox).getAllByRole("option");
-    expect(options.map((opt) => opt.textContent)).toEqual(["main", "alt-mix"]);
+    expect(options.map((opt) => opt.textContent)).toEqual([
+      "mainUncommitted changes",
+      "alt-mix",
+    ]);
+    expect(
+      options[0]
+        ?.querySelector('[title="Uncommitted changes"]')
+        ?.getAttribute("aria-hidden")
+    ).toBe("true");
     expect(options[0]?.getAttribute("aria-selected")).toBe("true");
     expect(options[1]?.getAttribute("aria-selected")).toBe("false");
 

@@ -53,7 +53,7 @@ const PUBLIC_LINE =
   "Anyone with this link and the project's members can see comments.";
 const PRIVATE_LINE =
   "Comments here are private: you see your own, and the project's members see all of them.";
-const SIGN_IN_LEAD = "Sign in as a guest to leave a comment.";
+const SIGN_IN_LEAD = "Add your name to leave a comment.";
 
 const entry = {
   title: "First",

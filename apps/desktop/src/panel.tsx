@@ -9,22 +9,22 @@ import {
 
 import { call } from "./bridge";
 import {
-  CommitShortcutProvider,
+  CommitShortcutContext,
   useCommitShortcutSlot,
 } from "./commit-shortcut";
 import { ErrorLine } from "./error-line";
-import { FocusTargetProvider, useFocusController } from "./focus-target";
+import { FocusTargetContext, useFocusController } from "./focus-target";
 import type { Snapshot } from "./ipc";
 import { usePanelKeys } from "./keymap";
 import { Notices } from "./notices";
 import {
-  BackfillProvider,
-  PanelActionsProvider,
-  UpdateProvider,
+  BackfillContext,
+  PanelActionsContext,
+  UpdateContext,
   type PanelActions,
   type SettingsTab,
 } from "./panel-actions";
-import { PlatformProvider } from "./platform";
+import { PlatformContext } from "./platform";
 import { isRestoring, screenOf, type Nav, type Screen } from "./screen";
 import { Adopt } from "./screens/adopt";
 import { Adopting } from "./screens/adopting";
@@ -146,9 +146,9 @@ export function Panel(): JSX.Element {
     shownError !== null;
 
   return (
-    <FocusTargetProvider value={focusController.claim}>
-      <CommitShortcutProvider value={commitShortcut.claim}>
-        <PanelActionsProvider value={actions}>
+    <FocusTargetContext value={focusController.claim}>
+      <CommitShortcutContext value={commitShortcut.claim}>
+        <PanelActionsContext value={actions}>
           <main
             ref={mainRef}
             tabIndex={-1}
@@ -156,23 +156,23 @@ export function Panel(): JSX.Element {
           >
             <div ref={contentRef} className="flex min-h-56 flex-col gap-4 p-4">
               {snapshot && screen ? (
-                <PlatformProvider value={snapshot.host.platform}>
+                <PlatformContext value={snapshot.host.platform}>
                   {screen.kind !== "machine-name" && (
                     <Notices notices={snapshot.notices} />
                   )}
                   <StatusLines lines={syncLines} action={retryAction} />
                   <ErrorLine error={shownError} />
-                  <UpdateProvider value={snapshot.update}>
-                    <BackfillProvider value={snapshot.backfill}>
+                  <UpdateContext value={snapshot.update}>
+                    <BackfillContext value={snapshot.backfill}>
                       <ScreenView
                         snapshot={snapshot}
                         screen={screen}
                         flushTop={!hasBanner}
                         settingsTab={settingsTab}
                       />
-                    </BackfillProvider>
-                  </UpdateProvider>
-                </PlatformProvider>
+                    </BackfillContext>
+                  </UpdateContext>
+                </PlatformContext>
               ) : (
                 <p className="text-small text-ink-soft">
                   {error ?? "Waiting for the app…"}
@@ -180,9 +180,9 @@ export function Panel(): JSX.Element {
               )}
             </div>
           </main>
-        </PanelActionsProvider>
-      </CommitShortcutProvider>
-    </FocusTargetProvider>
+        </PanelActionsContext>
+      </CommitShortcutContext>
+    </FocusTargetContext>
   );
 }
 

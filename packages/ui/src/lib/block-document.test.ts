@@ -11,33 +11,33 @@ const blocks = [
 const emptyDocument = [{ type: "paragraph" }];
 
 describe("block-document", () => {
-  it("parseInitialValue decodes block arrays, double-encoded JSON, legacy plain text, and invalid/empty inputs", () => {
+  it("parseInitialValue decodes block arrays, single-encoded JSON arrays, and falls back to an empty paragraph for invalid or empty inputs", () => {
+    expect<unknown>(parseInitialValue(blocks)).toEqual(blocks);
     expect<unknown>(parseInitialValue(JSON.stringify(blocks))).toEqual(blocks);
     expect<unknown>(
       parseInitialValue(JSON.stringify(JSON.stringify(blocks)))
-    ).toEqual(blocks);
-    expect<unknown>(parseInitialValue("just some words")).toEqual([
-      {
-        type: "paragraph",
-        content: [{ type: "text", text: "just some words" }],
-      },
-    ]);
+    ).toEqual(emptyDocument);
+    expect<unknown>(parseInitialValue("just some words")).toEqual(
+      emptyDocument
+    );
     expect<unknown>(
       parseInitialValue(JSON.stringify("just some words"))
-    ).toEqual([
-      {
-        type: "paragraph",
-        content: [{ type: "text", text: "just some words" }],
-      },
-    ]);
+    ).toEqual(emptyDocument);
+    expect<unknown>(parseInitialValue("42")).toEqual(emptyDocument);
+    expect<unknown>(parseInitialValue("true")).toEqual(emptyDocument);
+    expect<unknown>(parseInitialValue("null")).toEqual(emptyDocument);
     expect<unknown>(parseInitialValue("")).toEqual(emptyDocument);
+    expect<unknown>(parseInitialValue(null)).toEqual(emptyDocument);
     expect<unknown>(parseInitialValue(undefined)).toEqual(emptyDocument);
     expect<unknown>(
       parseInitialValue(JSON.stringify({ notes: "a line" }))
     ).toEqual(emptyDocument);
+    expect<unknown>(parseInitialValue({ notes: "a line" })).toEqual(
+      emptyDocument
+    );
   });
 
-  it("isBlankDocument and isBlankStoredDocument detect blank vs populated content at any depth or encoding", () => {
+  it("isBlankDocument and isBlankStoredDocument detect blank vs populated content", () => {
     expect(isBlankDocument([{ type: "paragraph" }])).toBe(true);
     expect(isBlankDocument([{ type: "paragraph", content: [] }])).toBe(true);
     expect(isBlankDocument(blocks)).toBe(false);
@@ -52,7 +52,10 @@ describe("block-document", () => {
     expect(isBlankStoredDocument(JSON.stringify(emptyDocument))).toBe(true);
     expect(isBlankStoredDocument(blocks)).toBe(false);
     expect(isBlankStoredDocument(JSON.stringify(blocks))).toBe(false);
-    expect(isBlankStoredDocument("legacy plain text")).toBe(false);
+    expect(isBlankStoredDocument("not json")).toBe(true);
+    expect(isBlankStoredDocument(JSON.stringify(JSON.stringify(blocks)))).toBe(
+      true
+    );
 
     // Empty stored arrays fall back to a non-empty paragraph block; string and
     // whitespace-only text nodes are classified accurately.

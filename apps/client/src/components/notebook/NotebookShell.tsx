@@ -16,6 +16,7 @@ import {
 
 type Notebook = {
   summaries: NoteSummary[];
+  loadError: string | null;
   upsert: (summary: NoteSummary) => void;
   remove: (id: number) => void;
 };
@@ -35,18 +36,20 @@ export const useNotebook = () => use(NotebookContext);
  */
 export function NotebookShell({
   summaries,
+  loadError = null,
   topStrip,
   list,
   children,
 }: {
   summaries: NoteSummary[];
+  loadError?: string | null;
   topStrip?: ReactNode;
   list: ReactNode;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const editorOpen = pathname !== NOTES_HREF;
-  const notebook = useNotebookState(summaries);
+  const notebook = useNotebookState(summaries, loadError);
 
   return (
     <NotebookContext value={notebook}>
@@ -92,7 +95,10 @@ export function NotebookShell({
  * replaced whenever a new one arrives — adjusted during render rather than in
  * an effect, so a route refresh never paints the previous request's notes.
  */
-function useNotebookState(seed: NoteSummary[]): Notebook {
+function useNotebookState(
+  seed: NoteSummary[],
+  loadError: string | null
+): Notebook {
   const [seen, setSeen] = useState(seed);
   const [summaries, setSummaries] = useState(seed);
 
@@ -114,8 +120,8 @@ function useNotebookState(seed: NoteSummary[]): Notebook {
   }, []);
 
   return useMemo(
-    () => ({ summaries, upsert, remove }),
-    [summaries, upsert, remove]
+    () => ({ summaries, loadError, upsert, remove }),
+    [summaries, loadError, upsert, remove]
   );
 }
 
