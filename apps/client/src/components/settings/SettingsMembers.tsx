@@ -8,7 +8,9 @@ import {
   updateMemberRole,
 } from "@/actions/members";
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { LeaveProjectDialog } from "@/components/project/LeaveProjectDialog";
+import { copyText as writeClipboardText } from "@/lib/copy-text";
 import {
   Row,
   RowMain,
@@ -61,18 +63,30 @@ const inviteSchema = z.object({
 
 type InviteFormData = z.infer<typeof inviteSchema>;
 
+type RecentInvite = {
+  email: string;
+  token: string;
+  copied: boolean;
+};
+
 export default function SettingsMembers({
   projectId,
   projectName,
   currentUserId,
   members,
+  membersError = null,
   invites,
+  invitesError = null,
+  emailEnabled = false,
 }: {
   projectId: number;
   projectName: string;
   currentUserId: string;
   members: ProjectMember[];
+  membersError?: string | null;
   invites: ProjectInvite[];
+  invitesError?: string | null;
+  emailEnabled?: boolean;
 }) {
   const copyText = useCopyText();
   const projectRole = useProjectRole();
@@ -94,6 +108,7 @@ export default function SettingsMembers({
     null
   );
   const [leaving, setLeaving] = useState(false);
+  const [recentInvite, setRecentInvite] = useState<RecentInvite | null>(null);
 
   const form = useForm<InviteFormData>({
     resolver: zodResolver(inviteSchema),
@@ -162,18 +177,44 @@ export default function SettingsMembers({
       toast.error(result.error);
       return;
     }
-    toast.success(`Invited ${data.email}`);
+
+    const invitedEmail = result.email ?? data.email;
+    let copied = false;
+    if (!emailEnabled && result.token) {
+      const url = `${window.location.origin}/invite/${result.token}`;
+      try {
+        copied = await writeClipboardText(url);
+      } catch {
+        copied = false;
+      }
+    }
+
+    setRecentInvite({
+      email: invitedEmail,
+      token: result.token,
+      copied,
+    });
+
+    toast.success(
+      copied
+        ? `Invited ${invitedEmail} — link copied`
+        : `Invited ${invitedEmail}`
+    );
     form.reset({ email: "", role: data.role });
   };
 
   const handleRevoke = async (inviteId: number) => {
     if (revokingInviteId === inviteId) return;
     setRevokingInviteId(inviteId);
+    const revokedToken = invites.find((item) => item.id === inviteId)?.token;
     try {
       const result = await revokeInvite(inviteId);
       if (isActionError(result)) {
         toast.error(result.error);
         return;
+      }
+      if (revokedToken && recentInvite?.token === revokedToken) {
+        setRecentInvite(null);
       }
       toast.success("Invite revoked");
     } catch {
@@ -183,116 +224,132 @@ export default function SettingsMembers({
     }
   };
 
-  const copyInviteLink = (token: string) => {
+  const copyInviteLink = async (token: string) => {
     const url = `${window.location.origin}/invite/${token}`;
-    void copyText(url, { success: "Invite link copied" });
+    const ok = await copyText(url, { success: "Invite link copied" });
+    if (ok && recentInvite?.token === token) {
+      setRecentInvite((current) =>
+        current && current.token === token
+          ? { ...current, copied: true }
+          : current
+      );
+    }
   };
 
   return (
     <div className="flex flex-col gap-11">
       <section>
-        <SectionHead count={members.length}>MEMBERS</SectionHead>
-        <Rows>
-          {members.map((member) => {
-            const user = member.user;
-            const isSelf = member.userId === currentUserId;
-            return (
-              <Row
-                key={member.id}
-                className="phone:flex-wrap phone:gap-x-3 phone:gap-y-2"
-              >
-                <Avatar className="size-8 shrink-0">
-                  {user?.image && (
-                    <AvatarImage src={user.image} alt={user.name} />
-                  )}
-                  <AvatarFallback>
-                    {(user?.name ?? "?").charAt(0).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <RowMain className="min-w-[min(100%,10rem)]">
-                  <RowTitle>
-                    {user?.name ?? "Unknown user"}
-                    {isSelf && <span className="text-ink-soft"> (you)</span>}
-                  </RowTitle>
-                </RowMain>
-                <div className="flex shrink-0 items-center gap-1.5 phone:ml-auto coarse:gap-2">
-                  {canManage && member.userId && member.role !== "owner" ? (
-                    <Select
-                      value={member.role}
-                      onValueChange={(value) =>
-                        handleRoleChange(
-                          member.userId!,
-                          value as AssignableRole
-                        )
-                      }
-                      disabled={pendingUserId === member.userId}
-                      items={ASSIGNABLE_ROLES.map((role) => ({
-                        value: role,
-                        label: role,
-                      }))}
-                    >
-                      <SelectTrigger
-                        className="w-28 phone:min-h-11"
-                        size="sm"
-                        aria-label={`Role for ${user?.name ?? "member"}`}
+        <SectionHead count={membersError === null ? members.length : undefined}>
+          MEMBERS
+        </SectionHead>
+        {membersError !== null ? (
+          <ReadErrorState
+            title="Couldn't load project members from the server."
+            detail="Your project roster is safe. Retry when your connection stabilizes."
+          />
+        ) : (
+          <Rows>
+            {members.map((member) => {
+              const user = member.user;
+              const isSelf = member.userId === currentUserId;
+              return (
+                <Row
+                  key={member.id}
+                  className="phone:flex-wrap phone:gap-x-3 phone:gap-y-2"
+                >
+                  <Avatar className="size-8 shrink-0">
+                    {user?.image && (
+                      <AvatarImage src={user.image} alt={user.name} />
+                    )}
+                    <AvatarFallback>
+                      {(user?.name ?? "?").charAt(0).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <RowMain className="min-w-[min(100%,10rem)]">
+                    <RowTitle>
+                      {user?.name ?? "Unknown user"}
+                      {isSelf && <span className="text-ink-soft"> (you)</span>}
+                    </RowTitle>
+                  </RowMain>
+                  <div className="flex shrink-0 items-center gap-1.5 phone:ml-auto coarse:gap-2">
+                    {canManage && member.userId && member.role !== "owner" ? (
+                      <Select
+                        value={member.role}
+                        onValueChange={(value) =>
+                          handleRoleChange(
+                            member.userId!,
+                            value as AssignableRole
+                          )
+                        }
+                        disabled={pendingUserId === member.userId}
+                        items={ASSIGNABLE_ROLES.map((role) => ({
+                          value: role,
+                          label: role,
+                        }))}
                       >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {ASSIGNABLE_ROLES.map((role) => (
-                          <SelectItem key={role} value={role}>
-                            {role}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <span className="font-sub text-micro tracking-[0.1em] text-ink-soft uppercase">
-                      {member.role}
-                    </span>
-                  )}
-                  {isOwner && member.userId && member.role !== "owner" && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setTransferTarget(member)}
-                      disabled={pendingUserId === member.userId}
-                      aria-label={`Transfer ownership to ${user?.name ?? "member"}`}
-                      className="shrink-0 text-ink-soft hover:text-ink fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
-                    >
-                      <Crown size={14} />
-                    </Button>
-                  )}
-                  {isSelf && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setLeaving(true)}
-                      className="shrink-0 text-ink-soft hover:text-danger phone:min-h-11"
-                    >
-                      Leave
-                    </Button>
-                  )}
-                  {canManage &&
-                    member.userId &&
-                    !isSelf &&
-                    member.role !== "owner" && (
+                        <SelectTrigger
+                          className="w-28 phone:min-h-11"
+                          size="sm"
+                          aria-label={`Role for ${user?.name ?? "member"}`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {ASSIGNABLE_ROLES.map((role) => (
+                            <SelectItem key={role} value={role}>
+                              {role}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <span className="font-sub text-micro tracking-[0.1em] text-ink-soft uppercase">
+                        {member.role}
+                      </span>
+                    )}
+                    {isOwner && member.userId && member.role !== "owner" && (
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        onClick={() => removal.request(member)}
+                        onClick={() => setTransferTarget(member)}
                         disabled={pendingUserId === member.userId}
-                        aria-label={`Remove ${user?.name ?? "member"}`}
-                        className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
+                        aria-label={`Transfer ownership to ${user?.name ?? "member"}`}
+                        className="shrink-0 text-ink-soft hover:text-ink fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
                       >
-                        <Trash size={14} />
+                        <Crown size={14} />
                       </Button>
                     )}
-                </div>
-              </Row>
-            );
-          })}
-        </Rows>
+                    {isSelf && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setLeaving(true)}
+                        className="shrink-0 text-ink-soft hover:text-danger phone:min-h-11"
+                      >
+                        Leave
+                      </Button>
+                    )}
+                    {canManage &&
+                      member.userId &&
+                      !isSelf &&
+                      member.role !== "owner" && (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => removal.request(member)}
+                          disabled={pendingUserId === member.userId}
+                          aria-label={`Remove ${user?.name ?? "member"}`}
+                          className="shrink-0 text-ink-soft hover:text-danger fine:opacity-0 fine:motion-reveal fine:group-focus-within/row:opacity-100 fine:group-hover/row:opacity-100 coarse:size-11 coarse:after:inset-0"
+                        >
+                          <Trash size={14} />
+                        </Button>
+                      )}
+                  </div>
+                </Row>
+              );
+            })}
+          </Rows>
+        )}
       </section>
 
       {canInvite && (
@@ -348,15 +405,53 @@ export default function SettingsMembers({
           <p className="mt-2 text-small text-ink-soft">
             Expires in {pluralizeCount(inviteDays, "day")}
           </p>
+          {recentInvite && (
+            <div
+              role="status"
+              className="mt-3 flex items-center justify-between gap-3 rounded-md border border-rule bg-paper-sunk/60 px-3 py-2.5 phone:flex-col phone:items-stretch"
+            >
+              <div className="min-w-0 text-small text-ink-soft">
+                <p className="truncate font-mono text-ink">
+                  {recentInvite.email}
+                </p>
+                <p>
+                  {emailEnabled
+                    ? "Invite email sent. You can also share the link directly."
+                    : recentInvite.copied
+                      ? "Email delivery is off — invite link copied to clipboard."
+                      : "Email delivery is off — copy the invite link to share it."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void copyInviteLink(recentInvite.token)}
+                className="shrink-0 phone:min-h-11 phone:w-full"
+              >
+                <CopyIcon size={14} />
+                Copy link
+              </Button>
+            </div>
+          )}
         </section>
       )}
 
       {canManage && (
         <section>
-          <SectionHead count={invites.length || undefined}>
+          <SectionHead
+            count={
+              invitesError === null ? invites.length || undefined : undefined
+            }
+          >
             PENDING INVITES
           </SectionHead>
-          {invites.length === 0 ? (
+          {invitesError !== null ? (
+            <ReadErrorState
+              title="Couldn't load pending invites from the server."
+              detail="Your pending invites are safe. Retry when your connection stabilizes."
+            />
+          ) : invites.length === 0 ? (
             <p className="text-small text-ink-soft italic">
               No pending invites.
             </p>

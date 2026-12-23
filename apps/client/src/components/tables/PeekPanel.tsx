@@ -113,7 +113,7 @@ function Section({
   children,
 }: React.PropsWithChildren<{ label: string; count?: number }>) {
   return (
-    <section className="relative border-t border-rule px-6 py-5">
+    <section className="relative border-t border-rule px-6 py-5 phone:px-4">
       <SectionHead count={count}>{label}</SectionHead>
       {children}
     </section>
@@ -302,7 +302,7 @@ export function PeekPanel({
                 animate={{ opacity: 1, transition: FADE.quick }}
                 exit={{ opacity: 0, transition: LEAVE.quick }}
               >
-                <header className="relative flex gap-4 px-6 pt-3 pb-6">
+                <header className="relative flex gap-4 px-6 pt-3 pb-6 phone:px-4">
                   {cover && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -410,14 +410,14 @@ export function PeekPanel({
                 </header>
 
                 {row.fields && row.fields.length > 0 && (
-                  <div className="relative grid grid-cols-3 gap-x-4 gap-y-5 border-t border-rule px-6 py-5">
+                  <div className="relative grid grid-cols-3 gap-x-4 gap-y-5 border-t border-rule px-6 py-5 phone:grid-cols-2 phone:gap-x-3 phone:px-4">
                     {row.fields.map((field) => (
                       <Field
                         key={field.id}
                         label={field.label}
                         className={
                           field.span === 3
-                            ? "col-span-3"
+                            ? "col-span-3 phone:col-span-2"
                             : field.span === 2
                               ? "col-span-2"
                               : undefined

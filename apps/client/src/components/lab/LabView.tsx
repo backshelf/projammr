@@ -1,8 +1,13 @@
 "use client";
 
+import { LAB_VIEW_SCOPE } from "@/components/commands/lab";
+import {
+  useCommandScope,
+  useCommands,
+  useInCommandRegistry,
+} from "@/components/commands/provider";
 import { Auditions } from "@/components/lab/Auditions";
 import { Bounce } from "@/components/lab/Bounce";
-import { labHasChanges } from "@/components/lab/lab-view-model";
 import { MatchEq } from "@/components/lab/MatchEq";
 import { RackComp } from "@/components/lab/RackComp";
 import { RackEq } from "@/components/lab/RackEq";
@@ -10,19 +15,20 @@ import { RackReverb } from "@/components/lab/RackReverb";
 import { SpeedPitch } from "@/components/lab/SpeedPitch";
 import {
   useCompare,
-  useLab,
+  useLabBypass,
+  useLabDirty,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
-import { useLabPolicy } from "@/lib/policies/provider";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
-import { isTypingTarget } from "@workspace/ui/lib/keymap";
+import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
+import { formatAriaKeyShortcuts, formatCombo } from "@workspace/ui/lib/keymap";
 import { SECTION_TITLE } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 /** A section head in the rail's caption shape, over a hairline that separates
  *  it from whatever came before — the Lab's own version of `SectionHead` for
@@ -39,6 +45,96 @@ function LabSection({
       <h3 className={SECTION_TITLE}>{title}</h3>
       {children}
     </section>
+  );
+}
+
+function RegistryBypassToggle({
+  bypass,
+  onPressedChange,
+}: {
+  bypass: boolean;
+  onPressedChange: (pressed: boolean) => void;
+}) {
+  const commands = useCommands();
+  const apple = useIsApplePlatform();
+  const keys =
+    commands.find((command) => command.id === "toggle-lab-bypass")?.keys ?? [];
+  const primary = keys[0];
+  const ariaKeyShortcuts = formatAriaKeyShortcuts(keys, apple);
+
+  return (
+    <TogglePill
+      pressed={bypass}
+      onPressedChange={onPressedChange}
+      aria-keyshortcuts={ariaKeyShortcuts}
+    >
+      <span>Bypass</span>
+      {primary !== undefined && (
+        <Kbd variant="bare" className="text-current opacity-65">
+          {formatCombo(primary, apple)}
+        </Kbd>
+      )}
+    </TogglePill>
+  );
+}
+
+function BypassToggle({
+  bypass,
+  onPressedChange,
+}: {
+  bypass: boolean;
+  onPressedChange: (pressed: boolean) => void;
+}) {
+  const inRegistry = useInCommandRegistry();
+  if (inRegistry) {
+    return (
+      <RegistryBypassToggle bypass={bypass} onPressedChange={onPressedChange} />
+    );
+  }
+  return (
+    <TogglePill pressed={bypass} onPressedChange={onPressedChange}>
+      <span>Bypass</span>
+    </TogglePill>
+  );
+}
+
+/**
+ * The Lab's header bar: owns the Bypass toggle, Reset all button, and the `b`
+ * shortcut so `LabView` and its seven sections never re-render when bypass or
+ * dirty state changes.
+ */
+function LabHeader() {
+  const bypass = useLabBypass();
+  const dirty = useLabDirty();
+  const { setLabBypass, resetLab } = usePlayerActions();
+
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule pb-2.5">
+      <BypassToggle
+        bypass={bypass}
+        onPressedChange={(pressed) => setLabBypass(pressed)}
+      />
+      <Button
+        variant="ghost"
+        size="xs"
+        onClick={resetLab}
+        disabled={!dirty && !bypass}
+      >
+        Reset all
+      </Button>
+    </div>
+  );
+}
+
+/** Dims the rack sections while bypassed without re-rendering its children. */
+function LabBypassDimmer({ children }: { children: ReactNode }) {
+  const bypass = useLabBypass();
+  return (
+    <div
+      className={cn("flex flex-col gap-5 motion-ink", bypass && "opacity-60")}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -59,32 +155,12 @@ export function LabView({
   audios: TrackAudioWithAsset[] | null;
 }) {
   const compare = useCompare();
-  const { settings, bypass } = useLab();
-  const { setLabBypass, resetLab } = usePlayerActions();
-  const labPolicy = useLabPolicy();
-  const dirty = labHasChanges(settings, labPolicy);
 
-  useEffect(() => {
-    if (!current || compare?.unmatched) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey
-      ) {
-        return;
-      }
-      if (isTypingTarget(event.target)) return;
-      if (event.key === "b" || event.key === "B") {
-        event.preventDefault();
-        setLabBypass(!bypass);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [current, compare?.unmatched, bypass, setLabBypass]);
+  useCommandScope(
+    LAB_VIEW_SCOPE,
+    undefined,
+    Boolean(current && !compare?.unmatched)
+  );
 
   if (!current) {
     return <p className="shrink-0 text-lead text-ink-soft">Nothing playing</p>;
@@ -100,26 +176,7 @@ export function LabView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-base-ui-swipe-ignore>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule pb-2.5">
-        <TogglePill
-          pressed={bypass}
-          onPressedChange={(pressed) => setLabBypass(pressed)}
-          aria-keyshortcuts="b"
-        >
-          <span>Bypass</span>
-          <Kbd variant="bare" className="text-current opacity-65">
-            b
-          </Kbd>
-        </TogglePill>
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={resetLab}
-          disabled={!dirty && !bypass}
-        >
-          Reset all
-        </Button>
-      </div>
+      <LabHeader />
 
       <div
         className={cn(
@@ -129,12 +186,7 @@ export function LabView({
           "[mask-image:linear-gradient(to_bottom,transparent,black_0.75rem,black_calc(100%-1.25rem),transparent)]"
         )}
       >
-        <div
-          className={cn(
-            "flex flex-col gap-5 motion-ink",
-            bypass && "opacity-60"
-          )}
-        >
+        <LabBypassDimmer>
           <LabSection title="Time & pitch">
             <SpeedPitch />
           </LabSection>
@@ -153,7 +205,7 @@ export function LabView({
           <LabSection title="Bounce">
             <Bounce current={current} />
           </LabSection>
-        </div>
+        </LabBypassDimmer>
       </div>
     </div>
   );

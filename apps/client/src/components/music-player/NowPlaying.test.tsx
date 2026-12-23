@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { CommentWithReplies } from "@workspace/api/api";
 import type {
@@ -119,6 +120,7 @@ function makeStore(
       phase: "off",
       fraction: 0,
       reason: null,
+      retryable: false,
       source: "original",
       pinned: false,
       bypass: false,
@@ -263,6 +265,9 @@ describe("NowPlayingComments", () => {
           current={TRACK}
           thread={{
             comments: COMMENTS,
+            status: "ready",
+            loading: false,
+            error: null,
             reload,
             commentMarks: [
               {
@@ -305,6 +310,55 @@ describe("NowPlayingComments", () => {
       content: "Lift the vocal 1 dB",
       positionMs: 65_000,
     });
+  });
+
+  it("renders error banner with Retry and loading skeletons in NowPlayingComments", () => {
+    const reload = mock();
+    const { rerender } = render(
+      <Wrapper>
+        <NowPlayingComments
+          current={TRACK}
+          thread={{
+            comments: [],
+            status: "loading",
+            loading: true,
+            error: null,
+            reload,
+            commentMarks: [],
+            registerScrollTarget: () => {},
+            scrollToComment: () => {},
+          }}
+        />
+      </Wrapper>
+    );
+
+    expect(
+      screen.getByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+
+    rerender(
+      <Wrapper>
+        <NowPlayingComments
+          current={TRACK}
+          thread={{
+            comments: [],
+            status: "error",
+            loading: false,
+            error: { error: "Could not reach server" },
+            reload,
+            commentMarks: [],
+            registerScrollTarget: () => {},
+            scrollToComment: () => {},
+          }}
+        />
+      </Wrapper>
+    );
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Could not reach server")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -432,8 +486,11 @@ describe("NowPlaying keyboard mini-bar collapse", () => {
     expect(document.activeElement).toBe(textarea);
 
     // Tapping Stamp in the mini-bar updates the composer's pinned timestamp without losing draft or focus.
+    const miniBar = document.querySelector<HTMLElement>(
+      '[data-slot="now-playing-keyboard-mini-bar"]'
+    )!;
     progressSeconds = 95;
-    fireEvent.click(screen.getByRole("button", { name: /Stamp / }));
+    fireEvent.click(within(miniBar).getByRole("button", { name: /Stamp / }));
     expect(screen.getByText("At 1:35")).toBeTruthy();
     expect(textarea.value).toBe("Vocal reverb tail feels slightly muddy");
     expect(document.activeElement).toBe(textarea);

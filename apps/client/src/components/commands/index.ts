@@ -1,4 +1,5 @@
 import { assertUniqueIds } from "@/components/commands/define";
+import { BOARD_COMMANDS } from "@/components/commands/board";
 import { COMMAND_BAR_COMMANDS } from "@/components/commands/command-bar";
 import { COMMENTS_COMMANDS } from "@/components/commands/comments";
 import { DIALOG_COMMANDS } from "@/components/commands/dialogs";
@@ -21,6 +22,7 @@ import { VIEW_COMMANDS } from "@/components/commands/views";
 
 /** Every command the signed-in app declares, one area per line. */
 export const COMMANDS: readonly Command[] = [
+  ...BOARD_COMMANDS,
   ...COMMAND_BAR_COMMANDS,
   ...COMMENTS_COMMANDS,
   ...DIALOG_COMMANDS,

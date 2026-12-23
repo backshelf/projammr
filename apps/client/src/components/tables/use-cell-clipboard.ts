@@ -1,6 +1,7 @@
 "use client";
 
 import type { GridSurface } from "@/components/commands/grid";
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { isTypingTarget } from "@workspace/ui/lib/keymap";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -309,9 +310,11 @@ export function useCellClipboard({
     [move, extend, selectAll, copySelection, enter]
   );
 
+  const editingRef = useLatestRef(editing);
+
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
-      if (editing) return;
+      if (editingRef.current) return;
       // The draft row's inputs sit inside the element this handler is bound to
       // and do not stop propagation, so every key typed in one arrives here
       // too. Without this a typed character would open a cell's editor
@@ -337,12 +340,12 @@ export function useCellClipboard({
       });
       if (effect.type === "openEditor") e.preventDefault();
     },
-    [editing, table, entryOf, seedableOf, dispatch]
+    [editingRef, table, entryOf, seedableOf, dispatch]
   );
 
   const onPaste = useCallback(
     (e: React.ClipboardEvent<HTMLDivElement>) => {
-      if (editing) return;
+      if (editingRef.current) return;
       // As in `onKeyDown`: a paste into a draft field reaches the grid too,
       // and would spread a TSV rectangle over the cells instead.
       if (isTypingTarget(e.target)) return;
@@ -351,7 +354,7 @@ export function useCellClipboard({
       e.preventDefault();
       void pasteIntoSelection(text);
     },
-    [editing, pasteIntoSelection]
+    [editingRef, pasteIntoSelection]
   );
 
   return { onKeyDown, onPaste, surface };

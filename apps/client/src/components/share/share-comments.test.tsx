@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import type { Sharelink } from "@workspace/api/api";
 import type { ShareEntry } from "@/components/share/share-playables";
@@ -16,12 +16,11 @@ mock.module("server-only", () => ({}));
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: currentAssetIdStub,
   usePlayerActions: playerActionsStub,
-  // The compose scope's push (`commands/provider.tsx`) imports these three at
+  // The compose scope's push (`commands/provider.tsx`) imports these at
   // module load; unused here, but the named import fails without them.
   useCurrentTrack: () => null,
   useDuration: () => 0,
   useMusicPlayerStore: () => ({}),
-  useLabSettings: () => ({}),
 }));
 mock.module("@/components/art/ArtProvider", () => ({
   ArtProvider: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -53,7 +52,7 @@ const PUBLIC_LINE =
   "Anyone with this link and the project's members can see comments.";
 const PRIVATE_LINE =
   "Comments here are private: you see your own, and the project's members see all of them.";
-const SIGN_IN_LEAD = "Sign in as a guest to leave a comment.";
+const SIGN_IN_LEAD = "Add your name to leave a comment.";
 
 const entry = {
   title: "First",
@@ -77,6 +76,9 @@ const renderComments = (
     seek,
     thread: {
       comments: [],
+      status: "ready",
+      loading: false,
+      error: null,
       reload,
       registerScrollTarget: mock(),
     },
@@ -125,5 +127,43 @@ describe("ShareComments", () => {
     const { container } = renderComments({ entry: undefined, entries: [] });
 
     expect(container.textContent).toBe("");
+  });
+
+  it("renders loading skeletons and error Retry controls on read-only share threads", () => {
+    reload.mockClear();
+    const { unmount } = renderComments({
+      viewerId: null,
+      thread: {
+        comments: [],
+        status: "loading",
+        loading: true,
+        error: null,
+        reload,
+        registerScrollTarget: mock(),
+      } as unknown as ShareRoom["thread"],
+    });
+
+    expect(
+      screen.getByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+    unmount();
+
+    renderComments({
+      viewerId: null,
+      thread: {
+        comments: [],
+        status: "error",
+        loading: false,
+        error: { error: "Share link unavailable" },
+        reload,
+        registerScrollTarget: mock(),
+      } as unknown as ShareRoom["thread"],
+    });
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Share link unavailable")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

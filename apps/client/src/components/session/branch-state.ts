@@ -117,7 +117,7 @@ export function resolveBranchSessionView({
       current,
       branchSaves,
       latestSave: diffSave(
-        comparable ? previous.meta : null,
+        comparable ? (previous.meta ?? null) : null,
         meta,
         session.dawCapabilities,
         format
@@ -159,7 +159,7 @@ export function resolveBranchSessionView({
     current: headSave,
     branchSaves,
     latestSave: diffSave(
-      comparable ? previous.meta : null,
+      comparable ? (previous.meta ?? null) : null,
       meta,
       session.dawCapabilities,
       format

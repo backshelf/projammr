@@ -1,8 +1,7 @@
 import { defineCommands, GLOBAL } from "@/components/commands/define";
 import { Sun } from "@backshelf/icons";
 
-/** The viewer's own preferences. Signed out, the ui theme provider binds `d`
- *  itself: there is no registry there. */
+/** The viewer's own preferences. */
 export const SETTINGS_COMMANDS = defineCommands(GLOBAL, [
   {
     id: "toggle-theme",

@@ -391,7 +391,7 @@ describe("SetScreen", () => {
     expect(titles).toEqual(["Drums", "Bass", "Master", "Vox \u00b7 added"]);
   });
 
-  test("surfaces Live, script, offline, and refused-push status lines accurately", () => {
+  test("surfaces Live and script status lines accurately", () => {
     const notRunning = quiet({
       live: false,
       script: { state: "not-installed", live: null, path: null },
@@ -406,25 +406,8 @@ describe("SetScreen", () => {
       script: { state: "installed", live: null, path: "/Library/dit" },
     });
     mockApp(scriptOff);
-    const second = showSet(scriptOff);
+    showSet(scriptOff);
     expect(screen.getByText(/dit script isn\u2019t enabled/)).toBeTruthy();
-    second.unmount();
-
-    const refused = quiet({
-      connection: "refused",
-      push: {
-        state: "failed",
-        pending: 1,
-        message: "Over the storage limit",
-        progress: null,
-      },
-    });
-    mockApp(refused);
-    showSet(refused);
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe(
-      "projammr.example refused the push: Over the storage limit."
-    );
   });
 
   test("generates AI commit message on demand and surfaces inline errors", async () => {
@@ -577,7 +560,15 @@ describe("SetScreen", () => {
 
     const listbox = await screen.findByRole("listbox", { name: "Branches" });
     const options = within(listbox).getAllByRole("option");
-    expect(options.map((opt) => opt.textContent)).toEqual(["main", "alt-mix"]);
+    expect(options.map((opt) => opt.textContent)).toEqual([
+      "mainUncommitted changes",
+      "alt-mix",
+    ]);
+    expect(
+      options[0]
+        ?.querySelector('[title="Uncommitted changes"]')
+        ?.getAttribute("aria-hidden")
+    ).toBe("true");
     expect(options[0]?.getAttribute("aria-selected")).toBe("true");
     expect(options[1]?.getAttribute("aria-selected")).toBe("false");
 

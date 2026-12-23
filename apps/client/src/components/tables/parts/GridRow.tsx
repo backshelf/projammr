@@ -90,8 +90,22 @@ type GridRowProps<TData extends RowData> = {
    * ticked, else none, so a tick elsewhere leaves an unticked row alone.
    */
   selectedIds: number[];
-  /** Extra width assigned to an unresized `title`/`name` column when the container is wider than the sum of column widths. */
-  flexExtraWidth: number;
+  /**
+   * Whether any cell in the grid holds focus. Only populated for row 0 (where
+   * the first navigable cell holds the fallback `tabIndex={0}`); always `false`
+   * for other rows so focus changes do not re-render them.
+   */
+  hasFocusedCell: boolean;
+  /**
+   * Compact signature of this row's focused cell and selected cell edges.
+   * `memo(GridRowBody)` compares it so only rows whose cell focus or selection
+   * edges changed re-render.
+   */
+  cellSelectionKey: string;
+  /** The column currently open in an inline editor on this row, or `null`. */
+  editingColumnId: string | null;
+  /** The character that seeded the active inline editor on this row, if any. */
+  editSeed: string | undefined;
   /** A key's request to open this row's `⋯` menu with a submenu open. */
   menuRequest: RowMenuRequest | null;
 };
@@ -110,7 +124,9 @@ function GridRowBody<TData extends RowData, TChild = never>({
   isPeeked,
   settling,
   selectedIds,
-  flexExtraWidth,
+  hasFocusedCell,
+  editingColumnId,
+  editSeed,
   menuRequest,
 }: GridRowProps<TData>): ReactNode {
   const config = useDataTableConfig<TData, TChild>();
@@ -163,12 +179,15 @@ function GridRowBody<TData extends RowData, TChild = never>({
         rowId,
         rowKey: row.id,
       };
+      const isEditing = editingColumnId === cell.column.id;
       return kind.entry === "editor"
         ? cellGrid.renderEditableCell(
             value,
             <table.FlexRender cell={cell} />,
             editable,
-            target
+            target,
+            isEditing,
+            isEditing ? editSeed : undefined
           )
         : cellGrid.renderOwnControl(kind, value, editable, target);
     }
@@ -248,12 +267,15 @@ function GridRowBody<TData extends RowData, TChild = never>({
           isTopLevel &&
           rowIndex === 0 &&
           firstNavigableColumnId === cell.column.id;
+        const isEditingCell = isTopLevel && editingColumnId === cell.column.id;
         const selProps: ReturnType<typeof cellGrid.selectionCellProps> =
-          isTopLevel ? cellGrid.selectionCellProps(cell, isFirstNavigable) : {};
-        const isEditingCell = Boolean(selProps["data-editing"]);
-        const flexFill =
-          (cell.column.id === "title" || cell.column.id === "name") &&
-          table.state.columnSizing[cell.column.id] == null;
+          isTopLevel
+            ? cellGrid.selectionCellProps(cell, {
+                isFirstNavigable,
+                hasFocusedCell,
+                isEditing: isEditingCell,
+              })
+            : {};
 
         return (
           <TableCell
@@ -262,9 +284,7 @@ function GridRowBody<TData extends RowData, TChild = never>({
             aria-colindex={cellIndex + 1}
             {...selProps}
             style={{
-              width: flexFill
-                ? cell.column.getSize() + flexExtraWidth
-                : cell.column.getSize(),
+              width: `var(--col-${cellIndex}-size)`,
               ...(firstDataColumn && !isTopLevel
                 ? { paddingLeft: 12 + row.depth * 20 }
                 : {}),
@@ -341,10 +361,10 @@ function GridRowBody<TData extends RowData, TChild = never>({
 }
 
 /**
- * One row of the grid, memoised: a cursor move, a peek or a tick re-renders
- * the rows whose props it changes and no others. Anything a row draws through
- * the table (columns, their sizes and order, the cell grid's selection) changes
- * the config half, which re-renders every row. `memo` drops the row's type
- * parameters; the cast restores them.
+ * One row of the grid, memoised: a cursor move, a peek, a tick, a cell focus
+ * or range change, or an inline edit re-renders only the rows whose props it
+ * changes, and live column resize frames update `<Table>` CSS custom properties
+ * with zero row re-renders. `memo` drops the row's type parameters; the cast
+ * restores them.
  */
 export const GridRow = memo(GridRowBody) as typeof GridRowBody;

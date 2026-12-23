@@ -1,6 +1,7 @@
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { NoteList } from "@/components/notebook/NoteList";
 import { NotebookShell } from "@/components/notebook/NotebookShell";
+import { redirectIfUnauthorized } from "@/lib/loaded";
 import { cachedMyNotes } from "@/lib/server-data";
 import { getCachedSession } from "@/lib/session";
 import { LyricsProvider } from "@/components/editing/LyricsProvider";
@@ -13,18 +14,27 @@ export default async function NotesLayout({
 }: {
   children: ReactNode;
 }) {
-  const session = await getCachedSession();
+  const sessionPromise = getCachedSession();
+  const notesPromise = cachedMyNotes();
+  // Prevent unhandled rejections if the signed-out redirect exits before awaiting notes.
+  notesPromise.catch(() => {});
+
+  const session = await sessionPromise;
 
   if (session.kind === "signed-out") {
     redirect("/");
   }
 
-  const notes = await cachedMyNotes();
+  const notes = await notesPromise;
+  if (isActionError(notes)) {
+    redirectIfUnauthorized(notes);
+  }
 
   return (
     <LyricsProvider>
       <NotebookShell
         summaries={isActionError(notes) ? [] : notes}
+        loadError={isActionError(notes) ? notes.error : null}
         topStrip={
           <Suspense fallback={<TopStripFallback />}>
             <TopStrip />

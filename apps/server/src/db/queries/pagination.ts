@@ -61,6 +61,12 @@ export const paginationQuerySchema = z.object({
 const DEFAULT_SAVES_LIMIT = 100;
 const MAX_SAVES_LIMIT = 500;
 
+/** Parses a boolean query string parameter (`true`/`false`/`1`/`0`). */
+export const booleanQueryParam = z
+  .enum(["true", "false", "1", "0"])
+  .transform((value) => value === "true" || value === "1")
+  .optional();
+
 /** The `limit` query of the save list and of the commit lists that take its bounds. */
 export const savesQuerySchema = z.object({
   limit: z.coerce
@@ -69,6 +75,12 @@ export const savesQuerySchema = z.object({
     .min(1)
     .max(MAX_SAVES_LIMIT)
     .default(DEFAULT_SAVES_LIMIT),
+});
+
+/** Query parameters for `/sessions/:id/saves`: `limit` plus optional `includeMeta`. */
+export const sessionSavesQuerySchema = savesQuerySchema.extend({
+  /** Include full `saves.meta` JSONB blobs; omitted by default for slim list responses. */
+  includeMeta: booleanQueryParam,
 });
 
 /** Parsed `sort=<key>.<dir>` — `key` is validated against the entity whitelist. */

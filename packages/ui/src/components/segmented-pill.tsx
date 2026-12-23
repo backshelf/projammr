@@ -47,7 +47,7 @@ export function SegmentedPill<Value extends string>({
         if (chosen !== undefined) onValueChange(chosen);
       }}
       className={cn(
-        "inline-flex items-center overflow-hidden rounded-full border border-rule-strong data-disabled:opacity-50",
+        "inline-flex max-w-full items-center overflow-x-auto rounded-full border border-rule-strong data-disabled:opacity-50",
         className
       )}
     >
@@ -57,7 +57,7 @@ export function SegmentedPill<Value extends string>({
           value={option.value}
           aria-label={option["aria-label"]}
           className={cn(
-            "cursor-pointer border-none bg-transparent px-2.5 py-1 font-mono text-micro/none text-ink-soft motion-ink coarse:min-h-11",
+            "inline-flex shrink-0 cursor-pointer items-center justify-center border-none bg-transparent px-2.5 py-1 font-mono text-micro/none whitespace-nowrap text-ink-soft motion-ink coarse:min-h-11 coarse:min-w-11",
             "hover:text-ink disabled:pointer-events-none",
             "data-pressed:bg-art data-pressed:text-paper",
             index > 0 && "border-l border-rule-strong"
