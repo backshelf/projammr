@@ -19,6 +19,12 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { resolveDitBinary } from "./dit-bin";
+import {
+  expectStatus,
+  Session,
+  startLocalServer,
+  waitForHealth,
+} from "./http-harness";
 
 const repoRoot = resolve(import.meta.dir, "../../..");
 const conformanceBin = await resolveDitBinary({
@@ -29,66 +35,6 @@ const conformanceBin = await resolveDitBinary({
 const spawnedPort = Number(process.env.DIT_CONFORMANCE_PORT ?? 18089);
 const externalApiUrl = process.env.DIT_API_URL?.replace(/\/$/, "");
 const apiUrl = externalApiUrl ?? `http://127.0.0.1:${spawnedPort}`;
-
-const HEALTH_ATTEMPTS = 60;
-
-class Session {
-  private cookies = new Map<string, string>();
-
-  async request(path: string, init: RequestInit = {}): Promise<Response> {
-    const headers = new Headers(init.headers);
-    headers.set("Origin", apiUrl);
-    if (this.cookies.size > 0) {
-      headers.set(
-        "Cookie",
-        [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ")
-      );
-    }
-    const response = await fetch(`${apiUrl}${path}`, { ...init, headers });
-    for (const cookie of response.headers.getSetCookie()) {
-      const [pair = ""] = cookie.split(";");
-      const at = pair.indexOf("=");
-      if (at > 0) this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
-    }
-    return response;
-  }
-
-  json(path: string, method: string, body: unknown): Promise<Response> {
-    return this.request(path, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  }
-}
-
-async function expectStatus(
-  response: Response,
-  status: number
-): Promise<Response> {
-  if (response.status !== status) {
-    const body = await response.text();
-    throw new Error(
-      `${response.url} answered ${response.status}, expected ${status}: ${body.slice(0, 400)}`
-    );
-  }
-  return response;
-}
-
-async function waitForHealth(): Promise<void> {
-  let lastError = "no response";
-  for (let attempt = 0; attempt < HEALTH_ATTEMPTS; attempt++) {
-    try {
-      const response = await fetch(`${apiUrl}/api/health`);
-      if (response.ok) return;
-      lastError = `HTTP ${response.status}`;
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-    }
-    await Bun.sleep(500);
-  }
-  throw new Error(`server did not become healthy at ${apiUrl}: ${lastError}`);
-}
 
 /** Issues and approves an RFC 8628 device grant and returns the Bearer access token. */
 async function mintBearerToken(owner: Session): Promise<string> {
@@ -144,16 +90,15 @@ async function mintBearerToken(owner: Session): Promise<string> {
   return accessToken;
 }
 
-let serverProcess: ReturnType<typeof Bun.spawn> | null = null;
+let server: ReturnType<typeof startLocalServer> | null = null;
 const workDir = await mkdtemp(join(tmpdir(), "projammr-dit-conformance-"));
 const tokenFile = join(workDir, "token.txt");
 
 try {
   if (!externalApiUrl) {
-    serverProcess = Bun.spawn(["bun", "dist/server.js"], {
-      cwd: join(repoRoot, "apps/server"),
+    server = startLocalServer({
+      repoRoot,
       env: {
-        ...process.env,
         PORT: String(spawnedPort),
         BASE_URL: apiUrl,
         BETTER_AUTH_URL: apiUrl,
@@ -161,14 +106,12 @@ try {
         TRUSTED_ORIGINS: apiUrl,
         MCP_DISABLED: "1",
       },
-      stdout: "inherit",
-      stderr: "inherit",
     });
   }
 
-  await waitForHealth();
+  await waitForHealth(apiUrl);
 
-  const owner = new Session();
+  const owner = new Session(apiUrl);
   const stamp = Date.now();
   const password = crypto.randomUUID();
 
@@ -216,9 +159,6 @@ try {
     process.exitCode = exitCode;
   }
 } finally {
-  if (serverProcess) {
-    serverProcess.kill();
-    await serverProcess.exited.catch(() => {});
-  }
+  await server?.stop();
   await rm(workDir, { recursive: true, force: true }).catch(() => {});
 }

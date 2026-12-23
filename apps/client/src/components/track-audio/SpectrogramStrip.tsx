@@ -323,8 +323,8 @@ export function SpectrogramStrip({
       hideHeader={hideHeader}
       className={
         expanded
-          ? "h-52 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)]"
-          : "h-28 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] phone:h-22"
+          ? "h-52 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] coarse:h-52"
+          : "h-28 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] phone:h-22 coarse:h-22"
       }
       eyebrow={
         <button
@@ -351,11 +351,15 @@ export function SpectrogramStrip({
         const db = sampleDbAt(hover.ratio, hover.yRatio);
         return formatSpectrogramReadout(hover.seconds, hz, db);
       }}
-      renderOverlay={(hover) =>
+      renderOverlay={(hover, dragging) =>
         hover ? (
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 hidden h-px bg-ink-faint/60 fine:block"
+            className={
+              dragging
+                ? "pointer-events-none absolute inset-x-0 h-px bg-ink-faint/60"
+                : "pointer-events-none absolute inset-x-0 hidden h-px bg-ink-faint/60 fine:block"
+            }
             style={{ top: `${hover.yRatio * 100}%` }}
           />
         ) : null

@@ -6,7 +6,7 @@ import { TABLE_PARAM } from "@/lib/table-params";
 import { LayoutBoard, LayoutList } from "@backshelf/icons";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useOptimistic, useTransition } from "react";
 
 export type TableView = ViewSurface["current"];
 
@@ -24,30 +24,45 @@ export function ViewSwitcher({ current }: { current: TableView }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
+  const [optimisticView, setOptimisticView] = useOptimistic(current);
 
   const setView = useCallback(
     (view: string) => {
+      const next = view as TableView;
       const params = new URLSearchParams(searchParams.toString());
       // Always set, never delete: a deleted `view` would leave a bare URL,
       // which a fresh load would redirect. A switch is never bare.
-      params.set(TABLE_PARAM.view, view);
-      router.push(`${pathname}?${params.toString()}`);
+      params.set(TABLE_PARAM.view, next);
+      startTransition(() => {
+        setOptimisticView(next);
+        router.push(`${pathname}?${params.toString()}`, { scroll: false });
+      });
     },
-    [router, pathname, searchParams]
+    [router, pathname, searchParams, setOptimisticView]
   );
 
   const surface = useMemo<ViewSurface>(
     () => ({
-      current,
-      toggle: () => setView(current === "list" ? "board" : "list"),
+      current: optimisticView,
+      toggle: () => setView(optimisticView === "list" ? "board" : "list"),
     }),
-    [current, setView]
+    [optimisticView, setView]
   );
   useCommandScope(VIEW_SCOPE, surface, true);
 
   return (
-    <Tabs value={current} onValueChange={setView}>
-      <TabsList variant="line">
+    <Tabs
+      value={optimisticView}
+      onValueChange={setView}
+      data-pending={isPending ? "" : undefined}
+      aria-busy={isPending || undefined}
+    >
+      <TabsList
+        variant="line"
+        data-pending={isPending ? "" : undefined}
+        className="motion-ink data-pending:opacity-75"
+      >
         <TabsTrigger value="list">
           <LayoutList />
           List

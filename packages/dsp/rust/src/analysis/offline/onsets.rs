@@ -7,28 +7,24 @@
 //! onset envelope's index is time in hops and a per-second mean covers the
 //! hops whose centres fall in that second.
 
-use std::sync::Arc;
-
 use super::band_envelope::BandEnvelope;
-use crate::util::fft::{self, Complex, ForwardFft};
+use super::stft::CenteredStft;
 use crate::util::mel::MelBank;
-use crate::util::window;
 
 pub const MEL_BANDS: usize = 40;
 pub const CHROMA_BINS: usize = 12;
 
 /// The analysis frame at `rate`: 2048 samples at 48 kHz, scaled and rounded
 /// up to the power of two the FFT needs.
+#[cfg(test)]
 pub fn frame_len(rate: u32) -> usize {
-    (rate as usize * 2048)
-        .div_ceil(48_000)
-        .next_power_of_two()
-        .max(2)
+    super::stft::frame_len(rate, 2048)
 }
 
 /// 10 ms of samples at `rate`, 480 at 48 kHz.
+#[cfg(test)]
 pub fn hop_len(rate: u32) -> usize {
-    ((f64::from(rate) / 100.0).round() as usize).max(1)
+    super::stft::hop_len(rate)
 }
 
 /// The mean log-mel and chroma of the hops in one second so far.
@@ -50,26 +46,13 @@ impl Default for Second {
 
 pub struct FrontEnd {
     rate: u32,
-    hop: usize,
-    window: Vec<f32>,
-    fft: Arc<ForwardFft>,
-    frame: Vec<f32>,
-    bins: Vec<Complex>,
-    scratch: Vec<Complex>,
-    power: Vec<f32>,
-    /// Scales `|X|²` so a full-scale sine's bin reads 1: a Hann window
-    /// gives that bin a magnitude of `n / 4`.
-    power_scale: f32,
+    stft: CenteredStft,
     mel: MelBank,
     mel_power: [f32; MEL_BANDS],
     log_mel: [f32; MEL_BANDS],
     /// The bins whose peaks the chroma reads: 55 Hz to 4 kHz.
     chroma_bins: std::ops::RangeInclusive<usize>,
     bin_hz: f32,
-    /// Mono samples of the frame being filled.
-    pending: Vec<f32>,
-    fed: u64,
-    hops: u64,
     second: Second,
     second_index: u64,
     band_envelope: Option<BandEnvelope>,
@@ -81,29 +64,19 @@ pub struct FrontEnd {
 
 impl FrontEnd {
     pub fn new(rate: u32, band_envelope: bool) -> Self {
-        let n = frame_len(rate);
-        let fft = fft::forward(n);
+        let stft = CenteredStft::new(rate, 2048);
+        let n = stft.frame_len();
         let bin_hz = f64::from(rate) / n as f64;
         let chroma_bins =
             (55.0 / bin_hz).ceil().max(1.0) as usize..=((4000.0 / bin_hz) as usize).min(n / 2 - 1);
         Self {
             rate,
-            hop: hop_len(rate),
-            window: window::hann(n),
-            bins: fft.make_output_vec(),
-            scratch: vec![Complex::default(); fft.get_scratch_len()],
-            fft,
-            frame: vec![0.0; n],
-            power: vec![0.0; n / 2 + 1],
-            power_scale: 16.0 / (n as f32 * n as f32),
+            stft,
             mel: MelBank::new(rate, n, MEL_BANDS, 20.0, 16_000.0),
             mel_power: [0.0; MEL_BANDS],
             log_mel: [0.0; MEL_BANDS],
             chroma_bins,
             bin_hz: bin_hz as f32,
-            pending: vec![0.0; n / 2],
-            fed: 0,
-            hops: 0,
             second: Second::default(),
             second_index: 0,
             band_envelope: band_envelope.then(|| BandEnvelope::new(rate, n)),
@@ -115,26 +88,17 @@ impl FrontEnd {
     }
 
     pub fn push(&mut self, mono: &[f32]) {
-        self.fed += mono.len() as u64;
-        let n = self.window.len();
         let mut rest = mono;
-        while !rest.is_empty() {
-            let take = (n - self.pending.len()).min(rest.len());
-            self.pending.extend_from_slice(&rest[..take]);
-            rest = &rest[take..];
-            if self.pending.len() == n {
-                self.analyse_hop();
-            }
+        while let Some(centre) = self.stft.step(&mut rest) {
+            self.analyse_hop(centre);
         }
     }
 
     /// Runs the hops whose centres fall inside the stream, reading silence
     /// past its end, then smooths the onset envelope with a 3-tap mean.
     pub fn finish(&mut self) {
-        let n = self.window.len();
-        while self.hops < self.fed.div_ceil(self.hop as u64) {
-            self.pending.resize(n, 0.0);
-            self.analyse_hop();
+        while let Some(centre) = self.stft.finish_step() {
+            self.analyse_hop(centre);
         }
         self.close_second();
         if let Some(band_envelope) = &mut self.band_envelope {
@@ -151,7 +115,7 @@ impl FrontEnd {
 
     /// Hops per second of the onset envelope: 100 at 48 kHz.
     pub fn hop_rate(&self) -> f32 {
-        self.rate as f32 / self.hop as f32
+        self.rate as f32 / self.stft.hop_len() as f32
     }
 
     /// Onset strength per hop, smoothed once `finish` has run.
@@ -178,23 +142,13 @@ impl FrontEnd {
         self.band_envelope.as_ref().map_or(&[], BandEnvelope::bytes)
     }
 
-    fn analyse_hop(&mut self) {
-        for ((out, &sample), &w) in self.frame.iter_mut().zip(&self.pending).zip(&self.window) {
-            *out = sample * w;
-        }
-        self.pending.drain(..self.hop.min(self.pending.len()));
-        // The buffers are sized for the plan, so this cannot fail.
-        let _ = self
-            .fft
-            .process_with_scratch(&mut self.frame, &mut self.bins, &mut self.scratch);
-        for (p, bin) in self.power.iter_mut().zip(&self.bins) {
-            *p = (bin.re * bin.re + bin.im * bin.im) * self.power_scale;
-        }
+    fn analyse_hop(&mut self, centre: u64) {
+        let power = self.stft.power();
         if let Some(band_envelope) = &mut self.band_envelope {
-            band_envelope.push_power(&self.power);
+            band_envelope.push_power(power);
         }
 
-        self.mel.apply(&self.power, &mut self.mel_power);
+        self.mel.apply(power, &mut self.mel_power);
         let mut flux = 0.0;
         for (log_mel, &power) in self.log_mel.iter_mut().zip(&self.mel_power) {
             let value = (1.0 + 1000.0 * power).ln();
@@ -205,7 +159,6 @@ impl FrontEnd {
 
         let chroma = self.chroma();
 
-        let centre = self.hops * self.hop as u64;
         let second = centre / u64::from(self.rate);
         if second != self.second_index {
             self.close_second();
@@ -225,8 +178,6 @@ impl FrontEnd {
             *total += value;
         }
         self.second.hops += 1;
-
-        self.hops += 1;
     }
 
     /// Each spectral peak between 55 Hz and 4 kHz adds its power (the peak
@@ -236,7 +187,7 @@ impl FrontEnd {
     /// than a semitone below 400 Hz, so a bin's own centre misnames a low note.
     fn chroma(&self) -> [f32; CHROMA_BINS] {
         let mut chroma = [0.0f32; CHROMA_BINS];
-        let p = &self.power;
+        let p = self.stft.power();
         for bin in self.chroma_bins.clone() {
             let (left, centre, right) = (p[bin - 1], p[bin], p[bin + 1]);
             if centre <= 1e-10 || centre <= left || centre < right {

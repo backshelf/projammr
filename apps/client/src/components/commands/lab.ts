@@ -18,6 +18,9 @@ export const TRACK_AUDIO_SCOPE = defineScope<{
   comparing: CompareState | null;
 }>("track-audio");
 
+/** The Lab pane while a track is loaded and matched playback is active. */
+export const LAB_VIEW_SCOPE = defineScope("lab-view");
+
 /** Opens the sheet on the Lab view, or leaves it for the player pane if the
  *  sheet is already showing it. */
 function toggleLabView({ nowPlaying }: ActionContext) {
@@ -93,4 +96,14 @@ export const LAB_COMMANDS = [
     ],
     { alsoIn: [NOW_PLAYING_SCOPE] }
   ),
+  ...defineCommands(LAB_VIEW_SCOPE, [
+    {
+      id: "toggle-lab-bypass",
+      label: "Toggle Lab bypass",
+      group: "Lab",
+      keys: ["b"],
+      run: (ctx) =>
+        ctx.playerActions.setLabBypass(!ctx.player.getSnapshot().lab.bypass),
+    },
+  ]),
 ];

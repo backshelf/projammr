@@ -3,13 +3,19 @@ import {
   useCommandPalette,
 } from "@/components/command-palette/command-palette-context";
 import type { SettingResult } from "@/components/command-palette/settings-results";
+import { defineCommands, GLOBAL } from "@/components/commands/define";
 import { ENTITY_COMMANDS } from "@/components/commands/entity";
 import { EntitySurfaceProvider } from "@/components/commands/entity-surface";
-import { CommandRegistry } from "@/components/commands/provider";
+import { PALETTE_COMMANDS } from "@/components/commands/palette";
+import {
+  CommandRegistry,
+  ModalScopeBridge,
+} from "@/components/commands/provider";
 import type { ActionContext } from "@/components/commands/types";
 import { registerTrackStudioActions } from "@/components/track/track-studio-bridge";
 import { browserApi } from "@/lib/browser-api";
 import type { Artwork, SearchResult } from "@workspace/api/api";
+import { MotionProvider } from "@workspace/ui/components/motion-provider";
 import {
   act,
   cleanup,
@@ -271,7 +277,7 @@ describe("CommandPalette", () => {
     });
   });
 
-  it("filters scopes via click and Tab, resets scope on Escape, and plays a track from the sibling Play button", async () => {
+  it("keeps natural Tab order across input, Clear search, and scope buttons, filters scopes via click, resets scope on Escape, and plays a track from the sibling Play button", async () => {
     renderPalette({
       recents: {
         projectId: 1,
@@ -295,10 +301,53 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Solstice")).toBeTruthy();
     expect(screen.getByText("Solstice Drift")).toBeTruthy();
 
-    // Tab switches scope from All -> Collections (hiding Tracks).
-    act(() => {
-      fireEvent.keyDown(input, { key: "Tab" });
+    // Footer no longer advertises Tab scope cycling.
+    expect(screen.queryByText("Tab")).toBeNull();
+
+    // Tab is not intercepted on the input and does not hijack scope.
+    const tabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
     });
+    act(() => {
+      input.dispatchEvent(tabEvent);
+    });
+    expect(tabEvent.defaultPrevented).toBe(false);
+    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+
+    // Clear search and every scope button are focusable in natural DOM order.
+    const clearButton = screen.getByRole("button", { name: "Clear search" });
+    const scopeGroup = screen.getByRole("group", {
+      name: "Filter search scope",
+    });
+    const scopeButtons = Array.from(scopeGroup.querySelectorAll("button"));
+    expect(scopeButtons.length).toBeGreaterThan(1);
+    expect(clearButton.getAttribute("tabindex")).toBeNull();
+    expect(
+      Boolean(
+        input.compareDocumentPosition(clearButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true);
+    for (const button of scopeButtons) {
+      expect(button.getAttribute("tabindex")).toBeNull();
+      expect(
+        Boolean(
+          clearButton.compareDocumentPosition(button) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        )
+      ).toBe(true);
+    }
+
+    // Selecting the Collections scope filters results (hiding Tracks).
+    const collectionsScope = screen.getByRole("button", {
+      name: /^Collections/,
+    });
+    act(() => {
+      fireEvent.click(collectionsScope);
+    });
+    expect(collectionsScope.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Solstice")).toBeTruthy();
     expect(screen.queryByText("Solstice Drift")).toBeNull();
 
@@ -326,7 +375,7 @@ describe("CommandPalette", () => {
     });
   });
 
-  it("ignores Tab and Cmd+Enter during IME composition", async () => {
+  it("ignores Escape and Cmd+Enter during IME composition", async () => {
     renderPalette({
       recents: {
         projectId: 1,
@@ -346,12 +395,17 @@ describe("CommandPalette", () => {
       fireEvent.change(input, { target: { value: "Solstice" } });
     });
 
+    // Select Collections scope first, then confirm IME Escape does not reset it.
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /^Collections/ }));
+    });
+    expect(screen.queryByText("Solstice Drift")).toBeNull();
+
     // keyCode 229 signals active IME composition (including Safari out-of-order Enter).
     act(() => {
-      fireEvent.keyDown(input, { key: "Tab", keyCode: 229 });
+      fireEvent.keyDown(input, { key: "Escape", keyCode: 229 });
     });
-    // Scope stayed on All, so Tracks remain visible.
-    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+    expect(screen.queryByText("Solstice Drift")).toBeNull();
   });
 
   it("ignores cookie-backed recents from another project even on a /project/:id route", async () => {
@@ -470,6 +524,216 @@ describe("CommandPalette", () => {
         "Solstice Drift"
       );
       expect(playNowMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("modal scope and mod+k keyboard toggling", () => {
+    function renderKeyboardHarness({
+      onBackgroundKey,
+      onShortcutsOpen,
+    }: {
+      onBackgroundKey: (id: string) => void;
+      onShortcutsOpen: () => void;
+    }) {
+      happyDOM.setURL("http://localhost/project/1/tracks");
+      const spy = spyOn(browserApi, "GET").mockResolvedValue({
+        data: [],
+        response: new Response(null, { status: 200 }),
+      } as never);
+      restoreGet = () => spy.mockRestore();
+
+      const backgroundCommands = defineCommands(GLOBAL, [
+        {
+          id: "bg-down",
+          label: "Move down",
+          group: "General",
+          keys: ["j"],
+          run: () => onBackgroundKey("j"),
+        },
+        {
+          id: "bg-up",
+          label: "Move up",
+          group: "General",
+          keys: ["k"],
+          run: () => onBackgroundKey("k"),
+        },
+        {
+          id: "bg-chord",
+          label: "Go tracks",
+          group: "General",
+          keys: ["g t"],
+          run: () => onBackgroundKey("g t"),
+        },
+      ]);
+
+      function Wired() {
+        const palette = useCommandPalette();
+        return (
+          <CommandRegistry
+            commands={[...PALETTE_COMMANDS, ...backgroundCommands]}
+            context={
+              {
+                projectId: 1,
+                route: { kind: "track-all" },
+                coarsePointer: false,
+                palette,
+                setShortcutsOpen: onShortcutsOpen,
+                playback: {
+                  versionToPlay: "primary",
+                  noAudioFallback: "none",
+                },
+                playerActions: { playNow: playNowMock },
+              } as unknown as ActionContext
+            }
+          >
+            <ModalScopeBridge>
+              <input aria-label="External input" />
+              <textarea aria-label="External textarea" />
+              <CommandPalette
+                recents={{
+                  projectId: 1,
+                  canEdit: true,
+                  allTracks: [],
+                  tracks: [],
+                  sessions: [],
+                  collections: [],
+                }}
+              />
+            </ModalScopeBridge>
+          </CommandRegistry>
+        );
+      }
+
+      return render(
+        <CommandPaletteProvider>
+          <Wired />
+        </CommandPaletteProvider>,
+        { wrapper: MotionProvider }
+      );
+    }
+
+    function dispatchKey(
+      target: EventTarget,
+      init: KeyboardEventInit
+    ): KeyboardEvent {
+      const event = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    }
+
+    it("toggles open from text inputs and textareas and closes from CommandInput with preventDefault", async () => {
+      const onBackgroundKey = mock(() => {});
+      const onShortcutsOpen = mock(() => {});
+      renderKeyboardHarness({ onBackgroundKey, onShortcutsOpen });
+
+      const externalInput = screen.getByLabelText("External input");
+      const externalTextarea = screen.getByLabelText("External textarea");
+
+      // Ctrl+K inside <input> prevents default and opens the palette.
+      const openFromInput = dispatchKey(externalInput, {
+        key: "k",
+        ctrlKey: true,
+      });
+      expect(openFromInput.defaultPrevented).toBe(true);
+
+      const commandInput = await screen.findByPlaceholderText(
+        "Search collections, tracks, studio, notes, or commands…"
+      );
+
+      // Cmd+K inside CommandInput prevents default and closes the palette.
+      const closeFromCommandInput = dispatchKey(commandInput, {
+        key: "k",
+        metaKey: true,
+      });
+      expect(closeFromCommandInput.defaultPrevented).toBe(true);
+
+      await waitFor(() => {
+        expect(
+          screen.queryByPlaceholderText(
+            "Search collections, tracks, studio, notes, or commands…"
+          )
+        ).toBeNull();
+      });
+
+      // Cmd+K inside <textarea> also prevents default and opens the palette.
+      const openFromTextarea = dispatchKey(externalTextarea, {
+        key: "k",
+        metaKey: true,
+      });
+      expect(openFromTextarea.defaultPrevented).toBe(true);
+      const reopenedInput = await screen.findByPlaceholderText(
+        "Search collections, tracks, studio, notes, or commands…"
+      );
+
+      // Ctrl+K inside CommandInput also prevents default and closes the palette.
+      const closeFromCommandInputCtrl = dispatchKey(reopenedInput, {
+        key: "k",
+        ctrlKey: true,
+      });
+      expect(closeFromCommandInputCtrl.defaultPrevented).toBe(true);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+    });
+
+    it("silences background single-letter and chord shortcuts on Clear button or dialog chrome, closes on mod+k, and restores globals after closing", async () => {
+      const onBackgroundKey = mock(() => {});
+      const onShortcutsOpen = mock(() => {});
+      renderKeyboardHarness({ onBackgroundKey, onShortcutsOpen });
+
+      // Open the palette via Ctrl+K.
+      dispatchKey(window, { key: "k", ctrlKey: true });
+      const commandInput = await screen.findByPlaceholderText(
+        "Search collections, tracks, studio, notes, or commands…"
+      );
+
+      // Type a query so the Clear button renders, then focus it.
+      act(() => {
+        fireEvent.change(commandInput, { target: { value: "drift" } });
+      });
+      const clearButton = await screen.findByRole("button", {
+        name: "Clear search",
+      });
+      clearButton.focus();
+
+      // Background single-letter shortcuts and chords stay silent on the Clear button.
+      dispatchKey(clearButton, { key: "j" });
+      dispatchKey(clearButton, { key: "k" });
+      dispatchKey(clearButton, { key: "/" });
+      dispatchKey(clearButton, { key: "?" });
+      dispatchKey(clearButton, { key: "g" });
+      dispatchKey(clearButton, { key: "t" });
+
+      // Also verify dialog chrome stays isolated.
+      const dialog = screen.getByRole("dialog");
+      dispatchKey(dialog, { key: "j" });
+      dispatchKey(dialog, { key: "?" });
+
+      expect(onBackgroundKey).not.toHaveBeenCalled();
+      expect(onShortcutsOpen).not.toHaveBeenCalled();
+
+      // Pressing mod+k while focus is on the Clear button closes the palette.
+      const closeFromClear = dispatchKey(clearButton, {
+        key: "k",
+        ctrlKey: true,
+      });
+      expect(closeFromClear.defaultPrevented).toBe(true);
+
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+
+      // Global shortcuts are restored after closing.
+      dispatchKey(window, { key: "j" });
+      dispatchKey(window, { key: "?" });
+      expect(onBackgroundKey).toHaveBeenCalledWith("j");
+      expect(onShortcutsOpen).toHaveBeenCalledTimes(1);
     });
   });
 });

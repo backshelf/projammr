@@ -33,25 +33,53 @@ const diff: TrackAudioDiff = {
 describe("compare-view", () => {
   it("maps preparing, ready, and unavailable compare phases to control views", () => {
     expect(
-      compareControlsView({ phase: "preparing", reason: null }, 4, 0.624)
+      compareControlsView(
+        { phase: "preparing", reason: null, retryable: false },
+        4,
+        0.624
+      )
     ).toEqual({
       kind: "preparing",
       label: "Preparing comparison",
       percent: 62,
       line: "Preparing comparison · v4 62%",
     });
-    expect(compareControlsView({ phase: "ready", reason: null }, 4, 1)).toEqual(
-      { kind: "ready" }
-    );
     expect(
       compareControlsView(
-        { phase: "unavailable", reason: "This format cannot be decoded here" },
+        { phase: "ready", reason: null, retryable: false },
+        4,
+        1
+      )
+    ).toEqual({ kind: "ready" });
+    expect(
+      compareControlsView(
+        {
+          phase: "unavailable",
+          reason: "This format cannot be decoded here",
+          retryable: false,
+        },
         4,
         0.3
       )
     ).toEqual({
       kind: "unavailable",
       line: "This format cannot be decoded here",
+      retryable: false,
+    });
+    expect(
+      compareControlsView(
+        {
+          phase: "unavailable",
+          reason: "The file could not be downloaded",
+          retryable: true,
+        },
+        4,
+        0.3
+      )
+    ).toEqual({
+      kind: "unavailable",
+      line: "The file could not be downloaded",
+      retryable: true,
     });
   });
 

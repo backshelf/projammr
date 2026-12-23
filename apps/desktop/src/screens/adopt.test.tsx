@@ -21,6 +21,10 @@ describe("Adopt", () => {
       )
     ).toBeTruthy();
 
+    const projectLabel = screen.getByText("Project");
+    const combobox = screen.getByRole("combobox");
+    expect(projectLabel.getAttribute("for")).toBe(combobox.getAttribute("id"));
+
     fireEvent.click(screen.getByRole("button", { name: "Track it" }));
     await waitFor(() =>
       expect(argsOf(calls, "adopt")).toEqual([
@@ -77,7 +81,10 @@ describe("Adopt", () => {
       <Adopt offer={noProjects} connection="online" home="/Users/me" />
     );
     expect(screen.getByText("~/Music/new Project")).toBeTruthy();
-    expect(screen.getByText("Loading projects…")).toBeTruthy();
+    const loadingParagraph = screen.getByText("Loading projects…");
+    expect(loadingParagraph).toBeTruthy();
+    expect(screen.getByText("Project").getAttribute("for")).toBeNull();
+    expect(loadingParagraph.getAttribute("id")).toBeNull();
 
     rerender(
       <Chrome nav="home">

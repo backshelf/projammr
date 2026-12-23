@@ -12,7 +12,7 @@ import type { Formatters } from "@workspace/ui/lib/formatters";
  * the Devices page when it is the viewer's own, plain text when it is anyone
  * else's.
  */
-export function MachineLink({
+function MachineLink({
   machine,
   viewerId,
 }: {

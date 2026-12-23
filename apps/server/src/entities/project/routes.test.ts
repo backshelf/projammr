@@ -21,7 +21,13 @@ import { saves } from "../../db/schema/saves.js";
 import { sessions } from "../../db/schema/sessions.js";
 import { trackAudios, tracks } from "../../db/schema/tracks.js";
 import { IDLE_TIMEOUT_SECONDS } from "../../lib/connections.js";
+import { variantKeys } from "../../lib/images.js";
 import { projectListenerCount, publishJob } from "../../lib/job-events.js";
+import {
+  setStorageBackend,
+  storageBackend,
+  type StorageBackend,
+} from "../../lib/storage.js";
 import type { Actor } from "../../test/fixtures.js";
 import {
   baseUrl,
@@ -726,6 +732,86 @@ describe("projects", () => {
     expect(
       await db.select().from(sessions).where(eq(sessions.id, sessionId))
     ).toHaveLength(0);
+  });
+
+  it("removes a deleted project's stored keys and image variants concurrently", async () => {
+    requireProject();
+
+    const created = await request("owner", "/projects", {
+      method: "POST",
+      body: JSON.stringify({
+        name: `Parallel Delete ${Date.now()}`,
+        links: [],
+      }),
+    });
+    expect(created.status).toBe(201);
+    const doomedId = (await created.json()).id as number;
+
+    const upload = async (route: "assets" | "images", name: string) => {
+      const form = new FormData();
+      form.append(
+        "file",
+        new File([await testImage()], name, { type: "image/jpeg" })
+      );
+      form.append("projectId", String(doomedId));
+      const res = await app.request(`${baseUrl}/${route}/upload`, {
+        method: "POST",
+        headers: { Cookie: owner.cookie, Origin: trustedOrigin },
+        body: form,
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as { id: number; assetPath: string };
+    };
+
+    const asset = await upload("assets", "parallel-asset.jpeg");
+    const image = await upload("images", "parallel-image.jpeg");
+
+    const baseBackend = storageBackend();
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const removedKeys: string[] = [];
+
+    const spyBackend: StorageBackend = {
+      kind: baseBackend.kind,
+      exists: (k) => baseBackend.exists(k),
+      stat: (k) => baseBackend.stat(k),
+      readBytes: (k) => baseBackend.readBytes(k),
+      readStream: (k, r) => baseBackend.readStream(k, r),
+      putBytes: (k, b, c) => baseBackend.putBytes(k, b, c),
+      putFromFile: (k, p, c) => baseBackend.putFromFile(k, p, c),
+      putObjects: (f) => baseBackend.putObjects(f),
+      remove: async (key) => {
+        removedKeys.push(key);
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          return await baseBackend.remove(key);
+        } finally {
+          inFlight--;
+        }
+      },
+      listEntries: () => baseBackend.listEntries(),
+      withLocalFile: (k, fn) => baseBackend.withLocalFile(k, fn),
+    };
+
+    setStorageBackend(spyBackend);
+    try {
+      const deleted = await request("owner", `/projects/${doomedId}`, {
+        method: "DELETE",
+      });
+      expect(deleted.status).toBe(204);
+    } finally {
+      setStorageBackend(null);
+    }
+
+    const expectedKeys = [
+      asset.assetPath,
+      image.assetPath,
+      ...variantKeys(image.assetPath),
+    ];
+    expect(new Set(removedKeys)).toEqual(new Set(expectedKeys));
+    expect(peakInFlight).toBeGreaterThan(1);
   });
 });
 

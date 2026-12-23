@@ -11,6 +11,7 @@ import {
   type PatchNode,
   layoutPatchbay,
 } from "@workspace/ui/lib/patchbay";
+import { MotionProvider } from "../motion-provider";
 import { Patchbay } from "./patchbay";
 import { PatchbayControls } from "./patchbay-controls";
 
@@ -54,7 +55,7 @@ const bay = (extra?: React.ReactNode) => (
 );
 
 function renderBay(extra?: React.ReactNode) {
-  const result = render(bay(extra));
+  const result = render(bay(extra), { wrapper: MotionProvider });
   const root = result.container.querySelector<HTMLElement>("[data-pb-root]")!;
   return { ...result, root };
 }
@@ -63,6 +64,8 @@ const node = (root: HTMLElement, id: string) =>
   [...root.querySelectorAll<HTMLElement>("[data-pb-node]")].find(
     (element) => element.getAttribute("data-pb-node") === id
   )!;
+const buttonOf = (root: HTMLElement, id: string) =>
+  node(root, id).querySelector<HTMLButtonElement>("button")!;
 const nodeOf = (element: Element | null) =>
   element!.closest<HTMLElement>("[data-pb-node]")!;
 const hot = (element: Element) => element.hasAttribute("data-hot");
@@ -128,17 +131,20 @@ describe("PatchbayControls", () => {
   it("lights on keyboard focus with floating note, clears on blur, and recovers after outside pointerup", () => {
     const { root } = renderBay();
 
-    expect(node(root, "s2").getAttribute("tabindex")).toBe("0");
+    expect(node(root, "s2").hasAttribute("tabindex")).toBe(false);
     expect(node(root, "s1").hasAttribute("tabindex")).toBe(false);
+    expect(buttonOf(root, "s2").getAttribute("type")).toBe("button");
+    expect(buttonOf(root, "s2").getAttribute("aria-pressed")).toBe("false");
+    expect(node(root, "s1").querySelector("button")).toBeNull();
 
-    focus(node(root, "x.wav"));
+    focus(buttonOf(root, "x.wav"));
     expect(litNodes(root)).toEqual(["s2", "s3", "x.wav"]);
     expect(note()?.textContent).toBe("x.wavDrums");
 
-    fireEvent.keyDown(node(root, "x.wav"), { key: "Escape" });
+    fireEvent.keyDown(buttonOf(root, "x.wav"), { key: "Escape" });
     expect(hot(node(root, "x.wav"))).toBe(true);
 
-    blur(node(root, "x.wav"));
+    blur(buttonOf(root, "x.wav"));
     expect(root.querySelector("[data-hot]")).toBeNull();
 
     fireEvent.pointerDown(node(root, "s2"), {
@@ -147,7 +153,7 @@ describe("PatchbayControls", () => {
       button: 0,
     });
     fireEvent.pointerUp(document.body, { pointerId: 1 });
-    focus(node(root, "s3"));
+    focus(buttonOf(root, "s3"));
     expect(litNodes(root)).toContain("s3");
   });
 
@@ -162,20 +168,74 @@ describe("PatchbayControls", () => {
     fireEvent.click(node(root, "s1"));
     focus(link);
     fireEvent.keyDown(link, { key: "]" });
-    expect(document.activeElement).toBe(node(root, order[1]!));
+    expect(document.activeElement).toBe(buttonOf(root, order[1]!));
+    expect(buttonOf(root, order[1]!).getAttribute("aria-pressed")).toBe("true");
     expect(hot(nodeOf(document.activeElement))).toBe(true);
     expect(hot(node(root, "s1"))).toBe(false);
 
     fireEvent.keyDown(document.activeElement!, { key: "[" });
     expect(document.activeElement).toBe(link);
+    expect(buttonOf(root, order[1]!).getAttribute("aria-pressed")).toBe(
+      "false"
+    );
     fireEvent.keyDown(link, { key: "[" });
-    expect(document.activeElement).toBe(node(root, order[4]!));
+    expect(document.activeElement).toBe(buttonOf(root, order[4]!));
+    expect(buttonOf(root, order[4]!).getAttribute("aria-pressed")).toBe("true");
     expect(scrollIntoView).toHaveBeenCalled();
 
     const input = getByLabelText("Filter");
     focus(input);
     fireEvent.keyDown(input, { key: "]" });
     expect(document.activeElement).toBe(input);
+  });
+
+  it("toggles pinning and aria-pressed with Enter and Space on non-link buttons, and clears on Escape", async () => {
+    const { root } = renderBay();
+    const s2Button = buttonOf(root, "s2");
+    const s3Button = buttonOf(root, "s3");
+
+    focus(s2Button);
+    expect(s2Button.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.keyDown(s2Button, { key: "Enter" });
+    expect(s2Button.getAttribute("aria-pressed")).toBe("true");
+    expect(litNodes(root)).toEqual(["s2", "x.wav"]);
+
+    fireEvent.keyDown(s2Button, { key: "Enter" });
+    expect(s2Button.getAttribute("aria-pressed")).toBe("false");
+    expect(litNodes(root)).toEqual([]);
+
+    focus(s3Button);
+    fireEvent.keyDown(s3Button, { key: " " });
+    expect(s3Button.getAttribute("aria-pressed")).toBe("true");
+    expect(litNodes(root)).toEqual(["pipe|x.wav", "s3", "x.wav"]);
+
+    fireEvent.keyDown(s3Button, { key: "Escape" });
+    expect(s3Button.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(note()).toBeNull());
+  });
+
+  it("keeps FloatingNote open when moving pointer onto it and dismisses on Escape", async () => {
+    const { root, container } = renderBay();
+
+    hover(node(root, "x.wav"));
+    const floating = await waitFor(() => note()!);
+    expect(floating.textContent).toBe("x.wavDrums");
+
+    fireEvent.pointerLeave(container.firstElementChild!);
+    fireEvent.pointerEnter(floating);
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(note()).not.toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(note()).toBeNull());
+
+    hover(node(root, "x.wav"));
+    const floating2 = await waitFor(() => note()!);
+    fireEvent.pointerLeave(container.firstElementChild!);
+    fireEvent.pointerEnter(floating2);
+    fireEvent.pointerLeave(floating2);
+    await waitFor(() => expect(note()).toBeNull());
   });
 
   it("clears stale lighting across re-renders", () => {
