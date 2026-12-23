@@ -16,9 +16,11 @@ import { repos } from "../schema/repos.js";
 import {
   addUsage,
   assertStorageAllows,
-  newRepoObjectScopes,
+  loadScopeBudgets,
   projectScope,
   remainingAllowance,
+  type ScopeBudget,
+  scopesOf,
   type UsageScope,
   userScope,
 } from "./storage-usage.js";
@@ -253,108 +255,110 @@ class GroupUsage {
   }
 }
 
+/** Bind parameters per row when inserting into `objects` or `repo_objects`. */
+const OBJECT_INSERT_PARAMS_PER_ROW = 3;
+const REPO_OBJECT_INSERT_PARAMS_PER_ROW = 3;
+
+/** The project a repo belongs to, or null if the repo row does not exist. */
+async function repoProjectId(repoId: number): Promise<number | null> {
+  const [row] = await db
+    .select({ projectId: repos.projectId })
+    .from(repos)
+    .where(eq(repos.id, repoId));
+  return row?.projectId ?? null;
+}
+
 /**
- * The scopes that linking `hash` into the repo adds `size` bytes to, once
- * their caps allow it with what the group has already linked. Read in the
- * transaction that writes the link, before it does.
+ * Inserts `objects` rows in bounded multi-row batches. Answers the hashes this
+ * call created (a concurrent writer that did not take the object's advisory
+ * lock may have landed a row first).
  */
-async function scopesAllowing(
+async function insertObjects(
   tx: Tx,
-  link: ObjectLink,
-  usage: GroupUsage,
-  hash: string,
-  size: number
-): Promise<UsageScope[]> {
-  const scopes = await newRepoObjectScopes(
-    tx,
-    link.repoId,
-    hash,
-    link.pushedBy
+  records: readonly PackRecord[]
+): Promise<Set<string>> {
+  const created = new Set<string>();
+  if (records.length === 0) return created;
+  const maxRows = Math.max(
+    1,
+    Math.floor(bindParamLimit() / OBJECT_INSERT_PARAMS_PER_ROW)
   );
-  await assertStorageAllows(scopes, size, usage.pending);
-  return scopes;
+  for (const batch of chunk(records, maxRows)) {
+    const rows = await tx
+      .insert(objects)
+      .values(
+        batch.map((record) => ({
+          hash: record.hash,
+          kind: record.kind,
+          size: record.frame.length,
+        }))
+      )
+      .onConflictDoNothing()
+      .returning({ hash: objects.hash });
+    for (const row of rows) created.add(row.hash);
+  }
+  return created;
 }
 
 /**
- * The `repo_objects` row. A push racing this one may have linked the object
- * first; answers whether this call did.
+ * Inserts `repo_objects` links for `hashes` in bounded multi-row batches.
+ * Answers the hashes this call linked (a racing push may have linked some
+ * first).
  */
-async function insertRepoObject(
+async function insertRepoObjects(
   tx: Tx,
   link: ObjectLink,
-  hash: string
-): Promise<boolean> {
-  const inserted = await tx
-    .insert(repoObjects)
-    .values({ repoId: link.repoId, objectHash: hash, pushedBy: link.pushedBy })
-    .onConflictDoNothing()
-    .returning({ hash: repoObjects.objectHash });
-  return inserted.length > 0;
-}
-
-/**
- * Links an object the hub already stores for another repo into this one. No
- * file is written; the object's bytes count towards the repo's project and the
- * pusher where they do not already hold it.
- */
-async function linkObject(
-  tx: Tx,
-  link: ObjectLink,
-  usage: GroupUsage,
-  hash: string,
-  size: number
-): Promise<void> {
-  const scopes = await scopesAllowing(tx, link, usage, hash, size);
-  if (await insertRepoObject(tx, link, hash)) usage.add(scopes, size);
-}
-
-/**
- * Records an object the hub has never held, checked against the caps before
- * anything is written: its `objects` row and its link into the repo. Answers
- * whether this call created the `objects` row, which is when the caller must
- * store the frame before the transaction commits. The caller holds the
- * object's lock, so no other push creates the row first; a row that lands
- * beside it anyway keeps its own size and its own file, and that size is what
- * the link counts.
- */
-async function recordObject(
-  tx: Tx,
-  link: ObjectLink,
-  usage: GroupUsage,
-  record: PackRecord
-): Promise<boolean> {
-  const scopes = await scopesAllowing(
-    tx,
-    link,
-    usage,
-    record.hash,
-    record.frame.length
+  hashes: readonly string[]
+): Promise<Set<string>> {
+  const inserted = new Set<string>();
+  if (hashes.length === 0) return inserted;
+  const maxRows = Math.max(
+    1,
+    Math.floor(bindParamLimit() / REPO_OBJECT_INSERT_PARAMS_PER_ROW)
   );
-
-  const [created] = await tx
-    .insert(objects)
-    .values({ hash: record.hash, kind: record.kind, size: record.frame.length })
-    .onConflictDoNothing()
-    .returning({ size: objects.size });
-  const size = created?.size ?? (await objectSize(tx, record.hash));
-  if (await insertRepoObject(tx, link, record.hash)) usage.add(scopes, size);
-  return created !== undefined;
+  for (const batch of chunk(hashes, maxRows)) {
+    const rows = await tx
+      .insert(repoObjects)
+      .values(
+        batch.map((objectHash) => ({
+          repoId: link.repoId,
+          objectHash,
+          pushedBy: link.pushedBy,
+        }))
+      )
+      .onConflictDoNothing()
+      .returning({ hash: repoObjects.objectHash });
+    for (const row of rows) inserted.add(row.hash);
+  }
+  return inserted;
 }
 
-/** The size an object's committed row records. */
-async function objectSize(tx: Tx, hash: string): Promise<number> {
-  const [row] = await tx
-    .select({ size: objects.size })
-    .from(objects)
-    .where(eq(objects.hash, hash));
-  if (!row) throw new Error(`object ${hash} has no row`);
-  return row.size;
+/** The sizes committed `objects` rows record for `hashes`. */
+async function objectSizes(
+  tx: Tx,
+  hashes: readonly string[]
+): Promise<Map<string, number>> {
+  const sizes = new Map<string, number>();
+  if (hashes.length === 0) return sizes;
+  const maxHashes = Math.max(1, bindParamLimit());
+  for (const batch of chunk(hashes, maxHashes)) {
+    const rows = await tx
+      .select({ hash: objects.hash, size: objects.size })
+      .from(objects)
+      .where(inArray(objects.hash, batch));
+    for (const row of rows) sizes.set(row.hash, row.size);
+  }
+  for (const hash of hashes) {
+    if (!sizes.has(hash)) throw new Error(`object ${hash} has no row`);
+  }
+  return sizes;
 }
 
 /**
- * The `objects` rows of `hashes`, each with whether the repo holds it, read
- * `for key share` so the reap cannot delete one between this read and the
- * link that names it. A reap that deleted one first leaves no row to read.
+ * The `objects` rows of `hashes`, each with whether the repo holds it and
+ * whether any repo holds it, read `for key share` so the reap cannot delete
+ * one between this read and the link that names it. A reap that deleted one
+ * first leaves no row to read.
  *
  * The rows are locked in hash order, the order the reap locks them in. A plan
  * that reads the heap, as a group of more than a dozen keys gets on a large
@@ -370,6 +374,9 @@ const groupRows = (tx: Tx, repoId: number, hashes: string[]) =>
           select 1 from ${repoObjects}
            where ${repoObjects.repoId} = ${repoId}
              and ${repoObjects.objectHash} = ${objects.hash})`,
+      heldAnywhere: sql<boolean>`exists (
+          select 1 from ${repoObjects}
+           where ${repoObjects.objectHash} = ${objects.hash})`,
     })
     .from(objects)
     .where(inArray(objects.hash, hashes))
@@ -400,39 +407,85 @@ type GroupTaken = { counts: ObjectsUploaded; refusal: ApiError | null };
  */
 async function acceptGroup(
   link: ObjectLink,
+  projectId: number | null,
   records: PackRecord[]
 ): Promise<GroupTaken> {
   return db.transaction(async (tx) => {
-    const hashes = records.map((record) => record.hash);
+    const hashes = [...new Set(records.map((record) => record.hash))];
     await lockObjects(tx, hashes);
     const rows = await groupRows(tx, link.repoId, hashes);
     const existing = new Map(rows.map((row) => [row.hash, row]));
 
-    const usage = new GroupUsage();
+    const activeScopes = scopesOf({ projectId, userId: link.pushedBy });
+    let budgets: ScopeBudget[] | undefined;
+    const plannedUsage = new GroupUsage();
     const counts = { stored: 0, known: 0 };
-    const recorded: PackRecord[] = [];
+    const toCreate: PackRecord[] = [];
+    const linksToInsert: { hash: string; size: number; charged: boolean }[] =
+      [];
     const seen = new Set<string>();
     let refusal: ApiError | null = null;
+
     for (const record of records) {
       const row = existing.get(record.hash);
-      try {
-        if (seen.has(record.hash) || row?.inRepo) {
-          counts.known += 1;
-        } else if (row) {
-          await linkObject(tx, link, usage, record.hash, row.size);
-          counts.known += 1;
-        } else if (await recordObject(tx, link, usage, record)) {
-          recorded.push(record);
-          counts.stored += 1;
-        } else {
-          counts.known += 1;
-        }
-      } catch (error) {
-        if (!(error instanceof ApiError)) throw error;
-        refusal = error;
-        break;
+      if (seen.has(record.hash) || row?.inRepo) {
+        counts.known += 1;
+        seen.add(record.hash);
+        continue;
       }
+
+      const size = row ? row.size : record.frame.length;
+      const charged = !row?.heldAnywhere;
+      if (charged && activeScopes.length > 0) {
+        budgets ??= await loadScopeBudgets(activeScopes);
+        try {
+          await assertStorageAllows(
+            activeScopes,
+            size,
+            plannedUsage.pending,
+            budgets
+          );
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          refusal = error;
+          break;
+        }
+        plannedUsage.add(activeScopes, size);
+      }
+
+      if (row) {
+        counts.known += 1;
+      } else {
+        toCreate.push(record);
+      }
+      linksToInsert.push({ hash: record.hash, size, charged });
       seen.add(record.hash);
+    }
+
+    const createdHashes = await insertObjects(tx, toCreate);
+    const conflictedHashes: string[] = [];
+    const recorded: PackRecord[] = [];
+    for (const record of toCreate) {
+      if (createdHashes.has(record.hash)) {
+        recorded.push(record);
+        counts.stored += 1;
+      } else {
+        conflictedHashes.push(record.hash);
+        counts.known += 1;
+      }
+    }
+    const committedSizes = await objectSizes(tx, conflictedHashes);
+
+    const insertedLinks = await insertRepoObjects(
+      tx,
+      link,
+      linksToInsert.map((item) => item.hash)
+    );
+    const usage = new GroupUsage();
+    for (const item of linksToInsert) {
+      if (!item.charged || !insertedLinks.has(item.hash)) continue;
+      const actualSize = committedSizes.get(item.hash) ?? item.size;
+      usage.add(activeScopes, actualSize);
     }
 
     await storeObjects(
@@ -489,12 +542,10 @@ async function claimGroup(
       link.pushedBy,
       candidates.map((row) => row.hash)
     );
-    const claimed: string[] = [];
-    for (const row of candidates) {
-      if (!claimable.has(row.hash)) continue;
-      await insertRepoObject(tx, link, row.hash);
-      claimed.push(row.hash);
-    }
+    const claimed = candidates
+      .map((row) => row.hash)
+      .filter((hash) => claimable.has(hash));
+    await insertRepoObjects(tx, link, claimed);
     return claimed;
   });
 }
@@ -537,9 +588,11 @@ export async function linkLineageObjects(
       details: { hashes: refused },
     });
   }
-  for (const hash of candidates) {
-    if (claimable.has(hash)) await insertRepoObject(tx, link, hash);
-  }
+  await insertRepoObjects(
+    tx,
+    link,
+    candidates.filter((hash) => claimable.has(hash))
+  );
 }
 
 /**
@@ -605,8 +658,12 @@ export async function acceptObjects(
 ): Promise<ObjectsUploaded> {
   const link = { repoId, pushedBy };
   const total = { stored: 0, known: 0 };
+  let projectId: number | null | undefined;
   for await (const group of runsOf(records, OBJECT_LOCKS_PER_TRANSACTION)) {
-    const { counts, refusal } = await acceptGroup(link, group);
+    if (projectId === undefined) {
+      projectId = await repoProjectId(repoId);
+    }
+    const { counts, refusal } = await acceptGroup(link, projectId, group);
     if (refusal) throw refusal;
     total.stored += counts.stored;
     total.known += counts.known;
