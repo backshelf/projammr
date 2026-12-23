@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, spyOn } from "bun:test";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import pg from "pg";
@@ -23,6 +24,7 @@ import {
   savePayload,
   trackSeeds,
 } from "../test/dit-history.js";
+import { objectRecord } from "../test/dit-objects.js";
 import { setupSuite } from "../test/fixtures.js";
 import {
   DIT_PROTOCOL_VERSION,
@@ -606,16 +608,14 @@ describe("Generic dit hub (/api/dit/v1)", () => {
     requireProject();
     const set = await adoptNewSet(suite, "Hub v1 Bounded Fetch");
     const count = OBJECT_READ_CONCURRENCY + 8;
-    const hashes = Array.from({ length: count }, (_, i) =>
-      hashOf(`hub-fetch-bounded-${i}`)
+    const records = Array.from({ length: count }, (_, i) =>
+      objectRecord(`hub-fetch-bounded-${randomUUID()}-${i}`, 1)
     );
+    const hashes = records.map((record) => record.hash);
     await seedObjects(set.repoId, owner.userId, hashes);
 
     const framesByKey = new Map<string, Uint8Array>(
-      hashes.map((hash, i) => [
-        objectKey(hash),
-        new TextEncoder().encode(`frame-${i}`),
-      ])
+      records.map((record) => [objectKey(record.hash), record.frame])
     );
 
     let arrived = 0;

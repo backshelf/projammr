@@ -807,6 +807,7 @@ describe("projects", () => {
 
     const expectedKeys = [
       asset.assetPath,
+      ...variantKeys(asset.assetPath),
       image.assetPath,
       ...variantKeys(image.assetPath),
     ];
