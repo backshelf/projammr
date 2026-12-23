@@ -68,7 +68,7 @@ function Node({
       data-pb-side={side}
       data-missing={node.missing || undefined}
       className={cn(
-        "group/pb-node flex h-(--pb-row) min-w-0 items-center gap-2 rounded-sm",
+        "group/pb-node flex h-(--pb-row) min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:focus-ring",
         "phone:h-auto phone:min-h-11 phone:flex-row phone:items-start phone:border-t phone:border-rule phone:py-2",
         "group-data-dim/patchbay:opacity-35 data-hot:opacity-100! motion-safe:motion-reveal",
         side === "left" && "flex-row-reverse"
@@ -104,7 +104,7 @@ function Node({
           type="button"
           aria-pressed={false}
           className={cn(
-            "flex min-w-0 flex-1 items-baseline gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+            "flex min-w-0 flex-1 items-baseline gap-2 rounded-sm text-left outline-none focus-visible:focus-ring",
             "phone:flex-col phone:items-start phone:justify-start phone:gap-0.5 phone:text-left",
             side === "left" && "justify-end text-right"
           )}

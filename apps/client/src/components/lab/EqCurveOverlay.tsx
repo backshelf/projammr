@@ -397,7 +397,7 @@ export function EqCurveOverlay({
               "border border-art bg-paper text-ink outline-hidden motion-press",
               disabled
                 ? "pointer-events-none opacity-50"
-                : "pointer-events-auto cursor-grab focus-visible:ring-2 focus-visible:ring-art/40 active:cursor-grabbing data-engaged:bg-art data-engaged:text-paper coarse:data-selected:bg-art coarse:data-selected:text-paper",
+                : "pointer-events-auto cursor-grab focus-visible:focus-ring active:cursor-grabbing data-engaged:bg-art data-engaged:text-paper coarse:data-selected:bg-art coarse:data-selected:text-paper",
               // Fine pointers get a 24px hit area and coarse pointers widen the
               // same halo to 44px without growing the visual handle.
               "hit-target-24 coarse:after:-inset-3.5"

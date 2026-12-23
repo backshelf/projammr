@@ -91,7 +91,7 @@ function ShortcutsOverlayBody({ apple }: { apple: boolean }) {
       role="region"
       aria-label="Shortcuts by group"
       tabIndex={0}
-      className="-mr-2 flex max-h-[min(60dvh,32rem)] flex-col gap-6 overflow-y-auto overscroll-contain pr-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+      className="-mr-2 flex max-h-[min(60dvh,32rem)] flex-col gap-6 overflow-y-auto overscroll-contain pr-2 outline-none focus-visible:focus-ring"
     >
       {shortcutGroups(commands).map(([group, rows]) => (
         <ShortcutSection key={group} group={group} rows={rows} apple={apple} />

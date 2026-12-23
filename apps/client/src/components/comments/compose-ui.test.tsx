@@ -19,6 +19,6 @@ describe("StampRefresh", () => {
     const button = screen.getByRole("button", { name: "Stamp 1:48" });
     expect(button.className).toContain("tabular-nums");
     expect(button.className).toContain("coarse:min-h-11");
-    expect(button.className).toContain("focus-visible:ring-2");
+    expect(button.className).toContain("focus-visible:focus-ring");
   });
 });

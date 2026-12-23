@@ -233,8 +233,8 @@ function SpeedSlider({ className }: { className?: string }) {
 }
 
 const POPOVER_ROW = cn(
-  "relative flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-small text-ink outline-hidden motion-ink select-none",
-  "hover:bg-ink/6 focus-visible:bg-ink/6 focus-visible:ring-2 focus-visible:ring-art/40",
+  "relative flex min-h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-small text-ink motion-ink select-none",
+  "hover:bg-ink/6 focus-visible:bg-ink/6 focus-visible:focus-ring-inset",
   "disabled:pointer-events-none disabled:opacity-50 coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 );
 
@@ -306,7 +306,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
               type={"button"}
               onClick={() => setSpeed(1)}
               className={
-                "cursor-pointer font-mono text-micro text-art hover:underline focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+                "cursor-pointer font-mono text-micro text-art hover:underline focus-visible:focus-ring"
               }
             >
               Reset

@@ -349,13 +349,14 @@ function CommentItem({
 
           {editing ? (
             <div className="flex flex-col gap-2">
-              <ComposeInput
-                className="rounded-md border border-rule px-2 py-1"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                rows={3}
-                autoFocus
-              />
+              <ComposeField className="py-1.5">
+                <ComposeInput
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  rows={3}
+                  autoFocus
+                />
+              </ComposeField>
               <div className={COMMENT_ACTIONS}>
                 <button onClick={handleSave} disabled={saving}>
                   Save

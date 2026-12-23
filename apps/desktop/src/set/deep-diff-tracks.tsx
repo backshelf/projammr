@@ -253,7 +253,7 @@ export function DeepDiffTracks({
                 className={cn(
                   "flex min-h-8 w-full items-center gap-2 py-1.5 text-left motion-ink",
                   "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
-                  "focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
+                  "focus-visible:rounded-sm focus-visible:focus-ring"
                 )}
               >
                 <ChevronRight
@@ -312,7 +312,7 @@ export function DeepDiffTracks({
               className={cn(
                 "flex min-h-8 w-full items-center gap-2 py-1.5 text-left motion-ink",
                 "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
-                "focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
+                "focus-visible:rounded-sm focus-visible:focus-ring"
               )}
             >
               <ChevronRight
@@ -401,7 +401,7 @@ export function DeepDiffTracks({
                     className={cn(
                       "flex min-h-8 w-full items-center gap-2 py-1.5 text-left motion-ink",
                       "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
-                      "focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none"
+                      "focus-visible:rounded-sm focus-visible:focus-ring"
                     )}
                   >
                     <ChevronRight

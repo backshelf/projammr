@@ -927,7 +927,7 @@ function Stage({
           syncNote();
         }}
         className={cn(
-          "absolute inset-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+          "absolute inset-0 rounded-sm outline-none focus-visible:focus-ring",
           scrollGuarded && "pointer-events-none",
           coarse && exploring && "touch-none"
         )}

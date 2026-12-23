@@ -67,7 +67,7 @@ export function TrackPrioritySection({
         <button
           type="button"
           data-pending={pending ? "" : undefined}
-          className="-mx-1 flex w-full items-center rounded-md px-1 py-0.5 motion-ink hover:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:min-h-11"
+          className="-mx-1 flex w-full items-center rounded-md px-1 py-0.5 motion-ink hover:bg-ink/4 focus-visible:focus-ring coarse:min-h-11"
         >
           <PriorityBadge level={optimisticLevel} />
         </button>

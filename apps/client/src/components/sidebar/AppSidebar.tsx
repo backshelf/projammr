@@ -81,7 +81,7 @@ export const AppSidebar = ({
                   href={SETTINGS_HREF}
                   aria-label={"Settings"}
                   className={
-                    "flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring/30 focus-visible:outline-hidden"
+                    "flex size-7 shrink-0 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring"
                   }
                 >
                   <SettingsIcon className={"size-4"} aria-hidden />

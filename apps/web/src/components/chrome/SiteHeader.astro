@@ -30,7 +30,7 @@ const current = Astro.url.pathname;
             aria-current={isNavLinkActive(current, link) ? "page" : undefined}
             class:list={[
               LABEL,
-              "inline-flex items-center rounded-sm py-2 text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none aria-[current=page]:text-ink coarse:min-h-11",
+              "inline-flex items-center rounded-sm py-2 text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring aria-[current=page]:text-ink coarse:min-h-11",
             ]}
           >
             {link.label}
@@ -42,7 +42,7 @@ const current = Astro.url.pathname;
       <a
         href={SITE.repository}
         aria-label="Projammr on GitHub"
-        class="relative inline-flex size-7 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none coarse:after:absolute coarse:after:-inset-2"
+        class="relative inline-flex size-7 items-center justify-center rounded-sm text-ink-soft motion-ink hover:text-ink focus-visible:focus-ring coarse:after:absolute coarse:after:-inset-2"
       >
         <BrandGithub className="size-4" aria-hidden="true" />
       </a>

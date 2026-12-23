@@ -82,7 +82,7 @@ export function TrackArtists({
               <AppLink
                 href={withFilters(tracksHref, { artist })}
                 className={
-                  "rounded-sm underline-offset-2 motion-ink hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:inline-flex coarse:min-h-11 coarse:items-center"
+                  "rounded-sm underline-offset-2 motion-ink hover:text-ink hover:underline focus-visible:focus-ring coarse:inline-flex coarse:min-h-11 coarse:items-center"
                 }
               >
                 {artist}
@@ -132,7 +132,7 @@ function ArtistPicker({
           <button
             type={"button"}
             className={
-              "relative rounded-sm text-ink-faint italic motion-ink hover:text-ink-soft focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden coarse:after:absolute coarse:after:-inset-x-1 coarse:after:-inset-y-2.5"
+              "relative rounded-sm text-ink-faint italic motion-ink hover:text-ink-soft focus-visible:focus-ring coarse:after:absolute coarse:after:-inset-x-1 coarse:after:-inset-y-2.5"
             }
           >
             Add artists

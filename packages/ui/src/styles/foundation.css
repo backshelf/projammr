@@ -84,7 +84,7 @@
   --ink-soft: oklch(0.44 0 0);
   --ink-faint: oklch(0.52 0 0);
   --rule: oklch(0.89 0 0);
-  --rule-strong: oklch(0.78 0 0);
+  --rule-strong: oklch(0.62 0 0);
   --glass: oklch(1 0 0 / 62%);
   --glass-edge: oklch(0.89 0 0);
   --grain-opacity: 0.5;
@@ -176,7 +176,7 @@
   --accent-foreground: var(--ink);
   --destructive: var(--danger);
   --border: var(--rule);
-  --input: var(--rule);
+  --input: var(--rule-strong);
   --ring: var(--art);
   --sidebar: var(--paper-sunk);
   --sidebar-foreground: var(--ink-soft);
@@ -304,7 +304,7 @@
   --ink-soft: oklch(0.68 0 0);
   --ink-faint: oklch(0.58 0 0);
   --rule: oklch(1 0 0 / 11%);
-  --rule-strong: oklch(1 0 0 / 22%);
+  --rule-strong: oklch(1 0 0 / 38%);
   --glass: oklch(0.2 0 0 / 55%);
   --glass-edge: oklch(1 0 0 / 11%);
   --grain-opacity: 0.75;
@@ -365,6 +365,8 @@
   --art-fallback-glow-dark: color-mix(in oklab, var(--art-fallback) 60%, black);
   --art: var(--art-fallback-light);
   --art-glow: var(--art-fallback-glow-light);
+  --ring: var(--art);
+  --sidebar-ring: var(--art);
 }
 
 @supports (color: oklch(from white l c h)) {
@@ -388,6 +390,8 @@
 .dark [style*="--art-fallback:"] {
   --art: var(--art-fallback-dark);
   --art-glow: var(--art-fallback-glow-dark);
+  --ring: var(--art);
+  --sidebar-ring: var(--art);
 }
 
 /* ArtProvider emits the accent as `--art-light` / `--art-dark` inline pairs
@@ -398,11 +402,15 @@
 [style*="--art-light"] {
   --art: var(--art-light);
   --art-glow: var(--art-glow-light);
+  --ring: var(--art);
+  --sidebar-ring: var(--art);
 }
 
 .dark [style*="--art-dark"] {
   --art: var(--art-dark);
   --art-glow: var(--art-glow-dark);
+  --ring: var(--art);
+  --sidebar-ring: var(--art);
 }
 
 /* BlockNote's shadcn wrapper stamps its own `.dark` on `.bn-root`, which
@@ -412,6 +420,8 @@
 .dark .bn-root {
   --art: inherit;
   --art-glow: inherit;
+  --ring: inherit;
+  --sidebar-ring: inherit;
 }
 
 @theme inline {
@@ -602,9 +612,28 @@
   }
 }
 
+/* High-contrast 2px two-color focus rings (WCAG G195 / C40): a `--paper`
+   buffer separates `--ring` from the control so contrast holds over light,
+   dark, and artwork-accented surfaces. Both keep a CSS `outline` so Windows
+   Forced Colors Mode (`forced-colors: active`) preserves keyboard focus when
+   `box-shadow` is stripped. */
+@utility focus-ring {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+@utility focus-ring-inset {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow:
+    inset 0 0 0 2px var(--ring),
+    inset 0 0 0 4px var(--paper);
+}
+
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
     scrollbar-width: thin;
     scrollbar-color: var(--rule) transparent;
   }

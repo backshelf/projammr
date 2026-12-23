@@ -85,7 +85,7 @@ export function SidebarCollectionItem({
             <span className={"truncate"}>{collection.title}</span>
           </SidebarNavLink>
           <CollapsibleTrigger
-            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-faint motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-sidebar-ring/30 focus-visible:outline-hidden"
+            className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-faint motion-ink hover:text-ink focus-visible:focus-ring"
             aria-label={
               open
                 ? `Collapse ${collection.title}`

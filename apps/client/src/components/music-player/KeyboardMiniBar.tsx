@@ -95,7 +95,7 @@ export function KeyboardMiniBar({
           "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs border border-rule-strong",
           "bg-[color-mix(in_oklab,var(--paper)_68%,transparent)] px-2.5 font-mono text-micro text-ink tabular-nums motion-ink",
           "hover:border-ink-faint hover:text-ink",
-          "focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
+          "focus-visible:focus-ring",
           "coarse:min-h-11 [&_svg]:size-3.5"
         )}
       >

@@ -155,7 +155,7 @@ export default function InlineTitleEditor({
                   onClick={edit.begin}
                   aria-describedby={editHintId}
                   className={
-                    "-mx-1 inline rounded-md px-1 text-left motion-ink hover:bg-ink/5 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+                    "-mx-1 inline rounded-md px-1 text-left motion-ink hover:bg-ink/5 focus-visible:focus-ring"
                   }
                 >
                   <span>{edit.optimisticValue}</span>

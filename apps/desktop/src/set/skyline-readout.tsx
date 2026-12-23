@@ -127,7 +127,7 @@ export function SkylineReadout({
         onPointerOver={onPointerOver}
         onPointerLeave={() => setPointed(null)}
         data-reduced-motion={reducedMotion ? "" : undefined}
-        className="skyline-readout group/save-diff rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="skyline-readout group/save-diff rounded-sm outline-none focus-visible:focus-ring"
       >
         <SetSkyline structure={structure} readout={false} />
       </div>

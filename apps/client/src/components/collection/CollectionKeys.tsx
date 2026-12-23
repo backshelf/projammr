@@ -187,7 +187,7 @@ export function CollectionKeys({
       </p>
       {hasClustered && (
         <details className="mt-2">
-          <summary className="flex min-h-6 cursor-pointer items-center justify-center rounded-sm px-2 text-micro text-ink-soft motion-ink outline-none select-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30">
+          <summary className="flex min-h-6 cursor-pointer items-center justify-center rounded-sm px-2 text-micro text-ink-soft motion-ink outline-none select-none hover:text-ink focus-visible:focus-ring">
             Track keys ({dots.length})
           </summary>
           <ul

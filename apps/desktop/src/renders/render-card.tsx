@@ -122,7 +122,7 @@ export const RenderCardView = memo(function RenderCardView({
       }}
       className={cn(
         "relative -mx-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 border-t border-rule px-4 py-3 motion-ink outline-none",
-        "focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset",
+        "focus-visible:focus-ring-inset",
         active && "bg-[color-mix(in_oklab,var(--ink)_6%,transparent)]"
       )}
     >
@@ -222,7 +222,7 @@ export const RenderCardView = memo(function RenderCardView({
                   return;
               }
             }}
-            className="relative -my-2 flex min-h-6 cursor-pointer items-center rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="relative -my-2 flex min-h-6 cursor-pointer items-center rounded-xs outline-none focus-visible:focus-ring"
           >
             <div className="h-0.5 w-full overflow-hidden rounded-full bg-rule">
               <div

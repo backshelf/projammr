@@ -74,7 +74,7 @@ export function SearchScopeBar({
             className={cn(
               "relative flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-small whitespace-nowrap outline-hidden motion-ink coarse:min-h-11",
               "text-ink-soft hover:text-ink",
-              "focus-visible:ring-2 focus-visible:ring-ring/30",
+              "focus-visible:focus-ring",
               active &&
                 "text-ink after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-art"
             )}

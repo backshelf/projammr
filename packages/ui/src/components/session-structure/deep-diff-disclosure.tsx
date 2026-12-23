@@ -117,7 +117,7 @@ export function DeepTrackDisclosure({
         expanded
           ? "border-rule-strong bg-paper-sunk/70 text-ink"
           : "border-rule/80 bg-transparent hover:border-rule-strong hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)] hover:text-ink",
-        "motion-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none",
+        "motion-ink focus-visible:focus-ring",
         "coarse:min-h-11 coarse:px-2.5"
       )}
     >
@@ -164,7 +164,7 @@ export function DeepTrackDisclosure({
             <button
               type="button"
               onClick={onRequestDeepDiff}
-              className="rounded-sm px-1.5 py-0.5 text-micro text-art underline-offset-2 motion-ink hover:underline focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none coarse:min-h-11"
+              className="rounded-sm px-1.5 py-0.5 text-micro text-art underline-offset-2 motion-ink hover:underline focus-visible:focus-ring coarse:min-h-11"
             >
               Try again
             </button>

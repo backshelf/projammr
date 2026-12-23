@@ -33,8 +33,7 @@ import {
 /** The mini-player wears the position as a hairline it cannot be seeked by. */
 export type ScrubSize = PlayerSize | "hairline";
 
-const FOCUS_RING =
-  "focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden";
+const FOCUS_RING = "focus-visible:focus-ring";
 
 const TRACK_BASE = cn(
   "block w-full overflow-hidden rounded-xs motion-ink",

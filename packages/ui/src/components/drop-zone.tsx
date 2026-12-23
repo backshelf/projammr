@@ -12,7 +12,7 @@ import * as React from "react";
  */
 export const dropZoneSurface = cn(
   "cursor-pointer rounded-lg border border-dashed border-rule-strong text-ink-soft",
-  "outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30",
+  "outline-none focus-visible:border-ring focus-visible:focus-ring",
   "motion-ink",
   "hover:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
   "hover:bg-[color-mix(in_oklab,var(--ink)_3%,transparent)]",
