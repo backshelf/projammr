@@ -30,7 +30,6 @@ mock.module("@/components/music-player/player-hooks", () => ({
   usePlayerActions: () => ({ seek: mock() }),
   useCurrentTrack: () => null,
   useDuration: () => 0,
-  useLabSettings: () => ({}),
 }));
 
 let hasSelected = true;

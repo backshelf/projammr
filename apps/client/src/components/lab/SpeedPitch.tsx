@@ -11,7 +11,7 @@ import {
 } from "@/components/lab/lab-view-model";
 import {
   useCompare,
-  useLab,
+  useLabSpeedPitch,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import { RackSliderRow } from "@/components/lab/RackSliderRow";
@@ -42,12 +42,12 @@ const MODE_OPTIONS: { value: SpeedPitchMode; label: string }[] = [
  * setting rather than something that needs the Lab running to show.
  */
 export function SpeedPitch() {
-  const { settings, phase, fraction, reason, source } = useLab();
+  const { mode, speed, pitch, phase, fraction, reason, source } =
+    useLabSpeedPitch();
   const compare = useCompare();
   const comparePreparing = compare != null && compare.phase !== "ready";
-  const { setLabMode, setSpeed, setPitch } = usePlayerActions();
+  const { setLabMode, setSpeed, setPitch, flushLab } = usePlayerActions();
   const { timePitchMode, speedRange, pitchRange } = useLabPolicy();
-  const { mode, speed, pitch } = settings;
 
   const isDefault =
     mode === timePitchMode &&
@@ -103,7 +103,10 @@ export function SpeedPitch() {
           label="Speed"
           aria-label="Speed"
           value={[speed]}
-          onValueChange={([value]) => value !== undefined && setSpeed(value)}
+          onValueChange={([value]) =>
+            value !== undefined && setSpeed(value, { coalesce: true })
+          }
+          onValueCommit={flushLab}
           min={speedRange.min}
           max={speedRange.max}
           step={SPEED_STEP}
@@ -116,7 +119,10 @@ export function SpeedPitch() {
           label="Pitch"
           aria-label="Pitch"
           value={[pitch]}
-          onValueChange={([value]) => value !== undefined && setPitch(value)}
+          onValueChange={([value]) =>
+            value !== undefined && setPitch(value, { coalesce: true })
+          }
+          onValueCommit={flushLab}
           min={pitchRange.min}
           max={pitchRange.max}
           step={1}

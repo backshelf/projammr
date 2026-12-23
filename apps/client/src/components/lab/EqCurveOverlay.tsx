@@ -18,6 +18,7 @@ import {
   stepHz,
   stepQFromWheel,
 } from "@/components/lab/eq-curve-geometry";
+import type { LabUpdateOptions } from "@/components/music-player/player-store";
 import { DEFAULT_LAB, type EqBand } from "@/lib/dsp/lab-settings";
 import {
   SPECTRUM_DRAWING_HEIGHT,
@@ -42,6 +43,12 @@ const CURVE_HZ = Array.from({ length: CURVE_POINTS }, (_, i) =>
 );
 
 type Drag = { index: number; qOrigin: QDragOrigin | null };
+type PendingMove = {
+  index: number;
+  clientX: number;
+  clientY: number;
+  shiftKey: boolean;
+};
 
 /** The drawing the curve sits on, shared with the live spectrum under it. */
 export const EQ_DRAWING_SIZE: SpectrumSize = "tall";
@@ -70,17 +77,32 @@ const READOUT_HORIZONTAL = {
 export function EqCurveOverlay({
   bands,
   onChangeBand,
+  onCommitBand,
   disabled,
 }: {
   bands: EqBand[];
-  onChangeBand: (index: number, patch: Partial<EqBand>) => void;
+  onChangeBand: (
+    index: number,
+    patch: Partial<EqBand>,
+    options?: LabUpdateOptions
+  ) => void;
+  /** Called on pointer release when no unapplied move remains to flush coalesced drag state. */
+  onCommitBand?: () => void;
   /** Draws the curve and handles without any way to move them. */
   disabled?: boolean;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const pendingMoveRef = useRef<PendingMove | null>(null);
+  const rafRef = useRef<number | null>(null);
   const [engaged, setEngaged] = useState<number | null>(null);
-  const wheelStateRef = useLatestRef({ bands, onChangeBand, disabled });
+  const latestRef = useLatestRef({
+    bands,
+    onChangeBand,
+    onCommitBand,
+    disabled,
+  });
 
   useEffect(() => {
     const el = overlayRef.current;
@@ -90,7 +112,7 @@ export function EqCurveOverlay({
         bands: currentBands,
         onChangeBand: change,
         disabled: isDisabled,
-      } = wheelStateRef.current;
+      } = latestRef.current;
       if (isDisabled) return;
       const handle = (e.target as Element | null)?.closest<HTMLElement>(
         "[data-band-index]"
@@ -105,7 +127,27 @@ export function EqCurveOverlay({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [wheelStateRef]);
+  }, [latestRef]);
+
+  useEffect(() => {
+    const el = overlayRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      rectRef.current = null;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    },
+    []
+  );
 
   const responseDb = useMemo(() => eqResponseDb(bands, CURVE_HZ), [bands]);
   const path = useMemo(
@@ -117,16 +159,43 @@ export function EqCurveOverlay({
     [responseDb]
   );
 
-  function fractionFromEvent(e: React.PointerEvent<HTMLDivElement>) {
-    const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+  function fractionFromClient(clientX: number, clientY: number) {
+    const rect =
+      rectRef.current ?? overlayRef.current?.getBoundingClientRect() ?? null;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+    rectRef.current = rect;
     return {
-      x: (e.clientX - rect.left) / rect.width,
-      y: (e.clientY - rect.top) / rect.height,
+      x: (clientX - rect.left) / rect.width,
+      y: (clientY - rect.top) / rect.height,
     };
   }
 
+  function applyPendingMove(coalesce: boolean) {
+    const pending = pendingMoveRef.current;
+    const drag = dragRef.current;
+    pendingMoveRef.current = null;
+    if (!pending || !drag || drag.index !== pending.index) return;
+    const { bands: currentBands, onChangeBand: change } = latestRef.current;
+    const band = currentBands[drag.index];
+    if (!band) return;
+    const pos = fractionFromClient(pending.clientX, pending.clientY);
+    if (!pos) return;
+    if (pending.shiftKey) {
+      const { origin, q } = qDragStep(drag.qOrigin, band.q, pos.y);
+      drag.qOrigin = origin;
+      change(drag.index, { q }, { coalesce });
+      return;
+    }
+    // Not (or no longer) a Q drag: the next shift-held move re-anchors from
+    // wherever the pointer and Q are then, rather than the last shift-drag.
+    drag.qOrigin = null;
+    const { hz, gainDb } = dragToBand(pos.x, pos.y);
+    change(drag.index, { hz, gainDb }, { coalesce });
+  }
+
   function onPointerDown(index: number, e: React.PointerEvent<HTMLDivElement>) {
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    rectRef.current = overlayRef.current?.getBoundingClientRect() ?? null;
     dragRef.current = { index, qOrigin: null };
     setEngaged(index);
   }
@@ -134,23 +203,32 @@ export function EqCurveOverlay({
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
     if (!drag || drag.index !== bandIndexOf(e)) return;
-    const band = bands[drag.index]!;
-    const pos = fractionFromEvent(e);
-    if (e.shiftKey) {
-      const { origin, q } = qDragStep(drag.qOrigin, band.q, pos.y);
-      drag.qOrigin = origin;
-      onChangeBand(drag.index, { q });
-      return;
+    pendingMoveRef.current = {
+      index: drag.index,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      shiftKey: e.shiftKey,
+    };
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        applyPendingMove(true);
+      });
     }
-    // Not (or no longer) a Q drag: the next shift-held move re-anchors from
-    // wherever the pointer and Q are then, rather than the last shift-drag.
-    drag.qOrigin = null;
-    const { hz, gainDb } = dragToBand(pos.x, pos.y);
-    onChangeBand(drag.index, { hz, gainDb });
   }
 
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (pendingMoveRef.current) {
+      applyPendingMove(false);
+    } else if (dragRef.current) {
+      latestRef.current.onCommitBand?.();
+    }
     dragRef.current = null;
+    rectRef.current = null;
     if (document.activeElement !== e.currentTarget) setEngaged(null);
   }
 

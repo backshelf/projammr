@@ -2,7 +2,6 @@
 
 import { Auditions } from "@/components/lab/Auditions";
 import { Bounce } from "@/components/lab/Bounce";
-import { labHasChanges } from "@/components/lab/lab-view-model";
 import { MatchEq } from "@/components/lab/MatchEq";
 import { RackComp } from "@/components/lab/RackComp";
 import { RackEq } from "@/components/lab/RackEq";
@@ -10,11 +9,11 @@ import { RackReverb } from "@/components/lab/RackReverb";
 import { SpeedPitch } from "@/components/lab/SpeedPitch";
 import {
   useCompare,
-  useLab,
+  useLabBypass,
+  useLabDirty,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
-import { useLabPolicy } from "@/lib/policies/provider";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
@@ -43,29 +42,16 @@ function LabSection({
 }
 
 /**
- * The Lab: time and pitch, the rack, how to hear it, and the bounce — the
- * sheet's third pane, in the register the loudness and spectrum blocks set.
- * Settings stay editable whatever the Lab's phase is; only the download and
- * failure copy live inside TIME & PITCH, where the engagement they are about
- * shows up first. An unmatched comparison (a coarse pointer's A/B, played on
- * the elements) never touches the Lab, so every affordance here — which all
- * need it — is hidden rather than left inert while one runs.
+ * The Lab's header bar: owns the Bypass toggle, Reset all button, and the `b`
+ * shortcut so `LabView` and its seven sections never re-render when bypass or
+ * dirty state changes.
  */
-export function LabView({
-  current,
-  audios,
-}: {
-  current: MusicPlayerTrack | null;
-  audios: TrackAudioWithAsset[] | null;
-}) {
-  const compare = useCompare();
-  const { settings, bypass } = useLab();
+function LabHeader() {
+  const bypass = useLabBypass();
+  const dirty = useLabDirty();
   const { setLabBypass, resetLab } = usePlayerActions();
-  const labPolicy = useLabPolicy();
-  const dirty = labHasChanges(settings, labPolicy);
 
   useEffect(() => {
-    if (!current || compare?.unmatched) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -84,7 +70,61 @@ export function LabView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [current, compare?.unmatched, bypass, setLabBypass]);
+  }, [bypass, setLabBypass]);
+
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule pb-2.5">
+      <TogglePill
+        pressed={bypass}
+        onPressedChange={(pressed) => setLabBypass(pressed)}
+        aria-keyshortcuts="b"
+      >
+        <span>Bypass</span>
+        <Kbd variant="bare" className="text-current opacity-65">
+          b
+        </Kbd>
+      </TogglePill>
+      <Button
+        variant="ghost"
+        size="xs"
+        onClick={resetLab}
+        disabled={!dirty && !bypass}
+      >
+        Reset all
+      </Button>
+    </div>
+  );
+}
+
+/** Dims the rack sections while bypassed without re-rendering its children. */
+function LabBypassDimmer({ children }: { children: ReactNode }) {
+  const bypass = useLabBypass();
+  return (
+    <div
+      className={cn("flex flex-col gap-5 motion-ink", bypass && "opacity-60")}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The Lab: time and pitch, the rack, how to hear it, and the bounce — the
+ * sheet's third pane, in the register the loudness and spectrum blocks set.
+ * Settings stay editable whatever the Lab's phase is; only the download and
+ * failure copy live inside TIME & PITCH, where the engagement they are about
+ * shows up first. An unmatched comparison (a coarse pointer's A/B, played on
+ * the elements) never touches the Lab, so every affordance here — which all
+ * need it — is hidden rather than left inert while one runs.
+ */
+export function LabView({
+  current,
+  audios,
+}: {
+  current: MusicPlayerTrack | null;
+  audios: TrackAudioWithAsset[] | null;
+}) {
+  const compare = useCompare();
 
   if (!current) {
     return <p className="shrink-0 text-lead text-ink-soft">Nothing playing</p>;
@@ -100,26 +140,7 @@ export function LabView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-base-ui-swipe-ignore>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule pb-2.5">
-        <TogglePill
-          pressed={bypass}
-          onPressedChange={(pressed) => setLabBypass(pressed)}
-          aria-keyshortcuts="b"
-        >
-          <span>Bypass</span>
-          <Kbd variant="bare" className="text-current opacity-65">
-            b
-          </Kbd>
-        </TogglePill>
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={resetLab}
-          disabled={!dirty && !bypass}
-        >
-          Reset all
-        </Button>
-      </div>
+      <LabHeader />
 
       <div
         className={cn(
@@ -129,12 +150,7 @@ export function LabView({
           "[mask-image:linear-gradient(to_bottom,transparent,black_0.75rem,black_calc(100%-1.25rem),transparent)]"
         )}
       >
-        <div
-          className={cn(
-            "flex flex-col gap-5 motion-ink",
-            bypass && "opacity-60"
-          )}
-        >
+        <LabBypassDimmer>
           <LabSection title="Time & pitch">
             <SpeedPitch />
           </LabSection>
@@ -153,7 +169,7 @@ export function LabView({
           <LabSection title="Bounce">
             <Bounce current={current} />
           </LabSection>
-        </div>
+        </LabBypassDimmer>
       </div>
     </div>
   );
