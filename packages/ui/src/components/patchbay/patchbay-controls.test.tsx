@@ -252,4 +252,37 @@ describe("PatchbayControls", () => {
       window.matchMedia = orig;
     }
   });
+
+  it("stacks rails on phone with wrapped metadata and own counts while keeping cross-rail tap highlighting", () => {
+    const withOwn = layoutPatchbay(
+      sets,
+      [...samples, { id: "solo.wav", label: "solo.wav" }],
+      [...cables, { left: "s1", right: "solo.wav" }]
+    );
+    const { container } = render(
+      <PatchbayControls>
+        <Patchbay
+          layout={withOwn}
+          leftHead="Sets"
+          rightHead="Samples"
+          summary="3 sets share 2 samples."
+        />
+      </PatchbayControls>
+    );
+    const root = container.querySelector<HTMLElement>("[data-pb-root]")!;
+    expect(root.className).toContain("phone:grid-cols-1");
+
+    const cableColumn = root.querySelector("svg")!.parentElement!;
+    expect(cableColumn.className).toContain("phone:hidden");
+
+    const s1 = node(root, "s1");
+    expect(s1.className).toContain("phone:min-h-11");
+    expect(s1.className).toContain("phone:flex-row");
+    expect(s1.textContent).toContain("+1 own");
+    const meta = s1.querySelector<HTMLElement>("[data-pb-meta]")!;
+    expect(meta.parentElement?.className).toContain("phone:flex-wrap");
+
+    fireEvent.click(node(root, "x.wav"));
+    expect(litNodes(root)).toEqual(["s2", "s3", "x.wav"]);
+  });
 });

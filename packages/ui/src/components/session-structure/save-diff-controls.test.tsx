@@ -249,4 +249,52 @@ describe("SaveDiffControls", () => {
     rerender(renderNested("b"));
     expect(innerDetails.open).toBe(true);
   });
+
+  it("scrolls large skylines horizontally on phone/coarse inputs and updates the inline readout on tap", () => {
+    const sixtyBefore = meta(
+      Array.from({ length: 60 }, (_, i) =>
+        track(`Track ${i + 1}`, {
+          id: i + 1,
+          devices: i === 2 ? ["EQ Eight"] : [],
+        })
+      )
+    );
+    const sixtyAfter = meta([
+      ...Array.from({ length: 60 }, (_, i) =>
+        track(`Track ${i + 1}`, {
+          id: i + 1,
+          devices: i === 2 ? ["EQ Eight", "Saturator"] : [],
+        })
+      ),
+    ]);
+    const { container } = renderCard(
+      diffSave(sixtyBefore, sixtyAfter, ["structure"])
+    );
+
+    const skyline = container.querySelector<HTMLElement>(".skyline")!;
+    expect(skyline.className).toContain("phone:[--skyline-col:24px]");
+    expect(skyline.className).toContain("coarse:[--skyline-col:24px]");
+    expect(skyline.style.getPropertyValue("--skyline-cols")).toBe("60");
+
+    const scroller = skyline.querySelector<HTMLElement>('[role="img"]')!;
+    expect(scroller.className).toContain("phone:overflow-x-auto");
+    expect(scroller.className).toContain("coarse:overflow-x-auto");
+
+    const readout = container.querySelector<HTMLElement>(
+      "[data-skyline-readout]"
+    )!;
+    expect(readout.className).toContain("phone:flex");
+    expect(readout.textContent).toContain("Tap a track to inspect");
+
+    fireEvent.click(bar(container, 2));
+    expect(bar(container, 2).hasAttribute("data-selected")).toBe(true);
+    expect(readout.textContent).toContain("Track 3");
+    expect(readout.textContent).toContain("changed");
+
+    fireEvent.click(bar(container, 0));
+    expect(bar(container, 0).hasAttribute("data-selected")).toBe(true);
+    expect(bar(container, 2).hasAttribute("data-selected")).toBe(false);
+    expect(readout.textContent).toContain("Track 1");
+    expect(readout.textContent).toContain("unchanged");
+  });
 });
