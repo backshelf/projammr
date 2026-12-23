@@ -23,6 +23,7 @@ import { LyricsSuggestionMenus } from "./suggestions";
 export default function LyricsEditor({
   value,
   onChange,
+  onDocumentDirty,
   editable,
   placeholder,
   ariaLabel,
@@ -30,11 +31,12 @@ export default function LyricsEditor({
 }: VariantProps) {
   const lyrics = use(LyricsContext);
   const dictionary = lyrics?.dictionary ?? null;
-  const { initialContent, onDocumentChange } = useBlockDocument(
+  const { initialContent, onDocumentChange } = useBlockDocument({
     value,
     onChange,
-    splitSoftBreaks
-  );
+    onDocumentDirty,
+    normalise: splitSoftBreaks,
+  });
 
   const extensions = useMemo(
     () => [sectionInputRule, lyricsAnalysis(dictionary)],

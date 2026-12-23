@@ -21,13 +21,13 @@ export type LabStatus =
   | { phase: "off" }
   | { phase: "preparing"; fraction: number; source: LabSource }
   | { phase: "live"; source: LabSource }
-  | { phase: "unavailable"; reason: string };
+  | { phase: "unavailable"; reason: string; retryable: boolean };
 
 /** An A/B comparison's second source as the engine prepares it. */
 export type CompareStatus =
   | { phase: "preparing"; fraction: number }
   | { phase: "ready" }
-  | { phase: "unavailable"; reason: string };
+  | { phase: "unavailable"; reason: string; retryable: boolean };
 
 export type AudioEngineEvents = {
   play: () => void;
@@ -82,6 +82,8 @@ export type CompareControls = {
 type LabControls = {
   /** Prepares the Lab and hands playback to it; also re-engages after a track change. */
   engage: () => void;
+  /** Clears a cached failure, re-engages the Lab, and restarts an active failed comparison. */
+  retry: () => void;
   /** Hands playback back to the audio element. */
   release: () => void;
   /** The settings the Lab plays with, and what its `normalise` reads. */
@@ -859,6 +861,7 @@ export const silentEngine: AudioEngine = {
   },
   lab: {
     engage: () => {},
+    retry: () => {},
     release: () => {},
     set: () => {},
     setEqCurve: () => {},

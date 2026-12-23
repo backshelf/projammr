@@ -10,7 +10,7 @@ import {
 import { setupSuite, type Actor as TestActor } from "../../test/fixtures.js";
 import { callTool, mintMcpToken } from "../../test/mcp.js";
 import type { Actor } from "../actor.js";
-import { appendNotes, readNotes, writeLyrics, writeNotes } from "./notes.js";
+import { readNotes, writeLyrics, writeNotes } from "./notes.js";
 
 const suite = setupSuite("MCP notes tools");
 const { owner, editor, viewer, outsider } = suite;
@@ -170,15 +170,15 @@ describe("entity notes tools", () => {
 
     // Project notes map to the `description` column.
     await writeNotes(actor, "project", suite.projectId, "Initial description");
-    const appendedProject = await appendNotes(
-      actor,
-      "project",
-      suite.projectId,
-      "Appended project note"
-    );
-    expect(appendedProject.markdown).toBe(
-      "Initial description\n\nAppended project note"
-    );
+    const appendedProject = await callAsActor(owner, "append_notes", {
+      kind: "project",
+      id: suite.projectId,
+      markdown: "Appended project note",
+    });
+    expect(appendedProject.body.result?.isError).toBeUndefined();
+    expect(appendedProject.body.result?.structuredContent).toEqual({
+      markdown: "Initial description\n\nAppended project note",
+    });
   });
 
   it("refuses viewers and blank markdown on append_notes", async () => {

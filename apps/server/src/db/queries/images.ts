@@ -5,14 +5,15 @@ import { z } from "zod";
 import { mapConcurrent } from "../../lib/concurrency.js";
 import {
   ensureVariantKey,
-  removeVariants,
   VARIANT_WIDTHS,
+  variantKeys,
 } from "../../lib/images.js";
 import { errorFields, log } from "../../lib/log.js";
 import { extractPalette } from "../../lib/palette.js";
 import {
   newStorageKey,
   removeStoredFile,
+  removeStoredFiles,
   storageExtension,
   storeBytes,
   storedFileExists,
@@ -202,8 +203,7 @@ export async function removeImage(
     ? await database.transaction((tx) => deleteRowAndUsage(tx))
     : await deleteRowAndUsage(database);
 
-  await removeStoredFile(result.assetPath);
-  await removeVariants(result.assetPath);
+  await removeStoredFiles([result.assetPath, ...variantKeys(result.assetPath)]);
 }
 
 /**
@@ -287,10 +287,6 @@ export async function instanceImagePaths(
     .from(images)
     .where(and(inArray(images.id, [...ids]), eq(images.scope, "instance")));
   return new Map(rows.map(({ id, assetPath }) => [id, assetPath]));
-}
-
-export async function getImagesFromUser(userId: string) {
-  return db.select().from(images).where(eq(images.createdByUser, userId));
 }
 
 /** The one page of a project's images `GET /images/project/:projectId` answers. */

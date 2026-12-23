@@ -8,6 +8,11 @@ type Identity = { id: number; version: number } | null;
 /** A note edit without the version, which the queue supplies from its identity. */
 export type NoteEdit = Omit<NotePatch, "version">;
 
+/** A queued edit whose `body` may be read lazily when the save flushes. */
+type QueuedNoteEdit = Omit<NoteEdit, "body"> & {
+  body?: NoteEdit["body"] | (() => NonNullable<NoteEdit["body"]>);
+};
+
 /**
  * openapi-fetch's raw result, which `lib/notes-client.ts` returns unwrapped so
  * the status of a failure is still readable here.
@@ -26,7 +31,10 @@ export type Deps = {
 };
 
 /** Later edits win, and either side may be absent. */
-const merge = (base: NoteEdit | null, over: NoteEdit | null): NoteEdit => ({
+const merge = (
+  base: QueuedNoteEdit | null,
+  over: QueuedNoteEdit | null
+): QueuedNoteEdit => ({
   ...base,
   ...over,
 });
@@ -45,7 +53,7 @@ export type Draft = { trackId?: number; lyricsMode?: boolean };
  */
 export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
   let identity = initial;
-  let dirty: NoteEdit | null = null;
+  let dirty: QueuedNoteEdit | null = null;
   let inFlight: Promise<void> | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
@@ -59,11 +67,15 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
   const flush = (): Promise<void> => {
     if (cancelled) return Promise.resolve();
     if (inFlight) return inFlight;
-    const patch = dirty;
-    if (!patch) return Promise.resolve();
+    const raw = dirty;
+    if (!raw) return Promise.resolve();
     // A draft with nothing typed yet is not a note: only content creates one.
-    if (!identity && !patch.body) return Promise.resolve();
+    if (!identity && !raw.body) return Promise.resolve();
     dirty = null;
+    const patch: NoteEdit =
+      typeof raw.body === "function"
+        ? { ...raw, body: raw.body() }
+        : (raw as NoteEdit);
     set("saving");
     let finished = false;
     const run = (async () => {
@@ -106,7 +118,7 @@ export function createSaveQueue(initial: Identity, draft: Draft, deps: Deps) {
     return run;
   };
 
-  const queue = (patch: NoteEdit, delayMs: number) => {
+  const queue = (patch: QueuedNoteEdit, delayMs: number) => {
     if (cancelled) return;
     dirty = merge(dirty, patch);
     // Keep a blank draft in `"draft"` state until content exists to save.
