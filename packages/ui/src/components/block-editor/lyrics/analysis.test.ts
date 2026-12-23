@@ -226,6 +226,65 @@ describe("lyrics analysis", () => {
     expect(letters(sectioned, [4, 5])).toEqual(["A", "A"]);
   });
 
+  it("matches earliest cluster, transitive slant joins, and multi-key loose lines deterministically", () => {
+    const fact = (rhymeKey: string | null, slantKeys: string[]): LineFacts => ({
+      pos: 0,
+      size: 2,
+      id: null,
+      kind: "line",
+      text: "word",
+      syllables: 1,
+      estimated: false,
+      rhymeKey,
+      slantKeys,
+      lastWordRange: null,
+      unknown: [],
+    });
+
+    // Cluster 0 ("A"): lines 0,1 with slant key kA.
+    // Cluster 1 ("B"): lines 2,3 with slant key kB.
+    // Line 4 lists kB before kA, yet must still join earliest cluster A and
+    // contribute its extra key kBridge so line 5 transitively joins cluster A.
+    // Lines 6 and 7 are loose and share two slant keys (kX, kY) — deduplicated
+    // into a single slant cluster "c". Line 8 shares nothing.
+    const lines: LineFacts[] = [
+      fact("aa", ["kA"]),
+      fact("aa", ["kA"]),
+      fact("bb", ["kB"]),
+      fact("bb", ["kB"]),
+      fact("x1", ["kB", "kA", "kBridge"]),
+      fact("x2", ["kBridge"]),
+      fact("l1", ["kX", "kY"]),
+      fact("l2", ["kY", "kX"]),
+      fact("l3", ["kSolo"]),
+    ];
+    const sch = scheme(lines, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(sch.get(4)).toEqual({ letter: "a", index: 0, slant: true });
+    expect(sch.get(5)).toEqual({ letter: "a", index: 0, slant: true });
+    expect(sch.get(6)).toEqual({ letter: "c", index: 2, slant: true });
+    expect(sch.get(7)).toEqual({ letter: "c", index: 2, slant: true });
+    expect(sch.get(8)).toBeUndefined();
+
+    // Verify large stanza (500 loose lines across 100 slant buckets) clusters cleanly.
+    const large: LineFacts[] = Array.from({ length: 500 }, (_, i) =>
+      fact(`r${i}`, [`s${i % 100}`])
+    );
+    const largeGroup = large.map((_, i) => i);
+    const largeScheme = scheme(large, largeGroup);
+    expect(largeScheme.size).toBe(500);
+    expect(largeScheme.get(0)).toEqual({ letter: "a", index: 0, slant: true });
+    expect(largeScheme.get(100)).toEqual({
+      letter: "a",
+      index: 0,
+      slant: true,
+    });
+    expect(largeScheme.get(99)).toEqual({
+      letter: "v3",
+      index: 99,
+      slant: true,
+    });
+  });
+
   it("decorates syllables, perfect/slant rhymes, estimates, section stats, and skips hardBreak underlines", () => {
     const doc = docOf([
       section("Chorus"),
@@ -444,5 +503,100 @@ describe("the analysis plugin", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+
+  it("maps decorations synchronously on rapid edits and coalesces recomputation into one debounced pass", async () => {
+    const analyze = mock(async (ws: string[]) =>
+      ws.map((w) => word(w, 1, "at"))
+    );
+    const plugin = createAnalysisPlugin({
+      analyze,
+    } as unknown as LyricsDictionary);
+    let state = EditorState.create({
+      doc: docOf([line("cat")]),
+      plugins: [plugin],
+    });
+    const dispatches: unknown[] = [];
+    const view = {
+      get state() {
+        return state;
+      },
+      isDestroyed: false,
+      dispatch: (tr: ReturnType<typeof state.tr.setMeta>) => {
+        dispatches.push(tr.getMeta(analysisKey));
+        state = state.apply(tr);
+      },
+    } as unknown as EditorView;
+
+    const handle = plugin.spec.view!(view);
+    await advanceTimersByTimeAsync(300);
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect(
+      analysisKey
+        .getState(state)!
+        .set.find()
+        .map(attrsOf)
+        .some((a) => a["data-syllables"] === "1")
+    ).toBe(true);
+
+    dispatches.length = 0;
+
+    // Three rapid edits within the 120 ms recompute debounce window.
+    for (const nextWord of ["cat", "cat", "cat"]) {
+      const prev = state;
+      state = appendWord(state, nextWord);
+      handle.update?.(view, prev);
+      await advanceTimersByTimeAsync(40);
+    }
+
+    // Decorations are still mapped (showing the previous count of 1) and no
+    // recompute transaction has fired yet.
+    expect(dispatches).toEqual([]);
+    expect(
+      analysisKey
+        .getState(state)!
+        .set.find()
+        .map(attrsOf)
+        .some((a) => a["data-syllables"] === "1")
+    ).toBe(true);
+
+    // After the trailing debounce settles, exactly one recompute runs and
+    // updates the syllable count from cached words (1 + 3 = 4).
+    await advanceTimersByTimeAsync(120);
+    expect(dispatches).toEqual(["recompute"]);
+    expect(
+      analysisKey
+        .getState(state)!
+        .set.find()
+        .map(attrsOf)
+        .some((a) => a["data-syllables"] === "4")
+    ).toBe(true);
+
+    // Adding an unknown word holds the resolved count of 4 across the 120 ms
+    // recompute until the 300 ms dictionary fetch resolves.
+    const prevUnknown = state;
+    state = appendWord(state, "hat");
+    handle.update?.(view, prevUnknown);
+    await advanceTimersByTimeAsync(120);
+    expect(
+      analysisKey
+        .getState(state)!
+        .set.find()
+        .map(attrsOf)
+        .some((a) => a["data-syllables"] === "4")
+    ).toBe(true);
+    expect(analysisKey.getState(state)!.unknown).toEqual(["hat"]);
+
+    await advanceTimersByTimeAsync(180);
+    expect(analyze).toHaveBeenCalledTimes(2);
+    expect(
+      analysisKey
+        .getState(state)!
+        .set.find()
+        .map(attrsOf)
+        .some((a) => a["data-syllables"] === "5")
+    ).toBe(true);
+
+    handle.destroy?.();
   });
 });

@@ -64,6 +64,7 @@ const selectLabPitch = (s: PlayerSnapshot) => s.lab.settings.pitch;
 const selectLabPhase = (s: PlayerSnapshot) => s.lab.phase;
 const selectLabFraction = (s: PlayerSnapshot) => s.lab.fraction;
 const selectLabReason = (s: PlayerSnapshot) => s.lab.reason;
+const selectLabRetryable = (s: PlayerSnapshot) => s.lab.retryable;
 const selectLabSource = (s: PlayerSnapshot) => s.lab.source;
 const selectLabBypass = (s: PlayerSnapshot) => s.lab.bypass;
 const selectLabAltering = (s: PlayerSnapshot) =>
@@ -113,6 +114,7 @@ export const useLabSpeedPitch = () => ({
   phase: usePlayer(selectLabPhase),
   fraction: usePlayer(selectLabFraction),
   reason: usePlayer(selectLabReason),
+  retryable: usePlayer(selectLabRetryable),
   source: usePlayer(selectLabSource),
 });
 /** Whether the Lab is currently bypassed. */

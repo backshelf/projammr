@@ -5,7 +5,7 @@ import { Input } from "@workspace/ui/components/input";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback } from "react";
+import { useCallback, useOptimistic, useTransition } from "react";
 
 type InventoryTab = { value: string; label: string };
 
@@ -52,6 +52,11 @@ export function InventoryFilters({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { search, setSearch } = useInventorySearch();
+  const [isPending, startTransition] = useTransition();
+  const [optimisticTab, setOptimisticTab] = useOptimistic(tabs.active);
+  const [optimisticLibrary, setOptimisticLibrary] = useOptimistic(
+    library?.on ?? false
+  );
 
   const replaceParams = useCallback(
     (change: (params: URLSearchParams) => void) => {
@@ -67,22 +72,41 @@ export function InventoryFilters({
   );
 
   const setTab = (value: string) =>
-    replaceParams((params) => {
-      if (value === tabs.fallback) params.delete(tabs.param);
-      else params.set(tabs.param, value);
+    startTransition(() => {
+      setOptimisticTab(value);
+      replaceParams((params) => {
+        if (value === tabs.fallback) params.delete(tabs.param);
+        else params.set(tabs.param, value);
+      });
     });
 
-  const setLibrary = (on: boolean) =>
-    library &&
-    replaceParams((params) => {
-      if (on === library.fallback) params.delete(library.param);
-      else params.set(library.param, on ? "1" : "0");
+  const setLibrary = (on: boolean) => {
+    if (!library) return;
+    startTransition(() => {
+      setOptimisticLibrary(on);
+      replaceParams((params) => {
+        if (on === library.fallback) params.delete(library.param);
+        else params.set(library.param, on ? "1" : "0");
+      });
     });
+  };
 
   return (
-    <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-      <Tabs value={tabs.active} onValueChange={setTab}>
-        <TabsList variant="line">
+    <div
+      data-pending={isPending ? "" : undefined}
+      aria-busy={isPending || undefined}
+      className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center"
+    >
+      <Tabs
+        value={optimisticTab}
+        onValueChange={setTab}
+        data-pending={isPending ? "" : undefined}
+      >
+        <TabsList
+          variant="line"
+          data-pending={isPending ? "" : undefined}
+          className="motion-ink data-pending:opacity-75"
+        >
           {tabs.items.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
               {tab.label}
@@ -92,9 +116,10 @@ export function InventoryFilters({
       </Tabs>
       {library && (
         <TogglePill
-          pressed={library.on}
+          pressed={optimisticLibrary}
           onPressedChange={setLibrary}
-          className="self-start sm:self-auto"
+          data-pending={isPending ? "" : undefined}
+          className="self-start data-pending:opacity-75 sm:self-auto"
         >
           {library.label}
         </TogglePill>

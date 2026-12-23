@@ -36,6 +36,7 @@ import {
   Session,
   SessionCommit,
   SessionSave,
+  SessionSaveDiff,
   TableEntityKind,
   TrackAudioDiff,
   TrackSummary,
@@ -337,13 +338,20 @@ export const clientGetSession = async (
   return toActionResult(res, "Failed to load session");
 };
 
-/** Recorded saves for one session, newest first. */
+/** Recorded saves for one session, newest first. Omits `meta` unless `includeMeta` is true. */
 export const clientGetSessionSaves = async (
   sessionId: number,
-  limit?: number
+  limit?: number,
+  options: { includeMeta?: boolean } = {}
 ): Promise<SessionSave[] | ActionError> => {
   const res = await browserApi.GET("/api/sessions/{id}/saves", {
-    params: { path: { id: String(sessionId) }, query: { limit } },
+    params: {
+      path: { id: String(sessionId) },
+      query: {
+        limit,
+        includeMeta: options.includeMeta ? "true" : undefined,
+      },
+    },
   });
 
   return toActionResult(res, "Failed to load session saves");
@@ -363,16 +371,39 @@ export const clientGetSessionBranches = async (
 /** dit commits for one session (all active branches or one `branch`), newest first. */
 export const clientGetSessionCommits = async (
   sessionId: number,
-  options: { branch?: string; limit?: number } = {}
+  options: { branch?: string; limit?: number; includeMeta?: boolean } = {}
 ): Promise<SessionCommit[] | ActionError> => {
   const res = await browserApi.GET("/api/sessions/{id}/commits", {
     params: {
       path: { id: String(sessionId) },
-      query: { branch: options.branch, limit: options.limit },
+      query: {
+        branch: options.branch,
+        limit: options.limit,
+        includeMeta: options.includeMeta ? "true" : undefined,
+      },
     },
   });
 
   return toActionResult(res, "Failed to load session commits");
+};
+
+/**
+ * Server-computed summary diff between two states (`save:<id>` or
+ * `commit:<id>`) of a session, fetched on demand when comparing saves.
+ */
+export const clientGetSessionDiff = async (
+  sessionId: number,
+  options: { from?: string; to: string; signal?: AbortSignal }
+): Promise<SessionSaveDiff | ActionError> => {
+  const res = await browserApi.GET("/api/sessions/{id}/diff", {
+    params: {
+      path: { id: String(sessionId) },
+      query: { from: options.from, to: options.to },
+    },
+    signal: options.signal,
+  });
+
+  return toActionResult(res, "Failed to load comparison diff");
 };
 
 /** Response body from `GET /api/sessions/{id}/deep-diff`. */

@@ -172,23 +172,40 @@ export async function reportFor(scope: UsageScope): Promise<StorageReport> {
   };
 }
 
+/** A capped scope's limit and baseline usage, loaded once for a batch. */
+export type ScopeBudget = {
+  scope: UsageScope;
+  limit: number;
+  used: number;
+};
+
 /**
- * Refuses `bytes` more storage in any scope that would pass its cap. The
- * message names the scope a person can do something about, and the body
- * carries the two numbers so a client can say which limit was hit and how
- * much room is left. `pending` is what the caller has already taken in a scope
- * and not yet counted, which the scope's counter does not show.
+ * Loads the storage cap and baseline usage once per capped scope so a batch
+ * can evaluate every item in memory without per-item database queries.
  */
-export async function assertStorageAllows(
-  scopes: UsageScope[],
-  bytes: number,
-  pending: (scope: UsageScope) => number = () => 0
-): Promise<void> {
+export async function loadScopeBudgets(
+  scopes: UsageScope[]
+): Promise<ScopeBudget[]> {
+  const budgets: ScopeBudget[] = [];
   for (const scope of scopes) {
     const limit = await limitFor(scope);
     if (limit == null) continue;
+    budgets.push({ scope, limit, used: await usageFor(scope) });
+  }
+  return budgets;
+}
 
-    const used = (await usageFor(scope)) + pending(scope);
+/**
+ * Checks `bytes` against preloaded {@link ScopeBudget}s, throwing the 413
+ * `storage_limit` error for the first scope that would pass its cap.
+ */
+function assertBudgetsAllow(
+  budgets: readonly ScopeBudget[],
+  bytes: number,
+  pending: (scope: UsageScope) => number
+): void {
+  for (const { scope, limit, used: baseline } of budgets) {
+    const used = baseline + pending(scope);
     if (used + bytes <= limit) continue;
 
     throw new ApiError(413, {
@@ -204,6 +221,28 @@ export async function assertStorageAllows(
       },
     });
   }
+}
+
+/**
+ * Refuses `bytes` more storage in any scope that would pass its cap. The
+ * message names the scope a person can do something about, and the body
+ * carries the two numbers so a client can say which limit was hit and how
+ * much room is left. `pending` is what the caller has already taken in a scope
+ * and not yet counted, which the scope's counter does not show. Pass
+ * `budgets` from {@link loadScopeBudgets} to check a batch without re-reading
+ * limits and counters per item.
+ */
+export async function assertStorageAllows(
+  scopes: UsageScope[],
+  bytes: number,
+  pending: (scope: UsageScope) => number = () => 0,
+  budgets?: readonly ScopeBudget[]
+): Promise<void> {
+  assertBudgetsAllow(
+    budgets ?? (await loadScopeBudgets(scopes)),
+    bytes,
+    pending
+  );
 }
 
 /**

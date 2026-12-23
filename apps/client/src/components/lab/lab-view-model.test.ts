@@ -1,12 +1,27 @@
 import { DEFAULT_LAB_POLICY, labSettingsFrom } from "@/lib/policies/lab";
 import { describe, expect, test } from "bun:test";
 import {
+  canRetryLab,
   labHasChanges,
   showsPitchSlider,
   showsSpeedSlider,
+  unavailableCopy,
 } from "./lab-view-model";
 
 describe("lab-view-model", () => {
+  test("canRetryLab is true only for retryable unavailable states", () => {
+    expect(canRetryLab({ phase: "unavailable", retryable: true })).toBe(true);
+    expect(canRetryLab({ phase: "unavailable", retryable: false })).toBe(false);
+    expect(canRetryLab({ phase: "preparing", retryable: true })).toBe(false);
+    expect(canRetryLab({ phase: "live", retryable: false })).toBe(false);
+    expect(canRetryLab({ phase: "off", retryable: false })).toBe(false);
+    expect(
+      unavailableCopy({ reason: "The file could not be downloaded" })
+    ).toBe("The file could not be downloaded");
+    expect(unavailableCopy({ reason: null })).toBe(
+      "The Lab could not start here"
+    );
+  });
   test("shows only the sliders that move independently for each time/pitch mode", () => {
     expect([showsSpeedSlider("speed"), showsPitchSlider("speed")]).toEqual([
       true,

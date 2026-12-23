@@ -198,4 +198,18 @@ describe("ShareMasthead", () => {
     fireEvent.click(wave);
     expect(start).toHaveBeenCalledWith(42.5);
   });
+
+  it("spaces transport buttons and enlarges the download link on coarse pointers", () => {
+    renderMasthead({
+      loaded: true,
+      sharelink: sharelink({ isDownloadsEnabled: true }),
+    });
+
+    const transportWrapper = screen.getByTestId("transport").parentElement;
+    expect(transportWrapper?.className).toContain("gap-1");
+    expect(transportWrapper?.className).toContain("coarse:gap-3");
+
+    const downloadLink = screen.getByText("Download First").closest("a");
+    expect(downloadLink?.className).toContain("coarse:min-h-11");
+  });
 });

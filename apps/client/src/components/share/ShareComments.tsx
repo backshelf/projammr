@@ -25,7 +25,9 @@ function CommentThread() {
     <AudioCommentSection
       trackAudioId={entry.trackAudioId}
       assetId={entry.assetId}
-      comments={thread.comments}
+      comments={thread.error ?? thread.comments}
+      loading={thread.loading}
+      onRetry={thread.reload}
       onCommentsChange={thread.reload}
       registerScrollTarget={thread.registerScrollTarget}
       onSeek={seek}
@@ -41,7 +43,9 @@ function ReadOnlyThread({ onArt }: { onArt: boolean }) {
   return (
     <>
       <CommentList
-        comments={thread.comments}
+        comments={thread.error ?? thread.comments}
+        loading={thread.loading}
+        onRetry={thread.reload}
         onSeek={seek}
         registerItem={thread.registerScrollTarget}
       />
@@ -64,12 +68,14 @@ export function ShareComments() {
   if (!entry) return null;
 
   const onArt = artwork !== null;
+  const visibleCount =
+    !thread.loading && !thread.error
+      ? thread.comments.length || undefined
+      : undefined;
 
   return (
     <section className={cn(onArt && "on-art")}>
-      <SectionHead count={thread.comments.length || undefined}>
-        Comments
-      </SectionHead>
+      <SectionHead count={visibleCount}>Comments</SectionHead>
       <p
         className={cn("mb-3 text-micro text-ink-soft", onArt && "on-art-soft")}
       >

@@ -27158,6 +27158,72 @@
                           }
                         ]
                       },
+                      "hasMeta": {
+                        "type": "boolean"
+                      },
+                      "dawVersion": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "previousId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "chips": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "first",
+                                "tempo",
+                                "timeSignature",
+                                "key",
+                                "tracks",
+                                "rename",
+                                "devices",
+                                "clips",
+                                "scenes",
+                                "samples",
+                                "dawVersion"
+                              ]
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "sign": {
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "remove"
+                              ]
+                            },
+                            "from": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "branch": {
                         "type": [
                           "string",
@@ -27176,7 +27242,6 @@
                       "machineName",
                       "machineId",
                       "source",
-                      "meta",
                       "hash",
                       "xmlHash",
                       "tree",
@@ -27277,6 +27342,19 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 500
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeMeta",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
             }
           }
         ]
@@ -37137,6 +37215,66 @@
                           }
                         ]
                       },
+                      "baselineSaveId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "chips": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "first",
+                                "tempo",
+                                "timeSignature",
+                                "key",
+                                "tracks",
+                                "rename",
+                                "devices",
+                                "clips",
+                                "scenes",
+                                "samples",
+                                "dawVersion"
+                              ]
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "sign": {
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "remove"
+                              ]
+                            },
+                            "from": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "chipsKnown": {
+                        "type": "boolean"
+                      },
                       "saves": {
                         "type": "array",
                         "items": {
@@ -37523,6 +37661,72 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "hasMeta": {
+                              "type": "boolean"
+                            },
+                            "dawVersion": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "previousId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "chips": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "first",
+                                      "tempo",
+                                      "timeSignature",
+                                      "key",
+                                      "tracks",
+                                      "rename",
+                                      "devices",
+                                      "clips",
+                                      "scenes",
+                                      "samples",
+                                      "dawVersion"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "sign": {
+                                    "type": "string",
+                                    "enum": [
+                                      "add",
+                                      "remove"
+                                    ]
+                                  },
+                                  "from": {
+                                    "type": "string"
+                                  },
+                                  "to": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "label"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
@@ -37536,7 +37740,6 @@
                             "machineName",
                             "machineId",
                             "source",
-                            "meta",
                             "hash",
                             "xmlHash",
                             "tree",
@@ -37676,6 +37879,19 @@
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
             }
+          },
+          {
+            "in": "query",
+            "name": "includeMeta",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
+            }
           }
         ]
       }
@@ -37697,9 +37913,16 @@
                   "type": "object",
                   "properties": {
                     "from": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "to": {
                       "type": "integer",
@@ -37718,7 +37941,20 @@
                         "type": "object",
                         "properties": {
                           "kind": {
-                            "type": "string"
+                            "type": "string",
+                            "enum": [
+                              "first",
+                              "tempo",
+                              "timeSignature",
+                              "key",
+                              "tracks",
+                              "rename",
+                              "devices",
+                              "clips",
+                              "scenes",
+                              "samples",
+                              "dawVersion"
+                            ]
                           },
                           "label": {
                             "type": "string"
@@ -37880,7 +38116,15 @@
                                     "type": "string"
                                   },
                                   "kind": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "enum": [
+                                      "audio",
+                                      "midi",
+                                      "group",
+                                      "return",
+                                      "master",
+                                      "other"
+                                    ]
                                   },
                                   "name": {
                                     "type": "string"
@@ -37992,6 +38236,12 @@
                     },
                     "colors": {
                       "type": "boolean"
+                    },
+                    "dawVersion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -38123,8 +38373,7 @@
             "schema": {
               "type": "string",
               "pattern": "^(save|commit):[1-9]\\d*$"
-            },
-            "required": true
+            }
           },
           {
             "in": "query",
@@ -144808,6 +145057,66 @@
                           }
                         ]
                       },
+                      "baselineSaveId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "chips": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "first",
+                                "tempo",
+                                "timeSignature",
+                                "key",
+                                "tracks",
+                                "rename",
+                                "devices",
+                                "clips",
+                                "scenes",
+                                "samples",
+                                "dawVersion"
+                              ]
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "sign": {
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "remove"
+                              ]
+                            },
+                            "from": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "chipsKnown": {
+                        "type": "boolean"
+                      },
                       "saves": {
                         "type": "array",
                         "items": {
@@ -145194,6 +145503,72 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "hasMeta": {
+                              "type": "boolean"
+                            },
+                            "dawVersion": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "previousId": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "chips": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "first",
+                                      "tempo",
+                                      "timeSignature",
+                                      "key",
+                                      "tracks",
+                                      "rename",
+                                      "devices",
+                                      "clips",
+                                      "scenes",
+                                      "samples",
+                                      "dawVersion"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "sign": {
+                                    "type": "string",
+                                    "enum": [
+                                      "add",
+                                      "remove"
+                                    ]
+                                  },
+                                  "from": {
+                                    "type": "string"
+                                  },
+                                  "to": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "label"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
@@ -145207,7 +145582,6 @@
                             "machineName",
                             "machineId",
                             "source",
-                            "meta",
                             "hash",
                             "xmlHash",
                             "tree",

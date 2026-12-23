@@ -1,13 +1,48 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
-import { useThemeHotkey } from "./theme-provider";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { ThemeProvider, useTheme, useThemeHotkey } from "./theme-provider";
 
 function Hotkey({ toggle }: { toggle: () => void }) {
   useThemeHotkey(toggle);
   return <input aria-label="field" />;
 }
 
+function ThemeProbe() {
+  const { theme } = useTheme();
+  return <span data-testid="theme">{theme}</span>;
+}
+
 afterEach(cleanup);
+
+describe("ThemeProvider", () => {
+  it("defaults bindThemeHotkey to false so bare d does not toggle the theme", () => {
+    const { getByTestId } = render(
+      <ThemeProvider defaultTheme="light" enableSystem={false}>
+        <ThemeProbe />
+      </ThemeProvider>
+    );
+
+    expect(getByTestId("theme").textContent).toBe("light");
+    act(() => {
+      fireEvent.keyDown(window, { key: "d" });
+    });
+    expect(getByTestId("theme").textContent).toBe("light");
+  });
+
+  it("toggles on bare d when bindThemeHotkey is explicitly enabled", () => {
+    const { getByTestId } = render(
+      <ThemeProvider bindThemeHotkey defaultTheme="light" enableSystem={false}>
+        <ThemeProbe />
+      </ThemeProvider>
+    );
+
+    expect(getByTestId("theme").textContent).toBe("light");
+    act(() => {
+      fireEvent.keyDown(window, { key: "d" });
+    });
+    expect(getByTestId("theme").textContent).toBe("dark");
+  });
+});
 
 describe("useThemeHotkey", () => {
   it("toggles on bare d/D and cleans up on unmount", () => {
