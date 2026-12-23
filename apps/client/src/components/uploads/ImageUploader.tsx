@@ -113,6 +113,7 @@ export function ImageUploader({
   const canEdit = useProjectRole()?.can?.("editor") ?? false;
   const [progress, setProgress] = useState<number | null>(null);
   const [jobId, setJobId] = useState<number | undefined>(undefined);
+  const [statusMessage, setStatusMessage] = useState("");
   const [actionsOpen, setActionsOpen] = useState(false);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
@@ -136,35 +137,58 @@ export function ImageUploader({
   const uploading = phase === "uploading" || phase === "following";
   // The byte phase keeps its own percent; once following, the job's current
   // step names the wait instead.
+  const jobCaption =
+    phase === "following" || phase === "failed"
+      ? uploadRowText({ phase, progress: 1, job, now }).caption
+      : null;
   const label =
     phase === "following"
-      ? uploadRowText({ phase, progress: 1, job, now }).caption
+      ? jobCaption
       : `Uploading… ${Math.round((progress ?? 0) * 100)}%`;
+
+  const jobStatusMessage =
+    jobId == null
+      ? null
+      : phase === "following"
+        ? (jobCaption ?? "Processing…")
+        : phase === "done" && hasTrackedJob
+          ? `Uploaded ${kind} image`
+          : phase === "failed"
+            ? (jobCaption ?? `Failed to upload ${kind} image`)
+            : null;
+  const liveStatus = jobStatusMessage ?? statusMessage;
 
   const handleUpload = async (file: File) => {
     setProgress(0);
     setJobId(undefined);
+    setStatusMessage(`Uploading ${kind} image…`);
     try {
       // The upload only stores the image row; it never touches the parent's
       // `image` field, so the parent is pointed at it in a second call.
       const result = await uploadImage(file, projectId, setProgress);
       if (isActionError(result)) {
         const limit = storageLimitFailure(result);
-        toast.error(
-          limit
-            ? storageLimitMessage(limit)
-            : `Failed to upload image: ${result.error}`
-        );
+        const message = limit
+          ? storageLimitMessage(limit)
+          : `Failed to upload image: ${result.error}`;
+        setStatusMessage(message);
+        toast.error(message);
         return;
       }
 
       const setResult = await setImageOnParent(result.id, kind, parentId);
       if (setResult && isActionError(setResult)) {
-        toast.error(`Failed to set image: ${setResult.error}`);
+        const message = `Failed to set image: ${setResult.error}`;
+        setStatusMessage(message);
+        toast.error(message);
         return;
       }
 
-      if (result.variantsJobId != null) setJobId(result.variantsJobId);
+      if (result.variantsJobId != null) {
+        setJobId(result.variantsJobId);
+      } else {
+        setStatusMessage(`Uploaded ${kind} image`);
+      }
     } finally {
       setProgress(null);
     }
@@ -173,8 +197,12 @@ export function ImageUploader({
   const removeCover = async () => {
     const result = await removeImageFromParent(kind, parentId);
     if (result && isActionError(result)) {
-      toast.error(`Failed to remove image: ${result.error}`);
+      const message = `Failed to remove image: ${result.error}`;
+      setStatusMessage(message);
+      toast.error(message);
+      return;
     }
+    setStatusMessage(`Removed ${kind} image`);
   };
 
   const handleRemove = (event: React.MouseEvent) => {
@@ -188,6 +216,11 @@ export function ImageUploader({
   });
 
   const displayImage = currentImage ?? fallbackImage ?? null;
+  const statusRegion = (
+    <span role="status" aria-live="polite" className="sr-only">
+      {liveStatus}
+    </span>
+  );
 
   if (variant === "sleeve") {
     const sleeveFrame = cn(
@@ -203,7 +236,7 @@ export function ImageUploader({
       return (
         <div className={sleeveFrame}>
           <Image
-            src={imageUrl(displayImage, 1024)}
+            src={imageUrl(displayImage, 256)}
             alt={`${kind} cover`}
             fill
             sizes="(max-width: 767px) 5rem, 9rem"
@@ -255,7 +288,7 @@ export function ImageUploader({
         >
           {displayImage ? (
             <Image
-              src={imageUrl(displayImage, 1024)}
+              src={imageUrl(displayImage, 256)}
               alt={`${kind} cover`}
               fill
               sizes="(max-width: 767px) 5rem, 9rem"
@@ -294,7 +327,7 @@ export function ImageUploader({
           <button
             type="button"
             className={cn(
-              "absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
+              "hit-target-24 absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_68%,transparent)] text-paper opacity-0 motion-reveal",
               "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/40",
               "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
@@ -306,6 +339,7 @@ export function ImageUploader({
           </button>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
+        {statusRegion}
         {coarsePointer && currentImage && (
           <CoverActionSheet
             kind={kind}
@@ -358,7 +392,7 @@ export function ImageUploader({
         onDragLeave={rootProps.onDragLeave}
         onDrop={rootProps.onDrop}
         className={cn(
-          "group/art relative size-12 shrink-0 overflow-hidden rounded-md border bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center motion-ink",
+          "group/art relative size-12 shrink-0 rounded-md border bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center motion-ink",
           currentImage ? "border-rule" : "border-dashed border-rule-strong",
           "hover:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
           "data-[drag]:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
@@ -387,7 +421,7 @@ export function ImageUploader({
                   : `Replace ${kind} cover`
                 : `Upload ${kind} cover`
           }
-          className="group/replace relative flex size-full cursor-pointer items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
+          className="group/replace relative flex size-full cursor-pointer items-center justify-center overflow-hidden rounded-[calc(var(--radius-md)-1px)] outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
         >
           {currentImage ? (
             <Image
@@ -419,7 +453,7 @@ export function ImageUploader({
           <button
             type="button"
             className={cn(
-              "absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
+              "hit-target-24 absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_65%,transparent)] text-paper opacity-0 motion-reveal",
               "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/30",
               "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
@@ -431,6 +465,7 @@ export function ImageUploader({
           </button>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
+        {statusRegion}
         {coarsePointer && currentImage && (
           <CoverActionSheet
             kind={kind}
@@ -491,7 +526,7 @@ export function ImageUploader({
           />
           {uploading && (
             <div className="absolute inset-0 z-1 flex items-center justify-center bg-[color-mix(in_oklab,var(--ink)_55%,transparent)] text-paper">
-              <Loader className="size-5 animate-spin" />
+              <Loader className="size-5 animate-spin" aria-hidden />
             </div>
           )}
           {!uploading && (
@@ -518,6 +553,7 @@ export function ImageUploader({
           </button>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
+        {statusRegion}
         <ConfirmDeleteDialog
           open={confirmRemoveOpen}
           onOpenChange={setConfirmRemoveOpen}
@@ -552,6 +588,7 @@ export function ImageUploader({
           <span className="text-micro text-ink-soft">{formatsHint}</span>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
+        {statusRegion}
       </div>
     );
   }
@@ -623,6 +660,7 @@ export function ImageUploader({
           </button>
         )}
         <input {...inputProps} accept={IMAGE_ACCEPT} />
+        {statusRegion}
       </div>
     );
   }
@@ -638,9 +676,10 @@ export function ImageUploader({
         "data-[state=uploading]:shimmer-surface"
       )}
     >
+      {statusRegion}
       {uploading ? (
         <>
-          <Loader className="size-5 animate-spin" />
+          <Loader className="size-5 animate-spin" aria-hidden />
           <span className={dropZoneLabel}>{label}</span>
         </>
       ) : (

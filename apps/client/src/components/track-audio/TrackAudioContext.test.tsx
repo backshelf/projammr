@@ -1,30 +1,44 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type {
+  ActionError,
   CommentWithReplies,
   TrackAudioWithAsset,
 } from "@workspace/api/api";
+import { audioCommentStore } from "@/components/comments/comment-store";
+
+import * as nextNavigation from "next/navigation";
 
 let currentSearch = "";
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useSearchParams: () => new URLSearchParams(currentSearch),
 }));
 
-const scrollToCommentMock = mock();
-let commentsByAudioId = new Map<number, CommentWithReplies[]>();
+let listHandler: (
+  targetType: string,
+  targetId: number
+) => Promise<CommentWithReplies[] | ActionError> = async () => [];
 
-mock.module("@/components/track-audio/AudioCommentSection", () => ({
-  useCommentThread: (trackAudioId: number) => ({
-    comments: commentsByAudioId.get(trackAudioId) ?? [],
-    reload: mock(),
-    commentMarks: [],
-    registerScrollTarget: mock(),
-    scrollToComment: scrollToCommentMock,
-  }),
+mock.module("@/actions/comments", () => ({
+  createComment: mock(),
+  deleteComment: mock(),
+  getCommentsForTarget: (targetType: string, targetId: number) =>
+    listHandler(targetType, targetId),
+  reopenComment: mock(),
+  resolveComment: mock(),
+  updateComment: mock(),
 }));
 
 const { TrackAudioProvider, useTrackAudio } =
   await import("./TrackAudioContext");
+const { useCommentThread } = await import("./AudioCommentSection");
 
 const V1 = {
   id: 101,
@@ -42,35 +56,87 @@ const V2 = {
   asset: { id: 2, name: "v2.wav", assetPath: "./v2.wav" },
 } as unknown as TrackAudioWithAsset;
 
-function Probe() {
-  const { selected, commentsOpen } = useTrackAudio();
+const makeComment = (
+  id: number,
+  targetId: number,
+  positionMs: number | null = null
+): CommentWithReplies =>
+  ({
+    id,
+    content: `comment ${id}`,
+    targetType: "track_audio",
+    targetId,
+    parentId: null,
+    positionMs,
+    createdAt: "2026-10-01T10:00:00.000Z",
+    resolvedAt: null,
+    resolvedBy: null,
+    resolver: null,
+    user: { id: "u1", name: "Ada" },
+    viewerCan: { amend: false, resolve: true },
+    replies: [],
+  }) as unknown as CommentWithReplies;
+
+function Probe({
+  onScrollNode,
+}: {
+  onScrollNode?: (id: number) => void;
+} = {}) {
+  const {
+    selected,
+    comments,
+    commentsLoading,
+    commentsError,
+    commentMarks,
+    commentsOpen,
+    registerScrollTarget,
+  } = useTrackAudio();
+
   return (
     <div>
       <span data-testid="version">{selected?.version ?? "none"}</span>
       <span data-testid="comments-open">{String(commentsOpen)}</span>
+      <span data-testid="comments-count">{comments.length}</span>
+      <span data-testid="marks-count">{commentMarks.length}</span>
+      <span data-testid="comments-loading">{String(commentsLoading)}</span>
+      <span data-testid="comments-error">{commentsError?.error ?? ""}</span>
+      {comments.map((comment) => (
+        <div
+          key={comment.id}
+          ref={(node) => {
+            if (node && onScrollNode) {
+              node.scrollIntoView = () => onScrollNode(comment.id);
+            }
+            registerScrollTarget(comment.id, node);
+          }}
+        />
+      ))}
     </div>
   );
 }
 
 beforeEach(() => {
   currentSearch = "";
-  scrollToCommentMock.mockClear();
-  commentsByAudioId = new Map([
-    [101, [{ id: 11, replies: [] } as unknown as CommentWithReplies]],
-    [102, [{ id: 22, replies: [] } as unknown as CommentWithReplies]],
+  audioCommentStore.reset();
+  const byId = new Map<number, CommentWithReplies[]>([
+    [101, [makeComment(11, 101, 5_000)]],
+    [102, [makeComment(22, 102, 12_000)]],
   ]);
+  listHandler = async (_type, id) => byId.get(id) ?? [];
 });
 
 afterEach(() => {
   cleanup();
+  audioCommentStore.reset();
 });
 
 describe("TrackAudioProvider URL sync", () => {
   it("updates selected version, opens comments, and scrolls when ?version= and ?comment= change after mount", async () => {
+    const scrolled: number[] = [];
     currentSearch = "version=1";
     const view = render(
       <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
-        <Probe />
+        <Probe onScrollNode={(id) => scrolled.push(id)} />
       </TrackAudioProvider>
     );
 
@@ -80,14 +146,69 @@ describe("TrackAudioProvider URL sync", () => {
     currentSearch = "version=2&comment=22";
     view.rerender(
       <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
-        <Probe />
+        <Probe onScrollNode={(id) => scrolled.push(id)} />
       </TrackAudioProvider>
     );
 
     expect(screen.getByTestId("version").textContent).toBe("2");
     expect(screen.getByTestId("comments-open").textContent).toBe("true");
     await waitFor(() => {
-      expect(scrollToCommentMock).toHaveBeenCalledWith(22);
+      expect(scrolled).toContain(22);
     });
+  });
+});
+
+describe("TrackAudioProvider shared store synchronization", () => {
+  it("updates TrackAudioContext comments and waveform marks immediately when another surface reloads", async () => {
+    let rows = [makeComment(11, 101, 5_000)];
+    listHandler = async () => rows;
+
+    function NowPlayingSibling() {
+      const thread = useCommentThread(101);
+      return (
+        <button type="button" onClick={thread.reload}>
+          Reload NowPlaying
+        </button>
+      );
+    }
+
+    render(
+      <>
+        <TrackAudioProvider audios={[V1, V2]} primaryAudio={V1}>
+          <Probe />
+        </TrackAudioProvider>
+        <NowPlayingSibling />
+      </>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("comments-count").textContent).toBe("1")
+    );
+    expect(screen.getByTestId("marks-count").textContent).toBe("1");
+
+    rows = [...rows, makeComment(12, 101, 24_000)];
+    fireEvent.click(screen.getByRole("button", { name: "Reload NowPlaying" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("comments-count").textContent).toBe("2")
+    );
+    expect(screen.getByTestId("marks-count").textContent).toBe("2");
+  });
+
+  it("propagates commentsError when the fetch fails", async () => {
+    listHandler = async () => ({ error: "Fetch failed" });
+
+    render(
+      <TrackAudioProvider audios={[V1]} primaryAudio={V1}>
+        <Probe />
+      </TrackAudioProvider>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("comments-error").textContent).toBe(
+        "Fetch failed"
+      )
+    );
+    expect(screen.getByTestId("comments-loading").textContent).toBe("false");
   });
 });

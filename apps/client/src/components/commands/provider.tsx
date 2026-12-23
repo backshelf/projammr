@@ -15,7 +15,6 @@ import { useNowPlaying } from "@/components/music-player/now-playing-context";
 import {
   useCurrentTrack,
   useDuration,
-  useLabSettings,
   useMusicPlayerStore,
 } from "@/components/music-player/player-hooks";
 import { useTheme } from "@/components/theme/AppThemeProvider";
@@ -336,7 +335,6 @@ export function CommandProvider({ children }: { children: ReactNode }) {
   const coarsePointer = useCoarsePointer();
   const palette = useCommandPalette();
   const nowPlaying = useNowPlaying();
-  const labSettings = useLabSettings();
   const { undoWindowMs } = useFeedbackPolicy();
   const playback = usePlaybackPolicy();
   const { paletteResultCap } = useShellPolicy();
@@ -371,7 +369,6 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       setShortcutsOpen,
       palette,
       nowPlaying,
-      labSettings,
       openLab: () => {
         nowPlaying.setView("lab");
         nowPlaying.setOpen(true);
@@ -397,7 +394,6 @@ export function CommandProvider({ children }: { children: ReactNode }) {
       coarsePointer,
       palette,
       nowPlaying,
-      labSettings,
       canEdit,
       routeTrack,
       undoWindowMs,

@@ -10,6 +10,7 @@ import {
 import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { LeaveProjectDialog } from "@/components/project/LeaveProjectDialog";
+import { copyText as writeClipboardText } from "@/lib/copy-text";
 import {
   Row,
   RowMain,
@@ -62,6 +63,12 @@ const inviteSchema = z.object({
 
 type InviteFormData = z.infer<typeof inviteSchema>;
 
+type RecentInvite = {
+  email: string;
+  token: string;
+  copied: boolean;
+};
+
 export default function SettingsMembers({
   projectId,
   projectName,
@@ -70,6 +77,7 @@ export default function SettingsMembers({
   membersError = null,
   invites,
   invitesError = null,
+  emailEnabled = false,
 }: {
   projectId: number;
   projectName: string;
@@ -78,6 +86,7 @@ export default function SettingsMembers({
   membersError?: string | null;
   invites: ProjectInvite[];
   invitesError?: string | null;
+  emailEnabled?: boolean;
 }) {
   const copyText = useCopyText();
   const projectRole = useProjectRole();
@@ -99,6 +108,7 @@ export default function SettingsMembers({
     null
   );
   const [leaving, setLeaving] = useState(false);
+  const [recentInvite, setRecentInvite] = useState<RecentInvite | null>(null);
 
   const form = useForm<InviteFormData>({
     resolver: zodResolver(inviteSchema),
@@ -167,18 +177,44 @@ export default function SettingsMembers({
       toast.error(result.error);
       return;
     }
-    toast.success(`Invited ${data.email}`);
+
+    const invitedEmail = result.email ?? data.email;
+    let copied = false;
+    if (!emailEnabled && result.token) {
+      const url = `${window.location.origin}/invite/${result.token}`;
+      try {
+        copied = await writeClipboardText(url);
+      } catch {
+        copied = false;
+      }
+    }
+
+    setRecentInvite({
+      email: invitedEmail,
+      token: result.token,
+      copied,
+    });
+
+    toast.success(
+      copied
+        ? `Invited ${invitedEmail} — link copied`
+        : `Invited ${invitedEmail}`
+    );
     form.reset({ email: "", role: data.role });
   };
 
   const handleRevoke = async (inviteId: number) => {
     if (revokingInviteId === inviteId) return;
     setRevokingInviteId(inviteId);
+    const revokedToken = invites.find((item) => item.id === inviteId)?.token;
     try {
       const result = await revokeInvite(inviteId);
       if (isActionError(result)) {
         toast.error(result.error);
         return;
+      }
+      if (revokedToken && recentInvite?.token === revokedToken) {
+        setRecentInvite(null);
       }
       toast.success("Invite revoked");
     } catch {
@@ -188,9 +224,16 @@ export default function SettingsMembers({
     }
   };
 
-  const copyInviteLink = (token: string) => {
+  const copyInviteLink = async (token: string) => {
     const url = `${window.location.origin}/invite/${token}`;
-    void copyText(url, { success: "Invite link copied" });
+    const ok = await copyText(url, { success: "Invite link copied" });
+    if (ok && recentInvite?.token === token) {
+      setRecentInvite((current) =>
+        current && current.token === token
+          ? { ...current, copied: true }
+          : current
+      );
+    }
   };
 
   return (
@@ -362,6 +405,35 @@ export default function SettingsMembers({
           <p className="mt-2 text-small text-ink-soft">
             Expires in {pluralizeCount(inviteDays, "day")}
           </p>
+          {recentInvite && (
+            <div
+              role="status"
+              className="mt-3 flex items-center justify-between gap-3 rounded-md border border-rule bg-paper-sunk/60 px-3 py-2.5 phone:flex-col phone:items-stretch"
+            >
+              <div className="min-w-0 text-small text-ink-soft">
+                <p className="truncate font-mono text-ink">
+                  {recentInvite.email}
+                </p>
+                <p>
+                  {emailEnabled
+                    ? "Invite email sent. You can also share the link directly."
+                    : recentInvite.copied
+                      ? "Email delivery is off — invite link copied to clipboard."
+                      : "Email delivery is off — copy the invite link to share it."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void copyInviteLink(recentInvite.token)}
+                className="shrink-0 phone:min-h-11 phone:w-full"
+              >
+                <CopyIcon size={14} />
+                Copy link
+              </Button>
+            </div>
+          )}
         </section>
       )}
 

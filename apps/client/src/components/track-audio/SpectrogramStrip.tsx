@@ -324,8 +324,8 @@ export function SpectrogramStrip({
       hideHeader={hideHeader}
       className={
         expanded
-          ? "h-52 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)]"
-          : "h-28 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] phone:h-22"
+          ? "h-52 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] coarse:h-52"
+          : "h-28 overflow-hidden rounded-xs border border-rule/60 bg-[color-mix(in_oklab,var(--paper)_42%,transparent)] phone:h-22 coarse:h-22"
       }
       eyebrow={
         <button

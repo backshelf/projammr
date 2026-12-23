@@ -20,10 +20,12 @@ export function TopStripFallback() {
   return (
     <div
       className={
-        "min-h-11 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] md:hidden [[data-offline]_&]:pt-0"
+        "min-h-[calc(2.75rem+env(safe-area-inset-top))] shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] md:hidden [[data-offline]_&]:min-h-11 [[data-offline]_&]:pt-0"
       }
       aria-hidden
-    />
+    >
+      <div className="h-11" />
+    </div>
   );
 }
 

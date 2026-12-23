@@ -16,7 +16,10 @@ import {
   applyTimelineHover,
   TimelineHoverGhost,
 } from "@/components/track-audio/TimelineHoverGhost";
-import { useTimelineScrub } from "@/components/track-audio/use-timeline-scrub";
+import {
+  useTimelineScrub,
+  type TimelineDrag,
+} from "@/components/track-audio/use-timeline-scrub";
 import { seekStep } from "@/lib/policies/playback";
 import { usePlaybackPolicy, useVisualsPolicy } from "@/lib/policies/provider";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -53,14 +56,17 @@ type WaveSeries = {
 function WaveHoverGhost({
   ghostRef,
   pillRef,
+  dragPos,
 }: {
   ghostRef: RefObject<HTMLDivElement | null>;
   pillRef: RefObject<HTMLSpanElement | null>;
+  dragPos: TimelineDrag | null;
 }) {
   return (
     <TimelineHoverGhost
       ghostRef={ghostRef}
       pillRef={pillRef}
+      dragPos={dragPos}
       className="inset-x-2 inset-y-0"
     />
   );
@@ -137,22 +143,10 @@ function ActiveWave({
 
   const effectiveDuration = duration || durationSeconds;
 
-  useProgressFrames((seconds) => {
-    const readout = progressReadout(seconds, effectiveDuration, playerTime);
-    const wave = waveRef.current;
-    const played = playedBars(readout.fraction, bars.length);
-    if (wave && wave.style.getPropertyValue("--played") !== played)
-      wave.style.setProperty("--played", played);
-    writeAttribute(wave, "aria-valuenow", String(Math.round(readout.position)));
-    writeAttribute(wave, "aria-valuetext", readout.valueText);
-    writeText(leadRef.current, readout.lead);
-    writeText(trailRef.current, readout.trail);
-  }, !covered);
-
   const hoverGhostRef = useRef<HTMLDivElement>(null);
   const hoverPillRef = useRef<HTMLSpanElement>(null);
 
-  const { surfaceProps } = useTimelineScrub({
+  const { dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
     onSeek: seek,
     surfaceRef: waveRef,
@@ -163,6 +157,21 @@ function ActiveWave({
       ),
   });
 
+  useProgressFrames((seconds) => {
+    const readout = progressReadout(
+      dragPos?.seconds ?? seconds,
+      effectiveDuration,
+      playerTime
+    );
+    const wave = waveRef.current;
+    const played = playedBars(readout.fraction, bars.length);
+    if (wave && wave.style.getPropertyValue("--played") !== played)
+      wave.style.setProperty("--played", played);
+    writeAttribute(wave, "aria-valuenow", String(Math.round(readout.position)));
+    writeAttribute(wave, "aria-valuetext", readout.valueText);
+    writeText(leadRef.current, readout.lead);
+    writeText(trailRef.current, readout.trail);
+  }, !covered);
   const seekBy = (seconds: number) =>
     seek(Math.max(0, Math.min(effectiveDuration, getProgress() + seconds)));
 
@@ -212,7 +221,11 @@ function ActiveWave({
           >
             <WaveBars bars={bars} />
           </div>
-          <WaveHoverGhost ghostRef={hoverGhostRef} pillRef={hoverPillRef} />
+          <WaveHoverGhost
+            ghostRef={hoverGhostRef}
+            pillRef={hoverPillRef}
+            dragPos={dragPos}
+          />
         </WaveStack>
       </div>
       {showClock && duration > 0 && (
@@ -258,7 +271,7 @@ function IdleWave({
   const hoverGhostRef = useRef<HTMLDivElement>(null);
   const hoverPillRef = useRef<HTMLSpanElement>(null);
 
-  const { surfaceProps } = useTimelineScrub({
+  const { dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
     surfaceRef: waveRef,
     onSeek: (seconds) => {
@@ -296,7 +309,11 @@ function IdleWave({
         >
           <WaveBars bars={bars} />
         </button>
-        <WaveHoverGhost ghostRef={hoverGhostRef} pillRef={hoverPillRef} />
+        <WaveHoverGhost
+          ghostRef={hoverGhostRef}
+          pillRef={hoverPillRef}
+          dragPos={dragPos}
+        />
       </WaveStack>
     </div>
   );

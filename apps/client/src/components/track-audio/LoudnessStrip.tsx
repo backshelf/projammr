@@ -101,7 +101,7 @@ export function LoudnessStrip({
       getSeconds={getSeconds}
       onSeek={onSeek}
       hideHeader={hideHeader}
-      className="h-16 phone:h-14"
+      className="h-16 phone:h-14 coarse:h-14"
       formatHoverReadout={(hover) => {
         const time = formatSeconds(hover.seconds);
         if (curve.length === 0) return time;

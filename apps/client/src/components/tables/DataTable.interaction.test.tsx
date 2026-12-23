@@ -156,6 +156,121 @@ describe("DataTable cell interaction", () => {
     press(control);
     expect(onCellSave).toHaveBeenCalledWith(10, "mastered", true);
   });
+
+  it("commits on Tab / Shift+Tab and moves grid focus to the adjacent navigable cell", async () => {
+    const { cell, onCellSave } = renderGrid(undefined, NAVIGABLE);
+
+    press(cell("10::title"));
+    press(cell("10::title"));
+    const titleInput = cell("10::title").querySelector("input")!;
+    fireEvent.change(titleInput, { target: { value: "One updated" } });
+    await act(async () => {
+      fireEvent.keyDown(titleInput, { key: "Tab" });
+    });
+
+    expect(onCellSave).toHaveBeenCalledWith(10, "title", "One updated");
+    expect(cell("10::title").querySelector("input")).toBeNull();
+    expect(cell("10::status").hasAttribute("data-selected")).toBe(true);
+
+    press(cell("10::status"));
+    fireEvent.keyDown(cell("10::status"), { key: "ArrowRight" });
+    expect(cell("10::genre").hasAttribute("data-selected")).toBe(true);
+    // Navigate to a text cell on the right (title is first, test Shift+Tab from a second text cell)
+    const onSave2 = mock(async () => true);
+    const { container } = render(
+      <TestDataTable
+        data={DATA}
+        columns={columns}
+        persistStateInUrl={false}
+        editableCells={{ ...EDITABLE, notes: { type: "text" } }}
+        navigableColumns={NAVIGABLE}
+        onCellSave={onSave2}
+      />
+    );
+    const cell2 = (key: string) =>
+      container.querySelector<HTMLElement>(`[data-cell="${key}"]`)!;
+
+    press(cell2("10::notes"));
+    press(cell2("10::notes"));
+    const notesInput = cell2("10::notes").querySelector("input")!;
+    fireEvent.change(notesInput, { target: { value: "edited note" } });
+    await act(async () => {
+      fireEvent.keyDown(notesInput, { key: "Tab", shiftKey: true });
+    });
+
+    expect(onSave2).toHaveBeenCalledWith(10, "notes", "edited note");
+    expect(cell2("10::notes").querySelector("input")).toBeNull();
+    expect(cell2("10::mastered").hasAttribute("data-selected")).toBe(true);
+  });
+
+  it("commits valid edits on blur while discarding on Escape", async () => {
+    const { cell, onCellSave } = renderGrid();
+
+    press(cell("10::title"));
+    press(cell("10::title"));
+    const input = cell("10::title").querySelector("input")!;
+    fireEvent.change(input, { target: { value: "Saved on blur" } });
+    await act(async () => {
+      fireEvent.blur(input);
+    });
+
+    expect(onCellSave).toHaveBeenCalledTimes(1);
+    expect(onCellSave).toHaveBeenCalledWith(10, "title", "Saved on blur");
+    expect(cell("10::title").querySelector("input")).toBeNull();
+
+    press(cell("11::title"));
+    press(cell("11::title"));
+    const input2 = cell("11::title").querySelector("input")!;
+    fireEvent.change(input2, { target: { value: "Discarded" } });
+    fireEvent.keyDown(input2, { key: "Escape" });
+
+    expect(onCellSave).toHaveBeenCalledTimes(1);
+    expect(cell("11::title").querySelector("input")).toBeNull();
+    expect(cell("11::title").textContent).toContain("Two");
+  });
+
+  it("does not start grid range selection when dragging inside an active editor, while preserving non-editing cell drag selection", () => {
+    const { cell } = renderGrid(undefined, NAVIGABLE);
+
+    press(cell("10::title"));
+    fireEvent.mouseUp(document);
+    press(cell("10::title"));
+    fireEvent.mouseUp(document);
+    const input = cell("10::title").querySelector("input")!;
+
+    fireEvent.mouseDown(input);
+    fireEvent.mouseEnter(cell("11::title"));
+    fireEvent.mouseUp(document);
+
+    expect(cell("10::title").querySelector("input")).not.toBeNull();
+    expect(cell("11::title").hasAttribute("data-selected")).toBe(false);
+
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    fireEvent.mouseDown(cell("10::title"));
+    fireEvent.mouseEnter(cell("11::title"));
+    fireEvent.mouseUp(document);
+
+    expect(cell("10::title").hasAttribute("data-selected")).toBe(true);
+    expect(cell("11::title").hasAttribute("data-selected")).toBe(true);
+  });
+
+  it("keeps rows with context menus selectable on desktop pointers", () => {
+    const { container } = render(
+      <TestDataTable
+        data={DATA}
+        columns={columns}
+        persistStateInUrl={false}
+        editableCells={EDITABLE}
+        onCellSave={mock(async () => true)}
+        rowActions={{ copyHref: (row) => `/track/${row.id}` }}
+      />
+    );
+    const row = container.querySelector<HTMLElement>("tbody tr")!;
+    const classes = row.className.split(/\s+/);
+    expect(classes).not.toContain("select-none");
+    expect(classes).toContain("coarse:select-none");
+  });
 });
 
 describe("DataTable ARIA & row click", () => {
@@ -608,5 +723,107 @@ describe("DataTable row rendering", () => {
 
     expect(screen.queryByText("Rock")).toBeNull();
     expect(screen.getByText("One")).toBeTruthy();
+  });
+
+  const TWENTY_ROWS: Row[] = Array.from({ length: 20 }, (_, i) => ({
+    ...DATA[i % 2]!,
+    id: 100 + i,
+    title: `Track ${i}`,
+    notes: `note ${i}`,
+  }));
+
+  it("re-renders at most two rows when moving cell focus across a 20-row table", () => {
+    const { container, renders } = renderCounted({
+      data: TWENTY_ROWS,
+      navigableColumns: ["title", "genre"],
+    });
+    const cell = (key: string) => {
+      const el = container.querySelector<HTMLElement>(`[data-cell="${key}"]`);
+      if (!el) throw new Error(`missing cell ${key}`);
+      return el;
+    };
+
+    // Initial focus on row 5 touches row 0 (tabIndex fallback clears) and row 5.
+    renders.clear();
+    press(cell("105::title"));
+    expect(cell("105::title").getAttribute("tabindex")).toBe("0");
+    expect(cell("100::title").getAttribute("tabindex")).toBe("-1");
+    expect(Object.fromEntries(renders)).toEqual({ "100": 1, "105": 1 });
+
+    // Moving focus from row 5 to row 6 via click touches only rows 5 and 6.
+    renders.clear();
+    press(cell("106::title"));
+    expect(cell("106::title").getAttribute("tabindex")).toBe("0");
+    expect(cell("105::title").getAttribute("tabindex")).toBe("-1");
+    expect(Object.fromEntries(renders)).toEqual({ "105": 1, "106": 1 });
+
+    // Moving focus to another row (row 12) touches only rows 6 and 12.
+    renders.clear();
+    press(cell("112::genre"));
+    expect(cell("112::genre").getAttribute("tabindex")).toBe("0");
+    expect(Object.fromEntries(renders)).toEqual({ "106": 1, "112": 1 });
+
+    // Moving focus via ArrowDown from row 12 to row 13 touches only rows 12 and 13.
+    renders.clear();
+    fireEvent.focus(cell("112::genre"));
+    pressHotkey("ArrowDown");
+    expect(cell("113::genre").getAttribute("tabindex")).toBe("0");
+    expect(Object.fromEntries(renders)).toEqual({ "112": 1, "113": 1 });
+  });
+
+  it("re-renders only the edited row when opening and closing an inline editor", () => {
+    const { container, renders } = renderCounted({
+      data: TWENTY_ROWS,
+      editableCells: {
+        title: { type: "text" },
+        genre: { type: "text" },
+      },
+      onCellSave: async () => true,
+    });
+    const cell = (key: string) => {
+      const el = container.querySelector<HTMLElement>(`[data-cell="${key}"]`);
+      if (!el) throw new Error(`missing cell ${key}`);
+      return el;
+    };
+
+    // Focus row 7's title cell first.
+    press(cell("107::title"));
+
+    // Second click opens the inline editor on row 7 — only row 7 re-renders.
+    renders.clear();
+    press(cell("107::title"));
+    expect(cell("107::title").hasAttribute("data-editing")).toBe(true);
+    expect(Object.fromEntries(renders)).toEqual({ "107": 1 });
+
+    // Pressing Escape closes the inline editor — only row 7 re-renders.
+    const input = cell("107::title").querySelector("input");
+    if (!input) throw new Error("expected inline editor input");
+    renders.clear();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(cell("107::title").hasAttribute("data-editing")).toBe(false);
+    expect(Object.fromEntries(renders)).toEqual({ "107": 1 });
+  });
+
+  it("updates table CSS width variables during live column resize with zero row re-renders", () => {
+    const { container, renders } = renderCounted({ data: TWENTY_ROWS });
+    const tableEl = container.querySelector("table") as HTMLTableElement;
+    const handle = screen.getByRole("separator", {
+      name: "Resize Title column",
+    });
+
+    const initialWidth = tableEl.style.getPropertyValue("--col-0-size");
+    expect(initialWidth).toMatch(/^\d+px$/);
+
+    renders.clear();
+    fireEvent.mouseDown(handle, { clientX: 200 });
+    fireEvent.mouseMove(document, { clientX: 240 });
+    fireEvent.mouseMove(document, { clientX: 280 });
+    fireEvent.mouseUp(document, { clientX: 280 });
+
+    const resizedWidth = tableEl.style.getPropertyValue("--col-0-size");
+    expect(Number.parseInt(resizedWidth, 10)).toBe(
+      Number.parseInt(initialWidth, 10) + 80
+    );
+    expect(Object.fromEntries(renders)).toEqual({});
   });
 });

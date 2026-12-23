@@ -2,7 +2,7 @@ import { GRID_SCOPE } from "@/components/commands/grid";
 import { useCommandScope } from "@/components/commands/provider";
 import { fieldKind } from "@/fields";
 import { formatScalar } from "@/fields/scalar";
-import type { FieldKind, FieldValue } from "@/fields/types";
+import type { EditAdvance, FieldKind, FieldValue } from "@/fields/types";
 import type { RowData } from "@tanstack/react-table";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -270,14 +270,38 @@ export function useCellGrid<TData extends RowData>({
     [applyCellEffect, rowIsPresent]
   );
 
-  // Leaving the editor returns focus to the owning cell, so the arrow keys go
-  // straight back to grid navigation instead of scrolling the page.
+  // Leaving the editor moves focus to the adjacent navigable cell when
+  // requested (Tab / Shift+Tab), or returns focus to the owning cell when focus
+  // has not already moved elsewhere, so arrow keys go straight back to grid
+  // navigation instead of scrolling the page.
   const endEdit = useCallback(
-    (rowKey: string, columnId: string) => {
+    (rowKey: string, columnId: string, advance?: EditAdvance) => {
       dispatchCell({ type: "editEnd" });
-      focusCellElement(rowKey, columnId);
+      if (advance) {
+        const current = table.getFocusedCell();
+        if (current?.row.id !== rowKey || current?.column.id !== columnId) {
+          table.setFocusedCell(rowKey, columnId);
+        }
+        table.moveCellSelection(advance === "next" ? "right" : "left");
+        const focused = table.getFocusedCell();
+        if (focused) {
+          focusCellElement(focused.row.id, focused.column.id);
+          return;
+        }
+      }
+      const active = document.activeElement;
+      const cellEl = gridRef.current?.querySelector<HTMLElement>(
+        cellSelector(rowKey, columnId)
+      );
+      if (
+        active == null ||
+        active === document.body ||
+        (cellEl != null && cellEl.contains(active))
+      ) {
+        focusCellElement(rowKey, columnId);
+      }
     },
-    [dispatchCell, focusCellElement]
+    [dispatchCell, focusCellElement, gridRef, table]
   );
 
   /**
@@ -331,27 +355,23 @@ export function useCellGrid<TData extends RowData>({
       value: FieldValue,
       display: ReactNode,
       config: EditableCellConfig,
-      target: CellTarget
+      target: CellTarget,
+      isEditing: boolean,
+      seed: string | undefined
     ) => (
       <EditableCell
         value={value}
         display={display}
         config={config}
-        isEditing={
-          editingCell?.rowKey === target.rowKey &&
-          editingCell?.columnId === target.columnId
+        isEditing={isEditing}
+        seed={seed}
+        onEditEnd={(advance) =>
+          endEdit(target.rowKey, target.columnId, advance)
         }
-        seed={
-          editSeed?.cell.rowKey === target.rowKey &&
-          editSeed.cell.columnId === target.columnId
-            ? editSeed.seed
-            : undefined
-        }
-        onEditEnd={() => endEdit(target.rowKey, target.columnId)}
         onSave={(v) => saveCell(target.rowId, target.field, v)}
       />
     ),
-    [saveCell, editingCell, editSeed, endEdit]
+    [saveCell, endEdit]
   );
 
   // A kind that is not entered through an editor draws its own control: the
@@ -402,8 +422,6 @@ export function useCellGrid<TData extends RowData>({
     [saveCell, tableId]
   );
 
-  const hasFocusedCell = table.getFocusedCell() != null;
-
   /**
    * Selection wiring for a keyboard-navigable cell: the drag handlers (never a
    * `mouseup` — `getSelectionStartHandler` owns a document-level one), a roving
@@ -419,15 +437,17 @@ export function useCellGrid<TData extends RowData>({
       cell: ReturnType<
         ReturnType<typeof table.getRowModel>["rows"][number]["getVisibleCells"]
       >[number],
-      isFirstNavigable: boolean
+      options: {
+        isFirstNavigable: boolean;
+        hasFocusedCell: boolean;
+        isEditing: boolean;
+      }
     ) => {
       if (!selectableColumnIds.has(cell.column.id)) return {};
+      const { isFirstNavigable, hasFocusedCell, isEditing } = options;
       const edges = cell.getSelectionEdges();
       const target = { rowKey: cell.row.id, columnId: cell.column.id };
       const entry = entryOf(cell.column.id);
-      const isEditing =
-        editingCell?.rowKey === cell.row.id &&
-        editingCell?.columnId === cell.column.id;
       const startSelection = cell.getSelectionStartHandler();
       return {
         "data-cell": `${cell.row.id}::${cell.column.id}`,
@@ -440,6 +460,9 @@ export function useCellGrid<TData extends RowData>({
         "aria-selected": cell.getIsSelected(),
         "aria-describedby": entry !== "none" ? editHintId : undefined,
         onMouseDown: (event: ReactMouseEvent<HTMLElement>) => {
+          // While this cell's editor is open, let native input text selection
+          // handle pointer drags instead of starting grid range selection.
+          if (isEditing) return;
           // Read before the selection handler runs: it moves the anchor, so by
           // the time this gesture's click fires every pressed cell reports
           // itself focused and a first click looks like a second.
@@ -487,20 +510,10 @@ export function useCellGrid<TData extends RowData>({
         },
       };
     },
-    // `table` is the held table, which changes with the cell selection every
-    // prop here is read from.
-    [
-      table,
-      selectableColumnIds,
-      entryOf,
-      editingCell,
-      editHintId,
-      dispatchCell,
-      hasFocusedCell,
-    ]
+    [table, selectableColumnIds, entryOf, editHintId, dispatchCell]
   );
 
-  return useMemo(
+  const config = useMemo(
     () => ({
       /** The id of the one description every editable cell points at. */
       editHintId,
@@ -521,4 +534,14 @@ export function useCellGrid<TData extends RowData>({
       selectionCellProps,
     ]
   );
+
+  const state = useMemo(
+    () => ({
+      editingCell,
+      editSeed,
+    }),
+    [editingCell, editSeed]
+  );
+
+  return { config, state };
 }

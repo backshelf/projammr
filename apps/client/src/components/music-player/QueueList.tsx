@@ -31,6 +31,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, X } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { IconButton } from "@workspace/ui/components/icon-button";
+import { ReorderControls } from "@workspace/ui/components/reorder-controls";
 import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import { AnimatePresence, LEAVE, m } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
@@ -38,9 +39,10 @@ import { useMemo, useState } from "react";
 
 /** The grip and the remove button are the two things a finger drives directly,
  *  so they grow to a 44px target in the full-size queue. In the desktop
- *  popover a cursor is doing the driving and the row stays dense. */
+ *  popover the grip stays a 24px target so it meets minimum pointer target
+ *  size without crowding the row. */
 const GRIP: Record<PlayerSize, string> = {
-  card: "p-0.5",
+  card: "grid size-6 place-items-center",
   full: "grid size-11 place-items-center",
 };
 
@@ -51,6 +53,10 @@ function QueueRow({
   track,
   size,
   isCursor,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
   onRemove,
   onJump,
 }: {
@@ -58,6 +64,10 @@ function QueueRow({
   track: MusicPlayerTrack;
   size: PlayerSize;
   isCursor: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
   onRemove: () => void;
   onJump: () => void;
 }) {
@@ -70,6 +80,7 @@ function QueueRow({
     isDragging,
     isSorting,
   } = useSortable({ id: qIndex });
+  const title = trackLabel(track);
 
   return (
     <m.div
@@ -94,21 +105,30 @@ function QueueRow({
       <span
         {...attributes}
         {...listeners}
+        aria-label={`Drag to reorder ${title}`}
         suppressHydrationWarning
         className={cn(
           "shrink-0 cursor-grab touch-none text-ink-soft hover:text-ink",
           GRIP[size]
         )}
       >
-        <GripVertical size={GRIP_ICON[size]} />
+        <GripVertical size={GRIP_ICON[size]} aria-hidden />
       </span>
+      <ReorderControls
+        label={title}
+        canMoveUp={canMoveUp}
+        canMoveDown={canMoveDown}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        size={size === "full" ? "touch" : "default"}
+      />
       <button
         type={"button"}
         onClick={onJump}
         className={"min-w-0 flex-1 text-left"}
       >
         <p className={"truncate text-small font-medium"}>
-          {trackLabel(track)}
+          {title}
           {versionLabel(track) && (
             <span className={"ml-1 text-ink-soft"}>{versionLabel(track)}</span>
           )}
@@ -199,13 +219,23 @@ export default function QueueList({ size }: { size: PlayerSize }) {
             indices below it, and the row that has to fade is the one that
             went, not the one now wearing its number. */}
         <AnimatePresence initial={false}>
-          {upcoming.map((u) => (
+          {upcoming.map((u, index) => (
             <QueueRow
               key={u.key}
               qIndex={u.qIndex}
               track={u.track}
               size={size}
               isCursor={u.qIndex === cursorEntry?.qIndex}
+              canMoveUp={index > 0}
+              canMoveDown={index < upcoming.length - 1}
+              onMoveUp={() => {
+                const prev = upcoming[index - 1];
+                if (prev) move(u.qIndex, prev.qIndex);
+              }}
+              onMoveDown={() => {
+                const next = upcoming[index + 1];
+                if (next) move(u.qIndex, next.qIndex);
+              }}
               onRemove={() => remove(u.qIndex)}
               onJump={() => jump(u.qIndex)}
             />

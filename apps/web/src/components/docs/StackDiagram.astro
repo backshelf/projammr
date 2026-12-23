@@ -42,8 +42,8 @@ const FACT = "flex flex-wrap items-baseline gap-x-2 text-small";
 ---
 
 <figure class="not-content my-8 flex flex-col gap-8">
-  <div class="grid grid-cols-[1.25rem_minmax(6.5rem,auto)_minmax(0,1fr)] text-small text-ink-soft">
-    <div class="col-span-3 border-l border-rule-strong pb-3 pl-4">
+  <div class="grid grid-cols-[1.25rem_minmax(6.5rem,auto)_minmax(0,1fr)] text-small text-ink-soft phone:grid-cols-1">
+    <div class="col-span-3 border-l border-rule-strong pb-3 pl-4 phone:col-span-1">
       <p class:list={[LABEL, "text-ink-soft"]}>Your network</p>
       <p class="mt-1">
         Browsers, phones and dit, all opening{" "}
@@ -51,14 +51,14 @@ const FACT = "flex flex-wrap items-baseline gap-x-2 text-small";
       </p>
     </div>
 
-    <div class="col-span-3 flex border-l border-rule-strong py-3 pl-4">
+    <div class="col-span-3 flex border-l border-rule-strong py-3 pl-4 phone:col-span-1">
       <p class={FACT}>
         <span class:list={[LABEL, "text-ink-soft"]}>Published on the host</span>
         <span class="text-ink">{ports}</span>
       </p>
     </div>
 
-    <div class="col-span-3 flex flex-col gap-3 border-t border-l border-rule-strong pt-3 pb-4 pl-4">
+    <div class="col-span-3 flex flex-col gap-3 border-t border-l border-rule-strong pt-3 pb-4 pl-4 phone:col-span-1">
       <div class={HEAD}>
         <span class={NAME}>{proxy.name}</span>
         <span>{proxy.runs}</span>
@@ -83,101 +83,116 @@ const FACT = "flex flex-wrap items-baseline gap-x-2 text-small";
       </ul>
     </div>
 
-    {blocks.map(({ service, from, wire }) => (
-      <>
-        <div class="relative" aria-hidden="true">
-          {from.length > 0 && (
-            <>
-              <span
-                class:list={[
-                  RAIL,
-                  "top-0 left-0 w-px",
-                  service.name === "web" ? "bottom-0" : "bottom-1/2",
-                ]}
-              />
-              <span class:list={[RAIL, "top-1/2 right-0 left-0 h-px"]} />
-            </>
-          )}
-        </div>
-        <div class="relative grid grid-rows-[1fr_1fr] pr-3">
-          {(from.length > 0 || service.name === "db") && (
-            <>
-              <span class="flex flex-col items-start self-end pr-2 pb-1">
-                {service.name === "db" ? (
-                  <>
-                    <span class={NAME}>{backup.name}</span>
-                    <span class:list={[LABEL, "text-ink-faint"]}>
-                      Profile {backup.profile}
-                    </span>
-                  </>
-                ) : (
-                  from.map((path) => (
-                    <code class="font-mono text-micro text-ink-soft">
-                      {path}
-                    </code>
-                  ))
-                )}
-              </span>
-              <span
-                aria-hidden="true"
-                class:list={[RAIL, "top-1/2 right-1.5 left-0 h-px"]}
-              />
-              <span
-                aria-hidden="true"
-                class="pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 border-y-4 border-l-6 border-y-transparent border-l-rule-strong"
-              />
-            </>
-          )}
-        </div>
-        <div class="flex flex-col gap-1.5 border-l border-rule py-3 pl-4">
-          <div class={HEAD}>
-            <span class={NAME}>{service.name}</span>
-            {service.port && (
-              <span class="font-mono text-micro text-ink-faint">
-                :{service.port}
-              </span>
+    {blocks.map(({ service, from, wire }) => {
+      const hasLead = from.length > 0 || service.name === "db";
+      return (
+        <>
+          <div class="relative phone:hidden" aria-hidden="true">
+            {from.length > 0 && (
+              <>
+                <span
+                  class:list={[
+                    RAIL,
+                    "top-0 left-0 w-px",
+                    service.name === "web" ? "bottom-0" : "bottom-1/2",
+                  ]}
+                />
+                <span class:list={[RAIL, "top-1/2 right-0 left-0 h-px"]} />
+              </>
             )}
-            <span class:list={[LABEL, "text-ink-faint"]}>Not published</span>
           </div>
-          <p>{service.runs}</p>
-          {service.health && (
-            <p class={FACT}>
-              <span class:list={[LABEL, "text-ink-faint"]}>Health</span>
-              <span class="font-mono text-ink-soft">{service.health}</span>
-            </p>
-          )}
-          {service.after && (
-            <p class={FACT}>
-              <span class:list={[LABEL, "text-ink-faint"]}>Waits for</span>
-              <span class="font-mono text-ink-soft">
-                {service.after}, healthy
-              </span>
-            </p>
-          )}
-        </div>
-        {wire && (
-          <>
-            <div class="relative" aria-hidden="true">
-              {service.name === "web" && (
-                <span class:list={[RAIL, "inset-y-0 left-0 w-px"]} />
+          <div
+            class:list={[
+              "relative grid grid-rows-[1fr_1fr] pr-3",
+              hasLead
+                ? "phone:block phone:border-t phone:border-l phone:border-t-rule phone:border-l-rule-strong phone:pt-3 phone:pr-0 phone:pl-4"
+                : "phone:hidden",
+            ]}
+          >
+            {hasLead && (
+              <>
+                <span class="flex flex-col items-start self-end pr-2 pb-1 phone:flex-row phone:flex-wrap phone:items-baseline phone:gap-x-2 phone:gap-y-1.5 phone:self-auto phone:pr-0 phone:pb-0">
+                  {service.name === "db" ? (
+                    <>
+                      <span class={NAME}>{backup.name}</span>
+                      <span class:list={[LABEL, "text-ink-faint"]}>
+                        Profile {backup.profile}
+                      </span>
+                    </>
+                  ) : (
+                    from.map((path) => (
+                      <code class="font-mono text-micro text-ink-soft phone:border phone:border-rule phone:px-1.5 phone:py-0.5">
+                        {path}
+                      </code>
+                    ))
+                  )}
+                </span>
+                <span
+                  aria-hidden="true"
+                  class:list={[
+                    RAIL,
+                    "top-1/2 right-1.5 left-0 h-px phone:hidden",
+                  ]}
+                />
+                <span
+                  aria-hidden="true"
+                  class="pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 border-y-4 border-l-6 border-y-transparent border-l-rule-strong phone:hidden"
+                />
+              </>
+            )}
+          </div>
+          <div class="flex min-w-0 flex-col gap-1.5 border-l border-rule py-3 pl-4 phone:border-l-rule-strong phone:pt-1.5">
+            <div class={HEAD}>
+              <span class={NAME}>{service.name}</span>
+              {service.port && (
+                <span class="font-mono text-micro text-ink-faint">
+                  :{service.port}
+                </span>
               )}
+              <span class:list={[LABEL, "text-ink-faint"]}>Not published</span>
             </div>
-            <div />
-            <div class="relative flex min-h-12 items-center py-2 pl-7">
-              <span
-                aria-hidden="true"
-                class:list={[RAIL, "top-0 bottom-1.5 left-4 w-px"]}
-              />
-              <span
-                aria-hidden="true"
-                class="pointer-events-none absolute bottom-0 left-4 -translate-x-1/2 border-x-4 border-t-6 border-x-transparent border-t-rule-strong"
-              />
-              <code class="font-mono text-micro text-ink-faint">{wire}</code>
-            </div>
-          </>
-        )}
-      </>
-    ))}
+            <p>{service.runs}</p>
+            {service.health && (
+              <p class={FACT}>
+                <span class:list={[LABEL, "text-ink-faint"]}>Health</span>
+                <span class="min-w-0 font-mono [overflow-wrap:anywhere] text-ink-soft">
+                  {service.health}
+                </span>
+              </p>
+            )}
+            {service.after && (
+              <p class={FACT}>
+                <span class:list={[LABEL, "text-ink-faint"]}>Waits for</span>
+                <span class="min-w-0 font-mono [overflow-wrap:anywhere] text-ink-soft">
+                  {service.after}, healthy
+                </span>
+              </p>
+            )}
+          </div>
+          {wire && (
+            <>
+              <div class="relative phone:hidden" aria-hidden="true">
+                {service.name === "web" && (
+                  <span class:list={[RAIL, "inset-y-0 left-0 w-px"]} />
+                )}
+              </div>
+              <div class="phone:hidden" />
+              <div class="relative flex min-h-12 items-center py-2 pl-7 phone:border-l phone:border-rule-strong">
+                <span
+                  aria-hidden="true"
+                  class:list={[RAIL, "top-0 bottom-1.5 left-4 w-px"]}
+                />
+                <span
+                  aria-hidden="true"
+                  class="pointer-events-none absolute bottom-0 left-4 -translate-x-1/2 border-x-4 border-t-6 border-x-transparent border-t-rule-strong"
+                />
+                <code class="font-mono text-micro text-ink-faint">{wire}</code>
+              </div>
+            </>
+          )}
+        </>
+      );
+    })}
   </div>
 
   <div class="flex flex-col gap-2">

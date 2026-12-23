@@ -42,6 +42,18 @@ globalThis.EventTarget = Object.getPrototypeOf(
 ) as typeof EventTarget;
 
 /**
+ * happy-dom eagerly creates `animation.finished` in `Animation`'s constructor,
+ * so cancelling a WAAPI animation whose caller uses `onfinish` (as Motion's
+ * `NativeAnimation` does) emits an unhandled `AbortError` rejection.
+ */
+const nativeAnimate = globalThis.Element.prototype.animate;
+globalThis.Element.prototype.animate = function (...args) {
+  const animation = nativeAnimate.apply(this, args);
+  animation.finished?.catch(() => {});
+  return animation;
+};
+
+/**
  * How a node prints in a failed assertion: its opening tag. Left alone, the
  * runtime walks the node's every property, which reaches the whole document
  * and React's fibers; one `expect(element).toBeNull()` that fails while a

@@ -136,7 +136,7 @@ export function StripRow({
   const hoverGhostRef = useRef<HTMLDivElement>(null);
   const hoverPillRef = useRef<HTMLSpanElement>(null);
 
-  const { surfaceProps } = useTimelineScrub({
+  const { dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds,
     onSeek,
     surfaceRef: sliderRef,
@@ -197,40 +197,47 @@ export function StripRow({
         </div>
       )}
       <div className={padX}>
-        <div
-          ref={sliderRef}
-          role="slider"
-          tabIndex={0}
-          aria-label={`Seek to a position in ${label.toLowerCase()}`}
-          aria-valuemin={0}
-          aria-valuemax={Math.max(0, Math.round(durationSeconds))}
-          aria-valuenow={Math.round(initialSeconds)}
-          aria-valuetext={stripTimeValueText(initialSeconds, durationSeconds)}
-          className={cn(
-            "relative h-6 min-w-0 cursor-pointer touch-pan-y select-none",
-            className
-          )}
-          {...surfaceProps}
-          onKeyDown={seekFromKey}
-        >
-          {children}
-          <TimelineHoverGhost ghostRef={hoverGhostRef} pillRef={hoverPillRef} />
-          <i
-            ref={playheadRef}
-            aria-hidden
-            className="pointer-events-none absolute inset-0 opacity-0 motion-reveal"
-            style={{ transform: "translateX(0%)" }}
+        <div className="relative">
+          <div
+            ref={sliderRef}
+            role="slider"
+            tabIndex={0}
+            aria-label={`Seek to a position in ${label.toLowerCase()}`}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(0, Math.round(durationSeconds))}
+            aria-valuenow={Math.round(initialSeconds)}
+            aria-valuetext={stripTimeValueText(initialSeconds, durationSeconds)}
+            className={cn(
+              "relative h-6 min-w-0 cursor-pointer touch-pan-y select-none coarse:h-11",
+              className
+            )}
+            {...surfaceProps}
+            onKeyDown={seekFromKey}
           >
-            <span className="absolute inset-y-0 left-0 w-px bg-ink" />
-          </i>
-          {!registerPlayhead && (
-            <StandalonePlayhead
-              playheadRef={playheadRef}
-              sliderRef={sliderRef}
-              durationSeconds={durationSeconds}
-              live={live}
-            />
-          )}
+            {children}
+            <i
+              ref={playheadRef}
+              aria-hidden
+              className="pointer-events-none absolute inset-0 opacity-0 motion-reveal"
+              style={{ transform: "translateX(0%)" }}
+            >
+              <span className="absolute inset-y-0 left-0 w-px bg-ink" />
+            </i>
+            {!registerPlayhead && (
+              <StandalonePlayhead
+                playheadRef={playheadRef}
+                sliderRef={sliderRef}
+                durationSeconds={durationSeconds}
+                live={live}
+              />
+            )}
+          </div>
+          <TimelineHoverGhost
+            ghostRef={hoverGhostRef}
+            pillRef={hoverPillRef}
+            dragPos={dragPos}
+            formatReadout={formatHoverReadout}
+          />
         </div>
       </div>
       {footer && <div className={cn("mt-1.5", padX)}>{footer}</div>}

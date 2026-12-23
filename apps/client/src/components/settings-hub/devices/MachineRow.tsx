@@ -116,7 +116,7 @@ export function MachineRow({ machine }: { machine: Machine }) {
                 onChange={(event) => setRepoQuery(event.target.value)}
                 placeholder="Filter repositories…"
                 aria-label={`Filter repositories pushed from ${machine.name}`}
-                className="h-7 max-w-xs text-small coarse:min-h-11"
+                className="h-7 max-w-xs text-small coarse:min-h-11 coarse:text-lead"
               />
             )}
             {visibleRepos.length === 0 ? (

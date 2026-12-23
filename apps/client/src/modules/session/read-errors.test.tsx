@@ -82,6 +82,7 @@ mock.module("@/actions/sessions", () => ({
   getSessionBranches: async () => branchesRes,
   getSessionSaves: async () => savesRes,
   getSessionCommits: async () => commitsRes,
+  getSessionDiff: async () => ({ error: "Not found", status: 404 }),
   getSessionPresence: async () => [],
 }));
 mock.module("@/actions/projects", () => ({

@@ -5,7 +5,7 @@ import {
   type RowData,
   type TableState,
 } from "@tanstack/react-table";
-import { useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import {
   dataTableColumnResizeMode,
   dataTableDefaultColumn,
@@ -45,22 +45,48 @@ export const { useAppTable, createAppColumnHelper } = createTableHook({
 /** What the data table root selects from its table's state. */
 export type RootTableState = Omit<
   TableState<typeof dataTableFeatures>,
-  "rowSelection"
+  "rowSelection" | "cellSelection" | "columnSizing" | "columnResizing"
 >;
 
 /**
- * The data table root's selector: every state slice but row selection. Row
- * selection is the root's own React state, so the root re-renders on it
- * without the table's help; leaving it out keeps a tick from changing
- * `table.state`, and with it the held table every row draws from. A row learns
- * of its own tick from its `selected` prop instead.
+ * The data table root's selector: every state slice except row selection, cell
+ * selection, and column sizing/resizing. Leaving these out keeps ticks, cell
+ * focus/range moves, and live column resize frames from changing `table.state`
+ * and with it the held table every row draws from. Affected rows learn of their
+ * own tick or cell state via props, and column widths flow through CSS custom
+ * properties on the `<Table>` element.
  */
 export function selectRootTableState({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   rowSelection,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  cellSelection,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  columnSizing,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  columnResizing,
   ...state
 }: TableState<typeof dataTableFeatures>): RootTableState {
   return state;
+}
+
+/**
+ * Subscribes to a single TanStack Table state atom (`table.atoms.<slice>`)
+ * without re-subscribing the root table or invalidating `useHeldTable`.
+ */
+export function useTableAtom<T>(atom: {
+  get: () => T;
+  subscribe: (next: (value: T) => void) => { unsubscribe: () => void };
+}): T {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      const sub = atom.subscribe(onStoreChange);
+      return () => sub.unsubscribe();
+    },
+    [atom]
+  );
+  const getSnapshot = useCallback(() => atom.get(), [atom]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /** The table the data table root builds and hands its parts. */

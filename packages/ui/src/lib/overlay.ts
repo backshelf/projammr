@@ -51,7 +51,9 @@ export const BACKDROP =
 /**
  * A centred modal panel. The centring is the CSS `translate` property, which
  * composes with the `transform` Motion writes for an entrance's `scale` or
- * `y`, so the two never overwrite each other.
+ * `y`, so the two never overwrite each other. Vertical placement and max
+ * height subtract `--keyboard` (synced by `KeyboardInsetSync`) and the top
+ * safe-area inset so modals lift above the iOS soft keyboard without clipping.
  *
  * The surface is a single column that content cannot widen: an auto grid track
  * takes its minimum from what sits in it, so one row of nowrap text — a
@@ -59,7 +61,7 @@ export const BACKDROP =
  * box. `minmax(0, 1fr)` drops that minimum, leaving the row to truncate.
  */
 export const POPUP =
-  "fixed top-1/2 left-1/2 z-50 grid max-h-[85dvh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain p-5 text-sm text-popover-foreground outline-none sm:max-w-md";
+  "fixed top-[calc((100dvh-var(--keyboard,0px))/2)] left-1/2 z-50 grid max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-2rem))] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain p-5 text-sm text-popover-foreground outline-none sm:max-w-md";
 
 /**
  * How a modal panel arrives. `pop` comes into focus where it rests; `sheet`

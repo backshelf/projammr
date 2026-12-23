@@ -94,10 +94,10 @@ function Mark({
       onClick={(event) => onChoose(state, event.shiftKey)}
       onFocus={() => onFocus(state)}
       className={cn(
-        // The hit area grows to 44px under a coarse pointer without the mark growing.
-        "group/mark absolute top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center outline-none",
+        // The hit area is at least 24px on fine pointers and grows to 44px
+        // under a coarse pointer without the mark itself growing.
+        "group/mark absolute top-1/2 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center outline-none",
         "coarse:size-11 coarse:after:absolute coarse:after:inset-0 coarse:after:content-['']",
-        "fine:size-3",
         // Where marks crowd, a commit sits over a checkpoint and both over the ticks.
         state.kind === "commit"
           ? "z-20"

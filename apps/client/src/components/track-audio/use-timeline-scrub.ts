@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type MouseEvent,
   type PointerEvent,
   type RefObject,
@@ -18,6 +19,10 @@ export type TimelineHover = {
   yRatio: number;
   /** Time position in seconds. */
   seconds: number;
+};
+
+export type TimelineDrag = TimelineHover & {
+  pointerType: string;
 };
 
 function clampRatio(value: number): number {
@@ -71,12 +76,13 @@ type DragState = {
  * Shared timeline scrub + `fine:` hover hook for `TrackWaveform` and `StripRow`.
  *
  * - Supports click-to-seek and mouse/touch drag scrubbing (`touch-pan-y` yields
- *   vertical swipes to page scroll while horizontal drags capture and commit
- *   the seek once on pointer release).
+ *   vertical swipes to page scroll while horizontal drags capture, preview via
+ *   `dragPos`, commit `onSeek` once on `pointerup`, and roll back without
+ *   seeking on `pointercancel`).
  * - Coalesces `fine:` (mouse) hover updates to at most one `onHoverFrame`
  *   callback per animation frame and caches the surface `DOMRect` across
- *   pointer moves so hovering and scrubbing trigger zero React re-renders and
- *   zero per-move layout reads.
+ *   pointer moves so hovering triggers zero React re-renders and zero per-move
+ *   layout reads.
  */
 export function useTimelineScrub({
   durationSeconds,
@@ -94,6 +100,7 @@ export function useTimelineScrub({
 
   const dragRef = useRef<DragState | null>(null);
   const suppressClickRef = useRef(false);
+  const [dragPos, setDragPos] = useState<TimelineDrag | null>(null);
   const rectRef = useRef<DOMRect | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const observedElRef = useRef<HTMLElement | null>(null);
@@ -167,6 +174,15 @@ export function useTimelineScrub({
     [cacheRect]
   );
 
+  const positionFromPointer = useCallback(
+    (clientX: number, clientY: number, rect: DOMRect): TimelineHover => {
+      const ratio = timelineRatioFromClientX(clientX, rect);
+      const yRatio = timelineYRatioFromClientY(clientY, rect);
+      return { ratio, yRatio, seconds: clampPosition(ratio, durationSeconds) };
+    },
+    [durationSeconds]
+  );
+
   const seekAtClientX = useCallback(
     (clientX: number, rect: DOMRect) => {
       if (durationSeconds <= 0) return;
@@ -184,18 +200,12 @@ export function useTimelineScrub({
   const scheduleHover = useCallback(
     (clientX: number, clientY: number, rect: DOMRect) => {
       if (durationSeconds <= 0) return;
-      const ratio = timelineRatioFromClientX(clientX, rect);
-      const yRatio = timelineYRatioFromClientY(clientY, rect);
-      pendingHoverRef.current = {
-        ratio,
-        yRatio,
-        seconds: ratio * durationSeconds,
-      };
+      pendingHoverRef.current = positionFromPointer(clientX, clientY, rect);
       if (rafIdRef.current === null) {
         rafIdRef.current = requestAnimationFrame(flushHover);
       }
     },
-    [durationSeconds, flushHover]
+    [durationSeconds, positionFromPointer, flushHover]
   );
 
   const clearHover = useCallback(() => {
@@ -255,12 +265,13 @@ export function useTimelineScrub({
             }
           }
         }
-        if (drag.intent === "scrub" && drag.pointerType === "mouse") {
-          scheduleHover(
-            event.clientX,
-            event.clientY,
-            getCachedRect(event.currentTarget)
-          );
+        if (drag.intent === "scrub") {
+          const rect = getCachedRect(event.currentTarget);
+          const pos = positionFromPointer(event.clientX, event.clientY, rect);
+          setDragPos({ ...pos, pointerType: drag.pointerType });
+          if (drag.pointerType === "mouse") {
+            scheduleHover(event.clientX, event.clientY, rect);
+          }
         }
         return;
       }
@@ -273,7 +284,7 @@ export function useTimelineScrub({
         );
       }
     },
-    [durationSeconds, getCachedRect, scheduleHover]
+    [durationSeconds, getCachedRect, positionFromPointer, scheduleHover]
   );
 
   const endDrag = useCallback(
@@ -287,6 +298,7 @@ export function useTimelineScrub({
         if (commitSeek) {
           seekAtClientX(event.clientX, rect);
         }
+        setDragPos(null);
         try {
           if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);
@@ -347,6 +359,7 @@ export function useTimelineScrub({
   );
 
   return {
+    dragPos,
     clearHover,
     surfaceProps: {
       onPointerEnter,

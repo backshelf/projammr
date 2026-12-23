@@ -303,6 +303,7 @@ function ProfileSection({ user }: { user: User }) {
                 control={form.control}
                 name="name"
                 label="Name"
+                autoComplete="name"
                 placeholder="Jane Doe"
               />
             </FieldGroup>
@@ -419,6 +420,7 @@ function ChangeEmailSection({
             label="New email"
             type="input"
             inputType="email"
+            autoComplete="email"
             placeholder="jane@example.com"
           />
           {!emailEnabled && (
@@ -428,6 +430,7 @@ function ChangeEmailSection({
               label="Current password"
               type="input"
               inputType="password"
+              autoComplete="current-password"
             />
           )}
         </FieldGroup>
@@ -500,6 +503,7 @@ function ChangePasswordSection({
             label="Current password"
             type="input"
             inputType="password"
+            autoComplete="current-password"
           />
           <FormController
             control={form.control}
@@ -507,6 +511,7 @@ function ChangePasswordSection({
             label="New password"
             type="input"
             inputType="password"
+            autoComplete="new-password"
             placeholder={`Minimum ${passwordRule.passwordMin} characters`}
           />
         </FieldGroup>

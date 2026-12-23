@@ -106,6 +106,10 @@ mock.module("@/lib/formatters", () => ({
   cachedFormatters: async () => formattersFor(DEFAULT_FORMAT_PREFS, "UTC"),
 }));
 
+mock.module("@/lib/server-data", () => ({
+  cachedInstance: async () => ({ emailEnabled: false }),
+}));
+
 mock.module("@/components/settings/ProjectRepos", () => ({
   ProjectRepos: () => <div data-testid="project-repos" />,
 }));
