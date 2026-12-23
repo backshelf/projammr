@@ -222,5 +222,15 @@ describe("ShareStickyTransport", () => {
     const scrubWrapper = slider.parentElement?.parentElement;
     expect(scrubWrapper?.className).not.toContain("phone:hidden");
     expect(scrubWrapper?.className).toContain("phone:w-full");
+
+    // Transport buttons widen their gap on coarse pointers so adjacent 8px halos do not overlap.
+    const transportGroup = screen.getByRole("button", {
+      name: "Play Alpha",
+    }).parentElement;
+    expect(transportGroup?.className).toContain("gap-0.5");
+    expect(transportGroup?.className).toContain("coarse:gap-4");
+
+    // Sticky card scrubber expands to 44px on coarse pointers.
+    expect(slider.className).toContain("coarse:h-11");
   });
 });

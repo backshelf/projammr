@@ -2,7 +2,6 @@
 
 import { useCurrentTrack } from "@/components/music-player/player-hooks";
 import { SidebarTrigger, useSidebar } from "@workspace/ui/components/sidebar";
-import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 
 /**
@@ -28,11 +27,10 @@ export function SidebarReveal({ className }: { className?: string }) {
  * with a pointer as well as `⌘B`.
  */
 export function FloatingSidebarReveal() {
-  const isMobile = useIsMobile();
   const { state } = useSidebar();
   const current = useCurrentTrack();
 
-  if (isMobile || state === "expanded" || current !== null) return null;
+  if (state === "expanded" || current !== null) return null;
 
   return (
     <div className={"fixed bottom-3 left-3 z-40 hidden md:block"}>

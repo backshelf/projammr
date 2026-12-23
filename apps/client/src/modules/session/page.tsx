@@ -97,13 +97,52 @@ export default async function SessionPage({
   sessionId: number;
   searchParams?: RouteSearchParams;
 }) {
-  const sessionResult = await cachedSession(sessionId);
+  const standalone = searchParam(searchParams.standalone) === "1";
+  const requestedBranch = searchParam(searchParams.branch);
+  const requestedBranchName = requestedBranch?.trim() || null;
+
+  const sessionProm = cachedSession(sessionId);
+  const projectProm = cachedProject(projectId);
+  const collectionProm = collectionId
+    ? cachedCollection(collectionId)
+    : undefined;
+  const branchesProm = getSessionBranches(sessionId);
+  // Load enough saves so viewing a non-current branch finds its latest and baseline saves.
+  const savesProm = getSessionSaves(sessionId, 100);
+  // Online machines of this user: tracking ones can open in DAW; any online one can restore.
+  const presenceProm = getSessionPresence(sessionId);
+  // Started here so the reach counts load beside the session, not after it.
+  const samplesProm = getProjectSamples(projectId);
+  const formatProm = cachedFormatters(projectId);
+  const policiesProm = cachedPolicies(projectId);
+  const requestedCommitsProm = requestedBranchName
+    ? getSessionCommits(sessionId, {
+        branch: requestedBranchName,
+        limit: FIRST_COMMITS,
+      })
+    : undefined;
+
+  // Attach no-op rejection handlers so early notFound() / redirect() exits
+  // never surface unhandled promise rejections from in-flight parallel reads.
+  for (const prom of [
+    projectProm,
+    collectionProm,
+    branchesProm,
+    savesProm,
+    presenceProm,
+    samplesProm,
+    formatProm,
+    policiesProm,
+    requestedCommitsProm,
+  ]) {
+    prom?.catch(() => {});
+  }
+
+  const sessionResult = await sessionProm;
   const session = loadedInProject(sessionResult, projectId, {
     collectionId,
     trackId,
   });
-  const standalone = searchParam(searchParams.standalone) === "1";
-  const requestedBranch = searchParam(searchParams.branch);
 
   if (session.trackId != null && !standalone) {
     const targetTrackHref = hrefFromParsedRoute(
@@ -126,23 +165,13 @@ export default async function SessionPage({
     requested: requestedBranch,
     currentBranchName: session.currentBranchName,
   });
-
-  const projectProm = cachedProject(projectId);
-  const collectionProm = collectionId
-    ? cachedCollection(collectionId)
-    : undefined;
-  const branchesProm = getSessionBranches(sessionId);
-  // Load enough saves so viewing a non-current branch finds its latest and baseline saves.
-  const savesProm = getSessionSaves(sessionId, 100);
-  const commitsProm = getSessionCommits(sessionId, {
-    branch: initialBranch,
-    limit: FIRST_COMMITS,
-  });
-  // Online machines of this user: tracking ones can open in DAW; any online one can restore.
-  const presenceProm = getSessionPresence(sessionId);
-
-  // Started here so the reach counts load beside the session, not after it.
-  const samplesProm = getProjectSamples(projectId);
+  const commitsProm =
+    requestedCommitsProm && initialBranch === requestedBranchName
+      ? requestedCommitsProm
+      : getSessionCommits(sessionId, {
+          branch: initialBranch,
+          limit: FIRST_COMMITS,
+        });
 
   const [
     projectResult,
@@ -162,8 +191,8 @@ export default async function SessionPage({
     commitsProm,
     presenceProm,
     samplesProm,
-    cachedFormatters(projectId),
-    cachedPolicies(projectId),
+    formatProm,
+    policiesProm,
   ]);
 
   const project = loaded(projectResult);

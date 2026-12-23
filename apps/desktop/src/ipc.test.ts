@@ -6,6 +6,7 @@ import fixture from "../fixtures/snapshot.json";
 import tauriConfig from "../src-tauri/tauri.conf.json";
 import {
   artUrl,
+  type AdoptProjectsState,
   type Clause,
   type Commands,
   type LlmProvider,
@@ -135,6 +136,11 @@ const TRACK_KINDS: StructureTrack["kind"][] = [
   "master",
   "other",
 ];
+const ADOPT_PROJECTS_STATES: AdoptProjectsState[] = [
+  "loading",
+  "ready",
+  "failed",
+];
 const MERGE_MODES: MergeMode[] = ["merge", "rebase"];
 const TRACK_PICKS: TrackPick[] = ["ours", "theirs"];
 
@@ -180,6 +186,13 @@ describe("IPC snapshot contract & artUrl", () => {
     for (const pick of Object.values(fixture.merge.picks)) {
       expect(TRACK_PICKS).toContain(pick as TrackPick);
     }
+    expect(ADOPT_PROJECTS_STATES).toContain(
+      fixture.adoptOffer.projectsState as AdoptProjectsState
+    );
+    expect(fixture.adoptOffer.projectsError).toBeNull();
+    const _refreshOfferProjects: Commands["refresh_offer_projects"]["args"] =
+      undefined;
+    void _refreshOfferProjects;
     expect(fixture.merge.step.current).toBe(1);
     expect(fixture.merge.step.total).toBe(2);
   });
