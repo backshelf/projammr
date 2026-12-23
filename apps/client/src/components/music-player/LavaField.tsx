@@ -1,6 +1,7 @@
 "use client";
 
 import { loadCoverPalette, type PaletteColour } from "@/lib/cover-palette";
+import { startFrameLoop } from "@/components/music-player/frame-loop";
 import {
   useAnalyser,
   useAnalysis,
@@ -104,16 +105,9 @@ export function LavaField({ active = true }: { active?: boolean }) {
     }
     const levels = new Float32Array(BANDS.length);
     const minFrameMs = isCoarsePointer() ? 40 : 33;
-    let frame = 0;
-    let stopped = false;
-
-    let lastT = performance.now();
     let lastDraw = -Infinity;
-    const tick = (t: number) => {
-      frame = 0;
-      if (stopped || document.hidden) return;
-      const dt = Math.max(0, t - lastT);
-      lastT = t;
+
+    return startFrameLoop((dt, t) => {
       let settled = false;
       if (playing && data && liveAnalyser) {
         liveAnalyser.getByteFrequencyData(data);
@@ -132,33 +126,8 @@ export function LavaField({ active = true }: { active?: boolean }) {
         lastDraw = t;
         drawField(ctx, blobs, palette, SIZE, theme);
       }
-      if (!settled) frame = requestAnimationFrame(tick);
-    };
-
-    const schedule = () => {
-      if (!stopped && !document.hidden && !frame) {
-        lastT = performance.now();
-        frame = requestAnimationFrame(tick);
-      }
-    };
-    const onVisibility = () => {
-      if (document.hidden) {
-        if (frame) {
-          cancelAnimationFrame(frame);
-          frame = 0;
-        }
-      } else {
-        schedule();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibility);
-    schedule();
-    return () => {
-      stopped = true;
-      document.removeEventListener("visibilitychange", onVisibility);
-      if (frame) cancelAnimationFrame(frame);
-    };
+      return !settled;
+    });
   }, [
     routed,
     analyser,
