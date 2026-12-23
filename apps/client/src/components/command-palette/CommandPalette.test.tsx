@@ -271,7 +271,7 @@ describe("CommandPalette", () => {
     });
   });
 
-  it("filters scopes via click and Tab, resets scope on Escape, and plays a track from the sibling Play button", async () => {
+  it("keeps natural Tab order across input, Clear search, and scope buttons, filters scopes via click, resets scope on Escape, and plays a track from the sibling Play button", async () => {
     renderPalette({
       recents: {
         projectId: 1,
@@ -295,10 +295,53 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Solstice")).toBeTruthy();
     expect(screen.getByText("Solstice Drift")).toBeTruthy();
 
-    // Tab switches scope from All -> Collections (hiding Tracks).
-    act(() => {
-      fireEvent.keyDown(input, { key: "Tab" });
+    // Footer no longer advertises Tab scope cycling.
+    expect(screen.queryByText("Tab")).toBeNull();
+
+    // Tab is not intercepted on the input and does not hijack scope.
+    const tabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
     });
+    act(() => {
+      input.dispatchEvent(tabEvent);
+    });
+    expect(tabEvent.defaultPrevented).toBe(false);
+    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+
+    // Clear search and every scope button are focusable in natural DOM order.
+    const clearButton = screen.getByRole("button", { name: "Clear search" });
+    const scopeGroup = screen.getByRole("group", {
+      name: "Filter search scope",
+    });
+    const scopeButtons = Array.from(scopeGroup.querySelectorAll("button"));
+    expect(scopeButtons.length).toBeGreaterThan(1);
+    expect(clearButton.getAttribute("tabindex")).toBeNull();
+    expect(
+      Boolean(
+        input.compareDocumentPosition(clearButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true);
+    for (const button of scopeButtons) {
+      expect(button.getAttribute("tabindex")).toBeNull();
+      expect(
+        Boolean(
+          clearButton.compareDocumentPosition(button) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        )
+      ).toBe(true);
+    }
+
+    // Selecting the Collections scope filters results (hiding Tracks).
+    const collectionsScope = screen.getByRole("button", {
+      name: /^Collections/,
+    });
+    act(() => {
+      fireEvent.click(collectionsScope);
+    });
+    expect(collectionsScope.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Solstice")).toBeTruthy();
     expect(screen.queryByText("Solstice Drift")).toBeNull();
 
@@ -326,7 +369,7 @@ describe("CommandPalette", () => {
     });
   });
 
-  it("ignores Tab and Cmd+Enter during IME composition", async () => {
+  it("ignores Escape and Cmd+Enter during IME composition", async () => {
     renderPalette({
       recents: {
         projectId: 1,
@@ -346,12 +389,17 @@ describe("CommandPalette", () => {
       fireEvent.change(input, { target: { value: "Solstice" } });
     });
 
+    // Select Collections scope first, then confirm IME Escape does not reset it.
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /^Collections/ }));
+    });
+    expect(screen.queryByText("Solstice Drift")).toBeNull();
+
     // keyCode 229 signals active IME composition (including Safari out-of-order Enter).
     act(() => {
-      fireEvent.keyDown(input, { key: "Tab", keyCode: 229 });
+      fireEvent.keyDown(input, { key: "Escape", keyCode: 229 });
     });
-    // Scope stayed on All, so Tracks remain visible.
-    expect(screen.getByText("Solstice Drift")).toBeTruthy();
+    expect(screen.queryByText("Solstice Drift")).toBeNull();
   });
 
   it("ignores cookie-backed recents from another project even on a /project/:id route", async () => {
