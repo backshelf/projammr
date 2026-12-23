@@ -783,9 +783,9 @@ reconciliation.
   (`false` for a variant that mounts its own slash-menu controller), renders `EditorAccessoryBar` on mobile when focused, and `children` for variant-mounted
   suggestion-menu controllers.
 - `accessory-bar.tsx` — `EditorAccessoryBar`: fixed mobile `role="toolbar"` portaled to `document.body` while the editor has focus, positioned above the soft keyboard (`useKeyboardInset`) or `var(--dock, 0px)`, offering `+ Section`, `Rhymes`, `Synonyms` (when `LyricsContext` is present), `Checklist`, `Bold`, `Italic`, `Undo`, and `Redo` without stealing `.ProseMirror` focus (`onMouseDown` `preventDefault`).
-- `lib/block-document.ts` (pure, server-safe) — `parseInitialValue(raw)`: unwraps up to two layers of
-  `JSON.stringify` (some rows were double-encoded by a prior save path) and falls back to a plain-text
-  paragraph; `isBlankDocument(blocks)`; `isBlankStoredDocument(raw)`. `lib/reveal-focus.ts` — `REVEAL_FOCUS`,
+- `lib/block-document.ts` (pure, server-safe) — `parseInitialValue(raw)`: accepts a block array or
+  single-encoded JSON array string and falls back to an empty paragraph block for invalid or empty inputs;
+  `isBlankDocument(blocks)`; `isBlankStoredDocument(raw)`. `lib/reveal-focus.ts` — `REVEAL_FOCUS`,
   `revealFocusTarget(root)`, `hasRevealFocusRegion(root)`.
 - `use-document.ts` — `useBlockDocument
 (value, onChange, normalise?)`: parses once in a `useState` initialiser (a mounted editor never re-reads

@@ -58,6 +58,8 @@ export function Adopt({
   const projectsLoading = !offline && offer.projectsState === "loading";
   const projectsEmpty =
     !offline && offer.projectsState === "ready" && items.length === 0;
+  const showProjectSelect =
+    !offline && !projectsLoading && !projectsFailed && !projectsEmpty;
   const trackDisabled =
     pending || offline || offer.projectsState !== "ready" || project === "";
 
@@ -91,12 +93,11 @@ export function Adopt({
         </p>
       )}
       <Field>
-        <FieldLabel htmlFor={projectId}>Project</FieldLabel>
+        <FieldLabel htmlFor={showProjectSelect ? projectId : undefined}>
+          Project
+        </FieldLabel>
         {offline ? (
-          <div
-            id={projectId}
-            className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3"
-          >
+          <div className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3">
             <p className="text-small text-pretty text-ink-soft">
               Offline — projects load when dit reconnects.
             </p>
@@ -115,14 +116,9 @@ export function Adopt({
             </div>
           </div>
         ) : projectsLoading ? (
-          <p id={projectId} className="text-small text-ink-soft">
-            Loading projects…
-          </p>
+          <p className="text-small text-ink-soft">Loading projects…</p>
         ) : projectsFailed ? (
-          <div
-            id={projectId}
-            className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3"
-          >
+          <div className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3">
             <p role="alert" className="text-small text-pretty text-danger">
               {offer.projectsError ??
                 "Couldn\u2019t load projects from the hub."}
@@ -149,10 +145,7 @@ export function Adopt({
             </div>
           </div>
         ) : projectsEmpty ? (
-          <div
-            id={projectId}
-            className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3"
-          >
+          <div className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3">
             <p className="text-small text-pretty text-ink-soft">
               No projects on your hub yet. Create one on the web, then refresh.
             </p>

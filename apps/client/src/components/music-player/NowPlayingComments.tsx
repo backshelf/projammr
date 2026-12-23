@@ -102,6 +102,7 @@ export function NowPlayingComments({
             positionMs={pinned ? composePosition : null}
             onTogglePinned={handleTogglePinned}
             onComposeStart={pinned ? capturePosition : undefined}
+            onStampNow={pinNow}
             onPosted={reload}
           />
         </div>

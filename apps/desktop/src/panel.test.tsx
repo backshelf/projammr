@@ -32,7 +32,7 @@ function showPanel(): void {
 }
 
 async function openMenuItem(name: string): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Menu/ }));
   fireEvent.click(
     await screen.findByRole("menuitem", { name: new RegExp(`^${name}`) })
   );
@@ -196,15 +196,21 @@ describe("Panel", () => {
     showPanel();
     await screen.findByRole("heading", { name: "science123" });
 
-    const menuBtn = screen.getByRole("button", { name: "Menu" });
+    const menuBtn = screen.getByRole("button", {
+      name: "Menu, attention needed",
+    });
     expect(menuBtn.querySelector(".bg-art")).not.toBeNull();
 
     await openMenuItem("Settings");
     await screen.findByRole("heading", { name: "Settings" });
-    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Menu, attention needed" })
+    );
     await screen.findByRole("menuitem", { name: "Repos" });
     expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Menu, attention needed" })
+    );
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await screen.findByRole("heading", { name: "science123" });
 
@@ -290,7 +296,9 @@ describe("Panel", () => {
     showPanel();
     await screen.findByRole("heading", { name: "science123" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Menu, attention needed" })
+    );
     const backfill = await screen.findByRole("menuitem", {
       name: /^Bring in projects…/,
     });
