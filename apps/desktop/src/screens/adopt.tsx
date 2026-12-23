@@ -84,9 +84,11 @@ export function Adopt({
         </p>
       )}
       <Field>
-        <FieldLabel htmlFor={projectId}>Project</FieldLabel>
+        <FieldLabel htmlFor={items.length > 0 ? projectId : undefined}>
+          Project
+        </FieldLabel>
         {items.length === 0 ? (
-          <p id={projectId} className="text-small text-ink-soft">
+          <p className="text-small text-ink-soft">
             {connection !== "online"
               ? "Offline \u2014 projects load when dit reconnects."
               : settled

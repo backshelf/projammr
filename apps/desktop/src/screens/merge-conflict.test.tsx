@@ -230,14 +230,18 @@ describe("MergeConflictScreen", () => {
       ).disabled
     ).toBe(false);
 
-    // Clicking Abort requires confirmation before calling abort_merge.
+    // Clicking Abort requires confirmation before calling abort_merge and moves focus to Cancel.
     fireEvent.click(screen.getByRole("button", { name: "Abort" }));
     expect(argsOf(calls, "abort_merge")).toHaveLength(0);
     expect(screen.getByText("Discard picks and abort rebase?")).toBeTruthy();
+    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    expect(document.activeElement).toBe(cancelBtn);
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(cancelBtn);
     expect(argsOf(calls, "abort_merge")).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Abort" })).toBeTruthy();
+    const abortBtn = screen.getByRole("button", { name: "Abort" });
+    expect(abortBtn).toBeTruthy();
+    expect(document.activeElement).toBe(abortBtn);
 
     fireEvent.click(screen.getByRole("button", { name: "Abort" }));
     fireEvent.click(screen.getByRole("button", { name: "Abort rebase" }));

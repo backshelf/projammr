@@ -259,21 +259,33 @@ impl InverseFft {
     }
 }
 
+/// Largest transform length retained in the thread-local `PLANS` cache.
+/// Longer one-off transforms (such as aligning long mixes) allocate fresh
+/// twiddle tables that are dropped when the caller finishes.
+const MAX_CACHED_LEN: usize = 65_536;
+
 thread_local! {
     // A handful of sizes at most, so a list is the per-size cache.
     static PLANS: RefCell<Vec<(Arc<ForwardFft>, Arc<InverseFft>)>> = const { RefCell::new(Vec::new()) };
 }
 
+fn make_plans(len: usize) -> (Arc<ForwardFft>, Arc<InverseFft>) {
+    let tables = Arc::new(Tables::new(len));
+    (
+        Arc::new(ForwardFft(tables.clone())),
+        Arc::new(InverseFft(tables)),
+    )
+}
+
 fn plans(len: usize) -> (Arc<ForwardFft>, Arc<InverseFft>) {
+    if len > MAX_CACHED_LEN {
+        return make_plans(len);
+    }
     PLANS.with_borrow_mut(|plans| {
         if let Some(found) = plans.iter().find(|(forward, _)| forward.0.len == len) {
             return found.clone();
         }
-        let tables = Arc::new(Tables::new(len));
-        let made = (
-            Arc::new(ForwardFft(tables.clone())),
-            Arc::new(InverseFft(tables)),
-        );
+        let made = make_plans(len);
         plans.push(made.clone());
         made
     })
@@ -314,6 +326,13 @@ mod tests {
         assert!(Arc::ptr_eq(&forward(256), &forward(256)));
         assert!(Arc::ptr_eq(&inverse(256), &inverse(256)));
         assert!(!Arc::ptr_eq(&forward(256), &forward(512)));
+    }
+
+    #[test]
+    fn oversized_plans_are_not_retained_in_cache() {
+        let len = MAX_CACHED_LEN * 2;
+        assert!(!Arc::ptr_eq(&forward(len), &forward(len)));
+        assert!(!Arc::ptr_eq(&inverse(len), &inverse(len)));
     }
 
     #[test]
