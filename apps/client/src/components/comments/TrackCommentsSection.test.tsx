@@ -3,11 +3,15 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { CommentWithReplies } from "@workspace/api/api";
 import { SectionFold } from "@workspace/ui/components/layout/empty-section";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
+import type {
+  PlayerActions,
+  PlayerSnapshot,
+  PlayerStore,
+} from "@/components/music-player/player-store";
+import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import type { CommentBackend } from "./comment-backend";
-
-import * as playerHooks from "@/components/music-player/player-hooks";
 
 mock.module("@/actions/comments", () => ({
   createComment: mock(),
@@ -18,12 +22,20 @@ mock.module("@/actions/comments", () => ({
   updateComment: mock(),
 }));
 mock.module("sonner", () => ({ toast: { error: mock() } }));
-mock.module("@/components/music-player/player-hooks", () => ({
-  ...playerHooks,
-  useCurrentAssetId: () => 50,
-  useMusicPlayerStore: () => ({ getProgress: () => 0 }),
-  usePlayerActions: () => ({ playAt: mock(), seek: mock() }),
-}));
+
+function makePlayerStore(): PlayerStore {
+  const snapshot = {
+    current: { asset: { id: 50 } },
+  } as unknown as PlayerSnapshot;
+  return {
+    subscribe: () => () => {},
+    getSnapshot: () => snapshot,
+    getServerSnapshot: () => snapshot,
+    subscribeProgress: () => () => {},
+    getProgress: () => 0,
+    actions: { playAt: mock(), seek: mock() } as unknown as PlayerActions,
+  } as unknown as PlayerStore;
+}
 
 const makeComment = (
   over: Partial<CommentWithReplies> & { id: number }
@@ -61,6 +73,11 @@ const generalComment = makeComment({
   createdAt: "2026-10-01T11:00:00.000Z",
 });
 
+let mockMixComments: CommentWithReplies[] = [mixComment];
+let mockMixLoading = false;
+let mockMixError: { error: string } | null = null;
+const reloadCommentsMock = mock();
+
 mock.module("@/components/track-audio/TrackAudioContext", () => ({
   useTrackAudio: () => ({
     selected: {
@@ -71,8 +88,10 @@ mock.module("@/components/track-audio/TrackAudioContext", () => ({
       lufs: -10,
       asset: { id: 50, name: "v3.wav", assetPath: "a/50.wav" },
     },
-    comments: [mixComment],
-    reloadComments: mock(),
+    comments: mockMixComments,
+    commentsLoading: mockMixLoading,
+    commentsError: mockMixError,
+    reloadComments: reloadCommentsMock,
   }),
 }));
 
@@ -86,22 +105,30 @@ const backend = {
   remove: mock(),
 } as unknown as CommentBackend;
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mockMixComments = [mixComment];
+  mockMixLoading = false;
+  mockMixError = null;
+  reloadCommentsMock.mockClear();
+});
 
 function renderUnified() {
   return render(
     <MotionProvider>
       <PoliciesProvider policies={DEFAULT_POLICIES}>
-        <CommentBackendProvider backend={backend}>
-          <SectionFold>
-            <TrackCommentsSection
-              trackId={10}
-              trackTitle="Nightfall"
-              artists={[]}
-              generalComments={[generalComment]}
-            />
-          </SectionFold>
-        </CommentBackendProvider>
+        <PlayerStoreContext value={makePlayerStore()}>
+          <CommentBackendProvider backend={backend}>
+            <SectionFold>
+              <TrackCommentsSection
+                trackId={10}
+                trackTitle="Nightfall"
+                artists={[]}
+                generalComments={[generalComment]}
+              />
+            </SectionFold>
+          </CommentBackendProvider>
+        </PlayerStoreContext>
       </PoliciesProvider>
     </MotionProvider>
   );
@@ -128,5 +155,37 @@ describe("TrackCommentsSection", () => {
     fireEvent.click(screen.getByRole("tab", { name: /General/ }));
     expect(screen.queryByText("Kick is too hot")).toBeNull();
     expect(screen.getByText("Bridge feels strong")).toBeTruthy();
+  });
+
+  it("keeps General comments visible in the All tab with an inline Retry banner when mix notes fail to load", () => {
+    mockMixComments = [];
+    mockMixError = { error: "Connection reset" };
+    renderUnified();
+
+    // All tab keeps general comments visible and renders inline recovery banner.
+    expect(screen.getByText("Bridge feels strong")).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Failed to load v3 mix notes")).toBeTruthy();
+    expect(screen.getByText("Connection reset")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reloadCommentsMock).toHaveBeenCalledTimes(1);
+
+    // Mix notes tab renders the error banner while keeping the composer visible.
+    fireEvent.click(screen.getByRole("tab", { name: /v3 Mix notes/ }));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Write a comment…")).toBeTruthy();
+  });
+
+  it("renders loading skeletons in the Mix notes tab without flashing empty text", () => {
+    mockMixComments = [];
+    mockMixLoading = true;
+    renderUnified();
+
+    fireEvent.click(screen.getByRole("tab", { name: /v3 Mix notes/ }));
+    expect(
+      screen.getByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
   });
 });

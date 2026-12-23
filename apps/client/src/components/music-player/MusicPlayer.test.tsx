@@ -35,6 +35,8 @@ mock.module("@/components/music-player/now-playing-context", () => ({
 
 const { MiniPlayer } = await import("@/components/music-player/MiniPlayer");
 const { MusicPlayer } = await import("@/components/music-player/MusicPlayer");
+const { SecondaryControls, Transport } =
+  await import("@/components/music-player/PlayerControls");
 const { FloatingSidebarReveal } =
   await import("@/components/sidebar/SidebarReveal");
 const { PlayerStoreContext } =
@@ -54,6 +56,7 @@ function makeStore(
   current: MusicPlayerTrack | null,
   options: {
     speed?: number;
+    shuffle?: boolean;
     bypass?: boolean;
     loadError?: { assetId: number; message: string } | null;
     retry?: ReturnType<typeof mock>;
@@ -61,6 +64,7 @@ function makeStore(
 ): PlayerStore {
   const {
     speed = 1,
+    shuffle = false,
     bypass = false,
     loadError = null,
     retry = mock(),
@@ -71,7 +75,7 @@ function makeStore(
     isPlaying: false,
     duration: 120,
     loadError,
-    prefs: { volume: 1, muted: false, repeat: "off", shuffle: false },
+    prefs: { volume: 1, muted: false, repeat: "off", shuffle },
     volumeControllable: true,
     compare: null,
     analyser: null,
@@ -81,6 +85,7 @@ function makeStore(
       phase: "off",
       fraction: 0,
       reason: null,
+      retryable: false,
       source: "original",
       pinned: false,
       bypass,
@@ -300,5 +305,50 @@ describe("MiniPlayer", () => {
     );
 
     expect(activeListeners.size).toBe(1);
+  });
+});
+
+describe("PlayerControls accessibility", () => {
+  it("hosts Playback speed slider and Reset button inside a non-menu Popover", async () => {
+    const store = makeStore(track, { speed: 1.25 });
+    render(wrap(store, <SecondaryControls.Overflow size="card" />));
+
+    fireEvent.click(screen.getByRole("button", { name: "More controls" }));
+
+    const speedSlider = await screen.findByRole("slider", {
+      name: "Playback speed",
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(speedSlider).toBeTruthy();
+    expect(speedSlider.closest("[role='menu']")).toBeNull();
+
+    const resetButton = screen.getByRole("button", { name: "Reset" });
+    expect(resetButton.closest("[role='menu']")).toBeNull();
+    fireEvent.click(resetButton);
+    expect(store.actions.setSpeed).toHaveBeenCalledWith(1);
+  });
+
+  it("renders a non-color active indicator alongside aria-pressed on full-size Shuffle", () => {
+    const { rerender } = render(
+      wrap(makeStore(track, { shuffle: false }), <Transport size="full" />)
+    );
+
+    const shuffleOff = screen.getByRole("button", { name: "Shuffle" });
+    expect(shuffleOff.getAttribute("aria-pressed")).toBe("false");
+    expect(shuffleOff.hasAttribute("data-active")).toBe(false);
+    expect(
+      shuffleOff.querySelector("[data-slot='active-indicator']")
+    ).toBeNull();
+
+    rerender(
+      wrap(makeStore(track, { shuffle: true }), <Transport size="full" />)
+    );
+
+    const shuffleOn = screen.getByRole("button", { name: "Shuffle" });
+    expect(shuffleOn.getAttribute("aria-pressed")).toBe("true");
+    expect(shuffleOn.getAttribute("data-active")).toBe("true");
+    expect(
+      shuffleOn.querySelector("[data-slot='active-indicator']")
+    ).toBeTruthy();
   });
 });

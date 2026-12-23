@@ -2,7 +2,14 @@
 
 import { patchField, type PatchableEntity } from "@/actions/patch-field";
 import { isActionError } from "@workspace/api/lib/action-result";
-import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+  type KeyboardEvent,
+} from "react";
 
 /**
  * Sentinel a `prepare` returns to save an actual `null`, distinct from the
@@ -43,16 +50,17 @@ export function useInlineEdit({
   prepare = nonEmpty,
 }: InlineEditOptions) {
   const [isEditing, setIsEditing] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [isPending, startTransition] = useTransition();
+  const [optimisticValue, setOptimisticValue] = useOptimistic(value);
   const savingRef = useRef(false);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
 
   const begin = useCallback(() => {
-    setDraft(value);
+    setDraft(optimisticValue);
     setError(null);
     setIsEditing(true);
-  }, [value]);
+  }, [optimisticValue]);
 
   const cancel = useCallback(() => {
     setDraft(value);
@@ -60,48 +68,70 @@ export function useInlineEdit({
     setIsEditing(false);
   }, [value]);
 
-  const submit = useCallback(async () => {
-    if (savingRef.current) return;
-    const prepared = prepare(draft.trim());
-    if (prepared === null) return;
+  const submit = useCallback(() => {
+    if (savingRef.current) return Promise.resolve();
+    const trimmed = draft.trim();
+    if (trimmed === value) {
+      setDraft(value);
+      setError(null);
+      setIsEditing(false);
+      return Promise.resolve();
+    }
+    const prepared = prepare(trimmed);
+    if (prepared === null) return Promise.resolve();
     if (
       typeof prepared === "object" &&
       prepared !== null &&
       "error" in prepared
     ) {
       setError(prepared.error);
-      return;
+      return Promise.resolve();
     }
 
     savingRef.current = true;
-    setIsSaving(true);
-    try {
-      const result = await patchField(
-        entityType,
-        entityId,
-        fieldName,
-        prepared === CLEAR ? null : prepared
-      );
-      if (isActionError(result)) {
-        setError(result.error);
-      } else {
-        setIsEditing(false);
-        setError(null);
-      }
-    } catch {
-      setError("Failed to save");
-    } finally {
-      savingRef.current = false;
-      setIsSaving(false);
-    }
-  }, [draft, prepare, entityType, entityId, fieldName]);
+    setError(null);
+    setIsEditing(false);
+
+    return new Promise<void>((resolve) => {
+      startTransition(async () => {
+        setOptimisticValue(prepared === CLEAR ? "" : trimmed);
+        try {
+          const result = await patchField(
+            entityType,
+            entityId,
+            fieldName,
+            prepared === CLEAR ? null : prepared
+          );
+          if (isActionError(result)) {
+            setError(result.error);
+            setIsEditing(true);
+          }
+        } catch {
+          setError("Failed to save");
+          setIsEditing(true);
+        } finally {
+          savingRef.current = false;
+          resolve();
+        }
+      });
+    });
+  }, [
+    draft,
+    value,
+    prepare,
+    entityType,
+    entityId,
+    fieldName,
+    setOptimisticValue,
+  ]);
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       if (event.key === "Enter") {
         event.preventDefault();
-        submit();
+        void submit();
       } else if (event.key === "Escape") {
+        event.stopPropagation();
         cancel();
       }
     },
@@ -110,7 +140,8 @@ export function useInlineEdit({
 
   return {
     isEditing,
-    isSaving,
+    isSaving: isPending,
+    optimisticValue,
     draft,
     error,
     setDraft,

@@ -24,6 +24,8 @@ import { getTracksPage } from "../../entities/track/queries.js";
 import { seedScale } from "../../test/priority.js";
 import {
   ALL_SEARCH_TYPES,
+  LINKED_LYRICS_SCAN_LIMIT,
+  SEARCH_WORKER_CONCURRENCY,
   searchComments,
   searchProject,
   searchTracks,
@@ -907,5 +909,287 @@ describe("SQL-side limiting and transaction-local similarity threshold", () => {
       sql`show pg_trgm.similarity_threshold`
     );
     expect(Number(Object.values(shown.rows[0]!)[0])).toBe(0.3);
+  });
+});
+
+describe("bounded parallel searchProject and linked lyrics optimization", () => {
+  /** Tracks concurrent active transactions checked out during `fn`. */
+  async function measureTransactionConcurrency<T>(
+    fn: () => Promise<T>
+  ): Promise<{
+    result: T;
+    peakActiveClients: number;
+    setConfigCalls: number;
+  }> {
+    const activeClients = new Set<pg.Client>();
+    let peakActiveClients = 0;
+    let setConfigCalls = 0;
+    const origQuery = pg.Client.prototype.query as (
+      this: pg.Client,
+      ...args: unknown[]
+    ) => unknown;
+
+    const spy = spyOn(pg.Client.prototype, "query" as never).mockImplementation(
+      function (this: pg.Client, ...args: unknown[]) {
+        const text = sqlTextOf(args);
+        if (/^\s*begin\b/i.test(text)) {
+          activeClients.add(this);
+          peakActiveClients = Math.max(peakActiveClients, activeClients.size);
+        }
+        if (/set_config\('pg_trgm\.similarity_threshold'/i.test(text)) {
+          setConfigCalls++;
+        }
+        const ret = origQuery.apply(this, args);
+        if (/^\s*(commit|rollback)\b/i.test(text)) {
+          if (ret && typeof (ret as Promise<unknown>).finally === "function") {
+            return (ret as Promise<unknown>).finally(() => {
+              activeClients.delete(this);
+            });
+          }
+          activeClients.delete(this);
+        }
+        return ret;
+      } as never
+    );
+
+    try {
+      const result = await fn();
+      return { result, peakActiveClients, setConfigCalls };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("dispatches independent searchers concurrently up to the worker bound and matches serial output", async () => {
+    const serial = await searchProject(
+      projectId,
+      "Low Tide",
+      ALL_SEARCH_TYPES,
+      20,
+      1
+    );
+
+    const parallel = await measureTransactionConcurrency(() =>
+      searchProject(projectId, "Low Tide", ALL_SEARCH_TYPES, 20)
+    );
+
+    expect(parallel.peakActiveClients).toBeGreaterThan(1);
+    expect(parallel.peakActiveClients).toBeLessThanOrEqual(
+      SEARCH_WORKER_CONCURRENCY
+    );
+    expect(parallel.setConfigCalls).toBe(SEARCH_WORKER_CONCURRENCY);
+
+    const normalize = (rows: typeof serial) =>
+      rows.map((r) => ({
+        type: r.type,
+        id: r.id,
+        key: r.key,
+        title: r.title,
+        subtitle: r.subtitle,
+        matchedField: r.matchedField,
+        snippet: r.snippet,
+        archived: r.archived,
+      }));
+    expect(normalize(parallel.result)).toEqual(normalize(serial));
+
+    // Custom concurrency bound is respected and oversized requests are clamped.
+    const capped = await measureTransactionConcurrency(() =>
+      searchProject(projectId, "Low Tide", ALL_SEARCH_TYPES, 20, 2)
+    );
+    expect(capped.peakActiveClients).toBeGreaterThan(1);
+    expect(capped.peakActiveClients).toBeLessThanOrEqual(2);
+    expect(capped.setConfigCalls).toBe(2);
+
+    const clamped = await measureTransactionConcurrency(() =>
+      searchProject(projectId, "Low Tide", ALL_SEARCH_TYPES, 20, 99)
+    );
+    expect(clamped.peakActiveClients).toBeLessThanOrEqual(
+      SEARCH_WORKER_CONCURRENCY
+    );
+
+    // Single-type search checks out only one worker transaction.
+    const singleType = await measureTransactionConcurrency(() =>
+      searchProject(projectId, "Low Tide", ["track"], 20)
+    );
+    expect(singleType.peakActiveClients).toBe(1);
+    expect(singleType.setConfigCalls).toBe(1);
+
+    // Pooled connections keep the server default pg_trgm threshold.
+    const shown = await db.execute<{ pg_trgm_similarity_threshold: string }>(
+      sql`show pg_trgm.similarity_threshold`
+    );
+    expect(Number(Object.values(shown.rows[0]!)[0])).toBe(0.3);
+  });
+
+  it("excludes direct matches in SQL, caps linked-note scans by updatedAt DESC, and hydrates via batched LEFT JOIN LATERAL", async () => {
+    const unique = `lyrics-opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const [tempProject] = await db
+      .insert(projects)
+      .values({ name: `Lyrics Opt ${unique}` })
+      .returning({ id: projects.id });
+    const tempProjectId = tempProject!.id;
+
+    try {
+      const tempPriorityId = await seedScale(tempProjectId);
+      const token = "celestialquartz";
+      const baseTime = Date.now() - 1000 * 60 * 60 * 24 * 10;
+
+      // 1 direct-match track (title matches token) that also has a linked note.
+      const [directTrack] = await db
+        .insert(tracks)
+        .values({
+          title: `Direct ${token}`,
+          artists: [],
+          projectId: tempProjectId,
+          priorityId: tempPriorityId,
+          updatedAt: new Date(baseTime + 100_000_000),
+        })
+        .returning({ id: tracks.id });
+
+      // Old matching tracks outside the LINKED_LYRICS_SCAN_LIMIT window.
+      const oldTracks = await db
+        .insert(tracks)
+        .values(
+          Array.from({ length: 5 }, (_, i) => ({
+            title: `Old Lyric Track ${i}`,
+            artists: [] as string[],
+            projectId: tempProjectId,
+            priorityId: tempPriorityId,
+            updatedAt: new Date(baseTime + i * 1000),
+          }))
+        )
+        .returning({ id: tracks.id });
+
+      // Filler tracks with newer updatedAt than oldTracks.
+      const fillerCount = LINKED_LYRICS_SCAN_LIMIT - 2;
+      const fillerTracks = await db
+        .insert(tracks)
+        .values(
+          Array.from({ length: fillerCount }, (_, i) => ({
+            title: `Filler Track ${i}`,
+            artists: [] as string[],
+            projectId: tempProjectId,
+            priorityId: tempPriorityId,
+            updatedAt: new Date(baseTime + 1_000_000 + i * 1000),
+          }))
+        )
+        .returning({ id: tracks.id });
+
+      // 2 newest matching tracks inside the scan window.
+      const [recentA, recentB] = await db
+        .insert(tracks)
+        .values([
+          {
+            title: "Recent Lyric Alpha",
+            artists: ["Nova"],
+            projectId: tempProjectId,
+            priorityId: tempPriorityId,
+            updatedAt: new Date(baseTime + 50_000_000),
+          },
+          {
+            title: "Recent Lyric Beta",
+            artists: [],
+            projectId: tempProjectId,
+            priorityId: tempPriorityId,
+            updatedAt: new Date(baseTime + 50_001_000),
+          },
+        ])
+        .returning({ id: tracks.id });
+
+      // Attach collection + main session to recentA to verify LATERAL hydration.
+      const [col] = await db
+        .insert(collections)
+        .values({
+          title: "Quartz EP",
+          projectId: tempProjectId,
+          priorityId: tempPriorityId,
+        })
+        .returning({ id: collections.id });
+      await db.insert(collectionTracks).values({
+        collectionId: col!.id,
+        trackId: recentA!.id,
+      });
+      await db.insert(sessions).values({
+        name: "Quartz Main Session",
+        daw: "ableton",
+        tempo: "118",
+        rootNote: "D",
+        scale: "Major",
+        main: true,
+        trackId: recentA!.id,
+        projectId: tempProjectId,
+        priorityId: tempPriorityId,
+      });
+
+      const scope = scopeFor(authorUserId, tempProjectId);
+      const makeNoteRow = (trackId: number, preview: string) => {
+        const { dataKey, envelope } = newEnvelope(notesMasterKeys, scope);
+        return {
+          authorId: authorUserId,
+          trackId,
+          keyScope: envelope.keyScope,
+          keyVersion: envelope.keyVersion,
+          wrappedKey: envelope.wrappedKey,
+          summary: sealJson(dataKey, { title: "Verse", preview }),
+          body: sealJson(dataKey, []),
+        };
+      };
+
+      await db
+        .insert(notes)
+        .values([
+          makeNoteRow(directTrack!.id, `direct note with ${token}`),
+          ...oldTracks.map((t) => makeNoteRow(t.id, `old lyrics ${token}`)),
+          ...fillerTracks.map((t) =>
+            makeNoteRow(t.id, "ordinary chorus lines")
+          ),
+          makeNoteRow(recentA!.id, `shimmering ${token} skyline`),
+          makeNoteRow(recentB!.id, `echoes of ${token} midnight`),
+        ]);
+
+      const querySpy = spyOn(pg.Client.prototype, "query");
+      querySpy.mockClear();
+
+      const hits = await searchTracks(tempProjectId, token, 20);
+
+      const calls = querySpy.mock.calls.map((call, idx) => ({
+        sql: sqlTextOf(call),
+        resultPromise: querySpy.mock.results[idx]?.value as Promise<{
+          rows: unknown[];
+        }>,
+      }));
+      querySpy.mockRestore();
+
+      const noteScan = calls.find((c) => /from "notes"/i.test(c.sql));
+      expect(noteScan).toBeDefined();
+      expect(noteScan!.sql).toMatch(/"tracks"\."id" not in/i);
+      expect(noteScan!.sql).toMatch(/order by "tracks"\."updated_at" desc/i);
+      expect(noteScan!.sql).toMatch(/\blimit\b/i);
+      const noteScanResult = await noteScan!.resultPromise;
+      expect(noteScanResult.rows.length).toBeLessThanOrEqual(
+        LINKED_LYRICS_SCAN_LIMIT
+      );
+
+      const lateralHydrations = calls.filter(
+        (c) => /left join lateral/i.test(c.sql) && /from "tracks"/i.test(c.sql)
+      );
+      expect(lateralHydrations.length).toBe(1);
+
+      expect(hits.map((h) => h.id)).toContain(directTrack!.id);
+      expect(hits.filter((h) => h.id === directTrack!.id).length).toBe(1);
+
+      const hitA = hits.find((h) => h.id === recentA!.id);
+      const hitB = hits.find((h) => h.id === recentB!.id);
+      expect(hitA?.matchedField).toBe("lyrics");
+      expect(hitA?.parentTitle).toBe("Quartz EP");
+      expect(hitA?.bpm).toBe("118");
+      expect(hitA?.musicalKey).toBe("D Major");
+      expect(hitB?.matchedField).toBe("lyrics");
+
+      const oldIds = new Set(oldTracks.map((t) => t.id));
+      expect(hits.some((h) => oldIds.has(h.id))).toBe(false);
+    } finally {
+      await db.delete(projects).where(eq(projects.id, tempProjectId));
+    }
   });
 });
