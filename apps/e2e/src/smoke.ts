@@ -9,6 +9,7 @@
  * Uses Bun's built-ins only, so a runner with nothing but Bun can run it
  * against pulled images.
  */
+import { expectStatus as expectHttpStatus, Session } from "./http-harness";
 import { toneWav } from "./wav";
 
 const baseUrl = (process.env.E2E_BASE_URL ?? "https://localhost").replace(
@@ -26,58 +27,17 @@ const stamp = Date.now();
 
 const ca = caFile ? await Bun.file(caFile).text() : undefined;
 
-/** A signed-in caller's cookies, as the browser would resend them. */
-class Session {
-  private cookies = new Map<string, string>();
-
-  async request(path: string, init: RequestInit = {}): Promise<Response> {
-    const headers = new Headers(init.headers);
-    headers.set("Origin", origin);
-    if (this.cookies.size > 0) {
-      headers.set(
-        "Cookie",
-        [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ")
-      );
-    }
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      headers,
-      ...(ca ? { tls: { ca } } : {}),
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      const [pair = ""] = cookie.split(";");
-      const at = pair.indexOf("=");
-      if (at > 0) this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
-    }
-    return response;
-  }
-
-  json(path: string, method: string, body: unknown): Promise<Response> {
-    return this.request(path, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  }
-}
-
 class StepFailure extends Error {}
 
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) throw new StepFailure(message);
 }
 
-async function expectStatus(
-  response: Response,
-  status: number
-): Promise<Response> {
-  if (response.status !== status) {
-    const body = await response.text();
-    throw new StepFailure(
-      `${response.url} answered ${response.status}, expected ${status}: ${body.slice(0, 300)}`
-    );
-  }
-  return response;
+function expectStatus(response: Response, status: number): Promise<Response> {
+  return expectHttpStatus(response, status, {
+    maxBodyLength: 300,
+    createError: (message) => new StepFailure(message),
+  });
 }
 
 async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
@@ -92,7 +52,7 @@ async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-const owner = new Session();
+const owner = new Session(baseUrl, { ca, origin });
 
 await step("first sign-up makes the instance admin", async () => {
   await expectStatus(
@@ -113,11 +73,15 @@ await step("first sign-up makes the instance admin", async () => {
 });
 
 await step("second sign-up is refused", async () => {
-  const response = await new Session().json("/api/auth/sign-up/email", "POST", {
-    name: "Smoke Second",
-    email: `second-${stamp}@example.com`,
-    password,
-  });
+  const response = await new Session(baseUrl, { ca, origin }).json(
+    "/api/auth/sign-up/email",
+    "POST",
+    {
+      name: "Smoke Second",
+      email: `second-${stamp}@example.com`,
+      password,
+    }
+  );
   // The registration gate's own refusal, not a rate limit or the CSRF check,
   // which would also answer 4xx.
   await expectStatus(response, 403);
@@ -224,7 +188,7 @@ await step("the audio is served back under /media", async () => {
 
 await step("health reports a version", async () => {
   const response = await expectStatus(
-    await new Session().request("/api/health"),
+    await new Session(baseUrl, { ca, origin }).request("/api/health"),
     200
   );
   const { version } = (await response.json()) as { version: unknown };

@@ -1,7 +1,9 @@
 "use client";
 
 import CommentCompose from "@/components/comments/CommentCompose";
-import CommentList from "@/components/comments/CommentList";
+import CommentList, {
+  CommentErrorBanner,
+} from "@/components/comments/CommentList";
 import { usePinnedPlayhead } from "@/components/comments/use-pinned-playhead";
 import { trackAudioToPlayable } from "@/components/music-player/play-track";
 import {
@@ -46,7 +48,13 @@ export function TrackCommentsSection({
   artists: string[];
   generalComments: CommentWithReplies[] | ActionError;
 }) {
-  const { selected, comments: mixComments, reloadComments } = useTrackAudio();
+  const {
+    selected,
+    comments: mixComments,
+    commentsLoading,
+    commentsError,
+    reloadComments,
+  } = useTrackAudio();
   const { playAt, seek } = usePlayerActions();
   const currentAssetId = useCurrentAssetId();
 
@@ -59,6 +67,7 @@ export function TrackCommentsSection({
     composePosition,
     capturePosition,
     togglePinned: handleTogglePinned,
+    pinNow,
   } = usePinnedPlayhead(selectedId, isLoaded);
 
   const playable = useMemo(
@@ -123,13 +132,23 @@ export function TrackCommentsSection({
     );
   }
 
+  const generalError = isActionError(generalComments);
+  const mixPending = Boolean(commentsLoading);
+  const mixFailed = commentsError != null;
+  const mixErrorLabel = `Failed to load v${selected.version} mix notes`;
+
   const totalCount = generalList.length + mixComments.length;
-  const empty = !isActionError(generalComments) && totalCount === 0;
+  const showMixCount = !mixPending && !mixFailed;
+  const showAllCount = !generalError && showMixCount;
+  const empty = !generalError && !mixPending && !mixFailed && totalCount === 0;
 
   return (
     <EmptySection label={"COMMENTS"} empty={empty} add={"Comment"}>
       <section>
-        <SectionHead count={totalCount} prominence={"primary"}>
+        <SectionHead
+          count={showAllCount ? totalCount : undefined}
+          prominence={"primary"}
+        >
           COMMENTS
         </SectionHead>
         <Tabs value={tab} onValueChange={(next) => setTab(next as CommentTab)}>
@@ -139,25 +158,38 @@ export function TrackCommentsSection({
           >
             <TabsTrigger value="all">
               <span>All</span>
-              <TabCount count={totalCount} />
+              {showAllCount && <TabCount count={totalCount} />}
             </TabsTrigger>
             <TabsTrigger value="mix">
               <span>v{selected.version} Mix notes</span>
-              <TabCount count={mixComments.length} />
+              {showMixCount && <TabCount count={mixComments.length} />}
             </TabsTrigger>
             <TabsTrigger value="general">
               <span>General</span>
-              <TabCount count={generalList.length} />
+              {!generalError && <TabCount count={generalList.length} />}
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="all">
             <Arrive>
-              <CommentList
-                comments={allComments}
-                onSeek={handleSeek}
-                onChange={reloadComments}
-              />
+              {mixFailed && (
+                <CommentErrorBanner
+                  error={commentsError}
+                  label={mixErrorLabel}
+                  onRetry={reloadComments}
+                  className="mb-4"
+                />
+              )}
+              {generalError ? (
+                <CommentList comments={generalComments} />
+              ) : mixFailed && generalList.length === 0 ? null : (
+                <CommentList
+                  comments={mixFailed ? generalList : allComments}
+                  loading={mixPending && generalList.length === 0}
+                  onSeek={handleSeek}
+                  onChange={reloadComments}
+                />
+              )}
             </Arrive>
             <CommentCompose entityType="track" entityId={trackId} />
           </TabsContent>
@@ -165,7 +197,10 @@ export function TrackCommentsSection({
           <TabsContent value="mix">
             <Arrive>
               <CommentList
-                comments={mixComments}
+                comments={commentsError ?? mixComments}
+                loading={mixPending}
+                onRetry={reloadComments}
+                errorLabel={mixErrorLabel}
                 onSeek={handleSeek}
                 onChange={reloadComments}
               />
@@ -176,6 +211,7 @@ export function TrackCommentsSection({
               positionMs={pinned ? composePosition : null}
               onTogglePinned={isLoaded ? handleTogglePinned : undefined}
               onComposeStart={isLoaded && pinned ? capturePosition : undefined}
+              onStampNow={isLoaded ? pinNow : undefined}
               onPosted={reloadComments}
             />
           </TabsContent>

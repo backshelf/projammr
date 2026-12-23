@@ -27,6 +27,13 @@ describe("ContextMenu", () => {
       { wrapper: MotionProvider }
     );
 
+    const trigger = document.querySelector<HTMLElement>(
+      '[data-slot="context-menu-trigger"]'
+    )!;
+    const triggerClasses = trigger.className.split(/\s+/);
+    expect(triggerClasses).not.toContain("select-none");
+    expect(triggerClasses).toContain("coarse:select-none");
+
     const popup = document.querySelector<HTMLElement>(
       '[data-slot="context-menu-content"]'
     )!;
