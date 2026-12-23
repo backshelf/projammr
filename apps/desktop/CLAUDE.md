@@ -39,7 +39,7 @@ cargo test --manifest-path src-tauri/Cargo.toml   # macOS only
   setting rows, the shortcut recorder, the folder list and the list of remembered decisions;
   `src/accelerator.ts` — the recorder's press to the accelerator string the app registers.
 - `src/update-offer.tsx` — the menu's "Update to <version>" and "Updating…" (`UpdateItem`), reading `Snapshot.update`
-  through `UpdateProvider`, which the panel wraps the screen in.
+  through `UpdateContext`, which the panel wraps the screen in.
 - `src/backfill/` — the backfill window (`backfill.html` loads `main.tsx`): `window.tsx` shows the step the view names
   (`find`, `check`, `run`, `done`) in one `frame.tsx`; `folder-list.tsx` is the folder listbox, `picker.tsx` the
   combobox, `keys.ts` the window's keys, `model.ts` its pure copy. It reads `BackfillView` from `src/backfill-ipc.ts`
