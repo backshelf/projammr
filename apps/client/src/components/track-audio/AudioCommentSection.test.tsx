@@ -17,8 +17,13 @@ mock.module("sonner", () => ({ toast: { error: mock() } }));
 const LOADED_ASSET = 9;
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: () => LOADED_ASSET,
-  useMusicPlayerStore: () => ({ getProgress: () => 0 }),
+  useMusicPlayerStore: () => ({
+    getProgress: () => 0,
+    subscribeProgress: () => () => {},
+  }),
   usePlayerActions: () => ({ seek: mock() }),
+  useProgressFrames: () => {},
+  writeText: () => {},
   // The compose scope's push (`commands/provider.tsx`) imports these three at
   // module load; unused here, but the named import fails without them.
   useCurrentTrack: () => null,

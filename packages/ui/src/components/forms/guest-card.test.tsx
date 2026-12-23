@@ -5,7 +5,13 @@ import {
 } from "@workspace/ui/components/forms/guest-card";
 import { LoginForm } from "@workspace/ui/components/forms/login-card";
 import { RegisterForm } from "@workspace/ui/components/forms/register-card";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
 afterEach(cleanup);
@@ -39,10 +45,68 @@ describe("GuestForm and auth form error handling", () => {
     fireEvent.change(screen.getByLabelText("Your name"), {
       target: { value: "Ada" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Continue as guest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start commenting" }));
 
     expect(await screen.findByText("Name update rejected")).not.toBeNull();
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("supports inline layout, plain-language fallback errors, and succeeds cleanly", async () => {
+    const onSuccess = mock(() => {});
+    const failingClient = {
+      signIn: {
+        anonymous: mock(async () => ({ data: null, error: {} })),
+      },
+      updateUser: mock(async () => ({ data: null, error: null })),
+    } as unknown as GuestFormProps["authClient"];
+
+    render(
+      <GuestForm
+        layout="inline"
+        onSuccess={onSuccess}
+        authClient={failingClient}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Your name"), {
+      target: { value: "Ada" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start commenting" }));
+
+    expect(
+      await screen.findByText("Could not save your name. Please try again.")
+    ).not.toBeNull();
+    expect(onSuccess).not.toHaveBeenCalled();
+    cleanup();
+
+    const updateUser = mock(async () => ({
+      data: { status: true },
+      error: null,
+    }));
+    const okClient = {
+      signIn: {
+        anonymous: mock(async () => ({ data: { token: "tok" }, error: null })),
+      },
+      updateUser,
+    } as unknown as GuestFormProps["authClient"];
+
+    render(
+      <GuestForm layout="inline" onSuccess={onSuccess} authClient={okClient} />
+    );
+
+    fireEvent.change(screen.getByLabelText("Your name"), {
+      target: { value: "  Ada  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start commenting" }));
+
+    await waitFor(() => {
+      expect(updateUser).toHaveBeenCalledWith({ name: "Ada" });
+      expect(onSuccess).toHaveBeenCalledWith({
+        token: "tok",
+        email: "",
+        password: "",
+      });
+    });
   });
 
   it("catches thrown network errors across GuestForm, LoginForm, and RegisterForm", async () => {
@@ -59,7 +123,7 @@ describe("GuestForm and auth form error handling", () => {
     fireEvent.change(screen.getByLabelText("Your name"), {
       target: { value: "Ada" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Continue as guest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start commenting" }));
     expect(await screen.findByText("Network offline")).not.toBeNull();
     cleanup();
 
