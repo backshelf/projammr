@@ -682,4 +682,315 @@ describe("BoardView", () => {
     expect(fetchColumn).not.toHaveBeenCalledWith(1, 3);
     expect(screen.queryByText("Couldn't load more rows")).toBeNull();
   });
+
+  it("scopes scroll snapping to mobile, omits content-visibility:auto on columns, and adapts whole-card drag to pointer type", async () => {
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 1) {
+        return { rows: [{ id: 20, title: "Idea Track" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const { container, unmount } = render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Idea Track");
+
+    const scroller = container.querySelector(".overflow-x-auto.pb-4");
+    expect(scroller?.className).toContain("md:snap-none");
+
+    for (const panel of screen.getAllByRole("tabpanel")) {
+      expect(panel.className).not.toContain("content-visibility");
+    }
+
+    const card = screen.getByRole("article", { name: "Idea Track" });
+    expect(card.className).toContain("cursor-grab");
+    expect(card.style.transform).toBe("");
+
+    unmount();
+
+    // On coarse pointers, whole-card drag listeners stay off the card body
+    // while the grip handle retains touch-action: none.
+    stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: coarse)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+
+    render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({ id: row.id, title: row.title })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Idea Track");
+    const coarseCard = screen.getByRole("article", { name: "Idea Track" });
+    expect(coarseCard.className).not.toContain("cursor-grab");
+    expect(
+      screen.getByRole("button", { name: "Drag Idea Track" }).style.touchAction
+    ).toBe("none");
+  });
+
+  it("supports roving tabindex, arrow/hjkl navigation, Enter/o peek, and yields to peek panel and dropdown menus", async () => {
+    const { CommandRegistry } = await import("@/components/commands/provider");
+    const { BOARD_COMMANDS } = await import("@/components/commands/board");
+    const { PEEK_COMMANDS } = await import("@/components/commands/peek");
+
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 1) {
+        return {
+          rows: [
+            { id: 11, title: "Idea One" },
+            { id: 12, title: "Idea Two" },
+          ],
+          rowCount: 2,
+        };
+      }
+      if (statusId === 2) {
+        return {
+          rows: [{ id: 21, title: "Mixing One" }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    render(
+      <CommandRegistry
+        commands={[...BOARD_COMMANDS, ...PEEK_COMMANDS]}
+        context={{} as never}
+      >
+        <MotionProvider>
+          <BoardView<Row>
+            statuses={STATUSES}
+            fetchColumn={fetchColumn}
+            toCard={(row) => ({ id: row.id, title: row.title })}
+            toPeekRow={(row) => ({ id: row.id, title: row.title })}
+            href={(row) => `/project/1/track/${row.id}`}
+            onMoveCard={mock(async () => true)}
+            entityLabel="track"
+          />
+        </MotionProvider>
+      </CommandRegistry>
+    );
+
+    await screen.findByText("Mixing One");
+
+    const ideaOne = screen.getByRole("article", { name: "Idea One" });
+    const ideaTwo = screen.getByRole("article", { name: "Idea Two" });
+    const mixingOne = screen.getByRole("article", { name: "Mixing One" });
+
+    // Single tab stop across all desktop cards; internal buttons are -1.
+    expect(ideaOne.tabIndex).toBe(0);
+    expect(ideaTwo.tabIndex).toBe(-1);
+    expect(mixingOne.tabIndex).toBe(-1);
+    expect(screen.getByRole("button", { name: "Drag Idea One" }).tabIndex).toBe(
+      -1
+    );
+    expect(
+      screen.getByRole("button", { name: "Actions for Idea One" }).tabIndex
+    ).toBe(-1);
+
+    const pressOnActive = (key: string, shiftKey = false) => {
+      const target = document.activeElement ?? window;
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key, shiftKey, bubbles: true })
+      );
+    };
+
+    await act(async () => {
+      ideaOne.focus();
+    });
+    expect(document.activeElement).toBe(ideaOne);
+
+    // Down / up with ArrowDown, k, j
+    await act(async () => {
+      pressOnActive("ArrowDown");
+    });
+    expect(document.activeElement).toBe(ideaTwo);
+    expect(ideaTwo.tabIndex).toBe(0);
+    expect(ideaOne.tabIndex).toBe(-1);
+
+    await act(async () => {
+      pressOnActive("k");
+    });
+    expect(document.activeElement).toBe(ideaOne);
+
+    await act(async () => {
+      pressOnActive("j");
+    });
+    expect(document.activeElement).toBe(ideaTwo);
+
+    // Right / left with l and ArrowLeft (clamps row index in shorter column)
+    await act(async () => {
+      pressOnActive("l");
+    });
+    expect(document.activeElement).toBe(mixingOne);
+
+    await act(async () => {
+      pressOnActive("h");
+    });
+    expect(document.activeElement).toBe(ideaOne);
+
+    // Dropdown menu yields BOARD_SCOPE so arrow keys don't move board focus.
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Idea One" })
+      );
+    });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    });
+    expect(ideaOne.tabIndex).toBe(0);
+    // Close dropdown menu by clicking trigger again.
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actions for Idea One" })
+      );
+    });
+
+    // Enter opens PeekPanel for the focused card, and BOARD_SCOPE yields to PEEK_SCOPE.
+    await act(async () => {
+      ideaOne.focus();
+    });
+    await act(async () => {
+      pressOnActive("Enter");
+    });
+    expect(screen.getByRole("link", { name: "Open full page" })).toBeTruthy();
+
+    // While PeekPanel is open, ArrowRight steps the peek panel to Idea Two.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    });
+    expect(
+      screen.getByRole("link", { name: "Open full page" }).getAttribute("href")
+    ).toBe("/project/1/track/12");
+
+    // Closing PeekPanel restores BOARD_SCOPE so `o` opens PeekPanel again.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    });
+    await act(async () => {
+      ideaTwo.focus();
+    });
+    await act(async () => {
+      pressOnActive("o");
+    });
+    expect(
+      screen.getByRole("link", { name: "Open full page" }).getAttribute("href")
+    ).toBe("/project/1/track/12");
+  });
+
+  it("moves focused cards with Shift+ArrowRight/Left, respects canEdit, and preserves focus on success and rollback", async () => {
+    const { CommandRegistry } = await import("@/components/commands/provider");
+    const { BOARD_COMMANDS } = await import("@/components/commands/board");
+
+    let shouldSucceed = true;
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 1) {
+        return { rows: [{ id: 20, title: "Idea Track" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const onMoveCard = mock(async () => shouldSucceed);
+
+    const view = render(
+      <CommandRegistry commands={BOARD_COMMANDS} context={{} as never}>
+        <MotionProvider>
+          <BoardView<Row>
+            statuses={STATUSES}
+            fetchColumn={fetchColumn}
+            toCard={(row) => ({ id: row.id, title: row.title })}
+            toPeekRow={(row) => ({ id: row.id, title: row.title })}
+            href={(row) => `/project/1/track/${row.id}`}
+            onMoveCard={onMoveCard}
+            entityLabel="track"
+          />
+        </MotionProvider>
+      </CommandRegistry>
+    );
+
+    await screen.findByText("Idea Track");
+
+    const pressOnActive = (key: string, shiftKey = false) => {
+      const target = document.activeElement ?? window;
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key, shiftKey, bubbles: true })
+      );
+    };
+
+    const card = screen.getByRole("article", { name: "Idea Track" });
+    await act(async () => {
+      card.focus();
+    });
+
+    // Cannot move left into synthetic "No status" column.
+    await act(async () => {
+      pressOnActive("ArrowLeft", true);
+    });
+    expect(onMoveCard).not.toHaveBeenCalled();
+
+    // Shift+ArrowRight moves Idea Track -> Mixing and keeps focus on the card.
+    await act(async () => {
+      pressOnActive("ArrowRight", true);
+    });
+    expect(onMoveCard).toHaveBeenCalledWith(20, 2);
+    const movedCard = screen.getByRole("article", { name: "Idea Track" });
+    expect(document.activeElement).toBe(movedCard);
+
+    // Failed Shift+ArrowLeft rolls back to Idea and keeps focus on the card.
+    shouldSucceed = false;
+    await act(async () => {
+      pressOnActive("ArrowLeft", true);
+    });
+    expect(onMoveCard).toHaveBeenCalledWith(20, 1);
+    const rolledBackCard = screen.getByRole("article", { name: "Idea Track" });
+    expect(document.activeElement).toBe(rolledBackCard);
+
+    // When canEdit is false, Shift+ArrowLeft/Right do nothing.
+    onMoveCard.mockClear();
+    view.rerender(
+      <CommandRegistry commands={BOARD_COMMANDS} context={{} as never}>
+        <MotionProvider>
+          <BoardView<Row>
+            statuses={STATUSES}
+            fetchColumn={fetchColumn}
+            toCard={(row) => ({ id: row.id, title: row.title })}
+            toPeekRow={(row) => ({ id: row.id, title: row.title })}
+            href={(row) => `/project/1/track/${row.id}`}
+            onMoveCard={onMoveCard}
+            entityLabel="track"
+            canEdit={false}
+          />
+        </MotionProvider>
+      </CommandRegistry>
+    );
+    await act(async () => {
+      screen.getByRole("article", { name: "Idea Track" }).focus();
+    });
+    await act(async () => {
+      pressOnActive("ArrowLeft", true);
+      pressOnActive("ArrowRight", true);
+    });
+    expect(onMoveCard).not.toHaveBeenCalled();
+  });
 });
