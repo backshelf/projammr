@@ -39,8 +39,47 @@ export const saveMetaSchema = sessionSchema
     blobDigests: z.record(z.string(), z.string()).optional(),
   });
 
+const diffChipKindSchema = z.enum([
+  "first",
+  "tempo",
+  "timeSignature",
+  "key",
+  "tracks",
+  "rename",
+  "devices",
+  "clips",
+  "scenes",
+  "samples",
+  "dawVersion",
+]);
+
+export const diffChipSchema = z.object({
+  kind: diffChipKindSchema,
+  label: z.string(),
+  sign: z.enum(["add", "remove"]).optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+});
+
 export const saveSchema = createSelectSchema(saves).extend({
   meta: saveMetaSchema.nullable(),
+});
+
+/**
+ * A save row as history list endpoints return it: omits the full `meta` JSONB
+ * blob unless `includeMeta` is requested, and carries server-computed summary
+ * diff chips plus baseline save id.
+ */
+export const historySaveSchema = saveSchema.extend({
+  meta: saveMetaSchema.nullable().optional(),
+  /** Whether the save has recorded DAW metadata on the server. */
+  hasMeta: z.boolean().optional(),
+  /** DAW version string extracted from `meta`, when present. */
+  dawVersion: z.string().nullable().optional(),
+  /** Immediate preceding save id on the same branch; null for the first save. */
+  previousId: z.number().int().nullable().optional(),
+  /** Summary diff chips against the preceding save on the same branch. */
+  chips: z.array(diffChipSchema).optional(),
 });
 
 /**

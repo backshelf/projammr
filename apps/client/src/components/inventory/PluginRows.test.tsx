@@ -216,4 +216,21 @@ describe("PluginRows", () => {
       "Invented Set A"
     );
   });
+
+  test("stacks set and track counts below full-width plugin names on phones", () => {
+    renderPage();
+    const row = rowLinks().find((link) =>
+      link.textContent?.includes("Wobbleforge")
+    )!;
+    expect(row.className).toContain("phone:flex-col");
+    expect(row.className).toContain("phone:items-stretch");
+
+    const setsCount = screen.getAllByText("2 sets")[0]!;
+    const tracksCount = screen.getAllByText("3 tracks")[0]!;
+    expect(setsCount.className).toContain("phone:w-auto");
+    expect(setsCount.className).toContain("phone:text-left");
+    expect(tracksCount.className).toContain("phone:w-auto");
+    expect(tracksCount.className).toContain("phone:text-left");
+    expect(setsCount.parentElement?.className).toContain("phone:flex");
+  });
 });

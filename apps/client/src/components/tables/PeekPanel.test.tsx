@@ -237,4 +237,28 @@ describe("PeekPanel play and statusEdit", () => {
       "env(safe-area-inset-top)"
     );
   });
+
+  it("reflows the metadata grid to two columns with tightened padding and full-width spans on phones", () => {
+    setup(undefined, {
+      id: 1,
+      title: "Blue Hour",
+      fields: [
+        { id: "bpm", label: "BPM", value: "124", mono: true },
+        { id: "key", label: "Key", value: "F minor" },
+        { id: "notes", label: "Summary", value: "Full-width field", span: 3 },
+      ],
+    });
+
+    const bpmCell = screen.getByText("124").closest("div.min-w-0")!;
+    const grid = bpmCell.parentElement!;
+    expect(grid.className).toContain("grid-cols-3");
+    expect(grid.className).toContain("phone:grid-cols-2");
+    expect(grid.className).toContain("phone:px-4");
+
+    const fullSpanCell = screen
+      .getByText("Full-width field")
+      .closest("div.min-w-0")!;
+    expect(fullSpanCell.className).toContain("col-span-3");
+    expect(fullSpanCell.className).toContain("phone:col-span-2");
+  });
 });

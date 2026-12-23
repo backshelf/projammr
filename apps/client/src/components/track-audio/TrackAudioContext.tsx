@@ -2,6 +2,7 @@
 
 import { useCommentThread } from "@/components/track-audio/AudioCommentSection";
 import type {
+  ActionError,
   CommentWithReplies,
   TrackAudioWithAsset,
 } from "@workspace/api/api";
@@ -24,6 +25,8 @@ type TrackAudioContextValue = {
   selectedAudioId: number;
   setSelectedAudioId: (id: number) => void;
   comments: CommentWithReplies[];
+  commentsLoading: boolean;
+  commentsError: ActionError | null;
   reloadComments: () => void;
   commentMarks: CommentMark[];
   registerScrollTarget: (id: number, node: HTMLDivElement | null) => void;
@@ -109,6 +112,8 @@ export function TrackAudioProvider({
 
   const {
     comments,
+    loading: commentsLoading,
+    error: commentsError,
     reload: reloadComments,
     commentMarks,
     registerScrollTarget,
@@ -140,6 +145,8 @@ export function TrackAudioProvider({
       selectedAudioId,
       setSelectedAudioId,
       comments,
+      commentsLoading,
+      commentsError,
       reloadComments,
       commentMarks,
       registerScrollTarget,
@@ -153,6 +160,8 @@ export function TrackAudioProvider({
       selected,
       selectedAudioId,
       comments,
+      commentsLoading,
+      commentsError,
       reloadComments,
       commentMarks,
       registerScrollTarget,

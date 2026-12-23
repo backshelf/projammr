@@ -4,6 +4,7 @@ import { ArrowDown, ArrowsUpDown, ArrowUp } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
 import { Button } from "@workspace/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
+import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import {
   PINNED_CELL,
   Table,
@@ -13,13 +14,193 @@ import {
   TableRow,
 } from "@workspace/ui/components/table";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
+import { dataTableDefaultColumn } from "@workspace/ui/lib/table-config";
 import { cn } from "@workspace/ui/lib/utils";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type TouchEvent as ReactTouchEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
+import { columnLabel } from "../column-label";
 import { useDataTable } from "../data-table-context";
+import { useTableAtom } from "../data-table-hook";
 import { isLeadingColumnId } from "../leading-columns";
 import { Draft } from "./Draft";
 import { GridSections } from "./GridSections";
+
+const RESIZE_STEP_PX = 16;
+const RESIZE_LARGE_STEP_PX = 48;
+
+type ResizableHeader = {
+  getSize: () => number;
+  getResizeHandler: () => (event: unknown) => void;
+  column: {
+    id: string;
+    columnDef: {
+      header?: unknown;
+      minSize?: number;
+      maxSize?: number;
+    };
+    getIsResizing: () => boolean;
+  };
+};
+
+/**
+ * Keyboard- and single-pointer-operable column resize handle. Preserves pointer
+ * drag via `header.getResizeHandler()`, adds Arrow/Shift+Arrow/Home/End sizing
+ * on the focusable separator, and opens a compact Narrow/Widen/Reset popover on
+ * click, Enter, or Space.
+ */
+function ColumnResizeHandle({
+  header,
+  isCustomSized,
+  onSetSize,
+  onResetSize,
+}: {
+  header: ResizableHeader;
+  isCustomSized: boolean;
+  onSetSize: (width: number) => void;
+  onResetSize: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const separatorRef = useRef<HTMLSpanElement>(null);
+  const sizeOnDownRef = useRef<number | null>(null);
+
+  const label = columnLabel(header.column);
+  const minSize =
+    header.column.columnDef.minSize ?? dataTableDefaultColumn.minSize;
+  const maxSize =
+    header.column.columnDef.maxSize ?? dataTableDefaultColumn.maxSize;
+  const currentSize = Math.round(header.getSize());
+  const clampSize = (size: number) =>
+    Math.min(maxSize, Math.max(minSize, size));
+  const resizeHandler = header.getResizeHandler();
+
+  const handlePointerStart = (
+    event: ReactMouseEvent<HTMLSpanElement> | ReactTouchEvent<HTMLSpanElement>
+  ) => {
+    sizeOnDownRef.current = header.getSize();
+    resizeHandler(event);
+  };
+
+  const handleClick = (event: ReactMouseEvent<HTMLSpanElement>) => {
+    event.stopPropagation();
+    const downSize = sizeOnDownRef.current;
+    sizeOnDownRef.current = null;
+    if (downSize !== null && downSize !== header.getSize()) return;
+    setOpen((prev) => !prev);
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLSpanElement>) => {
+    const step = event.shiftKey ? RESIZE_LARGE_STEP_PX : RESIZE_STEP_PX;
+    switch (event.key) {
+      case "ArrowLeft":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(clampSize(currentSize - step));
+        return;
+      case "ArrowRight":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(clampSize(currentSize + step));
+        return;
+      case "Home":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(minSize);
+        return;
+      case "End":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(maxSize);
+        return;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(true);
+        return;
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <span
+        ref={separatorRef}
+        role="separator"
+        tabIndex={0}
+        aria-orientation="vertical"
+        aria-label={`Resize ${label} column`}
+        aria-valuenow={currentSize}
+        aria-valuemin={minSize}
+        aria-valuemax={maxSize}
+        aria-valuetext={`${currentSize} pixels`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onMouseDown={handlePointerStart}
+        onTouchStart={handlePointerStart}
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+        className={cn(
+          "absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none bg-rule select-none",
+          "fine:opacity-0 fine:motion-reveal fine:hover:opacity-100",
+          "coarse:w-2.5 coarse:opacity-100 coarse:after:absolute coarse:after:-inset-x-2 coarse:after:inset-y-0 coarse:after:content-['']",
+          "focus-visible:bg-art focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden",
+          (header.column.getIsResizing() || open) && "bg-art opacity-100"
+        )}
+      />
+      <PopoverContent
+        anchor={separatorRef}
+        align="end"
+        className="w-auto gap-2 p-2"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 text-small">
+          <span className="font-medium text-ink">{label}</span>
+          <span className="font-mono text-ink-soft tabular-nums">
+            {currentSize}px
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Narrow ${label} column`}
+            disabled={currentSize <= minSize}
+            onClick={() => onSetSize(clampSize(currentSize - RESIZE_STEP_PX))}
+          >
+            Narrow
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Widen ${label} column`}
+            disabled={currentSize >= maxSize}
+            onClick={() => onSetSize(clampSize(currentSize + RESIZE_STEP_PX))}
+          >
+            Widen
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Reset ${label} column width`}
+            disabled={!isCustomSized}
+            onClick={onResetSize}
+          >
+            Reset
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /**
  * The grid tier of the table: the keyboard, paste and pointer wrapper around a
@@ -30,11 +211,23 @@ import { GridSections } from "./GridSections";
  * itself there, and the empty state shows on both tiers.
  */
 export function Grid<TData extends RowData, TChild = never>(): ReactNode {
-  const { showCards, hasRows, emptyText } = useDataTable<TData, TChild>();
+  const { hasCardTier, showCards, hasRows, emptyText } = useDataTable<
+    TData,
+    TChild
+  >();
+  const hydrated = useHydrated();
+  const mountGrid = !hasCardTier || !hydrated || !showCards;
 
   return (
     <>
-      {!showCards && <GridTable<TData, TChild> />}
+      {mountGrid &&
+        (hasCardTier ? (
+          <div className="hidden md:block">
+            <GridTable<TData, TChild> />
+          </div>
+        ) : (
+          <GridTable<TData, TChild> />
+        ))}
 
       <Draft<TData, TChild> />
 
@@ -63,12 +256,6 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     totalRows,
   } = useDataTable<TData, TChild>();
 
-  // Until the client has answered, a phone would paint one frame of the grid
-  // at its full width — the server renders the desktop layout because it has
-  // no viewport to read. Below the phone breakpoint the grid is held invisible
-  // for that frame, so what flashes is nothing rather than a 1200px table.
-  const hydrated = useHydrated();
-
   // Measure the scroll container so the pinned identity column (`title`/`name`)
   // always receives at least its explicit `header.getSize()` under CSS
   // `table-layout: fixed` and absorbs any surplus width when the viewport is
@@ -85,16 +272,35 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     return () => observer.disconnect();
   }, [gridRef]);
 
+  const columnSizing = useTableAtom(table.atoms.columnSizing);
+  // Subscribe to resize drag state so header resize handles highlight live.
+  useTableAtom(table.atoms.columnResizing);
+
+  const visibleLeafColumns = table.getVisibleLeafColumns();
   const totalSize = table.getTotalSize();
-  const hasFlexFill = table
-    .getVisibleLeafColumns()
-    .some(
-      (column) =>
-        (column.id === "title" || column.id === "name") &&
-        table.state.columnSizing[column.id] == null
-    );
+  const hasFlexFill = visibleLeafColumns.some(
+    (column) =>
+      (column.id === "title" || column.id === "name") &&
+      columnSizing[column.id] == null
+  );
   const tableWidth = Math.max(containerWidth, totalSize);
   const flexExtraWidth = hasFlexFill ? Math.max(0, tableWidth - totalSize) : 0;
+
+  // Index-based CSS custom properties let every body cell bind its width
+  // without re-rendering rows on resize frames or container width changes,
+  // while avoiding punctuation issues from custom-field column IDs.
+  const tableStyle: CSSProperties & Record<`--${string}`, string> = {
+    width: tableWidth,
+  };
+  visibleLeafColumns.forEach((column, index) => {
+    const flexFill =
+      (column.id === "title" || column.id === "name") &&
+      columnSizing[column.id] == null;
+    const width = flexFill
+      ? column.getSize() + flexExtraWidth
+      : column.getSize();
+    tableStyle[`--col-${index}-size`] = `${width}px`;
+  });
 
   // `aria-rowcount` counts every `row`-rolled `<tr>` a screen reader could
   // reach, the header included: grouped, that is a header per section plus
@@ -122,8 +328,8 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
         variant="entity"
         role="grid"
         aria-rowcount={bodyRowCount + 1}
-        className={cn("table-fixed", !hydrated && "phone:invisible")}
-        style={{ width: tableWidth }}
+        className="table-fixed"
+        style={tableStyle}
       >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -141,7 +347,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                 const flexFill =
                   (header.column.id === "title" ||
                     header.column.id === "name") &&
-                  table.state.columnSizing[header.column.id] == null;
+                  columnSizing[header.column.id] == null;
                 const columnWidth = flexFill
                   ? header.getSize() + flexExtraWidth
                   : header.getSize();
@@ -187,17 +393,23 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                       </span>
                     )}
                     {header.column.getCanResize() && (
-                      <span
-                        role="separator"
-                        aria-orientation="vertical"
-                        aria-label={`Resize ${header.column.id} column`}
-                        onMouseDown={header.getResizeHandler()}
-                        onTouchStart={header.getResizeHandler()}
-                        onClick={(e) => e.stopPropagation()}
-                        className={cn(
-                          "absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none bg-rule select-none fine:opacity-0 fine:motion-reveal fine:hover:opacity-100 coarse:hidden",
-                          header.column.getIsResizing() && "bg-art opacity-100"
-                        )}
+                      <ColumnResizeHandle
+                        header={header}
+                        isCustomSized={columnSizing[header.column.id] != null}
+                        onSetSize={(width) =>
+                          table.setColumnSizing((prev) => ({
+                            ...prev,
+                            [header.column.id]: width,
+                          }))
+                        }
+                        onResetSize={() =>
+                          table.setColumnSizing((prev) => {
+                            if (!(header.column.id in prev)) return prev;
+                            const next = { ...prev };
+                            delete next[header.column.id];
+                            return next;
+                          })
+                        }
                       />
                     )}
                   </TableHead>
@@ -216,7 +428,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
           ))}
         </TableHeader>
         <TableBody>
-          <GridSections<TData, TChild> flexExtraWidth={flexExtraWidth} />
+          <GridSections<TData, TChild> />
         </TableBody>
       </Table>
     </div>

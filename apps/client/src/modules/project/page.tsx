@@ -10,27 +10,32 @@ import {
   cachedStatuses,
 } from "@/lib/server-data";
 import type { getLabels } from "@/actions/labels";
+import { getMyMachines } from "@/actions/machines";
 import { getProjectMembers } from "@/actions/members";
 import {
   getCollectionsPageForProject,
   type getCollectionSummaries,
+  getProjectCounts,
   getProjectHeatmap,
   getProjectPlugins,
   getSessionDaws,
 } from "@/actions/projects";
-import { getSessionsPageForProject } from "@/actions/sessions";
 import type { getStatuses } from "@/actions/statuses";
-import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { JobsSection } from "@/components/project-home/JobsSection";
 import { NewSection } from "@/components/project-home/NewSection";
+import {
+  isProjectEmpty,
+  ProjectQuickstart,
+} from "@/components/project-home/ProjectQuickstart";
 import { QuietSection } from "@/components/project-home/QuietSection";
 import { TodayReadout } from "@/components/project-home/TodayReadout";
+import type { InitialHeatmap } from "@/components/project-home/WeekStrip";
 import { UnassignedSetsSection } from "@/components/project-home/UnassignedSetsSection";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { EntityBoard } from "@/components/tables/EntityBoard";
+import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import CommentSection from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
@@ -71,6 +76,13 @@ import { cachedPolicies } from "@/lib/policies/server";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { settingsHref } from "@/lib/settings/href";
 import { PageSections } from "@/components/layout/PageSections";
+import {
+  ActivityFeedFallback,
+  CommentSectionFallback,
+  InventorySectionFallback,
+  ProjectBodyFallback,
+  WorkHeatmapFallback,
+} from "@/components/layout/SectionFallbacks";
 import { createBreadcrumbs, hrefFromParsedRoute } from "@/lib/utils";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { Plus } from "@backshelf/icons";
@@ -116,15 +128,10 @@ export default async function ProjectPage({
       : getCollectionsPageForProject(projectId, {
           pageSize: settings.values["tables.rowsPerLoad"],
         });
-  // Only the total matters here; a single row is enough to carry it.
-  const sessionCountPromise = getSessionsPageForProject(projectId, {
-    pageSize: 1,
-  });
-  const trackCountPromise = getTracksPageForProject(projectId, { pageSize: 1 });
-  const archivedTrackCountPromise = getTracksPageForProject(projectId, {
-    pageSize: 1,
-    archived: "only",
-  });
+  const countsPromise = getProjectCounts(projectId);
+  const isEmptyPromise = Promise.all([collectionsPromise, countsPromise]).then(
+    ([collections, counts]) => isProjectEmpty({ collections, counts })
+  );
   // One read feeds the readout, the NEW block, GONE QUIET and the sidebar.
   const todayPromise = cachedProjectToday(projectId);
   // One year-window heatmap read feeds both the masthead WeekStrip and the
@@ -188,192 +195,46 @@ export default async function ProjectPage({
           />
         }
         byline={
-          <Suspense fallback={null}>
+          <Suspense fallback={<ProjectBylineFallback />}>
             <ProjectBylineSection
               collectionsPromise={collectionsPromise}
-              trackCountPromise={trackCountPromise}
-              archivedTrackCountPromise={archivedTrackCountPromise}
-              sessionCountPromise={sessionCountPromise}
+              countsPromise={countsPromise}
             />
           </Suspense>
         }
       >
-        <TodayReadout
-          projectId={projectId}
-          today={todayPromise}
-          initialHeatmap={heatmapPromise}
-          canEdit={canEdit}
-        />
+        <Suspense fallback={null}>
+          <ProjectMastheadReadout
+            projectId={projectId}
+            today={todayPromise}
+            initialHeatmap={heatmapPromise}
+            canEdit={canEdit}
+            isEmptyPromise={isEmptyPromise}
+          />
+        </Suspense>
       </Masthead>
       <div className={BODY}>
-        <SectionFold>
-          <PageSections
+        <Suspense fallback={<ProjectBodyFallback />}>
+          <ProjectHomeBody
+            project={project}
+            projectId={projectId}
+            links={links}
+            canEdit={canEdit}
+            view={view}
+            query={query}
+            library={library}
             order={shell.projectHomeSections}
-            sections={{
-              new: (
-                <Suspense fallback={null}>
-                  <NewSection
-                    projectId={projectId}
-                    today={todayPromise}
-                    canEdit={canEdit}
-                  />
-                </Suspense>
-              ),
-              "unassigned-sets": (
-                <Suspense fallback={null}>
-                  <UnassignedSetsSection
-                    projectId={projectId}
-                    today={todayPromise}
-                    canEdit={canEdit}
-                  />
-                </Suspense>
-              ),
-              quiet: (
-                <Suspense fallback={null}>
-                  <QuietSection projectId={projectId} today={todayPromise} />
-                </Suspense>
-              ),
-              jobs: <JobsSection />,
-              overview: (
-                <EmptySection
-                  label={"DESCRIPTION"}
-                  empty={isBlankStoredDocument(project.description)}
-                  add={canEdit ? "Description" : undefined}
-                >
-                  <section className={"min-w-0 wrap-anywhere"}>
-                    <Description
-                      entityType="project"
-                      entityId={project.id}
-                      fieldName="description"
-                      text={
-                        project.description
-                          ? JSON.stringify(project.description)
-                          : ""
-                      }
-                      label="DESCRIPTION"
-                    />
-                  </section>
-                </EmptySection>
-              ),
-              collections: (
-                <Suspense
-                  fallback={
-                    <section>
-                      <SectionHead action={collectionsAction}>
-                        COLLECTIONS
-                      </SectionHead>
-                      <TableSkeleton />
-                    </section>
-                  }
-                >
-                  <ProjectCollectionsSection
-                    projectId={projectId}
-                    view={view}
-                    query={query}
-                    canEdit={canEdit}
-                    action={collectionsAction}
-                    collectionsPromise={collectionsPromise}
-                    pagePromise={collectionsPagePromise}
-                    statusesPromise={statusesPromise}
-                    labelsPromise={labelsPromise}
-                  />
-                </Suspense>
-              ),
-              plugins: (
-                <Suspense fallback={null}>
-                  <PluginInventorySection
-                    projectId={projectId}
-                    sessionCountPromise={sessionCountPromise}
-                  />
-                </Suspense>
-              ),
-              samples: (
-                <Suspense fallback={null}>
-                  <SamplesInventorySection
-                    projectId={projectId}
-                    library={library}
-                  />
-                </Suspense>
-              ),
-              heatmap: (
-                <Suspense fallback={null}>
-                  <WorkHeatmapSection
-                    projectId={projectId}
-                    collectionsPromise={collectionsPromise}
-                    labelsPromise={labelsPromise}
-                    heatmapPromise={heatmapPromise}
-                  />
-                </Suspense>
-              ),
-              links: (
-                <EmptySection
-                  label={"LINKS"}
-                  empty={links.length === 0}
-                  addControl={
-                    canEdit ? (
-                      <LinkFormDialog projectId={projectId} links={links}>
-                        <SectionAdd>Link</SectionAdd>
-                      </LinkFormDialog>
-                    ) : undefined
-                  }
-                >
-                  <section>
-                    <SectionHead
-                      action={
-                        canEdit ? (
-                          <LinkFormDialog projectId={projectId} links={links}>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="text-ink-soft"
-                              aria-label="Add link"
-                            >
-                              <Plus size={14} />
-                            </Button>
-                          </LinkFormDialog>
-                        ) : undefined
-                      }
-                    >
-                      LINKS
-                    </SectionHead>
-                    <LinkItems
-                      links={links}
-                      projectId={projectId}
-                      canEdit={canEdit}
-                    />
-                  </section>
-                </EmptySection>
-              ),
-              attachments: (
-                <EmptySection
-                  label={"ATTACHMENTS"}
-                  empty={project.attachments.length === 0}
-                  add={canEdit ? "Attachment" : undefined}
-                >
-                  <section>
-                    <SectionHead>ATTACHMENTS</SectionHead>
-                    <AttachmentList
-                      attachments={project.attachments}
-                      attachTo={"project"}
-                      parentId={projectId}
-                    />
-                  </section>
-                </EmptySection>
-              ),
-              comments: (
-                <Suspense fallback={null}>
-                  <CommentSection entityType="project" entityId={projectId} />
-                </Suspense>
-              ),
-              add: <AddLine label={"Add to this project"} />,
-              activity: (
-                <Suspense fallback={null}>
-                  <ActivityFeed projectId={projectId} />
-                </Suspense>
-              ),
-            }}
+            collectionsAction={collectionsAction}
+            isEmptyPromise={isEmptyPromise}
+            todayPromise={todayPromise}
+            collectionsPromise={collectionsPromise}
+            collectionsPagePromise={collectionsPagePromise}
+            statusesPromise={statusesPromise}
+            labelsPromise={labelsPromise}
+            countsPromise={countsPromise}
+            heatmapPromise={heatmapPromise}
           />
-        </SectionFold>
+        </Suspense>
       </div>
       <RightSideBlur
         more={
@@ -416,14 +277,14 @@ export default async function ProjectPage({
             name={project.name}
             action={<RailCollapseButton />}
             collectionsPromise={collectionsPromise}
-            trackCountPromise={trackCountPromise}
+            countsPromise={countsPromise}
           />
         </Suspense>
         {canEdit && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<ProjectStudioRailFallback />}>
             <ProjectStudioRailBlock
               projectId={projectId}
-              sessionCountPromise={sessionCountPromise}
+              countsPromise={countsPromise}
               todayPromise={todayPromise}
             />
           </Suspense>
@@ -433,32 +294,314 @@ export default async function ProjectPage({
   );
 }
 
+function ProjectBylineFallback() {
+  return (
+    <span
+      data-slot="project-byline-fallback"
+      aria-hidden
+      className="inline-block text-body"
+    >
+      <span className="inline-block h-[0.85em] w-56 max-w-full rounded-sm border border-rule/70 bg-paper-sunk align-middle" />
+    </span>
+  );
+}
+
+/**
+ * Awaits `todayPromise` once so conditional upper-flow sections (`new`,
+ * `unassigned-sets`, `quiet`) resolve atomically with `overview` and
+ * `collections`, preventing populated upper sections from shifting painted
+ * tables downward and empty sections from reserving dead space. Slower lower
+ * sections keep their own nested `Suspense` boundaries.
+ */
+async function ProjectHomeBody({
+  project,
+  projectId,
+  links,
+  canEdit,
+  view,
+  query,
+  library,
+  order,
+  collectionsAction,
+  isEmptyPromise,
+  todayPromise,
+  collectionsPromise,
+  collectionsPagePromise,
+  statusesPromise,
+  labelsPromise,
+  countsPromise,
+  heatmapPromise,
+}: {
+  project: Exclude<
+    Awaited<ReturnType<typeof cachedProject>>,
+    import("@workspace/api/lib/action-result").ActionError
+  >;
+  projectId: number;
+  links: LinkType[];
+  canEdit: boolean;
+  view: "list" | "board";
+  query: TableSearchParams;
+  library: boolean;
+  order: Awaited<
+    ReturnType<typeof cachedPolicies>
+  >["shell"]["projectHomeSections"];
+  collectionsAction: ReactNode;
+  isEmptyPromise: Promise<boolean>;
+  todayPromise: ReturnType<typeof cachedProjectToday>;
+  collectionsPromise: ReturnType<typeof getCollectionSummaries>;
+  collectionsPagePromise:
+    ReturnType<typeof getCollectionsPageForProject> | undefined;
+  statusesPromise: ReturnType<typeof getStatuses>;
+  labelsPromise: ReturnType<typeof getLabels>;
+  countsPromise: ReturnType<typeof getProjectCounts>;
+  heatmapPromise: Promise<{
+    days: import("@workspace/api/api").HeatmapDay[];
+    query: { from: number; to: number; tz: string };
+  } | null>;
+}) {
+  await todayPromise;
+
+  return (
+    <SectionFold>
+      <Suspense fallback={null}>
+        <ProjectQuickstartSection
+          projectId={projectId}
+          canEdit={canEdit}
+          isEmptyPromise={isEmptyPromise}
+        />
+      </Suspense>
+      <PageSections
+        order={order}
+        sections={{
+          new: (
+            <NewSection
+              projectId={projectId}
+              today={todayPromise}
+              canEdit={canEdit}
+            />
+          ),
+          "unassigned-sets": (
+            <UnassignedSetsSection
+              projectId={projectId}
+              today={todayPromise}
+              canEdit={canEdit}
+            />
+          ),
+          quiet: <QuietSection projectId={projectId} today={todayPromise} />,
+          jobs: <JobsSection />,
+          overview: (
+            <EmptySection
+              label={"DESCRIPTION"}
+              empty={isBlankStoredDocument(project.description)}
+              add={canEdit ? "Description" : undefined}
+            >
+              <section className={"min-w-0 wrap-anywhere"}>
+                <Description
+                  entityType="project"
+                  entityId={project.id}
+                  fieldName="description"
+                  text={
+                    project.description
+                      ? JSON.stringify(project.description)
+                      : ""
+                  }
+                  label="DESCRIPTION"
+                />
+              </section>
+            </EmptySection>
+          ),
+          collections: (
+            <Suspense
+              fallback={
+                <section>
+                  <SectionHead action={collectionsAction}>
+                    COLLECTIONS
+                  </SectionHead>
+                  <TableSkeleton />
+                </section>
+              }
+            >
+              <ProjectCollectionsSection
+                projectId={projectId}
+                view={view}
+                query={query}
+                canEdit={canEdit}
+                action={collectionsAction}
+                collectionsPromise={collectionsPromise}
+                pagePromise={collectionsPagePromise}
+                statusesPromise={statusesPromise}
+                labelsPromise={labelsPromise}
+              />
+            </Suspense>
+          ),
+          plugins: (
+            <Suspense fallback={<InventorySectionFallback />}>
+              <PluginInventorySection
+                projectId={projectId}
+                countsPromise={countsPromise}
+              />
+            </Suspense>
+          ),
+          samples: (
+            <Suspense fallback={<InventorySectionFallback />}>
+              <SamplesInventorySection
+                projectId={projectId}
+                library={library}
+              />
+            </Suspense>
+          ),
+          heatmap: (
+            <Suspense fallback={<WorkHeatmapFallback />}>
+              <WorkHeatmapSection
+                projectId={projectId}
+                collectionsPromise={collectionsPromise}
+                labelsPromise={labelsPromise}
+                heatmapPromise={heatmapPromise}
+              />
+            </Suspense>
+          ),
+          links: (
+            <EmptySection
+              label={"LINKS"}
+              empty={links.length === 0}
+              addControl={
+                canEdit ? (
+                  <LinkFormDialog projectId={projectId} links={links}>
+                    <SectionAdd>Link</SectionAdd>
+                  </LinkFormDialog>
+                ) : undefined
+              }
+            >
+              <section>
+                <SectionHead
+                  action={
+                    canEdit ? (
+                      <LinkFormDialog projectId={projectId} links={links}>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-ink-soft"
+                          aria-label="Add link"
+                        >
+                          <Plus size={14} />
+                        </Button>
+                      </LinkFormDialog>
+                    ) : undefined
+                  }
+                >
+                  LINKS
+                </SectionHead>
+                <LinkItems
+                  links={links}
+                  projectId={projectId}
+                  canEdit={canEdit}
+                />
+              </section>
+            </EmptySection>
+          ),
+          attachments: (
+            <EmptySection
+              label={"ATTACHMENTS"}
+              empty={project.attachments.length === 0}
+              add={canEdit ? "Attachment" : undefined}
+            >
+              <section>
+                <SectionHead>ATTACHMENTS</SectionHead>
+                <AttachmentList
+                  attachments={project.attachments}
+                  attachTo={"project"}
+                  parentId={projectId}
+                />
+              </section>
+            </EmptySection>
+          ),
+          comments: (
+            <Suspense fallback={<CommentSectionFallback />}>
+              <CommentSection entityType="project" entityId={projectId} />
+            </Suspense>
+          ),
+          add: <AddLine label={"Add to this project"} />,
+          activity: (
+            <Suspense fallback={<ActivityFeedFallback />}>
+              <ActivityFeed projectId={projectId} />
+            </Suspense>
+          ),
+        }}
+      />
+    </SectionFold>
+  );
+}
+
+async function ProjectMastheadReadout({
+  projectId,
+  today,
+  initialHeatmap,
+  canEdit,
+  isEmptyPromise,
+}: {
+  projectId: number;
+  today: ReturnType<typeof cachedProjectToday>;
+  initialHeatmap: InitialHeatmap;
+  canEdit: boolean;
+  isEmptyPromise: Promise<boolean>;
+}) {
+  const empty = await isEmptyPromise;
+
+  return (
+    <TodayReadout
+      projectId={projectId}
+      today={today}
+      initialHeatmap={initialHeatmap}
+      canEdit={canEdit}
+      empty={empty}
+    />
+  );
+}
+
+async function ProjectQuickstartSection({
+  projectId,
+  canEdit,
+  isEmptyPromise,
+}: {
+  projectId: number;
+  canEdit: boolean;
+  isEmptyPromise: Promise<boolean>;
+}) {
+  if (!(await isEmptyPromise)) return null;
+
+  const machinesResult = canEdit ? await getMyMachines() : null;
+  const machines =
+    machinesResult && !isActionError(machinesResult)
+      ? machinesResult.machines
+      : [];
+
+  return (
+    <Arrive>
+      <ProjectQuickstart
+        projectId={projectId}
+        canEdit={canEdit}
+        machines={machines}
+      />
+    </Arrive>
+  );
+}
+
 async function ProjectBylineSection({
   collectionsPromise,
-  trackCountPromise,
-  archivedTrackCountPromise,
-  sessionCountPromise,
+  countsPromise,
 }: {
   collectionsPromise: ReturnType<typeof getCollectionSummaries>;
-  trackCountPromise: ReturnType<typeof getTracksPageForProject>;
-  archivedTrackCountPromise: ReturnType<typeof getTracksPageForProject>;
-  sessionCountPromise: ReturnType<typeof getSessionsPageForProject>;
+  countsPromise: ReturnType<typeof getProjectCounts>;
 }) {
-  const [tracksPage, archivedPage, sessionsPage] = await Promise.all([
-    trackCountPromise,
-    archivedTrackCountPromise,
-    sessionCountPromise,
-  ]);
+  const counts = await countsPromise;
 
   return (
     <Arrive>
       <ProjectByline
         collectionsPromise={collectionsPromise}
-        trackCount={isActionError(tracksPage) ? 0 : tracksPage.rowCount}
-        archivedTrackCount={
-          isActionError(archivedPage) ? 0 : archivedPage.rowCount
-        }
-        sessionCount={isActionError(sessionsPage) ? 0 : sessionsPage.rowCount}
+        trackCount={isActionError(counts) ? 0 : counts.activeTracks}
+        archivedTrackCount={isActionError(counts) ? 0 : counts.archivedTracks}
+        sessionCount={isActionError(counts) ? 0 : counts.activeSessions}
       />
     </Arrive>
   );
@@ -606,14 +749,14 @@ async function WorkHeatmapSection({
 
 async function PluginInventorySection({
   projectId,
-  sessionCountPromise,
+  countsPromise,
 }: {
   projectId: number;
-  sessionCountPromise: ReturnType<typeof getSessionsPageForProject>;
+  countsPromise: ReturnType<typeof getProjectCounts>;
 }) {
-  const [pluginsResult, sessionsResult] = await Promise.all([
+  const [pluginsResult, countsResult] = await Promise.all([
     getProjectPlugins(projectId),
-    sessionCountPromise,
+    countsPromise,
   ]);
 
   return (
@@ -622,7 +765,7 @@ async function PluginInventorySection({
         projectId={projectId}
         plugins={isActionError(pluginsResult) ? [] : pluginsResult}
         sessionCount={
-          isActionError(sessionsResult) ? 0 : sessionsResult.rowCount
+          isActionError(countsResult) ? 0 : countsResult.activeSessions
         }
       />
     </Arrive>
@@ -655,7 +798,7 @@ async function ProjectCollectionsBoard({
   const statusesResult = await statusesPromise;
 
   return (
-    <EntityBoard
+    <DynamicEntityBoard
       kind="collection"
       projectId={projectId}
       statuses={isActionError(statusesResult) ? [] : statusesResult}
@@ -664,22 +807,38 @@ async function ProjectCollectionsBoard({
   );
 }
 
+function ProjectStudioRailFallback() {
+  return (
+    <RailBlock data-slot="project-studio-rail-fallback" aria-hidden>
+      <RailLabel>STUDIO</RailLabel>
+      <div className="flex flex-col gap-1 text-small">
+        <span className="inline-block text-small">
+          <span className="inline-block h-[0.85em] w-28 max-w-full rounded-sm border border-rule/70 bg-paper-sunk align-middle" />
+        </span>
+        <span className="inline-block text-micro">
+          <span className="inline-block h-[0.85em] w-36 max-w-full rounded-sm border border-rule/70 bg-paper-sunk align-middle" />
+        </span>
+      </div>
+    </RailBlock>
+  );
+}
+
 async function ProjectStudioRailBlock({
   projectId,
-  sessionCountPromise,
+  countsPromise,
   todayPromise,
 }: {
   projectId: number;
-  sessionCountPromise: ReturnType<typeof getSessionsPageForProject>;
+  countsPromise: ReturnType<typeof getProjectCounts>;
   todayPromise: ReturnType<typeof cachedProjectToday>;
 }) {
-  const [sessionsResult, todayResult] = await Promise.all([
-    sessionCountPromise,
+  const [countsResult, todayResult] = await Promise.all([
+    countsPromise,
     todayPromise,
   ]);
-  const sessionCount = isActionError(sessionsResult)
+  const sessionCount = isActionError(countsResult)
     ? 0
-    : sessionsResult.rowCount;
+    : countsResult.activeSessions;
   const unassignedCount = isActionError(todayResult)
     ? 0
     : todayResult.unassignedSets.total;
@@ -709,11 +868,7 @@ async function ProjectStudioRailBlock({
             Samples
           </AppLink>
           <AppLink
-            href={`${settingsHref({
-              section: "project",
-              projectId,
-              group: "assets",
-            })}#repos`}
+            href={hrefFromParsedRoute({ kind: "repos" }, projectId)}
             className="motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
           >
             Repositories

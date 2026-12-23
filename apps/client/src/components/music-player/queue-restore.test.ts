@@ -1,8 +1,19 @@
-import { describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock } from "bun:test";
+import { waitFor } from "@testing-library/react";
 import { partial } from "@workspace/test/fixture";
+import { stubGlobal, unstubAllGlobals } from "@workspace/test/globals";
 import type { Asset, PlayableTrackAudio } from "@workspace/api/api";
+import { createAudioOutput } from "@/lib/dsp/audio-output";
+import { createAudioEngine, silentEngine } from "./player-engine";
+import { DEFAULT_PLAYER_INITIAL } from "./player-initial";
 import type { StoredQueueEntry } from "./player-storage";
 import { resolveStoredQueue, type QueueReads } from "./queue-restore";
+import type { MusicPlayerTrack } from "./types";
+
+mock.module("server-only", () => ({}));
+const { createPlayerStore } = await import("./player-store");
+
+afterEach(() => unstubAllGlobals());
 
 const version = (trackId: number, id: number) =>
   partial<PlayableTrackAudio>({
@@ -93,5 +104,119 @@ describe("resolveStoredQueue", () => {
     );
 
     expect(reads.trackAudios).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("paused queue restore audio preloading", () => {
+  it("defers audio buffering until Play is tapped, then loads and plays the restored track", async () => {
+    const created: FakeAudio[] = [];
+    class FakeAudio {
+      preload = "";
+      preservesPitch = false;
+      volume = 1;
+      muted = false;
+      playbackRate = 1;
+      currentTime = 0;
+      duration = 0;
+      paused = true;
+      src = "";
+      error: { message: string } | null = null;
+      loadCount = 0;
+      playCount = 0;
+      private handlers = new Map<string, Set<() => void>>();
+
+      constructor() {
+        created.push(this);
+      }
+      addEventListener(type: string, handler: () => void) {
+        const set = this.handlers.get(type) ?? new Set<() => void>();
+        set.add(handler);
+        this.handlers.set(type, set);
+      }
+      removeEventListener(type: string, handler: () => void) {
+        this.handlers.get(type)?.delete(handler);
+      }
+      removeAttribute() {
+        this.src = "";
+      }
+      load() {
+        this.loadCount += 1;
+      }
+      pause() {
+        this.paused = true;
+      }
+      play() {
+        this.playCount += 1;
+        this.paused = false;
+        this.handlers.get("play")?.forEach((handler) => handler());
+        return Promise.resolve();
+      }
+    }
+    stubGlobal("Audio", FakeAudio);
+
+    const restoredTrack: MusicPlayerTrack = {
+      asset: { id: 1012, name: "v12.wav", assetPath: "./v12.wav" },
+      ownerType: "track",
+      ownerId: 1,
+      trackAudio: version(1, 12),
+    };
+    const stored = new Map<string, string>([
+      [
+        "music_player_queue",
+        JSON.stringify({
+          entries: [{ kind: "version", trackId: 1, trackAudioId: 12 }],
+          pos: 0,
+        }),
+      ],
+    ]);
+
+    const store = createPlayerStore({
+      persist: {
+        getItem: (key) => stored.get(key) ?? null,
+        setItem: (key, value) => {
+          stored.set(key, value);
+        },
+        removeItem: (key) => {
+          stored.delete(key);
+        },
+      },
+      initial: {
+        ...DEFAULT_PLAYER_INITIAL,
+        policy: {
+          ...DEFAULT_PLAYER_INITIAL.policy,
+          playback: {
+            ...DEFAULT_PLAYER_INITIAL.policy.playback,
+            persistQueue: true,
+          },
+        },
+      },
+      resolveQueue: async () => [restoredTrack],
+      createEngine: (events) => ({
+        ...createAudioEngine(events, createAudioOutput()),
+        lab: silentEngine.lab,
+      }),
+    });
+
+    const playbackEl = created[0]!;
+    expect(playbackEl.preload).toBe("metadata");
+
+    store.restoreQueue();
+    await waitFor(() =>
+      expect(store.getSnapshot().current).toBe(restoredTrack)
+    );
+
+    expect(playbackEl.preload).toBe("none");
+    expect(playbackEl.src).toBe("/media/v12.wav");
+    expect(playbackEl.loadCount).toBe(0);
+    expect(playbackEl.playCount).toBe(0);
+    expect(playbackEl.paused).toBe(true);
+
+    store.actions.play();
+    expect(playbackEl.preload).toBe("metadata");
+    expect(playbackEl.loadCount).toBe(1);
+    expect(playbackEl.playCount).toBe(1);
+    expect(playbackEl.paused).toBe(false);
+
+    store.destroy();
   });
 });

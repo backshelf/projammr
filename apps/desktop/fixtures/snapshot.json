@@ -299,7 +299,9 @@
         "name": "EP"
       }
     ],
-    "projectId": 4
+    "projectId": 4,
+    "projectsState": "ready",
+    "projectsError": null
   },
   "renders": [
     {

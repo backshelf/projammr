@@ -68,7 +68,6 @@ export function SearchScopeBar({
               buttonsRef.current[scope.id] = node;
             }}
             type="button"
-            tabIndex={-1}
             aria-pressed={active}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onSelect(scope.id)}

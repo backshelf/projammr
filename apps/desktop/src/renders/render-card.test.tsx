@@ -58,6 +58,7 @@ describe("RenderCardView slider keyboard interaction", () => {
     );
 
     const slider = screen.getByRole("slider", { name: "Seek bounce preview" });
+    expect(slider.className).toContain("min-h-6");
     slider.focus();
     expect(document.activeElement).toBe(slider);
 

@@ -54,7 +54,11 @@ function classify(url, request) {
   const path = url.pathname;
   if (path.startsWith("/api/")) return NETWORK_ONLY;
   if (path.startsWith("/share/")) return NETWORK_ONLY;
-  if (path.startsWith("/media/assets/")) return NETWORK_ONLY;
+  if (path.startsWith("/media/assets/")) {
+    return url.searchParams.has("w")
+      ? { strategy: "swr", cache: IMAGE_CACHE }
+      : NETWORK_ONLY;
+  }
 
   if (path.startsWith("/_next/static/")) {
     return { strategy: "cache-first", cache: STATIC_CACHE };

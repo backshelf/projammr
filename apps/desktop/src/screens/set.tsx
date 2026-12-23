@@ -12,7 +12,7 @@ import { SetMasthead } from "../set/set-masthead";
 import { SkylineReadout } from "../set/skyline-readout";
 import { skylineStructure } from "../set/skyline-model";
 import { StatusLines } from "../set/status-lines";
-import { liveLines, pushLines } from "../set/status-model";
+import { liveLines } from "../set/status-model";
 import { TrackProposalCard } from "../set/track-proposal";
 import { UntrackedNotice } from "../set/untracked-set";
 
@@ -113,7 +113,6 @@ export function SetScreen({
       ) : (
         <NothingToCommit lastCommit={snapshot.lastCommit} />
       )}
-      <StatusLines lines={pushLines(snapshot)} />
       <RenderBand cards={snapshot.renders} />
       {snapshot.saves.length > 0 && (
         <SavesList

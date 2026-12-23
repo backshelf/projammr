@@ -199,6 +199,25 @@ describe("KeybindingMapControl (app shortcuts)", () => {
     });
   });
 
+  it("exposes toggle-lab-bypass under Lab so it can be unbound or remapped to a modifier combo", () => {
+    const onChange = mount({});
+
+    const lab = screen.getByRole("region", { name: "Lab" });
+    expect(within(lab).getByText(labelOf("toggle-lab-bypass"))).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Remove keys for ${labelOf("toggle-lab-bypass")}`,
+      })
+    );
+    expect(onChange).toHaveBeenLastCalledWith({ "toggle-lab-bypass": [] });
+
+    capture("toggle-lab-bypass", "b", { altKey: true });
+    expect(onChange).toHaveBeenLastCalledWith({
+      "toggle-lab-bypass": ["alt+b"],
+    });
+  });
+
   it("renders the map with no actions while disabled", () => {
     mount({ "toggle-lab": ["F9"], gone: ["x"] }, true);
 

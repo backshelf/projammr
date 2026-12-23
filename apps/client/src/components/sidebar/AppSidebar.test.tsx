@@ -66,4 +66,50 @@ describe("AppSidebar", () => {
     expect(fallback).not.toBeNull();
     expect(fallback?.getAttribute("aria-hidden")).toBe("true");
   });
+
+  it("renders a height-matched SidebarProjectsFallback while SidebarProjects is suspended", async () => {
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(
+        <TooltipProvider>
+          <SidebarProvider>
+            <AppSidebar />
+          </SidebarProvider>
+        </TooltipProvider>
+      ));
+    });
+
+    const fallback = container.querySelector(
+      '[data-slot="sidebar-projects-fallback"]'
+    );
+    expect(fallback).not.toBeNull();
+    expect(fallback?.getAttribute("aria-hidden")).toBe("true");
+    expect(
+      fallback?.querySelectorAll('[data-slot="sidebar-menu-item"]').length
+    ).toBe(3);
+    expect(
+      fallback?.querySelectorAll("a, button, input, select, textarea").length
+    ).toBe(0);
+  });
+
+  it("renders a single-row SidebarProjectsFallback when no current project is selected", async () => {
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(
+        <TooltipProvider>
+          <SidebarProvider>
+            <AppSidebar hasCurrentProject={false} />
+          </SidebarProvider>
+        </TooltipProvider>
+      ));
+    });
+
+    const fallback = container.querySelector(
+      '[data-slot="sidebar-projects-fallback"]'
+    );
+    expect(fallback).not.toBeNull();
+    expect(
+      fallback?.querySelectorAll('[data-slot="sidebar-menu-item"]').length
+    ).toBe(1);
+  });
 });

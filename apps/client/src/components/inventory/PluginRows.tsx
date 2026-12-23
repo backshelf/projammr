@@ -123,7 +123,10 @@ function PluginRow({
         )}
         scroll={false}
         aria-current={open ? "true" : undefined}
-        className={cn(open && "border-l-2 border-art")}
+        className={cn(
+          open && "border-l-2 border-art",
+          "phone:flex-col phone:items-stretch phone:gap-1"
+        )}
       >
         <RowMain>
           <RowTitle
@@ -136,11 +139,19 @@ function PluginRow({
           </RowTitle>
           <RowMeta>{deviceMeta(plugin)}</RowMeta>
         </RowMain>
-        <span className="w-20 shrink-0 text-right text-micro text-ink-soft tabular-nums">
-          {pluralizeCount(plugin.sessions, "set")}
-        </span>
-        <span className="w-16 shrink-0 text-right text-micro text-ink-soft tabular-nums">
-          {pluralizeCount(plugin.tracks, "track")}
+        <span className="contents phone:flex phone:items-baseline phone:gap-1.5">
+          <span className="w-20 shrink-0 text-right text-micro text-ink-soft tabular-nums phone:w-auto phone:text-left">
+            {pluralizeCount(plugin.sessions, "set")}
+          </span>
+          <span
+            aria-hidden
+            className="hidden text-micro text-ink-faint phone:inline"
+          >
+            ·
+          </span>
+          <span className="w-16 shrink-0 text-right text-micro text-ink-soft tabular-nums phone:w-auto phone:text-left">
+            {pluralizeCount(plugin.tracks, "track")}
+          </span>
         </span>
       </Row>
       {sessions && (
@@ -160,7 +171,7 @@ function PluginSessionRows({
 }) {
   if (sessions.length === 0) {
     return (
-      <p className="py-2 pl-8 text-micro text-ink-soft">
+      <p className="py-2 pl-8 text-micro text-ink-soft phone:pl-4">
         No sessions carry this device.
       </p>
     );
@@ -180,7 +191,7 @@ function PluginSessionRows({
             },
             projectId
           )}
-          className="pl-8"
+          className="pl-8 phone:pl-4"
         >
           <RowMain>
             <RowTitle title={session.name}>{session.name}</RowTitle>

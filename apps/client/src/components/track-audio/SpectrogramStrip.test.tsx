@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import type {
@@ -8,7 +14,7 @@ import type {
 } from "@/components/music-player/player-store";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
-import type { ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 import { SpectrogramStrip } from "./SpectrogramStrip";
 
 function createMockStore(): PlayerStore {
@@ -52,14 +58,17 @@ function Wrapper({ children }: { children: ReactNode }) {
 afterEach(cleanup);
 
 describe("SpectrogramStrip", () => {
-  it("supports expand toggle, renders log Hz ticks, and shows studio hover readout", () => {
-    render(
-      <SpectrogramStrip
-        spectrogramKey="analysis/spec.png"
-        durationSeconds={120}
-        getSeconds={() => 0}
-        onSeek={mock()}
-      />,
+  it("supports expand toggle, renders log Hz ticks, and shows studio hover readout with transform crosshair and zero re-renders", async () => {
+    const onRender = mock();
+    const { container } = render(
+      <Profiler id="spectrogram" onRender={onRender}>
+        <SpectrogramStrip
+          spectrogramKey="analysis/spec.png"
+          durationSeconds={120}
+          getSeconds={() => 0}
+          onSeek={mock()}
+        />
+      </Profiler>,
       { wrapper: Wrapper }
     );
 
@@ -74,14 +83,39 @@ describe("SpectrogramStrip", () => {
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(screen.getByRole("button", { name: "Collapse" })).toBeTruthy();
 
+    const rendersBeforeHover = onRender.mock.calls.length;
+
     Object.defineProperty(slider, "getBoundingClientRect", {
       value: () => ({ left: 0, width: 200, top: 0, height: 176 }),
     });
+    fireEvent.pointerEnter(slider, { pointerType: "mouse" });
     fireEvent.pointerMove(slider, {
       pointerType: "mouse",
       clientX: 100,
       clientY: 88,
     });
-    expect(screen.getByText(/1:00\.0 · .* Hz \(.*\) · −80\.0 dB/)).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        screen.getByText(/1:00\.0 · .* Hz \(.*\) · −80\.0 dB/)
+      ).toBeTruthy();
+    });
+
+    const ghost = container.querySelector<HTMLElement>(
+      '[data-slot="timeline-hover-ghost"]'
+    );
+    const crosshair = container.querySelector<HTMLElement>(
+      '[data-slot="spectrogram-crosshair"]'
+    );
+    expect(ghost?.style.transform).toBe("translateX(50.0000%)");
+    expect(ghost?.style.left).toBe("");
+    expect(crosshair?.style.transform).toBe("translateY(50.0000%)");
+    expect(crosshair?.style.top).toBe("");
+    expect(crosshair?.style.opacity).toBe("1");
+    expect(onRender).toHaveBeenCalledTimes(rendersBeforeHover);
+
+    fireEvent.pointerLeave(slider, { pointerType: "mouse" });
+    expect(crosshair?.style.opacity).toBe("0");
+    expect(ghost?.style.opacity).toBe("0");
+    expect(onRender).toHaveBeenCalledTimes(rendersBeforeHover);
   });
 });

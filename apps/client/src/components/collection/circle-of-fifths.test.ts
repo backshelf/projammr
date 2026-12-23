@@ -3,6 +3,7 @@ import {
   beatSeconds,
   DEFAULT_CIRCLE_LAYOUT,
   keyDots,
+  keyDotSpacing,
   keyLabels,
   pointOnCircle,
 } from "./circle-of-fifths";
@@ -89,6 +90,29 @@ describe("keyDots", () => {
       expect(dot.y).toBeGreaterThanOrEqual(0);
       expect(dot.y).toBeLessThanOrEqual(100);
     }
+  });
+});
+
+describe("keyDotSpacing", () => {
+  it("marks well-separated dots as spaced and flags clustered dots within 24px", () => {
+    const separated = keyDots([
+      { id: 1, title: "C major", key: "C major" },
+      { id: 2, title: "F# major", key: "F# major" },
+    ]);
+    const separatedSpacing = keyDotSpacing(separated);
+    expect(separatedSpacing.hasClustered).toBe(false);
+    expect([...separatedSpacing.spacedIds]).toEqual([1, 2]);
+
+    const clustered = keyDots([
+      { id: 1, title: "Track A", key: "C major" },
+      { id: 2, title: "Track B", key: "C major" },
+      { id: 3, title: "Opposite", key: "F# major" },
+    ]);
+    const clusteredSpacing = keyDotSpacing(clustered);
+    expect(clusteredSpacing.hasClustered).toBe(true);
+    expect(clusteredSpacing.spacedIds.has(1)).toBe(false);
+    expect(clusteredSpacing.spacedIds.has(2)).toBe(false);
+    expect(clusteredSpacing.spacedIds.has(3)).toBe(true);
   });
 });
 

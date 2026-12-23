@@ -515,7 +515,7 @@ describe("appearance stylesheet invariants", () => {
     expect(grain?.declarations["will-change"]).toBe("auto");
   });
 
-  it("places the phone 16px auto-zoom floor in doc.css after heading/section sizing rules", () => {
+  it("places the phone and coarse-pointer 16px auto-zoom floor in doc.css after heading/section sizing rules", () => {
     const doc = files["doc.css"]!;
     const headingIndex = doc.findIndex(
       (b) =>
@@ -526,7 +526,9 @@ describe("appearance stylesheet invariants", () => {
     );
     const mobileFloorIndex = doc.findIndex(
       (b) =>
-        b.context.join() === "@media (width < 768px)" &&
+        b.context.join() === "@media (width < 768px), (pointer: coarse)" &&
+        b.prelude.includes(".bn-editor") &&
+        b.prelude.includes("[contenteditable]") &&
         b.prelude.includes('[data-content-type="heading"]') &&
         b.prelude.includes('[data-content-type="section"]') &&
         b.declarations["font-size"] === "max(1rem, var(--t-body)) !important"
@@ -570,5 +572,43 @@ describe("appearance stylesheet invariants", () => {
         b.declarations["transition-property"] === "opacity, height"
     );
     expect(reducedRemovedToast).toBeDefined();
+  });
+
+  it("defines hit-target-24 in foundation.css and expands doc.css checklist checkboxes on default and coarse pointers", () => {
+    const hitTarget = files["foundation.css"]!.find(
+      (b) =>
+        b.prelude === "&::after" && b.context.includes("@utility hit-target-24")
+    );
+    expect(hitTarget?.declarations.position).toBe("absolute");
+    expect(hitTarget?.declarations.content).toBe('""');
+    expect(hitTarget?.declarations.inset).toBe(
+      "min(0px, calc((100% - 1.5rem) / 2))"
+    );
+
+    const doc = files["doc.css"]!;
+    const checkboxBase = doc.find(
+      (b) =>
+        b.context.length === 0 &&
+        b.prelude.includes('[data-content-type="checkListItem"]') &&
+        b.prelude.endsWith('input[type="checkbox"]')
+    );
+    expect(checkboxBase?.declarations.position).toBe("relative");
+
+    const checkboxDefaultBefore = doc.find(
+      (b) =>
+        b.context.length === 0 &&
+        b.prelude.includes('[data-content-type="checkListItem"]') &&
+        b.prelude.endsWith('input[type="checkbox"]::before')
+    );
+    expect(checkboxDefaultBefore?.declarations.position).toBe("absolute");
+    expect(checkboxDefaultBefore?.declarations.inset).toBe("-0.3125rem");
+
+    const checkboxCoarseBefore = doc.find(
+      (b) =>
+        b.context.join() === "@media (pointer: coarse)" &&
+        b.prelude.includes('[data-content-type="checkListItem"]') &&
+        b.prelude.endsWith('input[type="checkbox"]::before')
+    );
+    expect(checkboxCoarseBefore?.declarations.inset).toBe("-0.9375rem");
   });
 });

@@ -7,12 +7,14 @@ import {
 } from "../../lib/images.js";
 import { instancePolicy } from "../../lib/instance-policy.js";
 import { log } from "../../lib/log.js";
+import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import {
   listStoredEntries,
   objectHashOf,
   objectKey,
-  removeStoredFile,
+  removeStoredFiles,
   STORAGE_DIRS,
+  type StoredEntry,
 } from "../../lib/storage.js";
 import { db } from "../index.js";
 import { assets } from "../schema/assets.js";
@@ -61,13 +63,13 @@ export type StorageAuditReport = {
   drift: UsageDrift[];
 };
 
-/** Every key the rows point at, and the image stems their resizes are named after. */
+/** Every key the rows point at, and the stems whose cached resizes are named after them. */
 async function referencedKeys(): Promise<{
   keys: Set<string>;
   imageStems: Set<string>;
 }> {
   const [assetRows, imageRows, spectrograms, objectRows] = await Promise.all([
-    db.select({ key: assets.assetPath }).from(assets),
+    db.select({ key: assets.assetPath, type: assets.type }).from(assets),
     db.select({ key: images.assetPath }).from(images),
     db
       .select({ key: trackAudios.spectrogramKey })
@@ -83,7 +85,12 @@ async function referencedKeys(): Promise<{
       ...spectrograms.flatMap((row) => (row.key ? [row.key] : [])),
       ...objectRows.map((row) => objectKey(row.hash)),
     ]),
-    imageStems: new Set(imageRows.map((row) => imageKeyStem(row.key))),
+    imageStems: new Set([
+      ...imageRows.map((row) => imageKeyStem(row.key)),
+      ...assetRows
+        .filter((row) => isSafeInlineImageMime(row.type))
+        .map((row) => imageKeyStem(row.key)),
+    ]),
   };
 }
 
@@ -177,6 +184,26 @@ async function reconcileVariantsReady(
       .where(eq(images.id, id));
   }
 
+  const assetRows = await db
+    .select({
+      id: assets.id,
+      key: assets.assetPath,
+      type: assets.type,
+      variantBytes: assets.variantBytes,
+    })
+    .from(assets);
+  for (const row of assetRows) {
+    const diskBytes = isSafeInlineImageMime(row.type)
+      ? (bytesByStem.get(imageKeyStem(row.key)) ?? 0)
+      : 0;
+    if (diskBytes !== row.variantBytes) {
+      await db
+        .update(assets)
+        .set({ variantBytes: diskBytes })
+        .where(eq(assets.id, row.id));
+    }
+  }
+
   return ready.length;
 }
 
@@ -210,6 +237,7 @@ export async function auditStorage(): Promise<StorageAuditReport> {
     drift: [],
   };
 
+  const pendingOrphans: StoredEntry[] = [];
   const pendingObjects = new Map<string, number>();
   const flushObjectOrphans = async () => {
     if (pendingObjects.size === 0) return;
@@ -247,9 +275,18 @@ export async function auditStorage(): Promise<StorageAuditReport> {
       continue;
     }
 
-    if (!(await removeStoredFile(key))) continue;
-    report.deleted++;
-    report.deletedBytes += entry.size;
+    pendingOrphans.push(entry);
+  }
+
+  if (pendingOrphans.length > 0) {
+    const removed = await removeStoredFiles(
+      pendingOrphans.map((entry) => entry.key)
+    );
+    for (const [index, ok] of removed.entries()) {
+      if (!ok) continue;
+      report.deleted++;
+      report.deletedBytes += pendingOrphans[index]!.size;
+    }
   }
 
   await flushObjectOrphans();

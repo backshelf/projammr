@@ -52,6 +52,87 @@ describe("inline input editors", () => {
     const blurred = renderEditor("text", "Kick");
     fireEvent.blur(blurred.input);
     expect(blurred.onCancel).toHaveBeenCalledTimes(1);
+    expect(blurred.onCommit).not.toHaveBeenCalled();
+  });
+
+  it("commits changed valid drafts on blur, cancels invalid drafts on blur, and guards against duplicate settles", () => {
+    const changed = renderEditor("text", "Kick");
+    fireEvent.change(changed.input, { target: { value: "  Hat " } });
+    fireEvent.blur(changed.input);
+    expect(changed.onCommit).toHaveBeenCalledTimes(1);
+    expect(changed.onCommit).toHaveBeenCalledWith("Hat");
+    expect(changed.onCancel).not.toHaveBeenCalled();
+
+    cleanup();
+    const seeded = renderEditor("text", "Kick", { seed: "H" });
+    fireEvent.blur(seeded.input);
+    expect(seeded.onCommit).toHaveBeenCalledTimes(1);
+    expect(seeded.onCommit).toHaveBeenCalledWith("H");
+
+    cleanup();
+    const invalid = renderEditor("number", 3);
+    fireEvent.change(invalid.input, { target: { value: "not-a-number" } });
+    fireEvent.blur(invalid.input);
+    expect(invalid.onCommit).not.toHaveBeenCalled();
+    expect(invalid.onCancel).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    const afterEnter = renderEditor("text", "Kick");
+    fireEvent.change(afterEnter.input, { target: { value: "Clap" } });
+    fireEvent.keyDown(afterEnter.input, { key: "Enter" });
+    fireEvent.blur(afterEnter.input);
+    expect(afterEnter.onCommit).toHaveBeenCalledTimes(1);
+    expect(afterEnter.onCancel).not.toHaveBeenCalled();
+
+    cleanup();
+    const afterEscape = renderEditor("text", "Kick");
+    fireEvent.change(afterEscape.input, { target: { value: "Clap" } });
+    fireEvent.keyDown(afterEscape.input, { key: "Escape" });
+    fireEvent.blur(afterEscape.input);
+    expect(afterEscape.onCancel).toHaveBeenCalledTimes(1);
+    expect(afterEscape.onCommit).not.toHaveBeenCalled();
+  });
+
+  it("commits and advances on Tab / Shift+Tab, blocks invalid drafts on Tab, and skips redundant commits when unchanged", () => {
+    const next = renderEditor("text", "Kick");
+    fireEvent.change(next.input, { target: { value: "  Rim " } });
+    const tabNotPrevented = fireEvent.keyDown(next.input, { key: "Tab" });
+    expect(tabNotPrevented).toBe(false);
+    expect(next.onCommit).toHaveBeenCalledTimes(1);
+    expect(next.onCommit).toHaveBeenCalledWith("Rim", "next");
+    fireEvent.blur(next.input);
+    expect(next.onCommit).toHaveBeenCalledTimes(1);
+    expect(next.onCancel).not.toHaveBeenCalled();
+
+    cleanup();
+    const prev = renderEditor("text", "Kick");
+    fireEvent.change(prev.input, { target: { value: "Tom" } });
+    const shiftTabNotPrevented = fireEvent.keyDown(prev.input, {
+      key: "Tab",
+      shiftKey: true,
+    });
+    expect(shiftTabNotPrevented).toBe(false);
+    expect(prev.onCommit).toHaveBeenCalledTimes(1);
+    expect(prev.onCommit).toHaveBeenCalledWith("Tom", "previous");
+
+    cleanup();
+    const unchanged = renderEditor("text", "Kick");
+    fireEvent.keyDown(unchanged.input, { key: "Tab" });
+    expect(unchanged.onCommit).not.toHaveBeenCalled();
+    expect(unchanged.onCancel).toHaveBeenCalledTimes(1);
+    expect(unchanged.onCancel).toHaveBeenCalledWith("next");
+
+    cleanup();
+    const invalid = renderEditor("number", 3);
+    fireEvent.change(invalid.input, { target: { value: "12abc" } });
+    const invalidNotPrevented = fireEvent.keyDown(invalid.input, {
+      key: "Tab",
+    });
+    expect(invalidNotPrevented).toBe(false);
+    expect(screen.getByRole("alert").textContent).toBe("Must be a number");
+    expect(invalid.onCommit).not.toHaveBeenCalled();
+    expect(invalid.onCancel).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(invalid.input);
   });
 
   it("blocks invalid or blank required drafts inline, marks aria-invalid, and clears the error on next edit", () => {

@@ -400,6 +400,7 @@ function fakeEngine({
   let events!: AudioEngineEvents;
   const lab = {
     engage: mock(),
+    retry: mock(),
     release: mock(),
     set: mock(),
     setEqCurve: mock(),
@@ -521,10 +522,15 @@ describe("Lab engagement", () => {
       source: "copy",
     });
 
-    events().labState?.({ phase: "unavailable", reason: "Too large" });
+    events().labState?.({
+      phase: "unavailable",
+      reason: "Too large",
+      retryable: false,
+    });
     expect(store.getSnapshot().lab).toMatchObject({
       phase: "unavailable",
       reason: "Too large",
+      retryable: false,
     });
 
     store.actions.playNow([
@@ -534,6 +540,41 @@ describe("Lab engagement", () => {
       },
     ]);
     expect(lab.set).toHaveBeenLastCalledWith(DEFAULT_LAB, loudness(-9));
+  });
+
+  it("retries retryable Lab errors without resetting DSP settings and ignores non-retryable ones", () => {
+    const { store, lab, events } = fakeEngine();
+    store.actions.playNow([track]);
+    store.actions.setSpeed(1.25);
+    store.actions.setEqOn(true);
+
+    events().labState?.({
+      phase: "unavailable",
+      reason: "This format cannot be decoded here",
+      retryable: false,
+    });
+    store.actions.retryLab();
+    expect(lab.retry).not.toHaveBeenCalled();
+
+    events().labState?.({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+    expect(store.getSnapshot().lab.retryable).toBe(true);
+
+    store.actions.retryLab();
+    expect(lab.retry).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().lab.settings.speed).toBe(1.25);
+    expect(store.getSnapshot().lab.settings.rack.eq.on).toBe(true);
+
+    events().labState?.({
+      phase: "preparing",
+      fraction: 0.2,
+      source: "original",
+    });
+    store.actions.retryLab();
+    expect(lab.retry).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -886,10 +927,13 @@ describe("keeping the queue", () => {
     expect(
       reloaded.store.getSnapshot().upcoming.map((entry) => entry.track)
     ).toEqual([c]);
-    expect(reloaded.engine.load).toHaveBeenLastCalledWith({
-      src: mediaProxyUrl(b.asset.assetPath),
-      assetId: b.asset.id,
-    });
+    expect(reloaded.engine.load).toHaveBeenLastCalledWith(
+      {
+        src: mediaProxyUrl(b.asset.assetPath),
+        assetId: b.asset.id,
+      },
+      { defer: true }
+    );
     expect(reloaded.engine.play).not.toHaveBeenCalled();
 
     const partial = fakeEngine({
@@ -1458,15 +1502,40 @@ describe("compare mode", () => {
 
     jest.useFakeTimers();
     const unavailable = comparing();
-    unavailable
-      .events()
-      .compareState?.({ phase: "unavailable", reason: "No memory" });
+    unavailable.events().compareState?.({
+      phase: "unavailable",
+      reason: "No memory",
+      retryable: false,
+    });
     jest.advanceTimersByTime(RELEASE_DELAY_MS);
     expect(unavailable.store.getSnapshot().compare).toMatchObject({
       phase: "unavailable",
       reason: "No memory",
+      retryable: false,
     });
     expect(unavailable.lab.release).toHaveBeenCalledTimes(1);
+
+    const retryable = comparing();
+    retryable.events().compareState?.({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+    expect(retryable.store.getSnapshot().compare).toMatchObject({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+    retryable.store.actions.retryCompare();
+    expect(retryable.store.getSnapshot().compare).toMatchObject({
+      phase: "preparing",
+      reason: null,
+      retryable: false,
+    });
+    expect(retryable.lab.compare.start).toHaveBeenCalledTimes(2);
+    // Repeated click while preparing is a no-op.
+    retryable.store.actions.retryCompare();
+    expect(retryable.lab.compare.start).toHaveBeenCalledTimes(2);
 
     const advanced = fakeEngine();
     advanced.store.actions.playNow([versionA, trackNext]);
@@ -1710,6 +1779,7 @@ describe("bounce action", () => {
   function setup() {
     const lab = {
       engage: mock(),
+      retry: mock(),
       release: mock(),
       set: mock(),
       setEqCurve: mock(),
@@ -2082,5 +2152,81 @@ describe("Lab bypass", () => {
     jest.advanceTimersByTime(1000);
 
     expect(writes).toHaveLength(0);
+  });
+
+  it("coalesces syncPositionState and publish to rAF on drag updates while pushing to engine.lab.set immediately", () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      frames.set(id, cb);
+      return id;
+    }) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = ((id: number) => {
+      frames.delete(id);
+    }) as typeof cancelAnimationFrame;
+
+    try {
+      const { store, lab } = fakeEngine();
+      store.actions.playNow([track]);
+      lab.set.mockClear();
+      setPositionState.mockClear();
+
+      const listener = mock();
+      store.subscribe(listener);
+
+      // Multiple coalesced drag moves push to engine.lab.set immediately,
+      // but defer publish and syncPositionState to a single animation frame.
+      store.actions.setComp({ thresholdDb: -12 }, { coalesce: true });
+      store.actions.setComp({ thresholdDb: -18 }, { coalesce: true });
+      store.actions.setComp({ thresholdDb: -24 }, { coalesce: true });
+
+      expect(lab.set).toHaveBeenCalledTimes(3);
+      expect(lab.set.mock.calls[2]![0].rack.comp.thresholdDb).toBe(-24);
+      expect(listener).not.toHaveBeenCalled();
+      expect(setPositionState).not.toHaveBeenCalled();
+      expect(frames.size).toBe(1);
+
+      // Firing the animation frame publishes once with the final value.
+      const [id1, cb1] = Array.from(frames.entries())[0]!;
+      frames.delete(id1);
+      cb1(16);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(store.getSnapshot().lab.settings.rack.comp.thresholdDb).toBe(-24);
+
+      // flushLab synchronously flushes pending coalesced updates and cancels the rAF.
+      store.actions.setSpeed(1.25, { coalesce: true });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(frames.size).toBe(1);
+
+      store.actions.flushLab();
+      expect(frames.size).toBe(0);
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(store.getSnapshot().lab.settings.speed).toBe(1.25);
+
+      // Calling flushLab again with nothing pending is a no-op.
+      store.actions.flushLab();
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      // Discrete action cancels pending rAF and publishes synchronously.
+      store.actions.setReverb({ wet: 0.4 }, { coalesce: true });
+      expect(frames.size).toBe(1);
+      store.actions.setEqOn(true);
+      expect(frames.size).toBe(0);
+      expect(listener).toHaveBeenCalledTimes(3);
+      expect(store.getSnapshot().lab.settings.rack.reverb.wet).toBe(0.4);
+      expect(store.getSnapshot().lab.settings.rack.eq.on).toBe(true);
+
+      // destroy cancels any pending coalesced publish frame.
+      store.actions.setPitch(2, { coalesce: true });
+      expect(frames.size).toBe(1);
+      store.destroy();
+      expect(frames.size).toBe(0);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
   });
 });

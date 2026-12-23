@@ -11,6 +11,7 @@ import { DEFAULT_LAB, type EqBand } from "@/lib/dsp/lab-settings";
 import { ChevronRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
@@ -39,7 +40,10 @@ export function LabEqControl({
   disabled,
   id,
 }: SettingControlProps<unknown, ControlOf<"custom">>) {
+  const hydrated = useHydrated();
   const isMobile = useIsMobile();
+  const showDesktop = !hydrated || !isMobile;
+  const showMobile = !hydrated || isMobile;
   const [bandsOpen, setBandsOpen] = useState(false);
   const value = rawValue as EqValue;
   const isDefault = value === null;
@@ -108,8 +112,8 @@ export function LabEqControl({
           disabled={disabled}
         />
       </div>
-      {isMobile ? (
-        <div className="flex flex-col gap-2">
+      {showMobile && (
+        <div className="flex flex-col gap-2 md:hidden">
           <button
             type="button"
             aria-expanded={bandsOpen}
@@ -131,9 +135,8 @@ export function LabEqControl({
           </button>
           {bandsOpen && bandRows}
         </div>
-      ) : (
-        bandRows
       )}
+      {showDesktop && <div className="hidden md:block">{bandRows}</div>}
     </div>
   );
 }

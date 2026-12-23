@@ -2,6 +2,7 @@
 
 import { Button } from "@workspace/ui/components/button";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import {
   type BranchGraphCommit,
   type BranchGraphCompare,
@@ -30,6 +31,7 @@ const LANE_WIDTH = 18;
 const LANE_PAD_X = 12;
 const ROW_HEIGHT = 40;
 const COARSE_ROW_HEIGHT = 44;
+const PHONE_ROW_HEIGHT = 64;
 const INITIAL_VISIBLE = 24;
 
 function laneX(lane: number): number {
@@ -124,8 +126,13 @@ export function BranchGraph({
       asOf ?? (clientMinute !== null ? new Date(clientMinute * 60_000) : null),
     [asOf, clientMinute]
   );
+  const phone = useIsMobile();
   const coarse = useCoarsePointer();
-  const rowHeight = coarse ? COARSE_ROW_HEIGHT : ROW_HEIGHT;
+  const rowHeight = phone
+    ? PHONE_ROW_HEIGHT
+    : coarse
+      ? COARSE_ROW_HEIGHT
+      : ROW_HEIGHT;
   const helpId = useId();
   const [expanded, setExpanded] = useState(false);
   const [anchorId, setAnchorId] = useState<number | null>(null);
@@ -500,19 +507,20 @@ export function BranchGraph({
                     onFocus={() => setActiveId(node.id)}
                     className={cn(
                       "flex h-full w-full min-w-0 items-center justify-between gap-3 rounded-sm px-2 text-left motion-ink outline-none",
+                      "phone:flex-wrap phone:content-center phone:items-center phone:justify-start phone:gap-x-1.5 phone:gap-y-1 phone:py-1.5",
                       "hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
                       "focus-visible:ring-2 focus-visible:ring-art focus-visible:ring-inset",
                       (isAnchored || end != null) &&
                         "bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]"
                     )}
                   >
-                    <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="flex min-w-0 items-baseline gap-2 phone:contents">
                       {node.headBranches.map((branchName) => (
                         <span
                           key={branchName}
                           data-branch-label={branchName}
                           className={cn(
-                            "shrink-0 rounded-sm border px-1.5 py-px text-micro",
+                            "shrink-0 rounded-sm border px-1.5 py-px text-micro phone:order-2",
                             activeBranch === branchName
                               ? "border-art/50 bg-art/10 text-ink"
                               : "border-rule bg-paper-sunk text-ink-soft"
@@ -523,7 +531,7 @@ export function BranchGraph({
                       ))}
                       <span
                         className={cn(
-                          "min-w-0 truncate",
+                          "min-w-0 truncate phone:order-1 phone:basis-full",
                           node.kind === "checkpoint"
                             ? "text-micro text-ink-faint"
                             : "text-small text-ink"
@@ -532,29 +540,39 @@ export function BranchGraph({
                         {label}
                       </span>
                       {node.forkedFromBranch && (
-                        <span className="shrink-0 text-micro text-ink-faint">
+                        <span className="shrink-0 text-micro text-ink-faint phone:order-3">
                           from {node.forkedFromBranch}
                         </span>
                       )}
                       {node.mergeParentHash && (
-                        <span className="shrink-0 text-micro text-ink-faint">
+                        <span className="shrink-0 text-micro text-ink-faint phone:order-3">
                           {node.mergedFromBranch
                             ? `merged ${node.mergedFromBranch}`
                             : "merge"}
                         </span>
                       )}
                       {isAnchored ? (
-                        <span className={cn(LABEL, "shrink-0 text-art")}>
+                        <span
+                          className={cn(
+                            LABEL,
+                            "shrink-0 text-art phone:order-4"
+                          )}
+                        >
                           Compare from
                         </span>
                       ) : end != null ? (
-                        <span className={cn(LABEL, "shrink-0 text-art")}>
+                        <span
+                          className={cn(
+                            LABEL,
+                            "shrink-0 text-art phone:order-4"
+                          )}
+                        >
                           {end === "from" ? "From" : "To"}
                         </span>
                       ) : null}
                     </span>
 
-                    <span className="flex shrink-0 items-baseline gap-2 text-micro text-ink-soft tabular-nums">
+                    <span className="flex shrink-0 items-baseline gap-2 text-micro text-ink-soft tabular-nums phone:order-5 phone:ml-auto">
                       <span className="text-ink-faint">{node.shortId}</span>
                       <time
                         dateTime={node.committedAt}

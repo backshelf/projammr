@@ -185,6 +185,9 @@ function renderBlockContent(block: StoredBlock): ReactNode {
             >
               {checked && <Check className="size-2.5" strokeWidth={2.4} />}
             </span>
+            <span className="sr-only">
+              {checked ? "Completed" : "Not completed"}
+            </span>
             <span className={cn(checked && "line-through opacity-75")}>
               {inline}
             </span>
@@ -475,33 +478,36 @@ export default function Description({
     if (canEdit) setEditing(true);
   }, [canEdit]);
 
-  const statusIndicator =
-    saveStatus === "idle" ? null : (
-      <span
-        role="status"
-        aria-live="polite"
-        className="inline-flex items-center gap-2 text-micro tabular-nums"
-      >
-        {saveStatus === "saving" && (
-          <span className="text-ink-soft">Saving…</span>
-        )}
-        {saveStatus === "saved" && <span className="text-ink-soft">Saved</span>}
-        {saveStatus === "error" && (
-          <>
-            <span className="text-danger" title={saveError ?? undefined}>
-              Error
-            </span>
-            <button
-              type="button"
-              onClick={() => void doSave()}
-              className="cursor-pointer rounded-sm text-art underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden"
-            >
-              Retry
-            </button>
-          </>
-        )}
-      </span>
-    );
+  const statusIndicator = (
+    <span
+      role="status"
+      aria-live="polite"
+      className={
+        saveStatus === "idle"
+          ? "sr-only"
+          : "inline-flex items-center gap-2 text-micro tabular-nums"
+      }
+    >
+      {saveStatus === "saving" && (
+        <span className="text-ink-soft">Saving…</span>
+      )}
+      {saveStatus === "saved" && <span className="text-ink-soft">Saved</span>}
+      {saveStatus === "error" && (
+        <>
+          <span className="text-danger" title={saveError ?? undefined}>
+            Error
+          </span>
+          <button
+            type="button"
+            onClick={() => void doSave()}
+            className="cursor-pointer rounded-sm text-art underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-art focus-visible:outline-hidden"
+          >
+            Retry
+          </button>
+        </>
+      )}
+    </span>
+  );
 
   const editButton =
     canEdit && !editing ? (
@@ -514,22 +520,26 @@ export default function Description({
       </button>
     ) : null;
 
-  const headerAction =
-    statusIndicator || editButton ? (
-      <span className="inline-flex items-center gap-3">
-        {statusIndicator}
-        {editButton}
-      </span>
-    ) : null;
+  const hasVisibleAction = saveStatus !== "idle" || editButton !== null;
+  const headerAction = (
+    <span
+      className={
+        hasVisibleAction ? "inline-flex items-center gap-3" : "sr-only"
+      }
+    >
+      {statusIndicator}
+      {editButton}
+    </span>
+  );
 
   return (
     <div className={"group/doc flex h-full w-full max-w-full flex-col"}>
       {label ? (
         <SectionHead action={headerAction}>{label}</SectionHead>
       ) : (
-        headerAction && (
-          <div className="mb-1 flex justify-end">{headerAction}</div>
-        )
+        <div className={hasVisibleAction ? "mb-1 flex justify-end" : "sr-only"}>
+          {headerAction}
+        </div>
       )}
       {/* No explicit width: `.doc-surface` bleeds into the gutter with a
           negative inline margin, and a 100% width would pin its right edge and

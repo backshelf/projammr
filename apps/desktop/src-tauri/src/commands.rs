@@ -66,10 +66,22 @@ pub fn track_folder(core: Shared, folder: String) -> Answer {
     core.inner().track_folder(PathBuf::from(folder))
 }
 
+/// Resets the active adopt offer's project list to `loading` and re-fetches `/me/projects`.
+#[tauri::command(async)]
+pub fn refresh_offer_projects(core: Shared) {
+    core.inner().refresh_offer_projects();
+}
+
 /// `set` is the set file's path, as the snapshot's `open.path` gives it.
 #[tauri::command(async)]
 pub fn commit(core: Shared, set: String, message: String) -> Answer {
     core.commit(&set, &message)
+}
+
+/// Re-queues pending, waiting, and failed repositories in the daemon push queue immediately.
+#[tauri::command(async)]
+pub fn retry_push(core: Shared) -> Answer {
+    core.retry_push()
 }
 
 #[tauri::command]

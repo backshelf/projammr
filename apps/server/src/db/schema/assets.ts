@@ -21,6 +21,12 @@ export const assets = pgTable(
     name: text("name").notNull(),
     type: text("type").notNull(),
     size: bigint("size", { mode: "number" }).notNull(),
+    /**
+     * Bytes the cached resizes of a raster image asset take, counted towards
+     * the same scopes as the original. Recorded as each variant is written, so
+     * the usage counters can be re-derived from rows alone.
+     */
+    variantBytes: integer("variant_bytes").notNull().default(0),
     assetPath: text("asset_path").notNull(),
     createdByUser: text("created_by_user").references(() => users.id, {
       onDelete: "set null",
@@ -48,7 +54,9 @@ export const assets = pgTable(
 export type Asset = typeof assets.$inferSelect;
 export type NewAsset = typeof assets.$inferInsert;
 
-export const assetSchema = createSelectSchema(assets);
+export const assetSchema = createSelectSchema(assets).omit({
+  variantBytes: true,
+});
 
 const uploadedBySchema = z.object({
   id: z.string(),

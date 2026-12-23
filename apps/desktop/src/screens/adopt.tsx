@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useState, type JSX } from "react";
+import { useId, useMemo, useState, type JSX } from "react";
+import { ArrowUpRight } from "@backshelf/icons";
 import { Button } from "@workspace/ui/components/button";
 import { Field, FieldLabel } from "@workspace/ui/components/field";
 import {
@@ -15,8 +16,6 @@ import type { AdoptOffer, Connection } from "../ipc";
 import { PanelHead } from "../panel-head";
 import { shortenHome } from "../settings/paths";
 import { useCommand } from "../use-command";
-
-const PROJECTS_SETTLE_MS = 2500;
 
 /** The project the offer starts on: the one last tracked into, else the only one there is. The app reads the list from the hub after the offer appears, so this is asked again with each snapshot. */
 function startingProject(offer: AdoptOffer): string {
@@ -40,9 +39,6 @@ export function Adopt({
 }): JSX.Element {
   const projectId = useId();
   const [picked, setPicked] = useState<string | null>(null);
-  const [settledFolder, setSettledFolder] = useState<string | null>(null);
-  const settled = settledFolder === offer.folder;
-  const project = picked ?? startingProject(offer);
   const { run, pending, error } = useCommand();
   const items = useMemo(
     () =>
@@ -52,15 +48,28 @@ export function Adopt({
       })),
     [offer.projects]
   );
+  const validPicked =
+    picked !== null && items.some((item) => item.value === picked)
+      ? picked
+      : null;
+  const project = validPicked ?? startingProject(offer);
+  const offline = connection !== "online";
+  const projectsFailed = !offline && offer.projectsState === "failed";
+  const projectsLoading = !offline && offer.projectsState === "loading";
+  const projectsEmpty =
+    !offline && offer.projectsState === "ready" && items.length === 0;
+  const showProjectSelect =
+    !offline && !projectsLoading && !projectsFailed && !projectsEmpty;
+  const trackDisabled =
+    pending || offline || offer.projectsState !== "ready" || project === "";
 
-  useEffect(() => {
-    if (items.length > 0 || connection !== "online") return;
-    const timer = window.setTimeout(
-      () => setSettledFolder(offer.folder),
-      PROJECTS_SETTLE_MS
-    );
-    return () => window.clearTimeout(timer);
-  }, [items.length, connection, offer.folder]);
+  const adoptLocalOnly = (): void => {
+    void run(() => call("adopt", { folder: offer.folder, projectId: null }));
+  };
+
+  const refreshProjects = (): void => {
+    void run(() => call("refresh_offer_projects"));
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,17 +93,80 @@ export function Adopt({
         </p>
       )}
       <Field>
-        <FieldLabel htmlFor={items.length > 0 ? projectId : undefined}>
+        <FieldLabel htmlFor={showProjectSelect ? projectId : undefined}>
           Project
         </FieldLabel>
-        {items.length === 0 ? (
-          <p className="text-small text-ink-soft">
-            {connection !== "online"
-              ? "Offline \u2014 projects load when dit reconnects."
-              : settled
-                ? "No project to track this folder into."
-                : "Loading projects\u2026"}
-          </p>
+        {offline ? (
+          <div className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3">
+            <p className="text-small text-pretty text-ink-soft">
+              Offline — projects load when dit reconnects.
+            </p>
+            <p className="text-small text-pretty text-ink-soft">
+              Tracking locally keeps saves on this computer only and will not
+              sync to a hub project.
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={adoptLocalOnly}
+              >
+                Track locally
+              </Button>
+            </div>
+          </div>
+        ) : projectsLoading ? (
+          <p className="text-small text-ink-soft">Loading projects…</p>
+        ) : projectsFailed ? (
+          <div className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3">
+            <p role="alert" className="text-small text-pretty text-danger">
+              {offer.projectsError ??
+                "Couldn\u2019t load projects from the hub."}
+            </p>
+            <p className="text-small text-pretty text-ink-soft">
+              Tracking locally keeps saves on this computer only and will not
+              sync to a hub project.
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={refreshProjects}
+              >
+                Retry
+              </Button>
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={adoptLocalOnly}
+              >
+                Track locally
+              </Button>
+            </div>
+          </div>
+        ) : projectsEmpty ? (
+          <div className="flex flex-col gap-2.5 rounded-lg border border-rule bg-paper-sunk p-3">
+            <p className="text-small text-pretty text-ink-soft">
+              No projects on your hub yet. Create one on the web, then refresh.
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={() => void run(() => call("open_web", { path: null }))}
+              >
+                Create project on web
+                <ArrowUpRight aria-hidden className="size-3" />
+              </Button>
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={refreshProjects}
+              >
+                Refresh
+              </Button>
+            </div>
+          </div>
         ) : (
           <Select items={items} value={project} onValueChange={setPicked}>
             <SelectTrigger id={projectId} className="w-full">
@@ -114,12 +186,12 @@ export function Adopt({
       <div className="flex items-center gap-2">
         <Button
           size="lg"
-          disabled={pending || (items.length > 0 && project === "")}
+          disabled={trackDisabled}
           onClick={() =>
             void run(() =>
               call("adopt", {
                 folder: offer.folder,
-                projectId: project === "" ? null : Number(project),
+                projectId: Number(project),
               })
             )
           }
