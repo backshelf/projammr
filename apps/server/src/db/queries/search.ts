@@ -1,4 +1,13 @@
-import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  notInArray,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { entityModules } from "../../entities/index.js";
@@ -21,6 +30,7 @@ import { sessions } from "../schema/sessions.js";
 import { statuses } from "../schema/statuses.js";
 import { trackAudios, tracks } from "../schema/tracks.js";
 import {
+  type Artwork,
   artworkJsonFromPath,
   artworkSchema,
   collectionImagePathSql,
@@ -50,6 +60,19 @@ const MIN_QUERY_LENGTH = 1;
 
 /** Default per-type cap when querying multiple types together. */
 const PER_TYPE_LIMIT = 8;
+
+/**
+ * Maximum concurrent database workers a single `searchProject` call may check
+ * out at once. Kept well below `DB_POOL_MAX` (default 20) so concurrent
+ * searches cannot starve the connection pool.
+ */
+export const SEARCH_WORKER_CONCURRENCY = 4;
+
+/**
+ * Maximum number of track-linked notes scanned and decrypted per `searchTracks`
+ * call, ordered by most recently updated tracks first.
+ */
+export const LINKED_LYRICS_SCAN_LIMIT = 200;
 
 /**
  * Multiplier for SQL row headroom before JS exact/prefix/word-start/recency
@@ -293,8 +316,17 @@ async function searchLinkedTrackLyrics(
 ): Promise<SearchResult[]> {
   if (q.trim().length < 2) return [];
 
-  // Project only the envelope + summary (omitting encrypted `notes.body`) and
-  // filter matching trackIds before running metadata/artwork hydration queries.
+  // Project only the envelope + summary (omitting encrypted `notes.body`),
+  // exclude tracks already matched directly in SQL, and cap the scan to the
+  // most recently updated tracks before hydrating matches.
+  const whereConditions = [
+    eq(tracks.projectId, projectId),
+    isNotNull(notes.trackId),
+  ];
+  if (excludeTrackIds.size > 0) {
+    whereConditions.push(notInArray(tracks.id, [...excludeTrackIds]));
+  }
+
   const candidates = await tx
     .select({
       trackId: tracks.id,
@@ -307,7 +339,9 @@ async function searchLinkedTrackLyrics(
     })
     .from(notes)
     .innerJoin(tracks, eq(tracks.id, notes.trackId))
-    .where(and(eq(tracks.projectId, projectId), isNotNull(notes.trackId)));
+    .where(and(...whereConditions))
+    .orderBy(desc(tracks.updatedAt))
+    .limit(LINKED_LYRICS_SCAN_LIMIT);
 
   const matched: {
     trackId: number;
@@ -316,7 +350,6 @@ async function searchLinkedTrackLyrics(
     score: number;
   }[] = [];
   for (const row of candidates) {
-    if (excludeTrackIds.has(row.trackId)) continue;
     let summary: { title: string; preview: string };
     try {
       summary = openJson<{ title: string; preview: string }>(
@@ -349,64 +382,63 @@ async function searchLinkedTrackLyrics(
     .slice(0, limit);
   const topIds = top.map((m) => m.trackId);
 
-  const hydrated = await tx
-    .select({
-      trackId: tracks.id,
-      title: tracks.title,
-      artists: tracks.artists,
-      statusName: statuses.name,
-      statusColour: statuses.colourHex,
-      statusPct: statuses.percentage,
-      firstCollectionTitle: sql<string | null>`(
-        select c.title
-        from ${collectionTracks} ct
-        inner join ${collections} c on c.id = ct.collection_id
-        where ct.track_id = ${OUTER_TRACK_ID}
-        order by ct.collection_id asc
-        limit 1
-      )`,
-      mainTempo: sql<string | null>`(
-        select s.tempo
-        from ${sessions} s
-        where s.track_id = ${OUTER_TRACK_ID}
-        order by s.main desc, s.updated_at desc
-        limit 1
-      )`,
-      mainRootNote: sql<string | null>`(
-        select s.root_note
-        from ${sessions} s
-        where s.track_id = ${OUTER_TRACK_ID}
-        order by s.main desc, s.updated_at desc
-        limit 1
-      )`,
-      mainScale: sql<string | null>`(
-        select s.scale
-        from ${sessions} s
-        where s.track_id = ${OUTER_TRACK_ID}
-        order by s.main desc, s.updated_at desc
-        limit 1
-      )`,
-      detectedBpm: sql<number | null>`(
-        select ta.bpm
-        from ${trackAudios} ta
-        where ta.track_id = ${OUTER_TRACK_ID}
-        order by ta.is_primary desc, ta.version desc
-        limit 1
-      )`,
-      detectedKey: sql<string | null>`(
-        select ta.musical_key
-        from ${trackAudios} ta
-        where ta.track_id = ${OUTER_TRACK_ID}
-        order by ta.is_primary desc, ta.version desc
-        limit 1
-      )`,
-      image: artworkJsonFromPath(
+  const { rows: hydrated } = await tx.execute<{
+    trackId: number;
+    title: string;
+    artists: string[];
+    statusName: string | null;
+    statusColour: string | null;
+    statusPct: number | null;
+    firstCollectionTitle: string | null;
+    mainTempo: string | null;
+    mainRootNote: string | null;
+    mainScale: string | null;
+    detectedBpm: number | null;
+    detectedKey: string | null;
+    image: Artwork | null;
+  }>(sql`
+    select
+      ${tracks.id} as "trackId",
+      ${tracks.title} as "title",
+      ${tracks.artists} as "artists",
+      ${statuses.name} as "statusName",
+      ${statuses.colourHex} as "statusColour",
+      ${statuses.percentage} as "statusPct",
+      first_collection.title as "firstCollectionTitle",
+      main_session.tempo as "mainTempo",
+      main_session.root_note as "mainRootNote",
+      main_session.scale as "mainScale",
+      primary_audio.bpm as "detectedBpm",
+      primary_audio.musical_key as "detectedKey",
+      ${artworkJsonFromPath(
         trackImagePathSql(tracks.image, tracks.id, tracks.projectId)
-      ),
-    })
-    .from(tracks)
-    .leftJoin(statuses, eq(tracks.statusId, statuses.id))
-    .where(inArray(tracks.id, topIds));
+      )} as "image"
+    from ${tracks}
+    left join ${statuses} on ${tracks.statusId} = ${statuses.id}
+    left join lateral (
+      select c.title
+      from ${collectionTracks} ct
+      inner join ${collections} c on c.id = ct.collection_id
+      where ct.track_id = ${tracks.id}
+      order by ct.collection_id asc
+      limit 1
+    ) first_collection on true
+    left join lateral (
+      select s.tempo, s.root_note, s.scale
+      from ${sessions} s
+      where s.track_id = ${tracks.id}
+      order by s.main desc, s.updated_at desc
+      limit 1
+    ) main_session on true
+    left join lateral (
+      select ta.bpm, ta.musical_key
+      from ${trackAudios} ta
+      where ta.track_id = ${tracks.id}
+      order by ta.is_primary desc, ta.version desc
+      limit 1
+    ) primary_audio on true
+    where ${inArray(tracks.id, topIds)}
+  `);
 
   const byId = new Map(hydrated.map((row) => [row.trackId, row]));
   const hits: SearchResult[] = [];
@@ -1588,17 +1620,20 @@ const SEARCHERS: Record<
 };
 
 /**
- * Runs the requested per-type searches inside one shared transaction (one
- * pool connection and one `set_config` for `pg_trgm` thresholds), preserves
- * fair per-group slots when multiple types are requested, and returns results
- * ordered live-first, then by group priority (`collection > track > session >
- * repo > commit > plugin > sample > comment > asset`), then score.
+ * Runs the requested per-type searches across a bounded worker pool (each
+ * worker opens one `withSearchThreshold` transaction so `pg_trgm` thresholds
+ * stay transaction-local while capping pool usage), preserves exact
+ * `uniqueTypes` ordering and fair per-group slots when multiple types are
+ * requested, and returns results ordered live-first, then by group priority
+ * (`collection > track > session > repo > commit > plugin > sample > comment >
+ * asset`), then score.
  */
 export async function searchProject(
   projectId: number,
   q: string,
   types: SearchType[],
-  limit: number
+  limit: number,
+  concurrency: number = SEARCH_WORKER_CONCURRENCY
 ): Promise<SearchResult[]> {
   const trimmed = q.trim();
   if (trimmed.length < MIN_QUERY_LENGTH || types.length === 0) return [];
@@ -1611,13 +1646,38 @@ export async function searchProject(
       ? Math.min(limit, MAX_SEARCH_LIMIT)
       : Math.min(PER_TYPE_LIMIT, limit);
 
-  const grouped = await withSearchThreshold(async (tx) => {
-    const out: SearchResult[][] = [];
-    for (const type of uniqueTypes) {
-      out.push(await SEARCHERS[type](projectId, trimmed, perTypeLimit, tx));
-    }
-    return out;
-  });
+  const boundedConcurrency = Number.isFinite(concurrency)
+    ? Math.max(1, Math.min(Math.floor(concurrency), SEARCH_WORKER_CONCURRENCY))
+    : SEARCH_WORKER_CONCURRENCY;
+  const workerCount = Math.min(boundedConcurrency, uniqueTypes.length);
+  const grouped: SearchResult[][] = Array.from(
+    { length: uniqueTypes.length },
+    () => []
+  );
+  let nextIndex = 0;
+  let aborted = false;
+
+  await Promise.all(
+    Array.from({ length: workerCount }, () =>
+      withSearchThreshold(async (tx) => {
+        while (!aborted && nextIndex < uniqueTypes.length) {
+          const idx = nextIndex++;
+          const type = uniqueTypes[idx]!;
+          try {
+            grouped[idx] = await SEARCHERS[type](
+              projectId,
+              trimmed,
+              perTypeLimit,
+              tx
+            );
+          } catch (err) {
+            aborted = true;
+            throw err;
+          }
+        }
+      })
+    )
+  );
 
   const flat = grouped.flat();
   if (flat.length <= limit) {
