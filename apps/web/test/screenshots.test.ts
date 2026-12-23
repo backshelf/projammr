@@ -80,6 +80,7 @@ describe("screenshots", () => {
 
       matchedEmbeds += idsWithPhone.length;
       const slug = relative(docsRoot, file)
+        .replaceAll("\\", "/")
         .replace(/\/index\.mdx$/, "")
         .replace(/\.mdx$/, "");
       const html = await Bun.file(join(dist, slug, "index.html")).text();

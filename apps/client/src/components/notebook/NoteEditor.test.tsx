@@ -362,9 +362,7 @@ describe("NoteEditor keys", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
       await act(async () => {
-        fireEvent.click(
-          screen.getByRole("menuitemcheckbox", { name: "Lyrics mode" })
-        );
+        fireEvent.click(screen.getByRole("button", { name: "Lyrics mode" }));
       });
       expect(saveNoteClient).toHaveBeenCalledTimes(2);
       expect(saveNoteClient).toHaveBeenLastCalledWith(7, 2, {
