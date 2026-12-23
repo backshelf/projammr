@@ -20,15 +20,17 @@ export const plainSchema = BlockNoteSchema.create({
 export default function PlainEditor({
   value,
   onChange,
+  onDocumentDirty,
   editable,
   placeholder,
   ariaLabel,
   theme,
 }: VariantProps) {
-  const { initialContent, onDocumentChange } = useBlockDocument(
+  const { initialContent, onDocumentChange } = useBlockDocument({
     value,
-    onChange
-  );
+    onChange,
+    onDocumentDirty,
+  });
 
   const editor = useCreateBlockNote({
     schema: plainSchema,
