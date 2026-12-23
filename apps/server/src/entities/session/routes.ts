@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthedEnv } from "../../auth.js";
-import { savesQuerySchema } from "../../db/queries/pagination.js";
+import { sessionSavesQuerySchema } from "../../db/queries/pagination.js";
 import { getSessionSaves, sessionSaveSchema } from "../../db/queries/saves.js";
 import { describer, idParam, respond, validator } from "../../lib/http.js";
 import { gatedProject } from "../../middleware/authorize-project.js";
@@ -33,13 +33,17 @@ app.get(
     404
   ),
   idParam(),
-  validator("query", savesQuerySchema),
-  async (c) =>
-    respond(
+  validator("query", sessionSavesQuerySchema),
+  async (c) => {
+    const { limit, includeMeta } = c.req.valid("query");
+    return respond(
       c,
       sessionSavesSchema,
-      await getSessionSaves(c.req.valid("param").id, c.req.valid("query").limit)
-    )
+      await getSessionSaves(c.req.valid("param").id, limit, {
+        includeMeta: includeMeta ?? false,
+      })
+    );
+  }
 );
 
 app.post(

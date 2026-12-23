@@ -15,13 +15,18 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { diffSaves, type DiffChip } from "@workspace/session-diff";
 import { db } from "../index.js";
 import { collectionTracks } from "../schema/collections.js";
 import type { SaveSource } from "../schema/enums.js";
 import { entityLabels } from "../schema/labels.js";
 import { members } from "../schema/projects.js";
 import { branches } from "../schema/repos.js";
-import { saveMetaSchema, saveSchema } from "../schema/save-schemas.js";
+import {
+  historySaveSchema,
+  saveMetaSchema,
+  saveSchema,
+} from "../schema/save-schemas.js";
 import {
   type NewSave,
   type SaveMeta,
@@ -113,28 +118,133 @@ export function saveFromSession(
   };
 }
 
-export const sessionSaveSchema = saveSchema.extend({
+export const sessionSaveSchema = historySaveSchema.extend({
   /** The dit branch name this save was recorded on, or null for non-dit saves. */
   branch: z.string().nullable(),
 });
 
-/** A session's save history, newest first, with each save's resolved branch name. */
-export async function getSessionSaves(sessionId: number, limit: number) {
-  const rows = await db
-    .select({
-      save: saves,
-      branch: branches.name,
-    })
-    .from(saves)
-    .leftJoin(branches, eq(branches.id, saves.branchId))
-    .where(eq(saves.sessionId, sessionId))
-    .orderBy(desc(saves.fileUpdatedAt))
-    .limit(limit);
+/**
+ * A session's save history, newest first, with each save's resolved branch
+ * name, baseline save id, and server-computed summary diff chips. Omits full
+ * `meta` JSONB blobs when `includeMeta` is false.
+ */
+export async function getSessionSaves(
+  sessionId: number,
+  limit: number,
+  { includeMeta = true }: { includeMeta?: boolean } = {}
+) {
+  const [rows, sessionRow] = await Promise.all([
+    db
+      .select({
+        save: saves,
+        branch: branches.name,
+      })
+      .from(saves)
+      .leftJoin(branches, eq(branches.id, saves.branchId))
+      .where(eq(saves.sessionId, sessionId))
+      .orderBy(desc(saves.fileUpdatedAt), desc(saves.id))
+      .limit(limit),
+    db
+      .select({ dawCapabilities: sessions.dawCapabilities })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .then((res) => res[0]),
+  ]);
+  if (rows.length === 0) return [];
+
   const named = await withCurrentMachineNames(rows.map(({ save }) => save));
-  return rows.map(({ branch }, index) => ({
-    ...named[index]!,
-    branch,
-  }));
+  const capabilities = sessionRow?.dawCapabilities ?? [];
+
+  // Group saves by branch in chronological order (oldest first) to compute
+  // per-save baseline id and summary diff chips in O(N).
+  const byBranch = new Map<number, Save[]>();
+  for (let i = named.length - 1; i >= 0; i--) {
+    const save = named[i]!;
+    const key = save.branchId ?? 0;
+    const group = byBranch.get(key);
+    if (group) group.push(save);
+    else byBranch.set(key, [save]);
+  }
+  for (const group of byBranch.values()) {
+    group.sort((a, b) => {
+      const diff = a.fileUpdatedAt.getTime() - b.fileUpdatedAt.getTime();
+      return diff !== 0 ? diff : a.id - b.id;
+    });
+  }
+
+  // When the page hit `limit`, fetch the single save immediately preceding the
+  // oldest loaded save on each branch so its chips and `previousId` are exact.
+  const branchPredecessor = new Map<
+    number,
+    { id: number; meta: SaveMeta | null }
+  >();
+  if (rows.length === limit) {
+    await Promise.all(
+      [...byBranch.entries()].map(async ([key, group]) => {
+        const oldest = group[0]!;
+        const [prev] = await db
+          .select({ id: saves.id, meta: saves.meta })
+          .from(saves)
+          .where(
+            and(
+              eq(saves.sessionId, sessionId),
+              oldest.branchId == null
+                ? isNull(saves.branchId)
+                : eq(saves.branchId, oldest.branchId),
+              or(
+                lt(saves.fileUpdatedAt, oldest.fileUpdatedAt),
+                and(
+                  eq(saves.fileUpdatedAt, oldest.fileUpdatedAt),
+                  lt(saves.id, oldest.id)
+                )
+              )
+            )
+          )
+          .orderBy(desc(saves.fileUpdatedAt), desc(saves.id))
+          .limit(1);
+        if (prev) branchPredecessor.set(key, prev);
+      })
+    );
+  }
+
+  const summaryById = new Map<
+    number,
+    {
+      previousId: number | null;
+      chips: DiffChip[];
+      hasMeta: boolean;
+      dawVersion: string | null;
+    }
+  >();
+  for (const [key, group] of byBranch.entries()) {
+    let prev: { id: number; meta: SaveMeta | null } | null =
+      branchPredecessor.get(key) ?? null;
+    for (const save of group) {
+      summaryById.set(save.id, {
+        previousId: prev?.id ?? null,
+        chips: save.meta
+          ? diffSaves(prev?.meta ?? null, save.meta, capabilities)
+          : [],
+        hasMeta: save.meta != null,
+        dawVersion: save.meta?.dawVersion ?? null,
+      });
+      prev = { id: save.id, meta: save.meta };
+    }
+  }
+
+  return rows.map(({ branch }, index) => {
+    const save = named[index]!;
+    const summary = summaryById.get(save.id)!;
+    const projected = {
+      ...save,
+      ...summary,
+      branch,
+    };
+    if (!includeMeta) {
+      delete (projected as { meta?: unknown }).meta;
+    }
+    return projected;
+  });
 }
 
 /** One local day's worth of save activity, bucketed in the caller's zone. */

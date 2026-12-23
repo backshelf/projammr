@@ -4,6 +4,7 @@ import {
   beatSeconds,
   DEFAULT_CIRCLE_LAYOUT,
   keyDots,
+  keyDotSpacing,
   keyLabels,
   type KeyDot,
 } from "@/components/collection/circle-of-fifths";
@@ -13,13 +14,16 @@ import {
 } from "@/components/music-player/player-hooks";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import type { CollectionKeyTrack, CollectionTempo } from "@workspace/api/api";
-import { FloatingNote } from "@workspace/ui/components/floating-note";
+import {
+  FloatingNote,
+  HOVER_NOTE_CLOSE_DELAY_MS,
+} from "@workspace/ui/components/floating-note";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import { keyParts } from "@workspace/session-diff/musical-key";
 import { RailLabel } from "@workspace/ui/components/layout/rail";
 import { AnimatePresence } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const { cx, cy, outerR, innerR } = DEFAULT_CIRCLE_LAYOUT;
 
@@ -55,9 +59,35 @@ export function CollectionKeys({
     dot: KeyDot;
     anchor: HTMLElement;
   } | null>(null);
+  const noteHoveredRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      if (!noteHoveredRef.current) setNoted(null);
+    }, HOVER_NOTE_CLOSE_DELAY_MS);
+  };
+
+  const dismissNote = () => {
+    cancelClose();
+    noteHoveredRef.current = false;
+    setNoted(null);
+  };
+
+  useEffect(() => cancelClose, []);
 
   const format = useFormat();
   const dots = keyDots(keys);
+  const { spacedIds, hasClustered } = keyDotSpacing(dots);
   const bpms = new Map(tempo?.tracks.map((track) => [track.id, track.bpm]));
   // A detected key and tempo, as the viewer writes them: the key in their
   // notation, the tempo a whole figure unless they keep decimals.
@@ -121,13 +151,25 @@ export function CollectionKeys({
                 "absolute grid size-2.5 -translate-x-1/2 -translate-y-1/2 cursor-default place-items-center rounded-full bg-art motion-settle outline-none",
                 "focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 focus-visible:ring-offset-paper data-playing:scale-150",
                 dot.ring === "inner" && "size-2",
+                spacedIds.has(dot.trackId) && "hit-target-24",
                 "coarse:after:absolute coarse:after:-inset-4 coarse:after:content-['']"
               )}
               style={at(dot.x, dot.y)}
-              onPointerEnter={(e) => setNoted({ dot, anchor: e.currentTarget })}
-              onPointerLeave={() => setNoted(null)}
-              onFocus={(e) => setNoted({ dot, anchor: e.currentTarget })}
-              onBlur={() => setNoted(null)}
+              onPointerEnter={(e) => {
+                cancelClose();
+                setNoted({ dot, anchor: e.currentTarget });
+              }}
+              onPointerLeave={scheduleClose}
+              onFocus={(e) => {
+                cancelClose();
+                setNoted({ dot, anchor: e.currentTarget });
+              }}
+              onBlur={() => {
+                if (!noteHoveredRef.current) {
+                  cancelClose();
+                  setNoted(null);
+                }
+              }}
             >
               {playing && bpm && (
                 <span
@@ -143,6 +185,33 @@ export function CollectionKeys({
       <p className="mt-3 text-center text-micro text-ink-faint">
         Major outside, minor inside
       </p>
+      {hasClustered && (
+        <details className="mt-2">
+          <summary className="flex min-h-6 cursor-pointer items-center justify-center rounded-sm px-2 text-micro text-ink-soft motion-ink outline-none select-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30">
+            Track keys ({dots.length})
+          </summary>
+          <ul
+            aria-label="Track keys"
+            className="mt-1.5 flex flex-col gap-0.5 border-t border-rule pt-1.5"
+          >
+            {dots.map((dot) => {
+              const bpm = bpms.get(dot.trackId);
+              return (
+                <li
+                  key={dot.trackId}
+                  className="flex min-h-6 items-center justify-between gap-2 text-micro"
+                >
+                  <span className="truncate text-ink">{dot.title}</span>
+                  <span className="shrink-0 font-mono text-ink-soft tabular-nums">
+                    {keyOf(dot)}
+                    {bpm ? ` · ${tempoOf(bpm)}` : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
       <AnimatePresence>
         {noted && (
           <FloatingNote
@@ -150,6 +219,15 @@ export function CollectionKeys({
             anchor={noted.anchor}
             placement="above"
             className="p-2.5 px-3"
+            onPointerEnter={() => {
+              cancelClose();
+              noteHoveredRef.current = true;
+            }}
+            onPointerLeave={() => {
+              noteHoveredRef.current = false;
+              scheduleClose();
+            }}
+            onDismiss={dismissNote}
           >
             <p className="text-small text-ink">{noted.dot.title}</p>
             <p className="text-micro text-ink-soft tabular-nums">

@@ -1,6 +1,6 @@
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink } from "@/components/navigation/AppLink";
-import { EntityBoard } from "@/components/tables/EntityBoard";
+import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import type { EntityTableProps } from "@/components/tables/entity-table-props";
 import { TableSkeleton } from "@/components/tables/TableSkeleton";
@@ -180,7 +180,7 @@ export default async function EntityList<K extends TableEntityKind>({
         }
         action={
           archived ? undefined : entity.hasStatus || archivedLink ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {archivedLink}
               {entity.hasStatus && <ViewSwitcher current={view} />}
               {newButton}
@@ -420,7 +420,7 @@ async function EntityListBoard<K extends TableEntityKind>({
   const statuses = loaded(statusesResult);
   return (
     <Arrive>
-      <EntityBoard
+      <DynamicEntityBoard
         kind={kind}
         projectId={projectId}
         statuses={statuses}

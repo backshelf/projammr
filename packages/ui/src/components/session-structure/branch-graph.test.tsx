@@ -443,4 +443,50 @@ describe("BranchGraph", () => {
       window.matchMedia = orig;
     }
   });
+
+  it("reflows commit rows to two lines on phones and aligns SVG lane dots to the 64px phone row centers", () => {
+    const orig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("768"),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { container } = render(
+        <BranchGraph
+          commits={COMMITS}
+          branches={BRANCHES}
+          activeBranch="main"
+          marked={{ from: 10, to: 20 }}
+          format={format}
+          asOf={asOf}
+          onCompare={() => {}}
+        />
+      );
+      const rows = [...container.querySelectorAll<HTMLLIElement>("ul > li")];
+      expect(rows).toHaveLength(COMMITS.length);
+      for (const row of rows) {
+        expect(row.style.height).toBe("64px");
+      }
+
+      const svg = container.querySelector("svg")!;
+      expect(svg.getAttribute("height")).toBe(String(COMMITS.length * 64));
+
+      const firstBtn = container.querySelector<HTMLButtonElement>(
+        `[data-commit="${C_ALT_2.id}"]`
+      )!;
+      expect(firstBtn.className).toContain("phone:flex-wrap");
+      const message = [...firstBtn.querySelectorAll("span")].find(
+        (el) => el.textContent === C_ALT_2.message
+      )!;
+      expect(message.className).toContain("phone:order-1");
+      expect(message.className).toContain("phone:basis-full");
+
+      const firstCircle = svg.querySelector("g > circle")!;
+      expect(firstCircle.getAttribute("cy")).toBe("32");
+    } finally {
+      window.matchMedia = orig;
+    }
+  });
 });

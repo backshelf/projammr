@@ -59,7 +59,7 @@ import { getCustomFields } from "./custom-fields.js";
 import {
   newStorageKey,
   readStoredBytes,
-  removeStoredFile,
+  removeStoredFiles,
   storageExtension,
   storeBytes,
   storedFileExists,
@@ -1319,12 +1319,12 @@ export async function moveEntities(
         )
       ));
   } catch (error) {
-    for (const key of clonedKeys) await removeStoredFile(key);
+    await removeStoredFiles(clonedKeys);
     throw error;
   }
   // The files go once the rows naming them are committed gone, as every other
   // stored-file cleanup does.
-  for (const key of droppedSpectrogramKeys) await removeStoredFile(key);
+  await removeStoredFiles(droppedSpectrogramKeys);
 
   // Assets and spectrograms changed hands wholesale, so both projects' counters
   // are re-derived rather than each row's bytes being tracked across the move.

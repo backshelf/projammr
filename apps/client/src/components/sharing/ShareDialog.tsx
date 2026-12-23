@@ -8,13 +8,16 @@ import {
 } from "@/actions/sharelinks";
 import { useSetting } from "@/lib/settings/provider";
 import type { ShareCommentPrivacy } from "@workspace/settings/groups/project-sharing";
+import { useCopyText } from "@/components/copy-text/CopyTextProvider";
 import { ShareVersionPicker } from "@/components/sharing/ShareVersionPicker";
+import { useOrigin } from "@/hooks/use-origin";
 import {
   defaultAudio,
   fromDateInputValue,
   NEVER_EXPIRES,
   neverExpires,
   SHARE_TYPE_DESCRIPTIONS,
+  sharePath,
   toDateInputValue,
 } from "@/lib/share-links";
 import type {
@@ -171,6 +174,8 @@ export function ShareDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const origin = useOrigin();
+  const copyText = useCopyText();
   const defaults: ShareDefaults = {
     kind: useSetting("project-sharing.shareKind"),
     expiresDays: useSetting("project-sharing.shareExpiresDays"),
@@ -322,13 +327,32 @@ export function ShareDialog({
       return;
     }
 
-    toast.success(link ? "Share link updated" : "Share link created");
+    if (link) {
+      toast.success("Share link updated");
+      onOpenChange(false);
+      return;
+    }
+
+    const url = `${origin}${sharePath(result.token)}`;
+    const copied = await copyText(url);
+    if (copied) {
+      toast.success("Share link created and copied");
+    } else {
+      toast.success("Share link created", {
+        action: {
+          label: "Copy link",
+          onClick: () => {
+            void copyText(url, { success: "Share link copied" });
+          },
+        },
+      });
+    }
     onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col bg-paper sm:max-w-lg">
+      <DialogContent className="flex flex-col bg-paper sm:max-w-lg">
         <DialogTitle>{link ? "Edit share link" : "Share"}</DialogTitle>
         <DialogDescription>
           Anyone holding the link can play this {entityType} without an account.

@@ -2678,4 +2678,124 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
     expect(del.status).toBe(204);
     expect(await mainTips(set.repoId)).toEqual([]);
   });
+
+  it("omits save meta by default on /saves and /commits with server chips, supports includeMeta=true, and allows /diff without from", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Slim history endpoints");
+    const m1 = {
+      tempo: "120",
+      timeSignature: "4/4",
+      rootNote: "C",
+      scale: "minor",
+      tracksCount: 2,
+      scenesCount: 0,
+      dawVersion: "Live 12.1",
+      structure: null,
+      samplePaths: ["kick.wav"],
+    };
+    const m2 = {
+      ...m1,
+      tempo: "126",
+      tracksCount: 3,
+      samplePaths: ["kick.wav", "snare.wav"],
+    };
+    const s1 = savePayload("slim-s1", T0, { meta: m1 });
+    const s2 = savePayload("slim-s2", T0 + MINUTE, { meta: m2 });
+    await seedObjects(set.repoId, owner.userId, [s1, s2].flatMap(objectsOf));
+    await pushSaves(suite, set, "main", [s1, s2]);
+    const c1 = commitPayload("slim-c1", null, [s1]);
+    const c2 = commitPayload("slim-c2", c1.hash, [s2]);
+    await pushCommits(suite, set, "main", [c1, c2]);
+
+    const slimSavesRes = await request(
+      "viewer",
+      `/sessions/${set.sessionId}/saves`
+    );
+    expect(slimSavesRes.status).toBe(200);
+    const slimSaves = (await slimSavesRes.json()) as Array<{
+      id: number;
+      meta?: unknown;
+      hasMeta: boolean;
+      dawVersion: string | null;
+      previousId: number | null;
+      chips: Array<{ label: string; kind: string }>;
+    }>;
+    expect(slimSaves).toHaveLength(2);
+    expect(slimSaves[0]!.meta).toBeUndefined();
+    expect(slimSaves[0]!.hasMeta).toBe(true);
+    expect(slimSaves[0]!.dawVersion).toBe("Live 12.1");
+    expect(slimSaves[0]!.previousId).toBe(slimSaves[1]!.id);
+    expect(slimSaves[0]!.chips.map((c) => c.label)).toContain(
+      "tempo 120 → 126"
+    );
+    expect(slimSaves[1]!.previousId).toBeNull();
+    expect(slimSaves[1]!.chips.map((c) => c.label)).toEqual([
+      "First save seen",
+    ]);
+
+    const fullSavesRes = await request(
+      "viewer",
+      `/sessions/${set.sessionId}/saves?includeMeta=true`
+    );
+    expect(fullSavesRes.status).toBe(200);
+    const fullSaves = (await fullSavesRes.json()) as Array<{
+      meta?: { tempo?: string };
+    }>;
+    expect(fullSaves[0]!.meta?.tempo).toBe("126");
+
+    const slimCommitsRes = await request(
+      "viewer",
+      `/sessions/${set.sessionId}/commits`
+    );
+    expect(slimCommitsRes.status).toBe(200);
+    const slimCommits = (await slimCommitsRes.json()) as Array<{
+      baselineSaveId: number | null;
+      chipsKnown: boolean;
+      chips: Array<{ label: string; kind: string }>;
+      saves: Array<{
+        id: number;
+        meta?: unknown;
+        hasMeta: boolean;
+        previousId: number | null;
+      }>;
+    }>;
+    expect(slimCommits).toHaveLength(2);
+    expect(slimCommits[0]!.baselineSaveId).toBe(slimSaves[1]!.id);
+    expect(slimCommits[0]!.chipsKnown).toBe(true);
+    expect(slimCommits[0]!.chips.map((c) => c.label)).toContain(
+      "tempo 120 → 126"
+    );
+    expect(slimCommits[0]!.saves[0]!.meta).toBeUndefined();
+    expect(slimCommits[0]!.saves[0]!.hasMeta).toBe(true);
+
+    const fullCommitsRes = await request(
+      "viewer",
+      `/sessions/${set.sessionId}/commits?includeMeta=true`
+    );
+    expect(fullCommitsRes.status).toBe(200);
+    const fullCommits = (await fullCommitsRes.json()) as Array<{
+      saves: Array<{ meta?: { tempo?: string } }>;
+    }>;
+    expect(fullCommits[0]!.saves[0]!.meta?.tempo).toBe("126");
+
+    const firstDiffRes = await request(
+      "viewer",
+      `/sessions/${set.sessionId}/diff?to=save:${slimSaves[1]!.id}`
+    );
+    expect(firstDiffRes.status).toBe(200);
+    const firstDiff = (await firstDiffRes.json()) as {
+      from: number | null;
+      to: number;
+      first: boolean;
+      changed: boolean;
+      dawVersion: string | null;
+      chips: Array<{ label: string }>;
+    };
+    expect(firstDiff.from).toBeNull();
+    expect(firstDiff.to).toBe(slimSaves[1]!.id);
+    expect(firstDiff.first).toBe(true);
+    expect(firstDiff.changed).toBe(false);
+    expect(firstDiff.dawVersion).toBe("Live 12.1");
+    expect(firstDiff.chips).toEqual([]);
+  });
 });

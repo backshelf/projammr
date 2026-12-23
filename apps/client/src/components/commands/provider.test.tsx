@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { FormEvent, ReactNode } from "react";
 import type { ActionContext } from "@/components/commands/types";
 import type { ParsedRoute } from "@/lib/route-parser";
-import { DEFAULT_LAB } from "@/lib/dsp/lab-settings";
 import {
   Dialog,
   DialogContent,
@@ -33,7 +32,6 @@ mock.module("@/components/music-player/player-hooks", () => ({
   useMusicPlayerStore: () => ({ actions: {} }),
   useCurrentTrack: () => null,
   useDuration: () => 0,
-  useLabSettings: () => DEFAULT_LAB,
 }));
 mock.module("@/components/music-player/now-playing-context", () => ({
   useNowPlaying: () => ({

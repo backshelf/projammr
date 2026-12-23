@@ -8,6 +8,9 @@ import {
   listStoredKeys,
   LocalStorageBackend,
   objectKey,
+  removeStoredFiles,
+  setStorageBackend,
+  type StorageBackend,
   storageExtension,
   storeObjects,
   storedFilePath,
@@ -167,6 +170,112 @@ describe("LocalStorageBackend", () => {
       expect(listed.some((entry) => entry.key.includes(".tmp-"))).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("removeStoredFiles", () => {
+  it("returns an empty array without invoking the backend when given no keys", async () => {
+    let removeCalls = 0;
+    const mockBackend: StorageBackend = {
+      kind: "s3",
+      exists: async () => false,
+      stat: async () => null,
+      readBytes: async () => new Uint8Array(),
+      readStream: () => {
+        throw new Error("unused");
+      },
+      putBytes: async () => {},
+      putFromFile: async () => {},
+      putObjects: async () => {},
+      remove: async () => {
+        removeCalls++;
+        return true;
+      },
+      listEntries: async () => [],
+      withLocalFile: () => {
+        throw new Error("unused");
+      },
+    };
+
+    setStorageBackend(mockBackend);
+    try {
+      expect(await removeStoredFiles([])).toEqual([]);
+      expect(removeCalls).toBe(0);
+    } finally {
+      setStorageBackend(null);
+    }
+  });
+
+  it("deletes 32 keys in bounded parallel waves of 16 and returns accurate per-key booleans", async () => {
+    const keys = Array.from({ length: 32 }, (_, i) => `assets/file-${i}.wav`);
+    const expected = keys.map((_, i) => i % 5 !== 0);
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const started: string[] = [];
+    const pending: Array<() => void> = [];
+
+    const mockBackend: StorageBackend = {
+      kind: "s3",
+      exists: async () => false,
+      stat: async () => null,
+      readBytes: async () => new Uint8Array(),
+      readStream: () => {
+        throw new Error("unused");
+      },
+      putBytes: async () => {},
+      putFromFile: async () => {},
+      putObjects: async () => {},
+      remove: (key) => {
+        const index = Number(key.match(/file-(\d+)\.wav$/)?.[1]);
+        started.push(key);
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        return new Promise<boolean>((resolve) => {
+          pending.push(() => {
+            inFlight--;
+            resolve(expected[index]!);
+          });
+        });
+      },
+      listEntries: async () => [],
+      withLocalFile: () => {
+        throw new Error("unused");
+      },
+    };
+
+    setStorageBackend(mockBackend);
+    try {
+      const done = removeStoredFiles(keys);
+      await Promise.resolve();
+
+      // Wave 1: exactly 16 concurrent deletes in flight (proves parallelism
+      // and strictly enforces the default cap of 16).
+      expect(started).toHaveLength(16);
+      expect(inFlight).toBe(16);
+      expect(peakInFlight).toBe(16);
+
+      // Release wave 1; wave 2 should immediately fill up to 16 in flight.
+      const wave1 = pending.splice(0, 16);
+      for (const release of wave1) release();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(started).toHaveLength(32);
+      expect(inFlight).toBe(16);
+      expect(peakInFlight).toBe(16);
+
+      const wave2 = pending.splice(0, 16);
+      for (const release of wave2) release();
+
+      const results = await done;
+      expect(inFlight).toBe(0);
+      expect(peakInFlight).toBe(16);
+      expect(results).toEqual(expected);
+    } finally {
+      for (const release of pending) release();
+      setStorageBackend(null);
     }
   });
 });

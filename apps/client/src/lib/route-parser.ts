@@ -76,6 +76,11 @@ type Samples = {
   kind: "samples";
 };
 
+/** Every dit repository of the project, with its last push and storage. */
+type Repos = {
+  kind: "repos";
+};
+
 /** A dit repo of the project, with its sets, branches and storage. */
 type Repo = {
   kind: "repo";
@@ -97,6 +102,7 @@ export type ParsedRoute =
   | SessionHistory
   | Plugins
   | Samples
+  | Repos
   | Repo
   | NotFound;
 

@@ -19,7 +19,7 @@ import {
   convertAudio,
   isAudioName,
 } from "../../lib/media.js";
-import { removeVariants } from "../../lib/images.js";
+import { variantKeys } from "../../lib/images.js";
 import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import { groupBounces, preferredFirst } from "@workspace/media";
 import type { AudioExtension } from "@workspace/settings/groups/instance-limits";
@@ -36,6 +36,7 @@ import { comments } from "../schema/comments.js";
 import {
   LOCAL_TMP_DIR,
   removeStoredFile,
+  removeStoredFiles,
   STATIC_ROOT,
   staticUrl,
   storageBackend,
@@ -503,8 +504,11 @@ export async function unlinkDeletedAssetFiles(
   storedKeys: readonly string[],
   imageAssetKeys: readonly string[] = []
 ): Promise<void> {
-  for (const key of storedKeys) await removeStoredFile(key);
-  for (const key of imageAssetKeys) await removeVariants(key);
+  const keys = [
+    ...storedKeys,
+    ...imageAssetKeys.flatMap((key) => variantKeys(key)),
+  ];
+  await removeStoredFiles(keys);
 }
 
 /**

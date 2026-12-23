@@ -3,9 +3,9 @@ import { unionAll } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { DAY_MS, HOUR_MS } from "../../lib/duration.js";
-import { removeVariants } from "../../lib/images.js";
+import { variantKeys } from "../../lib/images.js";
 import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
-import { removeStoredFile } from "../../lib/storage.js";
+import { removeStoredFiles } from "../../lib/storage.js";
 import { db, type Tx } from "../../db/index.js";
 import { artworkForProject, withArtwork } from "../../db/queries/artwork.js";
 import type { StaticFileKind } from "../../db/queries/assets.js";
@@ -370,13 +370,15 @@ export async function deleteProject(projectId: number): Promise<Project> {
 
   invalidateMembershipCache(undefined, projectId);
 
+  const keysToRemove: string[] = [];
   for (const { kind, assetPath, type } of stored) {
-    await removeStoredFile(assetPath);
+    keysToRemove.push(assetPath);
     if (kind === "image" || (kind === "asset" && isSafeInlineImageMime(type))) {
-      await removeVariants(assetPath);
+      keysToRemove.push(...variantKeys(assetPath));
     }
   }
-  for (const key of spectrogramKeys) await removeStoredFile(key);
+  keysToRemove.push(...spectrogramKeys);
+  await removeStoredFiles(keysToRemove);
 
   return result;
 }

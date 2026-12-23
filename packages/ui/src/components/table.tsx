@@ -1,6 +1,5 @@
 "use client";
 
-import { cssUrl } from "@workspace/ui/lib/art";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 
@@ -221,21 +220,24 @@ function TrackCell({
   wrapThumb?: (thumb: React.ReactElement) => React.ReactNode;
   children: React.ReactNode;
 }) {
-  const thumb = (
-    <span
+  const thumbClass = cn(
+    "shrink-0 bg-paper-sunk",
+    size === "xl" && "size-11 rounded-sm",
+    size === "lg" && "size-8 rounded-sm",
+    size === "sm" && "size-7 rounded-[3px]"
+  );
+
+  const thumb = image ? (
+    <img
+      src={image}
+      alt=""
       aria-hidden
-      className={cn(
-        "shrink-0 bg-paper-sunk bg-[image:var(--thumb,none)] bg-cover bg-center",
-        size === "xl" && "size-11 rounded-sm",
-        size === "lg" && "size-8 rounded-sm",
-        size === "sm" && "size-7 rounded-[3px]"
-      )}
-      style={
-        image
-          ? ({ "--thumb": cssUrl(image) } as React.CSSProperties)
-          : undefined
-      }
+      loading="lazy"
+      decoding="async"
+      className={cn(thumbClass, "block object-cover")}
     />
+  ) : (
+    <span aria-hidden className={thumbClass} />
   );
 
   return (

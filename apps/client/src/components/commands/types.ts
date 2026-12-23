@@ -6,7 +6,6 @@ import type {
 } from "@/components/music-player/player-store";
 import type { MusicPlayerTrack } from "@/components/music-player/types";
 import type { ThemeState } from "@/components/theme/AppThemeProvider";
-import type { LabSettings } from "@/lib/dsp/lab-settings";
 import type { PlaybackPolicy } from "@/lib/policies/playback";
 import type { ParsedRoute } from "@/lib/route-parser";
 import type { Formatters } from "@workspace/ui/lib/formatters";
@@ -51,9 +50,6 @@ export type ActionContext = {
   palette: ReturnType<typeof useCommandPalette>;
   /** The now-playing sheet: whether it shows, and which pane. */
   nowPlaying: ReturnType<typeof useNowPlaying>;
-  /** The Lab's current settings, for the `lab ` command to read an
-   *  audition's state before it decides which way to toggle it. */
-  labSettings: LabSettings;
   /** Opens the now-playing sheet on the Lab view. */
   openLab: () => void;
   /** Whether the viewer is an editor or above in the route's project;
@@ -101,6 +97,7 @@ type CommandGroup =
   | "New"
   | "Help"
   | "Table"
+  | "Board"
   | "Notebook"
   | "Lab"
   | "Track";

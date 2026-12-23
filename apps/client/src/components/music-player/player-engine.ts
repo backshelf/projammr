@@ -21,13 +21,13 @@ export type LabStatus =
   | { phase: "off" }
   | { phase: "preparing"; fraction: number; source: LabSource }
   | { phase: "live"; source: LabSource }
-  | { phase: "unavailable"; reason: string };
+  | { phase: "unavailable"; reason: string; retryable: boolean };
 
 /** An A/B comparison's second source as the engine prepares it. */
 export type CompareStatus =
   | { phase: "preparing"; fraction: number }
   | { phase: "ready" }
-  | { phase: "unavailable"; reason: string };
+  | { phase: "unavailable"; reason: string; retryable: boolean };
 
 export type AudioEngineEvents = {
   play: () => void;
@@ -56,6 +56,12 @@ export type AudioEngineEvents = {
 /** What the player loads: the media URL and the asset behind it. */
 export type PlaybackSource = { src: string; assetId: number };
 
+/** Options for loading a source onto the engine. */
+type LoadOptions = {
+  /** Skip eager audio buffering until `play()` or `seek()` runs. */
+  defer?: boolean;
+};
+
 /**
  * The A/B comparison, run on the Lab: the playing source is `"a"`, the
  * compared one `"b"`, both decoded into the processor and played in
@@ -82,6 +88,8 @@ export type CompareControls = {
 type LabControls = {
   /** Prepares the Lab and hands playback to it; also re-engages after a track change. */
   engage: () => void;
+  /** Clears a cached failure, re-engages the Lab, and restarts an active failed comparison. */
+  retry: () => void;
   /** Hands playback back to the audio element. */
   release: () => void;
   /** The settings the Lab plays with, and what its `normalise` reads. */
@@ -99,7 +107,7 @@ type LabControls = {
 };
 
 export type AudioEngine = {
-  load: (source: PlaybackSource) => void;
+  load: (source: PlaybackSource, options?: LoadOptions) => void;
   play: () => void;
   pause: () => void;
   stop: () => void;
@@ -165,7 +173,7 @@ export type AudioEngine = {
 
 /** The audio-element engine: plain playback, and the Lab's hand-over partner. */
 export type ElementEngine = Omit<AudioEngine, "load" | "lab"> & {
-  load: (source: PlaybackSource) => void;
+  load: (source: PlaybackSource, options?: LoadOptions) => void;
   /** Whether the playback element is playing, or asked to. */
   readonly playing: boolean;
   /** The element's own playback rate; pitch moves with it. */
@@ -337,6 +345,8 @@ export function createAudioEngine(
   let fadeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The asset the playing element was loaded with; null while it has no source. */
   let assetId: number | null = null;
+  /** Whether `primary.el` holds a source whose `load()` was deferred. */
+  let deferred = false;
 
   /** The plain comparison's second source, from `compare.start` to `compare.end`. */
   let compareB: HTMLAudioElement | null = null;
@@ -387,6 +397,7 @@ export function createAudioEngine(
    */
   function createVoice(): Voice {
     const el = new Audio();
+    el.preload = "metadata";
     el.preservesPitch = false;
     const voice: Voice = { el, level: 1, route: null, unlisten: () => {} };
     const playing = () => voice === primary;
@@ -587,11 +598,29 @@ export function createAudioEngine(
     }
   }
 
+  let pendingDeferredSeek: (() => void) | null = null;
+  const cancelDeferredSeek = () => {
+    pendingDeferredSeek?.();
+    pendingDeferredSeek = null;
+  };
+
+  /**
+   * Commits a deferred `load()` onto `primary.el` so the browser fetches
+   * metadata and audio bytes on the first `play()` or `seek()`.
+   */
+  const flushDeferred = () => {
+    if (!deferred) return;
+    deferred = false;
+    primary.el.preload = "metadata";
+    primary.el.load();
+  };
+
   const play = () => {
     // Only resume a context that already exists. Starting one here would
     // route every play through Web Audio, which is what a locked phone will
     // not follow — see `requestAnalysis`.
     if (graph) void graph.ctx.resume().catch(() => {});
+    flushDeferred();
     const { el } = primary;
     void el.play().catch(() => {
       // A refusal (autoplay, an abort from a source change) is not a failure;
@@ -636,6 +665,7 @@ export function createAudioEngine(
       endTail(true);
       dropCompareB();
       const b = new Audio();
+      b.preload = "metadata";
       b.preservesPitch = false;
       b.playbackRate = rate;
       if (currentPrefs) b.volume = currentPrefs.volume;
@@ -675,6 +705,8 @@ export function createAudioEngine(
         compareBAssetId = null;
         compareActive = "a";
         cancelCompareRestore();
+        cancelDeferredSeek();
+        deferred = false;
         const { el } = primary;
         b.pause();
         b.removeAttribute("src");
@@ -690,6 +722,7 @@ export function createAudioEngine(
         el.addEventListener("loadedmetadata", applyTarget, { once: true });
         pendingCompareRestore = () =>
           el.removeEventListener("loadedmetadata", applyTarget);
+        el.preload = "metadata";
         el.src = nextSrc;
         el.load();
         el.currentTime = targetTime;
@@ -702,24 +735,36 @@ export function createAudioEngine(
   };
 
   return {
-    load: (source) => {
+    load: (source, options) => {
       endTail(true);
       cancelCompareRestore();
+      cancelDeferredSeek();
       if (compareB) {
         dropCompareB();
         syncMuted();
       }
       assetId = source.assetId;
-      primary.el.src = source.src;
-      primary.el.load();
+      if (options?.defer) {
+        deferred = true;
+        primary.el.preload = "none";
+        primary.el.src = source.src;
+      } else {
+        deferred = false;
+        primary.el.preload = "metadata";
+        primary.el.src = source.src;
+        primary.el.load();
+      }
     },
     play,
     pause,
     stop: () => {
       endTail(true);
       cancelCompareRestore();
+      cancelDeferredSeek();
+      deferred = false;
       assetId = null;
       primary.el.pause();
+      primary.el.preload = "metadata";
       primary.el.removeAttribute("src");
       primary.el.load();
       if (compareB) {
@@ -730,12 +775,27 @@ export function createAudioEngine(
     seek: (seconds) => {
       endTail(true);
       cancelCompareRestore();
+      cancelDeferredSeek();
+      if (deferred) {
+        const { el } = primary;
+        const targetSrc = el.src;
+        flushDeferred();
+        const applyTarget = () => {
+          pendingDeferredSeek = null;
+          if (primary.el !== el || el.src !== targetSrc) return;
+          el.currentTime = seconds;
+        };
+        el.addEventListener("loadedmetadata", applyTarget, { once: true });
+        pendingDeferredSeek = () =>
+          el.removeEventListener("loadedmetadata", applyTarget);
+      }
       primary.el.currentTime = seconds;
       if (compareB) compareB.currentTime = seconds;
     },
     restart: () => {
       endTail(true);
       cancelCompareRestore();
+      cancelDeferredSeek();
       primary.el.currentTime = 0;
       if (compareB) compareB.currentTime = 0;
       play();
@@ -779,6 +839,8 @@ export function createAudioEngine(
       if (compareB || !fadeable(primary)) return false;
       endTail(true);
       cancelCompareRestore();
+      cancelDeferredSeek();
+      deferred = false;
       const incoming = spare ?? createVoice();
       spare = null;
       if (!fadeable(incoming)) {
@@ -824,6 +886,8 @@ export function createAudioEngine(
       clearTimeout(fadeTimer);
       endTail(false);
       cancelCompareRestore();
+      cancelDeferredSeek();
+      deferred = false;
       clearInterval(fadeTicker);
       fades = [];
       primary.el.pause();
@@ -859,6 +923,7 @@ export const silentEngine: AudioEngine = {
   },
   lab: {
     engage: () => {},
+    retry: () => {},
     release: () => {},
     set: () => {},
     setEqCurve: () => {},

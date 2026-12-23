@@ -1,7 +1,8 @@
 "use client";
 
 import { useSessionDeepDiff } from "@/components/session/use-session-deep-diff";
-import type { SaveMeta } from "@workspace/api/api";
+import { hydrateSaveDiff } from "@/lib/save-diff-wire";
+import type { SaveMeta, SessionSaveDiff } from "@workspace/api/api";
 import { changedTrackCount, diffSave } from "@workspace/session-diff";
 import { useFormat } from "@workspace/ui/components/format-provider";
 import {
@@ -20,27 +21,39 @@ type SessionSaveDiffCardProps = {
   sessionId: number;
   fromRef: string | null;
   toRef: string | null;
-  beforeMeta: SaveMeta | null;
-  afterMeta: SaveMeta;
-  capabilities: readonly string[];
   saves: { before: SaveStamp | null; after: SaveStamp };
   daw?: string;
   asOf?: string;
   controlsKey: string;
   defaultMode: SaveDiffMode;
   when?: ReactNode;
-};
+} & (
+  | {
+      wireDiff: SessionSaveDiff;
+      beforeMeta?: never;
+      afterMeta?: never;
+      capabilities?: never;
+    }
+  | {
+      wireDiff?: never;
+      beforeMeta: SaveMeta | null;
+      afterMeta: SaveMeta;
+      capabilities: readonly string[];
+    }
+);
 
 /**
  * Client island wrapping `SaveDiffControls` + `SaveDiffCard` for standalone
  * RSC session pages (`modules/session/page.tsx` and `modules/session/history.tsx`).
- * Computes the viewer-formatted `SaveDiff` on the client and wires lazy
- * per-track deep-diff loading via `useSessionDeepDiff`.
+ * Either hydrates a server-computed `SessionSaveDiff` or computes `SaveDiff`
+ * from metadata on the client, and wires lazy per-track deep-diff loading via
+ * `useSessionDeepDiff`.
  */
 export function SessionSaveDiffCard({
   sessionId,
   fromRef,
   toRef,
+  wireDiff,
   beforeMeta,
   afterMeta,
   capabilities,
@@ -53,8 +66,11 @@ export function SessionSaveDiffCard({
 }: SessionSaveDiffCardProps) {
   const format = useFormat();
   const diff = useMemo(
-    () => diffSave(beforeMeta, afterMeta, capabilities, format),
-    [beforeMeta, afterMeta, capabilities, format]
+    () =>
+      wireDiff
+        ? hydrateSaveDiff(wireDiff, format)
+        : diffSave(beforeMeta ?? null, afterMeta!, capabilities!, format),
+    [wireDiff, beforeMeta, afterMeta, capabilities, format]
   );
   const asOfDate = useMemo(
     () => (asOf != null ? new Date(asOf) : undefined),

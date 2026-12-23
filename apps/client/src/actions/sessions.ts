@@ -19,6 +19,7 @@ import {
   Session,
   SessionCommit,
   SessionSave,
+  SessionSaveDiff,
   SessionsPage,
   SessionsPageQuery,
   SessionSummary,
@@ -109,13 +110,21 @@ export const assignSessionToTrack = async (
 /**
  * A session's save history — one row per recorded save, newest
  * first. `limit` defaults to the route's own default (100) when omitted.
+ * Pass `includeMeta: true` only when full `saves.meta` blobs are required.
  */
 export const getSessionSaves = async (
   sessionId: number,
-  limit?: number
+  limit?: number,
+  options: { includeMeta?: boolean } = {}
 ): Promise<SessionSave[] | ActionError> => {
   const res = await serverApi.GET("/api/sessions/{id}/saves", {
-    params: { path: { id: String(sessionId) }, query: { limit } },
+    params: {
+      path: { id: String(sessionId) },
+      query: {
+        limit,
+        includeMeta: options.includeMeta ? "true" : undefined,
+      },
+    },
   });
 
   return toActionResult(res, "Failed to fetch session saves");
@@ -142,16 +151,38 @@ export const getSessionBranches = async (
  */
 export const getSessionCommits = async (
   sessionId: number,
-  options: { branch?: string; limit?: number } = {}
+  options: { branch?: string; limit?: number; includeMeta?: boolean } = {}
 ): Promise<SessionCommit[] | ActionError> => {
   const res = await serverApi.GET("/api/sessions/{id}/commits", {
     params: {
       path: { id: String(sessionId) },
-      query: { branch: options.branch, limit: options.limit },
+      query: {
+        branch: options.branch,
+        limit: options.limit,
+        includeMeta: options.includeMeta ? "true" : undefined,
+      },
     },
   });
 
   return toActionResult(res, "Failed to fetch session commits");
+};
+
+/**
+ * Server-computed summary diff between two states (`save:<id>` or
+ * `commit:<id>`) of a session. Omit `from` to compare `to` as the first save.
+ */
+export const getSessionDiff = async (
+  sessionId: number,
+  options: { from?: string; to: string }
+): Promise<SessionSaveDiff | ActionError> => {
+  const res = await serverApi.GET("/api/sessions/{id}/diff", {
+    params: {
+      path: { id: String(sessionId) },
+      query: { from: options.from, to: options.to },
+    },
+  });
+
+  return toActionResult(res, "Failed to compute session diff");
 };
 
 /**
