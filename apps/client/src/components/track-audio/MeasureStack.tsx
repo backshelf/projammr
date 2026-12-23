@@ -9,6 +9,7 @@ import { LoudnessStrip } from "@/components/track-audio/LoudnessStrip";
 import { SpectrogramStrip } from "@/components/track-audio/SpectrogramStrip";
 import {
   PlayheadRegistryContext,
+  stripTimeValueText,
   type PlayheadTarget,
 } from "@/components/track-audio/StripRow";
 import {
@@ -167,10 +168,12 @@ export function MeasureStack({
 
   const applyPlayhead = useCallback(
     (target: PlayheadTarget, seconds: number) => {
-      const fraction =
+      const currentSeconds =
         live && durationSeconds > 0
-          ? Math.max(0, Math.min(1, seconds / durationSeconds))
+          ? Math.min(durationSeconds, Math.max(0, seconds))
           : 0;
+      const fraction =
+        live && durationSeconds > 0 ? currentSeconds / durationSeconds : 0;
       const transform = `translateX(${(fraction * 100).toFixed(4)}%)`;
       if (target.playhead.style.transform !== transform) {
         target.playhead.style.transform = transform;
@@ -182,7 +185,12 @@ export function MeasureStack({
       writeAttribute(
         target.slider,
         "aria-valuenow",
-        String(live ? Math.round(seconds) : 0)
+        String(Math.round(currentSeconds))
+      );
+      writeAttribute(
+        target.slider,
+        "aria-valuetext",
+        stripTimeValueText(currentSeconds, durationSeconds)
       );
     },
     [live, durationSeconds]

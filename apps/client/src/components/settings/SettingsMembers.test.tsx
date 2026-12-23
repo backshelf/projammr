@@ -29,8 +29,14 @@ mock.module("next/navigation", () => ({
   useRouter: () => ({ push: mock() }),
 }));
 
+const copyWithDialogMock = mock(async () => true);
 mock.module("@/components/copy-text/CopyTextProvider", () => ({
-  useCopyText: () => mock(),
+  useCopyText: () => copyWithDialogMock,
+}));
+
+const writeClipboardTextMock = mock(async () => true);
+mock.module("@/lib/copy-text", () => ({
+  copyText: writeClipboardTextMock,
 }));
 
 const RANK: Record<MemberRole, number> = {
@@ -56,11 +62,16 @@ const { SettingsProvider } = await import("@/lib/settings/provider");
 const { effectiveSettings } = await import("@/lib/settings/effective");
 const { PoliciesProvider } = await import("@/lib/policies/provider");
 const { DEFAULT_POLICIES } = await import("@/lib/policies/policies");
-const { removeMember } = await import("@/actions/members");
+const { createInvite, removeMember } = await import("@/actions/members");
 
 afterEach(() => {
   cleanup();
+  createInviteMock.mockReset();
   removeMemberMock.mockReset();
+  copyWithDialogMock.mockClear();
+  copyWithDialogMock.mockResolvedValue(true);
+  writeClipboardTextMock.mockClear();
+  writeClipboardTextMock.mockResolvedValue(true);
 });
 
 const member = (
@@ -89,7 +100,8 @@ const renderMembers = async (
   members: ProjectMember[],
   settings: Record<string, unknown> = {},
   invites: ProjectInvite[] = [],
-  confirmMemberRemoval = true
+  confirmMemberRemoval = true,
+  emailEnabled = false
 ) => {
   await act(async () => {
     render(
@@ -112,6 +124,7 @@ const renderMembers = async (
             currentUserId="u1"
             members={members}
             invites={invites}
+            emailEnabled={emailEnabled}
           />
         </SettingsProvider>
       </PoliciesProvider>
@@ -119,6 +132,7 @@ const renderMembers = async (
   });
 };
 
+const createInviteMock = createInvite as unknown as Mock<typeof createInvite>;
 const removeMemberMock = removeMember as unknown as Mock<typeof removeMember>;
 
 describe("SettingsMembers", () => {
@@ -285,5 +299,113 @@ describe("SettingsMembers", () => {
       fireEvent.click(revokeBtn);
     });
     expect(revokeBtn.disabled).toBe(false);
+  });
+
+  describe("post-invite share bar", () => {
+    it("auto-copies the invite link and confirms it inline when email delivery is off", async () => {
+      viewerRole = "owner";
+      createInviteMock.mockResolvedValueOnce({
+        id: 42,
+        email: "maya@example.com",
+        role: "editor",
+        token: "tok-auto",
+        expiresAt: "2030-01-01T00:00:00.000Z",
+        invitedByName: "Ada",
+      } as ProjectInvite);
+
+      await renderMembers([], {}, [], true, false);
+
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "maya@example.com" },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+      });
+
+      expect(writeClipboardTextMock).toHaveBeenCalledWith(
+        `${window.location.origin}/invite/tok-auto`
+      );
+      const status = screen.getByRole("status");
+      expect(status.textContent).toContain("maya@example.com");
+      expect(status.textContent).toContain("invite link copied to clipboard");
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      });
+      expect(copyWithDialogMock).toHaveBeenCalledWith(
+        `${window.location.origin}/invite/tok-auto`,
+        { success: "Invite link copied" }
+      );
+    });
+
+    it("handles blocked clipboard writes gracefully while keeping Copy link usable", async () => {
+      viewerRole = "owner";
+      writeClipboardTextMock.mockResolvedValueOnce(false);
+      createInviteMock.mockResolvedValueOnce({
+        id: 43,
+        email: "blocked@example.com",
+        role: "editor",
+        token: "tok-blocked",
+        expiresAt: "2030-01-01T00:00:00.000Z",
+        invitedByName: "Ada",
+      } as ProjectInvite);
+
+      await renderMembers([], {}, [], true, false);
+
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "blocked@example.com" },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+      });
+
+      const status = screen.getByRole("status");
+      expect(status.textContent).toContain("blocked@example.com");
+      expect(status.textContent).toContain(
+        "Email delivery is off — copy the invite link to share it."
+      );
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      });
+      expect(copyWithDialogMock).toHaveBeenCalledWith(
+        `${window.location.origin}/invite/tok-blocked`,
+        { success: "Invite link copied" }
+      );
+    });
+
+    it("reports email delivery without auto-copying when emailEnabled is true", async () => {
+      viewerRole = "owner";
+      createInviteMock.mockResolvedValueOnce({
+        id: 44,
+        email: "mailed@example.com",
+        role: "editor",
+        token: "tok-mailed",
+        expiresAt: "2030-01-01T00:00:00.000Z",
+        invitedByName: "Ada",
+      } as ProjectInvite);
+
+      await renderMembers([], {}, [], true, true);
+
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "mailed@example.com" },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+      });
+
+      expect(writeClipboardTextMock).not.toHaveBeenCalled();
+      const status = screen.getByRole("status");
+      expect(status.textContent).toContain("mailed@example.com");
+      expect(status.textContent).toContain("Invite email sent");
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      });
+      expect(copyWithDialogMock).toHaveBeenCalledWith(
+        `${window.location.origin}/invite/tok-mailed`,
+        { success: "Invite link copied" }
+      );
+    });
   });
 });

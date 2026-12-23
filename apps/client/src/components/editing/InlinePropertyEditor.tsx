@@ -277,7 +277,12 @@ function DraftPropertyEditor({
   );
   const [selectPending, startSelectTransition] = useTransition();
 
-  const effectiveValue = type === "select" ? optimisticSelect : value;
+  const effectiveValue =
+    type === "select"
+      ? optimisticSelect
+      : edit.isSaving
+        ? edit.optimisticValue
+        : value;
   const isEmpty =
     effectiveValue === undefined ||
     effectiveValue === null ||
@@ -289,9 +294,12 @@ function DraftPropertyEditor({
     : readableText({
         value: effectiveValue,
         options,
-        displayValue: readableValue,
+        displayValue: edit.isSaving ? undefined : readableValue,
       });
-  const isLink = type === "url" && typeof value === "string" && value !== "";
+  const isLink =
+    type === "url" &&
+    typeof effectiveValue === "string" &&
+    effectiveValue !== "";
   const valueClassName = cn(
     "-mx-1 line-clamp-1 h-fit w-full rounded-md px-1 py-0.5 text-left font-mono text-small motion-ink",
     "hover:bg-ink/4 focus-visible:bg-ink/4 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden",
@@ -398,7 +406,11 @@ function DraftPropertyEditor({
           >
             <RailLabel action={copyAction || undefined}>{label}</RailLabel>
             {isLink ? (
-              <LinkValue href={value} label={label} onEdit={edit.begin} />
+              <LinkValue
+                href={effectiveValue}
+                label={label}
+                onEdit={edit.begin}
+              />
             ) : type === "select" ? (
               <div className="relative w-full">
                 <ResponsivePicker

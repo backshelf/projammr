@@ -168,13 +168,13 @@ export function AdminUsersTable({ data }: { data: InstanceUsersPage }) {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search users…"
             aria-label="Search users"
-            className="h-8 max-w-xs flex-1 text-small coarse:min-h-11"
+            className="h-8 max-w-xs flex-1 text-small coarse:min-h-11 coarse:text-lead"
           />
           <select
             value={sort}
             onChange={(event) => setSort(event.target.value as UserSort)}
             aria-label="Sort users"
-            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11"
+            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-lead"
           >
             <option value="default">Default</option>
             <option value="name">Name</option>

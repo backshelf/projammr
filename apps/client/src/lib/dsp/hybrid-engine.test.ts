@@ -89,7 +89,7 @@ function fakePlain() {
 function fakeLab() {
   let events!: AudioEngineEvents;
   let loading = deferred();
-  const comparing = deferred();
+  let comparing = deferred();
   let preparing = deferred();
   /** The next source `loadNext` has finished, as the engine would hold it. */
   let held: PlaybackSource | null = null;
@@ -189,6 +189,9 @@ function fakeLab() {
     },
     nextLoad: () => {
       loading = deferred();
+    },
+    nextCompare: () => {
+      comparing = deferred();
     },
   };
 }
@@ -444,6 +447,7 @@ describe("createHybridEngine unavailable", () => {
     expect(statuses.at(-1)).toEqual({
       phase: "unavailable",
       reason: "This format cannot be decoded here",
+      retryable: false,
     });
     expect(plain.calls).toEqual(["load /media/a.wav", "play"]);
     expect(engine.routed).toBe(false);
@@ -472,7 +476,42 @@ describe("createHybridEngine unavailable", () => {
     expect(statuses.at(-1)).toEqual({
       phase: "unavailable",
       reason: "This browser cannot run the Lab",
+      retryable: false,
     });
+  });
+
+  it("retries a retryable Lab failure via lab.retry(), deduplicates parallel retries, and transitions to live", async () => {
+    const { engine, plain, lab, statuses } = setup();
+    engine.load(trackA);
+    engine.play();
+    engine.lab.engage();
+    await settle();
+
+    await lab.failLoading(
+      new LabUnavailable("The file could not be downloaded", true)
+    );
+    expect(statuses.at(-1)).toEqual({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+
+    lab.nextLoad();
+    engine.lab.retry();
+    engine.lab.retry(); // duplicate while preparing must not start a parallel download
+    await settle();
+
+    expect(lab.engine.load).toHaveBeenCalledTimes(2);
+    expect(statuses.at(-1)).toEqual({
+      phase: "preparing",
+      fraction: 0.5,
+      source: "original",
+    });
+
+    plain.engine.time = 7;
+    await lab.finishLoading();
+    expect(statuses.at(-1)).toEqual({ phase: "live", source: "original" });
+    expect(lab.engine.started).toEqual({ position: 7, playing: true });
   });
 });
 
@@ -542,10 +581,11 @@ describe("createHybridEngine comparison", () => {
     expect(compares.at(-1)).toEqual({
       phase: "unavailable",
       reason: "No memory here",
+      retryable: false,
     });
   });
 
-  it("reports unavailable at once, without loading B, when the Lab already failed on the playing source", async () => {
+  it("reports unavailable at once, without loading B, when the Lab already failed permanently on the playing source", async () => {
     const { engine, lab, compares } = setup();
     engine.load(trackA);
     engine.lab.engage();
@@ -561,8 +601,91 @@ describe("createHybridEngine comparison", () => {
     expect(compares.at(-1)).toEqual({
       phase: "unavailable",
       reason: "This format cannot be decoded here",
+      retryable: false,
     });
     expect(lab.engine.loadCompare).not.toHaveBeenCalled();
+  });
+
+  it("clears a retryable unavailable cache entry on compare.start() and retries both A and B", async () => {
+    const { engine, lab, statuses, compares } = setup();
+    engine.load(trackA);
+    engine.lab.engage();
+    await settle();
+    await lab.failLoading(
+      new LabUnavailable("The file could not be downloaded", true)
+    );
+    expect(statuses.at(-1)).toEqual({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+
+    lab.nextLoad();
+    engine.lab.engage();
+    engine.lab.compare.start(trackB);
+    await settle();
+
+    expect(lab.engine.load).toHaveBeenCalledTimes(2);
+    expect(lab.engine.loadCompare).toHaveBeenCalledTimes(1);
+    expect(compares.at(-1)).toEqual({ phase: "preparing", fraction: 0.5 });
+
+    await lab.finishLoading();
+    await lab.finishComparing();
+    expect(compares.at(-1)).toEqual({ phase: "ready" });
+  });
+
+  it("restarts an active failed comparison via lab.retry() and reaches ready", async () => {
+    const { engine, lab, compares } = setup();
+    engine.load(trackA);
+    engine.lab.engage();
+    engine.lab.compare.start(trackB);
+    await settle();
+
+    await lab.failLoading(
+      new LabUnavailable("The file could not be downloaded", true)
+    );
+    expect(compares.at(-1)).toEqual({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+
+    lab.nextLoad();
+    lab.nextCompare();
+    engine.lab.retry();
+    engine.lab.retry(); // duplicate while preparing is ignored
+    await settle();
+
+    expect(lab.engine.load).toHaveBeenCalledTimes(2);
+    expect(lab.engine.loadCompare).toHaveBeenCalledTimes(2);
+
+    await lab.finishLoading();
+    await lab.finishComparing();
+    expect(compares.at(-1)).toEqual({ phase: "ready" });
+  });
+
+  it("retries only B via lab.retry() when the Lab is already live and B failed", async () => {
+    const { engine, lab, compares } = await liveLab();
+    engine.lab.compare.start(trackB);
+    await settle();
+    await lab.failComparing(
+      new LabUnavailable("The file could not be downloaded", true)
+    );
+    expect(compares.at(-1)).toEqual({
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+    });
+
+    lab.nextCompare();
+    engine.lab.retry();
+    await settle();
+
+    expect(lab.engine.load).toHaveBeenCalledTimes(1);
+    expect(lab.engine.loadCompare).toHaveBeenCalledTimes(2);
+
+    await lab.finishComparing();
+    expect(compares.at(-1)).toEqual({ phase: "ready" });
   });
 
   it("ends on A by dropping B", async () => {

@@ -1,7 +1,10 @@
 "use client";
 
 import { Anchor, type LinkComponent } from "@workspace/ui/components/anchor";
-import { FloatingNote } from "@workspace/ui/components/floating-note";
+import {
+  FloatingNote,
+  HOVER_NOTE_CLOSE_DELAY_MS,
+} from "@workspace/ui/components/floating-note";
 import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import { useCoarsePointer } from "@workspace/ui/hooks/use-coarse-pointer";
 import { isTypingTarget } from "@workspace/ui/lib/keymap";
@@ -186,21 +189,71 @@ export function PatchbayControls({
     focus: null,
     pressing: false,
   });
+  const noteHoveredRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      if (!noteHoveredRef.current && !strongest(holdsRef.current)) {
+        setNoteOpen(false);
+      }
+    }, HOVER_NOTE_CLOSE_DELAY_MS);
+  };
+
+  useEffect(() => cancelClose, []);
 
   /** Writes whichever node holds strongest onto the drawing. */
   const paint = () => {
     const root = wrapRef.current?.querySelector<HTMLElement>("[data-pb-root]");
-    if (root) light(root, strongest(holdsRef.current));
+    if (!root) return;
+    light(root, strongest(holdsRef.current));
+    for (const button of root.querySelectorAll<HTMLButtonElement>(
+      `${NODE} button[aria-pressed]`
+    )) {
+      const isPinned =
+        holdsRef.current.pinned !== null &&
+        nodeOf(button) === holdsRef.current.pinned;
+      button.setAttribute("aria-pressed", String(isPinned));
+    }
   };
 
   /** Lights whichever node holds strongest, and points the note at it. */
-  const sync = () => {
+  const sync = (delayClose = false) => {
     paint();
     const lit = strongest(holdsRef.current);
-    if (lit) setNote((prev) => (prev?.anchor === lit ? prev : noteOf(lit)));
-    setNoteOpen(lit !== null);
+    if (lit) {
+      cancelClose();
+      setNote((prev) => (prev?.anchor === lit ? prev : noteOf(lit)));
+      setNoteOpen(true);
+      return;
+    }
+    if (delayClose) {
+      scheduleClose();
+    } else if (!noteHoveredRef.current) {
+      cancelClose();
+      setNoteOpen(false);
+    }
+  };
+
+  const dismissNote = () => {
+    cancelClose();
+    noteHoveredRef.current = false;
+    holdsRef.current.pinned = null;
+    paint();
+    // What lights on hover or focus goes on lighting; the note is what
+    // Escape dismisses.
+    setNoteOpen(false);
   };
 
   // A server render of the drawing reuses its nodes and cables, which keep
@@ -220,7 +273,7 @@ export function PatchbayControls({
           : nodes.length - 1
         : (at + delta + nodes.length) % nodes.length;
     const next = nodes[to]!;
-    (next.querySelector<HTMLElement>("a") ?? next).focus({
+    (next.querySelector<HTMLElement>("a, button") ?? next).focus({
       preventScroll: true,
     });
     // A key is pressed over and over; its step lands at once.
@@ -231,15 +284,29 @@ export function PatchbayControls({
     }
   };
 
+  const togglePin = (node: HTMLElement) => {
+    if (holdsRef.current.pinned === node) {
+      // Letting go also drops the focus the tap gave the node: a touch focuses
+      // after its pointer is up, so `pressing` never kept that focus out.
+      holdsRef.current.pinned = null;
+      holdsRef.current.focus = null;
+    } else {
+      holdsRef.current.pinned = node;
+    }
+    sync();
+  };
+
   const onPointerOver = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "mouse" || coarse) return;
-    holdsRef.current.hover = nodeOf(event.target);
-    sync();
+    const nextHover = nodeOf(event.target);
+    const hadHover = holdsRef.current.hover !== null;
+    holdsRef.current.hover = nextHover;
+    sync(nextHover === null && hadHover);
   };
 
   const onPointerLeave = () => {
     holdsRef.current.hover = null;
-    sync();
+    sync(true);
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -279,15 +346,7 @@ export function PatchbayControls({
     if (coarse && (event.target as Element | null)?.closest("a[href]")) {
       event.preventDefault();
     }
-    if (holdsRef.current.pinned === node) {
-      // Letting go also drops the focus the tap gave the node: a touch focuses
-      // after its pointer is up, so `pressing` never kept that focus out.
-      holdsRef.current.pinned = null;
-      holdsRef.current.focus = null;
-    } else {
-      holdsRef.current.pinned = node;
-    }
-    sync();
+    togglePin(node);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -295,11 +354,17 @@ export function PatchbayControls({
     if (isTypingTarget(event.target)) return;
     if (event.key === "Escape") {
       if (!holdsRef.current.pinned && !noteOpen) return;
-      holdsRef.current.pinned = null;
-      sync();
-      // What lights on hover or focus goes on lighting; the note is what
-      // Escape dismisses.
-      setNoteOpen(false);
+      dismissNote();
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      const node = nodeOf(event.target);
+      const isButton = Boolean(
+        (event.target as Element | null)?.closest(`${NODE} button`)
+      );
+      if (!node || !isButton) return;
+      event.preventDefault();
+      togglePin(node);
       return;
     }
     if (event.key === "]" || event.key === "[") {
@@ -361,6 +426,15 @@ export function PatchbayControls({
               key="patchbay-note"
               anchor={note.anchor}
               placement="above"
+              onPointerEnter={() => {
+                cancelClose();
+                noteHoveredRef.current = true;
+              }}
+              onPointerLeave={() => {
+                noteHoveredRef.current = false;
+                if (!strongest(holdsRef.current)) scheduleClose();
+              }}
+              onDismiss={dismissNote}
             >
               <NoteBody note={note} />
             </FloatingNote>

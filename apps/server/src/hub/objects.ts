@@ -1,6 +1,7 @@
 import { type ObjectKindValue, loadDit } from "@backshelf/dit-wasm/wasm";
 import { Hono } from "hono";
 import type { AuthedEnv } from "../auth.js";
+import { OBJECT_READ_CONCURRENCY, prefetchStream } from "../lib/concurrency.js";
 import {
   ApiError,
   describer,
@@ -150,15 +151,23 @@ export function hubObjectRoutes(): Hono<AuthedEnv> {
 }
 
 /**
- * The pack records of the given objects, each frame read from the store as
- * the body is sent. A frame missing from the store fails the body mid-stream.
+ * The pack records of the given objects, prefetched with a bounded sliding
+ * window and yielded in exact requested order. A frame missing from the store
+ * fails the body mid-stream.
  */
-async function* packFrames(
-  records: { hash: string; kind: number }[]
+export async function* packFrames(
+  records: readonly { hash: string; kind: number }[]
 ): AsyncGenerator<Uint8Array> {
   const dit = loadDit();
-  for (const { hash, kind } of records) {
-    const frame = await readStoredBytes(objectKey(hash));
+  for await (const { hash, kind, frame } of prefetchStream(
+    records,
+    OBJECT_READ_CONCURRENCY,
+    async ({ hash, kind }) => ({
+      hash,
+      kind,
+      frame: await readStoredBytes(objectKey(hash)),
+    })
+  )) {
     yield dit.packRecordHeader(hash, kind as ObjectKindValue, frame.byteLength);
     yield frame;
   }

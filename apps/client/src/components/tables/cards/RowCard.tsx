@@ -6,6 +6,7 @@ import type { SyntheticListenerMap } from "@dnd-kit/core/dist/hooks/utilities";
 import { DotsVertical, GripVertical } from "@backshelf/icons";
 import { CollapsibleChevron } from "@workspace/ui/components/collapsible";
 import { IconButton } from "@workspace/ui/components/icon-button";
+import { ReorderControls } from "@workspace/ui/components/reorder-controls";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { TrackCell } from "@workspace/ui/components/table";
 import { cn } from "@workspace/ui/lib/utils";
@@ -148,6 +149,7 @@ export const RowCard = memo(function RowCard({
   style,
   isDragging,
   dragHandle,
+  reorder,
 }: {
   row: RowCardModel;
   entityLabel: string;
@@ -164,6 +166,13 @@ export const RowCard = memo(function RowCard({
   dragHandle?: {
     attributes: DraggableAttributes;
     listeners: SyntheticListenerMap | undefined;
+  };
+  reorder?: {
+    index: number;
+    count: number;
+    pending?: boolean;
+    onMoveUp: () => void;
+    onMoveDown: () => void;
   };
 }) {
   const openActions = useCallback(
@@ -266,16 +275,29 @@ export const RowCard = memo(function RowCard({
           </IconButton>
         ) : null}
         {dragHandle ? (
-          <button
-            type="button"
-            aria-label={`Drag to reorder ${row.title}`}
-            style={{ touchAction: "none" }}
-            className="inline-flex size-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-soft active:cursor-grabbing"
-            {...dragHandle.attributes}
-            {...dragHandle.listeners}
-          >
-            <GripVertical className="size-5" aria-hidden />
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {reorder ? (
+              <ReorderControls
+                label={row.title}
+                canMoveUp={reorder.index > 0}
+                canMoveDown={reorder.index < reorder.count - 1}
+                pending={reorder.pending}
+                onMoveUp={reorder.onMoveUp}
+                onMoveDown={reorder.onMoveDown}
+                size="touch"
+              />
+            ) : null}
+            <button
+              type="button"
+              aria-label={`Drag to reorder ${row.title}`}
+              style={{ touchAction: "none" }}
+              className="inline-flex size-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-soft active:cursor-grabbing"
+              {...dragHandle.attributes}
+              {...dragHandle.listeners}
+            >
+              <GripVertical className="size-5" aria-hidden />
+            </button>
+          </div>
         ) : onOpenActions ? (
           <IconButton
             size="touch"
