@@ -24,6 +24,10 @@ export function BoardColumn({
   panelId,
   tabId,
   className,
+  activeCardId,
+  onCardFocus,
+  registerCardRef,
+  onMenuOpenChange,
 }: {
   status: Status;
   cards: BoardCardData[];
@@ -38,6 +42,10 @@ export function BoardColumn({
   panelId?: string;
   tabId?: string;
   className?: string;
+  activeCardId?: number | null;
+  onCardFocus?: (cardId: number) => void;
+  registerCardRef?: (cardId: number, node: HTMLDivElement | null) => void;
+  onMenuOpenChange?: (cardId: number, open: boolean) => void;
 }) {
   // The synthetic "No status" column (`id === 0`) cannot be a drop target
   // because PATCH statusId requires a positive status id.
@@ -55,7 +63,6 @@ export function BoardColumn({
       aria-labelledby={tabId}
       className={cn(
         "flex w-full shrink-0 snap-start flex-col gap-3 rounded-lg border border-rule bg-paper-sunk/40 p-3 motion-ink md:w-[min(18rem,78vw)]",
-        "[contain-intrinsic-size:288px_480px] [content-visibility:auto]",
         // A live drop target answers in the room's light rather than in ink.
         isOver && "ring-2 ring-art/40",
         className
@@ -81,6 +88,18 @@ export function BoardColumn({
             moveTargets={moveTargets}
             onMoveTo={onMoveTo}
             canEdit={canEdit}
+            tabIndex={activeCardId === card.id ? 0 : -1}
+            onCardFocus={onCardFocus ? () => onCardFocus(card.id) : undefined}
+            cardRef={
+              registerCardRef
+                ? (node) => registerCardRef(card.id, node)
+                : undefined
+            }
+            onMenuOpenChange={
+              onMenuOpenChange
+                ? (open) => onMenuOpenChange(card.id, open)
+                : undefined
+            }
           />
         ))}
         {cards.length === 0 && !loading && (

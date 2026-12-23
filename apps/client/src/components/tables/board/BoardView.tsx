@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  BOARD_SCOPE,
+  type BoardDirection,
+  type BoardSurface,
+} from "@/components/commands/board";
+import { useCommandScope } from "@/components/commands/provider";
 import { resolvePeek, stepPeek } from "@/lib/peek-param";
 import { useDragSensors } from "@/lib/drag-sensors";
 import {
@@ -16,9 +22,12 @@ import type { ActionError, Status } from "@workspace/api/api";
 import { isActionError } from "@workspace/api/lib/action-result";
 import { Button } from "@workspace/ui/components/button";
 import { useHaptics } from "@workspace/ui/components/haptics";
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
+import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { LayoutGroup } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   useCallback,
@@ -60,6 +69,41 @@ type ColumnState<TRow> = {
 };
 
 const EMPTY_COLUMN = { rows: [], rowCount: 0, page: 1, loading: true };
+
+function findActiveCardLocation<TRow extends { id: number }>(
+  focusedCardId: number | null,
+  visibleStatuses: readonly Status[],
+  columns: Record<number, ColumnState<TRow>>
+) {
+  if (focusedCardId != null) {
+    for (let colIndex = 0; colIndex < visibleStatuses.length; colIndex += 1) {
+      const status = visibleStatuses[colIndex]!;
+      const rows = columns[status.id]?.rows ?? [];
+      const cardIndex = rows.findIndex((row) => row.id === focusedCardId);
+      if (cardIndex !== -1) {
+        return {
+          cardId: focusedCardId,
+          statusId: status.id,
+          colIndex,
+          cardIndex,
+        };
+      }
+    }
+  }
+  for (let colIndex = 0; colIndex < visibleStatuses.length; colIndex += 1) {
+    const status = visibleStatuses[colIndex]!;
+    const first = columns[status.id]?.rows[0];
+    if (first) {
+      return {
+        cardId: first.id,
+        statusId: status.id,
+        colIndex,
+        cardIndex: 0,
+      };
+    }
+  }
+  return null;
+}
 
 /**
  * Prioritize mobile status tab droppables under the pointer so a card dragged
@@ -347,8 +391,31 @@ export function BoardView<TRow extends { id: number }>({
   const nextId = stepPeek(allRows, peekIndex, 1, { hasMore: false });
 
   const baseId = useId();
+  const isMobile = useIsMobile();
   const tabMapRef = useRef<Map<number, HTMLButtonElement | null>>(new Map());
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const cardMapRef = useRef<Map<number, HTMLDivElement | null>>(new Map());
+  const pendingFocusCardIdRef = useRef<number | null>(null);
+  const focusInBoardRef = useRef(false);
+  const [focusInBoard, setFocusInBoard] = useState(false);
+  const [focusedCardId, setFocusedCardId] = useState<number | null>(null);
+  const [openMenuCardId, setOpenMenuCardId] = useState<number | null>(null);
   const sensors = useDragSensors();
+
+  const registerCardRef = useCallback(
+    (cardId: number, node: HTMLDivElement | null) => {
+      if (node) cardMapRef.current.set(cardId, node);
+      else cardMapRef.current.delete(cardId);
+    },
+    []
+  );
+
+  const handleMenuOpenChange = useCallback((cardId: number, open: boolean) => {
+    setOpenMenuCardId((current) => {
+      if (open) return cardId;
+      return current === cardId ? null : current;
+    });
+  }, []);
 
   const handleTabKeyDown = useCallback(
     (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
@@ -385,6 +452,20 @@ export function BoardView<TRow extends { id: number }>({
         (r) => r.id === rowId
       );
       if (!movedRow) return false;
+
+      setOpenMenuCardId((current) => (current === rowId ? null : current));
+
+      const hadBoardFocus =
+        focusInBoardRef.current ||
+        Boolean(
+          boardRef.current &&
+          document.activeElement &&
+          boardRef.current.contains(document.activeElement)
+        );
+      if (hadBoardFocus) {
+        pendingFocusCardIdRef.current = rowId;
+        setFocusedCardId(rowId);
+      }
 
       const targetStatus = realStatuses.find((s) => s.id === targetStatusId);
       const updatedRow: TRow = targetStatus
@@ -423,6 +504,15 @@ export function BoardView<TRow extends { id: number }>({
       if (ok) return true;
 
       toast.error(`Failed to move ${entityLabel}`);
+      const cardStillFocused =
+        document.activeElement === cardMapRef.current.get(rowId) ||
+        (focusInBoardRef.current &&
+          (document.activeElement === document.body ||
+            document.activeElement == null));
+      if (cardStillFocused) {
+        pendingFocusCardIdRef.current = rowId;
+        setFocusedCardId(rowId);
+      }
       setColumns((prev) => ({
         ...prev,
         [sourceStatusId]: {
@@ -521,6 +611,145 @@ export function BoardView<TRow extends { id: number }>({
     ? resolvedMobileId
     : (visibleStatuses[0]?.id ?? resolvedMobileId);
 
+  const activeCardLocation = useMemo(
+    () => findActiveCardLocation(focusedCardId, visibleStatuses, columns),
+    [focusedCardId, visibleStatuses, columns]
+  );
+
+  const activeCardId = activeCardLocation?.cardId ?? null;
+
+  const adjacentTargetStatusId = useCallback(
+    (sourceStatusId: number, delta: -1 | 1): number | null => {
+      if (!canEdit || realStatuses.length === 0) return null;
+      if (sourceStatusId === 0) {
+        return delta === 1 ? (realStatuses[0]?.id ?? null) : null;
+      }
+      const idx = realStatuses.findIndex((s) => s.id === sourceStatusId);
+      if (idx === -1) return null;
+      return realStatuses[idx + delta]?.id ?? null;
+    },
+    [canEdit, realStatuses]
+  );
+
+  // Restore focus to the moved (or fallback) card after React remounts it in
+  // its destination or origin column on optimistic move or rollback.
+  useEffect(() => {
+    const pendingId = pendingFocusCardIdRef.current;
+    if (pendingId === null) return;
+    pendingFocusCardIdRef.current = null;
+    const targetId = cardMapRef.current.has(pendingId)
+      ? pendingId
+      : activeCardId;
+    if (targetId == null) return;
+    const el = cardMapRef.current.get(targetId);
+    if (el) {
+      el.focus();
+      el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }, [columns, visibleStatuses, activeCardId]);
+
+  const boardMoves = useLatestRef({
+    moveFocus: (direction: BoardDirection, count = 1) => {
+      if (!activeCardLocation) return;
+      const { colIndex, cardIndex } = activeCardLocation;
+      let targetCardId: number | null = null;
+
+      if (direction === "down" || direction === "up") {
+        const status = visibleStatuses[colIndex];
+        const rows = status ? (columns[status.id]?.rows ?? []) : [];
+        if (rows.length === 0) return;
+        const step = direction === "down" ? count : -count;
+        const nextIdx = Math.max(
+          0,
+          Math.min(rows.length - 1, cardIndex + step)
+        );
+        targetCardId = rows[nextIdx]?.id ?? null;
+      } else {
+        const step = direction === "right" ? 1 : -1;
+        for (
+          let nextCol = colIndex + step;
+          nextCol >= 0 && nextCol < visibleStatuses.length;
+          nextCol += step
+        ) {
+          const status = visibleStatuses[nextCol]!;
+          const rows = columns[status.id]?.rows ?? [];
+          if (rows.length > 0) {
+            const nextIdx = Math.min(cardIndex, rows.length - 1);
+            targetCardId = rows[nextIdx]?.id ?? null;
+            break;
+          }
+        }
+      }
+
+      if (targetCardId == null) return;
+      setFocusedCardId(targetCardId);
+      const el = cardMapRef.current.get(targetCardId);
+      el?.focus();
+      el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    },
+    open: () => {
+      if (activeCardId != null) setPeekId(activeCardId);
+    },
+    moveCard: (delta: -1 | 1) => {
+      if (!activeCardLocation) return;
+      const targetStatusId = adjacentTargetStatusId(
+        activeCardLocation.statusId,
+        delta
+      );
+      if (targetStatusId == null) return;
+      void moveCardBetweenColumns(
+        activeCardLocation.cardId,
+        activeCardLocation.statusId,
+        targetStatusId
+      );
+    },
+  });
+
+  const canMoveLeft = Boolean(
+    activeCardLocation &&
+    adjacentTargetStatusId(activeCardLocation.statusId, -1) != null
+  );
+  const canMoveRight = Boolean(
+    activeCardLocation &&
+    adjacentTargetStatusId(activeCardLocation.statusId, 1) != null
+  );
+
+  const boardSurface = useMemo<BoardSurface>(
+    () => ({
+      moveFocus: (direction, count) =>
+        boardMoves.current.moveFocus(direction, count),
+      open: activeCardId != null ? () => boardMoves.current.open() : null,
+      moveCard:
+        canEdit && activeCardId != null
+          ? (delta) => boardMoves.current.moveCard(delta)
+          : null,
+      canMoveLeft,
+      canMoveRight,
+    }),
+    [boardMoves, activeCardId, canEdit, canMoveLeft, canMoveRight]
+  );
+
+  useCommandScope(
+    BOARD_SCOPE,
+    boardSurface,
+    !isMobile && focusInBoard && peekedRow == null && openMenuCardId === null
+  );
+
+  const handleBoardFocus = useCallback(() => {
+    focusInBoardRef.current = true;
+    setFocusInBoard(true);
+  }, []);
+
+  const handleBoardBlur = useCallback((event: FocusEvent<HTMLDivElement>) => {
+    if (
+      pendingFocusCardIdRef.current === null &&
+      !event.currentTarget.contains(event.relatedTarget)
+    ) {
+      focusInBoardRef.current = false;
+      setFocusInBoard(false);
+    }
+  }, []);
+
   return (
     <>
       {(toolbar || (emptyColumnIds.size > 0 && hasNonEmptyColumn)) && (
@@ -578,7 +807,12 @@ export function BoardView<TRow extends { id: number }>({
         {/* One group across every column, so a card leaving one and arriving
             in another is measured as the same card travelling. */}
         <LayoutGroup>
-          <div className="flex snap-x snap-mandatory scroll-px-(--gutter) gap-3 overflow-x-auto pb-4">
+          <div
+            ref={boardRef}
+            onFocus={handleBoardFocus}
+            onBlur={handleBoardBlur}
+            className="flex snap-x snap-mandatory scroll-px-(--gutter) gap-3 overflow-x-auto pb-4 md:snap-none"
+          >
             {visibleStatuses.map((status) => {
               const column = columns[status.id];
               const moveTargets = realStatuses.filter(
@@ -603,6 +837,10 @@ export function BoardView<TRow extends { id: number }>({
                   canEdit={canEdit}
                   panelId={`${baseId}-panel-${status.id}`}
                   tabId={`${baseId}-tab-${status.id}`}
+                  activeCardId={activeCardId}
+                  onCardFocus={setFocusedCardId}
+                  registerCardRef={registerCardRef}
+                  onMenuOpenChange={handleMenuOpenChange}
                   className={cn(
                     status.id !== activeMobileId && "hidden md:flex"
                   )}
