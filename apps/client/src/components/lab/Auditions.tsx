@@ -7,7 +7,7 @@ import {
 import { normaliseAvailable } from "@/components/lab/lab-view-model";
 import { RACK_LABEL_WIDTH } from "@/components/lab/rack-columns";
 import {
-  useLabSettings,
+  useLabAuditions,
   useLabTarget,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
@@ -73,7 +73,7 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
  * return to their rest state when the pressed pill is pressed again.
  */
 export function Auditions({ lufs }: { lufs: number | null }) {
-  const { auditions } = useLabSettings();
+  const auditions = useLabAuditions();
   const { setAudition } = usePlayerActions();
 
   const toggle = (audition: LabAudition, pressed: boolean) =>

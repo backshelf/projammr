@@ -5,14 +5,13 @@ import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import * as React from "react";
 
 /**
- * `bindThemeHotkey` is the provider's own `d` listener on `window`. An app
- * with a hotkey registry binds `d` there instead — one dispatcher, one
- * vocabulary, one place the shortcuts overlay can read — and passes `false`
- * so the key is not handled twice. An app without one (the dit app,
- * and the client's signed-out shell) leaves it on and keeps the shortcut.
+ * `bindThemeHotkey` enables the provider's own `d` listener on `window`. It
+ * defaults to `false` so surfaces without a remappable keymap registry do not
+ * bind an unremappable single-character shortcut (WCAG 2.2 SC 2.1.4). Apps
+ * with a hotkey registry bind `toggle-theme` there instead.
  */
 function ThemeProvider({
-  bindThemeHotkey = true,
+  bindThemeHotkey = false,
   children,
   ...props
 }: React.ComponentProps<typeof NextThemesProvider> & {

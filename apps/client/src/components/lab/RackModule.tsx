@@ -3,6 +3,7 @@
 import { RACK_PILL_WIDTH } from "@/components/lab/rack-columns";
 import { HeightReveal } from "@workspace/ui/components/height-reveal";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
+import { cn } from "@workspace/ui/lib/utils";
 import type { ReactNode } from "react";
 
 /**
@@ -27,18 +28,24 @@ export function RackModule({
 }) {
   return (
     <div className="flex flex-col">
-      <div className="flex min-h-7 items-center justify-between gap-2">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
         <TogglePill
           pressed={on}
           onPressedChange={onChange}
-          className={RACK_PILL_WIDTH}
+          className={cn(RACK_PILL_WIDTH, "shrink-0")}
         >
           {label}
         </TogglePill>
-        {aside && <HeightReveal open={on}>{aside}</HeightReveal>}
+        {aside && (
+          <HeightReveal open={on} className="max-w-full">
+            {aside}
+          </HeightReveal>
+        )}
       </div>
       <HeightReveal open={on}>
-        <div className="flex flex-col gap-2.5 pt-3 pb-1">{children}</div>
+        <div className="flex flex-col gap-2.5 pt-3 pb-1 coarse:gap-3">
+          {children}
+        </div>
       </HeightReveal>
     </div>
   );

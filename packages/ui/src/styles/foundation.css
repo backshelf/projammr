@@ -16,6 +16,19 @@
 @custom-variant fine (@media (hover: hover) and (pointer: fine));
 @custom-variant coarse (@media (pointer: coarse));
 
+/* Minimum 24x24px hit area (WCAG 2.2 SC 2.5.8) for compact controls on fine
+   and default pointers without altering their visual box. Computing the inset
+   from the element's own padding-box dimensions expands only axes under 24px
+   and lets `coarse:after:-inset-*` overrides widen the same pseudo-element to
+   44px on touch devices. */
+@utility hit-target-24 {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 1.5rem) / 2));
+  }
+}
+
 /* Reduced motion as the document asks for it: the OS preference, unless
    `data-motion` on <html> overrides it — `reduce` reduces everywhere, `full`
    never does. The two take over Tailwind's own names, so every

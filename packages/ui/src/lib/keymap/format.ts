@@ -52,3 +52,47 @@ export function formatCombo(combo: Combo, apple: boolean): string {
     .map((press) => formatPress(press, apple))
     .join("");
 }
+
+/** One single-press combo formatted for `aria-keyshortcuts`. */
+function formatAriaPress(press: Combo, apple: boolean): string {
+  const parts = press === "+" ? ["+"] : press.split("+");
+  if (press.endsWith("++")) parts.splice(-2, 2, "+");
+  const rawKey = parts.pop() ?? "";
+  const mod = parts.includes("mod");
+  const alt = parts.includes("alt");
+  const shift = parts.includes("shift");
+
+  const hasModifier = mod || alt || shift;
+  const letter =
+    rawKey.length === 1 && rawKey.toLowerCase() !== rawKey.toUpperCase();
+  const key =
+    rawKey === "space"
+      ? "Space"
+      : rawKey === "+"
+        ? "Plus"
+        : letter && hasModifier
+          ? rawKey.toUpperCase()
+          : rawKey;
+
+  const modifiers = [
+    mod && (apple ? "Meta" : "Control"),
+    alt && "Alt",
+    shift && "Shift",
+  ].filter(Boolean);
+
+  return [...modifiers, key].join("+");
+}
+
+/**
+ * Formats canonical combos for the WAI-ARIA `aria-keyshortcuts` attribute.
+ * Returns `undefined` when no single-press shortcuts are bound.
+ */
+export function formatAriaKeyShortcuts(
+  combos: readonly Combo[],
+  apple: boolean
+): string | undefined {
+  const formatted = combos
+    .filter((combo) => !combo.includes(" "))
+    .map((combo) => formatAriaPress(combo, apple));
+  return formatted.length > 0 ? formatted.join(" ") : undefined;
+}

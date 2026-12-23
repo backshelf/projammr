@@ -60,4 +60,32 @@ describe("MotionProvider", () => {
     });
     await waitFor(() => expect(probe.dataset.config).toBe("user"));
   });
+
+  it("loads LazyMotion features asynchronously and keeps strict mode enabled", async () => {
+    const { m } = await import("@workspace/ui/lib/motion");
+    const { motion } = await import("motion/react");
+
+    render(
+      <MotionProvider>
+        <m.div data-testid="motion-child">Ready</m.div>
+      </MotionProvider>
+    );
+
+    expect(screen.getByTestId("motion-child").textContent).toBe("Ready");
+
+    // Confirm strict mode rejects synchronous `motion` elements.
+    const spy = console.error;
+    console.error = () => {};
+    try {
+      expect(() =>
+        render(
+          <MotionProvider>
+            <motion.div />
+          </MotionProvider>
+        )
+      ).toThrow();
+    } finally {
+      console.error = spy;
+    }
+  });
 });

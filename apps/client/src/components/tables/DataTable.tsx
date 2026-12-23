@@ -24,6 +24,7 @@ import {
   selectRootTableState,
   useAppTable,
   useHeldTable,
+  useTableAtom,
 } from "./data-table-hook";
 import type { DataTableProps } from "./generic-table-types";
 import { Cards } from "./parts/Cards";
@@ -215,7 +216,9 @@ export function DataTable<TData extends RowData, TChild = never>(
     ? rowCount
     : table.getPreExpandedRowModel().rows.length;
   const hasRows = pageRows.length > 0;
-  const hasFocusedCell = table.getFocusedCell() != null;
+  const cellSelection = useTableAtom(table.atoms.cellSelection);
+  const hasFocusedCell =
+    cellSelection.length > 0 && table.getFocusedCell() != null;
   const firstNavigableColumnId = table
     .getAllLeafColumns()
     .map((c: { id: string }) => c.id)
@@ -317,7 +320,7 @@ export function DataTable<TData extends RowData, TChild = never>(
     focusInGrid,
   });
   useEffect(() => {
-    openCellRef.current = cellGrid.openCell;
+    openCellRef.current = cellGrid.config.openCell;
   });
 
   const config = useMemo(
@@ -337,7 +340,7 @@ export function DataTable<TData extends RowData, TChild = never>(
       rowActions,
       reorder,
       firstNavigableColumnId,
-      cellGrid,
+      cellGrid: cellGrid.config,
       gridRef,
       gridHandlers,
       hasRows,
@@ -363,7 +366,7 @@ export function DataTable<TData extends RowData, TChild = never>(
       rowActions,
       reorder,
       firstNavigableColumnId,
-      cellGrid,
+      cellGrid.config,
       gridHandlers,
       hasRows,
       moveToProject,
@@ -374,6 +377,8 @@ export function DataTable<TData extends RowData, TChild = never>(
     (): DataTableStateValue<TData> => ({
       ...view.state,
       ...selection.state,
+      ...cellGrid.state,
+      cellSelection,
       cursorRowId,
       draft,
       moveTarget,
@@ -386,6 +391,8 @@ export function DataTable<TData extends RowData, TChild = never>(
     [
       view.state,
       selection.state,
+      cellGrid.state,
+      cellSelection,
       cursorRowId,
       draft,
       moveTarget,

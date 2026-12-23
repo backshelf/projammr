@@ -27,12 +27,12 @@ const buttonVariants = cva(
       size: {
         default:
           "h-7 gap-1 px-2 text-xs/relaxed has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 coarse:min-h-11 [&_svg:not([class*='size-'])]:size-3.5",
-        xs: "h-5 gap-1 rounded-sm px-2 text-micro has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 coarse:min-h-11 [&_svg:not([class*='size-'])]:size-2.5",
+        xs: "hit-target-24 h-5 gap-1 rounded-sm px-2 text-micro has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 coarse:min-h-11 [&_svg:not([class*='size-'])]:size-2.5",
         sm: "h-6 gap-1 px-2 text-xs/relaxed has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 coarse:min-h-11 [&_svg:not([class*='size-'])]:size-3",
         lg: "h-8 gap-1 px-2.5 text-xs/relaxed has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 coarse:min-h-11 [&_svg:not([class*='size-'])]:size-4",
         icon: "size-7 [&_svg:not([class*='size-'])]:size-3.5",
         "icon-xs":
-          "size-5 rounded-sm coarse:after:-inset-3 [&_svg:not([class*='size-'])]:size-2.5",
+          "hit-target-24 size-5 rounded-sm coarse:after:-inset-3 [&_svg:not([class*='size-'])]:size-2.5",
         "icon-sm":
           "size-6 coarse:after:-inset-2.5 [&_svg:not([class*='size-'])]:size-3",
         "icon-lg": "size-8 [&_svg:not([class*='size-'])]:size-4",

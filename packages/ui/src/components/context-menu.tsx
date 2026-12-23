@@ -48,6 +48,11 @@ function ContextMenu({
   );
 }
 
+/**
+ * Desktop triggers stay selectable so table rows wrapped in this trigger do not
+ * inherit `user-select: none` into cells and inline inputs. Coarse pointers
+ * keep `select-none` so long-press opens the menu instead of selecting text.
+ */
 function ContextMenuTrigger({
   className,
   ...props
@@ -55,7 +60,7 @@ function ContextMenuTrigger({
   return (
     <ContextMenuPrimitive.Trigger
       data-slot="context-menu-trigger"
-      className={cn("select-none", className)}
+      className={cn("coarse:select-none", className)}
       {...composeRender(props)}
     />
   );

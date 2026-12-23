@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import type {
@@ -10,9 +16,10 @@ import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
-import type { ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 
 let currentAssetId: number | null = null;
+let currentProgress = 0;
 const playAt = mock();
 const seek = mock();
 
@@ -46,7 +53,7 @@ function createMockStore(): PlayerStore {
     subscribe: () => () => {},
     getSnapshot: snapshot,
     getServerSnapshot: snapshot,
-    getProgress: () => 0,
+    getProgress: () => currentProgress,
     subscribeProgress: () => () => {},
     actions: { playAt, seek } as unknown as PlayerActions,
   } as unknown as PlayerStore;
@@ -73,6 +80,7 @@ function Wrapper({ children }: { children: ReactNode }) {
 afterEach(() => {
   cleanup();
   currentAssetId = null;
+  currentProgress = 0;
   playAt.mockClear();
   seek.mockClear();
 });
@@ -180,5 +188,353 @@ describe("TrackWaveform", () => {
     fireEvent.click(waveBtn, { clientX: 150, detail: 1 });
     expect(onPlay).toHaveBeenCalledWith(90);
     expect(playAt).not.toHaveBeenCalled();
+  });
+
+  it("updates hover ghost via transform and pill data-align with zero React re-renders", async () => {
+    currentAssetId = 10;
+    const onRender = mock();
+    const { container } = render(
+      <Profiler id="waveform" onRender={onRender}>
+        <TrackWaveform
+          assetId={10}
+          playerTrack={TRACK}
+          peaks={[0.2, 0.5, 0.8, 0.4]}
+          durationSeconds={120}
+        />
+      </Profiler>,
+      { wrapper: Wrapper }
+    );
+
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    Object.defineProperty(slider, "getBoundingClientRect", {
+      value: () => ({ left: 0, width: 200, top: 0, height: 80 }),
+    });
+
+    const rendersBeforeHover = onRender.mock.calls.length;
+    const ghost = container.querySelector<HTMLElement>(
+      '[data-slot="timeline-hover-ghost"]'
+    );
+    const pill = container.querySelector<HTMLElement>(
+      '[data-slot="timeline-hover-pill"]'
+    );
+
+    // Near left edge (< 0.15 -> start)
+    fireEvent.pointerEnter(slider, { pointerType: "mouse" });
+    fireEvent.pointerMove(slider, {
+      pointerType: "mouse",
+      clientX: 20,
+      clientY: 40,
+    });
+    await waitFor(() => {
+      expect(pill?.textContent).toBe("0:12");
+    });
+    expect(ghost?.style.transform).toBe("translateX(10.0000%)");
+    expect(ghost?.style.left).toBe("");
+    expect(ghost?.style.opacity).toBe("1");
+    expect(pill?.getAttribute("data-align")).toBe("start");
+
+    // Middle (0.5 -> center)
+    fireEvent.pointerMove(slider, {
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: 40,
+    });
+    await waitFor(() => {
+      expect(pill?.textContent).toBe("1:00");
+    });
+    expect(ghost?.style.transform).toBe("translateX(50.0000%)");
+    expect(pill?.getAttribute("data-align")).toBe("center");
+
+    // Near right edge (> 0.85 -> end)
+    fireEvent.pointerMove(slider, {
+      pointerType: "mouse",
+      clientX: 180,
+      clientY: 40,
+    });
+    await waitFor(() => {
+      expect(pill?.textContent).toBe("1:48");
+    });
+    expect(ghost?.style.transform).toBe("translateX(90.0000%)");
+    expect(pill?.getAttribute("data-align")).toBe("end");
+
+    // Leave hides ghost
+    fireEvent.pointerLeave(slider, { pointerType: "mouse" });
+    expect(ghost?.style.opacity).toBe("0");
+    expect(onRender).toHaveBeenCalledTimes(rendersBeforeHover);
+  });
+
+  it("defers drag seek until pointerup and preserves keyboard seeking on ActiveWave", () => {
+    currentAssetId = 10;
+    render(
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    Object.defineProperty(slider, "getBoundingClientRect", {
+      value: () => ({ left: 0, width: 200, top: 0, height: 80 }),
+    });
+
+    fireEvent.pointerDown(slider, {
+      pointerId: 1,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 20,
+      clientY: 40,
+    });
+    fireEvent.pointerMove(slider, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 80,
+      clientY: 40,
+    });
+    expect(seek).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(slider, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: 40,
+    });
+    expect(seek).toHaveBeenCalledTimes(1);
+    expect(seek).toHaveBeenCalledWith(60);
+
+    seek.mockClear();
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(seek).toHaveBeenCalledWith(120);
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(seek).toHaveBeenCalledWith(0);
+  });
+
+  it("defers ActiveWave touch seeks until pointerup while updating --played, clocks, and lifted timecode pill", () => {
+    currentAssetId = 10;
+    currentProgress = 30;
+    render(
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    Object.defineProperty(slider, "getBoundingClientRect", {
+      value: () => ({
+        left: 0,
+        right: 200,
+        width: 200,
+        top: 0,
+        bottom: 80,
+        height: 80,
+      }),
+    });
+
+    expect(slider.getAttribute("aria-valuenow")).toBe("30");
+    expect(screen.getByText("0:30")).toBeTruthy();
+
+    fireEvent.pointerDown(slider, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 40,
+      clientY: 40,
+    });
+    fireEvent.pointerMove(slider, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 100,
+      clientY: 40,
+    });
+
+    expect(seek).not.toHaveBeenCalled();
+    expect(slider.getAttribute("aria-valuenow")).toBe("60");
+    expect(slider.style.getPropertyValue("--played")).toBe("80");
+    const pills = screen.getAllByText("1:00");
+    const floatingPill = pills.find((el) =>
+      el.className.includes("bottom-full")
+    );
+    expect(floatingPill).toBeTruthy();
+    expect(floatingPill?.parentElement?.className).not.toContain("fine:block");
+
+    fireEvent.pointerMove(slider, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 150,
+      clientY: 40,
+    });
+    expect(seek).not.toHaveBeenCalled();
+    expect(slider.getAttribute("aria-valuenow")).toBe("90");
+    expect(slider.style.getPropertyValue("--played")).toBe("120");
+
+    fireEvent.pointerUp(slider, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 150,
+      clientY: 40,
+    });
+    expect(seek).toHaveBeenCalledTimes(1);
+    expect(seek).toHaveBeenCalledWith(90);
+    // Floating pill hides immediately on release.
+    expect(
+      screen
+        .queryAllByText("1:30")
+        .find((el) => el.className.includes("bottom-full"))
+    ).toBeUndefined();
+  });
+
+  it("restores live playback playhead without seeking when ActiveWave touch drag is cancelled", () => {
+    currentAssetId = 10;
+    currentProgress = 30;
+    render(
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    Object.defineProperty(slider, "getBoundingClientRect", {
+      value: () => ({
+        left: 0,
+        right: 200,
+        width: 200,
+        top: 0,
+        bottom: 80,
+        height: 80,
+      }),
+    });
+
+    fireEvent.pointerDown(slider, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 40,
+      clientY: 40,
+    });
+    fireEvent.pointerMove(slider, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 150,
+      clientY: 40,
+    });
+    expect(slider.getAttribute("aria-valuenow")).toBe("90");
+    expect(slider.style.getPropertyValue("--played")).toBe("120");
+
+    fireEvent.pointerCancel(slider, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 150,
+      clientY: 40,
+    });
+    expect(seek).not.toHaveBeenCalled();
+    expect(slider.getAttribute("aria-valuenow")).toBe("30");
+    expect(slider.style.getPropertyValue("--played")).toBe("40");
+    expect(screen.getByText("0:30")).toBeTruthy();
+  });
+
+  it("defers IdleWave touch playAt until pointerup with a live floating timecode pill", () => {
+    render(
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const waveBtn = screen.getByRole("button", {
+      name: "Play Nightfall from the waveform",
+    });
+    Object.defineProperty(waveBtn, "getBoundingClientRect", {
+      value: () => ({
+        left: 0,
+        right: 200,
+        width: 200,
+        top: 0,
+        bottom: 80,
+        height: 80,
+      }),
+    });
+
+    fireEvent.pointerDown(waveBtn, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 20,
+      clientY: 40,
+    });
+    fireEvent.pointerMove(waveBtn, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 100,
+      clientY: 40,
+    });
+    expect(playAt).not.toHaveBeenCalled();
+    const pill = screen.getByText("1:00");
+    expect(pill.className).toContain("bottom-full");
+    expect(pill.parentElement?.className).not.toContain("fine:block");
+
+    fireEvent.pointerMove(waveBtn, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 150,
+      clientY: 40,
+    });
+    expect(playAt).not.toHaveBeenCalled();
+    expect(screen.getByText("1:30")).toBeTruthy();
+
+    fireEvent.pointerUp(waveBtn, {
+      pointerId: 1,
+      pointerType: "touch",
+      clientX: 150,
+      clientY: 40,
+    });
+    expect(playAt).toHaveBeenCalledTimes(1);
+    expect(playAt).toHaveBeenCalledWith(TRACK, 90);
+    expect(screen.queryByText("1:30")).toBeNull();
+  });
+
+  it("keeps WaveHoverGhost restricted to fine: pointers during mouse hover", async () => {
+    render(
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const waveBtn = screen.getByRole("button", {
+      name: "Play Nightfall from the waveform",
+    });
+    Object.defineProperty(waveBtn, "getBoundingClientRect", {
+      value: () => ({
+        left: 0,
+        right: 200,
+        width: 200,
+        top: 0,
+        bottom: 80,
+        height: 80,
+      }),
+    });
+
+    fireEvent.pointerMove(waveBtn, {
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: 40,
+    });
+    const pill = await screen.findByText("1:00");
+    expect(pill.className).toContain("top-1");
+    expect(pill.className).toContain("hidden");
+    expect(pill.className).toContain("fine:block");
   });
 });

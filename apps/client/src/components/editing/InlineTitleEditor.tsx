@@ -158,7 +158,7 @@ export default function InlineTitleEditor({
                     "-mx-1 inline rounded-md px-1 text-left motion-ink hover:bg-ink/5 focus-visible:focus-ring"
                   }
                 >
-                  <span>{value}</span>
+                  <span>{edit.optimisticValue}</span>
                   <Pencil
                     size={15}
                     aria-hidden={"true"}
@@ -173,7 +173,7 @@ export default function InlineTitleEditor({
                 </span>
               </h1>
             ) : (
-              <h1 className={titleClass}>{value}</h1>
+              <h1 className={titleClass}>{edit.optimisticValue}</h1>
             )}
             {actions && (
               <div className={"absolute top-0 right-0 z-10"}>{actions}</div>

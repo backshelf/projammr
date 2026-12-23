@@ -109,14 +109,15 @@ function resolveLabAudition(
   ctx: ActionContext
 ): PrefixRow[] {
   const query = remainder.trim().toLowerCase();
+  const { settings, targetLufs } = ctx.player.getSnapshot().lab;
   return LAB_AUDITIONS.filter((audition) => audition.key.startsWith(query)).map(
     (audition) => {
-      const verb = labAuditionOn(ctx.labSettings, audition.key)
+      const verb = labAuditionOn(settings, audition.key)
         ? "Turn off"
         : "Turn on";
       return localRow(
         audition.key,
-        `${verb} ${audition.labelFor({ normaliseTargetLufs: ctx.player.getSnapshot().lab.targetLufs })}`
+        `${verb} ${audition.labelFor({ normaliseTargetLufs: targetLufs })}`
       );
     }
   );
@@ -125,7 +126,9 @@ function resolveLabAudition(
 function runLabAudition(row: PrefixRow, ctx: ActionContext) {
   if (row.kind !== "local") return;
   const key = row.id as LabAuditionKey;
-  ctx.playerActions.setAudition(toggleLabAudition(ctx.labSettings, key));
+  ctx.playerActions.setAudition(
+    toggleLabAudition(ctx.player.getSnapshot().lab.settings, key)
+  );
 }
 
 /** `mm:ss` (or bare seconds) as whole seconds, or null if unparseable. */

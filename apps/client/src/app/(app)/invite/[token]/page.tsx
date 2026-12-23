@@ -3,7 +3,7 @@ import InviteFlow from "@/components/auth/InviteFlow";
 import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
 import { cachedInstance } from "@/lib/server-data";
-import { getCachedSession } from "@/lib/session";
+import { getCachedSession, sessionUser } from "@/lib/session";
 import { isActionError } from "@workspace/api/lib/action-result";
 import type { Metadata } from "next";
 import { cache } from "react";
@@ -41,6 +41,7 @@ export default async function InvitePage({ params }: Props) {
     cachedInstance(),
   ]);
   const signedIn = session.kind === "member";
+  const signedInEmail = signedIn ? sessionUser(session)?.email : undefined;
 
   if (isActionError(preview)) {
     // An instance that keeps invite links to accounts answers a signed-out
@@ -74,16 +75,21 @@ export default async function InvitePage({ params }: Props) {
 
   const inviter = preview.invitedByName ?? "Someone";
   const role = ROLE_LABEL[preview.role] ?? `a ${preview.role}`;
+  const emailMismatch =
+    signedIn &&
+    Boolean(signedInEmail) &&
+    signedInEmail!.trim().toLowerCase() !== preview.email.trim().toLowerCase();
 
   return (
     <CenteredPageShell
       title={`Join ${preview.projectName}`}
-      body={`${inviter} invited you to ${preview.projectName} as ${role}.${signedIn ? " Accept to join." : ""}`}
+      body={`${inviter} invited you to ${preview.projectName} as ${role}.${signedIn && !emailMismatch ? " Accept to join." : ""}`}
     >
       <InviteFlow
         token={token}
         email={preview.email}
         signedIn={signedIn}
+        signedInEmail={signedInEmail}
         passwordRule={isActionError(instance) ? undefined : instance}
       />
     </CenteredPageShell>

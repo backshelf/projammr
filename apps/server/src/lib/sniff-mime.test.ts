@@ -1,7 +1,40 @@
 import { describe, expect, it } from "bun:test";
-import { isSafeInlineMime, sniffAssetMime } from "./sniff-mime.js";
+import {
+  isSafeInlineImageMime,
+  isSafeInlineMime,
+  sniffAssetMime,
+} from "./sniff-mime.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
+
+describe("isSafeInlineImageMime", () => {
+  it("allows only safe raster image types and rejects audio, SVG, and documents", () => {
+    for (const mime of [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/avif",
+      "image/bmp",
+      "image/x-icon",
+      "image/vnd.microsoft.icon",
+    ]) {
+      expect(isSafeInlineImageMime(mime)).toBe(true);
+    }
+
+    for (const mime of [
+      "image/svg+xml",
+      "audio/wav",
+      "audio/mpeg",
+      "application/pdf",
+      "text/html",
+      "application/octet-stream",
+      "",
+    ]) {
+      expect(isSafeInlineImageMime(mime)).toBe(false);
+    }
+  });
+});
 
 describe("isSafeInlineMime", () => {
   it("allows safe raster images and audio types", () => {
