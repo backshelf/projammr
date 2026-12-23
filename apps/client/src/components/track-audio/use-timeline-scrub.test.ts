@@ -92,7 +92,6 @@ describe("use-timeline-scrub", () => {
       seconds: 60,
       pointerType: "touch",
     });
-    expect(result.current.hover).toBeNull();
     expect(onSeek).not.toHaveBeenCalled();
 
     act(() => {

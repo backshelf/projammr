@@ -6,6 +6,10 @@ import {
 } from "@/components/music-player/player-hooks";
 import { keyboardSeek } from "@/components/music-player/scrub-math";
 import {
+  applyTimelineHover,
+  TimelineHoverGhost,
+} from "@/components/track-audio/TimelineHoverGhost";
+import {
   useTimelineScrub,
   type TimelineHover,
 } from "@/components/track-audio/use-timeline-scrub";
@@ -33,12 +37,6 @@ type PlayheadRegistry = (target: PlayheadTarget) => () => void;
 export const PlayheadRegistryContext = createContext<PlayheadRegistry | null>(
   null
 );
-
-function hoverPillAlignClass(ratio: number): string {
-  if (ratio < 0.15) return "translate-x-0";
-  if (ratio > 0.85) return "-translate-x-full";
-  return "-translate-x-1/2";
-}
 
 export function stripTimeValueText(
   seconds: number,
@@ -106,8 +104,8 @@ export function StripRow({
   eyebrow,
   footer,
   hideHeader = false,
-  renderHoverReadout,
-  renderOverlay,
+  formatHoverReadout,
+  onHoverFrame,
   live = false,
   className,
   children,
@@ -123,11 +121,8 @@ export function StripRow({
   footer?: ReactNode;
   /** Omit the row's label bar when a single-strip bay header already names it. */
   hideHeader?: boolean;
-  renderHoverReadout?: (hover: TimelineHover) => ReactNode;
-  renderOverlay?: (
-    hover: TimelineHover | null,
-    dragging?: boolean
-  ) => ReactNode;
+  formatHoverReadout?: (hover: TimelineHover) => string;
+  onHoverFrame?: (hover: TimelineHover | null) => void;
   /** Used when rendered standalone outside `MeasureStack` (e.g. `CompareChangeStrip`). */
   live?: boolean;
   className?: string;
@@ -138,14 +133,22 @@ export function StripRow({
   const inBay = registerPlayhead !== null;
   const sliderRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLElement>(null);
+  const hoverGhostRef = useRef<HTMLDivElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
 
-  const { hover, dragPos, surfaceProps } = useTimelineScrub({
+  const { dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds,
     onSeek,
+    surfaceRef: sliderRef,
+    onHoverFrame: (hover) => {
+      applyTimelineHover(
+        { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
+        hover,
+        formatHoverReadout
+      );
+      onHoverFrame?.(hover);
+    },
   });
-  const preview = dragPos ?? hover;
-  const dragging = dragPos !== null;
-  const isTouchDrag = dragPos?.pointerType === "touch";
 
   useEffect(() => {
     if (!registerPlayhead || !playheadRef.current) return;
@@ -212,18 +215,6 @@ export function StripRow({
             onKeyDown={seekFromKey}
           >
             {children}
-            {renderOverlay?.(preview, dragging)}
-            {preview && (
-              <span
-                aria-hidden
-                className={cn(
-                  "pointer-events-none absolute inset-y-0 w-px",
-                  dragging ? "bg-ink/80" : "bg-ink-faint/60",
-                  !dragging && "hidden fine:block"
-                )}
-                style={{ left: `${preview.ratio * 100}%` }}
-              />
-            )}
             <i
               ref={playheadRef}
               aria-hidden
@@ -241,22 +232,12 @@ export function StripRow({
               />
             )}
           </div>
-          {preview && (
-            <span
-              aria-hidden
-              className={cn(
-                "pointer-events-none absolute z-10 rounded-sm border border-rule bg-paper/95 px-1.5 py-0.5 font-mono text-micro/none whitespace-nowrap text-ink tabular-nums shadow-menu",
-                isTouchDrag ? "bottom-full mb-1.5" : "top-1",
-                !dragging && "hidden fine:block",
-                hoverPillAlignClass(preview.ratio)
-              )}
-              style={{ left: `${preview.ratio * 100}%` }}
-            >
-              {renderHoverReadout
-                ? renderHoverReadout(preview)
-                : formatSeconds(preview.seconds)}
-            </span>
-          )}
+          <TimelineHoverGhost
+            ghostRef={hoverGhostRef}
+            pillRef={hoverPillRef}
+            dragPos={dragPos}
+            formatReadout={formatHoverReadout}
+          />
         </div>
       </div>
       {footer && <div className={cn("mt-1.5", padX)}>{footer}</div>}

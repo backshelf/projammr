@@ -1,12 +1,15 @@
 "use client";
 
 import { clampPosition } from "@/components/music-player/scrub-math";
+import { useLatestRef } from "@workspace/ui/hooks/use-latest-ref";
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type MouseEvent,
   type PointerEvent,
+  type RefObject,
 } from "react";
 
 export type TimelineHover = {
@@ -73,25 +76,103 @@ type DragState = {
  * Shared timeline scrub + `fine:` hover hook for `TrackWaveform` and `StripRow`.
  *
  * - Supports click-to-seek and mouse/touch drag scrubbing (`touch-pan-y` yields
- *   vertical swipes to page scroll while horizontal drags capture and scrub).
- * - Tracks local `dragPos` state during active pointer drags so callers preview
- *   the playhead and floating timecode/readout pills smoothly, committing
- *   `onSeek` once on `pointerup` and rolling back without seeking on
- *   `pointercancel`.
- * - Tracks hover position on `fine:` (mouse) pointers for ghost playhead and
- *   timecode/studio readout pills.
+ *   vertical swipes to page scroll while horizontal drags capture, preview via
+ *   `dragPos`, commit `onSeek` once on `pointerup`, and roll back without
+ *   seeking on `pointercancel`).
+ * - Coalesces `fine:` (mouse) hover updates to at most one `onHoverFrame`
+ *   callback per animation frame and caches the surface `DOMRect` across
+ *   pointer moves so hovering triggers zero React re-renders and zero per-move
+ *   layout reads.
  */
 export function useTimelineScrub({
   durationSeconds,
   onSeek,
+  onHoverFrame,
+  surfaceRef,
 }: {
   durationSeconds: number;
   onSeek: (seconds: number) => void;
+  onHoverFrame?: (hover: TimelineHover | null) => void;
+  surfaceRef?: RefObject<HTMLElement | null>;
 }) {
+  const onSeekRef = useLatestRef(onSeek);
+  const onHoverFrameRef = useLatestRef(onHoverFrame);
+
   const dragRef = useRef<DragState | null>(null);
   const suppressClickRef = useRef(false);
-  const [hover, setHover] = useState<TimelineHover | null>(null);
   const [dragPos, setDragPos] = useState<TimelineDrag | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const observedElRef = useRef<HTMLElement | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const pendingHoverRef = useRef<TimelineHover | null>(null);
+
+  useEffect(() => {
+    const el = surfaceRef?.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      rectRef.current = null;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [surfaceRef]);
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
+      observedElRef.current = null;
+    };
+  }, []);
+
+  const observeSurface = useCallback((el: HTMLElement) => {
+    if (observedElRef.current === el) return;
+    resizeObserverRef.current?.disconnect();
+    observedElRef.current = el;
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const cached = rectRef.current;
+      if (!cached) return;
+      if (entry) {
+        const box = entry.borderBoxSize?.[0];
+        const width = box ? box.inlineSize : entry.contentRect?.width;
+        const height = box ? box.blockSize : entry.contentRect?.height;
+        if (
+          width !== undefined &&
+          height !== undefined &&
+          Math.abs(width - cached.width) < 0.5 &&
+          Math.abs(height - cached.height) < 0.5
+        ) {
+          return;
+        }
+      }
+      rectRef.current = null;
+    });
+    observer.observe(el);
+    resizeObserverRef.current = observer;
+  }, []);
+
+  const cacheRect = useCallback(
+    (el: HTMLElement) => {
+      rectRef.current = el.getBoundingClientRect();
+      if (!surfaceRef) observeSurface(el);
+    },
+    [surfaceRef, observeSurface]
+  );
+
+  const getCachedRect = useCallback(
+    (el: HTMLElement): DOMRect => {
+      if (!rectRef.current) {
+        cacheRect(el);
+      }
+      return rectRef.current!;
+    },
+    [cacheRect]
+  );
 
   const positionFromPointer = useCallback(
     (clientX: number, clientY: number, rect: DOMRect): TimelineHover => {
@@ -106,23 +187,49 @@ export function useTimelineScrub({
     (clientX: number, rect: DOMRect) => {
       if (durationSeconds <= 0) return;
       const ratio = timelineRatioFromClientX(clientX, rect);
-      onSeek(clampPosition(ratio, durationSeconds));
+      onSeekRef.current(clampPosition(ratio, durationSeconds));
     },
-    [durationSeconds, onSeek]
+    [durationSeconds, onSeekRef]
   );
 
-  const updateHover = useCallback(
+  const flushHover = useCallback(() => {
+    rafIdRef.current = null;
+    onHoverFrameRef.current?.(pendingHoverRef.current);
+  }, [onHoverFrameRef]);
+
+  const scheduleHover = useCallback(
     (clientX: number, clientY: number, rect: DOMRect) => {
       if (durationSeconds <= 0) return;
-      setHover(positionFromPointer(clientX, clientY, rect));
+      pendingHoverRef.current = positionFromPointer(clientX, clientY, rect);
+      if (rafIdRef.current === null) {
+        rafIdRef.current = requestAnimationFrame(flushHover);
+      }
     },
-    [durationSeconds, positionFromPointer]
+    [durationSeconds, positionFromPointer, flushHover]
+  );
+
+  const clearHover = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    pendingHoverRef.current = null;
+    onHoverFrameRef.current?.(null);
+  }, [onHoverFrameRef]);
+
+  const onPointerEnter = useCallback(
+    (event: PointerEvent<HTMLElement>) => {
+      if (durationSeconds <= 0) return;
+      cacheRect(event.currentTarget);
+    },
+    [durationSeconds, cacheRect]
   );
 
   const onPointerDown = useCallback(
     (event: PointerEvent<HTMLElement>) => {
       if (durationSeconds <= 0) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
+      cacheRect(event.currentTarget);
       suppressClickRef.current = false;
       dragRef.current = {
         pointerId: event.pointerId,
@@ -132,13 +239,12 @@ export function useTimelineScrub({
         intent: "pending",
       };
     },
-    [durationSeconds]
+    [durationSeconds, cacheRect]
   );
 
   const onPointerMove = useCallback(
     (event: PointerEvent<HTMLElement>) => {
       if (durationSeconds <= 0) return;
-      const rect = event.currentTarget.getBoundingClientRect();
       const drag = dragRef.current;
 
       if (drag && drag.pointerId === event.pointerId) {
@@ -160,42 +266,39 @@ export function useTimelineScrub({
           }
         }
         if (drag.intent === "scrub") {
+          const rect = getCachedRect(event.currentTarget);
           const pos = positionFromPointer(event.clientX, event.clientY, rect);
           setDragPos({ ...pos, pointerType: drag.pointerType });
           if (drag.pointerType === "mouse") {
-            setHover(pos);
+            scheduleHover(event.clientX, event.clientY, rect);
           }
         }
         return;
       }
 
       if (event.pointerType === "mouse") {
-        updateHover(event.clientX, event.clientY, rect);
+        scheduleHover(
+          event.clientX,
+          event.clientY,
+          getCachedRect(event.currentTarget)
+        );
       }
     },
-    [durationSeconds, positionFromPointer, updateHover]
+    [durationSeconds, getCachedRect, positionFromPointer, scheduleHover]
   );
 
   const endDrag = useCallback(
     (event: PointerEvent<HTMLElement>, commitSeek: boolean) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
+      const rect =
+        rectRef.current ?? event.currentTarget.getBoundingClientRect();
       if (drag.intent === "scrub") {
         suppressClickRef.current = true;
-        const rect = event.currentTarget.getBoundingClientRect();
         if (commitSeek) {
           seekAtClientX(event.clientX, rect);
         }
         setDragPos(null);
-        if (
-          drag.pointerType === "mouse" &&
-          (event.clientX < rect.left ||
-            event.clientX > rect.right ||
-            event.clientY < rect.top ||
-            event.clientY > rect.bottom)
-        ) {
-          setHover(null);
-        }
         try {
           if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);
@@ -203,10 +306,19 @@ export function useTimelineScrub({
         } catch {
           // Ignore if already released.
         }
+        const outside =
+          event.clientX < rect.left ||
+          event.clientX > rect.left + rect.width ||
+          event.clientY < rect.top ||
+          event.clientY > rect.top + rect.height;
+        if (!commitSeek || outside) {
+          clearHover();
+        }
       }
       dragRef.current = null;
+      rectRef.current = null;
     },
-    [seekAtClientX]
+    [seekAtClientX, clearHover]
   );
 
   const onPointerUp = useCallback(
@@ -220,8 +332,11 @@ export function useTimelineScrub({
   );
 
   const onPointerLeave = useCallback(() => {
-    if (dragRef.current?.intent !== "scrub") setHover(null);
-  }, []);
+    if (dragRef.current?.intent !== "scrub") {
+      rectRef.current = null;
+      clearHover();
+    }
+  }, [clearHover]);
 
   const onClick = useCallback(
     (event: MouseEvent<HTMLElement>) => {
@@ -232,19 +347,22 @@ export function useTimelineScrub({
       if (durationSeconds <= 0) return;
       // Keyboard activation on a `<button>` carries detail=0 and clientX=0, clientY=0.
       if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) {
-        onSeek(0);
+        onSeekRef.current(0);
         return;
       }
-      seekAtClientX(event.clientX, event.currentTarget.getBoundingClientRect());
+      seekAtClientX(
+        event.clientX,
+        rectRef.current ?? event.currentTarget.getBoundingClientRect()
+      );
     },
-    [durationSeconds, onSeek, seekAtClientX]
+    [durationSeconds, onSeekRef, seekAtClientX]
   );
 
   return {
-    hover,
     dragPos,
-    clearHover: () => setHover(null),
+    clearHover,
     surfaceProps: {
+      onPointerEnter,
       onPointerDown,
       onPointerMove,
       onPointerUp,

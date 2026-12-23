@@ -80,7 +80,7 @@ describe("StripRow", () => {
         durationSeconds={120}
         getSeconds={() => 0}
         onSeek={onSeek}
-        renderHoverReadout={(hover) =>
+        formatHoverReadout={(hover) =>
           `${Math.round(hover.seconds)}s · −10.8 LUFS`
         }
       >
@@ -215,7 +215,7 @@ describe("StripRow", () => {
     expect(onSeek).not.toHaveBeenCalled();
   });
 
-  it("keeps mouse hover previews restricted to fine: pointers when not dragging", () => {
+  it("keeps mouse hover previews restricted to fine: pointers when not dragging", async () => {
     render(
       <StripRow
         label="Loudness"
@@ -247,7 +247,7 @@ describe("StripRow", () => {
       clientX: 100,
       clientY: 12,
     });
-    const pill = screen.getByText("1:00");
+    const pill = await screen.findByText("1:00");
     expect(pill.className).toContain("hidden");
     expect(pill.className).toContain("fine:block");
     expect(pill.className).toContain("top-1");

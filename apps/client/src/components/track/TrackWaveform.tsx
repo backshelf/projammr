@@ -13,9 +13,12 @@ import {
 import { progressReadout } from "@/components/music-player/scrub-math";
 import { MusicPlayerTrack } from "@/components/music-player/types";
 import {
+  applyTimelineHover,
+  TimelineHoverGhost,
+} from "@/components/track-audio/TimelineHoverGhost";
+import {
   useTimelineScrub,
   type TimelineDrag,
-  type TimelineHover,
 } from "@/components/track-audio/use-timeline-scrub";
 import { seekStep } from "@/lib/policies/playback";
 import { usePlaybackPolicy, useVisualsPolicy } from "@/lib/policies/provider";
@@ -29,7 +32,6 @@ import {
   type CommentMark,
   type WaveSize,
 } from "@workspace/ui/components/waveform";
-import { formatSeconds } from "@workspace/ui/lib/format";
 import { cn } from "@workspace/ui/lib/utils";
 import { barCountFor, toBars } from "@workspace/ui/lib/waveform-bars";
 import {
@@ -38,6 +40,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 
 const NO_PEAKS: number[] = [];
@@ -50,50 +53,22 @@ type WaveSeries = {
   scale: number | undefined;
 };
 
-function hoverPillAlignClass(ratio: number): string {
-  if (ratio < 0.15) return "translate-x-0";
-  if (ratio > 0.85) return "-translate-x-full";
-  return "-translate-x-1/2";
-}
-
 function WaveHoverGhost({
-  hover,
+  ghostRef,
+  pillRef,
   dragPos,
 }: {
-  hover: TimelineHover | null;
+  ghostRef: RefObject<HTMLDivElement | null>;
+  pillRef: RefObject<HTMLSpanElement | null>;
   dragPos: TimelineDrag | null;
 }) {
-  const preview = dragPos ?? hover;
-  if (!preview) return null;
-  const dragging = dragPos !== null;
-  const isTouchDrag = dragPos?.pointerType === "touch";
-
   return (
-    <div
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-x-2 inset-y-0",
-        !dragging && "hidden fine:block"
-      )}
-    >
-      <span
-        className={cn(
-          "absolute inset-y-0 w-px",
-          dragging ? "bg-ink/80" : "bg-ink-faint/60"
-        )}
-        style={{ left: `${preview.ratio * 100}%` }}
-      />
-      <span
-        className={cn(
-          "absolute z-10 rounded-sm border border-rule bg-paper/95 px-1.5 py-0.5 font-mono text-micro/none whitespace-nowrap text-ink tabular-nums shadow-menu",
-          isTouchDrag ? "bottom-full mb-1.5" : "top-1",
-          hoverPillAlignClass(preview.ratio)
-        )}
-        style={{ left: `${preview.ratio * 100}%` }}
-      >
-        {formatSeconds(preview.seconds)}
-      </span>
-    </div>
+    <TimelineHoverGhost
+      ghostRef={ghostRef}
+      pillRef={pillRef}
+      dragPos={dragPos}
+      className="inset-x-2 inset-y-0"
+    />
   );
 }
 
@@ -168,9 +143,18 @@ function ActiveWave({
 
   const effectiveDuration = duration || durationSeconds;
 
-  const { hover, dragPos, surfaceProps } = useTimelineScrub({
+  const hoverGhostRef = useRef<HTMLDivElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
+
+  const { dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
     onSeek: seek,
+    surfaceRef: waveRef,
+    onHoverFrame: (hover) =>
+      applyTimelineHover(
+        { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
+        hover
+      ),
   });
 
   useProgressFrames((seconds) => {
@@ -188,7 +172,6 @@ function ActiveWave({
     writeText(leadRef.current, readout.lead);
     writeText(trailRef.current, readout.trail);
   }, !covered);
-
   const seekBy = (seconds: number) =>
     seek(Math.max(0, Math.min(effectiveDuration, getProgress() + seconds)));
 
@@ -238,7 +221,11 @@ function ActiveWave({
           >
             <WaveBars bars={bars} />
           </div>
-          <WaveHoverGhost hover={hover} dragPos={dragPos} />
+          <WaveHoverGhost
+            ghostRef={hoverGhostRef}
+            pillRef={hoverPillRef}
+            dragPos={dragPos}
+          />
         </WaveStack>
       </div>
       {showClock && duration > 0 && (
@@ -281,8 +268,12 @@ function IdleWave({
   } = useWaveBars<HTMLButtonElement>(series);
 
   const effectiveDuration = durationSeconds;
-  const { hover, dragPos, surfaceProps } = useTimelineScrub({
+  const hoverGhostRef = useRef<HTMLDivElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
+
+  const { dragPos, surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
+    surfaceRef: waveRef,
     onSeek: (seconds) => {
       if (onPlay) {
         onPlay(seconds);
@@ -290,6 +281,11 @@ function IdleWave({
         playAt(playerTrack, seconds);
       }
     },
+    onHoverFrame: (hover) =>
+      applyTimelineHover(
+        { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
+        hover
+      ),
   });
 
   return (
@@ -313,7 +309,11 @@ function IdleWave({
         >
           <WaveBars bars={bars} />
         </button>
-        <WaveHoverGhost hover={hover} dragPos={dragPos} />
+        <WaveHoverGhost
+          ghostRef={hoverGhostRef}
+          pillRef={hoverPillRef}
+          dragPos={dragPos}
+        />
       </WaveStack>
     </div>
   );
