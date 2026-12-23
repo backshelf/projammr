@@ -614,6 +614,8 @@ export type Commands = {
   /** The menu's "Track a folder…": the adopt offer for a folder chosen with the folder picker, a declined one included. */
   track_folder: { args: { folder: string }; result: void };
   commit: { args: { set: string; message: string }; result: void };
+  /** Re-queues pending, waiting, and failed repositories in the push queue immediately. */
+  retry_push: { args: undefined; result: void };
   set_draft: { args: { set: string; message: string }; result: void };
   /** Asks the configured LLM to summarize the changes waiting on `set` into a single-line commit message. */
   generate_commit_message: { args: { set: string }; result: string };

@@ -623,6 +623,19 @@ impl Snapshot {
 
     /// The bar's reading of this snapshot.
     pub fn bar_state(&self) -> BarState<'_> {
+        let failed =
+            if self.push.state == PushPhase::Failed || self.connection == Connection::Refused {
+                self.push.pending.max(1)
+            } else {
+                0
+            };
+        let offline = if failed == 0
+            && (self.push.state == PushPhase::Waiting || self.connection == Connection::Offline)
+        {
+            self.push.pending.max(1)
+        } else {
+            0
+        };
         BarState {
             signed_in: self.auth.state == AuthState::SignedIn,
             live: self.live,
@@ -637,6 +650,8 @@ impl Snapshot {
                     .collect::<Vec<_>>(),
             ),
             pushing: self.push.state == PushPhase::Pushing,
+            failed,
+            offline,
         }
     }
 

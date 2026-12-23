@@ -177,6 +177,7 @@ fn main() {
             commands::decline_folder,
             commands::track_folder,
             commands::commit,
+            commands::retry_push,
             commands::set_draft,
             commands::generate_commit_message,
             commands::set_llm_api_key,

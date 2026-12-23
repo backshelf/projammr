@@ -35,6 +35,9 @@ import { Restore } from "./screens/restore";
 import { SetScreen } from "./screens/set";
 import { Settings } from "./screens/settings";
 import { SignIn } from "./screens/sign-in";
+import { StatusLines } from "./set/status-lines";
+import { pushLines } from "./set/status-model";
+import { useCommand } from "./use-command";
 import { usePanelHeight } from "./use-panel-height";
 import { useSnapshot } from "./use-snapshot";
 
@@ -49,6 +52,7 @@ export function Panel(): JSX.Element {
   const focusController = useFocusController();
   const commitShortcut = useCommitShortcutSlot();
   const [reported, setReported] = useState<string | null>(null);
+  const retry = useCommand();
 
   const screen = snapshot ? screenOf(snapshot, nav) : null;
   const screenKind = screen?.kind ?? null;
@@ -62,11 +66,15 @@ export function Panel(): JSX.Element {
     }
   }, [screenKind, focusController]);
 
-  const go = useCallback((to: Nav, tab?: SettingsTab) => {
-    setNav(to);
-    if (to === "settings") setSettingsTab(tab ?? "general");
-    setReported(null);
-  }, []);
+  const go = useCallback(
+    (to: Nav, tab?: SettingsTab) => {
+      setNav(to);
+      if (to === "settings") setSettingsTab(tab ?? "general");
+      setReported(null);
+      retry.clear();
+    },
+    [retry]
+  );
   const actions = useMemo<PanelActions>(
     () => ({
       nav,
@@ -110,9 +118,32 @@ export function Panel(): JSX.Element {
     },
   });
 
+  const syncLines = useMemo(
+    () =>
+      snapshot && snapshot.auth.state === "signed-in"
+        ? pushLines(snapshot)
+        : [],
+    [snapshot]
+  );
+
+  const retryAction = useMemo(
+    () => ({
+      label: "Retry push",
+      pendingLabel: "Retrying\u2026",
+      pending: retry.pending,
+      onClick: () => {
+        setReported(null);
+        void retry.run(() => call("retry_push"));
+      },
+    }),
+    [retry]
+  );
+
+  const shownError = reported ?? retry.error;
   const hasBanner =
     (screen?.kind !== "machine-name" && (snapshot?.notices.length ?? 0) > 0) ||
-    reported !== null;
+    syncLines.length > 0 ||
+    shownError !== null;
 
   return (
     <FocusTargetProvider value={focusController.claim}>
@@ -129,7 +160,8 @@ export function Panel(): JSX.Element {
                   {screen.kind !== "machine-name" && (
                     <Notices notices={snapshot.notices} />
                   )}
-                  <ErrorLine error={reported} />
+                  <StatusLines lines={syncLines} action={retryAction} />
+                  <ErrorLine error={shownError} />
                   <UpdateProvider value={snapshot.update}>
                     <BackfillProvider value={snapshot.backfill}>
                       <ScreenView

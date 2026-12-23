@@ -72,6 +72,12 @@ pub fn commit(core: Shared, set: String, message: String) -> Answer {
     core.commit(&set, &message)
 }
 
+/// Re-queues pending, waiting, and failed repositories in the daemon push queue immediately.
+#[tauri::command(async)]
+pub fn retry_push(core: Shared) -> Answer {
+    core.retry_push()
+}
+
 #[tauri::command]
 pub fn set_draft(core: Shared, set: String, message: String) {
     core.set_draft(set, message);
