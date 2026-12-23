@@ -190,4 +190,19 @@ describe("CommitRuler", () => {
     ) as HTMLButtonElement;
     expect(mark12Again.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("sizes interactive marks to 24px on fine pointers and 44px on coarse pointers while preserving z-index priority", () => {
+    const { mark } = setup();
+    const userCommit = mark("commit:10");
+    const checkpoint = mark("commit:12");
+
+    expect(userCommit.className).toContain("size-6");
+    expect(userCommit.className).toContain("coarse:size-11");
+    expect(userCommit.className).not.toContain("fine:size-3");
+    expect(userCommit.className).toContain("z-20");
+
+    expect(checkpoint.className).toContain("size-6");
+    expect(checkpoint.className).toContain("coarse:size-11");
+    expect(checkpoint.className).toContain("z-10");
+  });
 });

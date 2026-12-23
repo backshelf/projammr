@@ -222,7 +222,7 @@ export const RenderCardView = memo(function RenderCardView({
                   return;
               }
             }}
-            className="relative -my-1 cursor-pointer rounded-xs py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="relative -my-2 flex min-h-6 cursor-pointer items-center rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             <div className="h-0.5 w-full overflow-hidden rounded-full bg-rule">
               <div

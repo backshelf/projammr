@@ -18,6 +18,8 @@ describe("EqCurveOverlay", () => {
     expect(handles.length).toBeGreaterThan(0);
     for (const handle of handles) {
       expect(handle.className).toContain("touch-none");
+      expect(handle.className).toContain("hit-target-24");
+      expect(handle.className).toContain("coarse:after:-inset-3.5");
     }
   });
 

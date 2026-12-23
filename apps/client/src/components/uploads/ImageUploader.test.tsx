@@ -179,6 +179,52 @@ describe("ImageUploader touch cover delete confirmation", () => {
     expect(screen.getByRole("button", { name: "Remove cover" })).toBeTruthy();
   });
 
+  it("expands sleeve and thumb remove buttons to 24px on fine pointers without overflow-hidden clipping on thumb", () => {
+    coarsePointer = false;
+    const { unmount } = render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <ImageUploader
+            kind="track"
+            parentId={9}
+            currentImage="img/cover.png"
+            variant="sleeve"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    const sleeveRemove = screen.getByRole("button", {
+      name: "Remove track cover",
+    });
+    expect(sleeveRemove.className).toContain("hit-target-24");
+    expect(sleeveRemove.className).toContain("z-2");
+    unmount();
+
+    const { container } = render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <ImageUploader
+            kind="track"
+            parentId={9}
+            currentImage="img/cover.png"
+            variant="thumb"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+
+    const thumbWrapper = container.querySelector(
+      '[data-slot="rail-cover-uploader"]'
+    );
+    expect(thumbWrapper?.className).not.toContain("overflow-hidden");
+    const thumbRemove = screen.getByRole("button", {
+      name: "Remove track cover",
+    });
+    expect(thumbRemove.className).toContain("hit-target-24");
+    expect(thumbRemove.className).toContain("z-2");
+  });
+
   it("keeps a persistent polite live region and announces upload start, completion, and errors without percentage ticks", async () => {
     coarsePointer = false;
     let reportProgress!: (fraction: number) => void;

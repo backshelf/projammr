@@ -39,9 +39,10 @@ import { useMemo, useState } from "react";
 
 /** The grip and the remove button are the two things a finger drives directly,
  *  so they grow to a 44px target in the full-size queue. In the desktop
- *  popover a cursor is doing the driving and the row stays dense. */
+ *  popover the grip stays a 24px target so it meets minimum pointer target
+ *  size without crowding the row. */
 const GRIP: Record<PlayerSize, string> = {
-  card: "p-0.5",
+  card: "grid size-6 place-items-center",
   full: "grid size-11 place-items-center",
 };
 

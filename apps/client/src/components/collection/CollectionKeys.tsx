@@ -4,6 +4,7 @@ import {
   beatSeconds,
   DEFAULT_CIRCLE_LAYOUT,
   keyDots,
+  keyDotSpacing,
   keyLabels,
   type KeyDot,
 } from "@/components/collection/circle-of-fifths";
@@ -86,6 +87,7 @@ export function CollectionKeys({
 
   const format = useFormat();
   const dots = keyDots(keys);
+  const { spacedIds, hasClustered } = keyDotSpacing(dots);
   const bpms = new Map(tempo?.tracks.map((track) => [track.id, track.bpm]));
   // A detected key and tempo, as the viewer writes them: the key in their
   // notation, the tempo a whole figure unless they keep decimals.
@@ -149,6 +151,7 @@ export function CollectionKeys({
                 "absolute grid size-2.5 -translate-x-1/2 -translate-y-1/2 cursor-default place-items-center rounded-full bg-art motion-settle outline-none",
                 "focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 focus-visible:ring-offset-paper data-playing:scale-150",
                 dot.ring === "inner" && "size-2",
+                spacedIds.has(dot.trackId) && "hit-target-24",
                 "coarse:after:absolute coarse:after:-inset-4 coarse:after:content-['']"
               )}
               style={at(dot.x, dot.y)}
@@ -182,6 +185,33 @@ export function CollectionKeys({
       <p className="mt-3 text-center text-micro text-ink-faint">
         Major outside, minor inside
       </p>
+      {hasClustered && (
+        <details className="mt-2">
+          <summary className="flex min-h-6 cursor-pointer items-center justify-center rounded-sm px-2 text-micro text-ink-soft motion-ink outline-none select-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30">
+            Track keys ({dots.length})
+          </summary>
+          <ul
+            aria-label="Track keys"
+            className="mt-1.5 flex flex-col gap-0.5 border-t border-rule pt-1.5"
+          >
+            {dots.map((dot) => {
+              const bpm = bpms.get(dot.trackId);
+              return (
+                <li
+                  key={dot.trackId}
+                  className="flex min-h-6 items-center justify-between gap-2 text-micro"
+                >
+                  <span className="truncate text-ink">{dot.title}</span>
+                  <span className="shrink-0 font-mono text-ink-soft tabular-nums">
+                    {keyOf(dot)}
+                    {bpm ? ` · ${tempoOf(bpm)}` : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
       <AnimatePresence>
         {noted && (
           <FloatingNote

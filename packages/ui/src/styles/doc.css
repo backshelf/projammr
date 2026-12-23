@@ -147,6 +147,7 @@
   .bn-block-content[data-content-type="checkListItem"]
   > div
   > input[type="checkbox"] {
+  position: relative;
   appearance: none;
   width: 0.875rem;
   height: 0.875rem;
@@ -192,22 +193,23 @@
   outline-offset: 2px;
 }
 
-/* Expand the 14px hairline checkbox hit area to 44px on coarse pointers using
-   `::before` so `:checked::after` keeps drawing the tick. */
+/* Expand the 14px hairline checkbox hit area to 24px by default and 44px on
+   coarse pointers using `::before` so `:checked::after` keeps drawing the
+   tick. */
+.doc
+  .bn-block-content[data-content-type="checkListItem"]
+  > div
+  > input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  inset: -0.3125rem;
+}
+
 @media (pointer: coarse) {
   .doc
     .bn-block-content[data-content-type="checkListItem"]
     > div
-    > input[type="checkbox"] {
-    position: relative;
-  }
-
-  .doc
-    .bn-block-content[data-content-type="checkListItem"]
-    > div
     > input[type="checkbox"]::before {
-    content: "";
-    position: absolute;
     inset: -0.9375rem;
   }
 }

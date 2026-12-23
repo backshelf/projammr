@@ -137,7 +137,7 @@ function BranchActionTrigger({
         onClick={() => (open ? closePopover() : openPopover())}
         onKeyDown={onTriggerKeyDown}
         className={cn(
-          "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-micro transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-art",
+          "inline-flex min-h-6 items-center gap-1 rounded-sm px-1.5 py-0.5 text-micro transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-art",
           hasArtwork
             ? "on-art-soft hover:bg-ink/10 hover:text-ink"
             : "text-ink-soft hover:bg-ink/6 hover:text-ink"
@@ -263,7 +263,7 @@ export function MergeActions({
   return (
     <div
       aria-label="Branch merge and rebase"
-      className="flex items-center gap-0.5"
+      className="flex items-center gap-1"
     >
       <BranchActionTrigger
         mode="merge"

@@ -327,7 +327,7 @@ export function ImageUploader({
           <button
             type="button"
             className={cn(
-              "absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
+              "hit-target-24 absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_68%,transparent)] text-paper opacity-0 motion-reveal",
               "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/40",
               "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
@@ -392,7 +392,7 @@ export function ImageUploader({
         onDragLeave={rootProps.onDragLeave}
         onDrop={rootProps.onDrop}
         className={cn(
-          "group/art relative size-12 shrink-0 overflow-hidden rounded-md border bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center motion-ink",
+          "group/art relative size-12 shrink-0 rounded-md border bg-paper-sunk bg-[image:var(--art-image)] bg-cover bg-center motion-ink",
           currentImage ? "border-rule" : "border-dashed border-rule-strong",
           "hover:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
           "data-[drag]:border-[color-mix(in_oklab,var(--art)_55%,var(--rule-strong))]",
@@ -421,7 +421,7 @@ export function ImageUploader({
                   : `Replace ${kind} cover`
                 : `Upload ${kind} cover`
           }
-          className="group/replace relative flex size-full cursor-pointer items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
+          className="group/replace relative flex size-full cursor-pointer items-center justify-center overflow-hidden rounded-[calc(var(--radius-md)-1px)] outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
         >
           {currentImage ? (
             <Image
@@ -453,7 +453,7 @@ export function ImageUploader({
           <button
             type="button"
             className={cn(
-              "absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
+              "hit-target-24 absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_65%,transparent)] text-paper opacity-0 motion-reveal",
               "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/30",
               "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
