@@ -284,4 +284,78 @@ describe("EqCurveOverlay", () => {
       globalThis.ResizeObserver = origRO;
     }
   });
+
+  it("resets gain and Q on Delete, Backspace, and 0 keys", () => {
+    const bands = makeBands();
+    bands[1] = { ...bands[1]!, gainDb: 6.5, q: 3.2 };
+    const onChangeBand = mock();
+    render(<EqCurveOverlay bands={bands} onChangeBand={onChangeBand} />);
+
+    const handle = screen.getByRole("slider", { name: "EQ band 2" });
+    for (const key of ["Delete", "Backspace", "0"]) {
+      onChangeBand.mockClear();
+      fireEvent.keyDown(handle, { key });
+      expect(onChangeBand).toHaveBeenCalledTimes(1);
+      expect(onChangeBand).toHaveBeenCalledWith(1, {
+        gainDb: 0,
+        q: DEFAULT_LAB.rack.eq.bands[1]!.q,
+      });
+    }
+  });
+
+  it("adjusts Q with [ and ] keys while preserving Shift+Arrow fine gain/Hz stepping", () => {
+    const bands = makeBands();
+    bands[1] = { ...bands[1]!, hz: 1000, gainDb: 2, q: 1.5 };
+    const onChangeBand = mock();
+    render(<EqCurveOverlay bands={bands} onChangeBand={onChangeBand} />);
+
+    const handle = screen.getByRole("slider", { name: "EQ band 2" });
+
+    fireEvent.keyDown(handle, { key: "[" });
+    expect(onChangeBand.mock.calls[0]![0]).toBe(1);
+    expect(onChangeBand.mock.calls[0]![1].q).toBeLessThan(1.5);
+
+    fireEvent.keyDown(handle, { key: "]" });
+    expect(onChangeBand.mock.calls[1]![0]).toBe(1);
+    expect(onChangeBand.mock.calls[1]![1].q).toBeGreaterThan(1.5);
+
+    fireEvent.keyDown(handle, { key: "}", shiftKey: true });
+    expect(onChangeBand.mock.calls[2]![1].q).toBeGreaterThan(1.5);
+    expect(onChangeBand.mock.calls[2]![1].q).toBeLessThan(
+      onChangeBand.mock.calls[1]![1].q
+    );
+
+    fireEvent.keyDown(handle, { key: "ArrowUp", shiftKey: true });
+    expect(onChangeBand.mock.calls[3]).toEqual([1, { gainDb: 2.1 }]);
+
+    fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
+    expect(onChangeBand.mock.calls[4]![0]).toBe(1);
+    expect(onChangeBand.mock.calls[4]![1].hz).toBeGreaterThan(1000);
+  });
+
+  it("guards pass filters against gain stepping and updates aria-valuetext for Q", () => {
+    const bands = makeBands();
+    bands[1] = { kind: "highPass", hz: 120, gainDb: 0, q: 0.7 };
+    const onChangeBand = mock();
+    const { rerender } = render(
+      <EqCurveOverlay bands={bands} onChangeBand={onChangeBand} />
+    );
+
+    const handle = screen.getByRole("slider", { name: "EQ band 2" });
+    expect(handle.getAttribute("aria-valuetext")).toBe("120 Hz · Q 0.7");
+
+    fireEvent.keyDown(handle, { key: "ArrowUp" });
+    expect(onChangeBand).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(handle, { key: "]" });
+    expect(onChangeBand).toHaveBeenCalledTimes(1);
+    const nextQ = onChangeBand.mock.calls[0]![1].q as number;
+    expect(nextQ).toBeGreaterThan(0.7);
+
+    const updated = bands.map((b, i) => (i === 1 ? { ...b, q: nextQ } : b));
+    rerender(<EqCurveOverlay bands={updated} onChangeBand={onChangeBand} />);
+    expect(handle.getAttribute("aria-valuetext")).toBe(
+      `120 Hz · Q ${nextQ.toFixed(1)}`
+    );
+  });
 });

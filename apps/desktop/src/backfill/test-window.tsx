@@ -3,7 +3,7 @@ import { MotionProvider } from "@workspace/ui/components/motion-provider";
 
 import type { BackfillView } from "../backfill-ipc";
 import type { Platform } from "../ipc";
-import { PlatformProvider } from "../platform";
+import { PlatformContext } from "../platform";
 import { BackfillWindow } from "./window";
 
 /** The window on `view` with the providers the window's entry gives it. */
@@ -16,9 +16,9 @@ export function WindowOf({
 }): ReactElement {
   return (
     <MotionProvider>
-      <PlatformProvider value={platform}>
+      <PlatformContext value={platform}>
         <BackfillWindow view={view} />
-      </PlatformProvider>
+      </PlatformContext>
     </MotionProvider>
   );
 }

@@ -48,15 +48,13 @@ export function useCommitShortcutSlot(): {
   return { claim, run };
 }
 
-const CommitShortcutContext = createContext<ClaimCommit | null>(null);
-
 /** Provides the claim `useCommitShortcutSlot` returned to every screen below it. */
-export const CommitShortcutProvider = CommitShortcutContext.Provider;
+export const CommitShortcutContext = createContext<ClaimCommit | null>(null);
 
 /** Makes `mod+Enter` (`⌘↩` / `Ctrl+Enter`) run `run` for as long as the caller is mounted. */
 export function useCommitShortcut(run: () => void): void {
   const claim = use(CommitShortcutContext);
-  if (!claim) throw new Error("CommitShortcutProvider is missing.");
+  if (!claim) throw new Error("CommitShortcutContext is missing.");
   const latest = useLatestRef(run);
   useEffect(() => claim(() => latest.current()), [claim, latest]);
 }

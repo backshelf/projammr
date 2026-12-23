@@ -5,6 +5,7 @@ import {
   type NotebookSurface,
 } from "@/components/commands/notebook";
 import { useCommandScope } from "@/components/commands/provider";
+import { ReadErrorState } from "@/components/feedback/ReadErrorState";
 import { AppLink } from "@/components/navigation/AppLink";
 import { useNotebook } from "@/components/notebook/NotebookShell";
 import {
@@ -48,7 +49,9 @@ const NO_NOTES: NoteSummary[] = [];
 
 /** The notebook's left pane: every note the signed-in user has written. */
 export function NoteList() {
-  const summaries = useNotebook()?.summaries ?? NO_NOTES;
+  const notebook = useNotebook();
+  const summaries = notebook?.summaries ?? NO_NOTES;
+  const loadError = notebook?.loadError ?? null;
   const selectedId = noteIdFromPath(usePathname());
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -101,7 +104,13 @@ export function NoteList() {
         action={summaries.length > 0 ? <NewNoteButton /> : undefined}
       />
 
-      {summaries.length === 0 ? (
+      {loadError !== null ? (
+        <ReadErrorState
+          variant="compact"
+          title="Couldn't load your notes from the server."
+          detail="Your saved notes are safe. Retry when your connection stabilizes."
+        />
+      ) : summaries.length === 0 ? (
         <Empty className={"px-0"}>
           <EmptyHeader>
             <EmptyMedia variant={"icon"}>

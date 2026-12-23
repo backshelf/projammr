@@ -14,13 +14,12 @@ import { getProjectMembers } from "@/actions/members";
 import {
   getCollectionsPageForProject,
   type getCollectionSummaries,
+  getProjectCounts,
   getProjectHeatmap,
   getProjectPlugins,
   getSessionDaws,
 } from "@/actions/projects";
-import { getSessionsPageForProject } from "@/actions/sessions";
 import type { getStatuses } from "@/actions/statuses";
-import { getTracksPageForProject } from "@/actions/tracks";
 import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { JobsSection } from "@/components/project-home/JobsSection";
@@ -116,15 +115,7 @@ export default async function ProjectPage({
       : getCollectionsPageForProject(projectId, {
           pageSize: settings.values["tables.rowsPerLoad"],
         });
-  // Only the total matters here; a single row is enough to carry it.
-  const sessionCountPromise = getSessionsPageForProject(projectId, {
-    pageSize: 1,
-  });
-  const trackCountPromise = getTracksPageForProject(projectId, { pageSize: 1 });
-  const archivedTrackCountPromise = getTracksPageForProject(projectId, {
-    pageSize: 1,
-    archived: "only",
-  });
+  const countsPromise = getProjectCounts(projectId);
   // One read feeds the readout, the NEW block, GONE QUIET and the sidebar.
   const todayPromise = cachedProjectToday(projectId);
   // One year-window heatmap read feeds both the masthead WeekStrip and the
@@ -191,9 +182,7 @@ export default async function ProjectPage({
           <Suspense fallback={null}>
             <ProjectBylineSection
               collectionsPromise={collectionsPromise}
-              trackCountPromise={trackCountPromise}
-              archivedTrackCountPromise={archivedTrackCountPromise}
-              sessionCountPromise={sessionCountPromise}
+              countsPromise={countsPromise}
             />
           </Suspense>
         }
@@ -283,7 +272,7 @@ export default async function ProjectPage({
                 <Suspense fallback={null}>
                   <PluginInventorySection
                     projectId={projectId}
-                    sessionCountPromise={sessionCountPromise}
+                    countsPromise={countsPromise}
                   />
                 </Suspense>
               ),
@@ -416,14 +405,14 @@ export default async function ProjectPage({
             name={project.name}
             action={<RailCollapseButton />}
             collectionsPromise={collectionsPromise}
-            trackCountPromise={trackCountPromise}
+            countsPromise={countsPromise}
           />
         </Suspense>
         {canEdit && (
           <Suspense fallback={null}>
             <ProjectStudioRailBlock
               projectId={projectId}
-              sessionCountPromise={sessionCountPromise}
+              countsPromise={countsPromise}
               todayPromise={todayPromise}
             />
           </Suspense>
@@ -435,30 +424,20 @@ export default async function ProjectPage({
 
 async function ProjectBylineSection({
   collectionsPromise,
-  trackCountPromise,
-  archivedTrackCountPromise,
-  sessionCountPromise,
+  countsPromise,
 }: {
   collectionsPromise: ReturnType<typeof getCollectionSummaries>;
-  trackCountPromise: ReturnType<typeof getTracksPageForProject>;
-  archivedTrackCountPromise: ReturnType<typeof getTracksPageForProject>;
-  sessionCountPromise: ReturnType<typeof getSessionsPageForProject>;
+  countsPromise: ReturnType<typeof getProjectCounts>;
 }) {
-  const [tracksPage, archivedPage, sessionsPage] = await Promise.all([
-    trackCountPromise,
-    archivedTrackCountPromise,
-    sessionCountPromise,
-  ]);
+  const counts = await countsPromise;
 
   return (
     <Arrive>
       <ProjectByline
         collectionsPromise={collectionsPromise}
-        trackCount={isActionError(tracksPage) ? 0 : tracksPage.rowCount}
-        archivedTrackCount={
-          isActionError(archivedPage) ? 0 : archivedPage.rowCount
-        }
-        sessionCount={isActionError(sessionsPage) ? 0 : sessionsPage.rowCount}
+        trackCount={isActionError(counts) ? 0 : counts.activeTracks}
+        archivedTrackCount={isActionError(counts) ? 0 : counts.archivedTracks}
+        sessionCount={isActionError(counts) ? 0 : counts.activeSessions}
       />
     </Arrive>
   );
@@ -606,14 +585,14 @@ async function WorkHeatmapSection({
 
 async function PluginInventorySection({
   projectId,
-  sessionCountPromise,
+  countsPromise,
 }: {
   projectId: number;
-  sessionCountPromise: ReturnType<typeof getSessionsPageForProject>;
+  countsPromise: ReturnType<typeof getProjectCounts>;
 }) {
-  const [pluginsResult, sessionsResult] = await Promise.all([
+  const [pluginsResult, countsResult] = await Promise.all([
     getProjectPlugins(projectId),
-    sessionCountPromise,
+    countsPromise,
   ]);
 
   return (
@@ -622,7 +601,7 @@ async function PluginInventorySection({
         projectId={projectId}
         plugins={isActionError(pluginsResult) ? [] : pluginsResult}
         sessionCount={
-          isActionError(sessionsResult) ? 0 : sessionsResult.rowCount
+          isActionError(countsResult) ? 0 : countsResult.activeSessions
         }
       />
     </Arrive>
@@ -666,20 +645,20 @@ async function ProjectCollectionsBoard({
 
 async function ProjectStudioRailBlock({
   projectId,
-  sessionCountPromise,
+  countsPromise,
   todayPromise,
 }: {
   projectId: number;
-  sessionCountPromise: ReturnType<typeof getSessionsPageForProject>;
+  countsPromise: ReturnType<typeof getProjectCounts>;
   todayPromise: ReturnType<typeof cachedProjectToday>;
 }) {
-  const [sessionsResult, todayResult] = await Promise.all([
-    sessionCountPromise,
+  const [countsResult, todayResult] = await Promise.all([
+    countsPromise,
     todayPromise,
   ]);
-  const sessionCount = isActionError(sessionsResult)
+  const sessionCount = isActionError(countsResult)
     ? 0
-    : sessionsResult.rowCount;
+    : countsResult.activeSessions;
   const unassignedCount = isActionError(todayResult)
     ? 0
     : todayResult.unassignedSets.total;

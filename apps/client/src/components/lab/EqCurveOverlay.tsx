@@ -3,6 +3,7 @@
 import {
   bandReadout,
   freeBandIndex,
+  isPassFilter,
   readoutPlacement,
 } from "@/components/lab/eq-bands";
 import { eqResponseDb } from "@/components/lab/eq-response";
@@ -16,6 +17,7 @@ import {
   type QDragOrigin,
   stepGain,
   stepHz,
+  stepQ,
   stepQFromWheel,
 } from "@/components/lab/eq-curve-geometry";
 import type { LabUpdateOptions } from "@/components/music-player/player-store";
@@ -249,17 +251,28 @@ export function EqCurveOverlay({
     setEngaged(free);
   }
 
+  function resetBand(index: number) {
+    onChangeBand(index, {
+      gainDb: 0,
+      q: DEFAULT_LAB.rack.eq.bands[index]!.q,
+    });
+  }
+
   function onKeyDown(index: number, e: React.KeyboardEvent<HTMLDivElement>) {
     const band = bands[index]!;
     const fine = e.shiftKey;
     switch (e.key) {
       case "ArrowUp":
         e.preventDefault();
-        onChangeBand(index, { gainDb: stepGain(band.gainDb, 1, fine) });
+        if (!isPassFilter(band.kind)) {
+          onChangeBand(index, { gainDb: stepGain(band.gainDb, 1, fine) });
+        }
         return;
       case "ArrowDown":
         e.preventDefault();
-        onChangeBand(index, { gainDb: stepGain(band.gainDb, -1, fine) });
+        if (!isPassFilter(band.kind)) {
+          onChangeBand(index, { gainDb: stepGain(band.gainDb, -1, fine) });
+        }
         return;
       case "ArrowRight":
         e.preventDefault();
@@ -268,6 +281,22 @@ export function EqCurveOverlay({
       case "ArrowLeft":
         e.preventDefault();
         onChangeBand(index, { hz: stepHz(band.hz, -1, fine) });
+        return;
+      case "[":
+      case "{":
+        e.preventDefault();
+        onChangeBand(index, { q: stepQ(band.q, -1, fine || e.key === "{") });
+        return;
+      case "]":
+      case "}":
+        e.preventDefault();
+        onChangeBand(index, { q: stepQ(band.q, 1, fine || e.key === "}") });
+        return;
+      case "Delete":
+      case "Backspace":
+      case "0":
+        e.preventDefault();
+        resetBand(index);
     }
   }
 
@@ -373,10 +402,7 @@ export function EqCurveOverlay({
                 ? undefined
                 : (e) => {
                     e.stopPropagation();
-                    onChangeBand(index, {
-                      gainDb: 0,
-                      q: DEFAULT_LAB.rack.eq.bands[index]!.q,
-                    });
+                    resetBand(index);
                   }
             }
             onKeyDown={disabled ? undefined : (e) => onKeyDown(index, e)}
