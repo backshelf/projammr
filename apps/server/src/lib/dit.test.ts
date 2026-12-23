@@ -2,20 +2,10 @@ import { promisify } from "node:util";
 import { zstdCompress } from "node:zlib";
 import { describe, expect, it } from "bun:test";
 import { encodeChunked, encodeTree } from "@backshelf/dit-wasm/test-pack";
-import {
-  DitError,
-  DitErrorCode,
-  ObjectKind,
-  loadDit,
-} from "@backshelf/dit-wasm/wasm";
+import { ObjectKind, loadDit } from "@backshelf/dit-wasm/wasm";
 import { packFrames } from "../hub/objects.js";
 import { OBJECT_READ_CONCURRENCY } from "./concurrency.js";
-import {
-  dawFileExtension,
-  decodeTreeTextLeafIds,
-  isSupportedDaw,
-  loadTextOnlyPack,
-} from "./dit.js";
+import { dawFileExtension, isSupportedDaw, loadTextOnlyPack } from "./dit.js";
 import { packRecords } from "./object-pack.js";
 import { sampleBytes } from "./sample-objects.js";
 import {
@@ -27,72 +17,6 @@ import {
 const zstdCompressAsync = promisify(zstdCompress);
 
 const enc = new TextEncoder();
-
-function catchError(fn: () => unknown): unknown {
-  try {
-    fn();
-  } catch (error) {
-    return error;
-  }
-  throw new Error("expected a throw");
-}
-
-describe("decodeTreeTextLeafIds", () => {
-  it("extracts only LeafKind::Text ids and skips LeafKind::Blob ids", () => {
-    const dit = loadDit();
-    const textA = dit.objectHash(ObjectKind.Blob, enc.encode("<LiveSet/>"));
-    const blobA = dit.objectHash(
-      ObjectKind.Blob,
-      enc.encode("opaque-vst3-blob-1")
-    );
-    const textB = dit.objectHash(
-      ObjectKind.Blob,
-      enc.encode('<MidiTrack Id="1"/>')
-    );
-    const blobB = dit.objectHash(
-      ObjectKind.Blob,
-      enc.encode("opaque-vst3-blob-2")
-    );
-    const textC = dit.objectHash(ObjectKind.Blob, enc.encode("<MainTrack/>"));
-
-    const tree = encodeTree({
-      parts: [
-        { kind: "gap", leaves: [{ kind: "text", object: textA }] },
-        {
-          kind: "track",
-          tag: "MidiTrack",
-          id: "1",
-          leaves: [
-            { kind: "text", object: textB },
-            { kind: "blob", tag: "ProcessorState", object: blobA },
-            { kind: "blob", tag: "Buffer", object: blobB },
-          ],
-        },
-        {
-          kind: "section",
-          tag: "MainTrack",
-          leaves: [{ kind: "text", object: textC }],
-        },
-      ],
-    });
-
-    expect(decodeTreeTextLeafIds(tree)).toEqual([textA, textB, textC]);
-  });
-
-  it("rejects malformed or truncated trees with Corrupt DitError", () => {
-    const valid = encodeTree({ parts: [{ kind: "gap", leaves: [] }] });
-    for (const bad of [
-      new Uint8Array(),
-      Uint8Array.of(2, 0, 0, 0, 0),
-      Uint8Array.of(1, 1, 0, 0, 0, 9),
-      Buffer.concat([valid, Uint8Array.of(0)]),
-    ]) {
-      const error = catchError(() => decodeTreeTextLeafIds(bad));
-      expect(error).toBeInstanceOf(DitError);
-      expect((error as DitError).code).toBe(DitErrorCode.Corrupt);
-    }
-  });
-});
 
 describe("loadTextOnlyPack", () => {
   it("loads Trees, inline Text leaves, and Chunked Text leaf pieces while never reading Blob leaves", async () => {

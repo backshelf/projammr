@@ -2,19 +2,19 @@ import { useMemo, useState, type ReactElement } from "react";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
 
 import {
-  CommitShortcutProvider,
+  CommitShortcutContext,
   useCommitShortcutSlot,
 } from "./commit-shortcut";
 import { ErrorLine } from "./error-line";
-import { FocusTargetProvider, useFocusController } from "./focus-target";
+import { FocusTargetContext, useFocusController } from "./focus-target";
 import type { Platform } from "./ipc";
 import {
-  PanelActionsProvider,
+  PanelActionsContext,
   type PanelActions,
   type SettingsTab,
 } from "./panel-actions";
 import { usePanelKeys } from "./keymap";
-import { PlatformProvider } from "./platform";
+import { PlatformContext } from "./platform";
 import type { Nav } from "./screen";
 
 /**
@@ -52,16 +52,16 @@ export function Chrome({
   );
   return (
     <MotionProvider>
-      <PlatformProvider value={platform}>
-        <FocusTargetProvider value={focusTarget}>
-          <CommitShortcutProvider value={commitShortcut.claim}>
-            <PanelActionsProvider value={actions}>
+      <PlatformContext value={platform}>
+        <FocusTargetContext value={focusTarget}>
+          <CommitShortcutContext value={commitShortcut.claim}>
+            <PanelActionsContext value={actions}>
               <ErrorLine error={reported} />
               {children}
-            </PanelActionsProvider>
-          </CommitShortcutProvider>
-        </FocusTargetProvider>
-      </PlatformProvider>
+            </PanelActionsContext>
+          </CommitShortcutContext>
+        </FocusTargetContext>
+      </PlatformContext>
     </MotionProvider>
   );
 }

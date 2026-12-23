@@ -31,11 +31,12 @@ export async function CommandPaletteRecents() {
   const currentProjectId = Number(
     cookieStore.get("currentProject")?.value ?? 0
   );
-  const [projects, isAdmin, notesResult] = await Promise.all([
+  const [projectsResult, isAdmin, notesResult] = await Promise.all([
     cachedMyProjects(),
     cachedIsInstanceAdmin(),
     cachedMyNotes(),
   ]);
+  const projects = isActionError(projectsResult) ? [] : projectsResult;
   const project = projects.find((p) => p.id === currentProjectId);
 
   const paletteNotes: PaletteNoteItem[] = isActionError(notesResult)

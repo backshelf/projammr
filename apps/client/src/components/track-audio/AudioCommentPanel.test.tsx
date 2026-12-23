@@ -26,8 +26,13 @@ mock.module("sonner", () => ({ toast: { error: mock() } }));
 let currentAssetId = 9;
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: () => currentAssetId,
-  useMusicPlayerStore: () => ({ getProgress: () => 0 }),
+  useMusicPlayerStore: () => ({
+    getProgress: () => 0,
+    subscribeProgress: () => () => {},
+  }),
   usePlayerActions: () => ({ seek: mock() }),
+  useProgressFrames: () => {},
+  writeText: () => {},
   useCurrentTrack: () => null,
   useDuration: () => 0,
   useLabSettings: () => ({}),
