@@ -5,9 +5,11 @@
    themes are rendered and the page's theme shows one, so a reader in dark
    mode sees the app in dark mode. A shot not captured yet renders as a
    labelled placeholder; `test/screenshots.test.ts` fails the gates on any
-   that are still missing. `adaptive` shows a desktop shot's phone capture
-   on a phone, where there is one, since a desktop window squeezed into a
-   phone's width is too small to read. `wide` is a desktop shot that runs
+   that are still missing. Desktop shots automatically serve a phone capture
+   on phone viewports when both light and dark `.phone.webp` assets exist;
+   pass `adaptive={false}` to force the desktop image, or `adaptive`
+   explicitly to enforce phone capture presence in `test/screenshots.test.ts`.
+   `wide` is a desktop shot that runs
    the page's full width (a stacked hunk's proof) rather than a column's, so
    the browser picks a source that is not stretched to fill it. */
 import type { ImageMetadata } from "astro";
@@ -29,7 +31,7 @@ const {
   alt,
   viewport = "desktop",
   caption,
-  adaptive = false,
+  adaptive,
   wide = false,
 } = Astro.props;
 
@@ -54,10 +56,13 @@ const sizes =
       ? "(min-width: 1180px) 76rem, 100vw"
       : "(min-width: 1180px) 45rem, 100vw";
 
+const hasPhonePair = Boolean(shot("light", "phone") && shot("dark", "phone"));
+const usePhone = viewport === "desktop" && adaptive !== false && hasPhonePair;
+
 /** The phone capture a phone is shown in place of this desktop shot, as a
  * `<source>`'s attributes, or null where there is none to show. */
 const phoneSource = async (theme: Theme) => {
-  const src = adaptive && viewport === "desktop" && shot(theme, "phone");
+  const src = usePhone && shot(theme, "phone");
   if (!src) return null;
   const image = await getImage({ src, widths: [390, 780] });
   return {

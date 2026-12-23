@@ -15,14 +15,30 @@ const createSharelinkMock = mock();
 const getShareOptionsMock = mock(async () => [] as unknown[]);
 const updateSharelinkMock = mock();
 const updateSharelinkTracksMock = mock();
+const copyTextMock = mock(async () => true);
 const toastSuccess = mock();
 const toastError = mock();
 
+import * as copyTextProvider from "@/components/copy-text/CopyTextProvider";
+
 mock.module("@/actions/sharelinks", () => ({
+  getSharelink: mock(),
+  listSharelinks: mock(async () => []),
   createSharelink: createSharelinkMock,
   getShareOptions: getShareOptionsMock,
   updateSharelink: updateSharelinkMock,
   updateSharelinkTracks: updateSharelinkTracksMock,
+  convertSharelink: mock(),
+  deleteSharelink: mock(),
+  getShareComments: mock(),
+  createShareComment: mock(),
+  updateShareComment: mock(),
+  deleteShareComment: mock(),
+}));
+
+mock.module("@/components/copy-text/CopyTextProvider", () => ({
+  ...copyTextProvider,
+  useCopyText: () => copyTextMock,
 }));
 
 mock.module("sonner", () => ({
@@ -41,6 +57,8 @@ afterEach(() => {
   getShareOptionsMock.mockImplementation(async () => []);
   updateSharelinkMock.mockReset();
   updateSharelinkTracksMock.mockReset();
+  copyTextMock.mockReset();
+  copyTextMock.mockImplementation(async () => true);
   toastSuccess.mockReset();
   toastError.mockReset();
 });
@@ -223,5 +241,131 @@ describe("ShareDialog new link", () => {
     });
     expect(createSharelinkMock).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith("Server unavailable");
+  });
+
+  it("auto-copies the full share URL and shows copied toast when creating a link", async () => {
+    const onOpenChange = mock();
+    createSharelinkMock.mockResolvedValueOnce({
+      token: "tok-abc123",
+      shareType: "connected",
+      entityType: "track",
+      expiresAt: "9999-12-31T23:59:59.000Z",
+      isCommentsPrivate: false,
+      isDownloadsEnabled: false,
+      tracks: [],
+    });
+
+    await act(async () => {
+      render(
+        <SettingsProvider initial={effectiveSettings({}, "v1")}>
+          <ShareDialog
+            entityType="track"
+            entityId={1}
+            open
+            onOpenChange={onOpenChange}
+          />
+        </SettingsProvider>
+      );
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    });
+
+    const expectedUrl = `${window.location.origin}/share/tok-abc123`;
+    expect(copyTextMock).toHaveBeenCalledTimes(1);
+    expect(copyTextMock).toHaveBeenCalledWith(expectedUrl);
+    expect(toastSuccess).toHaveBeenCalledWith("Share link created and copied");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("closes and offers a working Copy link toast action when auto-copy is blocked", async () => {
+    const onOpenChange = mock();
+    copyTextMock.mockResolvedValueOnce(false);
+    createSharelinkMock.mockResolvedValueOnce({
+      token: "tok-blocked",
+      shareType: "connected",
+      entityType: "track",
+      expiresAt: "9999-12-31T23:59:59.000Z",
+      isCommentsPrivate: false,
+      isDownloadsEnabled: false,
+      tracks: [],
+    });
+
+    await act(async () => {
+      render(
+        <SettingsProvider initial={effectiveSettings({}, "v1")}>
+          <ShareDialog
+            entityType="track"
+            entityId={1}
+            open
+            onOpenChange={onOpenChange}
+          />
+        </SettingsProvider>
+      );
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    });
+
+    const expectedUrl = `${window.location.origin}/share/tok-blocked`;
+    expect(copyTextMock).toHaveBeenCalledTimes(1);
+    expect(copyTextMock).toHaveBeenCalledWith(expectedUrl);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+
+    const [message, options] = toastSuccess.mock.calls[0] as [
+      string,
+      { action?: { label: string; onClick: () => void } },
+    ];
+    expect(message).toBe("Share link created");
+    expect(options?.action?.label).toBe("Copy link");
+
+    copyTextMock.mockResolvedValueOnce(true);
+    options?.action?.onClick();
+    expect(copyTextMock).toHaveBeenCalledTimes(2);
+    expect(copyTextMock).toHaveBeenLastCalledWith(expectedUrl, {
+      success: "Share link copied",
+    });
+  });
+
+  it("updates an existing link without modifying the clipboard", async () => {
+    const onOpenChange = mock();
+    const existingLink = {
+      token: "tok-existing",
+      shareType: "connected" as const,
+      entityType: "track" as const,
+      title: null,
+      description: "Initial note",
+      expiresAt: "9999-12-31T23:59:59.000Z",
+      isCommentsPrivate: false,
+      isDownloadsEnabled: false,
+      tracks: [],
+    };
+    updateSharelinkMock.mockResolvedValueOnce(existingLink);
+
+    await act(async () => {
+      render(
+        <SettingsProvider initial={effectiveSettings({}, "v1")}>
+          <ShareDialog
+            entityType="track"
+            entityId={1}
+            link={existingLink as never}
+            open
+            onOpenChange={onOpenChange}
+          />
+        </SettingsProvider>
+      );
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    });
+
+    expect(updateSharelinkMock).toHaveBeenCalledTimes(1);
+    expect(copyTextMock).not.toHaveBeenCalled();
+    expect(toastSuccess).toHaveBeenCalledWith("Share link updated");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

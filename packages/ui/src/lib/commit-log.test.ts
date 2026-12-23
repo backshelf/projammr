@@ -364,4 +364,111 @@ describe("commit-log", () => {
       withBranchHref("/project/1/session/9?standalone=1&branch=main", null)
     ).toBe("/project/1/session/9?standalone=1");
   });
+
+  it("resolves baselines per branch without cross-branch leaks, including branchless saves", () => {
+    const m1 = save("mb-m1", 0, "120", { branchId: 1 });
+    const a1 = save("mb-a1", 5, "130", { branchId: 2 });
+    const m2 = save("mb-m2", 10, "122", { branchId: 1 });
+    const a2 = save("mb-a2", 15, "132", { branchId: 2 });
+    const b1 = save("mb-b1", 2, "100", {
+      branchId: null as unknown as number,
+    });
+    const b2 = save("mb-b2", 12, "105", {
+      branchId: null as unknown as number,
+    });
+
+    const cM1 = commit("m1", [m1], null, { branch: "main" });
+    const cM2 = commit("m2", [m2], cM1, { branch: "main" });
+    const cA1 = commit("a1", [a1], null, { branch: "alt" });
+    const cA2 = commit("a2", [a2], cA1, { branch: "alt" });
+
+    const built = buildCommits({
+      commits: [cA2, cM2, cA1, cM1],
+      saves: [m1, a1, m2, a2, b1, b2],
+    });
+
+    const byMsg = (msg: string) => built.find((c) => c.message === msg)!;
+    expect(byMsg("m1").baselineSaveId).toBeNull();
+    expect(byMsg("a1").baselineSaveId).toBeNull();
+    expect(byMsg("m2").baselineSaveId).toBe(m1.id);
+    expect(byMsg("m2").chips.map((c) => c.label)).toEqual(["tempo 120 → 122"]);
+    expect(byMsg("a2").baselineSaveId).toBe(a1.id);
+    expect(byMsg("a2").chips.map((c) => c.label)).toEqual(["tempo 130 → 132"]);
+
+    // Branchless saves form their own sequence under key 0 without linking to branch 1 or 2.
+    const branchlessRows = uncommittedSaves({
+      commits: [],
+      saves: [b1, m1, b2, a1],
+    });
+    const rowB1 = branchlessRows.find((r) => r.id === b1.id)!;
+    const rowB2 = branchlessRows.find((r) => r.id === b2.id)!;
+    expect(rowB1.previousId).toBeNull();
+    expect(rowB2.previousId).toBe(b1.id);
+    expect(rowB2.chips.map((c) => c.label)).toEqual(["tempo 100 → 105"]);
+  });
+
+  it("breaks equal-ms ties by ISO string then numeric id, and treats invalid ISO dates as epoch 0", () => {
+    // Same epoch ms (2026-06-01T10:00:00Z), different ISO strings: "+00:00" < "Z" lexicographically.
+    const isoOffset = save("tie-offset", 0, "120", {
+      id: 500,
+      fileUpdatedAt: "2026-06-01T10:00:00+00:00",
+    });
+    const isoZuluLowId = save("tie-z-low", 0, "121", {
+      id: 501,
+      fileUpdatedAt: "2026-06-01T10:00:00Z",
+    });
+    const isoZuluHighId = save("tie-z-high", 0, "122", {
+      id: 502,
+      fileUpdatedAt: "2026-06-01T10:00:00Z",
+    });
+
+    // Invalid ISO dates fall back to 0 ms, tying with 1970-01-01T00:00:00.000Z by ISO string then id.
+    const epochZero = save("epoch-zero", 0, "110", {
+      id: 499,
+      fileUpdatedAt: "1970-01-01T00:00:00.000Z",
+    });
+    const invalidA = save("invalid-a", 0, "111", {
+      id: 498,
+      fileUpdatedAt: "invalid-a",
+    });
+    const invalidB = save("invalid-b", 0, "112", {
+      id: 497,
+      fileUpdatedAt: "invalid-b",
+    });
+
+    const orderedDesc = knownSaves(
+      [isoZuluLowId, invalidB, isoOffset, epochZero, isoZuluHighId, invalidA],
+      []
+    );
+    // Ascending order: epochZero ("1970...") < invalidA ("invalid-a") < invalidB ("invalid-b")
+    // < isoOffset ("...+00:00") < isoZuluLowId ("...Z", 501) < isoZuluHighId ("...Z", 502).
+    expect(orderedDesc.map((s) => s.id)).toEqual([
+      isoZuluHighId.id,
+      isoZuluLowId.id,
+      isoOffset.id,
+      invalidB.id,
+      invalidA.id,
+      epochZero.id,
+    ]);
+
+    const rows = uncommittedSaves({
+      commits: [],
+      saves: [
+        isoZuluHighId,
+        invalidA,
+        isoOffset,
+        invalidB,
+        epochZero,
+        isoZuluLowId,
+      ],
+    });
+    expect(rows.map((r) => [r.id, r.previousId])).toEqual([
+      [isoZuluHighId.id, isoZuluLowId.id],
+      [isoZuluLowId.id, isoOffset.id],
+      [isoOffset.id, invalidB.id],
+      [invalidB.id, invalidA.id],
+      [invalidA.id, epochZero.id],
+      [epochZero.id, null],
+    ]);
+  });
 });
