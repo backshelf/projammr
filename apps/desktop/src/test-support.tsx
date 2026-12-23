@@ -25,6 +25,7 @@ export function signedIn(changes: Partial<Snapshot> = {}): Snapshot {
     renameProposals: [],
     notices: [],
     renders: [],
+    push: { state: "idle", pending: 0, message: null, progress: null },
     pendingRestore: null,
     restore: { state: "idle" },
     machine: { name: "Studio Mac", refused: null },

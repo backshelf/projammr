@@ -1,6 +1,7 @@
 import {
   getSessionBranches,
   getSessionCommits,
+  getSessionDiff,
   getSessionPresence,
   getSessionSaves,
 } from "@/actions/sessions";
@@ -181,8 +182,7 @@ export default async function SessionHistoryPage({
     fromId,
     toSave,
     fromSave,
-    beforeMeta,
-    toMeta,
+    toHasMeta,
     comparable,
     deepDiffRefs,
     entries,
@@ -204,6 +204,18 @@ export default async function SessionHistoryPage({
     showCheckpoints,
     format,
   });
+
+  const compareDiffResult =
+    toSave && toHasMeta
+      ? await getSessionDiff(sessionId, {
+          from: comparable && fromSave ? `save:${fromSave.id}` : undefined,
+          to: `save:${toSave.id}`,
+        })
+      : null;
+  const compareDiff =
+    compareDiffResult && !isActionError(compareDiffResult)
+      ? compareDiffResult
+      : null;
 
   const historyHref = hrefFromParsedRoute(
     { kind: "session-history", sessionId, trackId, collectionId },
@@ -308,7 +320,7 @@ export default async function SessionHistoryPage({
           </section>
         )
       )}
-      {toSave && toMeta && (
+      {toSave && compareDiff && (
         // Lit by the session's own artwork, as the session page is, so the
         // additions read in its colour.
         <div style={artVarsFromArtwork(session.artwork)}>
@@ -317,14 +329,17 @@ export default async function SessionHistoryPage({
             sessionId={sessionId}
             fromRef={deepDiffRefs?.from ?? null}
             toRef={deepDiffRefs?.to ?? null}
-            beforeMeta={beforeMeta}
-            afterMeta={toMeta}
-            capabilities={session.dawCapabilities}
+            wireDiff={compareDiff}
             saves={{
               before: comparable && fromSave ? stampOf(fromSave) : null,
               after: stampOf(toSave),
             }}
-            daw={toMeta.dawVersion ?? session.dawName ?? session.daw}
+            daw={
+              compareDiff.dawVersion ??
+              toSave.dawVersion ??
+              session.dawName ??
+              session.daw
+            }
             asOf={renderedAt}
             controlsKey={`${fromSave?.id ?? "first"}:${toSave.id}`}
             defaultMode="changes"

@@ -129,7 +129,7 @@ export function SkylineReadout({
         data-reduced-motion={reducedMotion ? "" : undefined}
         className="skyline-readout group/save-diff rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
       >
-        <SetSkyline structure={structure} />
+        <SetSkyline structure={structure} readout={false} />
       </div>
       <p
         id={lineId}

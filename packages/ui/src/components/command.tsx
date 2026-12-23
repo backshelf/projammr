@@ -74,12 +74,9 @@ function CommandDialog({
     <Dialog {...props}>
       <DialogContent
         entrance={isMobile ? "sheet" : "pop"}
-        // The palette toggles with `mod+k`, a global command. The search
-        // field is a typing target, so the key never answers from there
-        // (Escape closes it); it closes the palette once focus has left the
-        // field, which a modal push would prevent by silencing the global
-        // scope.
-        modalScope={false}
+        // Inherits `DialogContent`'s modal scope so background shortcuts stay
+        // silenced while the palette is open; the palette pushes its own scope
+        // above it for palette-level keys such as `mod+k`.
         dismissOnBack={dismissOnBack}
         className={cn(
           "top-[10vh] max-w-[calc(100%-2rem)] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-2xl",

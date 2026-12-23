@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { stubGlobal } from "@workspace/test/globals";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AssetWithContext } from "@workspace/api/api";
 
 import "./test-support";
@@ -108,5 +109,25 @@ describe("AssetsTable", () => {
     expect(screen.getByText("2 KB")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Intro" })).toBeTruthy();
     expect(screen.getByText(/Alex/)).toBeTruthy();
+  });
+
+  it("renders both desktop grid (hidden md:block) and mobile cards (md:hidden) in SSR HTML without duplicate ids", () => {
+    const html = renderToStaticMarkup(
+      <AssetsTable assets={assetsOf(1)} rowCount={1} projectId={1} />
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+
+    const desktopSlot = doc
+      .querySelector('[role="grid"]')
+      ?.closest(".hidden.md\\:block");
+    expect(desktopSlot).not.toBeNull();
+
+    const mobileSlot = doc
+      .querySelector('[data-slot="assets-mobile-cards"]')
+      ?.closest(".md\\:hidden");
+    expect(mobileSlot).not.toBeNull();
+
+    const ids = Array.from(doc.querySelectorAll("[id]")).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

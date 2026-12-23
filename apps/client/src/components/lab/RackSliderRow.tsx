@@ -25,7 +25,7 @@ export function RackSliderRow({
   display: string;
 } & Omit<ComponentProps<typeof Slider>, "className">) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 coarse:min-h-11">
       <span className={cn(LABEL, RACK_LABEL_WIDTH, "shrink-0 text-ink-soft")}>
         {label}
       </span>

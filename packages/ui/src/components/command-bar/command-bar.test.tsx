@@ -188,4 +188,18 @@ describe("CommandBar", () => {
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("applies hidden md:flex so the bar is hidden below the md breakpoint before hydration", () => {
+    const { container } = render(
+      <CommandBar
+        state={REST}
+        commands={COMMANDS}
+        position="bottom"
+        mode="always"
+      />
+    );
+    const bar = container.querySelector('[data-slot="command-bar"]');
+    expect(bar?.className).toContain("hidden");
+    expect(bar?.className).toContain("md:flex");
+  });
 });

@@ -57,6 +57,8 @@ export function SectionArrival({
 
     opacity.set(0);
     y.set(rise);
+    section.style.opacity = "0";
+    section.style.transform = rise ? `translateY(${rise}px)` : "none";
     section.dataset.arrival = "waiting";
 
     // The observer stops watching a section it has reported, so the arrival

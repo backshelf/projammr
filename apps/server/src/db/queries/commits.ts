@@ -23,6 +23,7 @@ import { createSelectSchema } from "drizzle-orm/zod";
 import { alias, type PgColumn } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { diffSaves } from "@workspace/session-diff";
 import { instancePolicy } from "../../lib/instance-policy.js";
 import { bindParamLimit, chunk } from "../../lib/chunk.js";
 import { attributedTo, type PushMachine } from "../../lib/push-machine.js";
@@ -38,8 +39,9 @@ import {
 } from "../schema/objects.js";
 import { type SampleRef, sampleRefSchema } from "../schema/samples.js";
 import {
+  diffChipSchema,
+  historySaveSchema,
   newSessionRevisionSchema,
-  saveSchema,
 } from "../schema/save-schemas.js";
 import { type Save, saves } from "../schema/saves.js";
 import { users } from "../schema/auth.js";
@@ -164,7 +166,13 @@ export const sessionCommitSchema = createSelectSchema(commits)
     samplesHeld: z.number().int(),
     /** The seconds the set was open across the window the commit covers; null when no segment falls in it. */
     timeInSet: z.number().int().nullable(),
-    saves: z.array(saveSchema),
+    /** The preceding save id on the commit's branch (`from` of its compare); null for the first. */
+    baselineSaveId: z.number().int().nullable().optional(),
+    /** Summary diff chips between `baselineSaveId` and the commit's own save. */
+    chips: z.array(diffChipSchema).optional(),
+    /** Whether `chips` could be computed (true when baseline is known or commit has no parent). */
+    chipsKnown: z.boolean().optional(),
+    saves: z.array(historySaveSchema),
   });
 
 export const sessionBranchSchema = z.object({
@@ -1086,7 +1094,9 @@ async function savesCoveredBy(
   const named = await withCurrentMachineNames(rows.map(({ save }) => save));
   const byCommit = new Map<number, Save[]>();
   rows.forEach(({ commitId }, index) => {
-    byCommit.set(commitId, [...(byCommit.get(commitId) ?? []), named[index]!]);
+    const list = byCommit.get(commitId);
+    if (list) list.push(named[index]!);
+    else byCommit.set(commitId, [named[index]!]);
   });
   return byCommit;
 }
@@ -1116,9 +1126,11 @@ async function sampleObjectsOf(
 /** The commits `where` picks, newest first, each with the saves it covers. */
 async function commitsWhere(
   where: SQL | undefined,
-  limit: number
+  limit: number,
+  { includeMeta = true }: { includeMeta?: boolean } = {}
 ): Promise<SessionCommit[]> {
   const parent = alias(commits, "parent_commit");
+  const parentSave = alias(saves, "parent_save");
   const mergeParent = alias(commits, "merge_parent_commit");
   const rows = await db
     .select({
@@ -1130,18 +1142,25 @@ async function commitsWhere(
       machineName: commits.machineName,
       machineId: commits.machineId,
       authorId: commits.authorId,
+      branchId: commits.branchId,
       branch: branches.name,
       parentHash: parent.hash,
       mergeParentHash: mergeParent.hash,
       saveHash: saves.hash,
       ownSaveId: saves.id,
       ownMeta: saves.meta,
+      parentSaveId: parentSave.id,
+      parentSaveBranchId: parentSave.branchId,
+      parentSaveMeta: parentSave.meta,
+      dawCapabilities: sessions.dawCapabilities,
       authorName: users.name,
     })
     .from(commits)
     .innerJoin(branches, eq(branches.id, commits.branchId))
+    .innerJoin(sessions, eq(sessions.id, commits.sessionId))
     .innerJoin(saves, eq(saves.id, commits.saveId))
     .leftJoin(parent, eq(parent.id, commits.parentId))
+    .leftJoin(parentSave, eq(parentSave.id, parent.saveId))
     .leftJoin(mergeParent, eq(mergeParent.id, commits.mergeParentId))
     .leftJoin(users, eq(users.id, commits.authorId))
     .where(where)
@@ -1156,19 +1175,67 @@ async function commitsWhere(
     timeInSetCoveredBy(commitIds),
     withCurrentMachineNames(rows),
   ]);
-  return named.map(({ ownSaveId, ownMeta, ...commit }) => {
-    const objectsHeld = held.get(ownSaveId);
-    const referenced = ownMeta?.samples ?? [];
-    return {
-      ...commit,
-      saves: covered.get(commit.id) ?? [],
-      timeInSet: timeIn.get(commit.id) ?? null,
-      samplesReferenced: referenced.length,
-      samplesHeld: referenced.filter(
-        (ref) => ref.object && objectsHeld?.has(ref.object)
-      ).length,
-    };
-  });
+  return named.map(
+    ({
+      branchId,
+      ownSaveId,
+      ownMeta,
+      parentSaveId,
+      parentSaveBranchId,
+      parentSaveMeta,
+      dawCapabilities,
+      ...commit
+    }) => {
+      const objectsHeld = held.get(ownSaveId);
+      const referenced = ownMeta?.samples ?? [];
+      const coveredSaves = covered.get(commit.id) ?? [];
+      const sameBranchParent =
+        parentSaveId != null && parentSaveBranchId === branchId;
+      const baselineSaveId = sameBranchParent ? parentSaveId : null;
+      const baselineMeta = sameBranchParent ? parentSaveMeta : null;
+      const chipsKnown = baselineSaveId != null || commit.parentHash == null;
+      const own =
+        coveredSaves.findLast((save) => save.hash === commit.saveHash) ??
+        coveredSaves.at(-1);
+      const commitChips =
+        own?.meta && chipsKnown
+          ? diffSaves(baselineMeta, own.meta, dawCapabilities)
+          : [];
+
+      const projectedSaves = coveredSaves.map((save, index) => {
+        const previousId =
+          index === 0 ? baselineSaveId : coveredSaves[index - 1]!.id;
+        const previousMeta =
+          index === 0 ? baselineMeta : coveredSaves[index - 1]!.meta;
+        const summary = {
+          hasMeta: save.meta != null,
+          dawVersion: save.meta?.dawVersion ?? null,
+          previousId,
+          chips: save.meta
+            ? diffSaves(previousMeta, save.meta, dawCapabilities)
+            : [],
+        };
+        const projected = { ...save, ...summary };
+        if (!includeMeta) {
+          delete (projected as { meta?: unknown }).meta;
+        }
+        return projected;
+      });
+
+      return {
+        ...commit,
+        baselineSaveId,
+        chips: commitChips,
+        chipsKnown,
+        saves: projectedSaves,
+        timeInSet: timeIn.get(commit.id) ?? null,
+        samplesReferenced: referenced.length,
+        samplesHeld: referenced.filter(
+          (ref) => ref.object && objectsHeld?.has(ref.object)
+        ).length,
+      };
+    }
+  );
 }
 
 /**
@@ -1185,7 +1252,13 @@ export async function getSessionCommits(
     branch,
     since,
     before,
-  }: { branch?: string; since?: Date; before?: number } = {}
+    includeMeta = true,
+  }: {
+    branch?: string;
+    since?: Date;
+    before?: number;
+    includeMeta?: boolean;
+  } = {}
 ): Promise<SessionCommit[]> {
   let cursorFilter: SQL | undefined;
   if (before !== undefined) {
@@ -1211,7 +1284,8 @@ export async function getSessionCommits(
       since === undefined ? undefined : gt(commits.committedAt, since),
       cursorFilter
     ),
-    limit
+    limit,
+    { includeMeta }
   );
 }
 

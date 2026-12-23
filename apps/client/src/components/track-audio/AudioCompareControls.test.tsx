@@ -102,6 +102,41 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AudioCompareControls", () => {
+  it("wraps active comparison controls and gives the End comparison button a 44x44px coarse target", () => {
+    const comparing: CompareState = {
+      phase: "ready",
+      b: trackB,
+      active: "a",
+      matched: true,
+      unmatched: false,
+      reason: null,
+      retryable: false,
+      diff: null,
+    };
+
+    render(
+      <PlayerStoreContext value={makeStore(comparing)}>
+        <AudioCompareControls
+          audios={[audioA, audioB]}
+          selected={audioA}
+          toPlayable={() => trackB}
+          comparing={comparing}
+          onEnd={onEnd}
+        />
+      </PlayerStoreContext>
+    );
+
+    const endButton = screen.getByRole("button", { name: "End comparison" });
+    const row = endButton.parentElement as HTMLElement;
+    expect(row.className).toContain("flex-wrap");
+    expect(row.className).toContain("max-w-full");
+    expect(endButton.className).toContain("coarse:min-h-11");
+    expect(endButton.className).toContain("coarse:min-w-11");
+
+    fireEvent.click(endButton);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
   it("renders an inline Retry pill beside the error line and End comparison button for retryable failures", () => {
     const comparing: CompareState = {
       b: trackB,

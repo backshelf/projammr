@@ -72,4 +72,16 @@ describe("AlertDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(content()).not.toBeNull();
   });
+
+  it("inherits keyboard-aware centering and dvh height cap from POPUP", () => {
+    renderAlert();
+    const popup = content()!;
+    expect(popup.className).toContain(
+      "top-[calc((100dvh-var(--keyboard,0px))/2)]"
+    );
+    expect(popup.className).toContain(
+      "max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-env(safe-area-inset-top)-2rem))]"
+    );
+    expect(popup.className).not.toContain("top-1/2");
+  });
 });

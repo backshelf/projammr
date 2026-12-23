@@ -52,7 +52,7 @@ import { SectionHead } from "@workspace/ui/components/layout/section-head";
 import { isBlankStoredDocument } from "@workspace/ui/lib/block-document";
 import { SharingRail } from "@/components/sharing/SharingRail";
 import { StatusDropdown } from "@/components/status/StatusDropdown";
-import { EntityBoard } from "@/components/tables/EntityBoard";
+import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import { ViewSwitcher } from "@/components/tables/ViewSwitcher";
 import type { TableSearchParams } from "@/lib/table-params";
@@ -545,7 +545,7 @@ async function CollectionTracksBoard({
   );
 
   return (
-    <EntityBoard
+    <DynamicEntityBoard
       kind="track"
       projectId={projectId}
       statuses={isActionError(statusesResult) ? [] : statusesResult}
