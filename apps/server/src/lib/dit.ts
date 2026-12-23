@@ -15,15 +15,6 @@ import { deepDiffInWorker, materialiseInWorker } from "./dit-worker-client.js";
 import { storedBody } from "./object-body.js";
 import { sampleBytes, sampleLeaves } from "./sample-objects.js";
 
-/**
- * Decodes a stored `Tree` body via `dit.wasm` and returns the hex object ids of
- * its `LeafKind::Text` leaves in order, skipping every `LeafKind::Blob` leaf so
- * opaque plugin state is never fetched from storage.
- */
-export function decodeTreeTextLeafIds(body: Uint8Array): string[] {
-  return loadDit().decodeTreeTextLeaves(body);
-}
-
 export type ObjectBodyReader = (
   hash: string,
   kind: number
