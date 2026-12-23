@@ -12,7 +12,7 @@ import type { ChangeSummary } from "@/components/track-audio/change-strip";
 export type CompareControlsView =
   | { kind: "preparing"; label: string; percent: number; line: string }
   | { kind: "ready" }
-  | { kind: "unavailable"; line: string };
+  | { kind: "unavailable"; line: string; retryable: boolean };
 
 const PREPARING_LABEL = "Preparing comparison";
 
@@ -21,7 +21,7 @@ const PREPARING_LABEL = "Preparing comparison";
  * "Preparing comparison · v4 62%" while both sources are prepared.
  */
 export function compareControlsView(
-  compare: Pick<CompareState, "phase" | "reason">,
+  compare: Pick<CompareState, "phase" | "reason" | "retryable">,
   bVersion: number | undefined,
   fraction: number
 ): CompareControlsView {
@@ -40,6 +40,7 @@ export function compareControlsView(
       return {
         kind: "unavailable",
         line: compare.reason ?? "The comparison could not start here",
+        retryable: compare.retryable,
       };
     case "ready":
       return { kind: "ready" };

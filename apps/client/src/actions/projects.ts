@@ -18,6 +18,7 @@ import {
   PluginSession,
   PluginUsage,
   Project,
+  ProjectCounts,
   ProjectToday,
   SampleSession,
   SampleUsage,
@@ -216,6 +217,17 @@ export const getProjectArtists = async (
   });
 
   return toActionResult(res, "Failed to fetch artists");
+};
+
+/** Summary totals for a project: active tracks, archived tracks, and active sessions. */
+export const getProjectCounts = async (
+  projectId: number
+): Promise<ProjectCounts | ActionError> => {
+  const res = await serverApi.GET("/api/projects/{id}/counts", {
+    params: { path: { id: String(projectId) } },
+  });
+
+  return toActionResult(res, "Failed to fetch project counts");
 };
 
 /**

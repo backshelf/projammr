@@ -6,6 +6,10 @@
 pub const PUSHING: &str = "\u{2191}";
 /// The glyph that closes the title while a render waits.
 pub const RENDER: &str = "\u{266a}";
+/// The glyph for a failed or refused push.
+pub const FAILED: &str = "!";
+/// The glyph for an offline or waiting push queue.
+pub const OFFLINE: &str = "\u{25cb}";
 
 const SEPARATOR: &str = " \u{b7} ";
 const COUNT: &str = " \u{25cf} ";
@@ -15,7 +19,7 @@ const COUNT: &str = " \u{25cf} ";
 pub struct BarState<'a> {
     /// A hub sign-in is held. Without one the bar shows the icon alone.
     pub signed_in: bool,
-    /// The DAW is running. With it stopped the bar shows the icon alone.
+    /// The DAW is running.
     pub live: bool,
     /// The open set's name, `None` with nothing open.
     pub set: Option<&'a str>,
@@ -25,6 +29,10 @@ pub struct BarState<'a> {
     /// Renders waiting in the panel.
     pub renders: usize,
     pub pushing: bool,
+    /// Failed or refused pushes waiting for attention (`0` when none failed).
+    pub failed: usize,
+    /// Pushes waiting on backoff or queued while offline (`0` when online/idle).
+    pub offline: usize,
 }
 
 impl<'a> BarState<'a> {
@@ -38,6 +46,40 @@ impl<'a> BarState<'a> {
     fn shown_branch(&self) -> Option<&'a str> {
         self.branch
             .filter(|branch| !branch.is_empty() && *branch != "main")
+    }
+
+    /// Compact menu bar sync alert cue for failed or offline/waiting pushes.
+    fn sync_alert(&self) -> Option<String> {
+        if !self.signed_in {
+            return None;
+        }
+        if self.failed > 0 {
+            Some(format!("{FAILED} {}", self.failed))
+        } else if self.offline > 0 {
+            Some(format!("{OFFLINE} {}", self.offline))
+        } else {
+            None
+        }
+    }
+
+    /// Plain-word sync status suffix for accessibility labels.
+    fn sync_words(&self) -> Option<String> {
+        if !self.signed_in {
+            return None;
+        }
+        if self.failed == 1 {
+            Some(", 1 push failed".to_string())
+        } else if self.failed > 1 {
+            Some(format!(", {} pushes failed", self.failed))
+        } else if self.offline == 1 {
+            Some(", offline, 1 repo queued".to_string())
+        } else if self.offline > 1 {
+            Some(format!(", offline, {} repos queued", self.offline))
+        } else if self.pushing {
+            Some(", pushing".to_string())
+        } else {
+            None
+        }
     }
 }
 
@@ -69,12 +111,16 @@ pub fn waiting_renders(cards: &[dit_projammr::daemon::renders::RenderEvent]) -> 
 }
 
 /// The status item's title: empty (the icon alone) unless a set is open on a signed-in machine with the DAW
-/// running. `science123`, `science123 ● 3`, `science123 ● 3 · orchestral`, `science123 ● 3 · ♪`. The title is at most
-/// [`MAX_TITLE_CHARS`] long: the set's name is cut with an ellipsis to make room, and a branch name that would leave
-/// the set less than eight characters is cut first; the count and the glyphs are never cut.
+/// running, or a signed-in machine has a failed or offline/waiting push cue (`! 1`, `○ 2`).
+/// `science123`, `science123 ● 3`, `science123 ● 3 · orchestral`, `science123 ● 3 · ♪`, `science123 · ! 1`.
+/// The title is at most [`MAX_TITLE_CHARS`] long: the set's name is cut with an ellipsis to make room, and a branch
+/// name that would leave the set less than eight characters is cut first; the count and the glyphs are never cut.
 pub fn bar_title(state: &BarState) -> String {
-    let Some(name) = state.named() else {
+    if !state.signed_in {
         return String::new();
+    }
+    let Some(name) = state.named() else {
+        return state.sync_alert().unwrap_or_default();
     };
     let mut counts = String::new();
     if state.saves > 0 {
@@ -90,7 +136,11 @@ pub fn bar_title(state: &BarState) -> String {
     } else {
         String::new()
     };
-    let fixed = counts.chars().count() + render.chars().count();
+    let alert = state
+        .sync_alert()
+        .map(|cue| format!("{SEPARATOR}{cue}"))
+        .unwrap_or_default();
+    let fixed = counts.chars().count() + render.chars().count() + alert.chars().count();
     let name_chars = name.chars().count();
     let branch = state.shown_branch().map(|branch| {
         let separator = SEPARATOR.chars().count();
@@ -101,13 +151,19 @@ pub fn bar_title(state: &BarState) -> String {
     });
     let branch = branch.unwrap_or_default();
     let room = MAX_TITLE_CHARS.saturating_sub(fixed + branch.chars().count());
-    format!("{}{counts}{branch}{render}", clip(name, room))
+    format!("{}{counts}{branch}{render}{alert}", clip(name, room))
 }
 
 /// The title in words, for the item's accessibility label: what the glyphs stand for.
 pub fn bar_label(state: &BarState) -> String {
-    let Some(name) = state.named() else {
+    if !state.signed_in {
         return "dit".to_string();
+    }
+    let Some(name) = state.named() else {
+        return match state.sync_words() {
+            Some(words) => format!("dit{words}"),
+            None => "dit".to_string(),
+        };
     };
     let mut label = format!("dit, {name}");
     match state.saves {
@@ -123,8 +179,8 @@ pub fn bar_label(state: &BarState) -> String {
         1 => label.push_str(", 1 render waiting"),
         renders => label.push_str(&format!(", {renders} renders waiting")),
     }
-    if state.pushing {
-        label.push_str(", pushing");
+    if let Some(words) = state.sync_words() {
+        label.push_str(&words);
     }
     label
 }
@@ -377,6 +433,67 @@ mod tests {
                 ..open()
             })
             .ends_with(RENDER)
+        );
+    }
+
+    #[test]
+    fn sync_alerts_appear_in_title_and_label_even_when_live_is_closed() {
+        let failed = BarState {
+            signed_in: true,
+            live: false,
+            failed: 1,
+            ..BarState::default()
+        };
+        assert_eq!(bar_title(&failed), "! 1");
+        assert_eq!(bar_label(&failed), "dit, 1 push failed");
+
+        let failed_many = BarState {
+            signed_in: true,
+            live: false,
+            failed: 3,
+            ..BarState::default()
+        };
+        assert_eq!(bar_title(&failed_many), "! 3");
+        assert_eq!(bar_label(&failed_many), "dit, 3 pushes failed");
+
+        let offline = BarState {
+            signed_in: true,
+            live: false,
+            offline: 2,
+            ..BarState::default()
+        };
+        assert_eq!(bar_title(&offline), "\u{25cb} 2");
+        assert_eq!(bar_label(&offline), "dit, offline, 2 repos queued");
+
+        let signed_out = BarState {
+            signed_in: false,
+            live: false,
+            failed: 2,
+            offline: 1,
+            ..BarState::default()
+        };
+        assert_eq!(bar_title(&signed_out), "");
+        assert_eq!(bar_label(&signed_out), "dit");
+    }
+
+    #[test]
+    fn long_set_name_never_clips_sync_alert_glyphs_or_exceeds_max_title_chars() {
+        let name = "A very long working title for the orchestral suite";
+        let state = BarState {
+            set: Some(name),
+            saves: 4,
+            branch: Some("orchestral"),
+            failed: 2,
+            ..open()
+        };
+        let title = bar_title(&state);
+        assert!(chars(&title) <= MAX_TITLE_CHARS, "{title}");
+        assert!(title.ends_with(" \u{b7} ! 2"), "{title}");
+        assert_eq!(
+            bar_label(&state),
+            format!(
+                "dit, {name}, 4 saves since the last commit, on branch orchestral, 2 pushes failed"
+            )
         );
     }
 }

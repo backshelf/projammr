@@ -30,7 +30,6 @@ import type {
   CustomField,
   CustomFieldKind,
   Instance,
-  MyProject,
 } from "@workspace/api/api";
 import { cookies } from "next/headers";
 import { cache } from "react";
@@ -44,12 +43,9 @@ import { cache } from "react";
  * fetch.
  */
 
-/** `getMyProjects` reports a failed read; the app shell has nothing useful to
- *  do with that beyond rendering as if the caller belonged to no projects. */
-export const cachedMyProjects = cache(async (): Promise<MyProject[]> => {
-  const result = await getMyProjects();
-  return isActionError(result) ? [] : result;
-});
+/** The signed-in caller's projects, preserving `ActionError` so primary views
+ *  can distinguish a failed read from an empty studio archive. */
+export const cachedMyProjects = cache(getMyProjects);
 
 export const cachedMe = cache(getMe);
 
@@ -135,11 +131,12 @@ export const cachedNote = cache(getNote);
  * strip both render from this one request-cached read.
  */
 export const cachedShellData = cache(async () => {
-  const [session, projects, currentProjectId] = await Promise.all([
+  const [session, projectsResult, currentProjectId] = await Promise.all([
     getCachedSession(),
     cachedMyProjects(),
     currentProjectIdCookie(),
   ]);
+  const projects = isActionError(projectsResult) ? [] : projectsResult;
 
   return {
     user: sessionUser(session),

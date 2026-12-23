@@ -1,3 +1,4 @@
+import type { PartialBlock } from "@blocknote/core";
 import * as React from "react";
 
 export type EditorVariant = "document" | "lyrics" | "plain";
@@ -6,6 +7,12 @@ export type EditorVariant = "document" | "lyrics" | "plain";
 export type VariantProps = {
   value?: string;
   onChange?: (json: string) => void;
+  /**
+   * Notifies the caller that the document changed without serializing it.
+   * Call `readBlocks()` when the caller actually needs the block array (e.g.
+   * on a debounced save flush or mode switch).
+   */
+  onDocumentDirty?: (readBlocks: () => PartialBlock[]) => void;
   editable?: boolean;
   placeholder?: string;
   /** Accessible name for the editor's `role="textbox"` surface. Defaults to `"Document editor"`. */

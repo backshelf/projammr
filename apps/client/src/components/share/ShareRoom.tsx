@@ -213,7 +213,7 @@ export function ShareRoomProvider({
           entry ? { kind: "track", id: entry.playable.ownerId } : undefined
         }
         className={
-          "relative isolate h-full overflow-y-auto overscroll-y-contain pb-[env(safe-area-inset-bottom)]"
+          "relative isolate h-full scroll-pt-[calc(4rem+env(safe-area-inset-top))] overflow-y-auto overscroll-y-contain pb-[env(safe-area-inset-bottom)] phone:scroll-pt-[calc(6rem+env(safe-area-inset-top))]"
         }
       >
         <CommentBackendProvider backend={backend}>

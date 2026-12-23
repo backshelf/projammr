@@ -4,6 +4,7 @@ import { ArrowDown, ArrowsUpDown, ArrowUp } from "@backshelf/icons";
 import type { RowData } from "@tanstack/react-table";
 import { Button } from "@workspace/ui/components/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
+import { Popover, PopoverContent } from "@workspace/ui/components/popover";
 import {
   PINNED_CELL,
   Table,
@@ -13,13 +14,191 @@ import {
   TableRow,
 } from "@workspace/ui/components/table";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
+import { dataTableDefaultColumn } from "@workspace/ui/lib/table-config";
 import { cn } from "@workspace/ui/lib/utils";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type TouchEvent as ReactTouchEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
+import { columnLabel } from "../column-label";
 import { useDataTable } from "../data-table-context";
 import { isLeadingColumnId } from "../leading-columns";
 import { Draft } from "./Draft";
 import { GridSections } from "./GridSections";
+
+const RESIZE_STEP_PX = 16;
+const RESIZE_LARGE_STEP_PX = 48;
+
+type ResizableHeader = {
+  getSize: () => number;
+  getResizeHandler: () => (event: unknown) => void;
+  column: {
+    id: string;
+    columnDef: {
+      header?: unknown;
+      minSize?: number;
+      maxSize?: number;
+    };
+    getIsResizing: () => boolean;
+  };
+};
+
+/**
+ * Keyboard- and single-pointer-operable column resize handle. Preserves pointer
+ * drag via `header.getResizeHandler()`, adds Arrow/Shift+Arrow/Home/End sizing
+ * on the focusable separator, and opens a compact Narrow/Widen/Reset popover on
+ * click, Enter, or Space.
+ */
+function ColumnResizeHandle({
+  header,
+  isCustomSized,
+  onSetSize,
+  onResetSize,
+}: {
+  header: ResizableHeader;
+  isCustomSized: boolean;
+  onSetSize: (width: number) => void;
+  onResetSize: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const separatorRef = useRef<HTMLSpanElement>(null);
+  const sizeOnDownRef = useRef<number | null>(null);
+
+  const label = columnLabel(header.column);
+  const minSize =
+    header.column.columnDef.minSize ?? dataTableDefaultColumn.minSize;
+  const maxSize =
+    header.column.columnDef.maxSize ?? dataTableDefaultColumn.maxSize;
+  const currentSize = Math.round(header.getSize());
+  const clampSize = (size: number) =>
+    Math.min(maxSize, Math.max(minSize, size));
+  const resizeHandler = header.getResizeHandler();
+
+  const handlePointerStart = (
+    event: ReactMouseEvent<HTMLSpanElement> | ReactTouchEvent<HTMLSpanElement>
+  ) => {
+    sizeOnDownRef.current = header.getSize();
+    resizeHandler(event);
+  };
+
+  const handleClick = (event: ReactMouseEvent<HTMLSpanElement>) => {
+    event.stopPropagation();
+    const downSize = sizeOnDownRef.current;
+    sizeOnDownRef.current = null;
+    if (downSize !== null && downSize !== header.getSize()) return;
+    setOpen((prev) => !prev);
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLSpanElement>) => {
+    const step = event.shiftKey ? RESIZE_LARGE_STEP_PX : RESIZE_STEP_PX;
+    switch (event.key) {
+      case "ArrowLeft":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(clampSize(currentSize - step));
+        return;
+      case "ArrowRight":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(clampSize(currentSize + step));
+        return;
+      case "Home":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(minSize);
+        return;
+      case "End":
+        event.preventDefault();
+        event.stopPropagation();
+        onSetSize(maxSize);
+        return;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(true);
+        return;
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <span
+        ref={separatorRef}
+        role="separator"
+        tabIndex={0}
+        aria-orientation="vertical"
+        aria-label={`Resize ${label} column`}
+        aria-valuenow={currentSize}
+        aria-valuemin={minSize}
+        aria-valuemax={maxSize}
+        aria-valuetext={`${currentSize} pixels`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onMouseDown={handlePointerStart}
+        onTouchStart={handlePointerStart}
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+        className={cn(
+          "absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none bg-rule select-none",
+          "fine:opacity-0 fine:motion-reveal fine:hover:opacity-100",
+          "coarse:w-2.5 coarse:opacity-100 coarse:after:absolute coarse:after:-inset-x-2 coarse:after:inset-y-0 coarse:after:content-['']",
+          "focus-visible:bg-art focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden",
+          (header.column.getIsResizing() || open) && "bg-art opacity-100"
+        )}
+      />
+      <PopoverContent
+        anchor={separatorRef}
+        align="end"
+        className="w-auto gap-2 p-2"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 text-small">
+          <span className="font-medium text-ink">{label}</span>
+          <span className="font-mono text-ink-soft tabular-nums">
+            {currentSize}px
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Narrow ${label} column`}
+            disabled={currentSize <= minSize}
+            onClick={() => onSetSize(clampSize(currentSize - RESIZE_STEP_PX))}
+          >
+            Narrow
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Widen ${label} column`}
+            disabled={currentSize >= maxSize}
+            onClick={() => onSetSize(clampSize(currentSize + RESIZE_STEP_PX))}
+          >
+            Widen
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Reset ${label} column width`}
+            disabled={!isCustomSized}
+            onClick={onResetSize}
+          >
+            Reset
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /**
  * The grid tier of the table: the keyboard, paste and pointer wrapper around a
@@ -193,17 +372,25 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                       </span>
                     )}
                     {header.column.getCanResize() && (
-                      <span
-                        role="separator"
-                        aria-orientation="vertical"
-                        aria-label={`Resize ${header.column.id} column`}
-                        onMouseDown={header.getResizeHandler()}
-                        onTouchStart={header.getResizeHandler()}
-                        onClick={(e) => e.stopPropagation()}
-                        className={cn(
-                          "absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none bg-rule select-none fine:opacity-0 fine:motion-reveal fine:hover:opacity-100 coarse:hidden",
-                          header.column.getIsResizing() && "bg-art opacity-100"
-                        )}
+                      <ColumnResizeHandle
+                        header={header}
+                        isCustomSized={
+                          table.state.columnSizing[header.column.id] != null
+                        }
+                        onSetSize={(width) =>
+                          table.setColumnSizing((prev) => ({
+                            ...prev,
+                            [header.column.id]: width,
+                          }))
+                        }
+                        onResetSize={() =>
+                          table.setColumnSizing((prev) => {
+                            if (!(header.column.id in prev)) return prev;
+                            const next = { ...prev };
+                            delete next[header.column.id];
+                            return next;
+                          })
+                        }
                       />
                     )}
                   </TableHead>

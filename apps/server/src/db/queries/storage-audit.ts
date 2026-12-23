@@ -11,8 +11,9 @@ import {
   listStoredEntries,
   objectHashOf,
   objectKey,
-  removeStoredFile,
+  removeStoredFiles,
   STORAGE_DIRS,
+  type StoredEntry,
 } from "../../lib/storage.js";
 import { db } from "../index.js";
 import { assets } from "../schema/assets.js";
@@ -210,6 +211,7 @@ export async function auditStorage(): Promise<StorageAuditReport> {
     drift: [],
   };
 
+  const pendingOrphans: StoredEntry[] = [];
   const pendingObjects = new Map<string, number>();
   const flushObjectOrphans = async () => {
     if (pendingObjects.size === 0) return;
@@ -247,9 +249,18 @@ export async function auditStorage(): Promise<StorageAuditReport> {
       continue;
     }
 
-    if (!(await removeStoredFile(key))) continue;
-    report.deleted++;
-    report.deletedBytes += entry.size;
+    pendingOrphans.push(entry);
+  }
+
+  if (pendingOrphans.length > 0) {
+    const removed = await removeStoredFiles(
+      pendingOrphans.map((entry) => entry.key)
+    );
+    for (const [index, ok] of removed.entries()) {
+      if (!ok) continue;
+      report.deleted++;
+      report.deletedBytes += pendingOrphans[index]!.size;
+    }
   }
 
   await flushObjectOrphans();

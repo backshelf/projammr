@@ -20,7 +20,6 @@ import {
   ALL_GROUP_CAP,
   isStudioType,
   mergeProjectResults,
-  SEARCH_SCOPES,
   scopeServerTypes,
   searchLocalIndex,
   searchResultKey,
@@ -57,8 +56,10 @@ import {
 } from "@/components/command-palette/use-prefix-command";
 import type { SearchResult } from "@/components/command-palette/use-search";
 import { useSearch } from "@/components/command-palette/use-search";
+import { PALETTE_SCOPE } from "@/components/commands/palette";
 import {
   useActionContext,
+  useCommandScope,
   useCommands,
   useRunCommand,
 } from "@/components/commands/provider";
@@ -113,6 +114,7 @@ export function CommandPalette({
   settings?: readonly SettingResult[];
 }) {
   const { open, setOpen, initialQuery } = useCommandPalette();
+  useCommandScope(PALETTE_SCOPE, undefined, open, { modal: true });
   const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState<SearchScopeId>("all");
   const [selectedValue, setSelectedValue] = useState("");
@@ -566,30 +568,11 @@ export function CommandPalette({
     setQuery(command.prefix);
   }
 
-  function cycleScope(direction: 1 | -1) {
-    const scopes =
-      projectId !== undefined
-        ? SEARCH_SCOPES
-        : SEARCH_SCOPES.filter(
-            (s) => s.id === "all" || s.id === "notes" || s.id === "commands"
-          );
-    const currentIndex = scopes.findIndex((s) => s.id === effectiveScope);
-    const nextIndex =
-      (currentIndex + direction + scopes.length) % scopes.length;
-    setScope(scopes[nextIndex]!.id);
-  }
-
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (isImeComposing(event)) return;
 
     if (event.key === "Backspace" && query.length === 0 && pendingOp) {
       setPendingOp(null);
-      return;
-    }
-
-    if (event.key === "Tab" && !inSubMode) {
-      event.preventDefault();
-      cycleScope(event.shiftKey ? -1 : 1);
       return;
     }
 
@@ -630,6 +613,10 @@ export function CommandPalette({
     <CommandDialog open={open} onOpenChange={onOpenChange}>
       <Command
         shouldFilter={false}
+        // cmdk's default vim bindings call preventDefault() on Ctrl+K to move
+        // selection up, which swallows `mod+k` before the keymap can close the
+        // palette on Windows/Linux.
+        vimBindings={false}
         value={selectedValue}
         onValueChange={setSelectedValue}
       >
@@ -777,11 +764,6 @@ export function CommandPalette({
                   {apple ? "⌘↵" : "Ctrl↵"}
                 </kbd>{" "}
                 Play
-              </span>
-            )}
-            {!inSubMode && (
-              <span>
-                <kbd className="font-sub text-ink-soft">Tab</kbd> Scope
               </span>
             )}
           </span>

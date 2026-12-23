@@ -138,10 +138,8 @@ function DialogContent({
   showCloseButton?: boolean;
   entrance?: Entrance;
   /**
-   * Set false to skip pushing the modal command scope. The palette's own
-   * `Dialog` (`CommandDialog`) opts out: it is not confirming one thing, and
-   * silencing the global scope beneath it would take `mod+k` with it, the
-   * key that closes the palette.
+   * Set false to skip pushing the modal command scope, for non-modal panels
+   * that intentionally leave background shortcuts active beneath them.
    */
   modalScope?: boolean;
   /** Whether hardware/gesture Back dismisses the dialog. */
