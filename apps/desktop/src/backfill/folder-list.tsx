@@ -121,7 +121,7 @@ export function FolderList({
       tabIndex={0}
 
       onKeyDown={onKeyDown}
-      className="group/list flex flex-col outline-none"
+      className="group/list flex flex-col rounded-sm outline-none focus-visible:focus-ring-inset"
     >
       {rows.map((row, index) => {
         const isChosen = row.path === chosen;
@@ -141,7 +141,7 @@ export function FolderList({
             className={cn(
               "cursor-default items-start gap-2.5 px-3 py-2 first:border-t-0",
               "data-[chosen]:bg-[color-mix(in_oklab,var(--ink)_7%,transparent)]",
-              "group-focus-visible/list:data-[chosen]:ring-2 group-focus-visible/list:data-[chosen]:ring-ring/40 group-focus-visible/list:data-[chosen]:ring-inset"
+              "group-focus-visible/list:data-[chosen]:focus-ring-inset"
             )}
           >
             {ticks ? (

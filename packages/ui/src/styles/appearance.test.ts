@@ -202,6 +202,133 @@ describe("appearance stylesheet invariants", () => {
     }
   });
 
+  it("holds interactive border and focus-ring tokens at WCAG 1.4.11 (>= 3.0:1) in light and dark modes", () => {
+    const enc = (c: number) =>
+      c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+    const dec = (c: number) =>
+      c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    const contrastRatio = (a: number, b: number) =>
+      (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const oklchToLinearRgb = (L: number, C: number, H: number) => {
+      const hRad = (H * Math.PI) / 180;
+      const a = C * Math.cos(hRad);
+      const b = C * Math.sin(hRad);
+      const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+      const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+      const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+      const l = l_ ** 3;
+      const m = m_ ** 3;
+      const s = s_ ** 3;
+      const clamp = (v: number) => Math.max(0, Math.min(1, v));
+      return [
+        clamp(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+        clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+        clamp(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+      ] as const;
+    };
+    const luminance = (rgb: readonly [number, number, number]) =>
+      0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    const resolveToken = (selector: string, name: string): string => {
+      let current = token("foundation.css", selector, name);
+      for (let i = 0; i < 6 && current?.startsWith("var("); i++) {
+        const ref = current.match(/^var\((--[a-z0-9-]+)\)$/)?.[1];
+        if (!ref) break;
+        current =
+          token("foundation.css", selector, ref) ??
+          token("foundation.css", ":root", ref);
+      }
+      expect(current, `${selector} ${name}`).toBeDefined();
+      return current!;
+    };
+    const parseOklch = (value: string) => {
+      const m = value.match(
+        /^oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+)%)?\)$/
+      );
+      expect(m, value).not.toBeNull();
+      return {
+        L: Number(m![1]),
+        C: Number(m![2]),
+        H: Number(m![3]),
+        alpha: m![4] ? Number(m![4]) / 100 : 1,
+      };
+    };
+    const compositedLuminance = (
+      fg: ReturnType<typeof parseOklch>,
+      bg: ReturnType<typeof parseOklch>
+    ) => {
+      const fgRgb = oklchToLinearRgb(fg.L, fg.C, fg.H);
+      const bgRgb = oklchToLinearRgb(bg.L, bg.C, bg.H);
+      const out = [0, 1, 2].map((i) =>
+        dec(fg.alpha * enc(fgRgb[i]!) + (1 - fg.alpha) * enc(bgRgb[i]!))
+      ) as [number, number, number];
+      return luminance(out);
+    };
+
+    for (const selector of [":root", ".dark"]) {
+      const paper = parseOklch(resolveToken(selector, "--paper"));
+      const paperSunk = parseOklch(resolveToken(selector, "--paper-sunk"));
+      const paperLum = luminance(oklchToLinearRgb(paper.L, paper.C, paper.H));
+      const sunkLum = luminance(
+        oklchToLinearRgb(paperSunk.L, paperSunk.C, paperSunk.H)
+      );
+
+      for (const name of [
+        "--rule-strong",
+        "--input",
+        "--ring",
+        "--sidebar-ring",
+      ]) {
+        const fg = parseOklch(resolveToken(selector, name));
+        expect(
+          contrastRatio(compositedLuminance(fg, paper), paperLum),
+          `${selector} ${name} on --paper`
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(compositedLuminance(fg, paperSunk), sunkLum),
+          `${selector} ${name} on --paper-sunk`
+        ).toBeGreaterThanOrEqual(3.0);
+      }
+
+      const tone =
+        selector === ":root" ? ACCENT_TONES.art : ACCENT_TONES.artDark;
+      for (let hue = 0; hue < 360; hue += 15) {
+        const artLum = luminance(
+          oklchToLinearRgb(tone.lightness, tone.maxChroma, hue)
+        );
+        expect(
+          contrastRatio(artLum, paperLum),
+          `${selector} artwork hue ${hue} on --paper`
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(artLum, sunkLum),
+          `${selector} artwork hue ${hue} on --paper-sunk`
+        ).toBeGreaterThanOrEqual(3.0);
+      }
+    }
+
+    const foundationSource = readFileSync(
+      join(import.meta.dir, "foundation.css"),
+      "utf8"
+    );
+    expect(foundationSource).not.toMatch(/outline-ring\/\d+/);
+    expect(foundationSource).toContain("@apply border-border outline-ring;");
+
+    const focusRing = files["foundation.css"]!.find(
+      (b) => b.prelude === "@utility focus-ring"
+    );
+    expect(focusRing?.declarations.outline).toBe("2px solid var(--ring)");
+    expect(focusRing?.declarations["box-shadow"]).toContain("var(--paper)");
+
+    const focusRingInset = files["foundation.css"]!.find(
+      (b) => b.prelude === "@utility focus-ring-inset"
+    );
+    expect(focusRingInset?.declarations.outline).toBe("2px solid transparent");
+    expect(focusRingInset?.declarations["box-shadow"]).toContain("var(--ring)");
+    expect(focusRingInset?.declarations["box-shadow"]).toContain(
+      "var(--paper)"
+    );
+  });
+
   it("maintains ordered text scales above the micro floor and maps Tailwind stock steps", () => {
     const SCALE = [
       "--t-micro",

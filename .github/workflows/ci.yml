@@ -179,6 +179,8 @@ jobs:
       - run: bun run version:check
       # Verify every backshelf/dit Cargo, WASM tarball, and CI pin matches one tag.
       - run: bun run check:dit-pin
+      # Verify interactive border/focus token contrast (>= 3:1) and reject translucent focus rings.
+      - run: bun run check:focus
 
   format:
     runs-on: ubuntu-latest

@@ -292,7 +292,7 @@ function OverflowMenu({ size }: { size: PlayerSize }) {
               type={"button"}
               onClick={() => setSpeed(1)}
               className={
-                "cursor-pointer font-mono text-micro text-art hover:underline focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+                "cursor-pointer font-mono text-micro text-art hover:underline focus-visible:focus-ring"
               }
             >
               Reset

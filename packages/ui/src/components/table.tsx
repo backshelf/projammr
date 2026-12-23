@@ -173,11 +173,7 @@ function TableScroll({
       role={role}
       aria-label={defaultLabel}
       tabIndex={tabIndex}
-      className={cn(
-        entityTable,
-        "focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-hidden",
-        className
-      )}
+      className={cn(entityTable, "focus-visible:focus-ring", className)}
       {...props}
     />
   );

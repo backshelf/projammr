@@ -16,7 +16,7 @@ const iconButtonVariants = cva(
   cn(
     "relative grid shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0",
     "rounded-sm motion-press outline-none active:scale-[0.98]",
-    "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30",
+    "focus-visible:focus-ring",
     "coarse:after:absolute coarse:after:-inset-2 coarse:after:content-['']",
     "disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100"
   ),

@@ -57,7 +57,7 @@ export function BoardColumn({
         "flex w-full shrink-0 snap-start flex-col gap-3 rounded-lg border border-rule bg-paper-sunk/40 p-3 motion-ink md:w-[min(18rem,78vw)]",
         "[contain-intrinsic-size:288px_480px] [content-visibility:auto]",
         // A live drop target answers in the room's light rather than in ink.
-        isOver && "ring-2 ring-art/40",
+        isOver && "ring-2 ring-art",
         className
       )}
     >

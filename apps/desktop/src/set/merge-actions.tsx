@@ -171,7 +171,7 @@ function BranchActionTrigger({
             aria-activedescendant={activeOptionId}
             tabIndex={0}
             onKeyDown={onListKeyDown}
-            className="flex max-h-44 flex-col gap-0.5 overflow-y-auto outline-none"
+            className="group/list flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-sm outline-none focus-visible:focus-ring-inset"
           >
             {otherBranches.map((branch, index) => {
               const isActive = index === clampedActive;
@@ -190,6 +190,7 @@ function BranchActionTrigger({
                   className={cn(
                     "flex cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-small text-ink select-none",
                     isActive && "bg-ink/7",
+                    "group-focus-visible/list:data-[active]:focus-ring-inset",
                     "hover:bg-ink/7",
                     cmd.pending && "pointer-events-none opacity-60"
                   )}

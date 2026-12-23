@@ -76,7 +76,7 @@ export function PromptLine({
   return (
     <div
       ref={rootRef}
-      className="relative flex h-full flex-1 items-center gap-2"
+      className="relative flex h-full flex-1 items-center gap-2 rounded-sm px-1.5 focus-within:focus-ring-inset"
     >
       {offered && (
         <ul

@@ -251,7 +251,7 @@ export function ImageUploader({
                   : `Replace ${kind} cover`
                 : `Upload ${kind} cover`
           }
-          className="group/replace relative flex size-full cursor-pointer flex-col items-center justify-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-default"
+          className="group/replace relative flex size-full cursor-pointer flex-col items-center justify-center gap-1.5 outline-none focus-visible:focus-ring disabled:cursor-default"
         >
           {displayImage ? (
             <Image
@@ -296,7 +296,7 @@ export function ImageUploader({
             className={cn(
               "absolute top-1.5 right-1.5 z-2 flex size-5 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_68%,transparent)] text-paper opacity-0 motion-reveal",
-              "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/40",
+              "outline-none hover:bg-ink focus-visible:focus-ring",
               "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
             )}
             onClick={handleRemove}
@@ -387,7 +387,7 @@ export function ImageUploader({
                   : `Replace ${kind} cover`
                 : `Upload ${kind} cover`
           }
-          className="group/replace relative flex size-full cursor-pointer items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
+          className="group/replace relative flex size-full cursor-pointer items-center justify-center outline-none focus-visible:focus-ring disabled:cursor-default"
         >
           {currentImage ? (
             <Image
@@ -421,7 +421,7 @@ export function ImageUploader({
             className={cn(
               "absolute top-0.5 right-0.5 z-2 flex size-4 items-center justify-center rounded-sm",
               "bg-[color-mix(in_oklab,var(--ink)_65%,transparent)] text-paper opacity-0 motion-reveal",
-              "outline-none hover:bg-ink focus-visible:ring-2 focus-visible:ring-ring/30",
+              "outline-none hover:bg-ink focus-visible:focus-ring",
               "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
             )}
             onClick={handleRemove}
@@ -500,7 +500,7 @@ export function ImageUploader({
               className={cn(
                 "absolute top-1.5 right-1.5 z-2 flex size-11 items-center justify-center rounded-full",
                 "bg-[color-mix(in_oklab,var(--ink)_45%,transparent)] text-paper",
-                "outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                "outline-none focus-visible:focus-ring"
               )}
               onClick={(event) => {
                 event.stopPropagation();
@@ -580,7 +580,7 @@ export function ImageUploader({
               ? (label ?? `Uploading ${kind} image`)
               : `Replace ${kind} image`
           }
-          className="group/replace relative block size-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-default"
+          className="group/replace relative block size-full cursor-pointer outline-none focus-visible:focus-ring disabled:cursor-default"
         >
           <Image
             src={imageUrl(currentImage, 1024)}
@@ -613,7 +613,7 @@ export function ImageUploader({
               "absolute top-1.5 right-1.5 z-2 flex size-6 items-center justify-center rounded-full",
               "bg-[color-mix(in_oklab,var(--ink)_45%,transparent)] text-paper opacity-0 motion-reveal",
               "hover:bg-[color-mix(in_oklab,var(--ink)_65%,transparent)]",
-              "outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+              "outline-none focus-visible:focus-ring",
               "group-focus-within/art:opacity-100 group-hover/art:opacity-100"
             )}
             onClick={handleRemove}

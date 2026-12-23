@@ -20,7 +20,7 @@ const current = Astro.url.pathname;
         aria-current={isNavLinkActive(current, link) ? "page" : undefined}
         class:list={[
           LABEL,
-          "inline-flex items-center rounded-sm py-2 text-ink-soft no-underline motion-ink hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:outline-none aria-[current=page]:text-ink coarse:min-h-11",
+          "inline-flex items-center rounded-sm py-2 text-ink-soft no-underline motion-ink hover:text-ink focus-visible:focus-ring aria-[current=page]:text-ink coarse:min-h-11",
         ]}
       >
         {link.label}

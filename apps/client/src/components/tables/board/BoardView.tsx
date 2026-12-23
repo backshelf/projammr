@@ -165,7 +165,7 @@ function BoardStatusTab({
       className={cn(
         "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-medium motion-ink",
         isOver
-          ? "scale-[1.03] border-art bg-art/15 text-ink ring-2 ring-art/50"
+          ? "scale-[1.03] border-art bg-art/15 text-ink ring-2 ring-art"
           : selected
             ? "border-ink bg-ink text-paper"
             : cn(

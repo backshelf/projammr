@@ -54,7 +54,7 @@ const LAB_CHIP = cn(
   LABEL,
   "inline-flex h-4 shrink-0 cursor-pointer items-center rounded-xs border px-1 leading-none",
   "border-[color-mix(in_oklab,var(--art)_48%,transparent)] bg-[color-mix(in_oklab,var(--paper)_72%,var(--art)_24%)] text-art",
-  "motion-press hover:border-art focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+  "motion-press hover:border-art focus-visible:focus-ring"
 );
 
 function PlayerDeck({
@@ -204,7 +204,7 @@ function PlayerDeck({
             type={"button"}
             onClick={retry}
             className={
-              "shrink-0 cursor-pointer text-ink underline underline-offset-2 hover:text-art focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+              "shrink-0 cursor-pointer text-ink underline underline-offset-2 hover:text-art focus-visible:focus-ring"
             }
           >
             Retry
@@ -227,7 +227,7 @@ function PlayerDeck({
               }}
               aria-label={`Playback speed ${speed.toFixed(2)}×, open Lab`}
               className={
-                "cursor-pointer rounded-xs px-1 py-0.5 font-mono text-micro/none text-art tabular-nums motion-ink hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-art/40 focus-visible:outline-hidden"
+                "cursor-pointer rounded-xs px-1 py-0.5 font-mono text-micro/none text-art tabular-nums motion-ink hover:bg-ink/6 focus-visible:focus-ring"
               }
             >
               {speed.toFixed(2)}×

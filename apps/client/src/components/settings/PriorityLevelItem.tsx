@@ -136,7 +136,7 @@ export function PriorityLevelItem({
           : undefined
       }
       data-dragging={isDragging || undefined}
-      className="relative rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/30 data-dragging:z-10"
+      className="relative rounded-md outline-none focus-visible:focus-ring data-dragging:z-10"
     >
       {editor.editing ? (
         <PriorityLevelForm

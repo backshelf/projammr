@@ -278,7 +278,7 @@ export function EqCurveOverlay({
               "border border-art bg-paper text-ink outline-hidden motion-press",
               disabled
                 ? "pointer-events-none opacity-50"
-                : "pointer-events-auto cursor-grab focus-visible:ring-2 focus-visible:ring-art/40 active:cursor-grabbing data-engaged:bg-art data-engaged:text-paper",
+                : "pointer-events-auto cursor-grab focus-visible:focus-ring active:cursor-grabbing data-engaged:bg-art data-engaged:text-paper",
               // A coarse pointer gets a 44px target without the mark itself
               // growing, the same halo technique `IconButton` uses.
               "coarse:after:absolute coarse:after:-inset-3.5 coarse:after:content-['']"

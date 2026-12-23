@@ -18,6 +18,7 @@
     "test:ci": "turbo run test --filter=!server --concurrency=1",
     "audit": "bun audit --audit-level=high --ignore GHSA-vfj7-8cjw-p6xm",
     "check:dit-pin": "bun scripts/check-dit-pin.ts",
+    "check:focus": "bun scripts/check-focus-contrast.ts",
     "knip": "knip"
   },
   "workspaces": [

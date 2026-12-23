@@ -46,7 +46,7 @@ function Node({
       data-missing={node.missing || undefined}
       tabIndex={node.href ? undefined : 0}
       className={cn(
-        "group/pb-node flex h-(--pb-row) min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+        "group/pb-node flex h-(--pb-row) min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:focus-ring",
         "group-data-dim/patchbay:opacity-35 data-hot:opacity-100! motion-safe:motion-reveal",
         side === "left" && "flex-row-reverse"
       )}
