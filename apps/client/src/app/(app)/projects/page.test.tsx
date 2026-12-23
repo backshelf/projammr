@@ -112,6 +112,18 @@ describe("/projects page", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("applies dock and safe-area bottom clearance so the empty state clears the phone dock", async () => {
+    projectsResult = [];
+
+    const { container } = render(await ProjectsPage());
+    const emptyShell = container.querySelector(".bg-paper-sunk");
+    const emptyShellClassName = emptyShell?.getAttribute("class") ?? "";
+
+    expect(emptyShellClassName).toContain("var(--dock,0px)");
+    expect(emptyShellClassName).toContain("env(safe-area-inset-bottom)");
+    expect(emptyShellClassName).toContain("var(--keyboard,0px)");
+  });
+
   it("renders HomeProjectList when projects load normally", async () => {
     projectsResult = [
       {

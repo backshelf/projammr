@@ -43,12 +43,13 @@ export function LabReverbControl({
   return (
     <div
       id={id}
+      data-wide-control=""
       role="group"
       aria-labelledby={labelIdOf(id)}
       aria-describedby={describedByOf(id)}
-      className="flex w-80 flex-col gap-2.5"
+      className="flex w-full max-w-80 flex-col gap-2.5"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <TogglePill
           pressed={effective.on}
           onPressedChange={(next) => patch({ on: next })}

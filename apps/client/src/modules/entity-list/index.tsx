@@ -180,7 +180,7 @@ export default async function EntityList<K extends TableEntityKind>({
         }
         action={
           archived ? undefined : entity.hasStatus || archivedLink ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {archivedLink}
               {entity.hasStatus && <ViewSwitcher current={view} />}
               {newButton}

@@ -64,4 +64,15 @@ describe("LabReverbControl", () => {
     }
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("uses fluid max-w-80 sizing and marks itself as a wide control", () => {
+    renderControl(null);
+
+    const group = document.getElementById("lab-reverb") as HTMLElement;
+    const classes = group.className.split(/\s+/);
+    expect(group.hasAttribute("data-wide-control")).toBe(true);
+    expect(classes).toContain("w-full");
+    expect(classes).toContain("max-w-80");
+    expect(classes).not.toContain("w-80");
+  });
 });
