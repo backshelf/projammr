@@ -2786,10 +2786,16 @@ describe("branch management, soft-delete, cursor pagination, and save branches",
     const firstDiff = (await firstDiffRes.json()) as {
       from: number | null;
       to: number;
+      first: boolean;
+      changed: boolean;
+      dawVersion: string | null;
       chips: Array<{ label: string }>;
     };
     expect(firstDiff.from).toBeNull();
     expect(firstDiff.to).toBe(slimSaves[1]!.id);
-    expect(firstDiff.chips.map((c) => c.label)).toEqual(["First save seen"]);
+    expect(firstDiff.first).toBe(true);
+    expect(firstDiff.changed).toBe(false);
+    expect(firstDiff.dawVersion).toBe("Live 12.1");
+    expect(firstDiff.chips).toEqual([]);
   });
 });
