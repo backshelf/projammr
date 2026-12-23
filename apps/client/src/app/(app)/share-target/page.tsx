@@ -1,10 +1,12 @@
 import { TopStrip, TopStripFallback } from "@/components/dock/TopStrip";
 import { cachedBrand } from "@/lib/brand";
+import { redirectIfUnauthorized } from "@/lib/loaded";
 import { signInUrlFor } from "@/lib/next-path";
 import { roleSatisfies } from "@/lib/roles";
 import { cachedMyProjects, currentProjectIdCookie } from "@/lib/server-data";
 import { getCachedSession, isSignedOut } from "@/lib/session";
 import { searchParam, type RouteSearchParams } from "@/modules/route-module";
+import { isActionError } from "@workspace/api/lib/action-result";
 import { PageHead } from "@workspace/ui/components/layout/page-head";
 import { ScrollRoot } from "@workspace/ui/components/layout/scroll-root";
 import { PAGE } from "@workspace/ui/lib/shell";
@@ -31,12 +33,16 @@ export default async function ShareTargetPage({
     redirect(signInUrlFor("/share-target?shared=1"));
   }
 
-  const [projects, cookieProjectId, query, brand] = await Promise.all([
+  const [projectsResult, cookieProjectId, query, brand] = await Promise.all([
     cachedMyProjects(),
     currentProjectIdCookie(),
     searchParams,
     cachedBrand(),
   ]);
+  if (isActionError(projectsResult)) {
+    redirectIfUnauthorized(projectsResult);
+  }
+  const projects = isActionError(projectsResult) ? [] : projectsResult;
 
   const editableProjects = projects
     .filter((project) => roleSatisfies(project.role, "editor"))

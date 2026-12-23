@@ -85,13 +85,13 @@ export function AdminMachinesTableClient({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search machines…"
             aria-label="Search machines"
-            className="h-8 max-w-xs flex-1 text-small coarse:min-h-11"
+            className="h-8 max-w-xs flex-1 text-small coarse:min-h-11 coarse:text-lead"
           />
           <select
             value={sort}
             onChange={(event) => setSort(event.target.value as MachineSort)}
             aria-label="Sort machines"
-            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11"
+            className="h-8 rounded-(--radius) border border-rule bg-paper px-2.5 text-small text-ink outline-hidden focus-visible:border-ink-soft coarse:min-h-11 coarse:text-lead"
           >
             <option value="lastSeen">Last seen</option>
             <option value="name">Name</option>

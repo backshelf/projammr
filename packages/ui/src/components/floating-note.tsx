@@ -2,10 +2,20 @@
 
 import { FADE, LEAVE, m } from "@workspace/ui/lib/motion";
 import { cn } from "@workspace/ui/lib/utils";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type PointerEventHandler,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 const GAP = 8;
+
+/** Grace period (ms) allowing a pointer to cross the gap from a trigger onto
+ *  its portalled `FloatingNote` without dismissing the note mid-transit. */
+export const HOVER_NOTE_CLOSE_DELAY_MS = 120;
 
 export type FloatingNotePlacement = "beside" | "above";
 
@@ -17,6 +27,10 @@ export type FloatingNoteProps = {
   placement: FloatingNotePlacement;
   children: ReactNode;
   className?: string;
+  onPointerEnter?: PointerEventHandler<HTMLDivElement>;
+  onPointerLeave?: PointerEventHandler<HTMLDivElement>;
+  /** Called when the user presses Escape while the note is mounted. */
+  onDismiss?: () => void;
 };
 
 /**
@@ -32,8 +46,25 @@ export function FloatingNote({
   placement,
   children,
   className,
+  onPointerEnter,
+  onPointerLeave,
+  onDismiss,
 }: FloatingNoteProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const onDismissRef = useRef(onDismiss);
+  useEffect(() => {
+    onDismissRef.current = onDismiss;
+  }, [onDismiss]);
+
+  useEffect(() => {
+    if (!anchor || !onDismiss) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      onDismissRef.current?.();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [anchor, onDismiss]);
 
   // The measured position is written straight onto the element before paint
   // rather than through state: it depends only on the DOM, so a second render
@@ -63,12 +94,14 @@ export function FloatingNote({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, transition: FADE.quick }}
       exit={{ opacity: 0, transition: LEAVE.quick }}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
       className={cn(
         // Placed by measuring the anchor's rect, which only works where a
         // pointer can hover to trigger it in the first place; a touchscreen
         // has no hover, so the note never mounts there. `fixed` because the
         // measured `left`/`top` are viewport coordinates.
-        "pointer-events-none fixed z-60 rounded-md border border-glass-edge bg-glass coarse:hidden",
+        "fixed z-60 rounded-md border border-glass-edge bg-glass coarse:hidden",
         "shadow-menu backdrop-blur-[20px] backdrop-saturate-[1.2]",
         className
       )}

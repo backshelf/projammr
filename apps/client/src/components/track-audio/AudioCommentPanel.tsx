@@ -41,6 +41,8 @@ export function AudioCommentPanel({
   const {
     selected,
     comments,
+    commentsLoading,
+    commentsError,
     reloadComments,
     registerScrollTarget,
     commentsOpen,
@@ -68,21 +70,22 @@ export function AudioCommentPanel({
 
   if (!selected) return null;
 
-  const resolvedCount = comments.filter(
+  const visibleComments = commentsLoading || commentsError ? [] : comments;
+  const resolvedCount = visibleComments.filter(
     (comment) => comment.resolvedAt != null
   ).length;
-  const allResolved = isAllResolved(comments.length, resolvedCount);
+  const allResolved = isAllResolved(visibleComments.length, resolvedCount);
   const label = versionCommentsLabel(
-    comments.length,
+    visibleComments.length,
     selected.version,
     resolvedCount
   );
   const pillText =
-    comments.length === 0
+    visibleComments.length === 0
       ? "Comments"
       : allResolved
         ? `${resolvedCount} resolved`
-        : pluralizeCount(comments.length, "comment");
+        : pluralizeCount(visibleComments.length, "comment");
 
   const handleOpenChange = (open: boolean) => {
     if (!open) focusComposerRef.current = false;
@@ -106,9 +109,9 @@ export function AudioCommentPanel({
       <span className="font-sub text-micro tracking-[0.1em] text-ink-soft uppercase">
         {allResolved ? label : "Comments on this version"}
       </span>
-      {comments.length > 0 && !allResolved && (
+      {visibleComments.length > 0 && !allResolved && (
         <span className="ml-auto text-micro text-ink-soft">
-          {comments.length}
+          {visibleComments.length}
         </span>
       )}
     </>
@@ -119,7 +122,10 @@ export function AudioCommentPanel({
       composerRef={composerRef}
       trackAudioId={selected.id}
       assetId={selected.assetId}
-      comments={comments}
+      comments={commentsError ?? comments}
+      loading={commentsLoading}
+      onRetry={reloadComments}
+      errorLabel={`Failed to load v${selected.version} mix notes`}
       onCommentsChange={reloadComments}
       registerScrollTarget={registerScrollTarget}
       onSeek={onSeek}

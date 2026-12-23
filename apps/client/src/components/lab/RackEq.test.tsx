@@ -53,6 +53,7 @@ function makeStore(bands: EqBand[]): PlayerStore {
       phase: "live",
       fraction: 1,
       reason: null,
+      retryable: false,
       source: "original",
       pinned: false,
       bypass: false,
@@ -122,10 +123,10 @@ describe("RackEq", () => {
     }
 
     fireEvent.click(qDown);
-    expect(setEqBand).toHaveBeenCalledWith(1, { q: stepQ(1.4, -1) });
+    expect(setEqBand).toHaveBeenCalledWith(1, { q: stepQ(1.4, -1, false) });
 
     fireEvent.click(qUp);
-    expect(setEqBand).toHaveBeenCalledWith(1, { q: stepQ(1.4, 1) });
+    expect(setEqBand).toHaveBeenCalledWith(1, { q: stepQ(1.4, 1, false) });
 
     fireEvent.click(reset);
     expect(setEqBand).toHaveBeenCalledWith(1, {

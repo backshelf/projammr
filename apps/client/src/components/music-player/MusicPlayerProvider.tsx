@@ -25,10 +25,12 @@ import { useEffect, useRef, useState } from "react";
 export function MusicPlayerProvider({
   initial,
   perProjectTarget = true,
+  mountNowPlaying = true,
   children,
 }: {
   initial: PlayerInitial;
   perProjectTarget?: boolean;
+  mountNowPlaying?: boolean;
   children: React.ReactNode;
 }) {
   // Strict Mode calls this initializer twice and throws one store away, so
@@ -90,8 +92,9 @@ export function MusicPlayerProvider({
       <NowPlayingProvider>
         {/* The view is a surface over whatever page is showing, so it hangs
             off the provider rather than off either of the surfaces that
-            open it. */}
-        <NowPlayingHost />
+            open it; shells with a CommandProvider mount NowPlayingHost inside
+            it so sheet scopes and key hints read the registry. */}
+        {mountNowPlaying ? <NowPlayingHost /> : null}
         {children}
       </NowPlayingProvider>
     </PlayerStoreContext>

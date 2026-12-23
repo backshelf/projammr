@@ -1,13 +1,12 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 mock.module("server-only", () => ({}));
 
-const { AudioCompareControls } =
-  await import("@/components/track-audio/AudioCompareControls");
 const { PlayerStoreContext } =
   await import("@/components/music-player/player-hooks");
-
+const { AudioCompareControls } =
+  await import("@/components/track-audio/AudioCompareControls");
 import type {
   CompareState,
   PlayerActions,
@@ -18,47 +17,34 @@ import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { DEFAULT_LAB } from "@/lib/dsp/lab-settings";
 import type { TrackAudioWithAsset } from "@workspace/api/api";
 
-afterEach(cleanup);
+const retryCompare = mock();
+const onEnd = mock();
 
-function makeAudio(id: number, version: number): TrackAudioWithAsset {
-  return {
-    id,
-    trackId: 1,
-    assetId: id * 10,
-    version,
-    isPrimary: version === 2,
-    primaryPinned: false,
-    lufs: -14,
-    truePeakDb: -1,
-    durationMs: 120000,
-    duplicateOfId: null,
-    analysisOutstanding: false,
-    bouncedFrom: null,
-    createdAt: "2026-01-01T00:00:00Z",
-    asset: {
-      id: id * 10,
-      name: `mix-v${version}.wav`,
-      assetPath: `/media/${id * 10}`,
-    },
-  } as unknown as TrackAudioWithAsset;
-}
+const audioA = {
+  id: 10,
+  version: 1,
+  assetId: 1,
+  lufs: -12,
+  asset: { id: 1, name: "mix-v1.wav", assetPath: "/media/1" },
+} as unknown as TrackAudioWithAsset;
 
-function toPlayable(audio: TrackAudioWithAsset): MusicPlayerTrack {
-  return {
-    ownerType: "track",
-    ownerId: 1,
-    metadataResolved: true,
-    asset: audio.asset,
-    trackAudio: {
-      id: audio.id,
-      version: audio.version,
-      isPrimary: audio.isPrimary,
-      lufs: audio.lufs,
-    },
-  } as MusicPlayerTrack;
-}
+const audioB = {
+  id: 11,
+  version: 2,
+  assetId: 2,
+  lufs: -14,
+  asset: { id: 2, name: "mix-v2.wav", assetPath: "/media/2" },
+} as unknown as TrackAudioWithAsset;
 
-function makeStore(): PlayerStore {
+const trackB = {
+  ownerType: "track",
+  ownerId: 1,
+  metadataResolved: true,
+  asset: { id: 2, name: "mix-v2.wav", assetPath: "/media/2" },
+  trackAudio: { id: 11, version: 2, isPrimary: false, lufs: -14 },
+} as MusicPlayerTrack;
+
+function makeStore(compare: CompareState): PlayerStore {
   const snapshot: PlayerSnapshot = {
     current: null,
     upcoming: [],
@@ -67,7 +53,7 @@ function makeStore(): PlayerStore {
     loadError: null,
     prefs: { volume: 1, muted: false, repeat: "off", shuffle: false },
     volumeControllable: true,
-    compare: null,
+    compare,
     analyser: null,
     routed: false,
     lab: {
@@ -75,6 +61,7 @@ function makeStore(): PlayerStore {
       phase: "off",
       fraction: 0,
       reason: null,
+      retryable: false,
       source: "original",
       pinned: false,
       bypass: false,
@@ -93,11 +80,12 @@ function makeStore(): PlayerStore {
     subscribeSpectrum: () => () => {},
     subscribeGr: () => () => {},
     actions: {
-      playNow: mock(),
-      startCompare: mock(),
-      play: mock(),
+      retryCompare,
       swapCompare: mock(),
       setCompareMatched: mock(),
+      startCompare: mock(),
+      playNow: mock(),
+      play: mock(),
     } as unknown as PlayerActions,
     setPolicy: () => {},
     restoreQueue: () => {},
@@ -106,27 +94,32 @@ function makeStore(): PlayerStore {
   };
 }
 
+beforeEach(() => {
+  retryCompare.mockClear();
+  onEnd.mockClear();
+});
+
+afterEach(cleanup);
+
 describe("AudioCompareControls", () => {
   it("wraps active comparison controls and gives the End comparison button a 44x44px coarse target", () => {
-    const a = makeAudio(1, 2);
-    const b = makeAudio(2, 1);
-    const onEnd = mock();
     const comparing: CompareState = {
       phase: "ready",
-      b: toPlayable(b),
+      b: trackB,
       active: "a",
       matched: true,
       unmatched: false,
       reason: null,
+      retryable: false,
       diff: null,
     };
 
     render(
-      <PlayerStoreContext value={makeStore()}>
+      <PlayerStoreContext value={makeStore(comparing)}>
         <AudioCompareControls
-          audios={[a, b]}
-          selected={a}
-          toPlayable={toPlayable}
+          audios={[audioA, audioB]}
+          selected={audioA}
+          toPlayable={() => trackB}
           comparing={comparing}
           onEnd={onEnd}
         />
@@ -142,5 +135,71 @@ describe("AudioCompareControls", () => {
 
     fireEvent.click(endButton);
     expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders an inline Retry pill beside the error line and End comparison button for retryable failures", () => {
+    const comparing: CompareState = {
+      b: trackB,
+      active: "a",
+      matched: true,
+      unmatched: false,
+      phase: "unavailable",
+      reason: "The file could not be downloaded",
+      retryable: true,
+      diff: null,
+    };
+
+    render(
+      <PlayerStoreContext value={makeStore(comparing)}>
+        <AudioCompareControls
+          audios={[audioA, audioB]}
+          selected={audioA}
+          toPlayable={() => trackB}
+          comparing={comparing}
+          onEnd={onEnd}
+        />
+      </PlayerStoreContext>
+    );
+
+    expect(screen.getByText("The file could not be downloaded")).toBeDefined();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    const end = screen.getByRole("button", { name: "End comparison" });
+    expect(end).toBeDefined();
+
+    fireEvent.click(retry);
+    expect(retryCompare).toHaveBeenCalledTimes(1);
+    fireEvent.click(end);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the Retry pill for non-retryable comparison failures", () => {
+    const comparing: CompareState = {
+      b: trackB,
+      active: "a",
+      matched: true,
+      unmatched: false,
+      phase: "unavailable",
+      reason: "This browser cannot run the Lab",
+      retryable: false,
+      diff: null,
+    };
+
+    render(
+      <PlayerStoreContext value={makeStore(comparing)}>
+        <AudioCompareControls
+          audios={[audioA, audioB]}
+          selected={audioA}
+          toPlayable={() => trackB}
+          comparing={comparing}
+          onEnd={onEnd}
+        />
+      </PlayerStoreContext>
+    );
+
+    expect(screen.getByText("This browser cannot run the Lab")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "End comparison" })
+    ).toBeDefined();
   });
 });

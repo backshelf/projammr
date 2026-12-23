@@ -33,7 +33,16 @@ const jump = mock<(qIndex: number) => void>();
 const remove = mock((qIndex: number) => {
   setEntries(entries.filter((e) => e.qIndex !== qIndex));
 });
-const actions = { jump, remove, move: mock() };
+const move = mock((fromQIndex: number, toQIndex: number) => {
+  const from = entries.findIndex((e) => e.qIndex === fromQIndex);
+  const to = entries.findIndex((e) => e.qIndex === toQIndex);
+  if (from < 0 || to < 0 || from === to) return;
+  const next = entries.slice();
+  const [moved] = next.splice(from, 1);
+  if (moved) next.splice(to, 0, moved);
+  setEntries(next);
+});
+const actions = { jump, remove, move };
 
 function useEntries() {
   return useSyncExternalStore(
@@ -91,6 +100,7 @@ beforeEach(() => {
   entries = [entry(1, "one"), entry(2, "two"), entry(3, "three")];
   jump.mockClear();
   remove.mockClear();
+  move.mockClear();
 });
 
 afterEach(cleanup);
@@ -165,5 +175,65 @@ describe("QueueList without a command registry", () => {
     const { getByText } = render(<QueueList size="card" />);
     fireEvent.click(getByText("two"));
     expect(jump).toHaveBeenCalledWith(2);
+  });
+});
+
+describe("QueueList accessible reordering", () => {
+  it("names drag handles with track titles and wires Move up/down buttons with boundary disabling", () => {
+    const { getByRole, getAllByRole } = render(<QueueList size="card" />);
+
+    expect(getByRole("button", { name: "Drag to reorder one" })).toBeTruthy();
+    expect(getByRole("button", { name: "Drag to reorder two" })).toBeTruthy();
+    expect(getByRole("button", { name: "Drag to reorder three" })).toBeTruthy();
+
+    expect(
+      getByRole("button", { name: "Move one up" }).hasAttribute("disabled")
+    ).toBe(true);
+    expect(
+      getByRole("button", { name: "Move one down" }).hasAttribute("disabled")
+    ).toBe(false);
+    expect(
+      getByRole("button", { name: "Move three down" }).hasAttribute("disabled")
+    ).toBe(true);
+
+    // Move "two" up to index 0 -> calls move(2, 1) and shifts focus to Move two down.
+    const moveTwoUp = getByRole("button", { name: "Move two up" });
+    moveTwoUp.focus();
+    fireEvent.click(moveTwoUp);
+
+    expect(move).toHaveBeenCalledWith(2, 1);
+    expect(
+      getByRole("button", { name: "Move two up" }).hasAttribute("disabled")
+    ).toBe(true);
+    expect(document.activeElement).toBe(
+      getByRole("button", { name: "Move two down" })
+    );
+
+    // Order is now two, one, three. Move "two" down -> mid-list, keeps focus on Move two down.
+    fireEvent.click(getByRole("button", { name: "Move two down" }));
+    expect(move).toHaveBeenCalledWith(2, 1);
+    expect(document.activeElement).toBe(
+      getByRole("button", { name: "Move two down" })
+    );
+
+    expect(
+      getAllByRole("button", { name: /^Drag to reorder / }).map((el) =>
+        el.getAttribute("aria-label")
+      )
+    ).toEqual([
+      "Drag to reorder one",
+      "Drag to reorder two",
+      "Drag to reorder three",
+    ]);
+  });
+
+  it("uses 44px touch targets for reorder buttons in full queue mode", () => {
+    const { getByRole } = render(<QueueList size="full" />);
+    expect(getByRole("button", { name: "Move two up" }).className).toContain(
+      "size-11"
+    );
+    expect(getByRole("button", { name: "Move two down" }).className).toContain(
+      "size-11"
+    );
   });
 });

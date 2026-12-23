@@ -108,26 +108,32 @@ export function stepHz(
 export const Q_MIN = eq1Q.min;
 export const Q_MAX = eq1Q.max;
 
+/** A 15% Q step per key press, or 5% held fine — multiplicative like `stepHz`. */
+const Q_STEP_RATIO = 1.15;
+const Q_STEP_FINE_RATIO = 1.05;
+
+export function stepQ(
+  q: number,
+  direction: 1 | -1,
+  fine: boolean,
+  minQ = Q_MIN,
+  maxQ = Q_MAX
+): number {
+  const ratio = fine ? Q_STEP_FINE_RATIO : Q_STEP_RATIO;
+  const next = direction > 0 ? q * ratio : q / ratio;
+  const clamped = Math.min(maxQ, Math.max(minQ, next));
+  const rounded = Math.round(clamped * 100) / 100;
+  if (rounded === Math.round(q * 100) / 100) {
+    return Math.min(
+      maxQ,
+      Math.max(minQ, Math.round((q + direction * 0.01) * 100) / 100)
+    );
+  }
+  return rounded;
+}
+
 /** Reference gain gridlines drawn behind the EQ curve, in dB. */
 export const EQ_GRID_LEVELS = [-12, -6, 0, 6, 12] as const;
-
-const Q_STEP_RATIO = 1.2;
-const Q_STEP_MIN_DELTA = 0.1;
-
-/**
- * Steps Q up or down by one discrete tap: multiplicative across the range so
- * narrow and wide bands feel even, with a 0.1 floor so small Q values still
- * move. Rounded to one decimal to match the readout and clamped to `[Q_MIN, Q_MAX]`.
- */
-export function stepQ(q: number, direction: 1 | -1): number {
-  const scaled = direction > 0 ? q * Q_STEP_RATIO : q / Q_STEP_RATIO;
-  const candidate =
-    direction > 0
-      ? Math.max(q + Q_STEP_MIN_DELTA, scaled)
-      : Math.min(q - Q_STEP_MIN_DELTA, scaled);
-  const clamped = Math.min(Q_MAX, Math.max(Q_MIN, candidate));
-  return Math.round(clamped * 10) / 10;
-}
 
 const WHEEL_Q_SENSITIVITY = 0.0025;
 const WHEEL_Q_FINE_SENSITIVITY = 0.0006;

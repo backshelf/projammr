@@ -111,7 +111,7 @@ export function RackEq() {
               className={BAND_ACTION_BUTTON}
               onClick={() =>
                 setEqBand(selectedBandIndex, {
-                  q: stepQ(selectedBand.q, -1),
+                  q: stepQ(selectedBand.q, -1, false),
                 })
               }
             >
@@ -123,7 +123,7 @@ export function RackEq() {
               className={BAND_ACTION_BUTTON}
               onClick={() =>
                 setEqBand(selectedBandIndex, {
-                  q: stepQ(selectedBand.q, 1),
+                  q: stepQ(selectedBand.q, 1, false),
                 })
               }
             >
