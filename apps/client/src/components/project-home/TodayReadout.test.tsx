@@ -1,10 +1,14 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { ProjectToday } from "@workspace/api/api";
 import type { ActionError } from "@workspace/api/lib/action-result";
 
 mock.module("@/components/project-home/WeekStrip", () => ({
-  WeekStrip: () => <div data-slot="week-strip-stub" />,
+  WeekStrip: () => (
+    <div data-testid="week-strip" data-slot="week-strip-stub">
+      no saves in the last 7 days
+    </div>
+  ),
 }));
 mock.module("@/components/jobs/JobsProvider", () => ({
   useProjectJobs: () => [],
@@ -28,6 +32,10 @@ function makeToday(overrides: Partial<ProjectToday> = {}): ProjectToday {
     ...overrides,
   };
 }
+
+const EMPTY_TODAY: ProjectToday = makeToday({
+  counts: { renders: 0, saves: 0 },
+});
 
 describe("TodayReadout", () => {
   it("renders a height-matched aria-hidden fallback below WeekStrip while today is pending", async () => {
@@ -88,5 +96,41 @@ describe("TodayReadout", () => {
       container.querySelector('[data-slot="today-sentence-fallback"]')
     ).toBeNull();
     expect(container.querySelector("p.text-body")).not.toBeNull();
+  });
+
+  it("suppresses WeekStrip and nothing-new copy when the project is empty", () => {
+    render(
+      <TodayReadout
+        projectId={5}
+        today={Promise.resolve(EMPTY_TODAY)}
+        empty={true}
+      />
+    );
+
+    expect(
+      screen.getByText("Ready for your first session or audio version")
+    ).toBeTruthy();
+    expect(screen.queryByTestId("week-strip")).toBeNull();
+    expect(screen.queryByText(/nothing new/i)).toBeNull();
+  });
+
+  it("renders WeekStrip and todaySentence when the project is not empty", async () => {
+    await act(async () => {
+      render(
+        <TodayReadout
+          projectId={5}
+          today={Promise.resolve(EMPTY_TODAY)}
+          empty={false}
+        />
+      );
+    });
+
+    expect(screen.getByTestId("week-strip")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText("nothing new since yesterday")).toBeTruthy();
+    });
+    expect(
+      screen.queryByText("Ready for your first session or audio version")
+    ).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { parseTableQuery } from "@/lib/table-params";
 import ProjectPage from "@/modules/project/page";
 import PluginsPage from "@/modules/project/plugins";
 import RepoPage from "@/modules/project/repo";
+import ReposPage from "@/modules/project/repos";
 import SamplesPage from "@/modules/project/samples";
 import { flagOr, routeModule } from "@/modules/route-module";
 import { isActionError } from "@workspace/api/lib/action-result";
@@ -26,6 +27,10 @@ export const projectRoutes = {
     Page: ({ route, searchParams }) => (
       <PluginsPage projectId={route.projectId} searchParams={searchParams} />
     ),
+  }),
+  repos: routeModule<"repos">({
+    title: "Repositories",
+    Page: ({ route }) => <ReposPage projectId={route.projectId} />,
   }),
   repo: routeModule<"repo">({
     loadTitle: async ({ projectId, repoId }) => {

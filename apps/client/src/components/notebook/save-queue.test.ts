@@ -228,4 +228,38 @@ describe("createSaveQueue", () => {
 
     expect(deps.save).not.toHaveBeenCalled();
   });
+
+  it("defers reading a lazy body until flush and preserves the snapshot across retries", async () => {
+    const deps = makeDeps();
+    deps.save.mockResolvedValueOnce(failed(500));
+    deps.save.mockResolvedValueOnce(ok(note(5, 2)));
+    const queue = createSaveQueue({ id: 5, version: 1 }, {}, deps);
+
+    let current = body("draft one");
+    const readBody = mock(() => current);
+
+    queue.queue({ body: readBody }, 1500);
+    current = body("draft two");
+    queue.queue({ body: readBody }, 1500);
+
+    // Queuing never invokes the lazy reader.
+    expect(readBody).not.toHaveBeenCalled();
+
+    // First flush materializes the latest body once; it fails with 500.
+    await queue.flush();
+    expect(readBody).toHaveBeenCalledTimes(1);
+    expect(deps.save).toHaveBeenLastCalledWith(5, 1, {
+      body: body("draft two"),
+    });
+    expect(queue.state).toBe("error");
+
+    // Retrying via settle re-sends the captured snapshot without re-reading.
+    current = body("unrelated later value");
+    await queue.settle();
+    expect(readBody).toHaveBeenCalledTimes(1);
+    expect(deps.save).toHaveBeenLastCalledWith(5, 1, {
+      body: body("draft two"),
+    });
+    expect(queue.state).toBe("saved");
+  });
 });

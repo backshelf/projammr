@@ -9,15 +9,17 @@ import { editorDomAttributes, type VariantProps } from "./variants";
 export default function DocumentEditor({
   value,
   onChange,
+  onDocumentDirty,
   editable,
   placeholder,
   ariaLabel,
   theme,
 }: VariantProps) {
-  const { initialContent, onDocumentChange } = useBlockDocument(
+  const { initialContent, onDocumentChange } = useBlockDocument({
     value,
-    onChange
-  );
+    onChange,
+    onDocumentDirty,
+  });
 
   // ponytail: BlockNote's placeholder API uses key "default", not "none".
   const editor = useCreateBlockNote({

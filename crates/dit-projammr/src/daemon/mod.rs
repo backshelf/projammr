@@ -371,6 +371,7 @@ struct HubLifecycle {
     lifecycle: Mutex<()>,
     remote: Arc<RemoteLifecycle>,
     projammr: Arc<ProjammrHooks>,
+    current_remote: Mutex<Option<Arc<Remote>>>,
 }
 
 impl HubLifecycle {
@@ -378,12 +379,21 @@ impl HubLifecycle {
         self.lifecycle.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    fn set_remote(&self, remote: Option<Arc<Remote>>) {
+        *self
+            .current_remote
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = remote;
+    }
+
     fn attach_hub(&self, hub: Hub) -> io::Result<()> {
         let _guard = self.lock_lifecycle();
         self.remote.detach();
+        self.set_remote(None);
         let remote = hub.remote.clone();
         self.projammr.attach_hub(hub)?;
-        self.remote.attach(remote);
+        self.remote.attach(remote.clone());
+        self.set_remote(Some(remote));
         Ok(())
     }
 
@@ -391,6 +401,25 @@ impl HubLifecycle {
         let _guard = self.lock_lifecycle();
         self.remote.detach();
         self.projammr.detach_hub();
+        self.set_remote(None);
+    }
+
+    fn retry_push(&self, repos: &[PathBuf]) {
+        let _guard = self.lock_lifecycle();
+        let remote = self
+            .current_remote
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let Some(remote) = remote else {
+            return;
+        };
+        for repo in repos {
+            self.remote.push(repo, Phase::Commits);
+        }
+        // Resuming with the active remote clears backoff and debounce timers on queued entries so
+        // the worker retries immediately.
+        self.remote.sign_in(remote);
     }
 
     fn has_hub(&self) -> bool {
@@ -485,10 +514,17 @@ impl Running {
         self.hub_ref().remote.push(repo, phase);
     }
 
+    /// Re-queues `repos` at [`Phase::Commits`] and wakes the push worker immediately, clearing any
+    /// waiting backoff or debounce delay. Nothing without a hub.
+    pub fn retry_push(&self, repos: &[PathBuf]) {
+        self.hub_ref().retry_push(repos);
+    }
+
     /// Signs in again after [`DaemonEvent::SignedOut`]: the queue pushes what it kept waiting and
     /// the beat and render engine resume, all with `remote`.
     pub fn sign_in(&self, remote: Arc<Remote>) {
         self.hub_ref().projammr.sign_in(remote.clone());
+        self.hub_ref().set_remote(Some(remote.clone()));
         self.hub_ref().remote.sign_in(remote);
     }
 
@@ -580,6 +616,7 @@ pub fn start(config: Config, options: Options) -> io::Result<Running> {
         options.renders,
         events_tx.clone(),
     ));
+    let initial_remote = remote.clone();
     let core_options = CoreOptions {
         script_folder: options.script_folder,
         app_version: options.app_version,
@@ -594,6 +631,7 @@ pub fn start(config: Config, options: Options) -> io::Result<Running> {
         lifecycle: Mutex::new(()),
         remote: core.remote_lifecycle(),
         projammr,
+        current_remote: Mutex::new(initial_remote),
     });
     let core_events = core.take_events().expect("fresh CoreRunning");
     let forwarder = thread::spawn(move || {

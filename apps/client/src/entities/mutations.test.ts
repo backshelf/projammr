@@ -24,13 +24,13 @@ const {
 } = await import("./mutations");
 
 describe("entity mutation invalidation contracts", () => {
-  it("patchEntityField invalidates the route only for statusId edits on status-bearing kinds", () => {
+  it("patchEntityField invalidates status-rollup only for statusId edits on status-bearing kinds", () => {
     expect(patchEntityField("track", 1, "statusId", 2).invalidates).toEqual([
-      "route",
+      "status-rollup",
     ]);
     expect(
       patchEntityField("collection", 1, "statusId", 2).invalidates
-    ).toEqual(["route"]);
+    ).toEqual(["status-rollup"]);
     expect(patchEntityField("session", 1, "statusId", 2).invalidates).toEqual(
       []
     );

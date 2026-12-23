@@ -139,7 +139,7 @@ import {
   tracks,
   trackSchema,
 } from "../../db/schema/tracks.js";
-import { removeStoredFile } from "../../lib/storage.js";
+import { removeStoredFiles } from "../../lib/storage.js";
 import {
   type RelationFilter,
   relationFilterSchema,
@@ -544,7 +544,7 @@ export async function deleteTrack(trackId: number): Promise<Track> {
   // statement here could subtract; the project's counter is re-derived instead.
   await recomputeUsage([projectScope(result.projectId)]);
 
-  for (const key of spectrogramKeys) await removeStoredFile(key);
+  await removeStoredFiles(spectrogramKeys);
 
   return result;
 }
@@ -1469,7 +1469,7 @@ export async function bulkDeleteTracks(
   // recoverable by re-deriving the project's counter.
   await recomputeUsage([projectScope(projectId)]);
 
-  for (const key of spectrogramKeys) await removeStoredFile(key);
+  await removeStoredFiles(spectrogramKeys);
 
   return ids;
 }

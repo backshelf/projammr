@@ -1,8 +1,10 @@
 import type {
+  EditAdvance,
   FieldConfig,
   FieldDraftProps,
   FieldEditorProps,
   FieldKind,
+  FieldValue,
 } from "@/fields/types";
 import { Input } from "@workspace/ui/components/input";
 import {
@@ -61,11 +63,20 @@ export function FloatingFieldError({ message }: { message: string }) {
   );
 }
 
+function valuesEqual(a: FieldValue, b: FieldValue): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  return false;
+}
+
 /**
  * The cell editor of a kind entered as one line of text. It starts from `seed`
  * or the value's own text, and commits only what `parse` accepts: a parse error
- * floats beneath the input and keeps the editor open. Enter commits; Escape and
- * blur cancel.
+ * floats beneath the input and keeps the editor open. Enter commits, Tab and
+ * Shift+Tab commit and advance to the adjacent cell, blur commits valid changed
+ * drafts (closing unchanged or invalid drafts cleanly), and Escape cancels.
  */
 export function inputEditor(
   { parse, format }: Pick<FieldKind, "parse" | "format">,
@@ -75,6 +86,7 @@ export function inputEditor(
     const [draft, setDraft] = useState(() => seed ?? format(value, config));
     const [error, setError] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const settledRef = useRef(false);
     const { list, datalist } = useSuggestions(config, suggest);
 
     useEffect(() => {
@@ -87,25 +99,53 @@ export function inputEditor(
       }
     }, []);
 
-    const commit = () => {
+    const commit = (advance?: EditAdvance) => {
       const result = parse(draft, config);
-      if (result.ok) onCommit(result.value);
-      else setError(result.error);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      settledRef.current = true;
+      if (advance && valuesEqual(result.value, value)) {
+        onCancel(advance);
+      } else if (advance) {
+        onCommit(result.value, advance);
+      } else {
+        onCommit(result.value);
+      }
     };
 
     const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-      // Arrows, Enter and Escape stay in the editor rather than reaching the
-      // grid's navigation handler.
+      // Arrows, Enter, Tab and Escape stay in the editor rather than reaching
+      // the grid's navigation handler.
       e.stopPropagation();
+      if (e.nativeEvent.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();
         commit();
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        commit(e.shiftKey ? "previous" : "next");
       } else if (e.key === "Escape") {
+        e.preventDefault();
+        settledRef.current = true;
+        onCancel();
+      }
+    };
+
+    const handleBlur = () => {
+      if (settledRef.current) return;
+      settledRef.current = true;
+      const result = parse(draft, config);
+      if (result.ok && !valuesEqual(result.value, value)) {
+        onCommit(result.value);
+      } else {
         onCancel();
       }
     };
 
     const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+      settledRef.current = false;
       setDraft(e.target.value);
       setError(null);
     };
@@ -120,7 +160,7 @@ export function inputEditor(
           value={draft}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          onBlur={onCancel}
+          onBlur={handleBlur}
           placeholder={config.placeholder}
           aria-invalid={error !== null || undefined}
           className="-my-1 h-7 md:text-small"

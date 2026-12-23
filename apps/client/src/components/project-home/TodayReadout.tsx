@@ -26,12 +26,22 @@ export function TodayReadout({
   today,
   initialHeatmap,
   canEdit = true,
+  empty = false,
 }: {
   projectId: number;
   today: Promise<ProjectToday | ActionError>;
   initialHeatmap?: InitialHeatmap;
   canEdit?: boolean;
+  empty?: boolean;
 }) {
+  if (empty) {
+    return (
+      <p className="text-body text-ink-soft">
+        Ready for your first session or audio version
+      </p>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3">
       <WeekStrip projectId={projectId} initialHeatmap={initialHeatmap} />

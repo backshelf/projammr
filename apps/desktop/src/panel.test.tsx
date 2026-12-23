@@ -444,4 +444,118 @@ describe("Panel", () => {
       await screen.findByRole("heading", { name: "science123" })
     ).toBeTruthy();
   });
+
+  test("renders global sync status band above Repos when Live is closed and retries failed pushes", async () => {
+    let finishRetry: () => void = () => undefined;
+    const failedRepos = signedIn({
+      live: false,
+      open: null,
+      connection: "refused",
+      push: {
+        state: "failed",
+        pending: 1,
+        message: "connection reset",
+        progress: null,
+      },
+    });
+    const calls = mockApp(failedRepos, (command) => {
+      if (command === "retry_push") {
+        return new Promise<void>((resolve) => {
+          finishRetry = resolve;
+        });
+      }
+      return undefined;
+    });
+    showPanel();
+
+    expect(await screen.findByRole("heading", { name: "Repos" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "projammr.example refused the push: connection reset."
+    );
+
+    const retryBtn = screen.getByRole("button", {
+      name: "Retry push",
+    }) as HTMLButtonElement;
+    expect(retryBtn.disabled).toBe(false);
+
+    fireEvent.click(retryBtn);
+    const retryingBtn = (await screen.findByRole("button", {
+      name: "Retrying…",
+    })) as HTMLButtonElement;
+    expect(retryingBtn.disabled).toBe(true);
+    expect(argsOf(calls, "retry_push")).toHaveLength(1);
+
+    await act(async () => {
+      finishRetry();
+    });
+
+    await act(() =>
+      emit(
+        STATE_EVENT,
+        signedIn({
+          live: false,
+          open: null,
+          connection: "online",
+          push: {
+            state: "pushing",
+            pending: 1,
+            message: null,
+            progress: { done: 0, total: 1 },
+          },
+        })
+      )
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "Pushing to projammr.example…"
+    );
+    expect(screen.queryByRole("button", { name: "Retry push" })).toBeNull();
+
+    await act(() => emit(STATE_EVENT, signedIn({ live: false, open: null })));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("shows waiting and offline sync band across SetScreen and Settings and coordinates flushTop", async () => {
+    const waitingSet = signedIn({
+      connection: "offline",
+      push: {
+        state: "waiting",
+        pending: 2,
+        message: "The hub is unreachable.",
+        progress: null,
+      },
+    });
+    mockApp(waitingSet);
+    showPanel();
+
+    expect(
+      await screen.findByRole("heading", { name: "science123" })
+    ).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(
+      "The hub is unreachable. 2 repos queued locally."
+    );
+    expect(screen.getByRole("button", { name: "Retry push" })).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "The open set" }).className
+    ).not.toContain("-mt-4");
+
+    await openMenuItem("Settings");
+    expect(
+      await screen.findByRole("heading", { name: "Settings" })
+    ).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(
+      "The hub is unreachable. 2 repos queued locally."
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("heading", { name: "science123" });
+
+    await act(() => emit(STATE_EVENT, signedIn()));
+    await waitFor(() => {
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(
+        screen.getByRole("region", { name: "The open set" }).className
+      ).toContain("-mt-4");
+    });
+  });
 });

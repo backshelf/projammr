@@ -426,13 +426,6 @@ export default async function TrackPage({
                   </>
                 )}
                 <TrackWorkHeatmap projectId={projectId} trackId={trackId} />
-                {canEdit && (
-                  <RailBlock>
-                    <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
-                      <SharingRail entityType="track" entityId={trackId} />
-                    </Suspense>
-                  </RailBlock>
-                )}
                 <RailBlock>
                   <InlinePropertyEditor
                     label="RELEASE DATE"
@@ -547,6 +540,13 @@ export default async function TrackPage({
                 </MetadataItem>
               ))}
             </RailBlock>
+            {canEdit && (
+              <RailBlock>
+                <Suspense fallback={<RailLabel>SHARING</RailLabel>}>
+                  <SharingRail entityType="track" entityId={trackId} />
+                </Suspense>
+              </RailBlock>
+            )}
           </RightSideBlur>
         </TrackAudioProvider>
       </EntitySurfaceProvider>

@@ -67,6 +67,8 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   totalRows: number;
   serverGroups: DataTableProps<TData, TChild>["serverGroups"];
   grouped: boolean;
+  /** Whether this table has a phone card tier configured (`cards` and `peek`). */
+  hasCardTier: boolean;
   showCards: boolean;
   cards: DataTableProps<TData, TChild>["cards"];
   subRows: DataTableProps<TData, TChild>["subRows"];

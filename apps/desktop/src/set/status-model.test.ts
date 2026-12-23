@@ -1,0 +1,176 @@
+import { describe, expect, test } from "bun:test";
+
+import type { Snapshot } from "../ipc";
+import { pushLines } from "./status-model";
+
+type PushInput = Pick<Snapshot, "auth" | "connection" | "push">;
+
+function state(overrides: Partial<PushInput> = {}): PushInput {
+  return {
+    auth: {
+      state: "signed-in",
+      host: "https://projammr.example",
+      pending: null,
+    },
+    connection: "online",
+    push: {
+      state: "idle",
+      pending: 0,
+      message: null,
+      progress: null,
+    },
+    ...overrides,
+  };
+}
+
+describe("pushLines", () => {
+  test("returns empty when online and idle", () => {
+    expect(pushLines(state())).toEqual([]);
+  });
+
+  test("returns non-retryable no-hub info when not signed in", () => {
+    expect(pushLines(state({ connection: "no-hub" }))).toEqual([
+      { key: "no-hub", text: "Not signed in.", tone: "info" },
+    ]);
+  });
+
+  test("surfaces failed pushes as retryable problem alerts", () => {
+    expect(
+      pushLines(
+        state({
+          connection: "refused",
+          push: {
+            state: "failed",
+            pending: 1,
+            message: "Over the storage limit",
+            progress: null,
+          },
+        })
+      )
+    ).toEqual([
+      {
+        key: "refused",
+        text: "projammr.example refused the push: Over the storage limit.",
+        tone: "problem",
+        retryable: true,
+      },
+    ]);
+  });
+
+  test("surfaces connection === refused even when push.state is not failed", () => {
+    expect(
+      pushLines(
+        state({
+          connection: "refused",
+          push: {
+            state: "idle",
+            pending: 0,
+            message: null,
+            progress: null,
+          },
+        })
+      )
+    ).toEqual([
+      {
+        key: "refused",
+        text: "projammr.example refused the push.",
+        tone: "problem",
+        retryable: true,
+      },
+    ]);
+  });
+
+  test("surfaces waiting state with backoff message and pending repo count even when connection is offline", () => {
+    expect(
+      pushLines(
+        state({
+          connection: "offline",
+          push: {
+            state: "waiting",
+            pending: 1,
+            message: "The hub is unreachable.",
+            progress: null,
+          },
+        })
+      )
+    ).toEqual([
+      {
+        key: "waiting",
+        text: "The hub is unreachable. 1 repo queued locally.",
+        tone: "info",
+        retryable: true,
+      },
+    ]);
+
+    expect(
+      pushLines(
+        state({
+          connection: "offline",
+          push: {
+            state: "waiting",
+            pending: 3,
+            message: "Rate limited, retrying in 60s",
+            progress: null,
+          },
+        })
+      )
+    ).toEqual([
+      {
+        key: "waiting",
+        text: "Rate limited, retrying in 60s. 3 repos queued locally.",
+        tone: "info",
+        retryable: true,
+      },
+    ]);
+
+    expect(
+      pushLines(
+        state({
+          connection: "offline",
+          push: {
+            state: "waiting",
+            pending: 0,
+            message: null,
+            progress: null,
+          },
+        })
+      )
+    ).toEqual([
+      {
+        key: "waiting",
+        text: "Can\u2019t reach projammr.example. Saves and commits are kept here.",
+        tone: "info",
+        retryable: true,
+      },
+    ]);
+  });
+
+  test("surfaces offline when idle and pushing with progress counts", () => {
+    expect(pushLines(state({ connection: "offline" }))).toEqual([
+      {
+        key: "offline",
+        text: "Can\u2019t reach projammr.example. Saves and commits are kept here and will push when it\u2019s back.",
+        tone: "info",
+      },
+    ]);
+
+    expect(
+      pushLines(
+        state({
+          push: {
+            state: "pushing",
+            pending: 2,
+            message: null,
+            progress: { done: 1, total: 3 },
+          },
+        })
+      )
+    ).toEqual([
+      {
+        key: "pushing",
+        text: "Pushing to projammr.example\u2026 1 of 3 repos",
+        tone: "info",
+      },
+    ]);
+  });
+});
