@@ -38,9 +38,11 @@ export default async function AppLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getCachedSession();
+  const [session, cookieStore] = await Promise.all([
+    getCachedSession(),
+    cookies(),
+  ]);
   const isAuthed = !isSignedOut(session);
-  const cookieStore = await cookies();
 
   if (!isAuthed) {
     return (
