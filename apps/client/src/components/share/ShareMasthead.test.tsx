@@ -198,4 +198,21 @@ describe("ShareMasthead", () => {
     fireEvent.click(wave);
     expect(start).toHaveBeenCalledWith(42.5);
   });
+
+  it("requests the 256px cover with explicit dimensions and high fetchPriority", () => {
+    const { container } = renderMasthead({
+      artwork: {
+        assetPath: "/share/tok/cover/1",
+        accentHue: 20,
+        accentChroma: 0.1,
+      },
+    });
+
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toBe("/share/tok/cover/1?w=256");
+    expect(img?.getAttribute("width")).toBe("128");
+    expect(img?.getAttribute("height")).toBe("128");
+    expect(img?.getAttribute("fetchpriority")).toBe("high");
+  });
 });

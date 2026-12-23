@@ -436,4 +436,39 @@ describe("BoardView", () => {
     expect(fetchColumn).toHaveBeenCalledWith(1, 1);
     expect(fetchColumn).toHaveBeenCalledWith(2, 1);
   });
+
+  it("renders board card cover thumbnails lazily with async decoding and explicit 32px dimensions", async () => {
+    const fetchColumn = mock(async (statusId: number) => {
+      if (statusId === 1) {
+        return { rows: [{ id: 20, title: "Cover Track" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const { container } = render(
+      <MotionProvider>
+        <BoardView<Row>
+          statuses={STATUSES}
+          fetchColumn={fetchColumn}
+          toCard={(row) => ({
+            id: row.id,
+            title: row.title,
+            image: "images/cover.png",
+          })}
+          toPeekRow={(row) => ({ id: row.id, title: row.title })}
+          href={(row) => `/project/1/track/${row.id}`}
+          onMoveCard={mock(async () => true)}
+          entityLabel="track"
+        />
+      </MotionProvider>
+    );
+
+    await screen.findByText("Cover Track");
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("width")).toBe("32");
+    expect(img?.getAttribute("height")).toBe("32");
+    expect(img?.getAttribute("loading")).toBe("lazy");
+    expect(img?.getAttribute("decoding")).toBe("async");
+  });
 });

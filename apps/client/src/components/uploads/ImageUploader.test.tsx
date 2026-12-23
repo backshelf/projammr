@@ -172,4 +172,41 @@ describe("ImageUploader touch cover delete confirmation", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove cover" })).toBeTruthy();
   });
+
+  it("requests ?w=256 for sleeve covers and keeps ?w=1024 for card previews", () => {
+    for (const role of ["editor", "viewer"] as const) {
+      const { container, unmount } = render(
+        <MotionProvider>
+          <ProjectProvider project={{ id: 1, name: "Studio", role }}>
+            <ImageUploader
+              kind="track"
+              parentId={9}
+              currentImage="images/cover.png"
+              variant="sleeve"
+            />
+          </ProjectProvider>
+        </MotionProvider>
+      );
+      expect(container.querySelector("img")?.getAttribute("src")).toBe(
+        "/media/images/cover.png?w=256"
+      );
+      unmount();
+    }
+
+    const { container } = render(
+      <MotionProvider>
+        <ProjectProvider project={{ id: 1, name: "Studio", role: "editor" }}>
+          <ImageUploader
+            kind="track"
+            parentId={9}
+            currentImage="images/cover.png"
+            variant="card"
+          />
+        </ProjectProvider>
+      </MotionProvider>
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "/media/images/cover.png?w=1024"
+    );
+  });
 });

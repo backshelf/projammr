@@ -137,8 +137,11 @@ export function ShareMasthead() {
               <div className="relative size-32 shrink-0 overflow-hidden rounded-md bg-paper-sunk shadow-float ring-1 ring-[color-mix(in_oklab,var(--ink)_14%,transparent)] phone:size-20">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={`${artwork.assetPath}?w=1024`}
+                  src={`${artwork.assetPath}?w=256`}
                   alt=""
+                  width={128}
+                  height={128}
+                  fetchPriority="high"
                   className="size-full object-cover"
                 />
               </div>

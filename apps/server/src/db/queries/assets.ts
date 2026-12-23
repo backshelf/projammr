@@ -19,6 +19,8 @@ import {
   convertAudio,
   isAudioName,
 } from "../../lib/media.js";
+import { removeVariants } from "../../lib/images.js";
+import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import { groupBounces, preferredFirst } from "@workspace/media";
 import type { AudioExtension } from "@workspace/settings/groups/instance-limits";
 import { db, type Tx } from "../index.js";
@@ -467,7 +469,7 @@ export async function deleteAsset(id: number) {
     await subtractUsage(
       tx,
       scopesOf({ projectId: result.projectId, userId: result.createdByUser }),
-      result.size
+      result.size + result.variantBytes
     );
 
     // The tiles cascaded away with the asset were counted against the project
@@ -485,8 +487,25 @@ export async function deleteAsset(id: number) {
   });
 }
 
-/** What a bulk delete removed: the row count, and the files left to unlink. */
-export type DeletedAssets = { deleted: number; storedKeys: string[] };
+/** What a bulk delete removed: the row count, stored files, and raster image asset keys whose variants must be unlinked. */
+export type DeletedAssets = {
+  deleted: number;
+  storedKeys: string[];
+  imageAssetKeys: string[];
+};
+
+/**
+ * Unlinks the stored bytes of deleted assets after their DB transaction has
+ * committed: each original file, any cascaded spectrograms, and every cached
+ * resize of a raster image asset.
+ */
+export async function unlinkDeletedAssetFiles(
+  storedKeys: readonly string[],
+  imageAssetKeys: readonly string[] = []
+): Promise<void> {
+  for (const key of storedKeys) await removeStoredFile(key);
+  for (const key of imageAssetKeys) await removeVariants(key);
+}
 
 /**
  * Deletes the assets of `projectId` that `ids` names, and hands back every
@@ -504,7 +523,8 @@ export async function deleteAssetsInProject(
   projectId: number,
   ids: number[]
 ): Promise<DeletedAssets> {
-  if (ids.length === 0) return { deleted: 0, storedKeys: [] };
+  if (ids.length === 0)
+    return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
   return db.transaction((tx) => deleteAssetsWithin(tx, projectId, ids));
 }
 
@@ -514,7 +534,8 @@ async function deleteAssetsWithin(
   projectId: number,
   ids: number[]
 ): Promise<DeletedAssets> {
-  if (ids.length === 0) return { deleted: 0, storedKeys: [] };
+  if (ids.length === 0)
+    return { deleted: 0, storedKeys: [], imageAssetKeys: [] };
 
   const doomed = and(eq(assets.projectId, projectId), inArray(assets.id, ids));
 
@@ -525,7 +546,9 @@ async function deleteAssetsWithin(
 
   const removed = await tx.delete(assets).where(doomed).returning({
     assetPath: assets.assetPath,
+    type: assets.type,
     size: assets.size,
+    variantBytes: assets.variantBytes,
     createdByUser: assets.createdByUser,
     projectId: assets.projectId,
   });
@@ -542,6 +565,7 @@ async function deleteAssetsWithin(
   // statement, so the scopes a batch reaches have to be distinct.
   const owed = new Map<string, { scope: UsageScope; bytes: number }>();
   for (const row of removed) {
+    const rowBytes = row.size + row.variantBytes;
     const scopes = scopesOf({
       projectId: row.projectId,
       userId: row.createdByUser,
@@ -549,8 +573,8 @@ async function deleteAssetsWithin(
     for (const scope of scopes) {
       const key = `${scope.kind}:${scope.id}`;
       const total = owed.get(key);
-      if (total) total.bytes += row.size;
-      else owed.set(key, { scope, bytes: row.size });
+      if (total) total.bytes += rowBytes;
+      else owed.set(key, { scope, bytes: rowBytes });
     }
   }
 
@@ -577,6 +601,9 @@ async function deleteAssetsWithin(
         row.spectrogramKey ? [row.spectrogramKey] : []
       ),
     ],
+    imageAssetKeys: removed
+      .filter((row) => isSafeInlineImageMime(row.type))
+      .map((row) => row.assetPath),
   };
 }
 

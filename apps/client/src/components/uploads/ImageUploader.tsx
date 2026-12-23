@@ -203,7 +203,7 @@ export function ImageUploader({
       return (
         <div className={sleeveFrame}>
           <Image
-            src={imageUrl(displayImage, 1024)}
+            src={imageUrl(displayImage, 256)}
             alt={`${kind} cover`}
             fill
             sizes="(max-width: 767px) 5rem, 9rem"
@@ -255,7 +255,7 @@ export function ImageUploader({
         >
           {displayImage ? (
             <Image
-              src={imageUrl(displayImage, 1024)}
+              src={imageUrl(displayImage, 256)}
               alt={`${kind} cover`}
               fill
               sizes="(max-width: 767px) 5rem, 9rem"

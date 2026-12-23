@@ -1,0 +1,1 @@
+ALTER TABLE "assets" ADD COLUMN "variant_bytes" integer DEFAULT 0 NOT NULL;

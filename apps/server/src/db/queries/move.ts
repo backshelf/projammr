@@ -1002,7 +1002,7 @@ async function computeMovedBytes(
   if (followingAssets.length > 0) {
     const [row] = await tx
       .select({
-        bytes: sql<number>`coalesce(sum(${assets.size}), 0)::bigint`,
+        bytes: sql<number>`coalesce(sum(${assets.size} + ${assets.variantBytes}), 0)::bigint`,
       })
       .from(assets)
       .where(inArray(assets.id, followingAssets));
