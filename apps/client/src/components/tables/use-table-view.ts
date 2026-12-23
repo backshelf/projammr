@@ -213,7 +213,6 @@ export function useTableView<TData extends RowData, TChild = never>(
 
   const config = useMemo(
     () => ({
-      urlState,
       ownsUrl,
       serverDriven,
       grouped,
@@ -239,7 +238,6 @@ export function useTableView<TData extends RowData, TChild = never>(
       pinnedColumnId,
     }),
     [
-      urlState,
       ownsUrl,
       serverDriven,
       grouped,
@@ -267,11 +265,12 @@ export function useTableView<TData extends RowData, TChild = never>(
 
   const state = useMemo(
     () => ({
+      urlState,
       peekId,
       expanded,
       renaming,
     }),
-    [peekId, expanded, renaming]
+    [urlState, peekId, expanded, renaming]
   );
 
   return {

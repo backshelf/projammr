@@ -724,4 +724,106 @@ describe("DataTable row rendering", () => {
     expect(screen.queryByText("Rock")).toBeNull();
     expect(screen.getByText("One")).toBeTruthy();
   });
+
+  const TWENTY_ROWS: Row[] = Array.from({ length: 20 }, (_, i) => ({
+    ...DATA[i % 2]!,
+    id: 100 + i,
+    title: `Track ${i}`,
+    notes: `note ${i}`,
+  }));
+
+  it("re-renders at most two rows when moving cell focus across a 20-row table", () => {
+    const { container, renders } = renderCounted({
+      data: TWENTY_ROWS,
+      navigableColumns: ["title", "genre"],
+    });
+    const cell = (key: string) => {
+      const el = container.querySelector<HTMLElement>(`[data-cell="${key}"]`);
+      if (!el) throw new Error(`missing cell ${key}`);
+      return el;
+    };
+
+    // Initial focus on row 5 touches row 0 (tabIndex fallback clears) and row 5.
+    renders.clear();
+    press(cell("105::title"));
+    expect(cell("105::title").getAttribute("tabindex")).toBe("0");
+    expect(cell("100::title").getAttribute("tabindex")).toBe("-1");
+    expect(Object.fromEntries(renders)).toEqual({ "100": 1, "105": 1 });
+
+    // Moving focus from row 5 to row 6 via click touches only rows 5 and 6.
+    renders.clear();
+    press(cell("106::title"));
+    expect(cell("106::title").getAttribute("tabindex")).toBe("0");
+    expect(cell("105::title").getAttribute("tabindex")).toBe("-1");
+    expect(Object.fromEntries(renders)).toEqual({ "105": 1, "106": 1 });
+
+    // Moving focus to another row (row 12) touches only rows 6 and 12.
+    renders.clear();
+    press(cell("112::genre"));
+    expect(cell("112::genre").getAttribute("tabindex")).toBe("0");
+    expect(Object.fromEntries(renders)).toEqual({ "106": 1, "112": 1 });
+
+    // Moving focus via ArrowDown from row 12 to row 13 touches only rows 12 and 13.
+    renders.clear();
+    fireEvent.focus(cell("112::genre"));
+    pressHotkey("ArrowDown");
+    expect(cell("113::genre").getAttribute("tabindex")).toBe("0");
+    expect(Object.fromEntries(renders)).toEqual({ "112": 1, "113": 1 });
+  });
+
+  it("re-renders only the edited row when opening and closing an inline editor", () => {
+    const { container, renders } = renderCounted({
+      data: TWENTY_ROWS,
+      editableCells: {
+        title: { type: "text" },
+        genre: { type: "text" },
+      },
+      onCellSave: async () => true,
+    });
+    const cell = (key: string) => {
+      const el = container.querySelector<HTMLElement>(`[data-cell="${key}"]`);
+      if (!el) throw new Error(`missing cell ${key}`);
+      return el;
+    };
+
+    // Focus row 7's title cell first.
+    press(cell("107::title"));
+
+    // Second click opens the inline editor on row 7 — only row 7 re-renders.
+    renders.clear();
+    press(cell("107::title"));
+    expect(cell("107::title").hasAttribute("data-editing")).toBe(true);
+    expect(Object.fromEntries(renders)).toEqual({ "107": 1 });
+
+    // Pressing Escape closes the inline editor — only row 7 re-renders.
+    const input = cell("107::title").querySelector("input");
+    if (!input) throw new Error("expected inline editor input");
+    renders.clear();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(cell("107::title").hasAttribute("data-editing")).toBe(false);
+    expect(Object.fromEntries(renders)).toEqual({ "107": 1 });
+  });
+
+  it("updates table CSS width variables during live column resize with zero row re-renders", () => {
+    const { container, renders } = renderCounted({ data: TWENTY_ROWS });
+    const tableEl = container.querySelector("table") as HTMLTableElement;
+    const handle = screen.getByRole("separator", {
+      name: "Resize Title column",
+    });
+
+    const initialWidth = tableEl.style.getPropertyValue("--col-0-size");
+    expect(initialWidth).toMatch(/^\d+px$/);
+
+    renders.clear();
+    fireEvent.mouseDown(handle, { clientX: 200 });
+    fireEvent.mouseMove(document, { clientX: 240 });
+    fireEvent.mouseMove(document, { clientX: 280 });
+    fireEvent.mouseUp(document, { clientX: 280 });
+
+    const resizedWidth = tableEl.style.getPropertyValue("--col-0-size");
+    expect(Number.parseInt(resizedWidth, 10)).toBe(
+      Number.parseInt(initialWidth, 10) + 80
+    );
+    expect(Object.fromEntries(renders)).toEqual({});
+  });
 });

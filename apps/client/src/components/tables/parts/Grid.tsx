@@ -17,6 +17,7 @@ import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { dataTableDefaultColumn } from "@workspace/ui/lib/table-config";
 import { cn } from "@workspace/ui/lib/utils";
 import {
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -28,6 +29,7 @@ import {
 
 import { columnLabel } from "../column-label";
 import { useDataTable } from "../data-table-context";
+import { useTableAtom } from "../data-table-hook";
 import { isLeadingColumnId } from "../leading-columns";
 import { Draft } from "./Draft";
 import { GridSections } from "./GridSections";
@@ -270,16 +272,35 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     return () => observer.disconnect();
   }, [gridRef]);
 
+  const columnSizing = useTableAtom(table.atoms.columnSizing);
+  // Subscribe to resize drag state so header resize handles highlight live.
+  useTableAtom(table.atoms.columnResizing);
+
+  const visibleLeafColumns = table.getVisibleLeafColumns();
   const totalSize = table.getTotalSize();
-  const hasFlexFill = table
-    .getVisibleLeafColumns()
-    .some(
-      (column) =>
-        (column.id === "title" || column.id === "name") &&
-        table.state.columnSizing[column.id] == null
-    );
+  const hasFlexFill = visibleLeafColumns.some(
+    (column) =>
+      (column.id === "title" || column.id === "name") &&
+      columnSizing[column.id] == null
+  );
   const tableWidth = Math.max(containerWidth, totalSize);
   const flexExtraWidth = hasFlexFill ? Math.max(0, tableWidth - totalSize) : 0;
+
+  // Index-based CSS custom properties let every body cell bind its width
+  // without re-rendering rows on resize frames or container width changes,
+  // while avoiding punctuation issues from custom-field column IDs.
+  const tableStyle: CSSProperties & Record<`--${string}`, string> = {
+    width: tableWidth,
+  };
+  visibleLeafColumns.forEach((column, index) => {
+    const flexFill =
+      (column.id === "title" || column.id === "name") &&
+      columnSizing[column.id] == null;
+    const width = flexFill
+      ? column.getSize() + flexExtraWidth
+      : column.getSize();
+    tableStyle[`--col-${index}-size`] = `${width}px`;
+  });
 
   // `aria-rowcount` counts every `row`-rolled `<tr>` a screen reader could
   // reach, the header included: grouped, that is a header per section plus
@@ -308,7 +329,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
         role="grid"
         aria-rowcount={bodyRowCount + 1}
         className="table-fixed"
-        style={{ width: tableWidth }}
+        style={tableStyle}
       >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -326,7 +347,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                 const flexFill =
                   (header.column.id === "title" ||
                     header.column.id === "name") &&
-                  table.state.columnSizing[header.column.id] == null;
+                  columnSizing[header.column.id] == null;
                 const columnWidth = flexFill
                   ? header.getSize() + flexExtraWidth
                   : header.getSize();
@@ -374,9 +395,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                     {header.column.getCanResize() && (
                       <ColumnResizeHandle
                         header={header}
-                        isCustomSized={
-                          table.state.columnSizing[header.column.id] != null
-                        }
+                        isCustomSized={columnSizing[header.column.id] != null}
                         onSetSize={(width) =>
                           table.setColumnSizing((prev) => ({
                             ...prev,
@@ -409,7 +428,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
           ))}
         </TableHeader>
         <TableBody>
-          <GridSections<TData, TChild> flexExtraWidth={flexExtraWidth} />
+          <GridSections<TData, TChild> />
         </TableBody>
       </Table>
     </div>

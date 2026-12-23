@@ -28,6 +28,39 @@ import { GridRow } from "./GridRow";
 import { LoadMoreRetry } from "./LoadMoreRetry";
 
 const NO_SELECTED_IDS: number[] = [];
+const EMPTY_BOUNDS: readonly { minRowIndex: number; maxRowIndex: number }[] =
+  [];
+
+/**
+ * Compact deterministic signature of one row's cell focus and selection edges.
+ * Unaffected rows return `""`, so `memo(GridRowBody)` skips them on focus or
+ * range changes without allocating per-row objects.
+ */
+function rowCellSelectionKey<TData extends RowData>(
+  row: TableRowModel<TData>,
+  bounds: readonly { minRowIndex: number; maxRowIndex: number }[],
+  focusedRowId: string | null,
+  focusedColumnId: string | null
+): string {
+  const isFocusedRow = focusedRowId === row.id;
+  const displayIndex = bounds.length > 0 ? row.getDisplayIndex() : -1;
+  const inBounds =
+    displayIndex >= 0 &&
+    bounds.some(
+      (b) => displayIndex >= b.minRowIndex && displayIndex <= b.maxRowIndex
+    );
+  if (!isFocusedRow && !inBounds) return "";
+
+  let key = isFocusedRow ? `f:${focusedColumnId ?? ""}` : "";
+  if (inBounds) {
+    for (const cell of row.getVisibleCells()) {
+      if (!cell.getIsSelected()) continue;
+      const edges = cell.getSelectionEdges();
+      key += `|${cell.column.id}:${edges.top ? 1 : 0}${edges.bottom ? 1 : 0}${edges.left ? 1 : 0}${edges.right ? 1 : 0}`;
+    }
+  }
+  return key;
+}
 
 /** How many items past the viewport the virtualiser keeps mounted, each side;
  *  also the sentinel's trigger distance, there being no page size in the
@@ -77,16 +110,14 @@ type GridItem<TData extends RowData> =
  * page that embeds the table without one) every row mounts instead,
  * unwindowed, and the load-more sentinel never fires.
  */
-export function GridSections<TData extends RowData, TChild = never>({
-  flexExtraWidth = 0,
-}: {
-  flexExtraWidth?: number;
-} = {}): ReactNode {
+export function GridSections<
+  TData extends RowData,
+  TChild = never,
+>(): ReactNode {
   const {
     table,
     sections,
     drillInFor,
-    urlState,
     newRow,
     activeGroupKey,
     rowActions,
@@ -95,6 +126,10 @@ export function GridSections<TData extends RowData, TChild = never>({
     scrollToIndex,
   } = useDataTableConfig<TData, TChild>();
   const {
+    urlState,
+    cellSelection,
+    editingCell,
+    editSeed,
     peekId,
     cursorRowId,
     menuRequest,
@@ -266,6 +301,13 @@ export function GridSections<TData extends RowData, TChild = never>({
     void loadMore();
   }, [nearEnd, loaded.hasMore, loaded.state, loadMore]);
 
+  const selectionBounds =
+    cellSelection.length > 0 ? table.getCellSelectionBounds() : EMPTY_BOUNDS;
+  const focusedCell = cellSelection.length > 0 ? table.getFocusedCell() : null;
+  const focusedRowId = focusedCell?.row.id ?? null;
+  const focusedColumnId = focusedCell?.column.id ?? null;
+  const hasFocusedCell = focusedCell != null;
+
   // A row is memoised on its props, so everything about it that changes as the
   // table is used is worked out here, where the root's state is read, and
   // handed down; an unticked row's selection is one shared empty list.
@@ -277,6 +319,16 @@ export function GridSections<TData extends RowData, TChild = never>({
     const isTopLevel = row.depth === 0;
     const rowId = rowIdOf(row.original);
     const selected = row.getIsSelected();
+    const editingColumnId =
+      isTopLevel && editingCell?.rowKey === row.id
+        ? editingCell.columnId
+        : null;
+    const rowEditSeed =
+      editingColumnId != null &&
+      editSeed?.cell.rowKey === row.id &&
+      editSeed.cell.columnId === editingColumnId
+        ? editSeed.seed
+        : undefined;
     return (
       <GridRow<TData, TChild>
         row={row}
@@ -290,7 +342,19 @@ export function GridSections<TData extends RowData, TChild = never>({
         settling={settlingRowIds?.has(row.id) ?? false}
         selected={selected}
         selectedIds={selected ? selectedIds : NO_SELECTED_IDS}
-        flexExtraWidth={flexExtraWidth}
+        hasFocusedCell={isTopLevel && rowIndex === 0 ? hasFocusedCell : false}
+        cellSelectionKey={
+          isTopLevel
+            ? rowCellSelectionKey(
+                row,
+                selectionBounds,
+                focusedRowId,
+                focusedColumnId
+              )
+            : ""
+        }
+        editingColumnId={editingColumnId}
+        editSeed={rowEditSeed}
         menuRequest={
           isTopLevel && rowId != null && menuRequest?.rowId === rowId
             ? menuRequest
