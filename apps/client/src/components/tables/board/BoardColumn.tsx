@@ -1,23 +1,58 @@
 "use client";
 
 import { StatusDisplay } from "@/components/status/StatusDisplay";
+import { AlertCircle } from "@backshelf/icons";
 import type { Status } from "@workspace/api/api";
 import { useDroppable } from "@dnd-kit/core";
 import { Button } from "@workspace/ui/components/button";
+import { Skeleton } from "@workspace/ui/components/skeleton";
 import { StatusChip } from "@workspace/ui/components/status-chip";
 import { cn } from "@workspace/ui/lib/utils";
 
+import { LoadMoreRetry } from "../parts/LoadMoreRetry";
 import { BoardCard } from "./BoardCard";
 import type { BoardCardData } from "./board-types";
+
+const SKELETON_ROWS = [
+  { id: "skeleton-1", title: "w-3/4", subtitle: "w-1/2" },
+  { id: "skeleton-2", title: "w-2/3", subtitle: "w-2/5" },
+  { id: "skeleton-3", title: "w-4/5", subtitle: "w-1/2" },
+] as const;
+
+function BoardCardSkeleton({
+  titleWidth,
+  subtitleWidth,
+}: {
+  titleWidth: string;
+  subtitleWidth: string;
+}) {
+  return (
+    <div
+      data-slot="board-card-skeleton"
+      aria-hidden="true"
+      className="flex w-full items-center gap-2 rounded-md border border-rule bg-paper p-3"
+    >
+      <Skeleton className="size-4 shrink-0 rounded-sm" />
+      <Skeleton className="size-8 shrink-0 rounded" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <Skeleton className={cn("h-3.5", titleWidth)} />
+        <Skeleton className={cn("h-2.5", subtitleWidth)} />
+      </div>
+    </div>
+  );
+}
 
 export function BoardColumn({
   status,
   cards,
   rowCount,
   loading,
+  error = null,
   hasMore,
   onLoadMore,
+  onRetry,
   onOpen,
+  entityLabel,
   moveTargets,
   onMoveTo,
   canEdit = true,
@@ -29,9 +64,12 @@ export function BoardColumn({
   cards: BoardCardData[];
   rowCount: number;
   loading: boolean;
+  error?: string | null;
   hasMore: boolean;
   onLoadMore: () => void;
+  onRetry: () => void;
   onOpen: (id: number) => void;
+  entityLabel?: string;
   moveTargets?: Status[];
   onMoveTo?: (rowId: number, statusId: number) => void;
   canEdit?: boolean;
@@ -46,6 +84,10 @@ export function BoardColumn({
     data: { statusId: status.id },
     disabled: status.id === 0 || !canEdit,
   });
+
+  const isInitialLoading = loading && cards.length === 0;
+  const isInitialError = error != null && cards.length === 0;
+  const pluralEntity = entityLabel ? `${entityLabel}s` : "items";
 
   return (
     <div
@@ -67,39 +109,98 @@ export function BoardColumn({
         ) : (
           <StatusDisplay status={status} variant="chip" />
         )}
-        <span className="text-micro text-ink-soft tabular-nums">
-          {rowCount}
-        </span>
-      </div>
-      <div className="flex flex-col gap-2">
-        {cards.map((card) => (
-          <BoardCard
-            key={card.id}
-            card={card}
-            columnId={status.id}
-            onOpen={onOpen}
-            moveTargets={moveTargets}
-            onMoveTo={onMoveTo}
-            canEdit={canEdit}
+        {isInitialLoading ? (
+          <Skeleton
+            data-slot="board-column-count-skeleton"
+            aria-hidden="true"
+            className="h-3.5 w-5 rounded"
           />
-        ))}
-        {cards.length === 0 && !loading && (
-          <p className="py-6 text-center text-micro text-ink-soft">
-            {status.id === 0
-              ? "No items without a status"
-              : `No ${status.name.toLowerCase()} items`}
-          </p>
+        ) : isInitialError ? (
+          <span
+            aria-hidden="true"
+            className="text-micro text-ink-soft tabular-nums"
+          >
+            —
+          </span>
+        ) : (
+          <span className="text-micro text-ink-soft tabular-nums">
+            {rowCount}
+          </span>
         )}
       </div>
-      {hasMore && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onLoadMore}
-          disabled={loading}
-        >
-          {loading ? "Loading…" : "Load more"}
-        </Button>
+      <div className="flex flex-col gap-2">
+        {isInitialLoading ? (
+          <div aria-hidden="true" className="flex flex-col gap-2">
+            {SKELETON_ROWS.map((row) => (
+              <BoardCardSkeleton
+                key={row.id}
+                titleWidth={row.title}
+                subtitleWidth={row.subtitle}
+              />
+            ))}
+          </div>
+        ) : isInitialError ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-2 rounded-md border border-rule bg-paper-sunk p-4 text-center"
+          >
+            <AlertCircle className="size-4 text-danger" aria-hidden="true" />
+            <div className="flex flex-col gap-0.5">
+              <p className="text-small font-medium text-ink">
+                {status.id === 0
+                  ? `Couldn't load ${pluralEntity}`
+                  : `Couldn't load ${status.name} ${pluralEntity}`}
+              </p>
+              <p className="text-micro text-ink-soft">{error}</p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-1 coarse:min-h-11"
+              onClick={onRetry}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <>
+            {cards.map((card) => (
+              <BoardCard
+                key={card.id}
+                card={card}
+                columnId={status.id}
+                onOpen={onOpen}
+                moveTargets={moveTargets}
+                onMoveTo={onMoveTo}
+                canEdit={canEdit}
+              />
+            ))}
+            {cards.length === 0 && (
+              <p className="py-6 text-center text-micro text-ink-soft">
+                {status.id === 0
+                  ? "No items without a status"
+                  : `No ${status.name.toLowerCase()} items`}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {cards.length > 0 && error != null ? (
+        <div role="alert" className="flex justify-center text-micro">
+          <LoadMoreRetry onRetry={onRetry} />
+        </div>
+      ) : (
+        hasMore && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onLoadMore}
+            disabled={loading}
+          >
+            {loading ? "Loading…" : "Load more"}
+          </Button>
+        )
       )}
     </div>
   );

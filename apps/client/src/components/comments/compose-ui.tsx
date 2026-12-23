@@ -85,3 +85,24 @@ export function Stamp({ className, ...props }: ComponentProps<"button">) {
     />
   );
 }
+
+/** Inline hairline pill for re-stamping a comment draft to the live playhead. */
+export function StampRefresh({
+  className,
+  ...props
+}: ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        STAMP_SHAPE,
+        "cursor-pointer border border-solid border-rule-strong bg-transparent text-ink-soft transition-colors",
+        "hover:bg-paper-sunk hover:text-ink",
+        "focus-visible:focus-ring",
+        "coarse:min-h-11 coarse:px-2.5",
+        className
+      )}
+      {...props}
+    />
+  );
+}

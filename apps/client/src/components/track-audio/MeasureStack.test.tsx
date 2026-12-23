@@ -52,6 +52,7 @@ mock.module("@/lib/client-api", () => ({
 }));
 
 const { MeasureStack } = await import("./MeasureStack");
+const { StripRow } = await import("./StripRow");
 
 function createMockStore(): PlayerStore {
   const snapshot = (): PlayerSnapshot =>
@@ -272,5 +273,97 @@ describe("MeasureStack", () => {
     expect(
       screen.getByText(/Select a strip above to inspect loudness/i)
     ).toBeTruthy();
+  });
+
+  it("sets initial aria-valuenow and formatted aria-valuetext and updates both on progress frames", () => {
+    stubViewport(false);
+    const listeners = new Set<(seconds: number) => void>();
+    const store = createMockStore();
+    store.subscribeProgress = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+
+    const props = defaultProps({
+      trackAudioId: 701,
+      selectedIds: ["spectrogram"],
+      durationSeconds: 180,
+      getSeconds: () => 45,
+      live: true,
+    });
+
+    const { unmount } = render(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <PlayerStoreContext value={store}>
+          <TooltipProvider>
+            <MeasureStack {...props} />
+          </TooltipProvider>
+        </PlayerStoreContext>
+      </PoliciesProvider>
+    );
+
+    const slider = screen.getByRole("slider", { name: /spectrogram/i });
+    expect(slider.getAttribute("aria-valuenow")).toBe("0");
+    expect(slider.getAttribute("aria-valuetext")).toBe("0:00 of 3:00");
+
+    for (const listener of listeners) listener(75);
+    expect(slider.getAttribute("aria-valuenow")).toBe("75");
+    expect(slider.getAttribute("aria-valuetext")).toBe("1:15 of 3:00");
+
+    unmount();
+
+    // Standalone StripRow outside MeasureStack (uses StandalonePlayhead + handles duration <= 0).
+    const standaloneListeners = new Set<(seconds: number) => void>();
+    const standaloneStore = createMockStore();
+    standaloneStore.subscribeProgress = (listener) => {
+      standaloneListeners.add(listener);
+      return () => standaloneListeners.delete(listener);
+    };
+
+    const { rerender } = render(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <PlayerStoreContext value={standaloneStore}>
+          <StripRow
+            label="Compare"
+            durationSeconds={120}
+            getSeconds={() => 30}
+            onSeek={() => {}}
+            live
+          >
+            <div />
+          </StripRow>
+        </PlayerStoreContext>
+      </PoliciesProvider>
+    );
+
+    const standaloneSlider = screen.getByRole("slider", { name: /compare/i });
+    expect(standaloneSlider.getAttribute("aria-valuenow")).toBe("30");
+    expect(standaloneSlider.getAttribute("aria-valuetext")).toBe(
+      "0:30 of 2:00"
+    );
+
+    for (const listener of standaloneListeners) listener(90);
+    expect(standaloneSlider.getAttribute("aria-valuenow")).toBe("90");
+    expect(standaloneSlider.getAttribute("aria-valuetext")).toBe(
+      "1:30 of 2:00"
+    );
+
+    rerender(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <PlayerStoreContext value={standaloneStore}>
+          <StripRow
+            label="Compare"
+            durationSeconds={0}
+            getSeconds={() => 30}
+            onSeek={() => {}}
+            live={false}
+          >
+            <div />
+          </StripRow>
+        </PlayerStoreContext>
+      </PoliciesProvider>
+    );
+    expect(standaloneSlider.getAttribute("aria-valuenow")).toBe("0");
+    expect(standaloneSlider.getAttribute("aria-valuetext")).toBe("0:00");
   });
 });

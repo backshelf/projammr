@@ -342,10 +342,14 @@ export function BranchPicker({
                         <span className="truncate">{branch.name}</span>
                       </span>
                       {branch.workingChanged && (
-                        <span
-                          className="size-1.5 shrink-0 rounded-full bg-art"
-                          title="Uncommitted changes"
-                        />
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 shrink-0 rounded-full bg-art"
+                            title="Uncommitted changes"
+                          />
+                          <span className="sr-only">Uncommitted changes</span>
+                        </>
                       )}
                     </div>
                   );

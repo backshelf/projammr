@@ -37,7 +37,7 @@ const COLUMNS =
           <span class="text-small text-ink-soft">{plan.host}</span>
         </span>
         <span class="flex flex-col gap-1">
-          <span class:list={[LABEL, "hidden text-ink-soft stack:block"]}>
+          <span class:list={[LABEL, "sr-only text-ink-soft stack:not-sr-only"]}>
             A month
           </span>
           <span class="text-section leading-none text-ink tabular-nums">
@@ -45,13 +45,13 @@ const COLUMNS =
           </span>
         </span>
         <span class="flex flex-col gap-1 stack:col-span-2 stack:row-start-3">
-          <span class:list={[LABEL, "hidden text-ink-soft stack:block"]}>
+          <span class:list={[LABEL, "sr-only text-ink-soft stack:not-sr-only"]}>
             Storage
           </span>
           <span class="text-body text-ink">{plan.storage}</span>
         </span>
         <span class="flex flex-col gap-1">
-          <span class:list={[LABEL, "hidden text-ink-soft stack:block"]}>
+          <span class:list={[LABEL, "sr-only text-ink-soft stack:not-sr-only"]}>
             Members
           </span>
           <span class="text-body text-ink">{plan.members}</span>

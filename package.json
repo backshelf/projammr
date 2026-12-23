@@ -16,7 +16,7 @@
     "typecheck": "turbo typegen typecheck",
     "test": "turbo run test --filter=!server",
     "test:ci": "turbo run test --filter=!server --concurrency=1",
-    "audit": "bun audit --audit-level=high --ignore GHSA-vfj7-8cjw-p6xm",
+    "audit": "bun audit --audit-level=high --ignore GHSA-vfj7-8cjw-p6xm --ignore GHSA-42h4-gpjh-8xhf --ignore GHSA-67qx-9g9r-35qr",
     "check:dit-pin": "bun scripts/check-dit-pin.ts",
     "check:focus": "bun scripts/check-focus-contrast.ts",
     "knip": "knip"

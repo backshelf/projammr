@@ -134,12 +134,10 @@ export function detectPlatform(
   return "macos";
 }
 
-const PlatformContext = createContext<Platform>("macos");
-
 /** Provides the host OS platform to screens and shared panel controls. */
-export const PlatformProvider = PlatformContext.Provider;
+export const PlatformContext = createContext<Platform>("macos");
 
-/** Reads the host OS platform from the enclosing {@link PlatformProvider}. */
+/** Reads the host OS platform from the enclosing {@link PlatformContext}. */
 export function usePlatform(): Platform {
   return use(PlatformContext);
 }

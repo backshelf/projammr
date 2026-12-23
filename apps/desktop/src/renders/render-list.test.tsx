@@ -21,7 +21,7 @@ import { previewPlayer } from "./preview";
 import { RenderBand } from "./render-list";
 import { Chrome } from "../test-chrome";
 import { card, MB, pair } from "./test-cards";
-import { PanelActionsProvider, type PanelActions } from "../panel-actions";
+import { PanelActionsContext, type PanelActions } from "../panel-actions";
 
 let calls: Call[] = [];
 beforeEach(() => {
@@ -131,7 +131,7 @@ describe("RenderBand", () => {
       if (command === "accept_render") throw "The hub refused the upload.";
     });
     renderScreen(
-      <PanelActionsProvider value={actions}>
+      <PanelActionsContext value={actions}>
         <RenderBand
           cards={[
             card({
@@ -141,7 +141,7 @@ describe("RenderBand", () => {
             }),
           ]}
         />
-      </PanelActionsProvider>
+      </PanelActionsContext>
     );
     fireEvent.click(screen.getByRole("button", { name: "Raise limit" }));
     expect(went).toEqual([["settings", "bounces"]]);

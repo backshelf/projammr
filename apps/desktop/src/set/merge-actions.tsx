@@ -197,10 +197,14 @@ function BranchActionTrigger({
                 >
                   <span className="min-w-0 truncate">{branch.name}</span>
                   {branch.workingChanged && (
-                    <span
-                      className="size-1.5 shrink-0 rounded-full bg-art"
-                      title="Uncommitted changes"
-                    />
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 shrink-0 rounded-full bg-art"
+                        title="Uncommitted changes"
+                      />
+                      <span className="sr-only">Uncommitted changes</span>
+                    </>
                   )}
                 </div>
               );

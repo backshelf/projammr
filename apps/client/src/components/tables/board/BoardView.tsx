@@ -57,9 +57,18 @@ type ColumnState<TRow> = {
   rowCount: number;
   page: number;
   loading: boolean;
+  error: string | null;
+  hasLoaded: boolean;
 };
 
-const EMPTY_COLUMN = { rows: [], rowCount: 0, page: 1, loading: true };
+const EMPTY_COLUMN = {
+  rows: [],
+  rowCount: 0,
+  page: 1,
+  loading: true,
+  error: null,
+  hasLoaded: false,
+};
 
 /**
  * Prioritize mobile status tab droppables under the pointer so a card dragged
@@ -98,6 +107,7 @@ export function resolveBoardDropStatusId(
 function BoardStatusTab({
   status,
   count,
+  countPending,
   selected,
   tabId,
   panelId,
@@ -109,6 +119,7 @@ function BoardStatusTab({
 }: {
   status: Status;
   count: number;
+  countPending: boolean;
   selected: boolean;
   tabId: string;
   panelId: string;
@@ -175,7 +186,13 @@ function BoardStatusTab({
       )}
     >
       <span className="truncate">{status.name}</span>
-      <span className="text-micro tabular-nums opacity-80">{count}</span>
+      {countPending ? (
+        <span aria-hidden="true" className="text-micro tabular-nums opacity-50">
+          —
+        </span>
+      ) : (
+        <span className="text-micro tabular-nums opacity-80">{count}</span>
+      )}
     </button>
   );
 }
@@ -261,12 +278,13 @@ export function BoardView<TRow extends { id: number }>({
         .then((result) => {
           if (epochsRef.current.get(statusId) !== epoch) return;
           if (isActionError(result)) {
-            toast.error(`Failed to load ${entityLabel}s: ${result.error}`);
+            const message = result.error.trim() || "Network request failed.";
             setColumns((prev) => ({
               ...prev,
               [statusId]: {
                 ...(prev[statusId] ?? EMPTY_COLUMN),
                 loading: false,
+                error: message,
               },
             }));
             return;
@@ -290,20 +308,29 @@ export function BoardView<TRow extends { id: number }>({
                 rowCount: result.rowCount,
                 page,
                 loading: false,
+                error: null,
+                hasLoaded: true,
               },
             };
           });
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (epochsRef.current.get(statusId) !== epoch) return;
-          toast.error(`Failed to load ${entityLabel}s`);
+          const message =
+            err instanceof Error && err.message.trim()
+              ? err.message
+              : "Network request failed.";
           setColumns((prev) => ({
             ...prev,
-            [statusId]: { ...(prev[statusId] ?? EMPTY_COLUMN), loading: false },
+            [statusId]: {
+              ...(prev[statusId] ?? EMPTY_COLUMN),
+              loading: false,
+              error: message,
+            },
           }));
         });
     },
-    [fetchColumn, entityLabel]
+    [fetchColumn]
   );
 
   const loadColumn = useCallback(
@@ -312,8 +339,8 @@ export function BoardView<TRow extends { id: number }>({
         ...prev,
         [statusId]: {
           ...(prev[statusId] ?? EMPTY_COLUMN),
-          page,
           loading: true,
+          error: null,
         },
       }));
       void storePage(statusId, page);
@@ -489,7 +516,15 @@ export function BoardView<TRow extends { id: number }>({
     const ids = new Set<number>();
     for (const status of orderedStatuses) {
       const col = columns[status.id];
-      if (col && !col.loading && col.rowCount === 0) ids.add(status.id);
+      if (
+        col &&
+        col.hasLoaded &&
+        !col.loading &&
+        col.error == null &&
+        col.rowCount === 0
+      ) {
+        ids.add(status.id);
+      }
     }
     return ids;
   }, [orderedStatuses, columns]);
@@ -557,23 +592,31 @@ export function BoardView<TRow extends { id: number }>({
           aria-label="Board columns"
           className="flex items-center gap-1.5 overflow-x-auto pb-3 md:hidden"
         >
-          {visibleStatuses.map((status, index) => (
-            <BoardStatusTab
-              key={status.id}
-              status={status}
-              count={columns[status.id]?.rowCount ?? 0}
-              selected={status.id === activeMobileId}
-              tabId={`${baseId}-tab-${status.id}`}
-              panelId={`${baseId}-panel-${status.id}`}
-              canEdit={canEdit}
-              draggingCard={activeCard != null}
-              onSelect={() => setMobileColumnId(status.id)}
-              onKeyDown={(event) => handleTabKeyDown(index, event)}
-              registerRef={(node) => {
-                tabMapRef.current.set(status.id, node);
-              }}
-            />
-          ))}
+          {visibleStatuses.map((status, index) => {
+            const column = columns[status.id];
+            const countPending =
+              !column ||
+              ((column.loading || column.error != null) &&
+                column.rows.length === 0);
+            return (
+              <BoardStatusTab
+                key={status.id}
+                status={status}
+                count={column?.rowCount ?? 0}
+                countPending={countPending}
+                selected={status.id === activeMobileId}
+                tabId={`${baseId}-tab-${status.id}`}
+                panelId={`${baseId}-panel-${status.id}`}
+                canEdit={canEdit}
+                draggingCard={activeCard != null}
+                onSelect={() => setMobileColumnId(status.id)}
+                onKeyDown={(event) => handleTabKeyDown(index, event)}
+                registerRef={(node) => {
+                  tabMapRef.current.set(status.id, node);
+                }}
+              />
+            );
+          })}
         </div>
         {/* One group across every column, so a card leaving one and arriving
             in another is measured as the same card travelling. */}
@@ -591,11 +634,21 @@ export function BoardView<TRow extends { id: number }>({
                   cards={(column?.rows ?? []).map(toCard)}
                   rowCount={column?.rowCount ?? 0}
                   loading={column?.loading ?? true}
+                  error={column?.error ?? null}
                   hasMore={(column?.rows.length ?? 0) < (column?.rowCount ?? 0)}
                   onLoadMore={() =>
                     loadColumn(status.id, (column?.page ?? 1) + 1)
                   }
+                  onRetry={() =>
+                    loadColumn(
+                      status.id,
+                      (column?.rows.length ?? 0) > 0
+                        ? (column?.page ?? 1) + 1
+                        : 1
+                    )
+                  }
                   onOpen={setPeekId}
+                  entityLabel={entityLabel}
                   moveTargets={moveTargets}
                   onMoveTo={(rowId, targetId) =>
                     void moveCardBetweenColumns(rowId, status.id, targetId)
