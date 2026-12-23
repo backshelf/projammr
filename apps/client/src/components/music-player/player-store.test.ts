@@ -2150,4 +2150,80 @@ describe("Lab bypass", () => {
 
     expect(writes).toHaveLength(0);
   });
+
+  it("coalesces syncPositionState and publish to rAF on drag updates while pushing to engine.lab.set immediately", () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      frames.set(id, cb);
+      return id;
+    }) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = ((id: number) => {
+      frames.delete(id);
+    }) as typeof cancelAnimationFrame;
+
+    try {
+      const { store, lab } = fakeEngine();
+      store.actions.playNow([track]);
+      lab.set.mockClear();
+      setPositionState.mockClear();
+
+      const listener = mock();
+      store.subscribe(listener);
+
+      // Multiple coalesced drag moves push to engine.lab.set immediately,
+      // but defer publish and syncPositionState to a single animation frame.
+      store.actions.setComp({ thresholdDb: -12 }, { coalesce: true });
+      store.actions.setComp({ thresholdDb: -18 }, { coalesce: true });
+      store.actions.setComp({ thresholdDb: -24 }, { coalesce: true });
+
+      expect(lab.set).toHaveBeenCalledTimes(3);
+      expect(lab.set.mock.calls[2]![0].rack.comp.thresholdDb).toBe(-24);
+      expect(listener).not.toHaveBeenCalled();
+      expect(setPositionState).not.toHaveBeenCalled();
+      expect(frames.size).toBe(1);
+
+      // Firing the animation frame publishes once with the final value.
+      const [id1, cb1] = Array.from(frames.entries())[0]!;
+      frames.delete(id1);
+      cb1(16);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(store.getSnapshot().lab.settings.rack.comp.thresholdDb).toBe(-24);
+
+      // flushLab synchronously flushes pending coalesced updates and cancels the rAF.
+      store.actions.setSpeed(1.25, { coalesce: true });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(frames.size).toBe(1);
+
+      store.actions.flushLab();
+      expect(frames.size).toBe(0);
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(store.getSnapshot().lab.settings.speed).toBe(1.25);
+
+      // Calling flushLab again with nothing pending is a no-op.
+      store.actions.flushLab();
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      // Discrete action cancels pending rAF and publishes synchronously.
+      store.actions.setReverb({ wet: 0.4 }, { coalesce: true });
+      expect(frames.size).toBe(1);
+      store.actions.setEqOn(true);
+      expect(frames.size).toBe(0);
+      expect(listener).toHaveBeenCalledTimes(3);
+      expect(store.getSnapshot().lab.settings.rack.reverb.wet).toBe(0.4);
+      expect(store.getSnapshot().lab.settings.rack.eq.on).toBe(true);
+
+      // destroy cancels any pending coalesced publish frame.
+      store.actions.setPitch(2, { coalesce: true });
+      expect(frames.size).toBe(1);
+      store.destroy();
+      expect(frames.size).toBe(0);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
+  });
 });

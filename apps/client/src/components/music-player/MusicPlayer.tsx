@@ -5,7 +5,7 @@ import {
   useCurrentArt,
   useCurrentTrack,
   useLabAltering,
-  useLabSettings,
+  useLabSpeed,
   useLoadError,
   usePlayerActions,
   useUpcoming,
@@ -74,7 +74,7 @@ function PlayerDeck({
 }) {
   const { open: nowPlayingOpen, setOpen, setView } = useNowPlaying();
   const labAltering = useLabAltering();
-  const { speed } = useLabSettings();
+  const speed = useLabSpeed();
   const upcoming = useUpcoming();
   const loadError = useLoadError();
   const { retry } = usePlayerActions();

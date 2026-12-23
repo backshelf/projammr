@@ -35,11 +35,10 @@ mock.module("@/components/music-player/player-hooks", () => ({
   usePlayerActions: () => ({ seek: mock() }),
   useProgressFrames: () => {},
   writeText: () => {},
-  // The compose scope's push (`commands/provider.tsx`) imports these three at
+  // The compose scope's push (`commands/provider.tsx`) imports these two at
   // module load; unused here, but the named import fails without them.
   useCurrentTrack: () => null,
   useDuration: () => 0,
-  useLabSettings: () => ({}),
 }));
 
 const { CommentBackendProvider } =

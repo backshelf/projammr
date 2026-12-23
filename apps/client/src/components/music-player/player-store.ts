@@ -228,6 +228,11 @@ function bounceFailureReason(error: unknown): string {
   return "The bounce failed";
 }
 
+export type LabUpdateOptions = {
+  /** Coalesce `syncPositionState` and `publish` to once per animation frame while dragging. */
+  coalesce?: boolean;
+};
+
 export type PlayerActions = {
   playNow: (items: MusicPlayerTrack[], startIndex?: number) => void;
   /**
@@ -265,16 +270,25 @@ export type PlayerActions = {
   toggleMute: () => void;
   setLabMode: (mode: SpeedPitchMode) => void;
   /** Speed, clamped to the Lab policy's speed range. */
-  setSpeed: (speed: number) => void;
+  setSpeed: (speed: number, options?: LabUpdateOptions) => void;
   /** Pitch in semitones, clamped to the Lab policy's pitch range. */
-  setPitch: (semitones: number) => void;
-  setEqBand: (index: number, patch: Partial<EqBand>) => void;
+  setPitch: (semitones: number, options?: LabUpdateOptions) => void;
+  setEqBand: (
+    index: number,
+    patch: Partial<EqBand>,
+    options?: LabUpdateOptions
+  ) => void;
   /** A 31-band match-EQ curve in dB, or null for the parametric bands. */
   setEqCurve: (gains: number[] | null) => void;
-  setComp: (patch: Partial<CompSettings>) => void;
-  setReverb: (patch: Partial<ReverbSettings>) => void;
+  setComp: (patch: Partial<CompSettings>, options?: LabUpdateOptions) => void;
+  setReverb: (
+    patch: Partial<ReverbSettings>,
+    options?: LabUpdateOptions
+  ) => void;
   setEqOn: (on: boolean) => void;
   setAudition: (patch: Partial<Auditions>) => void;
+  /** Flushes any coalesced Lab publish and position-state sync synchronously. */
+  flushLab: () => void;
   /** Keeps the Lab engaged with every setting at its default. */
   pinLab: (on: boolean) => void;
   /** Temporarily bypasses all Lab processing without losing the tuned settings. */
@@ -631,6 +645,10 @@ export function createPlayerStore({
    * reader is told.
    */
   function publish() {
+    if (labPublishPending) {
+      cancelLabPublish();
+      syncPositionState();
+    }
     if (derivedFrom !== queue) {
       derivedFrom = queue;
       derivedCurrent = Q.current(queue);
@@ -1089,27 +1107,73 @@ export function createPlayerStore({
     publish();
   }
 
-  function updateLabSettings(change: (settings: LabSettings) => LabSettings) {
+  let labPublishFrame = 0;
+  let labPublishPending = false;
+
+  function cancelLabPublish() {
+    if (labPublishFrame) {
+      cancelAnimationFrame(labPublishFrame);
+      labPublishFrame = 0;
+    }
+    labPublishPending = false;
+  }
+
+  function flushLabPublish() {
+    if (!labPublishPending) return;
+    cancelLabPublish();
+    syncPositionState();
+    publish();
+  }
+
+  function scheduleLabPublish() {
+    labPublishPending = true;
+    if (typeof requestAnimationFrame !== "function") {
+      flushLabPublish();
+      return;
+    }
+    if (labPublishFrame) return;
+    labPublishFrame = requestAnimationFrame(() => {
+      labPublishFrame = 0;
+      if (!labPublishPending) return;
+      labPublishPending = false;
+      syncPositionState();
+      publish();
+    });
+  }
+
+  function updateLabSettings(
+    change: (settings: LabSettings) => LabSettings,
+    { coalesce = false }: LabUpdateOptions = {}
+  ) {
     const settings = change(lab.settings);
     lab = { ...lab, settings };
     engine.lab.set(effectiveSettings(), loudnessOf(Q.current(queue)));
     save.lab(settings);
     syncLab();
-    syncPositionState();
-    publish();
+    if (coalesce) {
+      scheduleLabPublish();
+    } else {
+      cancelLabPublish();
+      syncPositionState();
+      publish();
+    }
   }
 
   const updateRack = <K extends keyof LabSettings["rack"]>(
     block: K,
-    patch: Partial<LabSettings["rack"][K]>
+    patch: Partial<LabSettings["rack"][K]>,
+    options?: LabUpdateOptions
   ) =>
-    updateLabSettings((settings) => ({
-      ...settings,
-      rack: {
-        ...settings.rack,
-        [block]: { ...settings.rack[block], ...patch },
-      },
-    }));
+    updateLabSettings(
+      (settings) => ({
+        ...settings,
+        rack: {
+          ...settings.rack,
+          [block]: { ...settings.rack[block], ...patch },
+        },
+      }),
+      options
+    );
 
   /** What the last track ending does, as the playback policy says. */
   const queueEnds: Record<QueueEnd, () => void> = {
@@ -1238,41 +1302,51 @@ export function createPlayerStore({
     toggleMute: () => updatePrefs({ muted: !prefs.muted }),
     setLabMode: (mode) =>
       updateLabSettings((settings) => ({ ...settings, mode })),
-    setSpeed: (speed) =>
-      updateLabSettings((settings) => ({
-        ...settings,
-        speed: clampToRange(speed, policy.lab.speedRange),
-      })),
-    setPitch: (semitones) =>
-      updateLabSettings((settings) => ({
-        ...settings,
-        pitch: clampToRange(semitones, policy.lab.pitchRange),
-      })),
-    setEqBand: (index, patch) =>
-      updateLabSettings((settings) => ({
-        ...settings,
-        rack: {
-          ...settings.rack,
-          eq: {
-            ...settings.rack.eq,
-            bands: settings.rack.eq.bands.map((band, i) =>
-              i === index ? clampEqBandPatch(band, patch) : band
-            ),
+    setSpeed: (speed, options) =>
+      updateLabSettings(
+        (settings) => ({
+          ...settings,
+          speed: clampToRange(speed, policy.lab.speedRange),
+        }),
+        options
+      ),
+    setPitch: (semitones, options) =>
+      updateLabSettings(
+        (settings) => ({
+          ...settings,
+          pitch: clampToRange(semitones, policy.lab.pitchRange),
+        }),
+        options
+      ),
+    setEqBand: (index, patch, options) =>
+      updateLabSettings(
+        (settings) => ({
+          ...settings,
+          rack: {
+            ...settings.rack,
+            eq: {
+              ...settings.rack.eq,
+              bands: settings.rack.eq.bands.map((band, i) =>
+                i === index ? clampEqBandPatch(band, patch) : band
+              ),
+            },
           },
-        },
-      })),
+        }),
+        options
+      ),
     setEqCurve(gains) {
       eqCurve = gains;
       engine.lab.setEqCurve(effectiveCurve());
     },
     setEqOn: (on) => updateRack("eq", { on }),
-    setComp: (patch) => updateRack("comp", patch),
-    setReverb: (patch) => updateRack("reverb", patch),
+    setComp: (patch, options) => updateRack("comp", patch, options),
+    setReverb: (patch, options) => updateRack("reverb", patch, options),
     setAudition: (patch) =>
       updateLabSettings((settings) => ({
         ...settings,
         auditions: { ...settings.auditions, ...patch },
       })),
+    flushLab: flushLabPublish,
     pinLab: (pinned) => updateLab({ pinned }),
     setLabBypass(bypass) {
       if (lab.bypass === bypass) return;
@@ -1630,6 +1704,7 @@ export function createPlayerStore({
       releaseTimer = undefined;
       crossfadeTimer = undefined;
       save.cancel();
+      cancelLabPublish();
       stopProgressLoop();
       metadata.cancel();
       bounceAbort?.abort();

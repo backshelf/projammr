@@ -18,16 +18,18 @@ import { DEFAULT_LAB } from "@/lib/dsp/lab-settings";
 import { spectrumWindow, type Spectrum } from "@workspace/dsp/spectrum";
 import {
   useCurrentTrack,
-  useLabSettings,
+  useLabEq,
   usePlayerActions,
 } from "@/components/music-player/player-hooks";
+import type { LabUpdateOptions } from "@/components/music-player/player-store";
 import { trackLabel } from "@/components/music-player/types";
 import { useTrackAudioMeasure } from "@/components/track-audio/measures";
+import type { EqBand } from "@/lib/dsp/lab-settings";
 import { ChevronRight, Plus } from "@backshelf/icons";
 import { HeightReveal } from "@workspace/ui/components/height-reveal";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 const BAND_ACTION_BUTTON = cn(
   "inline-flex h-7 cursor-pointer items-center justify-center rounded-sm border border-rule-strong",
@@ -47,24 +49,36 @@ export function RackEq() {
     current?.trackAudio?.id ?? null,
     "spectrum"
   );
-  const curves: SpectrumCurve[] =
-    stored && current
-      ? [
-          {
-            ...stored,
-            label: current.trackAudio
-              ? `v${current.trackAudio.version}`
-              : trackLabel(current),
-            emphasis: "selected",
-          },
-        ]
-      : [];
-  const { rack } = useLabSettings();
-  const { setEqOn, setEqBand } = usePlayerActions();
-  const { on, bands } = rack.eq;
+  const curves = useMemo<SpectrumCurve[]>(
+    () =>
+      stored && current
+        ? [
+            {
+              ...stored,
+              label: current.trackAudio
+                ? `v${current.trackAudio.version}`
+                : trackLabel(current),
+              emphasis: "selected",
+            },
+          ]
+        : [],
+    [stored, current]
+  );
+  const windowRange = useMemo(
+    () => spectrumWindow(curves.map((curve) => curve.db)),
+    [curves]
+  );
+  const { on, bands } = useLabEq();
+  const { setEqOn, setEqBand, flushLab } = usePlayerActions();
   const [listOpen, setListOpen] = useState(false);
   const [selectedBandIndex, setSelectedBandIndex] = useState<number | null>(
     null
+  );
+
+  const onChangeBand = useCallback(
+    (index: number, patch: Partial<EqBand>, options?: LabUpdateOptions) =>
+      setEqBand(index, patch, options),
+    [setEqBand]
   );
 
   const active = activeBandIndices(bands);
@@ -81,7 +95,7 @@ export function RackEq() {
           owner="any"
           size={EQ_DRAWING_SIZE}
           curves={curves}
-          window={spectrumWindow(curves.map((curve) => curve.db))}
+          window={windowRange}
           label={
             stored
               ? "Live spectrum with stored average and EQ response"
@@ -92,7 +106,8 @@ export function RackEq() {
           bands={bands}
           selectedIndex={selectedBand ? selectedBandIndex : null}
           onSelectBand={setSelectedBandIndex}
-          onChangeBand={(index, patch) => setEqBand(index, patch)}
+          onChangeBand={onChangeBand}
+          onCommitBand={flushLab}
         />
       </div>
 

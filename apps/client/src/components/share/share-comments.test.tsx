@@ -16,12 +16,11 @@ mock.module("server-only", () => ({}));
 mock.module("@/components/music-player/player-hooks", () => ({
   useCurrentAssetId: currentAssetIdStub,
   usePlayerActions: playerActionsStub,
-  // The compose scope's push (`commands/provider.tsx`) imports these three at
+  // The compose scope's push (`commands/provider.tsx`) imports these at
   // module load; unused here, but the named import fails without them.
   useCurrentTrack: () => null,
   useDuration: () => 0,
   useMusicPlayerStore: () => ({}),
-  useLabSettings: () => ({}),
 }));
 mock.module("@/components/art/ArtProvider", () => ({
   ArtProvider: ({ children }: PropsWithChildren) => <div>{children}</div>,

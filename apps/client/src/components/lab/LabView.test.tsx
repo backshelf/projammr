@@ -1,27 +1,64 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+
+const sectionRenders = {
+  speedPitch: 0,
+  rackEq: 0,
+  rackComp: 0,
+  rackReverb: 0,
+  auditions: 0,
+  matchEq: 0,
+  bounce: 0,
+};
 
 mock.module("server-only", () => ({}));
 mock.module("@/components/lab/SpeedPitch", () => ({
-  SpeedPitch: () => <div data-testid="speed-pitch" />,
+  SpeedPitch: () => {
+    sectionRenders.speedPitch++;
+    return <div data-testid="speed-pitch" />;
+  },
 }));
 mock.module("@/components/lab/RackEq", () => ({
-  RackEq: () => <div data-testid="rack-eq" />,
+  RackEq: () => {
+    sectionRenders.rackEq++;
+    return <div data-testid="rack-eq" />;
+  },
 }));
 mock.module("@/components/lab/RackComp", () => ({
-  RackComp: () => <div data-testid="rack-comp" />,
+  RackComp: () => {
+    sectionRenders.rackComp++;
+    return <div data-testid="rack-comp" />;
+  },
 }));
 mock.module("@/components/lab/RackReverb", () => ({
-  RackReverb: () => <div data-testid="rack-reverb" />,
+  RackReverb: () => {
+    sectionRenders.rackReverb++;
+    return <div data-testid="rack-reverb" />;
+  },
 }));
 mock.module("@/components/lab/Auditions", () => ({
-  Auditions: () => <div data-testid="auditions" />,
+  Auditions: () => {
+    sectionRenders.auditions++;
+    return <div data-testid="auditions" />;
+  },
 }));
 mock.module("@/components/lab/MatchEq", () => ({
-  MatchEq: () => <div data-testid="match-eq" />,
+  MatchEq: () => {
+    sectionRenders.matchEq++;
+    return <div data-testid="match-eq" />;
+  },
 }));
 mock.module("@/components/lab/Bounce", () => ({
-  Bounce: () => <div data-testid="bounce" />,
+  Bounce: () => {
+    sectionRenders.bounce++;
+    return <div data-testid="bounce" />;
+  },
 }));
 
 const { LAB_COMMANDS } = await import("@/components/commands/lab");
@@ -264,5 +301,92 @@ describe("LabView", () => {
 
     fireEvent.click(reset);
     expect(resetLab).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates Bypass and Reset all without re-rendering LabView sections on Lab state changes", () => {
+    const listeners = new Set<() => void>();
+    let snapshot: PlayerSnapshot = {
+      current: track,
+      upcoming: [],
+      isPlaying: false,
+      duration: 120,
+      loadError: null,
+      prefs: { volume: 1, muted: false, repeat: "off", shuffle: false },
+      volumeControllable: true,
+      compare: null,
+      analyser: null,
+      routed: false,
+      lab: {
+        settings: DEFAULT_LAB,
+        phase: "off",
+        fraction: 0,
+        reason: null,
+        retryable: false,
+        source: "original",
+        pinned: false,
+        bypass: false,
+        targetLufs: -14,
+      },
+      bounce: null,
+      compareProgress: 0,
+    };
+
+    const store: PlayerStore = {
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      getSnapshot: () => snapshot,
+      getServerSnapshot: () => snapshot,
+      subscribeProgress: () => () => {},
+      getProgress: () => 0,
+      subscribeLoudness: () => () => {},
+      subscribeSpectrum: () => () => {},
+      subscribeGr: () => () => {},
+      actions: {
+        setLabBypass,
+        resetLab,
+      } as unknown as PlayerActions,
+      setPolicy: () => {},
+      restoreQueue: () => {},
+      bindMediaSession: () => () => {},
+      destroy: () => {},
+    };
+
+    const emit = (next: Partial<PlayerSnapshot["lab"]>) => {
+      act(() => {
+        snapshot = {
+          ...snapshot,
+          lab: { ...snapshot.lab, ...next },
+        };
+        for (const listener of listeners) listener();
+      });
+    };
+
+    render(
+      <PlayerStoreContext value={store}>
+        <LabView current={track} audios={null} />
+      </PlayerStoreContext>
+    );
+
+    const reset = screen.getByRole("button", { name: "Reset all" });
+    const bypass = screen.getByRole("button", { name: /Bypass/i });
+    expect(reset.hasAttribute("disabled")).toBe(true);
+    expect(bypass.getAttribute("aria-pressed")).toBe("false");
+
+    const before = { ...sectionRenders };
+
+    // Mutate settings and bypass through the external store: header reflects live state
+    // while LabView and its seven sections do not re-render.
+    emit({ settings: { ...DEFAULT_LAB, speed: 1.25 } });
+    expect(reset.hasAttribute("disabled")).toBe(false);
+
+    emit({ bypass: true });
+    expect(bypass.getAttribute("aria-pressed")).toBe("true");
+
+    emit({ settings: DEFAULT_LAB, bypass: false });
+    expect(reset.hasAttribute("disabled")).toBe(true);
+    expect(bypass.getAttribute("aria-pressed")).toBe("false");
+    expect(sectionRenders).toEqual(before);
   });
 });
