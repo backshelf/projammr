@@ -186,4 +186,50 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     expect(aiHtml).toContain("OpenAI-compatible LLM");
     expect(aiHtml).toContain("off by default");
   });
+
+  it("stacks StackDiagram into a single column under phone: and keeps desktop 3-column layout", async () => {
+    for (const page of [
+      "pricing/index.html",
+      "docs/self-hosting/stack/index.html",
+    ]) {
+      const html = await Bun.file(join(dist, page)).text();
+      expect(html, page).toContain("phone:grid-cols-1");
+      expect(html, page).toContain("phone:col-span-1");
+    }
+  });
+
+  it("separates SiteHeader utility icons and expands SiteFooter and EnvReference touch targets on coarse pointers", async () => {
+    const homeHtml = await Bun.file(join(dist, "index.html")).text();
+    expect(homeHtml).toContain("coarse:gap-4");
+    expect(homeHtml).toContain("coarse:min-h-11");
+
+    const footerSource = await Bun.file(
+      join(webRoot, "src/components/chrome/SiteFooter.astro")
+    ).text();
+    expect(footerSource).toContain("coarse:min-h-11");
+
+    const configHtml = await Bun.file(
+      join(dist, "docs/self-hosting/configuration/index.html")
+    ).text();
+    expect(configHtml).toMatch(
+      /<a\b[^>]*aria-label="Link to [^"]+"[^>]*coarse:min-h-11/
+    );
+  });
+
+  it("wraps Starlight primary navigation links in SocialIcons.astro", async () => {
+    const docsHtml = await Bun.file(
+      join(dist, "docs/self-hosting/stack/index.html")
+    ).text();
+    expect(docsHtml).toMatch(
+      /<nav\b[^>]*aria-label="Primary"[^>]*class="[^"]*\bflex-wrap\b/
+    );
+  });
+
+  it("hides .band__light--relight by default and shows it only under @variant fine", async () => {
+    const css = await Bun.file(join(webRoot, "src/styles/site.css")).text();
+    expect(css).toMatch(/\.band__light--relight\s*\{[^}]*display:\s*none;/);
+    expect(css).toMatch(
+      /@variant\s+fine\s*\{[\s\S]*?\.band__light--relight\s*\{[^}]*display:\s*block;/
+    );
+  });
 });
