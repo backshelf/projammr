@@ -47,9 +47,15 @@ export type CommentBackend = {
    * `viewerCan`.
    */
   viewerId?: string | null;
+  /**
+   * Namespace isolating cached audio comment threads by backend scope (e.g.
+   * authenticated project vs. token-scoped share link).
+   */
+  scopeKey?: string;
 };
 
 const projectComments: CommentBackend = {
+  scopeKey: "project",
   list: getCommentsForTarget,
   create: createComment,
   update: updateComment,

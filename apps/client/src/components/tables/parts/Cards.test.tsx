@@ -26,6 +26,7 @@ import {
   mock,
 } from "bun:test";
 import { useRef, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // The card list is the phone's presentation of the same rows: the root picks
 // it over the grid, and the `Cards` part builds the cards, sections, selection
@@ -277,6 +278,101 @@ describe("Cards", () => {
     await act(async () => {});
     expect(screen.queryByRole("list")).toBeNull();
     expect(screen.getByRole("grid")).toBeTruthy();
+  });
+
+  it("renders both desktop grid (hidden md:block) and mobile cards (md:hidden) in SSR HTML without phone:invisible or duplicate ids", () => {
+    const html = renderToStaticMarkup(
+      <TestDataTable
+        data={rowsOf(2)}
+        columns={columns}
+        persistStateInUrl={false}
+        peek={peek}
+        cards={{}}
+      />
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+
+    const desktopSlot = doc
+      .querySelector('[role="grid"]')
+      ?.closest(".hidden.md\\:block");
+    expect(desktopSlot).not.toBeNull();
+    expect(html).not.toContain("phone:invisible");
+
+    const mobileSlot = doc
+      .querySelector('[role="list"]')
+      ?.closest(".md\\:hidden");
+    expect(mobileSlot).not.toBeNull();
+    expect(mobileSlot?.textContent).toContain("Track 1");
+
+    const ids = Array.from(doc.querySelectorAll("[id]")).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("disconnects GridTable ResizeObserver when resizing from desktop to mobile and preserves selection across 768px", async () => {
+    let mobile = false;
+    const listeners = new Set<() => void>();
+    const disconnect = mock(() => {});
+    const observe = mock(() => {});
+
+    stubGlobal("innerWidth", 1024);
+    stubGlobal("matchMedia", () => ({
+      get matches() {
+        return mobile;
+      },
+      addEventListener: (_event: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_event: string, fn: () => void) =>
+        listeners.delete(fn),
+    }));
+    stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = observe;
+        disconnect = disconnect;
+        unobserve() {}
+      }
+    );
+
+    renderGrid(undefined, undefined, {
+      peek,
+      cards: {},
+      enableSelection: true,
+    });
+
+    // Desktop after hydration: GridTable mounted, CardList pruned.
+    expect(screen.getByRole("grid")).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(observe).toHaveBeenCalled();
+
+    // Select first row on desktop before resizing to mobile (index 0 is header Select all).
+    const rowCheckbox = screen.getAllByRole<HTMLInputElement>("checkbox")[1]!;
+    await act(async () => {
+      fireEvent.click(rowCheckbox);
+    });
+    expect(rowCheckbox.checked).toBe(true);
+
+    // Resize below 768px: GridTable unmounts (disconnects ResizeObserver), Cards mounts.
+    await act(async () => {
+      mobile = true;
+      stubGlobal("innerWidth", 390);
+      for (const listener of listeners) listener();
+    });
+
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(screen.getByRole("list")).toBeTruthy();
+    expect(disconnect).toHaveBeenCalled();
+
+    // Resize back above 768px: GridTable remounts with selection intact, Cards prunes.
+    await act(async () => {
+      mobile = false;
+      stubGlobal("innerWidth", 1024);
+      for (const listener of listeners) listener();
+    });
+
+    expect(screen.getByRole("grid")).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.getAllByRole<HTMLInputElement>("checkbox")[1]!.checked).toBe(
+      true
+    );
   });
 });
 
@@ -546,7 +642,7 @@ describe("Cards virtualised", () => {
     const reorderBtn = screen.getByRole("button", { name: "Reorder" });
     fireEvent.click(reorderBtn);
 
-    const handles = screen.getAllByRole("button", {
+    const handles = await screen.findAllByRole("button", {
       name: /^Drag to reorder /,
     });
     expect(handles).toHaveLength(2);
@@ -566,6 +662,59 @@ describe("Cards virtualised", () => {
     });
     await screen.findAllByRole("list");
     expect(screen.queryByRole("button", { name: "Reorder" })).toBeNull();
+  });
+
+  it("reorders cards with single-pointer Move up/down buttons, retains focus, and rolls back on failure", async () => {
+    let resolveMove!: (ok: boolean) => void;
+    const onMove = mock(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveMove = resolve;
+        })
+    );
+    await renderCards({
+      reorder: { onMove },
+      rowActions: { label: (row) => row.title },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Reorder" }));
+
+    const moveOneUp = screen.getByRole("button", { name: "Move One up" });
+    const moveOneDown = screen.getByRole("button", { name: "Move One down" });
+    const moveTwoUp = screen.getByRole("button", { name: "Move Two up" });
+    const moveTwoDown = screen.getByRole("button", { name: "Move Two down" });
+
+    expect(moveOneUp.hasAttribute("disabled")).toBe(true);
+    expect(moveOneDown.hasAttribute("disabled")).toBe(false);
+    expect(moveTwoUp.hasAttribute("disabled")).toBe(false);
+    expect(moveTwoDown.hasAttribute("disabled")).toBe(true);
+    expect(moveOneDown.className).toContain("size-11");
+
+    // Move "One" down to the last slot -> optimistic reorder, aria-disabled lock,
+    // and focus transfers to "Move One up" since "Move One down" is now disabled.
+    moveOneDown.focus();
+    fireEvent.click(moveOneDown);
+
+    expect(onMove).toHaveBeenCalledWith(10, 2);
+    expect(rowItems().map((item) => item.textContent)).toEqual([
+      "#1Two",
+      "#2One",
+    ]);
+    const nextMoveOneUp = screen.getByRole("button", { name: "Move One up" });
+    expect(nextMoveOneUp.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(nextMoveOneUp);
+
+    // Resolving false rolls back the optimistic order and clears the pending lock.
+    await act(async () => {
+      resolveMove(false);
+    });
+
+    expect(rowItems().map((item) => item.textContent)).toEqual(["One", "Two"]);
+    expect(
+      screen
+        .getByRole("button", { name: "Move One down" })
+        .getAttribute("aria-disabled")
+    ).toBeNull();
   });
 
   it("offers Move down, Set track #, Priority, Labels, and Artists in RowActionSheet", async () => {

@@ -62,7 +62,7 @@ export default async function Page() {
       {projects.length === 0 ? (
         <div
           className={
-            "grid min-h-0 flex-1 place-items-center overflow-y-auto bg-paper-sunk p-(--gutter)"
+            "grid min-h-0 flex-1 place-items-center overflow-y-auto bg-paper-sunk pt-(--gutter) pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--gutter)+max(env(safe-area-inset-bottom),var(--dock,0px))+var(--keyboard,0px))] pl-[calc(var(--gutter)+env(safe-area-inset-left))]"
           }
         >
           <div
@@ -73,18 +73,26 @@ export default async function Page() {
             <SquaresFilled className={"size-7 text-ink-faint"} />
             <div>
               <h1 className={"font-heading text-subtitle/[1.1] text-ink"}>
-                No project open
+                Start your first project
               </h1>
-              <p className={cn("max-w-[34ch] text-body text-ink-soft", "mt-2")}>
-                A project holds your collections, tracks and sessions.
+              <p className={cn("max-w-[38ch] text-body text-ink-soft", "mt-2")}>
+                Projects hold your synced Ableton Live sessions, audio versions,
+                and collections.
               </p>
             </div>
-            <Button asChild>
-              <AppLink href={NEW_PROJECT_HREF}>
-                <Plus />
-                Create a project
-              </AppLink>
-            </Button>
+            <div
+              className={"flex flex-wrap items-center justify-center gap-2.5"}
+            >
+              <Button asChild>
+                <AppLink href={NEW_PROJECT_HREF}>
+                  <Plus />
+                  Create a project
+                </AppLink>
+              </Button>
+              <Button variant="outline" asChild>
+                <AppLink href="/device">Connect dit</AppLink>
+              </Button>
+            </div>
           </div>
         </div>
       ) : (

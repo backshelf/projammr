@@ -38,6 +38,10 @@ export function unavailableCopy(lab: Pick<LabState, "reason">): string {
   return lab.reason ?? "The Lab could not start here";
 }
 
+/** Whether the Lab's unavailable state offers an inline Retry action. */
+export const canRetryLab = (lab: Pick<LabState, "phase" | "retryable">) =>
+  lab.phase === "unavailable" && lab.retryable;
+
 /** The speed figure beside its slider, e.g. "0.85×". */
 export const speedFigure = (speed: number) => `${speed.toFixed(2)}×`;
 

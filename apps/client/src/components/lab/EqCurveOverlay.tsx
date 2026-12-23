@@ -80,6 +80,8 @@ export function EqCurveOverlay({
   bands,
   onChangeBand,
   onCommitBand,
+  selectedIndex,
+  onSelectBand,
   disabled,
 }: {
   bands: EqBand[];
@@ -90,6 +92,9 @@ export function EqCurveOverlay({
   ) => void;
   /** Called on pointer release when no unapplied move remains to flush coalesced drag state. */
   onCommitBand?: () => void;
+  /** Handle kept selected across taps for coarse-pointer quick actions. */
+  selectedIndex?: number | null;
+  onSelectBand?: (index: number | null) => void;
   /** Draws the curve and handles without any way to move them. */
   disabled?: boolean;
 }) {
@@ -103,6 +108,7 @@ export function EqCurveOverlay({
     bands,
     onChangeBand,
     onCommitBand,
+    onSelectBand,
     disabled,
   });
 
@@ -113,6 +119,7 @@ export function EqCurveOverlay({
       const {
         bands: currentBands,
         onChangeBand: change,
+        onSelectBand: select,
         disabled: isDisabled,
       } = latestRef.current;
       if (isDisabled) return;
@@ -125,6 +132,7 @@ export function EqCurveOverlay({
       if (!band || band.kind === "off") return;
       e.preventDefault();
       setEngaged(index);
+      select?.(index);
       change(index, { q: stepQFromWheel(band.q, e.deltaY, e.shiftKey) });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -200,6 +208,7 @@ export function EqCurveOverlay({
     rectRef.current = overlayRef.current?.getBoundingClientRect() ?? null;
     dragRef.current = { index, qOrigin: null };
     setEngaged(index);
+    onSelectBand?.(index);
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
@@ -249,6 +258,7 @@ export function EqCurveOverlay({
       gainDb: Math.round(gainDb * 10) / 10,
     });
     setEngaged(free);
+    onSelectBand?.(free);
   }
 
   function resetBand(index: number) {
@@ -366,6 +376,7 @@ export function EqCurveOverlay({
         const pos = bandFraction(band);
         const placement = readoutPlacement(pos);
         const shown = engaged === index;
+        const selected = selectedIndex === index;
         return (
           <div
             // eslint-disable-next-line @eslint-react/no-array-index-key -- the index is the band's fixed slot (0..7), never reordered; a content key would remount the handle mid-drag as its frequency changed
@@ -380,12 +391,13 @@ export function EqCurveOverlay({
             aria-valuetext={bandReadout(band)}
             data-band-index={index}
             data-engaged={shown ? "" : undefined}
+            data-selected={selected ? "" : undefined}
             className={cn(
               "absolute grid size-4 -translate-x-1/2 -translate-y-1/2 touch-none place-items-center rounded-full",
               "border border-art bg-paper text-ink outline-hidden motion-press",
               disabled
                 ? "pointer-events-none opacity-50"
-                : "pointer-events-auto cursor-grab focus-visible:ring-2 focus-visible:ring-art/40 active:cursor-grabbing data-engaged:bg-art data-engaged:text-paper",
+                : "pointer-events-auto cursor-grab focus-visible:ring-2 focus-visible:ring-art/40 active:cursor-grabbing data-engaged:bg-art data-engaged:text-paper coarse:data-selected:bg-art coarse:data-selected:text-paper",
               // A coarse pointer gets a 44px target without the mark itself
               // growing, the same halo technique `IconButton` uses.
               "coarse:after:absolute coarse:after:-inset-3.5 coarse:after:content-['']"
@@ -406,7 +418,14 @@ export function EqCurveOverlay({
                   }
             }
             onKeyDown={disabled ? undefined : (e) => onKeyDown(index, e)}
-            onFocus={disabled ? undefined : () => setEngaged(index)}
+            onFocus={
+              disabled
+                ? undefined
+                : () => {
+                    setEngaged(index);
+                    onSelectBand?.(index);
+                  }
+            }
             onBlur={
               disabled
                 ? undefined

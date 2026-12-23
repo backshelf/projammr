@@ -109,10 +109,11 @@ export function PaletteAliasesControl({
   return (
     <div
       id={id}
+      data-wide-control=""
       role="group"
       aria-labelledby={labelIdOf(id)}
       aria-describedby={describedByOf(id)}
-      className="flex w-80 flex-col gap-1.5"
+      className="flex w-full max-w-80 flex-col gap-1.5"
     >
       {Object.entries(aliases).map(([each, target]) => (
         <span key={each} className="flex items-center gap-1.5">

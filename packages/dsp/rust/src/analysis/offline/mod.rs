@@ -15,6 +15,7 @@ mod onsets;
 mod pitch_track;
 mod sections;
 mod spectrogram;
+mod stft;
 mod tempo;
 
 use curves::Measures;

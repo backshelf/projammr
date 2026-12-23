@@ -1,5 +1,11 @@
 "use client";
 
+import { LAB_VIEW_SCOPE } from "@/components/commands/lab";
+import {
+  useCommandScope,
+  useCommands,
+  useInCommandRegistry,
+} from "@/components/commands/provider";
 import { Auditions } from "@/components/lab/Auditions";
 import { Bounce } from "@/components/lab/Bounce";
 import { MatchEq } from "@/components/lab/MatchEq";
@@ -18,10 +24,11 @@ import type { TrackAudioWithAsset } from "@workspace/api/api";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
 import { TogglePill } from "@workspace/ui/components/toggle-pill";
-import { isTypingTarget } from "@workspace/ui/lib/keymap";
+import { useIsApplePlatform } from "@workspace/ui/hooks/use-apple-platform";
+import { formatAriaKeyShortcuts, formatCombo } from "@workspace/ui/lib/keymap";
 import { SECTION_TITLE } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 /** A section head in the rail's caption shape, over a hairline that separates
  *  it from whatever came before — the Lab's own version of `SectionHead` for
@@ -41,6 +48,56 @@ function LabSection({
   );
 }
 
+function RegistryBypassToggle({
+  bypass,
+  onPressedChange,
+}: {
+  bypass: boolean;
+  onPressedChange: (pressed: boolean) => void;
+}) {
+  const commands = useCommands();
+  const apple = useIsApplePlatform();
+  const keys =
+    commands.find((command) => command.id === "toggle-lab-bypass")?.keys ?? [];
+  const primary = keys[0];
+  const ariaKeyShortcuts = formatAriaKeyShortcuts(keys, apple);
+
+  return (
+    <TogglePill
+      pressed={bypass}
+      onPressedChange={onPressedChange}
+      aria-keyshortcuts={ariaKeyShortcuts}
+    >
+      <span>Bypass</span>
+      {primary !== undefined && (
+        <Kbd variant="bare" className="text-current opacity-65">
+          {formatCombo(primary, apple)}
+        </Kbd>
+      )}
+    </TogglePill>
+  );
+}
+
+function BypassToggle({
+  bypass,
+  onPressedChange,
+}: {
+  bypass: boolean;
+  onPressedChange: (pressed: boolean) => void;
+}) {
+  const inRegistry = useInCommandRegistry();
+  if (inRegistry) {
+    return (
+      <RegistryBypassToggle bypass={bypass} onPressedChange={onPressedChange} />
+    );
+  }
+  return (
+    <TogglePill pressed={bypass} onPressedChange={onPressedChange}>
+      <span>Bypass</span>
+    </TogglePill>
+  );
+}
+
 /**
  * The Lab's header bar: owns the Bypass toggle, Reset all button, and the `b`
  * shortcut so `LabView` and its seven sections never re-render when bypass or
@@ -51,39 +108,12 @@ function LabHeader() {
   const dirty = useLabDirty();
   const { setLabBypass, resetLab } = usePlayerActions();
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey
-      ) {
-        return;
-      }
-      if (isTypingTarget(event.target)) return;
-      if (event.key === "b" || event.key === "B") {
-        event.preventDefault();
-        setLabBypass(!bypass);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [bypass, setLabBypass]);
-
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule pb-2.5">
-      <TogglePill
-        pressed={bypass}
+      <BypassToggle
+        bypass={bypass}
         onPressedChange={(pressed) => setLabBypass(pressed)}
-        aria-keyshortcuts="b"
-      >
-        <span>Bypass</span>
-        <Kbd variant="bare" className="text-current opacity-65">
-          b
-        </Kbd>
-      </TogglePill>
+      />
       <Button
         variant="ghost"
         size="xs"
@@ -125,6 +155,12 @@ export function LabView({
   audios: TrackAudioWithAsset[] | null;
 }) {
   const compare = useCompare();
+
+  useCommandScope(
+    LAB_VIEW_SCOPE,
+    undefined,
+    Boolean(current && !compare?.unmatched)
+  );
 
   if (!current) {
     return <p className="shrink-0 text-lead text-ink-soft">Nothing playing</p>;

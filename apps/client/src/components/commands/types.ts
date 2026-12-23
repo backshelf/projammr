@@ -97,6 +97,7 @@ type CommandGroup =
   | "New"
   | "Help"
   | "Table"
+  | "Board"
   | "Notebook"
   | "Lab"
   | "Track";

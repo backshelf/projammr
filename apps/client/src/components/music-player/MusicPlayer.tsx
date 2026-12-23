@@ -32,6 +32,7 @@ import { HeightReveal } from "@workspace/ui/components/height-reveal";
 import { IconButton } from "@workspace/ui/components/icon-button";
 import { Logo } from "@workspace/ui/components/logo";
 import { useSidebar } from "@workspace/ui/components/sidebar";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { SURFACE, m } from "@workspace/ui/lib/motion";
 import { LABEL } from "@workspace/ui/lib/shell";
@@ -277,6 +278,7 @@ export const MusicPlayer = ({
 }: {
   placement?: MusicPlayerPlacement;
 } = {}) => {
+  const hydrated = useHydrated();
   const isMobile = useIsMobile();
   const current = useCurrentTrack();
   const art = useCurrentArt();
@@ -292,7 +294,7 @@ export const MusicPlayer = ({
     setRetained({ track: current, art });
   }
 
-  if (isMobile) return null;
+  if (hydrated && isMobile) return null;
 
   if (placement === "sidebar") {
     const collapsed = state === "collapsed";

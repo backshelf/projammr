@@ -8,6 +8,7 @@ import {
   sessionCommitSchema,
   stateRefSchema,
 } from "../db/queries/commits.js";
+import { booleanQueryParam } from "../db/queries/pagination.js";
 import { commitsQuerySchema } from "../hub/queries.js";
 import { describer, idParam, respond, validator } from "../lib/http.js";
 import {
@@ -21,6 +22,17 @@ const { describe } = describer("Repos");
 
 const sessionBranchesSchema = z.array(sessionBranchSchema);
 const sessionCommitsSchema = z.array(sessionCommitSchema);
+
+const sessionCommitsQuerySchema = commitsQuerySchema.extend({
+  /** Include full `saves.meta` JSONB blobs on covered saves; omitted by default. */
+  includeMeta: booleanQueryParam,
+});
+
+const summaryDiffQuerySchema = z.object({
+  /** `save:<id>` or `commit:<id>`: omit to compare `to` as the first save seen. */
+  from: stateRefSchema.optional(),
+  to: stateRefSchema,
+});
 
 const diffQuerySchema = z.object({
   /** `save:<id>` or `commit:<id>`: a commit stands for the save it names. */
@@ -65,15 +77,16 @@ export function sessionHistoryRoutes(): Hono<AuthedEnv> {
       404
     ),
     idParam(),
-    validator("query", commitsQuerySchema),
+    validator("query", sessionCommitsQuerySchema),
     async (c) => {
-      const { limit, branch, before } = c.req.valid("query");
+      const { limit, branch, before, includeMeta } = c.req.valid("query");
       return respond(
         c,
         sessionCommitsSchema,
         await getSessionCommits(c.req.valid("param").id, limit, {
           branch,
           before,
+          includeMeta: includeMeta ?? false,
         })
       );
     }
@@ -93,7 +106,7 @@ export function sessionHistoryRoutes(): Hono<AuthedEnv> {
       409
     ),
     idParam(),
-    validator("query", diffQuerySchema),
+    validator("query", summaryDiffQuerySchema),
     async (c) => {
       const { from, to } = c.req.valid("query");
       return respond(

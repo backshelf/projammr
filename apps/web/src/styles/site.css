@@ -166,10 +166,15 @@ html {
    by whatever the reader is pointing at. It needs a pointer that hovers, and
    it only changes what is already there, so a touchscreen misses nothing. */
 .band__light--relight {
+  display: none;
   opacity: 0;
 }
 
 @variant fine {
+  .band__light--relight {
+    display: block;
+  }
+
   .band-relight:hover > .band__light--relight {
     opacity: 1;
   }
