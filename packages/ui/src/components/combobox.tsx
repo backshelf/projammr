@@ -52,29 +52,44 @@ function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
 function ComboboxTrigger({
   className,
   children,
+  "aria-label": ariaLabel,
   ...props
 }: ComboboxPrimitive.Trigger.Props) {
+  const defaultLabel =
+    ariaLabel ??
+    (props["aria-labelledby"] || children ? undefined : "Toggle options");
   return (
     <ComboboxPrimitive.Trigger
       data-slot="combobox-trigger"
+      aria-label={defaultLabel}
       className={cn("[&_svg:not([class*='size-'])]:size-3.5", className)}
       {...props}
     >
       {children}
-      <ChevronDown className="pointer-events-none size-3.5 text-muted-foreground" />
+      <ChevronDown
+        aria-hidden="true"
+        className="pointer-events-none size-3.5 text-muted-foreground"
+      />
     </ComboboxPrimitive.Trigger>
   );
 }
 
-function ComboboxClear({ className, ...props }: ComboboxPrimitive.Clear.Props) {
+function ComboboxClear({
+  className,
+  "aria-label": ariaLabel,
+  ...props
+}: ComboboxPrimitive.Clear.Props) {
+  const defaultLabel =
+    ariaLabel ?? (props["aria-labelledby"] ? undefined : "Clear selection");
   return (
     <ComboboxPrimitive.Clear
       data-slot="combobox-clear"
+      aria-label={defaultLabel}
       render={<InputGroupButton variant="ghost" size="icon-xs" />}
       className={cn(className)}
       {...props}
     >
-      <X className="pointer-events-none" />
+      <X aria-hidden="true" className="pointer-events-none" />
     </ComboboxPrimitive.Clear>
   );
 }
@@ -283,10 +298,17 @@ function ComboboxChip({
   className,
   children,
   showRemove = true,
+  removeLabel,
   ...props
 }: ComboboxPrimitive.Chip.Props & {
   showRemove?: boolean;
+  removeLabel?: string;
 }) {
+  const defaultRemoveLabel =
+    removeLabel ??
+    (typeof children === "string" && children.trim()
+      ? `Remove ${children.trim()}`
+      : "Remove item");
   return (
     <ComboboxPrimitive.Chip
       data-slot="combobox-chip"
@@ -302,8 +324,9 @@ function ComboboxChip({
           render={<Button variant="ghost" size="icon-xs" />}
           className="-ml-1 opacity-50 hover:opacity-100"
           data-slot="combobox-chip-remove"
+          aria-label={defaultRemoveLabel}
         >
-          <X className="pointer-events-none" />
+          <X aria-hidden="true" className="pointer-events-none" />
         </ComboboxPrimitive.ChipRemove>
       )}
     </ComboboxPrimitive.Chip>

@@ -237,7 +237,7 @@ function CommentItem({
                 onClick={() => onSeek(positionMs)}
                 title="Jump to this point"
               >
-                <Clock />
+                <Clock aria-hidden="true" />
                 {formatTimecode(positionMs)}
               </Stamp>
             )}
@@ -257,6 +257,7 @@ function CommentItem({
           {editing ? (
             <div className="flex flex-col gap-2">
               <ComposeInput
+                aria-label={isReply ? "Edit reply" : "Edit comment"}
                 className="rounded-md border border-rule px-2 py-1"
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
@@ -316,6 +317,7 @@ function CommentItem({
                 <Compose {...replyKey.focusProps}>
                   <ComposeField>
                     <ComposeInput
+                      aria-label="Write a reply"
                       onKeyDown={replyKey.onKeyDown}
                       value={replyContent}
                       onChange={(e) => setReplyContent(e.target.value)}

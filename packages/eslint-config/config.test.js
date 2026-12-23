@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import js from "@eslint/js";
+import { ESLint } from "eslint";
 import eslintConfigPrettier from "eslint-config-prettier";
 import { config as baseConfig } from "./base.js";
 import { nextJsConfig } from "./next.js";
@@ -13,6 +14,52 @@ describe("eslint-config presets", () => {
         (entry) => entry === js.configs.recommended
       ).length;
       expect(jsRecCount).toBe(1);
+    }
+  });
+
+  it("includes jsx-a11y rules in React presets and flags ARIA and label violations", async () => {
+    for (const preset of [nextJsConfig, reactInternalConfig]) {
+      const eslint = new ESLint({
+        overrideConfigFile: true,
+        overrideConfig: preset,
+      });
+
+      const lint = async (jsx) => {
+        const [result] = await eslint.lintText(
+          `export function Sample() { return (${jsx}); }\n`,
+          { filePath: "Sample.tsx" }
+        );
+        return result.messages.map((message) => message.ruleId);
+      };
+
+      expect(await lint(`<div role="not-a-role" />`)).toContain(
+        "jsx-a11y/aria-role"
+      );
+      expect(await lint(`<button aria-notreal="true">Go</button>`)).toContain(
+        "jsx-a11y/aria-props"
+      );
+      expect(await lint(`<button aria-checked="true">Go</button>`)).toContain(
+        "jsx-a11y/role-supports-aria-props"
+      );
+      expect(
+        await lint(
+          `<div><button type="button" role="menuitemcheckbox" aria-checked={true}>Lyrics</button></div>`
+        )
+      ).toContain("jsx-a11y-extra/aria-required-parent");
+      expect(await lint(`<button type="button"><svg /></button>`)).toContain(
+        "jsx-a11y/control-has-associated-label"
+      );
+
+      expect(
+        await lint(
+          `<div role="menu"><button type="button" role="menuitemcheckbox" aria-checked={true}>Lyrics</button></div>`
+        )
+      ).toEqual([]);
+      expect(
+        await lint(
+          `<button type="button" aria-label="Close"><svg aria-hidden="true" /></button>`
+        )
+      ).toEqual([]);
     }
   });
 });

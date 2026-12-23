@@ -129,4 +129,9 @@ describe("NoteList keys", () => {
     fireEvent.keyDown(filter, { key: "j" });
     expect(push).not.toHaveBeenCalled();
   });
+
+  it("exposes a programmatic label on the filter input", () => {
+    renderList();
+    expect(screen.getByRole("textbox", { name: "Filter notes" })).toBeTruthy();
+  });
 });

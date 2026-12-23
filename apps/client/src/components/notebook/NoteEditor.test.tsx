@@ -156,13 +156,40 @@ describe("NoteEditor keys", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
     expect(
-      screen.getByRole("menuitemcheckbox", { name: "Lyrics mode" })
+      screen.getByRole("button", { name: "Lyrics mode", pressed: false })
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Pin" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Link to track" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("exposes aria-pressed=true on the mobile Lyrics mode button when lyrics mode is active", () => {
+    mobile = true;
+    render(
+      <CommandRegistry
+        commands={NOTEBOOK_COMMANDS}
+        context={{} as unknown as ActionContext}
+      >
+        <NoteEditor
+          surface="notebook"
+          note={{ ...detail(), lyricsMode: true }}
+          layout={({ menu, editor }) => (
+            <div>
+              {menu}
+              {editor}
+            </div>
+          )}
+        />
+      </CommandRegistry>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Note actions" }));
+    expect(
+      screen.getByRole("button", { name: "Lyrics mode", pressed: true })
+    ).toBeTruthy();
   });
 
   it("shows a Retry button on save error, guards beforeunload, and skips unmount save after delete", async () => {

@@ -121,6 +121,7 @@ export function NoteList() {
         <>
           <Input
             ref={filterRef}
+            aria-label={"Filter notes"}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={"Filter notes…"}

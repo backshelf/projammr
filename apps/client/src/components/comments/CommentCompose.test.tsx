@@ -69,4 +69,56 @@ describe("CommentCompose double-submit guard", () => {
 
     expect(onPosted).toHaveBeenCalledTimes(1);
   });
+
+  it("exposes programmatic label on textarea and aria-pressed on the playhead-pin toggle", () => {
+    const backend = {
+      viewerId: "u1",
+      canReply: true,
+      create: mock(async () => ({ id: 1 })),
+      update: mock(async () => ({})),
+      remove: mock(async () => ({ deleted: true })),
+    } as unknown as CommentBackend;
+
+    const { rerender } = render(
+      <CommentBackendProvider backend={backend}>
+        <CommentCompose
+          entityType="track_audio"
+          entityId={7}
+          positionMs={null}
+          onTogglePinned={mock()}
+        />
+      </CommentBackendProvider>
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Write a comment" })
+    ).toBeTruthy();
+
+    const unpinnedButton = screen.getByRole("button", {
+      name: "General comment",
+      pressed: false,
+    });
+    expect(
+      unpinnedButton.querySelector("svg")?.getAttribute("aria-hidden")
+    ).toBe("true");
+
+    rerender(
+      <CommentBackendProvider backend={backend}>
+        <CommentCompose
+          entityType="track_audio"
+          entityId={7}
+          positionMs={12_000}
+          onTogglePinned={mock()}
+        />
+      </CommentBackendProvider>
+    );
+
+    const pinnedButton = screen.getByRole("button", {
+      name: /At 0:12/,
+      pressed: true,
+    });
+    expect(pinnedButton.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+      "true"
+    );
+  });
 });

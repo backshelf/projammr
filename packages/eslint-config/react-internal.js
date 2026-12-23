@@ -2,7 +2,7 @@ import eslintConfigPrettier from "eslint-config-prettier";
 import globals from "globals";
 
 import { config as baseConfig } from "./base.js";
-import { reactConfig } from "./react.js";
+import { jsxA11yConfig, reactConfig } from "./react.js";
 import { reactHooksConfig } from "./react-hooks.js";
 
 /**
@@ -12,6 +12,7 @@ import { reactHooksConfig } from "./react-hooks.js";
 export const config = [
   ...baseConfig,
   reactConfig,
+  jsxA11yConfig,
   {
     languageOptions: {
       globals: {
