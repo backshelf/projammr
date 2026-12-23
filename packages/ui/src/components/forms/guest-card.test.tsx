@@ -99,4 +99,32 @@ describe("GuestForm and auth form error handling", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText("Register network error")).not.toBeNull();
   });
+
+  it("sets standard HTML autoComplete tokens across LoginForm, RegisterForm, and GuestForm", () => {
+    render(<LoginForm />);
+    expect(screen.getByLabelText("Email").getAttribute("autocomplete")).toBe(
+      "email"
+    );
+    expect(screen.getByLabelText("Password").getAttribute("autocomplete")).toBe(
+      "current-password"
+    );
+    cleanup();
+
+    render(<RegisterForm />);
+    expect(screen.getByLabelText("Name").getAttribute("autocomplete")).toBe(
+      "name"
+    );
+    expect(screen.getByLabelText("Email").getAttribute("autocomplete")).toBe(
+      "email"
+    );
+    expect(screen.getByLabelText("Password").getAttribute("autocomplete")).toBe(
+      "new-password"
+    );
+    cleanup();
+
+    render(<GuestForm />);
+    expect(
+      screen.getByLabelText("Your name").getAttribute("autocomplete")
+    ).toBe("name");
+  });
 });

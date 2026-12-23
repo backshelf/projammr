@@ -98,6 +98,7 @@ export const GuestForm = ({
             name={"displayName"}
             type={"input"}
             inputType={"text"}
+            autoComplete={"name"}
             placeholder={"Jane Doe"}
             label={"Your name"}
           />
