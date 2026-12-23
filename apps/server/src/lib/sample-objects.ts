@@ -3,6 +3,7 @@ import { inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { objects } from "../db/schema/objects.js";
 import { chunk } from "./chunk.js";
+import { OBJECT_READ_CONCURRENCY, prefetchStream } from "./concurrency.js";
 import { storedBody } from "./object-body.js";
 import { objectKey, storedFileExists } from "./storage.js";
 import { runWithConcurrency } from "./storage/types.js";
@@ -22,19 +23,22 @@ export async function withChunks(hashes: string[]): Promise<string[]> {
       .select({ hash: objects.hash, kind: objects.kind })
       .from(objects)
       .where(inArray(objects.hash, batch));
-    for (const row of rows) {
-      if (row.kind !== ObjectKind.Chunked) continue;
-      try {
-        dit ??= loadDit();
-        for (const id of dit.decodeChunked(
-          await storedBody(row.hash, row.kind)
-        )) {
-          all.add(id);
+    const chunkedRows = rows.filter((row) => row.kind === ObjectKind.Chunked);
+    await runWithConcurrency(
+      chunkedRows,
+      OBJECT_READ_CONCURRENCY,
+      async (row) => {
+        try {
+          const body = await storedBody(row.hash, row.kind);
+          dit ??= loadDit();
+          for (const id of dit.decodeChunked(body)) {
+            all.add(id);
+          }
+        } catch {
+          // The unreadable file is reported when a download reads it.
         }
-      } catch {
-        // The unreadable file is reported when a download reads it.
       }
-    }
+    );
   }
   return [...all];
 }
@@ -63,7 +67,7 @@ export async function sampleLeaves(
  */
 export async function leavesPresent(leaves: string[]): Promise<boolean> {
   let present = true;
-  await runWithConcurrency(leaves, 16, async (leaf) => {
+  await runWithConcurrency(leaves, OBJECT_READ_CONCURRENCY, async (leaf) => {
     if (!present) return;
     if (!(await storedFileExists(objectKey(leaf)))) {
       present = false;
@@ -73,11 +77,14 @@ export async function leavesPresent(leaves: string[]): Promise<boolean> {
 }
 
 /**
- * A sample's bytes, one leaf at a time. A leaf that has vanished or fails to
- * decode since the check throws, which ends the response it is part of.
+ * A sample's bytes, prefetched with a bounded sliding window and yielded in
+ * exact leaf order. A leaf that has vanished or fails to decode since the check
+ * throws, which ends the response it is part of.
  */
 export async function* sampleBytes(
   leaves: string[]
 ): AsyncGenerator<Uint8Array> {
-  for (const leaf of leaves) yield await storedBody(leaf, ObjectKind.Blob);
+  yield* prefetchStream(leaves, OBJECT_READ_CONCURRENCY, (leaf) =>
+    storedBody(leaf, ObjectKind.Blob)
+  );
 }
