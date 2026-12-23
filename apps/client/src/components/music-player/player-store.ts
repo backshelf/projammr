@@ -1,5 +1,9 @@
 import { clampEqBandPatch } from "@/components/lab/eq-bands";
 import {
+  DEFAULT_FRAME_MS,
+  startFrameLoop,
+} from "@/components/music-player/frame-loop";
+import {
   type AudioEngine,
   type AudioEngineEvents,
   type CompareStatus,
@@ -104,6 +108,8 @@ export type CompareState = {
   phase: CompareStatus["phase"];
   /** Why the comparison is unavailable, written for the listener. */
   reason: string | null;
+  /** Whether retrying the comparison may succeed (e.g. a transient download error). */
+  retryable: boolean;
   /**
    * The pair's diff, per second of the A side: its change map and summary
    * for the change strip, and the offset B plays at. Null while it loads, and
@@ -120,6 +126,8 @@ export type LabState = {
   fraction: number;
   /** Why the Lab is unavailable, written for the listener. */
   reason: string | null;
+  /** Whether retrying the Lab may succeed (e.g. a transient download error). */
+  retryable: boolean;
   source: LabSource;
   /** The listener keeps the Lab engaged with everything at its default. */
   pinned: boolean;
@@ -247,6 +255,10 @@ export type PlayerActions = {
    * reload settles does nothing.
    */
   retry: () => void;
+  /** Retries preparing the Lab after a retryable failure, preserving all DSP settings. */
+  retryLab: () => void;
+  /** Retries preparing an A/B comparison after a retryable failure. */
+  retryCompare: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   setVolume: (volume: number) => void;
@@ -375,6 +387,7 @@ function snapshotFrom(initial: PlayerInitial): PlayerSnapshot {
       phase: "off",
       fraction: 0,
       reason: null,
+      retryable: false,
       source: "original",
       pinned: false,
       bypass: false,
@@ -656,54 +669,21 @@ export function createPlayerStore({
     progressListeners.forEach((listener) => listener(seconds));
   }
 
-  let frame = 0;
-  let visibilityCleanup: (() => void) | null = null;
+  let stopLoop: (() => void) | null = null;
 
   function stopProgressLoop() {
-    visibilityCleanup?.();
-    visibilityCleanup = null;
-    if (!frame) return;
-    cancelAnimationFrame(frame);
-    frame = 0;
+    stopLoop?.();
+    stopLoop = null;
   }
 
-  // Capping playhead DOM writes to ~30 fps keeps scrubbers and clocks smooth
-  // across 60–120 Hz displays while cutting per-frame DOM work 2–4x.
-  const PROGRESS_FRAME_MS = 33;
-
   function startProgressLoop() {
-    if (frame || visibilityCleanup) return;
-    let lastEmit = -Infinity;
-    const tick = (now: number) => {
-      frame = 0;
-      if (document.hidden) return;
-      if (now - lastEmit >= PROGRESS_FRAME_MS) {
-        lastEmit = now;
+    if (stopLoop) return;
+    stopLoop = startFrameLoop(
+      () => {
         emitProgress(engine.time);
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    const schedule = () => {
-      if (!document.hidden && !frame) {
-        frame = requestAnimationFrame(tick);
-      }
-    };
-    const onVisibility = () => {
-      if (document.hidden) {
-        if (frame) {
-          cancelAnimationFrame(frame);
-          frame = 0;
-        }
-      } else {
-        schedule();
-      }
-    };
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", onVisibility);
-      visibilityCleanup = () =>
-        document.removeEventListener("visibilitychange", onVisibility);
-    }
-    schedule();
+      },
+      { minFrameMs: DEFAULT_FRAME_MS }
+    );
   }
 
   const engine: AudioEngine =
@@ -765,7 +745,18 @@ export function createPlayerStore({
             if (!compare) return;
             if (status.phase === "preparing") {
               const fraction = Math.round(status.fraction * 100) / 100;
-              if (fraction === compareProgress) return;
+              const wasUnavailable = compare.phase === "unavailable";
+              if (!wasUnavailable && fraction === compareProgress) return;
+              if (wasUnavailable) {
+                compare = {
+                  ...compare,
+                  phase: "preparing",
+                  reason: null,
+                  retryable: false,
+                };
+                comparePending = { ...comparePending, engine: true };
+                syncLab();
+              }
               compareProgress = fraction;
               publish();
               return;
@@ -775,6 +766,7 @@ export function createPlayerStore({
                 ...compare,
                 phase: "unavailable",
                 reason: status.reason,
+                retryable: status.retryable,
               };
               syncLab();
               publish();
@@ -795,12 +787,15 @@ export function createPlayerStore({
               phase: status.phase,
               fraction,
               reason: status.phase === "unavailable" ? status.reason : null,
+              retryable:
+                status.phase === "unavailable" ? status.retryable : false,
               source: "source" in status ? status.source : lab.source,
             };
             if (
               next.phase === lab.phase &&
               next.fraction === lab.fraction &&
               next.reason === lab.reason &&
+              next.retryable === lab.retryable &&
               next.source === lab.source
             ) {
               return;
@@ -1213,6 +1208,20 @@ export function createPlayerStore({
       loadedSrc = null;
       loadCurrent({ autoplay: true });
     },
+    retryLab() {
+      if (lab.phase !== "unavailable" || !lab.retryable) return;
+      if (compare?.phase === "unavailable" && compare.retryable) {
+        actions.startCompare(compare.b);
+        return;
+      }
+      engine.lab.retry();
+    },
+    retryCompare() {
+      if (!compare || compare.phase !== "unavailable" || !compare.retryable) {
+        return;
+      }
+      actions.startCompare(compare.b);
+    },
     togglePlay() {
       if (queue.pos < 0) return;
       if (isPlaying) engine.pause();
@@ -1294,6 +1303,7 @@ export function createPlayerStore({
         unmatched,
         phase: "preparing",
         reason: null,
+        retryable: false,
         diff: null,
       };
       compare = started;

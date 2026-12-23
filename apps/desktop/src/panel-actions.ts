@@ -5,16 +5,14 @@ import type { Nav, Screen } from "./screen";
 
 export type SettingsTab = "general" | "bounces" | "live" | "ai";
 
-const BackfillContext = createContext<BackfillStanding | null>(null);
-export const BackfillProvider = BackfillContext.Provider;
+export const BackfillContext = createContext<BackfillStanding | null>(null);
 
 export function useBackfillStanding(): BackfillStanding | null {
   return use(BackfillContext);
 }
 
 const NO_UPDATE: UpdateState = { state: "none" };
-const UpdateContext = createContext<UpdateState>(NO_UPDATE);
-export const UpdateProvider = UpdateContext.Provider;
+export const UpdateContext = createContext<UpdateState>(NO_UPDATE);
 
 export function useUpdateState(): UpdateState {
   return use(UpdateContext);
@@ -32,13 +30,11 @@ export type PanelActions = {
   report: (line: string | null) => void;
 };
 
-const PanelActionsContext = createContext<PanelActions | null>(null);
-
-export const PanelActionsProvider = PanelActionsContext.Provider;
+export const PanelActionsContext = createContext<PanelActions | null>(null);
 
 export function usePanelActions(): PanelActions {
   const actions = use(PanelActionsContext);
-  if (!actions) throw new Error("PanelActionsProvider is missing.");
+  if (!actions) throw new Error("PanelActionsContext is missing.");
   return actions;
 }
 

@@ -59,6 +59,7 @@ export function TrackCommentsSection({
     composePosition,
     capturePosition,
     togglePinned: handleTogglePinned,
+    pinNow,
   } = usePinnedPlayhead(selectedId, isLoaded);
 
   const playable = useMemo(
@@ -176,6 +177,7 @@ export function TrackCommentsSection({
               positionMs={pinned ? composePosition : null}
               onTogglePinned={isLoaded ? handleTogglePinned : undefined}
               onComposeStart={isLoaded && pinned ? capturePosition : undefined}
+              onStampNow={isLoaded ? pinNow : undefined}
               onPosted={reloadComments}
             />
           </TabsContent>
