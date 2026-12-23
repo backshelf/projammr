@@ -5,7 +5,6 @@ import {
   primaryKey,
   unique,
 } from "drizzle-orm/pg-core";
-import { createSelectSchema } from "drizzle-orm/zod";
 import { assets } from "./assets.js";
 import { baseSchema, baseTimestamps } from "./base.js";
 import { collections } from "./collections.js";
@@ -54,8 +53,6 @@ export const trackAttachments = pgTable(
     index("track_attachments_asset").on(t.assetId),
   ]
 );
-
-export const trackAttachmentSchema = createSelectSchema(trackAttachments);
 
 export const collectionAttachments = pgTable(
   "collection_attachments",

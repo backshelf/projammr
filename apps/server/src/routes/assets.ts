@@ -53,7 +53,11 @@ import {
   requireUploadedFile,
   streamMultipartUpload,
 } from "../lib/multipart-stream.js";
-import { removeStoredFile, storeUpload } from "../lib/storage.js";
+import {
+  removeStoredFile,
+  removeStoredFiles,
+  storeUpload,
+} from "../lib/storage.js";
 import { gatedProject } from "../middleware/authorize-project.js";
 
 const { describe, describeRaw, route } = describer("Assets");
@@ -275,7 +279,7 @@ app.post(
     );
 
     // Unlinked after the commit, for the reason `DELETE /bulk` gives.
-    for (const key of storedKeys) await removeStoredFile(key);
+    await removeStoredFiles(storedKeys);
 
     return respond(c, bulkDeletedSchema, { deleted });
   }
@@ -304,7 +308,7 @@ app.delete(
     // failed unlink leaves orphans the static handler already refuses to
     // serve, whereas rolling the delete back over them would resurrect files
     // the caller was told were gone.
-    for (const key of storedKeys) await removeStoredFile(key);
+    await removeStoredFiles(storedKeys);
 
     return respond(c, bulkDeletedSchema, { deleted });
   }
@@ -342,8 +346,7 @@ app.delete(
     // The row goes first and the bytes second: a failed unlink leaves an
     // orphan the static handler already refuses to serve, whereas rolling the
     // delete back over it would resurrect the asset.
-    await removeStoredFile(result.assetPath);
-    for (const key of spectrogramKeys) await removeStoredFile(key);
+    await removeStoredFiles([result.assetPath, ...spectrogramKeys]);
 
     return c.body(null, 204);
   }

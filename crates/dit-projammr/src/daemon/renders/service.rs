@@ -249,15 +249,20 @@ pub trait RenderControl: Send + Sync {
 pub struct Control {
     ledger_path: PathBuf,
     events: Sender<ProjammrEvent>,
-    uploads: Sender<u64>,
+    uploads: Sender<UploadJob>,
     exclusions: Arc<RwLock<Exclusions>>,
     home: PathBuf,
     fswatch: Arc<Fswatch>,
-    /// Where the watcher's events go: the engine's forwarder.
-    fs_events: Mutex<Sender<FsEvent>>,
+    /// Where the watcher's events go: the engine's forwarder, cleared on shutdown.
+    fs_events: Mutex<Option<Sender<FsEvent>>>,
     inputs: Mutex<Sender<Input>>,
     rejections: Sender<RejectionJob>,
     subscriptions: Mutex<Vec<Subscription>>,
+}
+
+enum UploadJob {
+    Upload(u64),
+    Stop,
 }
 
 enum RejectionJob {
@@ -285,7 +290,7 @@ impl RenderControl for Control {
         let proposal = driver::request_accept(&self.ledger_path, id, set_session)?;
         let card = self.say(&proposal);
         self.uploads
-            .send(id)
+            .send(UploadJob::Upload(id))
             .map_err(|_| "The render engine has stopped.".to_string())?;
         Ok(card)
     }
@@ -334,7 +339,8 @@ impl RenderControl for Control {
             .fs_events
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
+            .clone()
+            .ok_or_else(|| "The render engine has stopped.".to_string())?;
         // Gate the fresh subscriptions off until the previous batch is dropped so events
         // are never delivered by both batches, while a watch error leaves the old scope intact.
         let active = Arc::new(AtomicBool::new(false));
@@ -414,6 +420,7 @@ struct UploadGate {
 pub struct Service {
     control: Arc<Control>,
     inputs: Sender<Input>,
+    uploads: Sender<UploadJob>,
     rejections: Sender<RejectionJob>,
     remote: SharedRemote,
     stop: Arc<AtomicBool>,
@@ -453,7 +460,7 @@ impl Service {
         let (fs_tx, fs_rx) = mpsc::channel::<FsEvent>();
         let stop = Arc::new(AtomicBool::new(false));
         let (inputs, input_rx) = mpsc::channel::<Input>();
-        let (uploads, upload_rx) = mpsc::channel::<u64>();
+        let (uploads, upload_rx) = mpsc::channel::<UploadJob>();
         let (rejections_tx, rejections_rx) = mpsc::channel::<RejectionJob>();
         let upload_gate = Arc::new(Mutex::new(UploadGate::default()));
         let control = Arc::new(Control {
@@ -463,7 +470,7 @@ impl Service {
             exclusions: exclusions.clone(),
             home: home.clone(),
             fswatch,
-            fs_events: Mutex::new(fs_tx),
+            fs_events: Mutex::new(Some(fs_tx)),
             inputs: Mutex::new(inputs.clone()),
             rejections: rejections_tx.clone(),
             subscriptions: Mutex::new(Vec::new()),
@@ -506,13 +513,12 @@ impl Service {
             let inputs = inputs.clone();
             let stop = stop.clone();
             threads.push(thread::spawn(move || {
-                while !stop.load(Ordering::SeqCst) {
-                    match fs_rx.recv_timeout(Duration::from_millis(100)) {
-                        Ok(event) => {
-                            let _ = inputs.send(Input::Fs(event));
-                        }
-                        Err(RecvTimeoutError::Timeout) => {}
-                        Err(RecvTimeoutError::Disconnected) => return,
+                while let Ok(event) = fs_rx.recv() {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if inputs.send(Input::Fs(event)).is_err() {
+                        return;
                     }
                 }
             }));
@@ -521,6 +527,7 @@ impl Service {
             let ledger_path = options.ledger_path.clone();
             let events = events.clone();
             let clock = clock.clone();
+            let uploads = uploads.clone();
             thread::spawn(move || {
                 engine_loop(
                     engine,
@@ -554,6 +561,7 @@ impl Service {
         Ok(Service {
             control,
             inputs,
+            uploads,
             rejections: rejections_tx,
             remote,
             stop,
@@ -582,8 +590,6 @@ impl Service {
 
     fn shutdown(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let _ = self.inputs.send(Input::Stop);
-        let _ = self.rejections.send(RejectionJob::Stop);
         {
             let mut gate = self
                 .upload_gate
@@ -591,6 +597,24 @@ impl Service {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             gate.stopping = true;
         }
+        // Drop all watcher subscriptions and the stored `fs_events` sender under the same lock
+        // order as `Control::set_scope` so the forwarder's blocking `recv` observes disconnect.
+        {
+            let mut subscriptions = self
+                .control
+                .subscriptions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.control
+                .fs_events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            subscriptions.clear();
+        }
+        let _ = self.inputs.send(Input::Stop);
+        let _ = self.uploads.send(UploadJob::Stop);
+        let _ = self.rejections.send(RejectionJob::Stop);
         for thread in self.threads.drain(..) {
             let _ = thread.join();
         }
@@ -612,7 +636,7 @@ fn engine_loop(
     initial: Vec<Output>,
     inputs: Receiver<Input>,
     clock: Arc<dyn Clock>,
-    uploads: Sender<u64>,
+    uploads: Sender<UploadJob>,
     events: Sender<ProjammrEvent>,
     ledger_path: PathBuf,
 ) {
@@ -625,7 +649,7 @@ fn engine_loop(
                     let _ = events.send(ProjammrEvent::Render(*card));
                 }
                 Output::Upload(id) => {
-                    let _ = uploads.send(id);
+                    let _ = uploads.send(UploadJob::Upload(id));
                 }
                 Output::SignedOut { host } => {
                     let _ = events.send(ProjammrEvent::Daemon(DaemonEvent::SignedOut { host }));
@@ -645,17 +669,31 @@ fn engine_loop(
     carry_out(initial);
     let mut last_tick = Instant::now();
     loop {
-        match inputs.recv_timeout(Duration::from_millis(100)) {
-            Ok(Input::Fs(event)) => engine.fs_event(event, clock.now_ms()),
-            Ok(Input::UploadEnded(id, end)) => {
-                carry_out(engine.upload_ended(id, &end, clock.now_ms()));
+        let received = if engine.needs_tick() {
+            let wait = TICK.saturating_sub(last_tick.elapsed());
+            match inputs.recv_timeout(wait) {
+                Ok(input) => Some(input),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
             }
-            Ok(Input::MaxUpload(mb)) => engine.set_max_upload_mb(mb),
-            Ok(Input::Resume) => engine.resume(clock.now_ms()),
-            Ok(Input::Stop) | Err(RecvTimeoutError::Disconnected) => return,
-            Err(RecvTimeoutError::Timeout) => {}
+        } else {
+            match inputs.recv() {
+                Ok(input) => Some(input),
+                Err(_) => return,
+            }
+        };
+        if let Some(input) = received {
+            match input {
+                Input::Fs(event) => engine.fs_event(event, clock.now_ms()),
+                Input::UploadEnded(id, end) => {
+                    carry_out(engine.upload_ended(id, &end, clock.now_ms()));
+                }
+                Input::MaxUpload(mb) => engine.set_max_upload_mb(mb),
+                Input::Resume => engine.resume(clock.now_ms()),
+                Input::Stop => return,
+            }
         }
-        if last_tick.elapsed() >= TICK {
+        if engine.needs_tick() && last_tick.elapsed() >= TICK {
             last_tick = Instant::now();
             carry_out(engine.tick(clock.now_ms()));
         }
@@ -664,7 +702,7 @@ fn engine_loop(
 
 /// Adds each proposal it is given to the hub, one at a time, and tells the engine how each attempt ended.
 fn upload_loop(
-    jobs: Receiver<u64>,
+    jobs: Receiver<UploadJob>,
     remote: SharedRemote,
     ledger_path: PathBuf,
     events: Sender<ProjammrEvent>,
@@ -673,10 +711,9 @@ fn upload_loop(
     upload_gate: Arc<Mutex<UploadGate>>,
 ) {
     while !stop.load(Ordering::SeqCst) {
-        let id = match jobs.recv_timeout(Duration::from_millis(100)) {
-            Ok(id) => id,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return,
+        let id = match jobs.recv() {
+            Ok(UploadJob::Upload(id)) => id,
+            Ok(UploadJob::Stop) | Err(_) => return,
         };
         {
             let mut gate = upload_gate
@@ -712,10 +749,8 @@ fn rejection_loop(
     stop: Arc<AtomicBool>,
 ) {
     while !stop.load(Ordering::SeqCst) {
-        let job = match jobs.recv_timeout(Duration::from_millis(100)) {
-            Ok(job) => job,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return,
+        let Ok(job) = jobs.recv() else {
+            return;
         };
         if stop.load(Ordering::SeqCst) {
             return;
@@ -1042,9 +1077,94 @@ mod tests {
         let Some(rig) = rig(ProposalState::Proposed) else {
             return;
         };
+        let control = rig.service.control();
         let started = Instant::now();
         rig.service.stop();
         assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(
+            control.set_scope(Vec::new(), Vec::new()).is_err(),
+            "set_scope after stop refuses to create orphaned subscriptions"
+        );
+    }
+
+    #[test]
+    fn idle_service_does_not_poll_clock_and_wakes_on_file_events_and_stop() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct CountingClock {
+            inner: FakeClock,
+            calls: AtomicUsize,
+        }
+
+        impl Clock for CountingClock {
+            fn now_ms(&self) -> i64 {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                self.inner.now_ms()
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let ledger = home.join("renders.json");
+        let Ok(fswatch) = Fswatch::new() else {
+            eprintln!("skipped: this platform cannot start a watcher here");
+            return;
+        };
+        let fswatch = Arc::new(fswatch);
+        let (_server, _state, remote) = hub();
+        let (tx, _events) = mpsc::channel();
+        let inner_clock = FakeClock::default();
+        inner_clock.set(1_000_000);
+        let clock = Arc::new(CountingClock {
+            inner: inner_clock.clone(),
+            calls: AtomicUsize::new(0),
+        });
+        let service = Service::start(
+            RenderOptions {
+                ledger_path: ledger,
+                max_upload_mb: 0,
+                export_dirs: Vec::new(),
+                roots: Vec::new(),
+                excluded: Vec::new(),
+            },
+            &registry(),
+            home.clone(),
+            home.join("repos.toml"),
+            fswatch,
+            Arc::new(remote),
+            clock.clone(),
+            tx,
+        )
+        .unwrap();
+
+        // Reset after the one startup `engine.start(clock.now_ms())` call.
+        clock.calls.store(0, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(1_500));
+        assert_eq!(
+            clock.calls.load(Ordering::SeqCst),
+            0,
+            "idle engine must not call clock.now_ms() while blocked on recv"
+        );
+
+        // Creating an audio file wakes the forwarder and engine_loop promptly.
+        let bounce = home.join("Fresh Bounce.wav");
+        fs::write(&bounce, vec![7u8; 4_000]).unwrap();
+        let deadline = Instant::now() + WAIT;
+        while clock.calls.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            clock.calls.load(Ordering::SeqCst) > 0,
+            "file event must wake engine_loop and consult the clock"
+        );
+
+        let started = Instant::now();
+        service.stop();
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "blocking worker threads must stop promptly"
+        );
     }
 
     /// A tracked repo whose one set the hub knows as session 5, saved at `saved_ms`.

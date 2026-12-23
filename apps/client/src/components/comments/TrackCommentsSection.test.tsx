@@ -3,11 +3,15 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import type { CommentWithReplies } from "@workspace/api/api";
 import { SectionFold } from "@workspace/ui/components/layout/empty-section";
 import { MotionProvider } from "@workspace/ui/components/motion-provider";
+import type {
+  PlayerActions,
+  PlayerSnapshot,
+  PlayerStore,
+} from "@/components/music-player/player-store";
+import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
 import type { CommentBackend } from "./comment-backend";
-
-import * as playerHooks from "@/components/music-player/player-hooks";
 
 mock.module("@/actions/comments", () => ({
   createComment: mock(),
@@ -18,12 +22,20 @@ mock.module("@/actions/comments", () => ({
   updateComment: mock(),
 }));
 mock.module("sonner", () => ({ toast: { error: mock() } }));
-mock.module("@/components/music-player/player-hooks", () => ({
-  ...playerHooks,
-  useCurrentAssetId: () => 50,
-  useMusicPlayerStore: () => ({ getProgress: () => 0 }),
-  usePlayerActions: () => ({ playAt: mock(), seek: mock() }),
-}));
+
+function makePlayerStore(): PlayerStore {
+  const snapshot = {
+    current: { asset: { id: 50 } },
+  } as unknown as PlayerSnapshot;
+  return {
+    subscribe: () => () => {},
+    getSnapshot: () => snapshot,
+    getServerSnapshot: () => snapshot,
+    subscribeProgress: () => () => {},
+    getProgress: () => 0,
+    actions: { playAt: mock(), seek: mock() } as unknown as PlayerActions,
+  } as unknown as PlayerStore;
+}
 
 const makeComment = (
   over: Partial<CommentWithReplies> & { id: number }
@@ -92,16 +104,18 @@ function renderUnified() {
   return render(
     <MotionProvider>
       <PoliciesProvider policies={DEFAULT_POLICIES}>
-        <CommentBackendProvider backend={backend}>
-          <SectionFold>
-            <TrackCommentsSection
-              trackId={10}
-              trackTitle="Nightfall"
-              artists={[]}
-              generalComments={[generalComment]}
-            />
-          </SectionFold>
-        </CommentBackendProvider>
+        <PlayerStoreContext value={makePlayerStore()}>
+          <CommentBackendProvider backend={backend}>
+            <SectionFold>
+              <TrackCommentsSection
+                trackId={10}
+                trackTitle="Nightfall"
+                artists={[]}
+                generalComments={[generalComment]}
+              />
+            </SectionFold>
+          </CommentBackendProvider>
+        </PlayerStoreContext>
       </PoliciesProvider>
     </MotionProvider>
   );
