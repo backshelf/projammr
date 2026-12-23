@@ -335,4 +335,174 @@ describe("markdown round trip", () => {
       )
     ).toBe(false);
   });
+
+  it("defers multi-line document paragraphs across soft wraps, hard breaks, and block boundaries", () => {
+    const parse = (md: string) => withoutIds(markdownToBlocks(md, "document"));
+
+    // Paragraph ending at EOF without a trailing blank line, with formatting spanning lines.
+    expect(parse("**bold\n  across lines**\n*and italic*")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [
+          text("bold across lines", { bold: true }),
+          text(" "),
+          text("and italic", { italic: true }),
+        ],
+        children: [],
+      },
+    ]);
+
+    // Hard breaks, escaped trailing backslashes, consecutive hard breaks, and trailing backslash at EOF.
+    expect(parse("one\\\ntwo\\\\\nthree\\\n\\\nfour\\")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [text("one\ntwo\\ three\n\nfour\\")],
+        children: [],
+      },
+    ]);
+
+    // Open paragraphs flush cleanly before non-text blocks.
+    expect(parse("line one\nline two\n# Heading\nnext\n- item")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [text("line one line two")],
+        children: [],
+      },
+      {
+        type: "heading",
+        props: { level: 1 },
+        content: [text("Heading")],
+        children: [],
+      },
+      {
+        type: "paragraph",
+        props: {},
+        content: [text("next")],
+        children: [],
+      },
+      {
+        type: "bulletListItem",
+        props: {},
+        content: [text("item")],
+        children: [],
+      },
+    ]);
+  });
+
+  it("parses nested link formatting, intraword underscores, and unmatched inline tokens", () => {
+    const parse = (md: string) => withoutIds(markdownToBlocks(md, "document"));
+
+    // Nested inline styles inside link text and multiple links in one paragraph.
+    expect(
+      parse(
+        "[a **b *c*** `d`](https://example.com/p\\)1) and [two](https://example.com/2)"
+      )
+    ).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [
+          {
+            type: "link",
+            href: "https://example.com/p)1",
+            content: [
+              text("a "),
+              text("b ", { bold: true }),
+              text("c", { bold: true, italic: true }),
+              text(" "),
+              text("d", { code: true }),
+            ],
+          },
+          text(" and "),
+          {
+            type: "link",
+            href: "https://example.com/2",
+            content: [text("two")],
+          },
+        ],
+        children: [],
+      },
+    ]);
+
+    // Unclosed `[` before a valid link and unclosed `(` after `](`.
+    expect(parse("[outer [inner](https://example.com)")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [
+          {
+            type: "link",
+            href: "https://example.com",
+            content: [text("outer [inner")],
+          },
+        ],
+        children: [],
+      },
+    ]);
+    expect(parse("[a [b [c](https://example.com")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [text("[a [b [c](https://example.com")],
+        children: [],
+      },
+    ]);
+
+    // Intraword underscores mixed with emphasis and unmatched tokens.
+    expect(parse("foo_bar_baz _em_ qux_1 _unclosed")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [
+          text("foo_bar_baz "),
+          text("em", { italic: true }),
+          text(" qux_1 _unclosed"),
+        ],
+        children: [],
+      },
+    ]);
+
+    // Unmatched formatting marks and empty code spans stay literal.
+    expect(parse("[unclosed *star ~~strike _under ``x`")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [
+          text("[unclosed *star ~~strike _under `"),
+          text("x", { code: true }),
+        ],
+        children: [],
+      },
+    ]);
+    expect(parse("[unclosed **bold ~~strike _under ``")).toEqual([
+      {
+        type: "paragraph",
+        props: {},
+        content: [text("[unclosed **bold ~~strike _under ``")],
+        children: [],
+      },
+    ]);
+  });
+
+  it("handles a 200-line paragraph with repeated unmatched tokens in a single pass", () => {
+    const lines = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `Line ${i} with [unclosed bracket and *unmatched star and take_${i}_final.wav`
+    );
+    const blocks = withoutIds(markdownToBlocks(lines.join("\n"), "document"));
+    expect(blocks).toHaveLength(1);
+    const first = blocks[0] as {
+      type: string;
+      content: { type: string; text: string; styles: Styles }[];
+    };
+    expect(first.type).toBe("paragraph");
+    // Every pair of lines toggles italic via `*`; 200 `*` tokens form 100 italic runs.
+    const reconstructed = first.content.map((run) => run.text).join("");
+    expect(reconstructed).toBe(lines.join(" ").replace(/\*/g, ""));
+    expect(first.content.filter((run) => run.styles.italic)).toHaveLength(100);
+  });
 });
