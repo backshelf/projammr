@@ -6,19 +6,22 @@
 
 #[cfg(not(target_os = "macos"))]
 mod desktop;
+#[cfg(not(target_os = "macos"))]
+use desktop as platform;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Rect, Size};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, Rect, Size,
+};
 
-#[cfg(not(target_os = "macos"))]
-pub use desktop::{build, hide, set_picking_folder, show, toggle};
-#[cfg(target_os = "macos")]
-pub use macos::{build, hide, set_picking_folder, show, toggle};
+use crate::core::Core;
 
 pub const LABEL: &str = "panel";
 
@@ -80,10 +83,6 @@ impl PanelState {
     fn set_bottom_anchored(&self, anchored: bool) {
         self.bottom_anchored.store(anchored, Ordering::SeqCst);
     }
-
-    fn is_bottom_anchored(&self) -> bool {
-        self.bottom_anchored.load(Ordering::SeqCst)
-    }
 }
 
 fn state(app: &AppHandle) -> tauri::State<'_, PanelState> {
@@ -101,6 +100,121 @@ fn on_main(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
     let _ = app.run_on_main_thread(move || f(&handle));
 }
 
+pub fn build(app: &AppHandle) -> tauri::Result<()> {
+    app.manage(PanelState::default());
+    platform::build_window(app)
+}
+
+/// Holds the panel open while a native folder picker steals focus, then restores focus once the picker closes.
+pub fn set_picking_folder(app: &AppHandle, picking: bool) {
+    if picking {
+        state(app).begin_picking(true);
+    } else if state(app).end_picking() {
+        on_main(app, |app| {
+            if platform::present(app, false) {
+                emit_focus(app);
+            }
+        });
+    }
+}
+
+/// Shows the panel beside the tray item (`anchor`, or where it was last seen) with keyboard focus.
+pub fn show(app: &AppHandle, anchor: Option<Rect>) {
+    on_main(app, move |app| show_here(app, anchor));
+}
+
+fn show_here(app: &AppHandle, anchor: Option<Rect>) {
+    if platform::is_visible(app).is_none() {
+        return;
+    }
+    let anchor = {
+        let held = state(app);
+        let mut last = held.anchor.lock().unwrap_or_else(|e| e.into_inner());
+        *last = anchor.or(*last);
+        *last
+    };
+    // Permissions, start at login, and the `dit` CLI install may have changed outside the app since the panel last
+    // opened. Refresh off the UI thread so opening the panel never stalls on system or binary verification I/O.
+    if let Some(core) = app.try_state::<Arc<Core>>() {
+        core.refresh_machine_async();
+    }
+    position_panel(app, anchor);
+    if platform::present(app, true) {
+        emit_focus(app);
+    }
+}
+
+pub fn hide(app: &AppHandle) {
+    on_main(app, hide_here);
+}
+
+fn hide_here(app: &AppHandle) {
+    if platform::is_visible(app) == Some(true) {
+        *state(app)
+            .hidden_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        platform::hide_native(app);
+    }
+}
+
+/// What a click on the tray item does: hides a visible panel, else shows it, unless the click is the one that took
+/// focus from it.
+pub fn toggle(app: &AppHandle, anchor: Option<Rect>) {
+    on_main(app, move |app| toggle_here(app, anchor));
+}
+
+fn toggle_here(app: &AppHandle, anchor: Option<Rect>) {
+    match platform::is_visible(app) {
+        None => {}
+        Some(true) => hide_here(app),
+        Some(false) => {
+            let just_hidden = state(app)
+                .hidden_at
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some_and(|at| at.elapsed() < CLICK_AFTER_HIDE);
+            if !just_hidden {
+                show_here(app, anchor);
+            }
+        }
+    }
+}
+
+/// Moves the panel relative to `anchor` on the monitor the anchor, or else the pointer, is on.
+fn position_panel(app: &AppHandle, anchor: Option<Rect>) {
+    let Some((window, size)) = app
+        .get_webview_window(LABEL)
+        .and_then(|w| w.outer_size().ok().map(|s| (w, s)))
+    else {
+        return;
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let area = anchor.as_ref().map(|rect| {
+        let (x, y) = match rect.position {
+            Position::Physical(p) => (f64::from(p.x), f64::from(p.y)),
+            Position::Logical(p) => (p.x * scale, p.y * scale),
+        };
+        let (w, h) = match rect.size {
+            Size::Physical(s) => (f64::from(s.width), f64::from(s.height)),
+            Size::Logical(s) => (s.width * scale, s.height * scale),
+        };
+        Area { x, y, w, h }
+    });
+    let probe = area
+        .map(|area| (area.x + area.w / 2.0, area.y + area.h / 2.0))
+        .or_else(|| app.cursor_position().ok().map(|p| (p.x, p.y)));
+    let Some(monitor) = probe
+        .and_then(|(x, y)| app.monitor_from_point(x, y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
+    else {
+        return;
+    };
+    let panel = (f64::from(size.width), f64::from(size.height));
+    let (x, y) = platform::compute_position(app, area, panel, &monitor);
+    let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+}
+
 /// Sets the panel's height, keeping its anchored edge pinned and clamping to the monitor's working area so a tall
 /// panel never clips behind the Dock or taskbar.
 pub fn resize(app: &AppHandle, height: f64) {
@@ -114,16 +228,12 @@ pub fn resize(app: &AppHandle, height: f64) {
     let size = window.outer_size().ok();
     let bottom_anchored = app
         .try_state::<PanelState>()
-        .is_some_and(|held| held.is_bottom_anchored());
-    let work_area = window.current_monitor().ok().flatten().map(|monitor| {
-        let work = monitor.work_area();
-        Area {
-            x: f64::from(work.position.x),
-            y: f64::from(work.position.y),
-            w: f64::from(work.size.width),
-            h: f64::from(work.size.height),
-        }
-    });
+        .is_some_and(|held| held.bottom_anchored.load(Ordering::SeqCst));
+    let work_area = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .map(|m| Area::from_physical(m.work_area().position, m.work_area().size));
     let max = work_area.map_or(f64::MAX, |area| {
         if bottom_anchored {
             max_height_bottom(
@@ -199,20 +309,6 @@ fn resized_bottom_top(old_y: f64, old_h: f64, new_h: f64, work_area: Area, scale
     (bottom - new_h).max(top_min).max(work_area.y)
 }
 
-fn physical(position: &Position, scale: f64) -> (f64, f64) {
-    match position {
-        Position::Physical(p) => (f64::from(p.x), f64::from(p.y)),
-        Position::Logical(p) => (p.x * scale, p.y * scale),
-    }
-}
-
-fn physical_size(size: &Size, scale: f64) -> (f64, f64) {
-    match size {
-        Size::Physical(s) => (f64::from(s.width), f64::from(s.height)),
-        Size::Logical(s) => (s.width * scale, s.height * scale),
-    }
-}
-
 /// A rectangle in physical screen pixels, top-left origin.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {
@@ -220,6 +316,17 @@ pub struct Area {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+}
+
+impl Area {
+    fn from_physical(pos: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> Self {
+        Self {
+            x: f64::from(pos.x),
+            y: f64::from(pos.y),
+            w: f64::from(size.width),
+            h: f64::from(size.height),
+        }
+    }
 }
 
 /// Where the panel's top-left corner goes on macOS: centred under `anchor` when the bar item is on `monitor` and in

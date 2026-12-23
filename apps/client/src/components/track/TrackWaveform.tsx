@@ -180,6 +180,13 @@ function ActiveWave({
     event.preventDefault();
   };
 
+  const initialSeconds = !covered && effectiveDuration > 0 ? getProgress() : 0;
+  const initialReadout = progressReadout(
+    initialSeconds,
+    effectiveDuration,
+    playerTime
+  );
+
   return (
     <div>
       <div className={"relative min-w-0 flex-1"}>
@@ -197,9 +204,9 @@ function ActiveWave({
             tabIndex={0}
             aria-label={"Seek"}
             aria-valuemin={0}
-            aria-valuemax={Math.round(effectiveDuration)}
-            // aria-valuenow, aria-valuetext and --played are written by the
-            // progress draw above.
+            aria-valuemax={Math.max(0, Math.round(effectiveDuration))}
+            aria-valuenow={Math.round(initialReadout.position)}
+            aria-valuetext={initialReadout.valueText}
             {...surfaceProps}
             onKeyDown={handleSeekKeys}
           >

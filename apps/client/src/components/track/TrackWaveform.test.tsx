@@ -129,11 +129,39 @@ describe("TrackWaveform", () => {
     );
 
     const slider = screen.getByRole("slider", { name: "Seek" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("0");
+    expect(slider.getAttribute("aria-valuetext")).toBe("0:00 of 2:00");
     Object.defineProperty(slider, "getBoundingClientRect", {
       value: () => ({ left: 0, width: 200, top: 0, height: 80 }),
     });
     fireEvent.click(slider, { clientX: 100, detail: 1 });
     expect(seek).toHaveBeenCalledWith(60);
+  });
+
+  it("provides valid initial aria-valuenow and aria-valuetext on ActiveWave when duration is 0", () => {
+    currentAssetId = 10;
+    const zeroDurationStore = createMockStore();
+    const baseSnapshot = zeroDurationStore.getSnapshot();
+    const zeroSnapshot = { ...baseSnapshot, duration: 0 };
+    zeroDurationStore.getSnapshot = () => zeroSnapshot;
+    zeroDurationStore.getServerSnapshot = () => zeroSnapshot;
+
+    render(
+      <PoliciesProvider policies={DEFAULT_POLICIES}>
+        <PlayerStoreContext value={zeroDurationStore}>
+          <TrackWaveform
+            assetId={10}
+            playerTrack={TRACK}
+            peaks={[0.2, 0.5, 0.8, 0.4]}
+            durationSeconds={0}
+          />
+        </PlayerStoreContext>
+      </PoliciesProvider>
+    );
+
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("0");
+    expect(slider.getAttribute("aria-valuetext")).toBe("0:00");
   });
 
   it("forwards the tapped timestamp to onPlay when starting from an idle wave", () => {

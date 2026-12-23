@@ -15,6 +15,7 @@ import {
 } from "@/components/track-audio/use-timeline-scrub";
 import { seekStep } from "@/lib/policies/playback";
 import { usePlaybackPolicy } from "@/lib/policies/provider";
+import { formatSeconds } from "@workspace/ui/lib/format";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -37,6 +38,16 @@ export const PlayheadRegistryContext = createContext<PlayheadRegistry | null>(
   null
 );
 
+export function stripTimeValueText(
+  seconds: number,
+  durationSeconds: number
+): string {
+  const known = durationSeconds > 0;
+  const clamped = known ? Math.min(durationSeconds, Math.max(0, seconds)) : 0;
+  const elapsed = formatSeconds(clamped);
+  return known ? `${elapsed} of ${formatSeconds(durationSeconds)}` : elapsed;
+}
+
 function StandalonePlayhead({
   playheadRef,
   sliderRef,
@@ -50,11 +61,13 @@ function StandalonePlayhead({
 }) {
   useProgressFrames((seconds) => {
     const playhead = playheadRef.current;
+    const currentSeconds =
+      live && durationSeconds > 0
+        ? Math.min(durationSeconds, Math.max(0, seconds))
+        : 0;
     if (playhead) {
       const fraction =
-        live && durationSeconds > 0
-          ? Math.max(0, Math.min(1, seconds / durationSeconds))
-          : 0;
+        live && durationSeconds > 0 ? currentSeconds / durationSeconds : 0;
       const transform = `translateX(${(fraction * 100).toFixed(4)}%)`;
       if (playhead.style.transform !== transform) {
         playhead.style.transform = transform;
@@ -67,7 +80,12 @@ function StandalonePlayhead({
     writeAttribute(
       sliderRef.current,
       "aria-valuenow",
-      String(Math.round(seconds))
+      String(Math.round(currentSeconds))
+    );
+    writeAttribute(
+      sliderRef.current,
+      "aria-valuetext",
+      stripTimeValueText(currentSeconds, durationSeconds)
     );
   });
   return null;
@@ -153,6 +171,10 @@ export function StripRow({
   };
 
   const padX = inBay ? "px-3" : "px-2";
+  const initialSeconds =
+    durationSeconds > 0
+      ? Math.min(durationSeconds, Math.max(0, getSeconds()))
+      : 0;
 
   return (
     <div
@@ -181,8 +203,9 @@ export function StripRow({
           tabIndex={0}
           aria-label={`Seek to a position in ${label.toLowerCase()}`}
           aria-valuemin={0}
-          aria-valuemax={Math.round(durationSeconds)}
-          aria-valuenow={Math.round(getSeconds())}
+          aria-valuemax={Math.max(0, Math.round(durationSeconds))}
+          aria-valuenow={Math.round(initialSeconds)}
+          aria-valuetext={stripTimeValueText(initialSeconds, durationSeconds)}
           className={cn(
             "relative h-6 min-w-0 cursor-pointer touch-pan-y select-none",
             className

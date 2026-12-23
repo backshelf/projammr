@@ -2,9 +2,11 @@ import { CenteredPageShell } from "@/components/auth/CenteredPageShell";
 import { SignInPrompt } from "@/components/auth/SignInPrompt";
 import { cachedBrand } from "@/lib/brand";
 import { landingHref } from "@/lib/landing";
+import { redirectIfUnauthorized } from "@/lib/loaded";
 import { cachedMyProjects } from "@/lib/server-data";
 import { cachedEffectiveSettings } from "@/lib/settings/server";
 import { getCachedSession, isSignedOut } from "@/lib/session";
+import { isActionError } from "@workspace/api/lib/action-result";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -38,10 +40,14 @@ export default async function Page() {
   const cookieValue = cookieStore.get("currentProject")?.value;
   const cookieProjectId = cookieValue ? Number(cookieValue) : null;
 
-  const [projects, settings] = await Promise.all([
+  const [projectsResult, settings] = await Promise.all([
     cachedMyProjects(),
     cachedEffectiveSettings(),
   ]);
+  if (isActionError(projectsResult)) {
+    redirectIfUnauthorized(projectsResult);
+  }
+  const projects = isActionError(projectsResult) ? [] : projectsResult;
 
   redirect(
     landingHref({

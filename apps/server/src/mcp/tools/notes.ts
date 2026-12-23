@@ -139,23 +139,6 @@ export async function writeNotes(
   );
 }
 
-/**
- * Appends markdown blocks onto the end of one entity's stored notes document,
- * leaving every existing block (including non-markdown blocks) intact.
- * Gated at editor, the same as any other patch.
- */
-export async function appendNotes(
-  actor: Actor,
-  kind: EntityKind,
-  id: number,
-  markdown: string
-): Promise<{ markdown: string }> {
-  return updateEntityNotes(actor, kind, id, (existing) => [
-    ...existing,
-    ...markdownToBlocks(markdown, "document"),
-  ]);
-}
-
 export type LyricsRead = {
   markdown: string | null;
   noteId?: number;

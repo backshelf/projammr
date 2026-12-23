@@ -6,6 +6,16 @@ import {
 import { notFound, redirect } from "next/navigation";
 
 /**
+ * Routes a 401 response through `/auth/recover` so any stale versionless
+ * `session_data` cookie is cleared against the live API before landing on
+ * `/sign-in`. Returns normally for non-401 errors so inline error surfaces can
+ * render in place.
+ */
+export function redirectIfUnauthorized(error: ActionError): void {
+  if (error.status === 401) redirect("/auth/recover");
+}
+
+/**
  * Unwraps a critical read. An unauthorized response routes through
  * `/auth/recover` so any stale versionless `session_data` cookie is cleared
  * against the live API before landing on `/sign-in`; a missing or forbidden
@@ -14,7 +24,7 @@ import { notFound, redirect } from "next/navigation";
  */
 export function loaded<T>(result: T | ActionError): T {
   if (!isActionError(result)) return result;
-  if (result.status === 401) redirect("/auth/recover");
+  redirectIfUnauthorized(result);
   if (isNotFound(result)) notFound();
   throw new Error(result.error);
 }
