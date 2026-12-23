@@ -140,4 +140,24 @@ describe("EntityList defaultViewTarget", () => {
     });
     expect(getTracksPageForProject).toHaveBeenCalledTimes(1);
   });
+
+  it("wraps the PageHead action row so ArchivedLink, ViewSwitcher, and New button do not overflow narrow phones", async () => {
+    cachedEffectiveSettings.mockResolvedValue(effectiveSettings({}, "v1"));
+
+    const tree = await EntityList({
+      kind: "track",
+      projectId: 7,
+      query: { view: "list" },
+      searchParams: { view: "list" },
+    });
+    const pageHead = (
+      tree.props as {
+        children: Array<{
+          props?: { action?: { props?: { className?: string } } };
+        }>;
+      }
+    ).children[0];
+    const actionClassName = pageHead?.props?.action?.props?.className ?? "";
+    expect(actionClassName.split(/\s+/)).toContain("flex-wrap");
+  });
 });

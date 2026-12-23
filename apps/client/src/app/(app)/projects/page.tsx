@@ -26,7 +26,7 @@ export default async function Page() {
       {projects.length === 0 ? (
         <div
           className={
-            "grid min-h-0 flex-1 place-items-center overflow-y-auto bg-paper-sunk p-(--gutter)"
+            "grid min-h-0 flex-1 place-items-center overflow-y-auto bg-paper-sunk pt-(--gutter) pr-[calc(var(--gutter)+env(safe-area-inset-right))] pb-[calc(var(--gutter)+max(env(safe-area-inset-bottom),var(--dock,0px))+var(--keyboard,0px))] pl-[calc(var(--gutter)+env(safe-area-inset-left))]"
           }
         >
           <div
