@@ -147,6 +147,9 @@ export function ShareMasthead() {
                   sizes="(max-width: 640px) 80px, 128px"
                   decoding="async"
                   alt=""
+                  width={128}
+                  height={128}
+                  fetchPriority="high"
                   className="size-full object-cover"
                 />
               </div>

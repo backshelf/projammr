@@ -5,6 +5,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { app } from "./app.js";
 import { db } from "./db/index.js";
 import { images } from "./db/schema/images.js";
+import { variantKey } from "./lib/images.js";
 import { storageBackend } from "./lib/storage.js";
 import {
   baseUrl,
@@ -420,6 +421,71 @@ describe("static files", () => {
     expect(cached.headers.get("cache-control")).toBe(
       "private, max-age=31536000, immutable"
     );
+  });
+
+  it("resizes raster image assets with immutable 1-year caching and rejects non-image assets with 400", async () => {
+    requireProject();
+    const auth = { Cookie: owner.cookie };
+
+    const imageAsset = await uploadAsset("photo-attachment.jpeg");
+    const imagePath = servedAt(imageAsset.assetPath);
+
+    // Authorization still runs before variant generation.
+    expect((await app.request(`${imagePath}?w=256`)).status).toBe(401);
+    expect(
+      (
+        await app.request(`${imagePath}?w=256`, {
+          headers: { Cookie: outsider.cookie },
+        })
+      ).status
+    ).toBe(403);
+
+    const resized = await app.request(`${imagePath}?w=256`, { headers: auth });
+    expect(resized.status).toBe(200);
+    expect(resized.headers.get("content-type")).toBe("image/webp");
+    expect(resized.headers.get("cache-control")).toBe(
+      "private, max-age=31536000, immutable"
+    );
+    const etag = resized.headers.get("etag");
+    expect(etag).toMatch(/^"asset-\d+-\d+-w256-webp"$/);
+
+    const variantOnDisk = onDiskPath(variantKey(imageAsset.assetPath, 256));
+    expect(existsSync(variantOnDisk)).toBe(true);
+
+    const notModified = await app.request(`${imagePath}?w=256`, {
+      headers: { ...auth, "If-None-Match": etag! },
+    });
+    expect(notModified.status).toBe(304);
+    expect(notModified.headers.get("cache-control")).toBe(
+      "private, max-age=31536000, immutable"
+    );
+
+    // Non-image assets (audio, SVG, documents) return 400 when ?w= is passed.
+    const audioAsset = await uploadTypedAsset("clip.wav", "audio/wav", fakeWav);
+    const svgAsset = await uploadTypedAsset(
+      "diagram.svg",
+      "image/svg+xml",
+      '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+    );
+    const docAsset = await uploadTypedAsset(
+      "notes.txt",
+      "text/plain",
+      "liner notes"
+    );
+    for (const nonImage of [audioAsset, svgAsset, docAsset]) {
+      const res = await app.request(`${servedAt(nonImage.assetPath)}?w=256`, {
+        headers: auth,
+      });
+      expect(res.status).toBe(400);
+    }
+
+    // Deleting the raster image asset removes its cached variant from storage.
+    const deleted = await request("owner", `/assets/${imageAsset.id}`, {
+      method: "DELETE",
+    });
+    expect(deleted.ok).toBe(true);
+    expect(existsSync(onDiskPath(imageAsset.assetPath))).toBe(false);
+    expect(existsSync(variantOnDisk)).toBe(false);
   });
 
   it("refuses an outsider holding a valid If-None-Match", async () => {

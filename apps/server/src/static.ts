@@ -5,7 +5,6 @@ import { basename } from "node:path";
 import type { AuthType } from "./auth.js";
 import {
   getStaticFileByKey,
-  type StaticFileKind,
   type StaticFileRecord,
 } from "./db/queries/assets.js";
 import { isMemberAtLeast } from "./db/queries/authorization.js";
@@ -20,7 +19,7 @@ import {
   VARIANT_WIDTHS,
 } from "./lib/images.js";
 import { fileResponse } from "./lib/serve-file.js";
-import { isSafeInlineMime } from "./lib/sniff-mime.js";
+import { isSafeInlineImageMime, isSafeInlineMime } from "./lib/sniff-mime.js";
 
 /**
  * Sandbox CSP sent on every `/static/*` reply: harmless for `<img>`/`<audio>`
@@ -50,11 +49,14 @@ function staticCacheControl(width: VariantWidth | undefined): string {
  */
 function requestedWidth(
   raw: string | undefined,
-  kind: StaticFileKind
+  record: Pick<StaticFileRecord, "kind" | "type">
 ): VariantWidth | undefined {
   if (raw === undefined) return undefined;
 
-  if (kind !== "image") {
+  const resizable =
+    record.kind === "image" ||
+    (record.kind === "asset" && isSafeInlineImageMime(record.type));
+  if (!resizable) {
     throw new HTTPException(400, { message: "Only images can be resized" });
   }
 
@@ -157,7 +159,7 @@ staticFiles.on(["GET", "HEAD"], "/static/*", async (c) => {
   }
   if (!record) throw new HTTPException(404);
 
-  const width = requestedWidth(c.req.query("w"), record.kind);
+  const width = requestedWidth(c.req.query("w"), record);
   const format: VariantFormat = width
     ? requestedFormat(c.req.query("format"))
     : "webp";

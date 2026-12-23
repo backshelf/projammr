@@ -437,7 +437,7 @@ describe("BoardView", () => {
     expect(fetchColumn).toHaveBeenCalledWith(2, 1);
   });
 
-  it("renders 64px lazy-loaded card thumbnails with async decoding", async () => {
+  it("renders 64px lazy-loaded card thumbnails with async decoding and explicit 32px dimensions", async () => {
     const fetchColumn = mock(async (statusId: number) => {
       if (statusId === 1) {
         return { rows: [{ id: 20, title: "Cover Track" }], rowCount: 1 };
@@ -464,10 +464,11 @@ describe("BoardView", () => {
     );
 
     await screen.findByText("Cover Track");
-
     const img = container.querySelector("img");
     expect(img).not.toBeNull();
     expect(img?.getAttribute("src")).toBe("/media/images/board-cover.jpg?w=64");
+    expect(img?.getAttribute("width")).toBe("32");
+    expect(img?.getAttribute("height")).toBe("32");
     expect(img?.getAttribute("loading")).toBe("lazy");
     expect(img?.getAttribute("decoding")).toBe("async");
   });

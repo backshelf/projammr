@@ -16,6 +16,7 @@ import {
   getAssetsInProjectWithContext,
   projectAssetsPageSchema,
   removeDuplicateAudio,
+  unlinkDeletedAssetFiles,
 } from "../db/queries/assets.js";
 import {
   bulkDeletedSchema,
@@ -47,17 +48,13 @@ import {
   hasAudioSignature,
   isAudioName,
 } from "../lib/media.js";
-import { sniffAssetMime } from "../lib/sniff-mime.js";
+import { isSafeInlineImageMime, sniffAssetMime } from "../lib/sniff-mime.js";
 import { multipartRequestBody } from "../lib/multipart.js";
 import {
   requireUploadedFile,
   streamMultipartUpload,
 } from "../lib/multipart-stream.js";
-import {
-  removeStoredFile,
-  removeStoredFiles,
-  storeUpload,
-} from "../lib/storage.js";
+import { removeStoredFile, storeUpload } from "../lib/storage.js";
 import { gatedProject } from "../middleware/authorize-project.js";
 
 const { describe, describeRaw, route } = describer("Assets");
@@ -273,13 +270,13 @@ app.post(
   validator("json", z.object({ ids: assetIdsSchema })),
   async (c) => {
     const { ids } = c.req.valid("json");
-    const { deleted, storedKeys } = await removeDuplicateAudio(
+    const { deleted, storedKeys, imageAssetKeys } = await removeDuplicateAudio(
       gatedProject(c),
       ids
     );
 
     // Unlinked after the commit, for the reason `DELETE /bulk` gives.
-    await removeStoredFiles(storedKeys);
+    await unlinkDeletedAssetFiles(storedKeys, imageAssetKeys);
 
     return respond(c, bulkDeletedSchema, { deleted });
   }
@@ -299,7 +296,7 @@ app.delete(
   validator("json", z.object({ projectId: z.number(), ids: assetIdsSchema })),
   async (c) => {
     const { ids } = c.req.valid("json");
-    const { deleted, storedKeys } = await deleteAssetsInProject(
+    const { deleted, storedKeys, imageAssetKeys } = await deleteAssetsInProject(
       gatedProject(c),
       ids
     );
@@ -308,7 +305,7 @@ app.delete(
     // failed unlink leaves orphans the static handler already refuses to
     // serve, whereas rolling the delete back over them would resurrect files
     // the caller was told were gone.
-    await removeStoredFiles(storedKeys);
+    await unlinkDeletedAssetFiles(storedKeys, imageAssetKeys);
 
     return respond(c, bulkDeletedSchema, { deleted });
   }
@@ -346,7 +343,10 @@ app.delete(
     // The row goes first and the bytes second: a failed unlink leaves an
     // orphan the static handler already refuses to serve, whereas rolling the
     // delete back over it would resurrect the asset.
-    await removeStoredFiles([result.assetPath, ...spectrogramKeys]);
+    await unlinkDeletedAssetFiles(
+      [result.assetPath, ...spectrogramKeys],
+      isSafeInlineImageMime(result.type) ? [result.assetPath] : []
+    );
 
     return c.body(null, 204);
   }

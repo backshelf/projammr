@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { DAY_MS, HOUR_MS } from "../../lib/duration.js";
 import { variantKeys } from "../../lib/images.js";
+import { isSafeInlineImageMime } from "../../lib/sniff-mime.js";
 import { removeStoredFiles } from "../../lib/storage.js";
 import { db, type Tx } from "../../db/index.js";
 import { artworkForProject, withArtwork } from "../../db/queries/artwork.js";
@@ -343,6 +344,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
             .select({
               kind: sql<StaticFileKind>`'asset'`.as("kind"),
               assetPath: assets.assetPath,
+              type: assets.type,
             })
             .from(assets)
             .where(eq(assets.projectId, projectId)),
@@ -350,6 +352,7 @@ export async function deleteProject(projectId: number): Promise<Project> {
             .select({
               kind: sql<StaticFileKind>`'image'`.as("kind"),
               assetPath: images.assetPath,
+              type: images.type,
             })
             .from(images)
             .where(eq(images.projectId, projectId))
@@ -368,9 +371,11 @@ export async function deleteProject(projectId: number): Promise<Project> {
   invalidateMembershipCache(undefined, projectId);
 
   const keysToRemove: string[] = [];
-  for (const { kind, assetPath } of stored) {
+  for (const { kind, assetPath, type } of stored) {
     keysToRemove.push(assetPath);
-    if (kind === "image") keysToRemove.push(...variantKeys(assetPath));
+    if (kind === "image" || (kind === "asset" && isSafeInlineImageMime(type))) {
+      keysToRemove.push(...variantKeys(assetPath));
+    }
   }
   keysToRemove.push(...spectrogramKeys);
   await removeStoredFiles(keysToRemove);
