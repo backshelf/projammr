@@ -79,7 +79,10 @@ export function PanelMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton aria-label="Menu" className="relative">
+        <IconButton
+          aria-label={hasAttention ? "Menu, attention needed" : "Menu"}
+          className="relative"
+        >
           <DotsHorizontal />
           {hasAttention && (
             <span
