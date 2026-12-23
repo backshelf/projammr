@@ -231,9 +231,9 @@ export function Scrub({
       className={cn(
         "group/scrub relative flex cursor-pointer touch-none items-center rounded-xs",
         inlineRow
-          ? "h-5 min-w-0 flex-1"
+          ? "h-5 min-w-0 flex-1 coarse:h-11"
           : isCard
-            ? "h-5 w-full"
+            ? "h-5 w-full coarse:h-11"
             : "h-7 w-full coarse:h-11",
         FOCUS_RING
       )}

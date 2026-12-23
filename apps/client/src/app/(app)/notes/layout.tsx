@@ -14,13 +14,18 @@ export default async function NotesLayout({
 }: {
   children: ReactNode;
 }) {
-  const session = await getCachedSession();
+  const sessionPromise = getCachedSession();
+  const notesPromise = cachedMyNotes();
+  // Prevent unhandled rejections if the signed-out redirect exits before awaiting notes.
+  notesPromise.catch(() => {});
+
+  const session = await sessionPromise;
 
   if (session.kind === "signed-out") {
     redirect("/");
   }
 
-  const notes = await cachedMyNotes();
+  const notes = await notesPromise;
   if (isActionError(notes)) {
     redirectIfUnauthorized(notes);
   }

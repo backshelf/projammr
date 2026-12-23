@@ -9,6 +9,11 @@ import { Dock } from "@/components/dock/Dock";
 import { DockBridgeProvider } from "@/components/dock/DockContext";
 import { JobsProvider } from "@/components/jobs/JobsProvider";
 import { ShortcutsOverlay } from "@/components/hotkeys/ShortcutsOverlay";
+import { RailStateProvider } from "@/components/layout/RailStateProvider";
+import {
+  RAIL_COOKIE,
+  railCollapsedFromCookie,
+} from "@/components/layout/rail-cookie";
 import { MusicPlayer } from "@/components/music-player/MusicPlayer";
 import { MusicPlayerProvider } from "@/components/music-player/MusicPlayerProvider";
 import { NowPlayingHost } from "@/components/music-player/NowPlayingHost";
@@ -39,9 +44,11 @@ export default async function AppLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getCachedSession();
+  const [session, cookieStore] = await Promise.all([
+    getCachedSession(),
+    cookies(),
+  ]);
   const isAuthed = !isSignedOut(session);
-  const cookieStore = await cookies();
 
   if (!isAuthed) {
     return (
@@ -78,42 +85,48 @@ export default async function AppLayout({
                   // would overrun the body when something sits above it.
                   className={"min-h-0 flex-1"}
                 >
-                  <CommandProvider>
-                    <DockBridgeProvider>
-                      <a
-                        href={"#main-content"}
-                        className={
-                          "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
-                        }
-                      >
-                        Skip to content
-                      </a>
-                      <ShortcutsOverlay />
-                      <AppSidebar />
-                      <MusicPlayer />
-                      <NowPlayingHost />
-                      <FloatingSidebarReveal />
-                      <Dock
-                        currentProjectId={parseId(
-                          cookieStore.get("currentProject")?.value ?? ""
-                        )}
-                      />
-                      <Suspense fallback={<CommandPaletteMount />}>
-                        <CommandPaletteRecents />
-                      </Suspense>
-                      <main
-                        id={"main-content"}
-                        tabIndex={-1}
-                        className={
-                          "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
-                        }
-                      >
-                        <ClientCommandBar edge="top" />
-                        <AppPullToRefresh>{children}</AppPullToRefresh>
-                        <ClientCommandBar edge="bottom" />
-                      </main>
-                    </DockBridgeProvider>
-                  </CommandProvider>
+                  <RailStateProvider
+                    initialCollapsed={railCollapsedFromCookie(
+                      cookieStore.get(RAIL_COOKIE)?.value
+                    )}
+                  >
+                    <CommandProvider>
+                      <DockBridgeProvider>
+                        <a
+                          href={"#main-content"}
+                          className={
+                            "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-3 focus:py-2 focus:text-small focus:text-ink focus:shadow-overlay focus:ring-2 focus:ring-art focus:outline-hidden"
+                          }
+                        >
+                          Skip to content
+                        </a>
+                        <ShortcutsOverlay />
+                        <AppSidebar />
+                        <MusicPlayer />
+                        <NowPlayingHost />
+                        <FloatingSidebarReveal />
+                        <Dock
+                          currentProjectId={parseId(
+                            cookieStore.get("currentProject")?.value ?? ""
+                          )}
+                        />
+                        <Suspense fallback={<CommandPaletteMount />}>
+                          <CommandPaletteRecents />
+                        </Suspense>
+                        <main
+                          id={"main-content"}
+                          tabIndex={-1}
+                          className={
+                            "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus:outline-hidden"
+                          }
+                        >
+                          <ClientCommandBar edge="top" />
+                          <AppPullToRefresh>{children}</AppPullToRefresh>
+                          <ClientCommandBar edge="bottom" />
+                        </main>
+                      </DockBridgeProvider>
+                    </CommandProvider>
+                  </RailStateProvider>
                 </AppSidebarProvider>
               </CommandPaletteProvider>
             </JobsProvider>
