@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use minisign::KeyPair;
+use minisign::{KeyAlgorithm, KeyPair};
 use serde_json::{Value, json};
 use tauri::App;
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
@@ -102,7 +102,7 @@ struct Key {
 impl Key {
     fn new() -> Key {
         Key {
-            pair: KeyPair::generate_unencrypted_keypair().unwrap(),
+            pair: KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap(),
         }
     }
 
