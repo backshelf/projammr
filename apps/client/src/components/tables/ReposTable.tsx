@@ -7,6 +7,7 @@ import { hrefFromParsedRoute } from "@/lib/utils";
 import { ChevronRight } from "@backshelf/icons";
 import type { Repo } from "@workspace/api/api";
 import { Formatted } from "@workspace/ui/components/format-provider";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { useMemo } from "react";
 
@@ -213,7 +214,10 @@ export function ReposTable({
     [projectId, viewerId]
   );
   const pinnedIdentityColumn = useSetting("tables.pinnedIdentityColumn");
+  const hydrated = useHydrated();
   const isMobile = useIsMobile();
+  const showDesktop = !hydrated || !isMobile;
+  const showMobile = !hydrated || isMobile;
 
   return (
     <DataTable
@@ -223,10 +227,15 @@ export function ReposTable({
       pinnedColumnId={pinnedIdentityColumn ? "name" : undefined}
       entityLabel="repository"
     >
-      {isMobile ? (
-        <ReposMobileCards projectId={projectId} viewerId={viewerId} />
-      ) : (
-        <DataTable.Grid />
+      {showDesktop && (
+        <div className="hidden md:block">
+          <DataTable.Grid />
+        </div>
+      )}
+      {showMobile && (
+        <div className="md:hidden">
+          <ReposMobileCards projectId={projectId} viewerId={viewerId} />
+        </div>
       )}
     </DataTable>
   );

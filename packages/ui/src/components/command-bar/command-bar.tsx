@@ -87,7 +87,7 @@ export function CommandBar({
       data-slot="command-bar"
       data-position={position}
       className={cn(
-        "relative z-20 flex h-10 shrink-0 items-center gap-6 border-rule bg-paper-sunk px-4",
+        "relative z-20 hidden h-10 shrink-0 items-center gap-6 border-rule bg-paper-sunk px-4 md:flex",
         position === "top" ? "border-b" : "border-t",
         className
       )}

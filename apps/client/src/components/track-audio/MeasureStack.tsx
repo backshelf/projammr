@@ -28,6 +28,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
+import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -119,7 +120,10 @@ export function MeasureStack({
   onSeek: (seconds: number) => void;
 }) {
   const has = (id: StripId) => selectedIds.includes(id);
+  const hydrated = useHydrated();
   const isPhone = useIsMobile();
+  const showDesktopPills = !hydrated || !isPhone;
+  const showPhonePills = !hydrated || isPhone;
   const [phoneStrip, setPhoneStrip] = useState<StripId | null>(null);
   const [spectrogramExpanded, setSpectrogramExpanded] = useState(false);
 
@@ -240,27 +244,26 @@ export function MeasureStack({
             (visibleCount > 0 || !anyStripRequested) && "border-b border-rule"
           )}
         >
-          {isPhone ? (
-            availableStrips.length > 0 && (
-              <div
-                className="flex flex-wrap gap-1.5"
-                role="group"
-                aria-label="Analysis strip"
-              >
-                {availableStrips.map((id) => (
-                  <StripPill
-                    key={id}
-                    id={id}
-                    label={PHONE_STRIP_LABELS[id]}
-                    pressed={activePhoneStrip === id}
-                    onPressedChange={() => handlePhonePress(id)}
-                  />
-                ))}
-              </div>
-            )
-          ) : (
+          {showPhonePills && availableStrips.length > 0 && (
             <div
-              className="flex flex-wrap gap-1.5"
+              className="flex flex-wrap gap-1.5 md:hidden"
+              role="group"
+              aria-label="Analysis strip"
+            >
+              {availableStrips.map((id) => (
+                <StripPill
+                  key={id}
+                  id={id}
+                  label={PHONE_STRIP_LABELS[id]}
+                  pressed={activePhoneStrip === id}
+                  onPressedChange={() => handlePhonePress(id)}
+                />
+              ))}
+            </div>
+          )}
+          {showDesktopPills && (
+            <div
+              className="hidden flex-wrap gap-1.5 md:flex"
               role="group"
               aria-label="Strips"
             >

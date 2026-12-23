@@ -30,11 +30,23 @@ import { GridSections } from "./GridSections";
  * itself there, and the empty state shows on both tiers.
  */
 export function Grid<TData extends RowData, TChild = never>(): ReactNode {
-  const { showCards, hasRows, emptyText } = useDataTable<TData, TChild>();
+  const { hasCardTier, showCards, hasRows, emptyText } = useDataTable<
+    TData,
+    TChild
+  >();
+  const hydrated = useHydrated();
+  const mountGrid = !hasCardTier || !hydrated || !showCards;
 
   return (
     <>
-      {!showCards && <GridTable<TData, TChild> />}
+      {mountGrid &&
+        (hasCardTier ? (
+          <div className="hidden md:block">
+            <GridTable<TData, TChild> />
+          </div>
+        ) : (
+          <GridTable<TData, TChild> />
+        ))}
 
       <Draft<TData, TChild> />
 
@@ -62,12 +74,6 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     sections,
     totalRows,
   } = useDataTable<TData, TChild>();
-
-  // Until the client has answered, a phone would paint one frame of the grid
-  // at its full width — the server renders the desktop layout because it has
-  // no viewport to read. Below the phone breakpoint the grid is held invisible
-  // for that frame, so what flashes is nothing rather than a 1200px table.
-  const hydrated = useHydrated();
 
   // Measure the scroll container so the pinned identity column (`title`/`name`)
   // always receives at least its explicit `header.getSize()` under CSS
@@ -122,7 +128,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
         variant="entity"
         role="grid"
         aria-rowcount={bodyRowCount + 1}
-        className={cn("table-fixed", !hydrated && "phone:invisible")}
+        className="table-fixed"
         style={{ width: tableWidth }}
       >
         <TableHeader>

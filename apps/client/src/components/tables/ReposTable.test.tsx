@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { stubGlobal } from "@workspace/test/globals";
 import { afterEach, describe, expect, it } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { Repo } from "@workspace/api/api";
 
 import "./test-support";
@@ -122,5 +123,23 @@ describe("ReposTable", () => {
     expect(
       screen.getByRole("link", { name: "studio-mac" }).getAttribute("href")
     ).toBe("/settings/devices#machine-machine-0001-abcdef");
+  });
+
+  it("renders both desktop grid (hidden md:block) and mobile cards (md:hidden) in SSR HTML without duplicate ids", () => {
+    const html = renderToStaticMarkup(
+      <ReposTable repos={[repo(5)]} projectId={1} viewerId="u1" />
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+
+    const desktopSlot = doc.querySelector(".hidden.md\\:block");
+    expect(desktopSlot?.querySelector('[role="grid"]')).not.toBeNull();
+
+    const mobileSlot = doc.querySelector(".md\\:hidden");
+    expect(
+      mobileSlot?.querySelector('[data-slot="repos-mobile-cards"]')
+    ).not.toBeNull();
+
+    const ids = Array.from(doc.querySelectorAll("[id]")).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
