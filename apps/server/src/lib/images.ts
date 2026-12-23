@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { addVariantUsage } from "../db/queries/storage-usage.js";
 import {
   readStoredBytes,
-  removeStoredFile,
+  removeStoredFiles,
   storageBackend,
   storeBytes,
   storedFileStat,
@@ -61,6 +61,13 @@ export function variantKey(
   format: VariantFormat = "webp"
 ): string {
   return `${VARIANT_PREFIX}${basename(key, extname(key))}-w${width}.${format}`;
+}
+
+/** Every derived variant key for a stored image (all widths across all formats). */
+export function variantKeys(key: string): string[] {
+  return VARIANT_WIDTHS.flatMap((width) =>
+    VARIANT_FORMATS.map((format) => variantKey(key, width, format))
+  );
 }
 
 /**
@@ -184,9 +191,5 @@ export async function ensureVariantKey(
  * scanning to delete three files.
  */
 export async function removeVariants(key: string): Promise<void> {
-  for (const width of VARIANT_WIDTHS) {
-    for (const format of VARIANT_FORMATS) {
-      await removeStoredFile(variantKey(key, width, format));
-    }
-  }
+  await removeStoredFiles(variantKeys(key));
 }

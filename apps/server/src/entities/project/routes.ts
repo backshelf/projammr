@@ -55,7 +55,12 @@ import { project } from "./index.js";
 import jobsRoutes from "./jobs-routes.js";
 import membersRoutes from "./members-routes.js";
 import metadataRoutes from "./metadata-routes.js";
-import { getProjectToday, projectTodaySchema } from "./queries.js";
+import {
+  getProjectCounts,
+  getProjectToday,
+  projectCountsSchema,
+  projectTodaySchema,
+} from "./queries.js";
 
 const { describe } = describer(entityTag(project));
 
@@ -270,6 +275,26 @@ app.get(
       c,
       projectArtistsSchema,
       await getProjectArtists(c.req.valid("param").id)
+    )
+);
+
+app.get(
+  "/:id/counts",
+  describe(
+    "Summary totals for a project: active tracks, archived tracks, and " +
+      "active sessions. Feeds the project home page and track list.",
+    {
+      schema: projectCountsSchema,
+      description: "Counts fetched successfully",
+    },
+    400
+  ),
+  idParam(),
+  async (c) =>
+    respond(
+      c,
+      projectCountsSchema,
+      await getProjectCounts(c.req.valid("param").id)
     )
 );
 

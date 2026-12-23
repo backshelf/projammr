@@ -300,6 +300,15 @@ pub struct HubProject {
     pub name: String,
 }
 
+/// Whether the hub projects for an adopt offer are still loading, loaded, or failed to load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AdoptProjectsState {
+    Loading,
+    Ready,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdoptOffer {
@@ -310,6 +319,8 @@ pub struct AdoptOffer {
     pub synced_by: Option<String>,
     pub projects: Vec<HubProject>,
     pub project_id: Option<i64>,
+    pub projects_state: AdoptProjectsState,
+    pub projects_error: Option<String>,
 }
 
 /// Where one set of an adopted folder stands: its first save is being recorded, or is recorded.
@@ -623,6 +634,19 @@ impl Snapshot {
 
     /// The bar's reading of this snapshot.
     pub fn bar_state(&self) -> BarState<'_> {
+        let failed =
+            if self.push.state == PushPhase::Failed || self.connection == Connection::Refused {
+                self.push.pending.max(1)
+            } else {
+                0
+            };
+        let offline = if failed == 0
+            && (self.push.state == PushPhase::Waiting || self.connection == Connection::Offline)
+        {
+            self.push.pending.max(1)
+        } else {
+            0
+        };
         BarState {
             signed_in: self.auth.state == AuthState::SignedIn,
             live: self.live,
@@ -637,6 +661,8 @@ impl Snapshot {
                     .collect::<Vec<_>>(),
             ),
             pushing: self.push.state == PushPhase::Pushing,
+            failed,
+            offline,
         }
     }
 

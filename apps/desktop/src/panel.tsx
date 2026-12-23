@@ -9,22 +9,22 @@ import {
 
 import { call } from "./bridge";
 import {
-  CommitShortcutProvider,
+  CommitShortcutContext,
   useCommitShortcutSlot,
 } from "./commit-shortcut";
 import { ErrorLine } from "./error-line";
-import { FocusTargetProvider, useFocusController } from "./focus-target";
+import { FocusTargetContext, useFocusController } from "./focus-target";
 import type { Snapshot } from "./ipc";
 import { usePanelKeys } from "./keymap";
 import { Notices } from "./notices";
 import {
-  BackfillProvider,
-  PanelActionsProvider,
-  UpdateProvider,
+  BackfillContext,
+  PanelActionsContext,
+  UpdateContext,
   type PanelActions,
   type SettingsTab,
 } from "./panel-actions";
-import { PlatformProvider } from "./platform";
+import { PlatformContext } from "./platform";
 import { isRestoring, screenOf, type Nav, type Screen } from "./screen";
 import { Adopt } from "./screens/adopt";
 import { Adopting } from "./screens/adopting";
@@ -35,6 +35,9 @@ import { Restore } from "./screens/restore";
 import { SetScreen } from "./screens/set";
 import { Settings } from "./screens/settings";
 import { SignIn } from "./screens/sign-in";
+import { StatusLines } from "./set/status-lines";
+import { pushLines } from "./set/status-model";
+import { useCommand } from "./use-command";
 import { usePanelHeight } from "./use-panel-height";
 import { useSnapshot } from "./use-snapshot";
 
@@ -49,6 +52,7 @@ export function Panel(): JSX.Element {
   const focusController = useFocusController();
   const commitShortcut = useCommitShortcutSlot();
   const [reported, setReported] = useState<string | null>(null);
+  const retry = useCommand();
 
   const screen = snapshot ? screenOf(snapshot, nav) : null;
   const screenKind = screen?.kind ?? null;
@@ -62,11 +66,15 @@ export function Panel(): JSX.Element {
     }
   }, [screenKind, focusController]);
 
-  const go = useCallback((to: Nav, tab?: SettingsTab) => {
-    setNav(to);
-    if (to === "settings") setSettingsTab(tab ?? "general");
-    setReported(null);
-  }, []);
+  const go = useCallback(
+    (to: Nav, tab?: SettingsTab) => {
+      setNav(to);
+      if (to === "settings") setSettingsTab(tab ?? "general");
+      setReported(null);
+      retry.clear();
+    },
+    [retry]
+  );
   const actions = useMemo<PanelActions>(
     () => ({
       nav,
@@ -110,14 +118,37 @@ export function Panel(): JSX.Element {
     },
   });
 
+  const syncLines = useMemo(
+    () =>
+      snapshot && snapshot.auth.state === "signed-in"
+        ? pushLines(snapshot)
+        : [],
+    [snapshot]
+  );
+
+  const retryAction = useMemo(
+    () => ({
+      label: "Retry push",
+      pendingLabel: "Retrying\u2026",
+      pending: retry.pending,
+      onClick: () => {
+        setReported(null);
+        void retry.run(() => call("retry_push"));
+      },
+    }),
+    [retry]
+  );
+
+  const shownError = reported ?? retry.error;
   const hasBanner =
     (screen?.kind !== "machine-name" && (snapshot?.notices.length ?? 0) > 0) ||
-    reported !== null;
+    syncLines.length > 0 ||
+    shownError !== null;
 
   return (
-    <FocusTargetProvider value={focusController.claim}>
-      <CommitShortcutProvider value={commitShortcut.claim}>
-        <PanelActionsProvider value={actions}>
+    <FocusTargetContext value={focusController.claim}>
+      <CommitShortcutContext value={commitShortcut.claim}>
+        <PanelActionsContext value={actions}>
           <main
             ref={mainRef}
             tabIndex={-1}
@@ -125,22 +156,23 @@ export function Panel(): JSX.Element {
           >
             <div ref={contentRef} className="flex min-h-56 flex-col gap-4 p-4">
               {snapshot && screen ? (
-                <PlatformProvider value={snapshot.host.platform}>
+                <PlatformContext value={snapshot.host.platform}>
                   {screen.kind !== "machine-name" && (
                     <Notices notices={snapshot.notices} />
                   )}
-                  <ErrorLine error={reported} />
-                  <UpdateProvider value={snapshot.update}>
-                    <BackfillProvider value={snapshot.backfill}>
+                  <StatusLines lines={syncLines} action={retryAction} />
+                  <ErrorLine error={shownError} />
+                  <UpdateContext value={snapshot.update}>
+                    <BackfillContext value={snapshot.backfill}>
                       <ScreenView
                         snapshot={snapshot}
                         screen={screen}
                         flushTop={!hasBanner}
                         settingsTab={settingsTab}
                       />
-                    </BackfillProvider>
-                  </UpdateProvider>
-                </PlatformProvider>
+                    </BackfillContext>
+                  </UpdateContext>
+                </PlatformContext>
               ) : (
                 <p className="text-small text-ink-soft">
                   {error ?? "Waiting for the app…"}
@@ -148,9 +180,9 @@ export function Panel(): JSX.Element {
               )}
             </div>
           </main>
-        </PanelActionsProvider>
-      </CommitShortcutProvider>
-    </FocusTargetProvider>
+        </PanelActionsContext>
+      </CommitShortcutContext>
+    </FocusTargetContext>
   );
 }
 

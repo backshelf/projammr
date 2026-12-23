@@ -5,7 +5,13 @@ import { eq } from "drizzle-orm";
 import { app } from "../../app.js";
 import { variantKey, VARIANT_WIDTHS } from "../../lib/images.js";
 import { mediaQueue } from "../../lib/jobs.js";
-import { objectKey, storedFilePath } from "../../lib/storage.js";
+import {
+  objectKey,
+  setStorageBackend,
+  storageBackend,
+  type StorageBackend,
+  storedFilePath,
+} from "../../lib/storage.js";
 import { baseUrl, onDiskPath, setupSuite } from "../../test/fixtures.js";
 import { holdTransaction } from "../../test/held-transaction.js";
 import {
@@ -241,6 +247,56 @@ describe("the storage audit", () => {
     expect(row?.status).toBe("done");
     expect(row?.result).toMatchObject({ deleted: expect.any(Number) });
     expect(row?.projectId).toBeNull();
+  });
+
+  it("deletes aged non-object orphans concurrently and counts only keys that succeed", async () => {
+    const okKey1 = `assets/${crypto.randomUUID()}.txt`;
+    const okKey2 = `assets/${crypto.randomUUID()}.txt`;
+    const failKey = `assets/${crypto.randomUUID()}.txt`;
+    await put(okKey1, "aaaa", older);
+    await put(okKey2, "bbbbbb", older);
+    const failPath = await put(failKey, "cccccccccccc", older);
+
+    const baseBackend = storageBackend();
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const spyBackend: StorageBackend = {
+      kind: baseBackend.kind,
+      exists: (k) => baseBackend.exists(k),
+      stat: (k) => baseBackend.stat(k),
+      readBytes: (k) => baseBackend.readBytes(k),
+      readStream: (k, r) => baseBackend.readStream(k, r),
+      putBytes: (k, b, c) => baseBackend.putBytes(k, b, c),
+      putFromFile: (k, p, c) => baseBackend.putFromFile(k, p, c),
+      putObjects: (f) => baseBackend.putObjects(f),
+      remove: async (key) => {
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          if (key === failKey) return false;
+          return await baseBackend.remove(key);
+        } finally {
+          inFlight--;
+        }
+      },
+      listEntries: () => baseBackend.listEntries(),
+      withLocalFile: (k, fn) => baseBackend.withLocalFile(k, fn),
+    };
+
+    setStorageBackend(spyBackend);
+    try {
+      const report = await auditStorage();
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(existsSync(storedFilePath(okKey1))).toBe(false);
+      expect(existsSync(storedFilePath(okKey2))).toBe(false);
+      expect(existsSync(failPath)).toBe(true);
+      expect(report.deleted).toBe(2);
+      expect(report.deletedBytes).toBe("aaaa".length + "bbbbbb".length);
+    } finally {
+      setStorageBackend(null);
+      await rm(failPath, { force: true });
+    }
   });
 });
 

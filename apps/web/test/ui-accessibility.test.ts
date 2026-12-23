@@ -95,13 +95,15 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     }
   });
 
-  it("avoids fixed 12rem overflow in PlanList.astro and collapses at stack:", async () => {
+  it("avoids fixed 12rem overflow in PlanList.astro, collapses at stack:, and exposes labels to screen readers", async () => {
     const source = await Bun.file(
       join(webRoot, "src/components/marketing/PlanList.astro")
     ).text();
     expect(source).toContain("minmax(12rem,auto)");
     expect(source).toContain("stack:grid-cols-2");
     expect(source).not.toContain("_12rem]");
+    expect(source).toContain("sr-only text-ink-soft stack:not-sr-only");
+    expect(source).not.toContain("hidden text-ink-soft stack:block");
   });
 
   it("ThemeScript degrades cleanly when localStorage throws (web-e2e-and-infra-03 / UI-28)", async () => {
@@ -168,7 +170,83 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
     expect(dataset.theme).toBe("light");
   });
 
-  it("EnvReference emits clickable # anchor links and /ai/ documents dit's opt-in LLM (UI-28)", async () => {
+  it("ThemeToggle emits aria-pressed and ThemeScript syncs aria-pressed and aria-label across toggles", async () => {
+    const html = await Bun.file(join(dist, "index.html")).text();
+    expect(html).toMatch(
+      /<button\b[^>]*data-theme-toggle[^>]*aria-pressed="false"/i
+    );
+
+    const scriptMatch = html.match(
+      /<script\b[^>]*>([\s\S]*?prefers-color-scheme: dark[\s\S]*?)<\/script>/
+    );
+    expect(scriptMatch?.[1]).toBeDefined();
+
+    const classes = new Set<string>();
+    const dataset: Record<string, string> = {};
+    const listeners = new Map<string, (event?: unknown) => void>();
+    const attrs = [new Map<string, string>(), new Map<string, string>()];
+    const buttons = attrs.map((map) => ({
+      setAttribute: (name: string, value: string) => map.set(name, value),
+    }));
+    let domReady = false;
+    const documentStub = {
+      documentElement: {
+        classList: {
+          toggle: (name: string, force?: boolean) => {
+            if (force === undefined) {
+              if (classes.has(name)) classes.delete(name);
+              else classes.add(name);
+            } else if (force) {
+              classes.add(name);
+            } else {
+              classes.delete(name);
+            }
+          },
+          contains: (name: string) => classes.has(name),
+        },
+        dataset,
+      },
+      querySelectorAll: (selector: string) =>
+        domReady && selector === "[data-theme-toggle]" ? buttons : [],
+      addEventListener: (type: string, fn: (event?: unknown) => void) => {
+        listeners.set(type, fn);
+      },
+    };
+    const storageMap = new Map<string, string>();
+    const storageStub = {
+      getItem: (key: string) => storageMap.get(key) ?? null,
+      setItem: (key: string, value: string) => storageMap.set(key, value),
+    };
+    const matchMediaStub = () => ({
+      matches: true,
+      addEventListener: () => {},
+    });
+
+    const run = new Function(
+      "document",
+      "localStorage",
+      "matchMedia",
+      scriptMatch![1]!
+    );
+    run(documentStub, storageStub, matchMediaStub);
+
+    // Before DOMContentLoaded, buttons are not yet in the DOM; DOMContentLoaded syncs them.
+    domReady = true;
+    listeners.get("DOMContentLoaded")?.();
+    for (const map of attrs) {
+      expect(map.get("aria-pressed")).toBe("true");
+      expect(map.get("aria-label")).toBe("Switch to light theme");
+    }
+
+    // Clicking a toggle flips to light and updates all toggle buttons.
+    listeners.get("click")?.({ target: { closest: () => buttons[0] } });
+    for (const map of attrs) {
+      expect(map.get("aria-pressed")).toBe("false");
+      expect(map.get("aria-label")).toBe("Switch to dark theme");
+    }
+  });
+
+  it("EnvReference emits clickable # anchor links with AA contrast and /ai/ documents dit's opt-in LLM (UI-28)", async () => {
     const configHtml = await Bun.file(
       join(dist, "docs/self-hosting/configuration/index.html")
     ).text();
@@ -182,8 +260,60 @@ describe("marketing UI & accessibility invariants (UI-25)", () => {
       );
     }
 
+    const envRefSource = await Bun.file(
+      join(webRoot, "src/components/docs/EnvReference.astro")
+    ).text();
+    expect(envRefSource).not.toContain("opacity-60");
+    expect(envRefSource).toContain("text-ink-soft");
+
     const aiHtml = await Bun.file(join(dist, "ai/index.html")).text();
     expect(aiHtml).toContain("OpenAI-compatible LLM");
     expect(aiHtml).toContain("off by default");
+  });
+
+  it("stacks StackDiagram into a single column under phone: and keeps desktop 3-column layout", async () => {
+    for (const page of [
+      "pricing/index.html",
+      "docs/self-hosting/stack/index.html",
+    ]) {
+      const html = await Bun.file(join(dist, page)).text();
+      expect(html, page).toContain("phone:grid-cols-1");
+      expect(html, page).toContain("phone:col-span-1");
+    }
+  });
+
+  it("separates SiteHeader utility icons and expands SiteFooter and EnvReference touch targets on coarse pointers", async () => {
+    const homeHtml = await Bun.file(join(dist, "index.html")).text();
+    expect(homeHtml).toContain("coarse:gap-4");
+    expect(homeHtml).toContain("coarse:min-h-11");
+
+    const footerSource = await Bun.file(
+      join(webRoot, "src/components/chrome/SiteFooter.astro")
+    ).text();
+    expect(footerSource).toContain("coarse:min-h-11");
+
+    const configHtml = await Bun.file(
+      join(dist, "docs/self-hosting/configuration/index.html")
+    ).text();
+    expect(configHtml).toMatch(
+      /<a\b[^>]*aria-label="Link to [^"]+"[^>]*coarse:min-h-11/
+    );
+  });
+
+  it("wraps Starlight primary navigation links in SocialIcons.astro", async () => {
+    const docsHtml = await Bun.file(
+      join(dist, "docs/self-hosting/stack/index.html")
+    ).text();
+    expect(docsHtml).toMatch(
+      /<nav\b[^>]*aria-label="Primary"[^>]*class="[^"]*\bflex-wrap\b/
+    );
+  });
+
+  it("hides .band__light--relight by default and shows it only under @variant fine", async () => {
+    const css = await Bun.file(join(webRoot, "src/styles/site.css")).text();
+    expect(css).toMatch(/\.band__light--relight\s*\{[^}]*display:\s*none;/);
+    expect(css).toMatch(
+      /@variant\s+fine\s*\{[\s\S]*?\.band__light--relight\s*\{[^}]*display:\s*block;/
+    );
   });
 });
