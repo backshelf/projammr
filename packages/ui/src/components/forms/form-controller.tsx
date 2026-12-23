@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { cn } from "@workspace/ui/lib/utils";
-import React from "react";
+import React, { useId } from "react";
 import { Control, Controller, FieldValues, Path } from "react-hook-form";
 
 export type FormControllerType = "title" | "input" | "select";
@@ -33,6 +33,7 @@ export interface FormControllerProps<T extends FieldValues> {
   id?: string;
   placeholder?: string;
   inputType?: React.ComponentProps<typeof Input>["type"];
+  autoComplete?: React.ComponentProps<"input">["autoComplete"];
   options?: string[];
   className?: string;
   readOnly?: boolean;
@@ -49,18 +50,31 @@ export function FormController<T extends FieldValues>({
   id,
   placeholder,
   inputType,
+  autoComplete,
   options,
   className,
   readOnly,
   trailing,
 }: FormControllerProps<T>) {
-  const fieldId = id || (name as string);
+  const generatedId = useId();
+  const fieldId = id || `${generatedId}-${String(name)}`;
+  const descriptionId = `${fieldId}-description`;
+  const errorId = `${fieldId}-error`;
 
   return (
     <Controller
       name={name}
       control={control}
       render={({ field, fieldState }) => {
+        const hasDescription = Boolean(description);
+        const hasError = Boolean(
+          fieldState.invalid && fieldState.error?.message
+        );
+        const ariaDescribedBy =
+          [hasDescription && descriptionId, hasError && errorId]
+            .filter(Boolean)
+            .join(" ") || undefined;
+
         let input: React.ReactNode;
         switch (type) {
           case "title":
@@ -69,7 +83,9 @@ export function FormController<T extends FieldValues>({
                 {...field}
                 id={fieldId}
                 aria-invalid={fieldState.invalid}
+                aria-describedby={ariaDescribedBy}
                 type="text"
+                autoComplete={autoComplete}
                 placeholder={placeholder}
                 className={cn(
                   "w-full rounded-none border-0 border-b border-input bg-transparent px-0 py-1.5 font-heading text-title/[1.05] text-ink motion-ink placeholder:font-mono placeholder:text-lead placeholder:font-normal placeholder:text-ink-faint focus-visible:border-ring focus-visible:outline-hidden aria-invalid:border-destructive",
@@ -92,6 +108,7 @@ export function FormController<T extends FieldValues>({
                   <SelectTrigger
                     id={fieldId}
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={ariaDescribedBy}
                     className={className}
                   >
                     <SelectValue placeholder={placeholder} />
@@ -116,9 +133,11 @@ export function FormController<T extends FieldValues>({
                   {...field}
                   id={fieldId}
                   type={inputType}
+                  autoComplete={autoComplete}
                   placeholder={placeholder}
                   readOnly={readOnly}
                   aria-invalid={fieldState.invalid}
+                  aria-describedby={ariaDescribedBy}
                 />
                 {trailing}
               </InputGroup>
@@ -127,9 +146,11 @@ export function FormController<T extends FieldValues>({
                 {...field}
                 id={fieldId}
                 type={inputType}
+                autoComplete={autoComplete}
                 placeholder={placeholder}
                 readOnly={readOnly}
                 aria-invalid={fieldState.invalid}
+                aria-describedby={ariaDescribedBy}
               />
             );
         }
@@ -137,9 +158,15 @@ export function FormController<T extends FieldValues>({
         return (
           <Field data-invalid={fieldState.invalid}>
             <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
-            {description && <FieldDescription>{description}</FieldDescription>}
+            {hasDescription && (
+              <FieldDescription id={descriptionId}>
+                {description}
+              </FieldDescription>
+            )}
             {input}
-            {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+            {hasError && (
+              <FieldError id={errorId} errors={[fieldState.error]} />
+            )}
           </Field>
         );
       }}

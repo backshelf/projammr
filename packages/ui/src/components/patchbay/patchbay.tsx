@@ -39,14 +39,32 @@ function Node({
   own: number | undefined;
   link: LinkComponent;
 }) {
+  const details = (
+    <>
+      {node.missing && <span className="sr-only">, missing</span>}
+      {node.meta && (
+        <span
+          data-pb-meta=""
+          className="min-w-0 shrink-[2] truncate text-micro text-ink-soft"
+        >
+          {node.meta}
+        </span>
+      )}
+      {own ? (
+        <span className="shrink-0 text-micro text-ink-faint tabular-nums">
+          +{own} own
+        </span>
+      ) : null}
+    </>
+  );
+
   return (
     <li
       data-pb-node={node.id}
       data-pb-side={side}
       data-missing={node.missing || undefined}
-      tabIndex={node.href ? undefined : 0}
       className={cn(
-        "group/pb-node flex h-(--pb-row) min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+        "group/pb-node flex h-(--pb-row) min-w-0 items-center gap-2 rounded-sm",
         "group-data-dim/patchbay:opacity-35 data-hot:opacity-100! motion-safe:motion-reveal",
         side === "left" && "flex-row-reverse"
       )}
@@ -60,39 +78,36 @@ function Node({
             : "bg-ink-soft group-data-hot/pb-node:bg-art"
         )}
       />
-      <span
-        className={cn(
-          "flex min-w-0 flex-1 items-baseline gap-2",
-          side === "left" && "justify-end"
-        )}
-      >
-        {node.href ? (
+      {node.href ? (
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 items-baseline gap-2",
+            side === "left" && "justify-end"
+          )}
+        >
           <Link
             href={node.href}
             className="min-w-0 truncate text-ink underline-offset-2 hover:underline focus-visible:underline"
           >
             <span data-pb-label="">{node.label}</span>
           </Link>
-        ) : (
+          {details}
+        </span>
+      ) : (
+        <button
+          type="button"
+          aria-pressed={false}
+          className={cn(
+            "flex min-w-0 flex-1 items-baseline gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+            side === "left" && "justify-end text-right"
+          )}
+        >
           <span data-pb-label="" className="min-w-0 truncate text-ink">
             {node.label}
           </span>
-        )}
-        {node.missing && <span className="sr-only">, missing</span>}
-        {node.meta && (
-          <span
-            data-pb-meta=""
-            className="min-w-0 shrink-[2] truncate text-micro text-ink-soft"
-          >
-            {node.meta}
-          </span>
-        )}
-        {own ? (
-          <span className="shrink-0 text-micro text-ink-faint tabular-nums">
-            +{own} own
-          </span>
-        ) : null}
-      </span>
+          {details}
+        </button>
+      )}
     </li>
   );
 }

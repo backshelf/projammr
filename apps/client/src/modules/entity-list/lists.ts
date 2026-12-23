@@ -2,6 +2,7 @@ import "server-only";
 import {
   getCollectionsPageForProject,
   getCollectionSummaries,
+  getProjectCounts,
   getSessionDaws,
 } from "@/actions/projects";
 import { getMachines, getSessionsPageForProject } from "@/actions/sessions";
@@ -166,12 +167,8 @@ const trackList: EntityListConfig<"track"> = {
   archived: {
     route: { kind: "track-archived" },
     count: async (projectId) => {
-      const page = await getTracksPageForProject(projectId, {
-        page: 1,
-        pageSize: 1,
-        archived: "only",
-      });
-      return isActionError(page) ? 0 : page.rowCount;
+      const counts = await getProjectCounts(projectId);
+      return isActionError(counts) ? 0 : counts.archivedTracks;
     },
   },
 };

@@ -27,7 +27,7 @@ LABEL org.opencontainers.image.source="https://github.com/backshelf/projammr" \
 # ---- Rust → WebAssembly base ------------------------------------------------
 # Toolchain stage for `@workspace/dsp`, so neither the Bun stages nor the
 # runtime images carry a Rust toolchain or binaryen.
-FROM rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS rust-wasm
+FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS rust-wasm
 # binaryen publishes version_116 for x86_64 Linux only, so an arm64 build takes
 # trixie's binaryen package instead: a later wasm-opt that accepts the same
 # flags.

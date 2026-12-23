@@ -114,6 +114,7 @@ export const LoginForm = ({
             name={"email"}
             type={"input"}
             inputType={"email"}
+            autoComplete={"email"}
             placeholder={"you@example.com"}
             label={"Email"}
             readOnly={lockEmail}
@@ -126,6 +127,7 @@ export const LoginForm = ({
             name={"password"}
             type={"input"}
             inputType={"password"}
+            autoComplete={"current-password"}
             label={"Password"}
           />
           {recovery && (

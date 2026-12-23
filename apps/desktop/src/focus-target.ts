@@ -47,14 +47,13 @@ export function useFocusController(): FocusController {
   return { claim, focusCurrent };
 }
 
-const FocusTargetContext = createContext<RefCallback<HTMLElement> | null>(null);
-
 /** Provides the claim `useFocusController` returned to every screen below it. */
-export const FocusTargetProvider = FocusTargetContext.Provider;
+export const FocusTargetContext =
+  createContext<RefCallback<HTMLElement> | null>(null);
 
 /** A ref for the field this screen wants focus in when the panel is shown. */
 export function useFocusTarget(): RefCallback<HTMLElement> {
   const claim = use(FocusTargetContext);
-  if (!claim) throw new Error("FocusTargetProvider is missing.");
+  if (!claim) throw new Error("FocusTargetContext is missing.");
   return claim;
 }

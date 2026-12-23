@@ -21,6 +21,10 @@ export const projectRoutes: readonly RouteDeclaration[] = [
     ...pattern<"samples">([{ literal: "samples" }]),
   }),
   declareRoute({
+    kind: "repos",
+    ...pattern<"repos">([{ literal: "repos" }]),
+  }),
+  declareRoute({
     kind: "repo",
     ...pattern<"repo">([{ literal: "repo", param: "repoId" }]),
   }),
