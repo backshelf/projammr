@@ -31,6 +31,7 @@ describe("TABS", () => {
       ["session/7", ["studio"]],
       ["plugins", ["studio"]],
       ["samples", ["studio"]],
+      ["repos", ["studio"]],
       ["repo/1", ["studio"]],
       ["nonsense", []],
     ];

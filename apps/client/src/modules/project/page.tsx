@@ -688,11 +688,7 @@ async function ProjectStudioRailBlock({
             Samples
           </AppLink>
           <AppLink
-            href={`${settingsHref({
-              section: "project",
-              projectId,
-              group: "assets",
-            })}#repos`}
+            href={hrefFromParsedRoute({ kind: "repos" }, projectId)}
             className="motion-ink hover:text-ink coarse:inline-flex coarse:min-h-11 coarse:items-center"
           >
             Repositories
