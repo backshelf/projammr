@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { PlayerStoreContext } from "@/components/music-player/player-hooks";
 import type {
@@ -10,7 +16,7 @@ import type { MusicPlayerTrack } from "@/components/music-player/types";
 import { TrackWaveform } from "@/components/track/TrackWaveform";
 import { DEFAULT_POLICIES } from "@/lib/policies/policies";
 import { PoliciesProvider } from "@/lib/policies/provider";
-import type { ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 
 let currentAssetId: number | null = null;
 const playAt = mock();
@@ -152,5 +158,126 @@ describe("TrackWaveform", () => {
     fireEvent.click(waveBtn, { clientX: 150, detail: 1 });
     expect(onPlay).toHaveBeenCalledWith(90);
     expect(playAt).not.toHaveBeenCalled();
+  });
+
+  it("updates hover ghost via transform and pill data-align with zero React re-renders", async () => {
+    currentAssetId = 10;
+    const onRender = mock();
+    const { container } = render(
+      <Profiler id="waveform" onRender={onRender}>
+        <TrackWaveform
+          assetId={10}
+          playerTrack={TRACK}
+          peaks={[0.2, 0.5, 0.8, 0.4]}
+          durationSeconds={120}
+        />
+      </Profiler>,
+      { wrapper: Wrapper }
+    );
+
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    Object.defineProperty(slider, "getBoundingClientRect", {
+      value: () => ({ left: 0, width: 200, top: 0, height: 80 }),
+    });
+
+    const rendersBeforeHover = onRender.mock.calls.length;
+    const ghost = container.querySelector<HTMLElement>(
+      '[data-slot="timeline-hover-ghost"]'
+    );
+    const pill = container.querySelector<HTMLElement>(
+      '[data-slot="timeline-hover-pill"]'
+    );
+
+    // Near left edge (< 0.15 -> start)
+    fireEvent.pointerEnter(slider, { pointerType: "mouse" });
+    fireEvent.pointerMove(slider, {
+      pointerType: "mouse",
+      clientX: 20,
+      clientY: 40,
+    });
+    await waitFor(() => {
+      expect(pill?.textContent).toBe("0:12");
+    });
+    expect(ghost?.style.transform).toBe("translateX(10.0000%)");
+    expect(ghost?.style.left).toBe("");
+    expect(ghost?.style.opacity).toBe("1");
+    expect(pill?.getAttribute("data-align")).toBe("start");
+
+    // Middle (0.5 -> center)
+    fireEvent.pointerMove(slider, {
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: 40,
+    });
+    await waitFor(() => {
+      expect(pill?.textContent).toBe("1:00");
+    });
+    expect(ghost?.style.transform).toBe("translateX(50.0000%)");
+    expect(pill?.getAttribute("data-align")).toBe("center");
+
+    // Near right edge (> 0.85 -> end)
+    fireEvent.pointerMove(slider, {
+      pointerType: "mouse",
+      clientX: 180,
+      clientY: 40,
+    });
+    await waitFor(() => {
+      expect(pill?.textContent).toBe("1:48");
+    });
+    expect(ghost?.style.transform).toBe("translateX(90.0000%)");
+    expect(pill?.getAttribute("data-align")).toBe("end");
+
+    // Leave hides ghost
+    fireEvent.pointerLeave(slider, { pointerType: "mouse" });
+    expect(ghost?.style.opacity).toBe("0");
+    expect(onRender).toHaveBeenCalledTimes(rendersBeforeHover);
+  });
+
+  it("defers drag seek until pointerup and preserves keyboard seeking on ActiveWave", () => {
+    currentAssetId = 10;
+    render(
+      <TrackWaveform
+        assetId={10}
+        playerTrack={TRACK}
+        peaks={[0.2, 0.5, 0.8, 0.4]}
+        durationSeconds={120}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const slider = screen.getByRole("slider", { name: "Seek" });
+    Object.defineProperty(slider, "getBoundingClientRect", {
+      value: () => ({ left: 0, width: 200, top: 0, height: 80 }),
+    });
+
+    fireEvent.pointerDown(slider, {
+      pointerId: 1,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 20,
+      clientY: 40,
+    });
+    fireEvent.pointerMove(slider, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 80,
+      clientY: 40,
+    });
+    expect(seek).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(slider, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 100,
+      clientY: 40,
+    });
+    expect(seek).toHaveBeenCalledTimes(1);
+    expect(seek).toHaveBeenCalledWith(60);
+
+    seek.mockClear();
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(seek).toHaveBeenCalledWith(120);
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(seek).toHaveBeenCalledWith(0);
   });
 });

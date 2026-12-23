@@ -209,6 +209,7 @@ export function SpectrogramStrip({
   };
   const [decoded, setDecoded] = useState<DecodedSpectrogram | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const crosshairRef = useRef<HTMLElement>(null);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -346,20 +347,28 @@ export function SpectrogramStrip({
           )}
         </button>
       }
-      renderHoverReadout={(hover) => {
+      formatHoverReadout={(hover) => {
         const hz = hzForTopFraction(hover.yRatio);
         const db = sampleDbAt(hover.ratio, hover.yRatio);
         return formatSpectrogramReadout(hover.seconds, hz, db);
       }}
-      renderOverlay={(hover) =>
-        hover ? (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 hidden h-px bg-ink-faint/60 fine:block"
-            style={{ top: `${hover.yRatio * 100}%` }}
-          />
-        ) : null
-      }
+      onHoverFrame={(hover) => {
+        const crosshair = crosshairRef.current;
+        if (!crosshair) return;
+        if (!hover) {
+          if (crosshair.style.opacity !== "0") {
+            crosshair.style.opacity = "0";
+          }
+          return;
+        }
+        const transform = `translateY(${(hover.yRatio * 100).toFixed(4)}%)`;
+        if (crosshair.style.transform !== transform) {
+          crosshair.style.transform = transform;
+        }
+        if (crosshair.style.opacity !== "1") {
+          crosshair.style.opacity = "1";
+        }
+      }}
     >
       <canvas
         ref={canvasRef}
@@ -391,6 +400,15 @@ export function SpectrogramStrip({
           );
         })}
       </div>
+      <i
+        ref={crosshairRef}
+        data-slot="spectrogram-crosshair"
+        aria-hidden
+        className="pointer-events-none absolute inset-0 hidden opacity-0 fine:block"
+        style={{ transform: "translateY(0%)" }}
+      >
+        <span className="absolute inset-x-0 top-0 h-px bg-ink-faint/60" />
+      </i>
     </StripRow>
   );
 }

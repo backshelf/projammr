@@ -13,9 +13,10 @@ import {
 import { progressReadout } from "@/components/music-player/scrub-math";
 import { MusicPlayerTrack } from "@/components/music-player/types";
 import {
-  useTimelineScrub,
-  type TimelineHover,
-} from "@/components/track-audio/use-timeline-scrub";
+  applyTimelineHover,
+  TimelineHoverGhost,
+} from "@/components/track-audio/TimelineHoverGhost";
+import { useTimelineScrub } from "@/components/track-audio/use-timeline-scrub";
 import { seekStep } from "@/lib/policies/playback";
 import { usePlaybackPolicy, useVisualsPolicy } from "@/lib/policies/provider";
 import { useFormat } from "@workspace/ui/components/format-provider";
@@ -28,7 +29,6 @@ import {
   type CommentMark,
   type WaveSize,
 } from "@workspace/ui/components/waveform";
-import { formatSeconds } from "@workspace/ui/lib/format";
 import { cn } from "@workspace/ui/lib/utils";
 import { barCountFor, toBars } from "@workspace/ui/lib/waveform-bars";
 import {
@@ -37,6 +37,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 
 const NO_PEAKS: number[] = [];
@@ -49,33 +50,19 @@ type WaveSeries = {
   scale: number | undefined;
 };
 
-function hoverPillAlignClass(ratio: number): string {
-  if (ratio < 0.15) return "translate-x-0";
-  if (ratio > 0.85) return "-translate-x-full";
-  return "-translate-x-1/2";
-}
-
-function WaveHoverGhost({ hover }: { hover: TimelineHover | null }) {
-  if (!hover) return null;
+function WaveHoverGhost({
+  ghostRef,
+  pillRef,
+}: {
+  ghostRef: RefObject<HTMLDivElement | null>;
+  pillRef: RefObject<HTMLSpanElement | null>;
+}) {
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-x-2 inset-y-0 hidden fine:block"
-    >
-      <span
-        className="absolute inset-y-0 w-px bg-ink-faint/60"
-        style={{ left: `${hover.ratio * 100}%` }}
-      />
-      <span
-        className={cn(
-          "absolute top-1 z-10 rounded-sm border border-rule bg-paper/95 px-1.5 py-0.5 text-micro/none whitespace-nowrap text-ink tabular-nums shadow-menu",
-          hoverPillAlignClass(hover.ratio)
-        )}
-        style={{ left: `${hover.ratio * 100}%` }}
-      >
-        {formatSeconds(hover.seconds)}
-      </span>
-    </div>
+    <TimelineHoverGhost
+      ghostRef={ghostRef}
+      pillRef={pillRef}
+      className="inset-x-2 inset-y-0"
+    />
   );
 }
 
@@ -162,9 +149,18 @@ function ActiveWave({
     writeText(trailRef.current, readout.trail);
   }, !covered);
 
-  const { hover, surfaceProps } = useTimelineScrub({
+  const hoverGhostRef = useRef<HTMLDivElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
+
+  const { surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
     onSeek: seek,
+    surfaceRef: waveRef,
+    onHoverFrame: (hover) =>
+      applyTimelineHover(
+        { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
+        hover
+      ),
   });
 
   const seekBy = (seconds: number) =>
@@ -209,7 +205,7 @@ function ActiveWave({
           >
             <WaveBars bars={bars} />
           </div>
-          <WaveHoverGhost hover={hover} />
+          <WaveHoverGhost ghostRef={hoverGhostRef} pillRef={hoverPillRef} />
         </WaveStack>
       </div>
       {showClock && duration > 0 && (
@@ -252,8 +248,12 @@ function IdleWave({
   } = useWaveBars<HTMLButtonElement>(series);
 
   const effectiveDuration = durationSeconds;
-  const { hover, surfaceProps } = useTimelineScrub({
+  const hoverGhostRef = useRef<HTMLDivElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
+
+  const { surfaceProps } = useTimelineScrub({
     durationSeconds: effectiveDuration,
+    surfaceRef: waveRef,
     onSeek: (seconds) => {
       if (onPlay) {
         onPlay(seconds);
@@ -261,6 +261,11 @@ function IdleWave({
         playAt(playerTrack, seconds);
       }
     },
+    onHoverFrame: (hover) =>
+      applyTimelineHover(
+        { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
+        hover
+      ),
   });
 
   return (
@@ -284,7 +289,7 @@ function IdleWave({
         >
           <WaveBars bars={bars} />
         </button>
-        <WaveHoverGhost hover={hover} />
+        <WaveHoverGhost ghostRef={hoverGhostRef} pillRef={hoverPillRef} />
       </WaveStack>
     </div>
   );

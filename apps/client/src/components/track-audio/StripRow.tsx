@@ -6,12 +6,15 @@ import {
 } from "@/components/music-player/player-hooks";
 import { keyboardSeek } from "@/components/music-player/scrub-math";
 import {
+  applyTimelineHover,
+  TimelineHoverGhost,
+} from "@/components/track-audio/TimelineHoverGhost";
+import {
   useTimelineScrub,
   type TimelineHover,
 } from "@/components/track-audio/use-timeline-scrub";
 import { seekStep } from "@/lib/policies/playback";
 import { usePlaybackPolicy } from "@/lib/policies/provider";
-import { formatSeconds } from "@workspace/ui/lib/format";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -33,12 +36,6 @@ type PlayheadRegistry = (target: PlayheadTarget) => () => void;
 export const PlayheadRegistryContext = createContext<PlayheadRegistry | null>(
   null
 );
-
-function hoverPillAlignClass(ratio: number): string {
-  if (ratio < 0.15) return "translate-x-0";
-  if (ratio > 0.85) return "-translate-x-full";
-  return "-translate-x-1/2";
-}
 
 function StandalonePlayhead({
   playheadRef,
@@ -89,8 +86,8 @@ export function StripRow({
   eyebrow,
   footer,
   hideHeader = false,
-  renderHoverReadout,
-  renderOverlay,
+  formatHoverReadout,
+  onHoverFrame,
   live = false,
   className,
   children,
@@ -106,8 +103,8 @@ export function StripRow({
   footer?: ReactNode;
   /** Omit the row's label bar when a single-strip bay header already names it. */
   hideHeader?: boolean;
-  renderHoverReadout?: (hover: TimelineHover) => ReactNode;
-  renderOverlay?: (hover: TimelineHover | null) => ReactNode;
+  formatHoverReadout?: (hover: TimelineHover) => string;
+  onHoverFrame?: (hover: TimelineHover | null) => void;
   /** Used when rendered standalone outside `MeasureStack` (e.g. `CompareChangeStrip`). */
   live?: boolean;
   className?: string;
@@ -118,10 +115,21 @@ export function StripRow({
   const inBay = registerPlayhead !== null;
   const sliderRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLElement>(null);
+  const hoverGhostRef = useRef<HTMLDivElement>(null);
+  const hoverPillRef = useRef<HTMLSpanElement>(null);
 
-  const { hover, surfaceProps } = useTimelineScrub({
+  const { surfaceProps } = useTimelineScrub({
     durationSeconds,
     onSeek,
+    surfaceRef: sliderRef,
+    onHoverFrame: (hover) => {
+      applyTimelineHover(
+        { ghost: hoverGhostRef.current, pill: hoverPillRef.current },
+        hover,
+        formatHoverReadout
+      );
+      onHoverFrame?.(hover);
+    },
   });
 
   useEffect(() => {
@@ -183,28 +191,7 @@ export function StripRow({
           onKeyDown={seekFromKey}
         >
           {children}
-          {renderOverlay?.(hover)}
-          {hover && (
-            <>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 hidden w-px bg-ink-faint/60 fine:block"
-                style={{ left: `${hover.ratio * 100}%` }}
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  "pointer-events-none absolute top-1 z-10 hidden rounded-sm border border-rule bg-paper/95 px-1.5 py-0.5 text-micro/none whitespace-nowrap text-ink tabular-nums shadow-menu fine:block",
-                  hoverPillAlignClass(hover.ratio)
-                )}
-                style={{ left: `${hover.ratio * 100}%` }}
-              >
-                {renderHoverReadout
-                  ? renderHoverReadout(hover)
-                  : formatSeconds(hover.seconds)}
-              </span>
-            </>
-          )}
+          <TimelineHoverGhost ghostRef={hoverGhostRef} pillRef={hoverPillRef} />
           <i
             ref={playheadRef}
             aria-hidden
