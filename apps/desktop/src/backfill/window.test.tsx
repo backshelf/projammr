@@ -31,6 +31,7 @@ describe("BackfillRoot", () => {
     expect(
       await screen.findByText("Choose the folders your Live projects are in.")
     ).toBeTruthy();
+    expect(screen.getByRole("main")).toBeTruthy();
 
     await emit(BACKFILL_EVENT, runView());
     await waitFor(() =>
@@ -38,12 +39,14 @@ describe("BackfillRoot", () => {
         screen.getByRole("listbox", { name: "Folders in the run" })
       ).toBeTruthy()
     );
+    expect(screen.getByRole("main")).toBeTruthy();
     await emit(BACKFILL_EVENT, checkView());
     await waitFor(() =>
       expect(
         screen.getByRole("listbox", { name: "Folders to bring in" })
       ).toBeTruthy()
     );
+    expect(screen.getByRole("main")).toBeTruthy();
 
     await teardown();
     mockIPC(
