@@ -4,7 +4,7 @@ import type { LoadCall, Row, TestDataTableProps } from "./test-support";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { useLayoutEffect } from "react";
-import { useDataTableConfig } from "./data-table-context";
+import { useDataTableState } from "./data-table-context";
 
 // The loaded window: the rows the root holds. The `data` prop seeds page 1,
 // `loadMore` appends through `serverPage.load`, a new `data` prop under the
@@ -130,7 +130,7 @@ const SORTED_BY_GENRE = "?sort=genre.asc";
 function viewProbe() {
   let view: TableStateSource | undefined;
   function ViewProbe() {
-    const { urlState } = useDataTableConfig<Row>();
+    const { urlState } = useDataTableState<Row>();
     useLayoutEffect(() => {
       view = urlState;
     });

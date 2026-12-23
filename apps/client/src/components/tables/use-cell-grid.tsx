@@ -331,27 +331,21 @@ export function useCellGrid<TData extends RowData>({
       value: FieldValue,
       display: ReactNode,
       config: EditableCellConfig,
-      target: CellTarget
+      target: CellTarget,
+      isEditing: boolean,
+      seed: string | undefined
     ) => (
       <EditableCell
         value={value}
         display={display}
         config={config}
-        isEditing={
-          editingCell?.rowKey === target.rowKey &&
-          editingCell?.columnId === target.columnId
-        }
-        seed={
-          editSeed?.cell.rowKey === target.rowKey &&
-          editSeed.cell.columnId === target.columnId
-            ? editSeed.seed
-            : undefined
-        }
+        isEditing={isEditing}
+        seed={seed}
         onEditEnd={() => endEdit(target.rowKey, target.columnId)}
         onSave={(v) => saveCell(target.rowId, target.field, v)}
       />
     ),
-    [saveCell, editingCell, editSeed, endEdit]
+    [saveCell, endEdit]
   );
 
   // A kind that is not entered through an editor draws its own control: the
@@ -402,8 +396,6 @@ export function useCellGrid<TData extends RowData>({
     [saveCell, tableId]
   );
 
-  const hasFocusedCell = table.getFocusedCell() != null;
-
   /**
    * Selection wiring for a keyboard-navigable cell: the drag handlers (never a
    * `mouseup` — `getSelectionStartHandler` owns a document-level one), a roving
@@ -419,15 +411,17 @@ export function useCellGrid<TData extends RowData>({
       cell: ReturnType<
         ReturnType<typeof table.getRowModel>["rows"][number]["getVisibleCells"]
       >[number],
-      isFirstNavigable: boolean
+      options: {
+        isFirstNavigable: boolean;
+        hasFocusedCell: boolean;
+        isEditing: boolean;
+      }
     ) => {
       if (!selectableColumnIds.has(cell.column.id)) return {};
+      const { isFirstNavigable, hasFocusedCell, isEditing } = options;
       const edges = cell.getSelectionEdges();
       const target = { rowKey: cell.row.id, columnId: cell.column.id };
       const entry = entryOf(cell.column.id);
-      const isEditing =
-        editingCell?.rowKey === cell.row.id &&
-        editingCell?.columnId === cell.column.id;
       const startSelection = cell.getSelectionStartHandler();
       return {
         "data-cell": `${cell.row.id}::${cell.column.id}`,
@@ -487,20 +481,10 @@ export function useCellGrid<TData extends RowData>({
         },
       };
     },
-    // `table` is the held table, which changes with the cell selection every
-    // prop here is read from.
-    [
-      table,
-      selectableColumnIds,
-      entryOf,
-      editingCell,
-      editHintId,
-      dispatchCell,
-      hasFocusedCell,
-    ]
+    [table, selectableColumnIds, entryOf, editHintId, dispatchCell]
   );
 
-  return useMemo(
+  const config = useMemo(
     () => ({
       /** The id of the one description every editable cell points at. */
       editHintId,
@@ -521,4 +505,14 @@ export function useCellGrid<TData extends RowData>({
       selectionCellProps,
     ]
   );
+
+  const state = useMemo(
+    () => ({
+      editingCell,
+      editSeed,
+    }),
+    [editingCell, editSeed]
+  );
+
+  return { config, state };
 }

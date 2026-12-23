@@ -14,9 +14,10 @@ import {
 } from "@workspace/ui/components/table";
 import { useHydrated } from "@workspace/ui/hooks/use-hydrated";
 import { cn } from "@workspace/ui/lib/utils";
-import { type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 
 import { useDataTable } from "../data-table-context";
+import { useTableAtom } from "../data-table-hook";
 import { isLeadingColumnId } from "../leading-columns";
 import { Draft } from "./Draft";
 import { GridSections } from "./GridSections";
@@ -85,16 +86,35 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
     return () => observer.disconnect();
   }, [gridRef]);
 
+  const columnSizing = useTableAtom(table.atoms.columnSizing);
+  // Subscribe to resize drag state so header resize handles highlight live.
+  useTableAtom(table.atoms.columnResizing);
+
+  const visibleLeafColumns = table.getVisibleLeafColumns();
   const totalSize = table.getTotalSize();
-  const hasFlexFill = table
-    .getVisibleLeafColumns()
-    .some(
-      (column) =>
-        (column.id === "title" || column.id === "name") &&
-        table.state.columnSizing[column.id] == null
-    );
+  const hasFlexFill = visibleLeafColumns.some(
+    (column) =>
+      (column.id === "title" || column.id === "name") &&
+      columnSizing[column.id] == null
+  );
   const tableWidth = Math.max(containerWidth, totalSize);
   const flexExtraWidth = hasFlexFill ? Math.max(0, tableWidth - totalSize) : 0;
+
+  // Index-based CSS custom properties let every body cell bind its width
+  // without re-rendering rows on resize frames or container width changes,
+  // while avoiding punctuation issues from custom-field column IDs.
+  const tableStyle: CSSProperties & Record<`--${string}`, string> = {
+    width: tableWidth,
+  };
+  visibleLeafColumns.forEach((column, index) => {
+    const flexFill =
+      (column.id === "title" || column.id === "name") &&
+      columnSizing[column.id] == null;
+    const width = flexFill
+      ? column.getSize() + flexExtraWidth
+      : column.getSize();
+    tableStyle[`--col-${index}-size`] = `${width}px`;
+  });
 
   // `aria-rowcount` counts every `row`-rolled `<tr>` a screen reader could
   // reach, the header included: grouped, that is a header per section plus
@@ -123,7 +143,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
         role="grid"
         aria-rowcount={bodyRowCount + 1}
         className={cn("table-fixed", !hydrated && "phone:invisible")}
-        style={{ width: tableWidth }}
+        style={tableStyle}
       >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -141,7 +161,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
                 const flexFill =
                   (header.column.id === "title" ||
                     header.column.id === "name") &&
-                  table.state.columnSizing[header.column.id] == null;
+                  columnSizing[header.column.id] == null;
                 const columnWidth = flexFill
                   ? header.getSize() + flexExtraWidth
                   : header.getSize();
@@ -216,7 +236,7 @@ function GridTable<TData extends RowData, TChild = never>(): ReactNode {
           ))}
         </TableHeader>
         <TableBody>
-          <GridSections<TData, TChild> flexExtraWidth={flexExtraWidth} />
+          <GridSections<TData, TChild> />
         </TableBody>
       </Table>
     </div>

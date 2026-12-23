@@ -1,6 +1,6 @@
 "use client";
 
-import type { RowData } from "@tanstack/react-table";
+import type { CellSelectionState, RowData } from "@tanstack/react-table";
 import {
   createContext,
   type Dispatch,
@@ -15,6 +15,7 @@ import type { BulkSelection } from "@/entities/api";
 import type { Status } from "@workspace/api/api";
 import type { SettingsValues } from "@workspace/settings";
 
+import type { CellRef } from "./cell-interaction";
 import type { DataTableInstance, useAppTable } from "./data-table-hook";
 import type { CellValue, DataTableProps } from "./generic-table-types";
 import type { Section, sectionDrillIn } from "./group-sections";
@@ -59,8 +60,6 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   data: TData[];
   entityLabel: string;
   canEdit: boolean;
-  /** The view state: the root's URL source when given, else its local one. */
-  urlState: ReturnType<typeof useTableUrlState>;
   /** Whether the root was given a URL state source, so its state travels there. */
   ownsUrl: boolean;
   serverDriven: boolean;
@@ -146,10 +145,12 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
   /** Leaves select mode and drops the selection it made. */
   exitSelectMode: () => void;
   /**
-   * The cell grid's wiring. It changes with the cell grid's selection and the
-   * cell being edited, which every row draws.
+   * The cell grid's stable wiring: keyboard/paste handlers, cell prop builders,
+   * and inline editor renderers. Volatile cell selection and editing state sit
+   * in `DataTableStateValue` instead so rows only re-render when their own cell
+   * state changes.
    */
-  cellGrid: ReturnType<typeof useCellGrid<TData>>;
+  cellGrid: ReturnType<typeof useCellGrid<TData>>["config"];
   /** The grid wrapper's element, which the cell grid and the row cursor read. */
   gridRef: RefObject<HTMLDivElement | null>;
   /** The wrapper's pointer and focus handlers, which feed the row cursor. */
@@ -187,6 +188,14 @@ export type DataTableConfigValue<TData extends RowData, TChild = never> = {
  * their identity just the same.
  */
 export type DataTableStateValue<TData extends RowData> = {
+  /** The view state: the root's URL source when given, else its local one. */
+  urlState: ReturnType<typeof useTableUrlState>;
+  /** Active cell selection ranges in the grid. */
+  cellSelection: CellSelectionState;
+  /** The cell currently open in an inline editor, if any. */
+  editingCell: CellRef | null;
+  /** The character that seeded the active inline editor, if any. */
+  editSeed: { cell: CellRef; seed: string } | null;
   /** The top-level row the keyboard cursor is on, by row id. */
   cursorRowId: string | null;
   peekId: number | null;

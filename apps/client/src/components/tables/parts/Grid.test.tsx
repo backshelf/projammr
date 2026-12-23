@@ -79,6 +79,8 @@ describe("Grid", () => {
 
     const table = container.querySelector("table") as HTMLTableElement;
     expect(table.style.width).toBe("430px");
+    expect(table.style.getPropertyValue("--col-0-size")).toBe("280px");
+    expect(table.style.getPropertyValue("--col-1-size")).toBe("150px");
 
     const titleHead = screen.getByRole("columnheader", { name: /Title/ });
     expect(titleHead.style.width).toBe("280px");
@@ -86,7 +88,7 @@ describe("Grid", () => {
     const titleCell = container.querySelector(
       'tbody [data-cell="10::title"]'
     ) as HTMLTableCellElement;
-    expect(titleCell.style.width).toBe("280px");
+    expect(titleCell.style.width).toBe("var(--col-0-size)");
   });
 
   it("adds title tooltips on sortable and unsortable table headers", () => {
