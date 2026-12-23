@@ -518,4 +518,23 @@ describe("SettingRow's other states", () => {
 
     expect(document.getElementById(CASCADE.key)).toBeNull();
   });
+
+  it("wraps the control and lock toggle without shrink-0 overflow pressure", () => {
+    mount(
+      hubRow({
+        writable: { user: true, instance: true },
+        lockable: { user: false, instance: true },
+        values: {},
+      }),
+      { scope: "instance" }
+    );
+
+    const lockButton = screen.getByRole("button", {
+      name: "Lock Cascade for every member",
+    });
+    const controlContainer = lockButton.parentElement as HTMLElement;
+    const classes = controlContainer.className.split(/\s+/);
+    expect(classes).toContain("flex-wrap");
+    expect(classes).not.toContain("shrink-0");
+  });
 });

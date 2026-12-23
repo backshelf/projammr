@@ -43,7 +43,7 @@ export function RackBand({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-      <div className="flex flex-1 items-center gap-2">
+      <div className="flex flex-1 items-center gap-2 phone:basis-full">
         <span
           className={cn(LABEL, "w-4 shrink-0 text-center text-ink-faint")}
           aria-hidden
@@ -71,11 +71,11 @@ export function RackBand({
           </SelectContent>
         </Select>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 phone:grid phone:w-full phone:grid-cols-3">
         <Input
           type="number"
           aria-label={`Band ${index + 1} frequency in hertz`}
-          className={cn("w-20 phone:w-16", FIELD)}
+          className={cn("w-20 phone:w-full phone:min-w-0", FIELD)}
           value={Math.round(band.hz)}
           min={EQ_HZ_RANGE.min}
           max={EQ_HZ_RANGE.max}
@@ -87,7 +87,7 @@ export function RackBand({
         <Input
           type="number"
           aria-label={`Band ${index + 1} gain in decibels`}
-          className={cn(RACK_VALUE_WIDTH, FIELD)}
+          className={cn(RACK_VALUE_WIDTH, "phone:w-full phone:min-w-0", FIELD)}
           value={band.gainDb}
           step={0.5}
           min={EQ_GAIN_RANGE.min}
@@ -102,7 +102,7 @@ export function RackBand({
         <Input
           type="number"
           aria-label={`Band ${index + 1} Q`}
-          className={cn(RACK_VALUE_WIDTH, FIELD)}
+          className={cn(RACK_VALUE_WIDTH, "phone:w-full phone:min-w-0", FIELD)}
           value={band.q}
           step={0.1}
           min={EQ_Q_RANGE.min}

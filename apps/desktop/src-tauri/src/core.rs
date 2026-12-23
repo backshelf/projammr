@@ -784,6 +784,18 @@ impl Core {
         Ok(())
     }
 
+    /// Re-queues pending, waiting, and failed repositories in the daemon push queue immediately.
+    pub fn retry_push(&self) -> Result<(), String> {
+        if self.snapshot().auth.state != AuthState::SignedIn {
+            return Err("Not signed in.".to_string());
+        }
+        let repos = self.with_reducer(|reducer| reducer.retry_repos());
+        if repos.is_empty() {
+            return Ok(());
+        }
+        self.tell(move |running| running.retry_push(&repos))
+    }
+
     /// Runs what the cli sent over the socket, then brings the app up to date with what it did.
     pub fn run_for_cli(
         self: &Arc<Self>,

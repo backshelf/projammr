@@ -20,12 +20,16 @@ import {
 } from "@/components/session/SessionCommitLog";
 import { SessionSamples } from "@/components/session/SessionSamples";
 import { resolveBranchSessionView } from "@/components/session/branch-state";
-import { resolveSessionHistoryView } from "@/components/session/history-state";
+import {
+  buildSessionHistoryLog,
+  resolveSessionCompareSelection,
+} from "@/components/session/history-state";
 import {
   holderOfSession,
   openInDawTarget,
   restoreHolderOfSession,
 } from "@/components/session/open-in-daw";
+import { useSessionCompareDiff } from "@/components/session/use-session-compare-diff";
 import { useSessionDeepDiff } from "@/components/session/use-session-deep-diff";
 import {
   registerTrackStudioActions,
@@ -161,13 +165,15 @@ import {
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import {
   FIRST_COMMITS,
+  foldLog,
+  type LogEntry,
   MOST_COMMITS,
   resolveBranchName,
   type SessionBranch,
 } from "@workspace/ui/lib/commit-log";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
-import { changedTrackCount, diffSave } from "@workspace/session-diff";
+import { changedTrackCount } from "@workspace/session-diff";
 import { pluralizeCount } from "@workspace/session-diff/format";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -186,6 +192,7 @@ const EMPTY_SAVES: SessionSave[] = [];
 const EMPTY_COMMITS: SessionCommit[] = [];
 const EMPTY_BRANCHES: SessionBranch[] = [];
 const EMPTY_PRESENCE: MachinePresence[] = [];
+const EMPTY_ENTRIES: LogEntry[] = [];
 
 type SessionFetchState =
   | {
@@ -256,8 +263,10 @@ export function TrackStudioDrawer({
   const [loadedBranchesFor, setLoadedBranchesFor] = useState<number | null>(
     null
   );
-  const [saves, setSaves] = useState<SessionSave[]>([]);
-  const [commits, setCommits] = useState<SessionCommit[]>([]);
+  const [overviewSaves, setOverviewSaves] = useState<SessionSave[]>([]);
+  const [overviewCommits, setOverviewCommits] = useState<SessionCommit[]>([]);
+  const [historySaves, setHistorySaves] = useState<SessionSave[]>([]);
+  const [historyCommits, setHistoryCommits] = useState<SessionCommit[]>([]);
   const [allBranchCommitsState, setAllBranchCommitsState] = useState<{
     sessionId: number;
     commits: SessionCommit[];
@@ -266,15 +275,21 @@ export function TrackStudioDrawer({
   const [projectSamples, setProjectSamples] = useState<
     SampleUsage[] | undefined
   >(undefined);
-  const [loadedSaves, setLoadedSaves] = useState<{
+  const [loadedOverview, setLoadedOverview] = useState<{
     sessionId: number;
     branch: string;
-    full: boolean;
   } | null>(null);
-  const loadedSavesRef = useRef<{
+  const loadedOverviewRef = useRef<{
     sessionId: number;
     branch: string;
-    full: boolean;
+  } | null>(null);
+  const [loadedHistory, setLoadedHistory] = useState<{
+    sessionId: number;
+    branch: string;
+  } | null>(null);
+  const loadedHistoryRef = useRef<{
+    sessionId: number;
+    branch: string;
   } | null>(null);
   const [loadedGearFor, setLoadedGearFor] = useState<number | null>(null);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
@@ -432,43 +447,92 @@ export function TrackStudioDrawer({
   }, []);
 
   const needFullHistory = activeTab === "history";
-  const savesLimit = needFullHistory
-    ? HISTORY_SAVES_LIMIT
-    : requestedBranch?.trim()
-      ? OVERVIEW_SAVES_LIMIT
-      : 8;
+  const overviewSavesLimit = requestedBranch?.trim() ? OVERVIEW_SAVES_LIMIT : 8;
 
   // Load saves and branch commits in parallel with session detail / branches.
-  // Overview loads 8 saves on the default branch (100 when a specific branch
-  // is requested), upgrading once to full history (500) when History opens.
+  // Overview loads 8 saves with full `meta` on the default branch (100 when a
+  // specific branch is requested) for `resolveBranchSessionView`; History loads
+  // up to 500 slim saves and commits without `meta` (carrying server-computed
+  // summary chips) into separate state so switching back to Overview keeps
+  // full metadata without re-fetching.
   useEffect(() => {
     if (!open || activeSessionId == null) return;
-    const prevLoaded = loadedSavesRef.current;
-    const alreadyLoaded =
+    if (needFullHistory) {
+      const prevLoaded = loadedHistoryRef.current;
+      if (
+        prevLoaded?.sessionId === activeSessionId &&
+        prevLoaded.branch === activeBranchName
+      ) {
+        return;
+      }
+
+      let cancelled = false;
+      void Promise.all([
+        clientGetSessionSaves(activeSessionId, HISTORY_SAVES_LIMIT),
+        clientGetSessionCommits(activeSessionId, {
+          branch: activeBranchName,
+          limit: MOST_COMMITS,
+        }),
+      ]).then(([savesRes, commitsRes]) => {
+        if (cancelled) return;
+        const latestLoaded = loadedHistoryRef.current;
+        setHistorySaves((prev) =>
+          !isActionError(savesRes)
+            ? savesRes
+            : latestLoaded?.sessionId === activeSessionId
+              ? prev
+              : EMPTY_SAVES
+        );
+        setHistoryCommits((prev) =>
+          !isActionError(commitsRes)
+            ? commitsRes
+            : latestLoaded?.sessionId === activeSessionId &&
+                latestLoaded.branch === activeBranchName
+              ? prev
+              : EMPTY_COMMITS
+        );
+        const nextLoaded = {
+          sessionId: activeSessionId,
+          branch: activeBranchName,
+        };
+        loadedHistoryRef.current = nextLoaded;
+        setLoadedHistory(nextLoaded);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const prevLoaded = loadedOverviewRef.current;
+    if (
       prevLoaded?.sessionId === activeSessionId &&
-      prevLoaded.branch === activeBranchName &&
-      (!needFullHistory || prevLoaded.full);
-    if (alreadyLoaded) return;
+      prevLoaded.branch === activeBranchName
+    ) {
+      return;
+    }
 
     let cancelled = false;
-    const limit = needFullHistory ? MOST_COMMITS : FIRST_COMMITS;
+    const isRequestedBranch = Boolean(requestedBranch?.trim());
     void Promise.all([
-      clientGetSessionSaves(activeSessionId, savesLimit),
+      clientGetSessionSaves(activeSessionId, overviewSavesLimit, {
+        includeMeta: true,
+      }),
       clientGetSessionCommits(activeSessionId, {
         branch: activeBranchName,
-        limit,
+        limit: FIRST_COMMITS,
+        ...(isRequestedBranch ? { includeMeta: true } : {}),
       }),
     ]).then(([savesRes, commitsRes]) => {
       if (cancelled) return;
-      const latestLoaded = loadedSavesRef.current;
-      setSaves((prev) =>
+      const latestLoaded = loadedOverviewRef.current;
+      setOverviewSaves((prev) =>
         !isActionError(savesRes)
           ? savesRes
           : latestLoaded?.sessionId === activeSessionId
             ? prev
             : EMPTY_SAVES
       );
-      setCommits((prev) =>
+      setOverviewCommits((prev) =>
         !isActionError(commitsRes)
           ? commitsRes
           : latestLoaded?.sessionId === activeSessionId &&
@@ -479,15 +543,21 @@ export function TrackStudioDrawer({
       const nextLoaded = {
         sessionId: activeSessionId,
         branch: activeBranchName,
-        full: needFullHistory,
       };
-      loadedSavesRef.current = nextLoaded;
-      setLoadedSaves(nextLoaded);
+      loadedOverviewRef.current = nextLoaded;
+      setLoadedOverview(nextLoaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [open, activeSessionId, activeBranchName, needFullHistory, savesLimit]);
+  }, [
+    open,
+    activeSessionId,
+    activeBranchName,
+    needFullHistory,
+    overviewSavesLimit,
+    requestedBranch,
+  ]);
 
   // Multi-branch sessions fetch all-branch commits once on History for the branch graph.
   const needAllBranches =
@@ -678,24 +748,30 @@ export function TrackStudioDrawer({
 
   const loadingSession =
     open && activeSessionId != null && activeFetch === null;
-  const savesReady =
-    loadedSaves?.sessionId === activeSessionId &&
-    loadedSaves.branch === activeBranchName;
-  const sessionSaves = savesReady ? saves : EMPTY_SAVES;
-  const sessionCommits = savesReady ? commits : EMPTY_COMMITS;
-  const sessionAllCommits =
-    loadedSaves?.sessionId === activeSessionId && loadedSaves.full
-      ? sessionBranches.length > 1
-        ? allBranchCommitsState?.sessionId === activeSessionId
-          ? allBranchCommitsState.commits
-          : EMPTY_COMMITS
-        : sessionCommits
-      : EMPTY_COMMITS;
+  const overviewReady =
+    loadedOverview?.sessionId === activeSessionId &&
+    loadedOverview.branch === activeBranchName;
+  const historyReady =
+    loadedHistory?.sessionId === activeSessionId &&
+    loadedHistory.branch === activeBranchName;
+  const overviewSessionSaves = overviewReady ? overviewSaves : EMPTY_SAVES;
+  const overviewSessionCommits = overviewReady
+    ? overviewCommits
+    : EMPTY_COMMITS;
+  const historySessionSaves = historyReady ? historySaves : EMPTY_SAVES;
+  const historySessionCommits = historyReady ? historyCommits : EMPTY_COMMITS;
+  const sessionAllCommits = historyReady
+    ? sessionBranches.length > 1
+      ? allBranchCommitsState?.sessionId === activeSessionId
+        ? allBranchCommitsState.commits
+        : EMPTY_COMMITS
+      : historySessionCommits
+    : EMPTY_COMMITS;
   const loadingHistory =
     open &&
     activeTab === "history" &&
     activeSessionId != null &&
-    (!(savesReady && loadedSaves.full) ||
+    (!historyReady ||
       (sessionBranches.length > 1 &&
         allBranchCommitsState?.sessionId !== activeSessionId));
   const dawDisplayName =
@@ -710,58 +786,79 @@ export function TrackStudioDrawer({
     return resolveBranchSessionView({
       session,
       activeBranch,
-      saves: sessionSaves,
-      branchCommits: sessionCommits,
+      saves: overviewSessionSaves,
+      branchCommits: overviewSessionCommits,
       format,
     });
-  }, [session, activeBranch, sessionSaves, sessionCommits, format]);
+  }, [
+    session,
+    activeBranch,
+    overviewSessionSaves,
+    overviewSessionCommits,
+    format,
+  ]);
 
-  const historyData = useMemo(() => {
+  // 1. Commit log preparation and compare dropdown options (independent of
+  //    checkpoint toggle and active compare selection).
+  const historyLog = useMemo(() => {
     if (!session) return null;
-    const view = resolveSessionHistoryView({
-      saves: sessionSaves,
-      commits: sessionCommits,
+    return buildSessionHistoryLog({
+      saves: historySessionSaves,
+      commits: historySessionCommits,
       allCommits: sessionAllCommits,
       activeBranch,
       branches: sessionBranches,
       capabilities: session.dawCapabilities,
-      toId: toIdParam,
-      fromId,
-      showCheckpoints,
       format,
     });
-    const compareDiff =
-      view.toMeta != null
-        ? diffSave(
-            view.comparable ? view.beforeMeta : null,
-            view.toMeta,
-            session.dawCapabilities,
-            format
-          )
-        : undefined;
-    return {
-      ...view,
-      compareDiff,
-    };
   }, [
     session,
     activeBranch,
     sessionBranches,
-    sessionSaves,
-    sessionCommits,
+    historySessionSaves,
+    historySessionCommits,
     sessionAllCommits,
-    toIdParam,
-    fromId,
-    showCheckpoints,
     format,
   ]);
+
+  // 2. Checkpoint folding (recomputes only when `showCheckpoints` or log changes).
+  const logEntries = useMemo(
+    () =>
+      historyLog
+        ? foldLog(historyLog.logCommits, showCheckpoints)
+        : EMPTY_ENTRIES,
+    [historyLog, showCheckpoints]
+  );
+
+  // 3. Active comparison endpoints (recomputes only when `fromId` / `toIdParam` change).
+  const compareSelection = useMemo(() => {
+    if (!historyLog) return null;
+    return resolveSessionCompareSelection({
+      known: historyLog.known,
+      byId: historyLog.byId,
+      toId: toIdParam,
+      fromId,
+    });
+  }, [historyLog, toIdParam, fromId]);
+
+  const compareDiffState = useSessionCompareDiff({
+    sessionId: open && activeTab === "history" ? (session?.id ?? null) : null,
+    fromRef: compareSelection?.fromRef,
+    toRef: compareSelection?.toRef,
+    comparable: compareSelection?.comparable ?? false,
+    fromMeta: compareSelection?.beforeMeta ?? null,
+    toMeta: compareSelection?.toMeta ?? null,
+    toHasMeta: compareSelection?.toHasMeta ?? false,
+    capabilities: session?.dawCapabilities ?? [],
+    format,
+  });
 
   const activeDeepDiffRefs = useMemo(() => {
     if (!open || !session) return null;
     if (activeTab === "overview") return branchView?.deepDiffRefs ?? null;
-    if (activeTab === "history") return historyData?.deepDiffRefs ?? null;
+    if (activeTab === "history") return compareSelection?.deepDiffRefs ?? null;
     return null;
-  }, [open, session, activeTab, branchView, historyData]);
+  }, [open, session, activeTab, branchView, compareSelection]);
 
   const drawerDeepDiff = useSessionDeepDiff(
     session?.id ?? null,
@@ -1214,10 +1311,10 @@ export function TrackStudioDrawer({
                             />
                           </p>
                           <div className="flex flex-wrap gap-2 pt-1">
-                            {sessionCommits[0] && (
+                            {overviewSessionCommits[0] && (
                               <Button variant="outline" size="sm" asChild>
                                 <ApiDownloadLink
-                                  href={`/api/commits/${sessionCommits[0].id}/set`}
+                                  href={`/api/commits/${overviewSessionCommits[0].id}/set`}
                                   fallbackFilename={`${session.name}.als`}
                                 >
                                   Download set
@@ -1289,7 +1386,7 @@ export function TrackStudioDrawer({
                         <div className="flex items-center justify-center py-10">
                           <Spinner />
                         </div>
-                      ) : !historyData || session.saveCount === 0 ? (
+                      ) : !historyLog || session.saveCount === 0 ? (
                         <p className="text-small text-ink-soft">
                           No saves recorded yet.
                         </p>
@@ -1306,7 +1403,7 @@ export function TrackStudioDrawer({
                                 ? ` · ${format.timeInSet(session.history.timeInSet)}`
                                 : ""}
                             </p>
-                            {historyData.hasCheckpoints && (
+                            {historyLog.hasCheckpoints && (
                               <ShowCheckpointsToggle
                                 shown={showCheckpoints}
                                 shallow
@@ -1315,18 +1412,18 @@ export function TrackStudioDrawer({
                           </div>
 
                           <HistoryRuler
-                            commits={historyData.rulerCommits}
-                            saves={historyData.rulerSaves}
+                            commits={historyLog.rulerCommits}
+                            saves={historyLog.rulerSaves}
                             marked={{
-                              from: historyData.fromId,
-                              to: historyData.toId,
+                              from: compareSelection?.fromId,
+                              to: compareSelection?.toId,
                             }}
                             historyHref={currentHref}
                             now={nowIso}
                             shallow
                           />
 
-                          {historyData.showBranchGraph && (
+                          {historyLog.showBranchGraph && (
                             <section>
                               <SectionHead
                                 count={sessionBranches.length || undefined}
@@ -1338,8 +1435,8 @@ export function TrackStudioDrawer({
                                 branches={sessionBranches}
                                 activeBranch={activeBranchName}
                                 marked={{
-                                  from: historyData.fromId,
-                                  to: historyData.toId,
+                                  from: compareSelection?.fromId,
+                                  to: compareSelection?.toId,
                                 }}
                                 historyHref={currentHref}
                                 now={nowIso}
@@ -1348,70 +1445,81 @@ export function TrackStudioDrawer({
                             </section>
                           )}
 
-                          {historyData.compareDiff && historyData.toSave && (
-                            <section>
-                              <SectionHead>COMPARING</SectionHead>
-                              <SaveDiffControls
-                                key={`${historyData.fromSave?.id ?? "first"}:${historyData.toSave.id}`}
-                                changes={changedTrackCount(
-                                  historyData.compareDiff.structure
-                                )}
-                                defaultMode="changes"
-                              >
-                                <SaveDiffCard
-                                  diff={historyData.compareDiff}
-                                  saves={{
-                                    before:
-                                      historyData.comparable &&
-                                      historyData.fromSave
-                                        ? stampOf(historyData.fromSave)
-                                        : null,
-                                    after: stampOf(historyData.toSave),
-                                  }}
-                                  daw={
-                                    historyData.toSave.meta?.dawVersion ??
-                                    dawDisplayName
-                                  }
-                                  format={format}
-                                  when={
-                                    <CompareControls
-                                      options={historyData.compareOptions}
-                                      fromId={historyData.fromId}
-                                      toId={historyData.toId}
-                                      shallow
+                          {compareSelection?.toSave &&
+                            (compareDiffState.diff ||
+                              compareDiffState.loading) && (
+                              <section>
+                                <SectionHead>COMPARING</SectionHead>
+                                {compareDiffState.diff ? (
+                                  <SaveDiffControls
+                                    key={`${compareSelection.fromSave?.id ?? "first"}:${compareSelection.toSave.id}`}
+                                    changes={changedTrackCount(
+                                      compareDiffState.diff.structure
+                                    )}
+                                    defaultMode="changes"
+                                  >
+                                    <SaveDiffCard
+                                      diff={compareDiffState.diff}
+                                      saves={{
+                                        before:
+                                          compareSelection.comparable &&
+                                          compareSelection.fromSave
+                                            ? stampOf(compareSelection.fromSave)
+                                            : null,
+                                        after: stampOf(compareSelection.toSave),
+                                      }}
+                                      daw={
+                                        compareDiffState.dawVersion ??
+                                        compareSelection.toSave.dawVersion ??
+                                        compareSelection.toSave.meta
+                                          ?.dawVersion ??
+                                        dawDisplayName
+                                      }
+                                      format={format}
+                                      when={
+                                        <CompareControls
+                                          options={historyLog.compareOptions}
+                                          fromId={compareSelection.fromId}
+                                          toId={compareSelection.toId}
+                                          shallow
+                                        />
+                                      }
+                                      actions={
+                                        <>
+                                          <SaveDiffModeSwitch />
+                                          <SaveDiffStepper />
+                                        </>
+                                      }
+                                      {...drawerDeepDiff}
                                     />
-                                  }
-                                  actions={
-                                    <>
-                                      <SaveDiffModeSwitch />
-                                      <SaveDiffStepper />
-                                    </>
-                                  }
-                                  {...drawerDeepDiff}
-                                />
-                              </SaveDiffControls>
-                            </section>
-                          )}
+                                  </SaveDiffControls>
+                                ) : (
+                                  <div className="flex items-center justify-center py-8">
+                                    <Spinner />
+                                  </div>
+                                )}
+                              </section>
+                            )}
 
                           <section>
                             <SectionHead>LOG</SectionHead>
-                            {sessionCommits.length === 0 ? (
+                            {historySessionCommits.length === 0 ? (
                               <SessionSaveLog
-                                saves={historyData.uncommitted}
+                                saves={historyLog.uncommitted}
                                 historyHref={currentHref}
                                 retentionDays={
                                   session.history.contentRetentionDays
                                 }
                                 format={format}
                                 marked={{
-                                  from: historyData.fromId,
-                                  to: historyData.toId,
+                                  from: compareSelection?.fromId,
+                                  to: compareSelection?.toId,
                                 }}
                               />
                             ) : (
                               <SessionCommitLog
-                                entries={historyData.entries}
-                                uncommitted={historyData.uncommitted}
+                                entries={logEntries}
+                                uncommitted={historyLog.uncommitted}
                                 historyHref={currentHref}
                                 canEdit={canEdit}
                                 restoreOn={restoreHolder?.name ?? null}
@@ -1420,8 +1528,8 @@ export function TrackStudioDrawer({
                                 }
                                 format={format}
                                 marked={{
-                                  from: historyData.fromId,
-                                  to: historyData.toId,
+                                  from: compareSelection?.fromId,
+                                  to: compareSelection?.toId,
                                 }}
                               />
                             )}

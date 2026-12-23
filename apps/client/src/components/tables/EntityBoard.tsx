@@ -40,6 +40,20 @@ import { useCallback, useMemo } from "react";
 
 const EMPTY_FILTERS: TableSearchParams = {};
 
+export type EntityBoardProps<K extends TableEntityKind> = {
+  kind: K;
+  projectId: number;
+  statuses: Status[];
+  filters?: TableSearchParams;
+  scope?: EntityTableScope[K];
+  projectLabels?: Label[];
+  priorityLevels?: PriorityScaleLevel[];
+  relationTypes?: RelationTypeEntry[];
+  customFields?: CustomField[];
+  savedViews?: SavedView[];
+  me?: string;
+};
+
 /**
  * Any entity kind's board. The kind's definition supplies the column fetch and
  * the card projection through its `board`; the href, the peek panel, the
@@ -58,19 +72,7 @@ export function EntityBoard<K extends TableEntityKind>({
   customFields,
   savedViews,
   me,
-}: {
-  kind: K;
-  projectId: number;
-  statuses: Status[];
-  filters?: TableSearchParams;
-  scope?: EntityTableScope[K];
-  projectLabels?: Label[];
-  priorityLevels?: PriorityScaleLevel[];
-  relationTypes?: RelationTypeEntry[];
-  customFields?: CustomField[];
-  savedViews?: SavedView[];
-  me?: string;
-}) {
+}: EntityBoardProps<K>) {
   const definition = entityTable(kind);
   const board = definition.board;
   if (!board) throw new Error(`The ${kind} kind has no board`);

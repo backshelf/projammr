@@ -48,7 +48,7 @@ export const PageHead = ({
       }
     >
       <PageHeadTitle title={title} lede={lede} size={size} />
-      {action && <div className={"shrink-0"}>{action}</div>}
+      {action && <div className={"max-w-full min-w-0 shrink-0"}>{action}</div>}
     </div>
   </ArrivalRoot>
 );

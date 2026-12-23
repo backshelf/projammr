@@ -66,7 +66,7 @@ function DropdownMenuContent({
   side,
   sideOffset = 4,
   alignOffset,
-  collisionPadding,
+  collisionPadding = 8,
   ...props
 }: Omit<MenuPrimitive.Popup.Props, "className" | "render"> &
   Pick<
@@ -100,7 +100,7 @@ function DropdownMenuContent({
               }
               className={cn(
                 MENU_POPUP,
-                "max-h-(--available-height) w-(--anchor-width) min-w-32 overflow-x-hidden overflow-y-auto",
+                "max-h-(--available-height) w-(--anchor-width) max-w-[calc(100vw-1rem)] min-w-32 overflow-x-hidden overflow-y-auto",
                 className
               )}
               {...props}
@@ -331,7 +331,7 @@ function DropdownMenuSubContent({
   align = "start",
   sideOffset,
   alignOffset,
-  collisionPadding,
+  collisionPadding = 8,
   ...props
 }: Omit<MenuPrimitive.Popup.Props, "className" | "render"> &
   Pick<
@@ -363,7 +363,11 @@ function DropdownMenuSubContent({
                   style={{ transformOrigin: "var(--transform-origin)" }}
                 />
               }
-              className={cn(MENU_POPUP, "min-w-32", className)}
+              className={cn(
+                MENU_POPUP,
+                "max-h-(--available-height) max-w-[calc(100vw-1rem)] min-w-32 overflow-x-hidden overflow-y-auto",
+                className
+              )}
               {...props}
             />
           </MenuPrimitive.Positioner>

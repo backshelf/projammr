@@ -71,4 +71,32 @@ describe("RackBand", () => {
     expect(onChange.mock.calls[2]?.[0].hz).toBeLessThanOrEqual(20000);
     expect(onChange.mock.calls[3]?.[0].gainDb).toBeLessThanOrEqual(24);
   });
+
+  it("widens hz, gainDb, and q inputs to a fluid 3-column grid on phones while keeping desktop column widths", () => {
+    render(
+      <RackBand
+        index={0}
+        band={{ kind: "peaking", hz: 12000, gainDb: -12.5, q: 10.0 }}
+        onChange={mock()}
+      />
+    );
+
+    const hz = screen.getByLabelText("Band 1 frequency in hertz");
+    const gain = screen.getByLabelText("Band 1 gain in decibels");
+    const q = screen.getByLabelText("Band 1 Q");
+
+    expect(hz.className).toContain("w-20");
+    expect(gain.className).toContain("w-16");
+    expect(q.className).toContain("w-16");
+    for (const input of [hz, gain, q]) {
+      expect(input.className).toContain("phone:w-full");
+      expect(input.className).toContain("phone:min-w-0");
+      expect(input.className).not.toContain("phone:w-16");
+    }
+
+    const inputsGroup = hz.parentElement as HTMLElement;
+    expect(inputsGroup.className).toContain("phone:grid");
+    expect(inputsGroup.className).toContain("phone:w-full");
+    expect(inputsGroup.className).toContain("phone:grid-cols-3");
+  });
 });

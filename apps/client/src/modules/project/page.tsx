@@ -10,6 +10,7 @@ import {
   cachedStatuses,
 } from "@/lib/server-data";
 import type { getLabels } from "@/actions/labels";
+import { getMyMachines } from "@/actions/machines";
 import { getProjectMembers } from "@/actions/members";
 import {
   getCollectionsPageForProject,
@@ -24,12 +25,17 @@ import { ActivityFeed } from "@/components/activity/ActivityFeed";
 import { ArtProvider } from "@/components/art/ArtProvider";
 import { JobsSection } from "@/components/project-home/JobsSection";
 import { NewSection } from "@/components/project-home/NewSection";
+import {
+  isProjectEmpty,
+  ProjectQuickstart,
+} from "@/components/project-home/ProjectQuickstart";
 import { QuietSection } from "@/components/project-home/QuietSection";
 import { TodayReadout } from "@/components/project-home/TodayReadout";
+import type { InitialHeatmap } from "@/components/project-home/WeekStrip";
 import { UnassignedSetsSection } from "@/components/project-home/UnassignedSetsSection";
 import { AttachmentList } from "@/components/attachments/AttachmentList";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { EntityBoard } from "@/components/tables/EntityBoard";
+import { DynamicEntityBoard } from "@/components/tables/DynamicEntityBoard";
 import { EntityTable } from "@/components/tables/EntityTable";
 import CommentSection from "@/components/comments/CommentSection";
 import Description from "@/components/editing/Description";
@@ -116,6 +122,9 @@ export default async function ProjectPage({
           pageSize: settings.values["tables.rowsPerLoad"],
         });
   const countsPromise = getProjectCounts(projectId);
+  const isEmptyPromise = Promise.all([collectionsPromise, countsPromise]).then(
+    ([collections, counts]) => isProjectEmpty({ collections, counts })
+  );
   // One read feeds the readout, the NEW block, GONE QUIET and the sidebar.
   const todayPromise = cachedProjectToday(projectId);
   // One year-window heatmap read feeds both the masthead WeekStrip and the
@@ -187,15 +196,25 @@ export default async function ProjectPage({
           </Suspense>
         }
       >
-        <TodayReadout
-          projectId={projectId}
-          today={todayPromise}
-          initialHeatmap={heatmapPromise}
-          canEdit={canEdit}
-        />
+        <Suspense fallback={null}>
+          <ProjectMastheadReadout
+            projectId={projectId}
+            today={todayPromise}
+            initialHeatmap={heatmapPromise}
+            canEdit={canEdit}
+            isEmptyPromise={isEmptyPromise}
+          />
+        </Suspense>
       </Masthead>
       <div className={BODY}>
         <SectionFold>
+          <Suspense fallback={null}>
+            <ProjectQuickstartSection
+              projectId={projectId}
+              canEdit={canEdit}
+              isEmptyPromise={isEmptyPromise}
+            />
+          </Suspense>
           <PageSections
             order={shell.projectHomeSections}
             sections={{
@@ -422,6 +441,60 @@ export default async function ProjectPage({
   );
 }
 
+async function ProjectMastheadReadout({
+  projectId,
+  today,
+  initialHeatmap,
+  canEdit,
+  isEmptyPromise,
+}: {
+  projectId: number;
+  today: ReturnType<typeof cachedProjectToday>;
+  initialHeatmap: InitialHeatmap;
+  canEdit: boolean;
+  isEmptyPromise: Promise<boolean>;
+}) {
+  const empty = await isEmptyPromise;
+
+  return (
+    <TodayReadout
+      projectId={projectId}
+      today={today}
+      initialHeatmap={initialHeatmap}
+      canEdit={canEdit}
+      empty={empty}
+    />
+  );
+}
+
+async function ProjectQuickstartSection({
+  projectId,
+  canEdit,
+  isEmptyPromise,
+}: {
+  projectId: number;
+  canEdit: boolean;
+  isEmptyPromise: Promise<boolean>;
+}) {
+  if (!(await isEmptyPromise)) return null;
+
+  const machinesResult = canEdit ? await getMyMachines() : null;
+  const machines =
+    machinesResult && !isActionError(machinesResult)
+      ? machinesResult.machines
+      : [];
+
+  return (
+    <Arrive>
+      <ProjectQuickstart
+        projectId={projectId}
+        canEdit={canEdit}
+        machines={machines}
+      />
+    </Arrive>
+  );
+}
+
 async function ProjectBylineSection({
   collectionsPromise,
   countsPromise,
@@ -634,7 +707,7 @@ async function ProjectCollectionsBoard({
   const statusesResult = await statusesPromise;
 
   return (
-    <EntityBoard
+    <DynamicEntityBoard
       kind="collection"
       projectId={projectId}
       statuses={isActionError(statusesResult) ? [] : statusesResult}

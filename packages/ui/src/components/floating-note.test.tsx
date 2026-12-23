@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, mock } from "bun:test";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { MotionProvider } from "./motion-provider";
 import { FloatingNote } from "./floating-note";
 
@@ -128,6 +128,58 @@ describe("FloatingNote", () => {
     } finally {
       lowAnchor.remove();
       topAnchor.remove();
+    }
+  });
+
+  it("allows pointer hover without pointer-events-none and invokes onDismiss on Escape only while mounted", () => {
+    const anchor = makeAnchor({ left: 100, top: 100, width: 80, height: 32 });
+    const onPointerEnter = mock(() => {});
+    const onPointerLeave = mock(() => {});
+    const onDismiss = mock(() => {});
+
+    try {
+      const { rerender } = render(
+        <MotionProvider>
+          <FloatingNote
+            anchor={anchor}
+            placement="beside"
+            onPointerEnter={onPointerEnter}
+            onPointerLeave={onPointerLeave}
+            onDismiss={onDismiss}
+          >
+            Hoverable note
+          </FloatingNote>
+        </MotionProvider>
+      );
+
+      const note = document.querySelector<HTMLElement>(
+        '[role="presentation"]'
+      )!;
+      expect(note.className).not.toContain("pointer-events-none");
+
+      fireEvent.pointerEnter(note);
+      fireEvent.pointerLeave(note);
+      expect(onPointerEnter).toHaveBeenCalledTimes(1);
+      expect(onPointerLeave).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(document, { key: "Enter" });
+      expect(onDismiss).toHaveBeenCalledTimes(0);
+
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <MotionProvider>
+          <FloatingNote anchor={null} placement="beside" onDismiss={onDismiss}>
+            Hoverable note
+          </FloatingNote>
+        </MotionProvider>
+      );
+
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      anchor.remove();
     }
   });
 });

@@ -166,6 +166,9 @@ describe("NowPlayingComments", () => {
           current={TRACK}
           thread={{
             comments: COMMENTS,
+            status: "ready",
+            loading: false,
+            error: null,
             reload,
             commentMarks: [
               {
@@ -208,6 +211,55 @@ describe("NowPlayingComments", () => {
       content: "Lift the vocal 1 dB",
       positionMs: 65_000,
     });
+  });
+
+  it("renders error banner with Retry and loading skeletons in NowPlayingComments", () => {
+    const reload = mock();
+    const { rerender } = render(
+      <Wrapper>
+        <NowPlayingComments
+          current={TRACK}
+          thread={{
+            comments: [],
+            status: "loading",
+            loading: true,
+            error: null,
+            reload,
+            commentMarks: [],
+            registerScrollTarget: () => {},
+            scrollToComment: () => {},
+          }}
+        />
+      </Wrapper>
+    );
+
+    expect(
+      screen.getByRole("status", { name: "Loading comments" })
+    ).toBeTruthy();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+
+    rerender(
+      <Wrapper>
+        <NowPlayingComments
+          current={TRACK}
+          thread={{
+            comments: [],
+            status: "error",
+            loading: false,
+            error: { error: "Could not reach server" },
+            reload,
+            commentMarks: [],
+            registerScrollTarget: () => {},
+            scrollToComment: () => {},
+          }}
+        />
+      </Wrapper>
+    );
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Could not reach server")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 

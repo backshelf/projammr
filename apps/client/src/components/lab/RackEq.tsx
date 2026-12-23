@@ -1,6 +1,11 @@
 "use client";
 
-import { activeBandIndices, freeBandIndex } from "@/components/lab/eq-bands";
+import {
+  activeBandIndices,
+  bandReadout,
+  freeBandIndex,
+} from "@/components/lab/eq-bands";
+import { stepQ } from "@/components/lab/eq-curve-geometry";
 import {
   EQ_DRAWING_SIZE,
   EqCurveOverlay,
@@ -9,6 +14,7 @@ import { RackBand } from "@/components/lab/RackBand";
 import { RackModule } from "@/components/lab/RackModule";
 import { LiveSpectrumScale } from "@/components/spectrum/LiveSpectrumScale";
 import type { SpectrumCurve } from "@/components/spectrum/SpectrumScale";
+import { DEFAULT_LAB } from "@/lib/dsp/lab-settings";
 import { spectrumWindow, type Spectrum } from "@workspace/dsp/spectrum";
 import {
   useCurrentTrack,
@@ -22,6 +28,12 @@ import { HeightReveal } from "@workspace/ui/components/height-reveal";
 import { LABEL } from "@workspace/ui/lib/shell";
 import { cn } from "@workspace/ui/lib/utils";
 import { useState } from "react";
+
+const BAND_ACTION_BUTTON = cn(
+  "inline-flex h-7 cursor-pointer items-center justify-center rounded-sm border border-rule-strong",
+  "bg-paper px-2 font-mono text-micro whitespace-nowrap text-ink-soft motion-ink",
+  "hover:border-ink-faint hover:text-ink coarse:min-h-11 coarse:min-w-11"
+);
 
 /**
  * The Lab's parametric EQ: eight biquad slots, drawn as one response curve
@@ -51,9 +63,16 @@ export function RackEq() {
   const { setEqOn, setEqBand } = usePlayerActions();
   const { on, bands } = rack.eq;
   const [listOpen, setListOpen] = useState(false);
+  const [selectedBandIndex, setSelectedBandIndex] = useState<number | null>(
+    null
+  );
 
   const active = activeBandIndices(bands);
   const free = freeBandIndex(bands);
+  const selectedBand =
+    selectedBandIndex != null && bands[selectedBandIndex]?.kind !== "off"
+      ? bands[selectedBandIndex]!
+      : null;
 
   return (
     <RackModule label="EQ" on={on} onChange={setEqOn}>
@@ -71,9 +90,72 @@ export function RackEq() {
         />
         <EqCurveOverlay
           bands={bands}
+          selectedIndex={selectedBand ? selectedBandIndex : null}
+          onSelectBand={setSelectedBandIndex}
           onChangeBand={(index, patch) => setEqBand(index, patch)}
         />
       </div>
+
+      {selectedBand && selectedBandIndex != null && (
+        <div
+          aria-label={`Band ${selectedBandIndex + 1} quick actions`}
+          className="hidden flex-wrap items-center justify-between gap-2 rounded-sm border border-rule-strong bg-paper-sunk px-2.5 py-2 coarse:flex"
+        >
+          <span className="min-w-0 font-mono text-micro text-ink tabular-nums">
+            Band {selectedBandIndex + 1} · {bandReadout(selectedBand)}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-label={`Decrease band ${selectedBandIndex + 1} Q`}
+              className={BAND_ACTION_BUTTON}
+              onClick={() =>
+                setEqBand(selectedBandIndex, {
+                  q: stepQ(selectedBand.q, -1, false),
+                })
+              }
+            >
+              Q −
+            </button>
+            <button
+              type="button"
+              aria-label={`Increase band ${selectedBandIndex + 1} Q`}
+              className={BAND_ACTION_BUTTON}
+              onClick={() =>
+                setEqBand(selectedBandIndex, {
+                  q: stepQ(selectedBand.q, 1, false),
+                })
+              }
+            >
+              Q +
+            </button>
+            <button
+              type="button"
+              aria-label={`Reset band ${selectedBandIndex + 1}`}
+              className={BAND_ACTION_BUTTON}
+              onClick={() =>
+                setEqBand(selectedBandIndex, {
+                  gainDb: 0,
+                  q: DEFAULT_LAB.rack.eq.bands[selectedBandIndex]!.q,
+                })
+              }
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              aria-label={`Disable band ${selectedBandIndex + 1}`}
+              className={BAND_ACTION_BUTTON}
+              onClick={() => {
+                setEqBand(selectedBandIndex, { kind: "off" });
+                setSelectedBandIndex(null);
+              }}
+            >
+              Off
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="flex items-center justify-between gap-2">
         <button
@@ -97,6 +179,7 @@ export function RackEq() {
             type="button"
             onClick={() => {
               setEqBand(free, { kind: "peaking", gainDb: 0 });
+              setSelectedBandIndex(free);
               setListOpen(true);
             }}
             className="flex cursor-pointer items-center gap-1 text-micro text-art hover:underline coarse:min-h-11"

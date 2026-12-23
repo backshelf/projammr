@@ -6,6 +6,13 @@ import { recordRevisions } from "../db/queries/saves.js";
 import { repoObjects, saveSampleObjects } from "../db/schema/objects.js";
 import { branches, commits } from "../db/schema/repos.js";
 import { saves } from "../db/schema/saves.js";
+import { OBJECT_READ_CONCURRENCY } from "../lib/concurrency.js";
+import { packRecords } from "../lib/object-pack.js";
+import {
+  objectKey,
+  setStorageBackend,
+  storageBackend,
+} from "../lib/storage.js";
 import {
   adoptNewSet,
   commitPayload,
@@ -593,5 +600,90 @@ describe("Generic dit hub (/api/dit/v1)", () => {
       .from(saves)
       .where(eq(saves.sessionId, set.sessionId));
     expect(saveRows.every((row) => row.contentState === "none")).toBe(true);
+  });
+
+  it("prefetches objects/fetch pack frames with bounded concurrency and exact requested order", async () => {
+    requireProject();
+    const set = await adoptNewSet(suite, "Hub v1 Bounded Fetch");
+    const count = OBJECT_READ_CONCURRENCY + 8;
+    const hashes = Array.from({ length: count }, (_, i) =>
+      hashOf(`hub-fetch-bounded-${i}`)
+    );
+    await seedObjects(set.repoId, owner.userId, hashes);
+
+    const framesByKey = new Map<string, Uint8Array>(
+      hashes.map((hash, i) => [
+        objectKey(hash),
+        new TextEncoder().encode(`frame-${i}`),
+      ])
+    );
+
+    let arrived = 0;
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
+    });
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const base = storageBackend();
+
+    setStorageBackend({
+      kind: base.kind,
+      exists: (key) => base.exists(key),
+      stat: (key) => base.stat(key),
+      readBytes: async (key: string) => {
+        const mockFrame = framesByKey.get(key);
+        if (!mockFrame) return base.readBytes(key);
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          arrived++;
+          if (arrived >= OBJECT_READ_CONCURRENCY) {
+            releaseBarrier();
+          }
+          await barrier;
+          return mockFrame;
+        } finally {
+          inFlight--;
+        }
+      },
+      readStream: (key, range) => base.readStream(key, range),
+      putBytes: (key, bytes, contentType) =>
+        base.putBytes(key, bytes, contentType),
+      putFromFile: (key, sourcePath, contentType) =>
+        base.putFromFile(key, sourcePath, contentType),
+      putObjects: (files) => base.putObjects(files),
+      remove: (key) => base.remove(key),
+      listEntries: () => base.listEntries(),
+      withLocalFile: (key, fn) => base.withLocalFile(key, fn),
+      ...(base.localPath ? { localPath: (key) => base.localPath!(key) } : {}),
+      ...(base.stagingDir ? { stagingDir: () => base.stagingDir!() } : {}),
+    });
+
+    try {
+      const res = await request(
+        "viewer",
+        `/dit/v1/repos/${set.repoId}/objects/fetch`,
+        {
+          method: "POST",
+          body: JSON.stringify({ hashes }),
+        }
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).not.toBeNull();
+
+      const received: string[] = [];
+      for await (const record of packRecords(res.body)) {
+        received.push(record.hash);
+      }
+
+      expect(received).toEqual(hashes);
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(peakInFlight).toBeLessThanOrEqual(OBJECT_READ_CONCURRENCY);
+      expect(peakInFlight).toBe(OBJECT_READ_CONCURRENCY);
+    } finally {
+      setStorageBackend(base);
+    }
   });
 });
